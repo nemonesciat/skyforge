@@ -55,6 +55,7 @@ function gbDraw(){
       `<div class="gb-list">${GB.scatter.map((s, n) => `<div class="wm-row"><span>${esc(s.edid)}</span><button class="ib" data-scdel="${n}">${icon('x')}</button></div>`).join('') || '<div class="empty-note">Nothing to scatter yet</div>'}</div>` +
       `<button data-gb="scadd">${icon('plus')} Add the record picked in the Object Window</button>` : '') +
     (['raise', 'lower', 'smooth', 'flatten', 'ramp'].includes(GB.tool) ? `<label class="gb-row"><input type="checkbox" data-gb="follow" ${GB.follow ? 'checked' : ''}> Things on the ground move with it</label>` : '') +
+    `<div class="gb-row gb-hide" id="gb-hide"></div>` +
     `<div class="note">${esc(notes[GB.tool] || '')}${notes[GB.tool] ? ' · ' : ''}[ ] size · each stroke is one Undo</div>`;
   box.querySelector('[data-gb="close"]').onclick = groundOff;
   for (const b of box.querySelectorAll('[data-tool]')) b.onclick = () => { GB.tool = b.dataset.tool; gbRampClear(); gbSave(); gbDraw(); };
@@ -344,6 +345,7 @@ function gbRing(e){
     GB.ring.renderOrder = 10; W.scene.add(GB.ring);
   }
   if (!h){ GB.ring.visible = false; return; }
+  gbHideRow(h.point);
   const pts = [], R = GB.tool === 'ramp' ? GB.size / 2 : GB.size;
   for (let i = 0; i < 64; i++){
     const a = i / 64 * Math.PI * 2, x = h.point.x + Math.cos(a) * R, y = h.point.y + Math.sin(a) * R;
@@ -362,3 +364,36 @@ function gbRing(e){
   const at = world.findIndex(x => x.label === 'Cell borders');
   world.splice(at + 1, 0, {label: 'Ground brush', checked: () => GB.on, run: groundToggle});
 })();
+
+// ---------- ground the game hides ----------
+// The walled cities switch their ground off where street and floor meshes stand in for it (a quarter of a cell at a
+// time: Whiterun's 5,-2 hides all four). It's drawn faint here, and the game doesn't draw it at all, but you still
+// walk on it. The row under the brush says which it is, and switches it (one Undo).
+function gbQuarterAt(p){
+  const c = gbCellAt(p.x, p.y);
+  if (!c || !c.data || !c.data.land) return null;
+  const lx = p.x - c.x * CELL, ly = p.y - c.y * CELL;
+  return {c, q: (lx >= 2048 ? 1 : 0) + (ly >= 2048 ? 2 : 0)};
+}
+function gbHideRow(p){
+  const row = $('gb-hide'); if (!row) return;
+  const at = gbQuarterAt(p);
+  const key = at ? at.c.x + ',' + at.c.y + ',' + at.q + ',' + (at.c.data.land.hide || 0) : '';
+  if (row.dataset.at === key) return;
+  row.dataset.at = key;
+  if (!at || !at.c.data.cell){ row.innerHTML = ''; return; }
+  const hidden = (at.c.data.land.hide >> at.q) & 1;
+  row.innerHTML = `<span>In game</span><b title="${hidden ? 'The game leaves this quarter of the cell undrawn (the city's street meshes stand in for it); you still walk on it' : 'The game draws the ground here'}">${hidden ? 'hidden' : 'shown'}</b>` +
+    `<button data-hide>${hidden ? 'Show it' : 'Hide it'}</button>`;
+  row.querySelector('[data-hide]').onclick = () => gbHideToggle(at.c, at.q);
+}
+async function gbHideToggle(c, q){
+  const L = c.data.land, was = L.hide || 0, now = was ^ (1 << q);
+  L.hide = now; c.groundTouched = true;
+  landRebuild(c);
+  $('gb-hide').dataset.at = '';
+  try {
+    await send('/api/land', {label: (now & (1 << q)) ? 'Hide the ground' : 'Show the ground', cells: [{cell: c.data.cell, land: L}], moves: []});
+    toast((now & (1 << q)) ? 'The game won't draw the ground in this quarter of the cell' : 'The game will draw the ground in this quarter of the cell: the street meshes may sit on or under it', 'ok');
+  } catch (e){ L.hide = was; landRebuild(c); }
+}

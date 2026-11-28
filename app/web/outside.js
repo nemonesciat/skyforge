@@ -199,6 +199,21 @@ function landMaterial(tex, layer){
   return LAND_MATS[k] = m;
 }
 
+// ground the game hides, drawn faint so it can still be seen and shaped (one see-through copy per material)
+const LAND_HIDDEN = new Map();
+function landHiddenMaterial(m){
+  if (!LAND_HIDDEN.has(m)){
+    const h = m.clone();
+    h.transparent = true; h.opacity = 0.28; h.depthWrite = false;
+    h.color = new T.Color(0x9fb6ff);
+    // (the texture arrives later on the original: follow it)
+    const sync = () => { if (m.map && h.map !== m.map){ h.map = m.map; h.needsUpdate = true; } };
+    sync(); setTimeout(sync, 1500); setTimeout(sync, 5000);
+    LAND_HIDDEN.set(m, h);
+  }
+  return LAND_HIDDEN.get(m);
+}
+
 function landMesh(d, x, y){
   const grp = new T.Group(), x0 = x * CELL, y0 = y * CELL;
   const rgb = n => d.c ? [0, 1, 2].map(i => parseInt(d.c.substr((n * 3 + i) * 2, 2), 16) / 255) : [1, 1, 1];
@@ -221,7 +236,12 @@ function landMesh(d, x, y){
     geo.setIndex(idx);
     geo.computeVertexNormals();
     const quarter = d.q[q];
-    grp.add(new T.Mesh(geo, landMaterial(quarter.base, 0)));
+    // (a quarter the game leaves undrawn: the walled cities' street meshes stand in for it, you still walk on it)
+    const hidden = (d.hide >> q) & 1;
+    const see = m => hidden ? landHiddenMaterial(m) : m;
+    const base = new T.Mesh(geo, see(landMaterial(quarter.base, 0)));
+    grp.add(base);
+    if (hidden){ base.renderOrder = 8; continue; }       // (drawn see-through, its painted layers left out)
     quarter.layers.forEach((l, n) => {
       const g2 = new T.BufferGeometry();
       g2.setAttribute('position', geo.getAttribute('position'));

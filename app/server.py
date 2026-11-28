@@ -825,7 +825,8 @@ def land_edit(body):
         L = c['land']
         if len(L['h']) != 1089 or len(L['q']) != 4:
             raise ValueError('That isn\'t a cell\'s ground.')
-        changes['#' + key] = {'h': [round(float(x), 2) for x in L['h']], 'c': L.get('c'), 'q': L['q']}
+        changes['#' + key] = {'h': [round(float(x), 2) for x in L['h']], 'c': L.get('c'), 'q': L['q'],
+                              'hide': int(L.get('hide') or 0) & 0xF}
     for m in body.get('moves', []):
         cur = _ref_state(m['key'])
         changes[m['key']] = dict(cur, p=[float(x) for x in m['p']])
@@ -1015,7 +1016,9 @@ class Handler(BaseHTTPRequestHandler):
                     for c in got:
                         e = ED.land.get('#' + c['cell']) if c['cell'] else None
                         if e:
-                            c['land'], c['changed_land'] = e, True
+                            # (an edit from before hidden quarters were kept: the cell's own)
+                            hide = e['hide'] if 'hide' in e else (c['land'] or {}).get('hide', 0)
+                            c['land'], c['changed_land'] = dict(e, hide=hide), True
                     return self.send(got)
                 if u.path == '/api/world':
                     return self.send(own_world_info(q['id']) if q['id'].startswith('+C') else outside.world(GD, q['id']))

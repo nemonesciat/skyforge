@@ -319,6 +319,8 @@ def test_city_ground_gets_its_own_land():
         d = ((r - 16) ** 2 + (k - 16) ** 2) ** 0.5
         if d < 8:
             L['h'][i] += 900 * (1 - d / 8)
+    assert outside.hidden_quarters(g, cell) == 0xF        # (Whiterun hides its ground here: street meshes instead)
+    L['hide'] = 0xE                                          # (show the south-west quarter in game)
     ed = edits.Edits()
     ed.apply('Raise', {'#' + g.key(cell): L})
     espwrite.Writer(g, ed, 'City.esp', out).write()
@@ -333,6 +335,8 @@ def test_city_ground_gets_its_own_land():
     # (city ground carries DATA 0x400, as all the game's own does; Tamriel's doesn't)
     data = lambda e: struct.unpack('<I', dict(tes4.iter_subrecords(g2.plugins[e[0]].data(e[1])))['DATA'])[0]
     assert data(own) & 0x400 and not data(g2.land[under]) & 0x400
+    # (the quarter shown, the rest still hidden; Tamriel's cell hides nothing)
+    assert outside.hidden_quarters(g2, cell) == 0xE and outside.hidden_quarters(g2, under) == 0
     for p in g2.plugins:
         p.close()
 

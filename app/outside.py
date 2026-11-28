@@ -64,16 +64,29 @@ def land_of(gd, world, x, y):
     return _land[k]
 
 
+def hidden_quarters(gd, cell):
+    """Which quarters of a cell's ground the game leaves undrawn (XCLC's land flags, bit q for quarter q: 0 south-west,
+    1 south-east, 2 north-west, 3 north-east). The walled cities hide their ground where street and floor meshes
+    stand in for it (Whiterun's 5,-2 hides all four); you still walk on it."""
+    if cell is None:
+        return 0
+    f = gd.fields(cell).get('XCLC')
+    return struct.unpack_from('<I', f, 8)[0] & 0xF if f and len(f) >= 12 else 0
+
+
 def cells(gd, world, xys, things_of):
-    """[{x, y, cell, land, water, things}] for grid squares of a worldspace."""
+    """[{x, y, cell, land, water, things}] for grid squares of a worldspace (land['hide']: hidden quarters)."""
     grid = gd.grid(world)
     out = []
     for x, y in xys:
         c = grid.get((x, y))
         lc = gd.land_cell(world, x, y)
+        ground = land_of(gd, world, x, y)
+        if ground is not None:
+            ground = dict(ground, hide=hidden_quarters(gd, c))
         out.append({'x': x, 'y': y, 'cell': gd.key(c) if c is not None else None,
                     'land_cell': gd.key(lc) if lc is not None else None,
-                    'land': land_of(gd, world, x, y), 'water': water_of(gd, world, c),
+                    'land': ground, 'water': water_of(gd, world, c),
                     'things': things_of(c) if c is not None else []})
     return out
 

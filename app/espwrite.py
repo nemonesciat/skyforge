@@ -111,7 +111,7 @@ class Writer:
                 xy = gd.cell_grid(c)
                 pc = gd.land_cell(gd.ext_cells[c], *xy) if xy else None
                 if pc is not None and pc not in edited:
-                    grounds.append((pc, v))
+                    grounds.append((pc, {k: x for k, x in v.items() if k != 'hide'}))   # (Tamriel hides none)
                     edited.add(pc)
         cells = set(c for c, _v in grounds)
         for g, e in changed:
@@ -186,6 +186,27 @@ class Writer:
             subs = [(t, struct.pack('<I', struct.unpack('<I', b)[0] | self.CITY_LAND) if t == 'DATA' and len(b) == 4 else b)
                     for t, b in subs]
         return fidmap.encode(subs)
+
+    def _set_hidden(self, cell, entry):
+        """The cell's hidden ground quarters (XCLC land flags, low 4 bits) as the edit has them."""
+        if 'hide' not in entry:
+            return
+        hit = self.byform.get(self.local(cell))
+        if not hit:
+            return
+        r = hit[0]
+        subs = list(tes4.iter_subrecords(r.data()))
+        out, changed = [], False
+        for t, b in subs:
+            if t == 'XCLC' and len(b) >= 12:
+                flags = struct.unpack_from('<I', b, 8)[0]
+                new = (flags & ~0xF) | (int(entry['hide']) & 0xF)
+                if new != flags:
+                    b = b[:8] + struct.pack('<I', new) + b[12:]
+                    changed = True
+            out.append((t, b))
+        if changed:
+            r.set_data(fidmap.encode(out))
 
     def _write_ground(self, cell, entry):
         """A cell's ground as edited: its LAND (the game's, overridden, or the active file's own) laid out anew; a
@@ -543,6 +564,7 @@ class Writer:
                 self._place_children(key)
         for cell, entry in self.grounds:
             self._write_ground(cell, entry)
+            self._set_hidden(cell, entry)
 
         # references the load order has: change, override or disable
         for g, entry in self.changed:

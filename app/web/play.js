@@ -71,7 +71,7 @@ async function playOptions(then){
 // ---------- the toolbar, the menus, the right-click menu, the record panel ----------
 (() => {
   const grp = document.createElement('div');
-  grp.className = 'tgrp';
+  grp.className = 'tgrp keep tgrp-play';
   grp.innerHTML = `<button class="tb tplay" id="t-play" title="Play here: start Skyrim where the view looks">${icon('play')}<span>Play</span></button>` +
     `<button class="tb" id="t-playopt" title="Play here options: character, invulnerable, unseen…">${icon('down')}</button>`;
   $('toolbar').appendChild(grp);

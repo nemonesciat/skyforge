@@ -108,9 +108,11 @@ td.mono,.mono{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
 .tgrp:last-of-type{border-right:none}
 .tb{background:none;border:1px solid transparent;padding:0;width:28px;height:28px;justify-content:center;align-items:center;border-radius:5px;color:var(--muted);display:inline-flex;flex:none}
 .tb.tb-more{margin-left:4px}
-.tb-pop{position:absolute;right:6px;top:38px;z-index:9;display:none;flex-direction:column;gap:4px;padding:6px;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;box-shadow:var(--shadow)}
+.tb-pop{position:absolute;left:6px;top:40px;z-index:9;display:none;flex-direction:column;align-items:stretch;padding:4px;
+  background:var(--panel2);border:1px solid var(--line2);border-radius:8px;box-shadow:var(--shadow)}
 .tb-pop.on{display:flex}
-.tb-pop .tgrp{border:none;margin:0;padding:0}
+.tb-pop .tgrp{border:none;margin:0;padding:3px 4px;height:auto}
+.tb-pop .tgrp + .tgrp{border-top:1px solid var(--line)}
 .tb .ico{width:17px;height:17px}
 .tb:hover:not(:disabled){color:var(--text);background:var(--hover);border-color:transparent}
 .tb.on{color:var(--accent2);background:var(--accent-dim);border-color:var(--accent)}
@@ -138,9 +140,14 @@ html.light #overlay .t{color:#fff}
 #edge-right{right:0;border-radius:6px 0 0 6px} #edge-right .ico{transform:rotate(180deg)}
 
 /* play */
-.tb.tplay{gap:5px;padding:4px 9px 4px 7px;color:var(--accent2);font-size:12px;font-weight:600;letter-spacing:.04em}
-.tb.tplay span{font-family:var(--title)}
-.tb.tplay .ico{color:var(--ok)}
+/* (one pill: Play and its options arrow, joined; wide enough for its word, never the 28px of an icon button) */
+.tgrp-play{gap:0;padding:0 2px 0 8px}
+.tb.tplay{width:auto;gap:6px;padding:0 10px 0 8px;color:var(--text);font-size:12.5px;font-weight:600;letter-spacing:.02em;
+  border:1px solid var(--line2);border-radius:5px 0 0 5px;background:var(--panel2)}
+.tb.tplay .ico{color:var(--ok);width:15px;height:15px}
+#t-playopt{width:22px;border:1px solid var(--line2);border-left:none;border-radius:0 5px 5px 0;background:var(--panel2)}
+#t-playopt .ico{width:13px;height:13px}
+.tb.tplay:hover:not(:disabled),#t-playopt:hover:not(:disabled){background:var(--hover);border-color:var(--line2)}
 #st-play{display:none;color:var(--ok)} #st-play.on{display:inline}
 .ptoggles{display:flex;flex-wrap:wrap;gap:6px 14px}
 .pt{display:flex;align-items:center;gap:5px;cursor:pointer}
@@ -478,7 +485,12 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 /* a dock as tabs (MWWS's tabbed panel groups): 12.5px tabs, the active one underlined in gold */
 .dtabs{display:flex;align-items:stretch;gap:0;min-height:32px;flex:none;background:var(--panel2);border-bottom:1px solid var(--line);overflow:hidden;padding:0 2px}
 .dtab{display:inline-flex;align-items:center;gap:5px;padding:6px 8px 5px;font-size:12.5px;color:var(--muted);background:none;border:none;border-bottom:2px solid transparent;
-  border-radius:0;max-width:150px;min-width:0;cursor:pointer;white-space:nowrap}
+  border-radius:0;max-width:150px;flex:none;cursor:pointer;white-space:nowrap}
+/* (never a cut-off word: when the tabs don't fit, the icons go, the other tabs' first, then the padding narrows) */
+.dtabs.tight .dtab:not(.on) .ico{display:none}
+.dtabs.tighter .dtab .ico{display:none}
+.dtabs.tighter .dtab{padding:6px 6px 5px}
+.dtabs.tightest .dtab:not(.on){max-width:none;flex:0 1 auto;min-width:24px}
 .dtab span{overflow:hidden;text-overflow:ellipsis}
 .dtab .ico{width:13px;height:13px;flex:none}
 .dtab:hover{color:var(--text)}
@@ -544,3 +556,38 @@ table.ver td{max-width:140px;padding:2px 5px}
 table.ver td.lab{color:var(--muted)}
 table.ver td.chg{background:color-mix(in srgb,var(--gold) 16%,transparent);color:var(--text)}
 table.ver td.win{font-weight:600}
+
+/* File › Load order (loadorder.js): one 26px row a plugin, a drag grip, the game's slot, tags and a warning */
+.lo{display:flex;flex-direction:column;gap:6px}
+.lo-top{display:flex;gap:6px;align-items:center}
+.lo-top .filter{flex:1;margin:0}
+.lo-sort{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.lo-sort .ico{width:14px;height:14px}
+.lo-head,.lo-row{display:grid;grid-template-columns:20px 20px 52px 1fr auto;align-items:center;gap:4px;padding:0 6px}
+.lo-head{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;height:20px}
+.lo-list{position:relative;height:min(56vh,520px);overflow-y:auto;border:1px solid var(--line);border-radius:6px;background:var(--panel);outline:none}
+.lo-row{height:26px;font-size:12.5px;border-bottom:1px solid color-mix(in srgb,var(--line) 50%,transparent);cursor:default;user-select:none}
+.lo-row:hover{background:var(--hover)}
+.lo-row.sel{background:var(--accent-dim)}
+.lo-row.off{color:var(--muted)}
+.lo-row.gone .lo-name{color:var(--muted);text-decoration:line-through}
+.lo-row input{margin:0}
+.lo-grip{display:flex;color:var(--muted);cursor:grab}
+.lo-row.off .lo-grip{cursor:default;opacity:.6}
+.lo-grip .ico{width:14px;height:14px}
+.lo-slot{font-size:11px;color:var(--muted)}
+.lo-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lo-name em{font-style:normal;font-size:11px;color:var(--gold);margin-left:4px}
+.lo-end{display:flex;align-items:center;gap:4px}
+.lo-tag{font-size:10px;font-weight:600;padding:0 4px;border-radius:3px;border:1px solid var(--line2);color:var(--muted)}
+.lo-tag.l{color:var(--accent2);border-color:var(--accent)}
+.lo-warn{display:flex;color:var(--warn,#e0a040)}
+.lo-warn .ico{width:14px;height:14px}
+.lo-row.bad .lo-name{color:var(--warn,#e0a040)}
+.lo-drop .ico{width:12px;height:12px}
+.lo-line{position:absolute;left:4px;right:4px;height:2px;background:var(--gold);pointer-events:none;border-radius:1px}
+.lo-foot{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--muted);min-height:20px;flex-wrap:nowrap}
+.lo-foot b{color:var(--text);font-weight:600}
+.lo-foot .grow{flex:1}
+.lo-bad{display:inline-flex;align-items:center;gap:4px;color:var(--warn,#e0a040)}
+.lo-bad .ico{width:13px;height:13px}

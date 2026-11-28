@@ -8,22 +8,40 @@ const TB = {more: null, pop: null};
   const view = groups.find(g => g.querySelector('#t-map'));
   if (view) view.classList.add('right');           // (the view's own: pushed to the right, as MWWS's)
   TB.more = Object.assign(document.createElement('button'), {className: 'tb tb-more', title: 'More tools', innerHTML: icon('dots')});
-  bar.appendChild(TB.more);
+  bar.insertBefore(TB.more, view || null);
   TB.pop = Object.assign(document.createElement('div'), {className: 'tb-pop'});
   $('render').appendChild(TB.pop);
-  TB.more.onclick = e => { e.stopPropagation(); TB.pop.classList.toggle('on'); };
+  TB.more.onclick = e => {
+    e.stopPropagation();
+    const r = TB.more.getBoundingClientRect(), box = $('render').getBoundingClientRect();
+    TB.pop.classList.toggle('on');
+    // (under the ⋯ itself, starting at its left edge; kept inside the Render Window)
+    const w = TB.pop.offsetWidth;
+    TB.pop.style.right = 'auto';
+    TB.pop.style.left = Math.max(6, Math.min(r.left - box.left - 4, box.width - w - 6)) + 'px';
+  };
   addEventListener('pointerdown', e => { if (!TB.pop.contains(e.target) && e.target !== TB.more && !TB.more.contains(e.target)) TB.pop.classList.remove('on'); });
 }
+// The view's group and Play (.right, .keep) always stay on the bar at the right; the editing groups before them go
+// into ⋯ when there's no room, the last first, and come back in their own order.
 function tbFit(){
   const bar = $('toolbar');
-  for (const g of [...TB.pop.children]) bar.insertBefore(g, TB.more);
-  // (groups added by other files sit after the more button: keep it last)
-  bar.appendChild(TB.more);
+  const right = bar.querySelector(':scope > .tgrp.right');
+  for (const g of [...TB.pop.children].sort((a, b) => a.dataset.tbi - b.dataset.tbi)) bar.insertBefore(g, TB.more);
+  bar.insertBefore(TB.more, right || null);
+  const gs = [...bar.querySelectorAll(':scope > .tgrp')].filter(g => !g.classList.contains('right') && !g.classList.contains('keep'));
+  gs.forEach((g, i) => { g.dataset.tbi = i; });
   TB.more.style.display = 'none';
-  if (bar.scrollWidth <= bar.clientWidth + 1) return;
+  TB.pop.classList.remove('on');
+  const room = () => bar.scrollWidth <= bar.clientWidth + 1;
+  if (room()) return;
   TB.more.style.display = '';
-  const gs = [...bar.querySelectorAll(':scope > .tgrp')];
-  for (let i = gs.length - 1; i >= 2 && bar.scrollWidth > bar.clientWidth + 1; i--) TB.pop.prepend(gs[i]);
+  // (in their order, each that still fits stays: a wide group going into ⋯ doesn't take the small ones after it along)
+  for (const g of gs.slice(1)) TB.pop.appendChild(g);
+  for (const g of gs.slice(1)){
+    bar.insertBefore(g, TB.more);
+    if (!room()) TB.pop.appendChild(g);
+  }
 }
 new ResizeObserver(() => tbFit()).observe($('render'));
 addEventListener('load', () => setTimeout(tbFit, 50));
@@ -47,6 +65,20 @@ function otDraw(){
       .map(t => `<button class="ot-chip" data-type="${t}">${esc(otLabel(t).name)}</button>`).join('');
   $('ot-pick').onclick = e => { e.stopPropagation(); $('obj-tree').classList.toggle('open'); };
   for (const c of bar.querySelectorAll('.ot-chip')) c.onclick = () => showKind(c.dataset.type);
+  otTrim();
+}
+// at most two rows of chips, whatever the panel's width (the rest are in the picker)
+function otTrim(){
+  const bar = $('ot-bar');
+  if (!bar || !bar.offsetParent) return;
+  const chips = [...bar.querySelectorAll('.ot-chip')];
+  chips.forEach(c => { c.style.display = ''; });
+  const tops = [...new Set([$('ot-pick'), ...chips].map(c => c.offsetTop))].sort((a, b) => a - b);
+  if (tops.length > 2) chips.forEach(c => { if (c.offsetTop > tops[1]) c.style.display = 'none'; });
+}
+{
+  const ro = new ResizeObserver(() => otTrim());
+  for (const id of ['dock-left', 'dock-right']) ro.observe($(id));
 }
 {
   const _show = showKind;

@@ -34,6 +34,7 @@ import copy
 import vmad
 import fidmap
 import gamesettings
+import loadorder
 import pngio
 import home
 import land
@@ -2126,6 +2127,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(playtest.saves())
             if u.path == '/api/data':
                 return self.send({'files': data_files(gamedata.find_data_dir()), 'plugins_txt': plugins_txt_path()})
+            if u.path == '/api/loadorder':          # (the game's plugins.txt: loadorder.py; no loaded game needed)
+                return self.send(loadorder.read(gamedata.find_data_dir(), ACTIVE))
             # scripts (scripts.py): files in Data, not the loaded game; no lock, so a compile doesn't hold up the page
             if u.path == '/api/scripts':
                 return self.send(dict(scripts.listing(q.get('q', '')), status=scripts.status()))
@@ -2236,6 +2239,13 @@ class Handler(BaseHTTPRequestHandler):
                 if ED:
                     return self.send({'error': 'There are unsaved changes: Save first, so the pack has them.'}, code=400)
                 return self.send(release.pack(GD.data_dir, ACTIVE, str(body.get('version') or '1.0')))
+            if u.path in ('/api/loadorder', '/api/loadorder/putback'):
+                try:
+                    if u.path == '/api/loadorder/putback':
+                        return self.send(loadorder.put_back())
+                    return self.send(loadorder.write(body.get('plugins', []), gamedata.find_data_dir()))
+                except ValueError as e:
+                    return self.send({'error': str(e)}, code=400)
             if u.path in ('/api/script/save', '/api/script/compile', '/api/scripts/unpack'):
                 try:
                     return self.send(script_post(u.path, body))

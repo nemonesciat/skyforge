@@ -49,6 +49,9 @@ const ICONS = {
   plus: 'M12 5v14 M5 12h14',
   palette: 'M12 3a9 9 0 1 0 0 18c1.1 0 1.5-.9 1-1.8-.6-1-.3-2.2 1-2.2H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10z M7.5 11h.01 M10 7h.01 M15 7h.01',
   keyboard: 'M3 6h18v12H3z M7 10h.01 M11 10h.01 M15 10h.01 M7 14h10',
+  lock: 'M6 11h12v10H6z M8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+  grip: 'M9 6h.01 M15 6h.01 M9 12h.01 M15 12h.01 M9 18h.01 M15 18h.01',
+  order: 'M4 6h11 M4 12h11 M4 18h11 M19 4v16 M16.5 17.5L19 20l2.5-2.5',
   help: 'M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20z M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7v.5 M12 17h.01',
 };
 function icon(name, cls){
@@ -92,7 +95,7 @@ function dialog({title, body, buttons, width, onOpen}){
     }
     const key = e => {
       if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); close(null); }
-      else if (e.key === 'Enter' && !(e.target.tagName === 'TEXTAREA')){ const p = foot.querySelector('.primary'); if (p){ e.preventDefault(); p.click(); } }
+      else if (e.key === 'Enter' && !(e.target.tagName === 'TEXTAREA' || (e.target.dataset && 'noenter' in e.target.dataset))){ const p = foot.querySelector('.primary'); if (p){ e.preventDefault(); p.click(); } }
     };
     addEventListener('keydown', key, true);
     document.body.appendChild(back);

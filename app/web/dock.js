@@ -74,6 +74,7 @@ function dockPlace(){
       menu.onclick = e => { e.stopPropagation(); panelMenu(L[side].active, e); };
       strip.appendChild(menu);
       d.appendChild(strip);
+      requestAnimationFrame(() => dtabFit(strip));
     }
     ids.forEach((id, n) => {
       if (n && !tabbed) d.appendChild(hsplit(side, ids[n - 1], id));
@@ -231,6 +232,23 @@ function panelDrag(id, e){
     else dockSave();
   };
   addEventListener('pointermove', mv); addEventListener('pointerup', up);
+}
+
+// tabs that don't fit lose their icons (the others' first), then padding, then the others shrink: never a cut word
+// on the tab that's showing
+function dtabFit(strip){
+  if (!strip || !strip.isConnected) return;
+  const over = () => strip.scrollWidth > strip.clientWidth + 1;
+  strip.classList.remove('tight', 'tighter', 'tightest');
+  for (const c of ['tight', 'tighter', 'tightest']){
+    if (!over()) return;
+    strip.classList.add(c);
+  }
+}
+new ResizeObserver(() => document.querySelectorAll('.dtabs').forEach(dtabFit)).observe(document.body);
+for (const side of ['dock-left', 'dock-right']){
+  const d = document.getElementById(side);
+  if (d) new ResizeObserver(() => d.querySelectorAll('.dtabs').forEach(dtabFit)).observe(d);
 }
 
 // a floating panel keeps the size it's given by its corner

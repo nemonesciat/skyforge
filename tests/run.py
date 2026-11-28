@@ -1290,6 +1290,67 @@ def test_plugin_details_and_pack():
     assert '[b]Requirements[/b]' in open(os.path.join(rel, 'nexus.txt'), encoding='utf-8').read()
 
 
+def test_load_order():
+    """File > Load order on a made-up Data folder and plugins.txt (never the real ones): problems found (a master
+    off, one loading after), Sort by masters puts each after what it needs and moves nothing else, Save keeps the
+    old file in backups and writes '*' for the ones on, Put back restores it."""
+    import tempfile
+    import loadorder
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    data = os.path.join(out, 'Data')
+    os.makedirs(data)
+
+    def plugin(name, flags=0, masters=()):
+        subs = struct.pack('<4sHfiI', b'HEDR', 12, 1.71, 0, 0x800)
+        for m in masters:
+            b = m.encode() + b'\0'
+            subs += struct.pack('<4sH', b'MAST', len(b)) + b + struct.pack('<4sHQ', b'DATA', 8, 0)
+        with open(os.path.join(data, name), 'wb') as f:
+            f.write(struct.pack('<4sIIIIHH', b'TES4', len(subs), flags, 0, 0, 44, 0) + subs)
+    plugin('Base.esm', 1)
+    plugin('Lib.esp', 0, ['Base.esm'])
+    plugin('Mod.esp', 0, ['Base.esm', 'Lib.esp'])
+    plugin('Tiny.esp', 0x200)
+    txt = os.path.join(out, 'Skyrim Special Edition', 'plugins.txt')
+    os.makedirs(os.path.dirname(txt))
+    with open(txt, 'w', encoding='utf-8') as f:
+        f.write('# made by the test\n*Mod.esp\n*Lib.esp\nBase.esm\n*Gone.esp\n')
+    keep = os.environ.get('LOCALAPPDATA'), loadorder.BACKUPS, loadorder.busy_reason
+    os.environ['LOCALAPPDATA'] = out
+    loadorder.BACKUPS = os.path.join(out, 'backups')
+    loadorder.busy_reason = lambda: None
+    try:
+        got = loadorder.read(data)
+        rows = got['plugins']
+        assert [r['name'] for r in rows] == ['Mod.esp', 'Lib.esp', 'Base.esm', 'Gone.esp', 'Tiny.esp'], rows
+        by = {r['name']: r for r in rows}
+        assert by['Gone.esp']['missing'] and by['Tiny.esp']['light'] and not by['Tiny.esp']['on']
+        assert by['Base.esm']['master'] and by['Mod.esp']['masters'] == ['Base.esm', 'Lib.esp']
+        pr = loadorder.problems(rows)['plugins']
+        assert any('off' in t for t in pr['Mod.esp']) and any('loads after' in t for t in pr['Mod.esp'])
+        by['Base.esm']['on'] = True
+        s = loadorder.sort(rows)
+        assert [r['name'] for r in s] == ['Base.esm', 'Lib.esp', 'Mod.esp', 'Gone.esp', 'Tiny.esp'], s
+        assert not loadorder.problems(s)['plugins']
+        w = loadorder.write([r for r in s if not r['missing']], data)
+        assert w['written'] == 4 and w['backup']
+        lines = open(txt, encoding='utf-8').read().splitlines()
+        assert lines == ['# made by the test', '*Base.esm', '*Lib.esp', '*Mod.esp', 'Tiny.esp'], lines
+        try:
+            loadorder.write([{'name': 'A.esp'}, {'name': 'a.esp'}], data)
+            assert False, 'a plugin twice was written'
+        except ValueError:
+            pass
+        loadorder.put_back()
+        assert '*Gone.esp' in open(txt, encoding='utf-8').read()
+    finally:
+        if keep[0] is None:
+            os.environ.pop('LOCALAPPDATA', None)
+        else:
+            os.environ['LOCALAPPDATA'] = keep[0]
+        loadorder.BACKUPS, loadorder.busy_reason = keep[1], keep[2]
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

@@ -12,7 +12,7 @@ const S = {state: null, kind: null, cells: [], worldKey: '', openCell: null, ope
 const sep = {sep: true};
 const MENUS = [
   ['File', [
-    {label: 'New plugin…', run: () => newPlugin()},       // (no key, on purpose: the owner, a stray press mustn't start one)
+    {label: 'New plugin…', run: () => newPlugin()},       // (no key, on purpose: a stray press mustn't start one)
     {label: 'Data…', key: 'Ctrl+O', run: openData},
     sep,
     {label: 'Save', key: 'Ctrl+S', run: save, off: () => !S.edits || !S.edits.dirty},

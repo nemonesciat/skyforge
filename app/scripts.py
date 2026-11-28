@@ -1,6 +1,6 @@
 """Papyrus scripts the way the Creation Kit keeps them: sources in Data\\Source\\Scripts (the game's own come zipped in
 Data\\Scripts.zip and are unpacked only when the owner says so, as the CK asks), SKSE's in Data\\Scripts\\Source,
-compiled .pex in Data\\Scripts. Compiling runs the CK's own compiler as the CK does (docs/creation-kit-notes.md):
+compiled .pex in Data\\Scripts. Compiling runs the CK's own compiler as the CK does:
 
     "Papyrus Compiler\\PapyrusCompiler.exe" <name>.psc -f="TESV_Papyrus_Flags.flg" -i="<imports>" -o="<out>"
 

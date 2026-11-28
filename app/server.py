@@ -1,6 +1,6 @@
 """Skyforge's server: the game's data over HTTP for the page in web/ (http://127.0.0.1:8781/).
 
-Laid out the way the Creation Kit works (CLAUDE.md): File > Data chooses which plugins load and which one is the
+Laid out the way the Creation Kit works: File > Data chooses which plugins load and which one is the
 active file; the Cell View lists places, the Object Window lists the game's records by kind, the Render Window
 draws a place in 3D. This first draft reads and shows; editing and Save come next.
 

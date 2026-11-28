@@ -1,34 +1,49 @@
-# Skyforge (working name)
+# Skyforge
 
-A Skyrim Special Edition editor in the spirit of
-[Morrowind Workshop](https://github.com/nemonesciat/morrowind-workshop) and
-[FOLab](https://github.com/nemonesciat/folab): it reads the game's plugins, archives and meshes, lets you change
-places, land, items, people and quests in 3D and on a map, and saves your work as a plugin (.esp / .esl) the game
-loads like any other mod.
+An editor for Skyrim Special Edition that works the way the Creation Kit does, with a 3D view, cards for what you
+select and tools beyond the CK. Choose your plugins and active file in File › Data (or start a **New plugin**), build
+places, people, items, quests and dialogue, **Save** your plugin into Data, and try it in the game with **Play here**.
 
-**Status: first draft.** It reads the game and shows it the way the Creation Kit lays it out: File → Data
-(choose plugins and the active file), the Object Window, the Cell View, a 3D Render Window and each record's fields.
-In the Render Window you can move, rotate, scale, duplicate (Ctrl+D) and delete things, place new ones (drag a
-record from the Object Window), undo and redo, and **Save** (Ctrl+S) into the active file in Data, or a new plugin
-when there's none. The previous copy of a plugin is kept in `backups/` first. The plan is in `docs/skyforge-plan.md`.
+**Status: test builds.** Please report what goes wrong, and keep backups of plugins you care about.
 
-Saving writes into the game's Data folder as the Creation Kit does, but doesn't switch the plugin on: tick it in
-your mod manager or the game's launcher.
+## Download
 
-## Starting it
+Get the latest from [Releases](https://github.com/nemonesciat/skyforge/releases): **Skyforge Setup.exe** (an
+installer, no administrator rights) or the **portable** zip (unzip and start Skyforge.exe). Python comes with it.
 
-You need Skyrim Special Edition (Steam; Skyforge finds it in your Steam libraries, or set `SKYFORGE_DATA` to its
-Data folder) and Python 3.10 or newer for Windows. Nothing else to install.
+You need Windows 10 or 11 (64-bit) and Skyrim Special Edition or Anniversary Edition. Compiling Papyrus scripts also
+needs the Creation Kit (free, from Steam). Windows may say "Windows protected your PC" because the installer isn't
+signed: **More info › Run anyway**.
 
-Double-click **Start Skyforge.bat**. Skyforge reads the game (about ten seconds) and opens in your browser at
-http://127.0.0.1:8781/. Keep the black window open while you work.
+## What's in it
 
-Tests: `py -3 tests/run.py` (they read the game's files and never write to them).
+- **Like the Creation Kit:** File › Data picks masters and one active file; Save writes the real `.esp` / `.esl`
+  into Data, keeping the previous copy in `backups` and checking the new file before it replaces the old one.
+- **Render Window:** interiors and the open world, people with outfits and faces, snapping, grab, nudge, groups.
+- **Cards:** doors, locks, owners, containers, people, lights, scripts and their properties.
+- **Records in plain fields** for 50 record types, from weapons to quests, dialogue, AI packages and scenes.
+- **Quests and dialogue:** stages, objectives, aliases, fragments compiled with the CK's compiler; add a person's
+  lines from their card without leaving the 3D view.
+- **Places and ground:** new interiors and worldspaces, linked doors, terrain tools, height maps.
+- **Play here:** Skyrim starts where you're looking, with your unsaved edits; everything is put back after.
+- **Beyond the CK:** Changes panel, Health check, conflicts side by side, load order, Get ready to share.
 
 ## Your game is safe
 
-Skyforge never changes the game's own files (Skyrim.esm, the DLC, Creation Club content, the game's archives). Like
-the Creation Kit, it saves your plugin into Data when you press Save, and keeps the previous copy in `backups` first.
+Skyforge never changes the game's own files (Skyrim.esm, the DLC, Creation Club content, the game's archives). It
+writes your plugin, and what you ask for (File › Load order and Edit › Skyrim settings keep a backup of the file they
+change; Play here puts back what it changed when the game closes).
+
+## Running from source
+
+With Python 3.10 or newer for Windows: double-click **Start Skyforge.bat**, or `py -3 app\server.py`. It finds Skyrim
+in your Steam libraries (or asks), reads it, and opens at http://127.0.0.1:8781/. Standard library only.
+
+Tests: `py -3 tests\run.py` (they read the game's files and never write to them). Building the installer:
+[BUILDING.md](BUILDING.md).
+
+Made in the spirit of [Morrowind Workshop](https://github.com/nemonesciat/morrowind-workshop) and
+[FOLab](https://github.com/nemonesciat/folab).
 
 ## Licence
 
@@ -36,4 +51,5 @@ the Creation Kit, it saves your plugin into Data when you press Save, and keeps 
 [Creative Commons Attribution-NonCommercial 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (CC BY-NC 4.0):
 share and change them, with credit, but not for commercial purposes. Mods you make with Skyforge are yours. See
 [LICENSE](LICENSE) for the details and the third-party parts (three.js, the Cinzel and Inter fonts) with their own
-licences.
+licences. Not made by or affiliated with Bethesda Softworks; Skyrim is a trademark of Bethesda Softworks / ZeniMax
+Media.

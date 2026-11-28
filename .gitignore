@@ -13,3 +13,7 @@ packaging/out/
 recovery.json
 recovery.json.tmp
 play-restore.json
+
+# development notes: kept on the developer's machine, not published
+CLAUDE.md
+docs/

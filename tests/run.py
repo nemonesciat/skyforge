@@ -27,6 +27,28 @@ def game():
     return GD
 
 
+def check_cell_tables(p):
+    """Every world in plugin p has an OFST that finds each of its grid cells in p (as the game's own files do).
+    Returns how many cells it checked."""
+    import math
+    import struct
+    n, world = 0, None
+    for r, grp in p.walk():
+        if r.tag == 'WRLD':
+            f = p.fields(r)
+            assert 'OFST' in f, 'a world without its cell table'
+            o = struct.unpack_from('<%dI' % (len(f['OFST']) // 4), f['OFST'])
+            x0, y0 = [math.floor(v / 4096) for v in struct.unpack_from('<2f', f['NAM0'])]
+            x1, _y1 = [math.floor(v / 4096) for v in struct.unpack_from('<2f', f['NAM9'])]
+            world = (r.offset, x0, y0, x1 - x0 + 1, o)
+        elif r.tag == 'CELL' and world and any(t == tes4.G_EXT_SUBBLOCK for t, _l, _o in grp):
+            x, y = struct.unpack_from('<ii', p.fields(r)['XCLC'])
+            at, x0, y0, w, o = world
+            assert o[(y - y0) * w + (x - x0)] == r.offset - at, 'cell %d, %d not where the table says' % (x, y)
+            n += 1
+    return n
+
+
 def test_lz4_pure_python():
     """The standard-library LZ4 decoder agrees with an archive's file as read either way."""
     g = game()
@@ -191,6 +213,7 @@ def test_new_worldspace_round_trip():
     assert len(g2.grid(w)) == 16 and w in g2.world_persistent
     (c,) = outside.cells(g2, w, [(0, 0)], lambda cell: g2.refs(cell))
     assert c['water'] == 0.0 and set(c['land']['h']) == {512.0} and len(c['things']) == 1
+    assert check_cell_tables(g2.plugins[-1]) == 16
     for p in g2.plugins:
         p.close()
 
@@ -227,7 +250,7 @@ def test_ground_round_trip():
     assert any(l['key'] == g.key(snow) for l in L2['q'][0]['layers'])
     # (no master's OFST in the plugin's worlds: the game would look for the cells where it says, and not find them)
     mine = g2.plugins[-1]
-    assert all('OFST' not in mine.fields(r) for r, _grp in mine.walk() if r.tag == 'WRLD')
+    assert check_cell_tables(mine) >= 1
     # (the ground stored compressed, as all the game's own is)
     assert all(r.flags & tes4.COMPRESSED for r, _grp in mine.walk() if r.tag == 'LAND')
     for p in g2.plugins:

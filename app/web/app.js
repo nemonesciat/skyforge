@@ -287,6 +287,8 @@ async function send(path, body){
   const r = await post(path, body);
   if (r.error){ fail(r.error); throw new Error(r.error); }
   if (r.edits) showEdits(r.edits);
+  // (a change can change where a door leads: the cards are read again)
+  if (typeof cardsForget === 'function'){ cardsForget(); for (const k of Object.keys(CARD_NOW)) delete CARD_NOW[k]; }
   return r;
 }
 async function refresh(selectKeys){
@@ -503,6 +505,12 @@ setInterval(() => {
 const deg = r => Math.round(r * 180 / Math.PI * 100) / 100;
 async function showRecord(key, thing){
   const body = $('rec-body');
+  if (key.startsWith('+C')){
+    const c = (S.cells || []).find(x => x.id === key) || {};
+    body.innerHTML = `<div class="rc-head"><span class="badge">CELL</span><div><div class="rc-t">${esc(c.name || c.edid || key)}</div>` +
+      `<div class="rc-s">${esc(c.edid || '')} · yours, not saved yet</div></div></div><p class="note">A place of your own: Save writes it into your plugin. Right-click it in the Cell View to rename or delete it.</p>`;
+    return;
+  }
   if (key.startsWith('+') && !thing){ const g = W.byKey.get(key); thing = g && g.userData.thing; }
   try {
     // (a thing placed since the last Save has no record of its own yet: its base, with its place)
@@ -555,6 +563,7 @@ async function save(){
   await busy('Saving', async () => {
     const r = await post('/api/save', body);
     if (r.error){ fail('Not saved: ' + r.error); return; }
+    S.lastSave = r;
     toast('Saved ' + r.active + ': ' + r.changed + ' changed, ' + r.new + ' new' + (r.backup ? '. The previous copy is in backups' : ''), 'ok');
     S.reopenAfterLoad = S.openCell;
   });
@@ -566,7 +575,9 @@ async function saveAs(){
   await busy('Saving', async () => {
     const r = await post('/api/save', {as: true, name});
     if (r.error){ fail('Not saved: ' + r.error); return; }
+    S.lastSave = r;
     toast('Saved as ' + r.active, 'ok');
+    if (S.openCell && S.openCell.startsWith('+C') && r.places && r.places[S.openCell]){ S.reopenAfterLoad = r.places[S.openCell]; return; }
     S.reopenAfterLoad = S.openCell;
   });
 }

@@ -7,6 +7,7 @@ draws a place in 3D. This first draft reads and shows; editing and Save come nex
 Python standard library only. Run: py -3 app/server.py [--port N] [--no-browser]"""
 import json
 import os
+import re
 import shutil
 import struct
 import sys
@@ -226,13 +227,13 @@ def cell_things(fid):
         key = GD.key(r['ref'])
         e = ED.refs.get(key)
         if e:
-            out.append(thing(key, r['base'], e['p'], e['s'], 'removed' if e.get('removed') else 'moved',
-                             r['leads'], ckey))
+            leads = bool(e['tel']) if 'tel' in e else r['leads']
+            out.append(thing(key, r['base'], e['p'], e['s'], 'removed' if e.get('removed') else 'moved', leads, ckey))
         else:
             out.append(thing(key, r['base'], list(r['pos']) + list(r['rot']), r['scale'], '', r['leads'], ckey))
     for key, e in ED.new.items():
         if e['cell'] == ckey:
-            out.append(thing(key, GD.from_key(e['base']), e['p'], e['s'], 'new', False, ckey))
+            out.append(thing(key, GD.from_key(e['base']), e['p'], e['s'], 'new', bool(e.get('tel')), ckey))
     return out
 
 
@@ -248,6 +249,11 @@ def cell_block(fid):
 
 
 def cell(key):
+    if key.startswith('+C'):
+        info = place_info(key)
+        things = [thing(k, GD.from_key(e['base']), e['p'], e['s'], 'new', bool(e.get('tel')), key)
+                  for k, e in ED.new.items() if e['cell'] == key]
+        return dict(info, things=things)
     fid = GD.from_key(key)
     things = []
     for c in cell_block(fid):
@@ -291,8 +297,11 @@ def edit(body):
 
 def place(body):
     """New references of a base, in the open cell (outside: the grid cell each lands in)."""
-    opened = GD.from_key(body['cell'])
-    world = GD.ext_cells.get(opened)
+    own = body['cell'].startswith('+C')
+    if own and body['cell'] not in ED.places:
+        raise ValueError('That place is gone (undone or deleted).')
+    opened = body['cell'] if own else GD.from_key(body['cell'])
+    world = None if own else GD.ext_cells.get(opened)
     changes, keys = {}, []
     for it in body['items']:
         base = GD.from_key(it['base'])
@@ -305,7 +314,7 @@ def place(body):
             if c is None:
                 raise ValueError('There\'s no cell at %d, %d to put it in.' % (x, y))
         k = ED.new_key()
-        changes[k] = {'base': it['base'], 'cell': GD.key(c), 'p': [float(v) for v in it['p']],
+        changes[k] = {'base': it['base'], 'cell': c if own else GD.key(c), 'p': [float(v) for v in it['p']],
                       's': float(it.get('s', 1.0))}
         keys.append(k)
     ED.apply(body.get('label', 'Place'), changes)
@@ -425,6 +434,8 @@ def save(body):
     keep_recovery()
     STATE['loading'] = True
     threading.Thread(target=load, args=(loaded, name), daemon=True).start()
+    # (where each new place went: the page opens it again by its lasting key)
+    got['places'] = {k: '%s:%06X' % (name, f & 0xFFFFFF) for k, f in w.place_fid.items()}
     return dict(got, active=name)
 
 
@@ -465,7 +476,8 @@ def save_as(body):
     keep_recovery()
     STATE['loading'] = True
     threading.Thread(target=load, args=(loaded, new), daemon=True).start()
-    got.update(active=new, path=new_path, backup=None)
+    got.update(active=new, path=new_path, backup=None,
+               places={k: '%s:%06X' % (new, f & 0xFFFFFF) for k, f in w.place_fid.items()})
     return got
 
 
@@ -494,6 +506,186 @@ def play(body):
     return dict(got, play=dict(playtest.STATE))
 
 
+
+# ---------- places of the mod's own, renames and door links (edits.py: places, cellinfo, 'tel') ----------
+
+# what a new interior looks and sounds like at first: the lighting, acoustics and music of one of the game's own
+STYLES = [('house', 'A house', 'WhiterunBreezehome'), ('inn', 'An inn', 'RiverwoodSleepingGiantInn'),
+          ('hall', 'A great hall', 'WhiterunDragonsreach'), ('palace', 'A palace', 'SolitudeBluePalace'),
+          ('cave', 'A cave', 'StonyCreekCave01'), ('mine', 'A mine', 'EmbershardMine01'),
+          ('nordic', 'A Nordic ruin', 'BleakFallsBarrow01'), ('dwemer', 'A Dwemer ruin', 'Mzinchaleft01'),
+          ('fort', 'A fort', 'FortHraggstad01')]
+
+
+def styles():
+    have = {GD.edid(c).lower(): c for c in GD.interiors}
+    return [{'id': k, 'label': lab, 'cell': GD.key(have[e.lower()])} for k, lab, e in STYLES if e.lower() in have]
+
+
+def edid_from(name):
+    """An editor ID from a name: its words run together, letters and digits only, made unique."""
+    base = ''.join(w[:1].upper() + w[1:] for w in re.findall(r'[A-Za-z0-9]+', name)) or 'NewPlace'
+    if base[0].isdigit():
+        base = 'Cell' + base
+    taken = {GD.edid(c).lower() for c in GD.interiors} | {GD.edid(c).lower() for c in GD.ext_cells}
+    taken |= {pl['edid'].lower() for pl in ED.places.values()}
+    taken |= {ci['edid'].lower() for ci in ED.cellinfo.values()}
+    e, n = base, 2
+    while e.lower() in taken:
+        e, n = '%s%d' % (base, n), n + 1
+    return e
+
+
+def place_info(key):
+    """{edid, name, interior, world, own} for a cell key, one of the mod's own places included."""
+    if key.startswith('+C'):
+        pl = ED.places.get(key)
+        if pl is None:
+            raise KeyError('%s is gone (undone or deleted)' % key)
+        return {'id': key, 'edid': pl['edid'], 'name': pl.get('name', ''), 'interior': True, 'world': None, 'own': True}
+    fid = GD.from_key(key)
+    world = GD.ext_cells.get(fid)
+    xy = GD.cell_grid(fid) if world is not None else None
+    ci = ED.cellinfo.get('@' + key, {})
+    return {'id': key, 'edid': ci.get('edid', GD.edid(fid)), 'name': ci.get('name', GD.name(fid)),
+            'interior': fid in GD.interiors, 'world': GD.key(world) if world is not None else None,
+            'x': xy[0] if xy else None, 'y': xy[1] if xy else None, 'own': False}
+
+
+def _ref_state(key):
+    """A reference's whole edit state (unsaved edits first, else as the load order has it)."""
+    cur = ED.get(key)
+    if cur is not None:
+        return dict(cur)
+    if key.startswith('+'):
+        raise KeyError(key)
+    return _game_state(key)
+
+
+def new_place(body):
+    """A new interior: empty, looking like a style or like another interior. With `door` (a door in the open
+    place, and `arrive` in front of it): a door inside the new place too, the two linked both ways."""
+    name = (body.get('name') or 'New Place').strip()
+    like = body.get('like')
+    if not like and body.get('style'):
+        like = next((s['cell'] for s in styles() if s['id'] == body['style']), None)
+    key = ED.new_place_key()
+    changes = {key: {'kind': 'interior', 'edid': edid_from(body.get('edid') or name), 'name': name, 'like': like}}
+    inner = None
+    if body.get('door'):
+        outer = body['door']
+        o = _ref_state(outer)
+        base = (ED.new.get(outer) or {}).get('base') or GD.key(_base_of(outer))
+        inner = ED.new_key()
+        # the door inside stands at the new room's middle, facing in; you arrive a step in front of it
+        changes[inner] = {'base': base, 'cell': key, 'p': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 's': 1.0,
+                          'tel': {'door': outer, 'p': [float(x) for x in body['arrive']]}}
+        changes[outer] = dict(o, tel={'door': inner, 'p': [0.0, 96.0, 0.0, 0.0, 0.0, 0.0]})
+    ED.apply('New interior: ' + name, changes)
+    return {'key': key, 'door': inner, 'edits': ED.summary()}
+
+
+def _base_of(key):
+    fid = GD.from_key(key)
+    i, rec = GD.forms[fid]
+    return GD.to_global(i, struct.unpack_from('<I', GD.plugins[i].fields(rec)['NAME'])[0])
+
+
+def rename_place(body):
+    key, edid, name = body['id'], (body.get('edid') or '').strip(), body.get('name', '')
+    if edid and not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', edid):
+        raise ValueError('An editor ID is letters, digits and _ only, starting with a letter.')
+    if key.startswith('+C'):
+        pl = dict(ED.places[key])
+        pl['name'] = name
+        if edid and edid != pl['edid']:
+            pl['edid'] = edid_from(edid)
+        ED.apply('Rename ' + pl['edid'], {key: pl})
+    else:
+        info = place_info(key)
+        ED.apply('Rename ' + (edid or info['edid']), {'@' + key: {'edid': edid or info['edid'], 'name': name}})
+    return {'edits': ED.summary()}
+
+
+def delete_place(body):
+    """A place of the mod's own goes, with what was placed in it; doors elsewhere that led into it lose the link."""
+    key = body['id']
+    if not key.startswith('+C'):
+        raise ValueError('Only places of your own can be deleted: the game\'s are there for its quests and people.')
+    inside = {k for k, e in ED.new.items() if e['cell'] == key}
+    changes = {key: None}
+    for k in inside:
+        changes[k] = None
+    for k, e in list(ED.refs.items()) + list(ED.new.items()):
+        if k not in inside and e.get('tel') and e['tel']['door'] in inside:
+            # (back to where it led before: the game's own link, or none for a door of the mod's own)
+            back = {x: y for x, y in e.items() if x != 'tel'}
+            changes[k] = None if not k.startswith('+') and back == _game_state(k) else back
+    ED.apply('Delete ' + ED.places[key]['edid'], changes)
+    return {'edits': ED.summary()}
+
+
+def link_doors(body):
+    """Two doors leading to each other: a's link goes to b and arrives where b says, and back."""
+    a, b = body['a'], body['b']
+    if a['key'] == b['key']:
+        raise ValueError('Pick a second door: a door can\'t lead to itself.')
+    sa, sb = _ref_state(a['key']), _ref_state(b['key'])
+    changes = {a['key']: dict(sa, tel={'door': b['key'], 'p': [float(x) for x in b['arrive']]}),
+               b['key']: dict(sb, tel={'door': a['key'], 'p': [float(x) for x in a['arrive']]})}
+    ED.apply('Link doors', changes)
+    return {'edits': ED.summary()}
+
+
+def unlink_door(body):
+    key = body['key']
+    s = _ref_state(key)
+    tel = s.get('tel')
+    if tel is None and 'tel' not in s:
+        c = refinfo.card(GD, key) if not key.startswith('+') else {}
+        tel = c.get('teleport') and {'door': c['teleport']['door']}
+    changes = {key: dict(s, tel=None)}
+    other = tel and tel.get('door')
+    if other:
+        try:
+            so = _ref_state(other)
+            back = so.get('tel') if 'tel' in so else (refinfo.card(GD, other).get('teleport') if not other.startswith('+') else None)
+            if back and back.get('door') == key:
+                changes[other] = dict(so, tel=None)
+        except (KeyError, ValueError):
+            pass
+    ED.apply('Unlink door', changes)
+    return {'edits': ED.summary()}
+
+
+def card(key):
+    """A thing's card, with the unsaved edits laid over: where an edited or new door now leads."""
+    if key.startswith('+'):
+        e = ED.new.get(key)
+        if e is None:
+            raise KeyError(key)
+        c = {'type': 'REFR', 'key': key, 'edid': '', 'base': refinfo.base_card(GD, GD.from_key(e['base'])),
+             'cell': e['cell'], 'linked': [], 'scripts': []}
+        tel = e.get('tel')
+    else:
+        c = refinfo.card(GD, key)
+        e = ED.refs.get(key)
+        if not e or 'tel' not in e:
+            return c
+        tel = e['tel']
+    c.pop('teleport', None)
+    if tel:
+        d = tel['door']
+        cell = ED.new[d]['cell'] if d.startswith('+') and d in ED.new else None
+        if cell is None and not d.startswith('+'):
+            fid = GD.from_key(d)
+            cell = GD.key(refinfo.where_to_open(GD, GD.ref_cell[fid], tel['p'])) if fid in GD.ref_cell else None
+        info = place_info(cell) if cell else {}
+        c['teleport'] = {'door': d, 'p': tel['p'], 'cell': cell, 'cell_name': info.get('name') or info.get('edid', ''),
+                         'interior': info.get('interior', True)}
+    return c
+
+
 def cells(world=None):
     """The Cell View: interiors, or one worldspace's cells by grid."""
     out = []
@@ -505,8 +697,13 @@ def cells(world=None):
         out.sort(key=lambda c: (c['x'], c['y']))
     else:
         for c in GD.interiors:
-            out.append({'id': GD.key(c), 'edid': GD.edid(c), 'name': GD.name(c), 'plugin': fname(GD.forms[c][0])})
+            ci = ED.cellinfo.get('@' + GD.key(c), {})
+            out.append({'id': GD.key(c), 'edid': ci.get('edid', GD.edid(c)), 'name': ci.get('name', GD.name(c)),
+                        'plugin': fname(GD.forms[c][0]), 'renamed': bool(ci)})
         out.sort(key=lambda c: c['edid'].lower())
+        own = [{'id': k, 'edid': pl['edid'], 'name': pl.get('name', ''), 'plugin': 'yours, not saved yet', 'own': True}
+               for k, pl in ED.places.items() if pl['kind'] == 'interior']
+        out = sorted(own, key=lambda c: c['edid'].lower()) + out
     return out
 
 
@@ -651,12 +848,9 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == '/api/record':
                     return self.send(record(q['key']))
                 if u.path == '/api/cellinfo':
-                    fid = GD.from_key(q['id'])
-                    world = GD.ext_cells.get(fid)
-                    xy = GD.cell_grid(fid) if world is not None else None
-                    return self.send({'id': q['id'], 'edid': GD.edid(fid), 'name': GD.name(fid),
-                                      'interior': fid in GD.interiors, 'world': GD.key(world) if world is not None else None,
-                                      'x': xy[0] if xy else None, 'y': xy[1] if xy else None})
+                    return self.send(place_info(q['id']))
+                if u.path == '/api/styles':
+                    return self.send(styles())
                 if u.path == '/api/outside':
                     w = GD.from_key(q['world'])
                     xys = [tuple(int(n) for n in s.split(',')) for s in q['xy'].split(';') if s]
@@ -667,7 +861,7 @@ class Handler(BaseHTTPRequestHandler):
                     stamp = '|'.join(GD.names)
                     return self.send(outside.map_png(GD, q['id'], stamp), 'image/png', cache=True)
                 if u.path == '/api/card':
-                    return self.send(refinfo.card(GD, q['key']))
+                    return self.send(card(q['key']))
                 if u.path == '/api/mesh':
                     return self.send(mesh(q['path']), cache=True)
                 if u.path == '/api/actor':
@@ -710,6 +904,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
+                            '/api/place/new': new_place, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:
                     got = changing[u.path](body)

@@ -61,6 +61,7 @@ class Writer:
         self.author, self.description = author, description
         self.warnings = []
         self.rename_cells = {}      # {global CELL: editor ID} given to cells copied in (Play here names one for coc)
+        self.retitle = {}           # {global CELL: name} likewise
 
     # ---------- which files this plugin needs ----------
 
@@ -85,18 +86,27 @@ class Writer:
                 raise CantSave('Skyforge can\'t copy %s %s safely yet: it has %s.' % (rec.tag, gd.key(g), e))
         return i, rec, out
 
+    def _cell_of(self, key):
+        """A cell key: a place of the mod's own ('+C…') stays a key; a game cell becomes its global form ID."""
+        return key if key.startswith('+C') else self.gd.from_key(key)
+
     def plan(self):
-        """What to write: (references to change, new references, cells, worlds), and the files needed as masters."""
+        """What to write: references to change, new references, places, renamed cells, cells and worlds, and the
+        files needed as masters."""
         gd, ed = self.gd, self.edits
-        changed = []                    # (global ref, entry)
-        for key, entry in ed.refs.items():
-            changed.append((gd.from_key(key), entry))
-        new = [(k, e) for k, e in ed.new.items()]
+        changed = [(gd.from_key(key), entry) for key, entry in ed.refs.items()]
+        new = list(ed.new.items())
+        places = list(ed.places.items())
+        renamed = [(gd.from_key(k[1:]), v) for k, v in ed.cellinfo.items()]
         cells = set()
-        for g, _e in changed:
-            cells.add(gd.ref_cell[g])
+        for g, e in changed:
+            cells.add(self._home_cell(gd.ref_cell[g], e, gd.forms[g][1].flags))
         for _k, e in new:
-            cells.add(gd.from_key(e['cell']))
+            c = self._cell_of(e['cell'])
+            if not isinstance(c, str):
+                cells.add(self._home_cell(c, e, 0))
+        for g, _v in renamed:
+            cells.add(g)
         worlds = set()
         persistent_of = {c: w for w, c in gd.world_persistent.items()}
         for c in cells:
@@ -116,9 +126,28 @@ class Writer:
                 self._copy_fields(g, record)
         for _k, e in new:
             need.add(self._owner(gd.from_key(e['base'])))
+        for _k, e in list(ed.refs.items()) + new:
+            tel = e.get('tel')
+            if tel and not tel['door'].startswith('+'):
+                need.add(self._owner(gd.from_key(tel['door'])))
+        for _k, pl in places:
+            like = pl.get('like')
+            if like:
+                need.add(self._owner(gd.from_key(like)))
+                self._copy_fields(gd.from_key(like), record)
         need.discard(self.ai)
         self.changed, self.new, self.cells, self.worlds, self.persistent_of = changed, new, cells, worlds, persistent_of
+        self.places, self.renamed = places, renamed
         return need
+
+    def _home_cell(self, cell, entry, flags):
+        """Where a reference is written: a linked door outside goes in its world's always-loaded cell, as the
+        game keeps every persistent reference of a worldspace."""
+        gd = self.gd
+        persistent = bool(flags & tes4.PERSISTENT) or bool(entry.get('tel'))
+        if persistent and cell in gd.ext_cells:
+            return gd.world_persistent.get(gd.ext_cells[cell], cell)
+        return cell
 
     def _ours(self, g):
         """Whether the record that wins for form g is the active file's own copy (it's in the tree already)."""
@@ -178,6 +207,9 @@ class Writer:
         i, rec, fields = self._copy_fields(g, self.local)
         if g in self.rename_cells:
             fields = [('EDID', self.rename_cells[g].encode('ascii') + b'\0')] + [(t, b) for t, b in fields if t != 'EDID']
+        if g in self.retitle:
+            fields = [(t, b) for t, b in fields if t != 'FULL']
+            fields.insert(1, ('FULL', self.retitle[g].encode('cp1252', 'replace') + b'\0'))
         head = struct.pack('<4sIII', rec.tag.encode(), 0, rec.flags & ~tes4.COMPRESSED, self.local(g)) + \
             _flags_version(self.gd, i, rec)
         return plugintree.Rec(rec.tag, rec.flags & ~tes4.COMPRESSED, self.local(g), head, fidmap.encode(fields))
@@ -230,14 +262,51 @@ class Writer:
             return kids_group
         return self._find_kids_after(holder, rec, tes4.G_CELL_CHILDREN, self.local(c))
 
+    def _place_children(self, key):
+        """The children group of a place of the mod's own (its CELL made on first need)."""
+        fid = self.place_fid[key]
+        hit = self.byform.get(fid)
+        if hit:
+            return self._find_kids_after(hit[1], hit[0], tes4.G_CELL_CHILDREN, fid)
+        pl = self.edits.places[key]
+        fields = []
+        if pl.get('like'):
+            _i, _rec, fields = self._copy_fields(self.gd.from_key(pl['like']), self.local)
+            # (its look and sound; not whose it is, where it is or what it's part of)
+            fields = [(t, b) for t, b in fields if t in ('DATA', 'XCLL', 'LTMP', 'LNAM', 'XCAS', 'XCMO', 'XCIM', 'XCWT', 'XCLW')]
+        if not any(t == 'DATA' for t, _b in fields):
+            fields.insert(0, ('DATA', struct.pack('<H', 0x1)))
+        fields = [('EDID', pl['edid'].encode('ascii') + b'\0'), ('FULL', (pl.get('name') or '').encode('cp1252', 'replace') + b'\0')] + fields
+        rec = plugintree.Rec.new('CELL', 0, fid, fidmap.encode(fields))
+        obj = fid & 0xFFFFFF
+        block = self._sub(self.tree.top('CELL', ORDER), tes4.G_INT_BLOCK, obj % 10)
+        sub = self._sub(block, tes4.G_INT_SUBBLOCK, (obj // 10) % 10)
+        sub.kids.append(rec)
+        self.byform[fid] = (rec, sub)
+        return self._find_kids_after(sub, rec, tes4.G_CELL_CHILDREN, fid)
+
     def _ref_group(self, c, persistent):
+        if isinstance(c, str):
+            kids = self._place_children(c)
+            return self._sub(kids, tes4.G_CELL_PERSISTENT if persistent else tes4.G_CELL_TEMPORARY, self.place_fid[c], front=persistent)
         kids = self._cell_children(c)
         return self._sub(kids, tes4.G_CELL_PERSISTENT if persistent else tes4.G_CELL_TEMPORARY,
                          self.local(c), front=persistent)
 
-    @staticmethod
-    def _set_place(fields, entry):
-        """DATA (position, turn) and XSCL (scale) as the entry has them; XSCL goes when the scale is 1."""
+    def _door_fid(self, key):
+        """A door's form ID as this plugin writes it: one placed in these edits, or one the load order has."""
+        return self.made[key] if key.startswith('+') else self.local(self.gd.from_key(key))
+
+    def _set_place(self, fields, entry):
+        """DATA (position, turn) and XSCL (scale) as the entry has them; XSCL goes when the scale is 1. A link
+        ('tel') sets XTEL (where it leads and where you arrive) or, None, takes it away."""
+        if 'tel' in entry:
+            fields = [(t, b) for t, b in fields if t != 'XTEL']
+            tel = entry['tel']
+            if tel:
+                xtel = struct.pack('<I6fI', self._door_fid(tel['door']), *[float(v) for v in tel['p']], 0)
+                at = next((n for n, (t, _b) in enumerate(fields) if t in ('XSCL', 'DATA')), len(fields))
+                fields.insert(at, ('XTEL', xtel))
         p = [float(v) for v in entry['p']]
         if entry.get('removed'):
             p[2] = SUNK_Z
@@ -286,10 +355,34 @@ class Writer:
         ids = [f & 0xFFFFFF for f in self.byform if f >> 24 == len(self.masters)]
         next_id = max([next_id, LIGHT_FIRST] + [x + 1 for x in ids])
 
+        # form IDs for what's new, first: links may point at a door placed in these same edits
+        made, self.place_fid = {}, {}
+        for key, _pl in sorted(self.places):
+            self.place_fid[key] = own | next_id
+            next_id += 1
+        for key, _e in sorted(self.new, key=lambda kv: kv[0]):
+            made[key] = own | next_id
+            next_id += 1
+        self.made = made
+
+        # renamed places of the load order: their record with the new editor ID and name
+        for g, v in self.renamed:
+            if self._ours(g):
+                r, _holder = self.byform[self.local(g)]
+                fields = [(t, b) for t, b in tes4.iter_subrecords(r.data()) if t not in ('EDID', 'FULL')]
+                r.set_data(fidmap.encode([('EDID', v['edid'].encode('ascii') + b'\0'),
+                                          ('FULL', v.get('name', '').encode('cp1252', 'replace') + b'\0')] + fields))
+            else:
+                self.rename_cells[g] = v['edid']
+                self.retitle[g] = v.get('name', '')
+                self._cell_children(g)
+        for key, _pl in self.places:
+            self._place_children(key)
+
         # references the load order has: change, override or disable
         for g, entry in self.changed:
             i, rec = gd.forms[g]
-            persistent = bool(rec.flags & tes4.PERSISTENT)
+            persistent = bool(rec.flags & tes4.PERSISTENT) or bool(entry.get('tel'))
             if self._ours(g):
                 r, holder = self.byform[self.local(g)]
                 own_new = (g >> 24) == self.ai
@@ -302,28 +395,28 @@ class Writer:
                 head = struct.pack('<4sIII', rec.tag.encode(), 0, rec.flags & ~tes4.COMPRESSED, self.local(g)) + \
                     _flags_version(gd, i, rec)
                 r = plugintree.Rec(rec.tag, rec.flags & ~tes4.COMPRESSED, self.local(g), head, b'')
-                self._ref_group(gd.ref_cell[g], persistent).kids.append(r)
+                self._ref_group(self._home_cell(gd.ref_cell[g], entry, rec.flags), persistent).kids.append(r)
                 self.byform[self.local(g)] = (r, None)
             rflags = r.flags | INITIALLY_DISABLED if entry.get('removed') else r.flags
+            if persistent:
+                rflags |= tes4.PERSISTENT
             r.set_data(fidmap.encode(self._set_place(fields, entry)), rflags)
 
         # new references
-        made = {}
         for key, e in sorted(self.new, key=lambda kv: kv[0]):
-            fid = own | next_id
-            next_id += 1
+            fid = made[key]
             base = gd.from_key(e['base'])
             tag = 'ACHR' if gd.forms[base][1].tag == 'NPC_' else 'REFR'
             data = fidmap.encode(self._set_place([('NAME', struct.pack('<I', self.local(base)))], e))
-            r = plugintree.Rec.new(tag, 0, fid, data)
-            self._ref_group(gd.from_key(e['cell']), False).kids.append(r)
-            made[key] = fid
+            persistent = bool(e.get('tel'))
+            r = plugintree.Rec.new(tag, tes4.PERSISTENT if persistent else 0, fid, data)
+            cell = self._cell_of(e['cell'])
+            self._ref_group(cell if isinstance(cell, str) else self._home_cell(cell, e, 0), persistent).kids.append(r)
         if self.light and next_id - 1 > LIGHT_LAST:
             raise CantSave('A light plugin (ESL) holds at most %d new records; this one would have %d.'
                            % (LIGHT_LAST - LIGHT_FIRST + 1, next_id - LIGHT_FIRST))
         self.tree.header.flags = flags if self.exists else (tes4.LIGHT if self.light else 0)
         self.tree.header.raw = self._header_data(self.tree.count(), next_id, old_head)
-        self.made = made
         return made
 
     def write(self):

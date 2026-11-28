@@ -6,7 +6,7 @@
 // open place, selects it). The right-click menu gains the entries each kind needs.
 const CARDS = {};
 async function cardFor(key){
-  if (!key || key.startsWith('+')) return null;
+  if (!key || key.startsWith('+C')) return null;
   if (!CARDS[key]) CARDS[key] = get('/api/card?key=' + encodeURIComponent(key)).catch(() => { delete CARDS[key]; return null; });
   return CARDS[key];
 }
@@ -87,7 +87,7 @@ function refCards(c){
     await _show(key, thing);
     const body = $('rec-body');
     const ref = thing && !thing.key.startsWith('+') ? thing.key : key;
-    const c = await cardFor(ref.startsWith('+') ? (thing && thing.bkey) : ref);
+    const c = await cardFor(ref);
     if (!c || !body.isConnected) return;
     const isRef = 'base' in c && c.type !== 'NPC_' && !!c.cell;
     let html = isRef ? refCards(c) + baseCards(c.base) + scriptCards(c.scripts, 'Scripts on this one') + scriptCards(c.base && c.base.scripts)
@@ -128,7 +128,7 @@ async function goThrough(key, other){
 // keep the selected thing's card ready, so the right-click menu knows its links at once
 (() => {
   const _on = W.onSelect;
-  W.onSelect = things => { _on(things); if (things.length === 1 && !things[0].key.startsWith('+')) cardFor(things[0].key); };
+  W.onSelect = things => { _on(things); if (things.length === 1) cardFor(things[0].key); };
 })();
 
 // what each kind of thing gets in the right-click menu

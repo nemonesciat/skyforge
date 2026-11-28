@@ -1,8 +1,15 @@
 """The edits made since the last Save, with undo and redo.
 
-    refs: {ref key: {'p': [x, y, z, rx, ry, rz], 's': scale, 'removed': bool}}  a reference the load order has,
-          as it should be now (whole, not just what changed)
-    new:  {'+000800': {'base': base key, 'cell': cell key, 'p': [...], 's': scale}}  references placed since
+    refs:   {ref key: {'p': [x, y, z, rx, ry, rz], 's': scale, 'removed': bool, 'tel'?: link}}  a reference the
+            load order has, as it should be now (whole, not just what changed)
+    new:    {'+000800': {'base': base key, 'cell': cell key, 'p': [...], 's': scale, 'tel'?: link}}  references placed
+    places: {'+C000801': {'kind': 'interior', 'edid', 'name', 'like': cell key or None}}  places of the mod's own (a
+            new interior, empty or a copy of `like`'s cell record: its light, sound, owner), or
+            {'kind': 'world', 'edid', 'name', 'size': n, 'height': h, 'water': w}  a new worldspace of n x n cells
+    cellinfo: {'@' + cell key: {'edid', 'name'}}  a place the load order has, renamed
+
+    link 'tel': {'door': door key (a game ref or a '+' one), 'p': [x, y, z, rx, ry, rz]} where it leads and where you
+    arrive; None takes a link away.
 
 A step of undo keeps each key's state before the step (None: it wasn't there). Save writes all of it into the active
 file (espwrite.py), and after the game is loaded again with the new file the edits start empty."""
@@ -13,18 +20,27 @@ class Edits:
     def __init__(self):
         self.refs = {}
         self.new = {}
+        self.places = {}
+        self.cellinfo = {}
         self.next = 0x800
         self.undo = []          # (label, {key: state before})
         self.redo = []          # (label, {key: state after undo, i.e. before redo})
 
     def __bool__(self):
-        return bool(self.refs or self.new)
+        return bool(self.refs or self.new or self.places or self.cellinfo)
+
+    def _where(self, key):
+        if key.startswith('+C'):
+            return self.places
+        if key.startswith('@'):
+            return self.cellinfo
+        return self.new if key.startswith('+') else self.refs
 
     def get(self, key):
-        return (self.new if key.startswith('+') else self.refs).get(key)
+        return self._where(key).get(key)
 
     def _put(self, key, state):
-        where = self.new if key.startswith('+') else self.refs
+        where = self._where(key)
         if state is None:
             where.pop(key, None)
         else:
@@ -32,6 +48,11 @@ class Edits:
 
     def new_key(self):
         k = '+%06X' % self.next
+        self.next += 1
+        return k
+
+    def new_place_key(self):
+        k = '+C%06X' % self.next
         self.next += 1
         return k
 
@@ -60,14 +81,16 @@ class Edits:
         return self._swap(self.redo, self.undo)
 
     def to_json(self):
-        return {'refs': self.refs, 'new': self.new, 'next': self.next}
+        return {'refs': self.refs, 'new': self.new, 'places': self.places, 'cellinfo': self.cellinfo, 'next': self.next}
 
     @classmethod
     def from_json(cls, d):
         e = cls()
         e.refs, e.new, e.next = d.get('refs', {}), d.get('new', {}), d.get('next', 0x800)
+        e.places, e.cellinfo = d.get('places', {}), d.get('cellinfo', {})
         return e
 
     def summary(self):
-        return {'changed': len(self.refs), 'new': len(self.new), 'dirty': bool(self),
+        return {'changed': len(self.refs) + len(self.cellinfo), 'new': len(self.new) + len(self.places),
+                'places': len(self.places), 'dirty': bool(self),
                 'undo': self.undo[-1][0] if self.undo else None, 'redo': self.redo[-1][0] if self.redo else None}

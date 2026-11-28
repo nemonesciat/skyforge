@@ -131,6 +131,43 @@ def test_save_round_trip():
         p.close()
 
 
+def test_places_and_links_round_trip():
+    """A new interior (lit like Breezehome) with a door linked both ways to the Bannered Mare's front door, and the
+    Mare renamed: written to a temporary folder, read back on top of the game."""
+    import struct
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    mare = next(c for c in g.interiors if g.edid(c) == 'WhiterunBanneredMare')
+    breeze = next(c for c in g.interiors if g.edid(c) == 'WhiterunBreezehome')
+    mdoor = next(r for r in g.refs(mare) if r['leads'])
+    ed = edits.Edits()
+    pk, dk, mk = ed.new_place_key(), ed.new_key(), g.key(mdoor['ref'])
+    st = {'p': list(mdoor['pos']) + list(mdoor['rot']), 's': mdoor['scale'], 'removed': False}
+    ed.apply('All', {pk: {'kind': 'interior', 'edid': 'SkyforgeTestHall', 'name': 'Test Hall', 'like': g.key(breeze)},
+                     dk: {'base': g.key(mdoor['base']), 'cell': pk, 'p': [0, 0, 0, 0, 0, 0], 's': 1.0,
+                          'tel': {'door': mk, 'p': [1, 2, 3, 0, 0, 0]}},
+                     mk: dict(st, tel={'door': dk, 'p': [0, 80, 0, 0, 0, 0]}),
+                     '@' + g.key(mare): {'edid': 'WhiterunBanneredMareX', 'name': 'The Banner'}})
+    espwrite.Writer(g, ed, 'Places.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Places.esp')])
+    hall = next(c for c in g2.interiors if g2.edid(c) == 'SkyforgeTestHall')
+    assert g2.name(hall) == 'Test Hall' and 'XCLL' in g2.fields(hall)
+    (nd,) = [r for r in g2.refs(hall)]
+    i, r = g2.forms[nd['ref']]
+    assert r.flags & tes4.PERSISTENT
+    assert g2.to_global(i, struct.unpack_from('<I', g2.plugins[i].fields(r)['XTEL'])[0]) == mdoor['ref']
+    i, r = g2.forms[mdoor['ref']]
+    assert g2.to_global(i, struct.unpack_from('<I', g2.plugins[i].fields(r)['XTEL'])[0]) == nd['ref']
+    assert g2.edid(mare) == 'WhiterunBanneredMareX' and g2.name(mare) == 'The Banner'
+    for p in g2.plugins:
+        p.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

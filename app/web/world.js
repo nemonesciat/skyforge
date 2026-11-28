@@ -35,9 +35,10 @@ function material(tex, alpha, double, shaded, glow){
   if (!tex && alpha === 'skin') return W.mats[k] = W.mats[k] || new T.MeshLambertMaterial({color: 0xc8a888});
   if (W.mats[k]) return W.mats[k];
   if (alpha === 'fx'){                        // (an effect: light rays, glows, mist: drawn as a soft added light, as the game does)
-    const m = new T.MeshBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false,
+    const m = new T.MeshBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false,
                                        blending: T.AdditiveBlending, side: T.DoubleSide, vertexColors: !!shaded});
     if (tex) texture(tex).then(t => { if (t){ m.map = t; m.needsUpdate = true; } });
+    m.userData.fx = true;
     return W.mats[k] = m;
   }
   // plain sand colour until the texture arrives (and for the few shapes that have none)
@@ -498,6 +499,7 @@ function setTransform(g, t){
 // what kind of thing it is, for the View panel's switches
 function thingKind(t){
   if (t.marker) return 'markers';
+  if (t.fx) return 'effects';
   if (t.tree) return 'scenery';
   const m = (t.model || '').toLowerCase();
   if (t.type === 'NPC_') return 'people';
@@ -511,6 +513,7 @@ function thingKind(t){
   return 'buildings';
 }
 function thingVisible(t){
+  if (t.fx && !W.show.fx) return false;
   if (W.show.kinds && W.show.kinds[thingKind(t)] === false && thingKind(t) !== 'markers') return false;
   if (W.show.onlyMine && !t.state) return false;
   return (!t.marker || W.show.markers) && (t.state !== 'removed' || W.show.removed) && !W.hidden.has(t.key);
@@ -528,6 +531,8 @@ async function addThing(t, token){
   const {parts, scale} = await thingParts(t);
   if (token !== W.token || !g.parent){ ready(); return g; }
   if (scale !== 1){ g.userData.bodyScale = scale; setTransform(g, t); }
+  // (made only of effects, smoke, fire, sparks: an Effects thing, shown only when Effects is on)
+  if (parts.length && parts.every(p => p[1].userData && p[1].userData.fx)){ t.fx = true; g.visible = thingVisible(t); }
   for (const [geo, mat, blend] of parts){ const m = new T.Mesh(geo, mat); if (blend) m.renderOrder = 1; g.add(m); }
   ready();
   if (t.state === 'removed') ghostly(g, true);
@@ -607,7 +612,12 @@ function standAt(at){
 // the cell again as the server now has it (after an undo, say): move, add and drop what differs
 function syncCell(things){
   const seen = new Set();
-  for (const t of things){ seen.add(t.key); const g = W.byKey.get(t.key); if (!g || JSON.stringify(g.userData.thing) !== JSON.stringify(t)) updateThing(t); }
+  // (what the view learnt itself, that a thing is only effects, isn't a difference from the server's copy)
+  const same = (a, b) => JSON.stringify(Object.assign({}, a, {fx: undefined})) === JSON.stringify(Object.assign({}, b, {fx: undefined}));
+  for (const t of things){
+    seen.add(t.key); const g = W.byKey.get(t.key);
+    if (!g || !same(g.userData.thing, t)) updateThing(t);
+  }
   for (const k of [...W.byKey.keys()]) if (!seen.has(k)) dropThing(k);
 }
 

@@ -44,6 +44,7 @@ const MENUS = [
     {label: 'Markers', key: 'M', checked: () => W.show.markers, run: () => toggleShow('markers')},
     {label: 'The game\'s lights', checked: () => W.gameLight, run: toggleLight},
     {label: 'Deleted references', checked: () => !!W.show.removed, run: () => toggleShow('removed')},
+    {label: 'Effects (smoke, fire, sparks)', checked: () => !!W.show.fx, run: () => toggleShow('fx')},
     {label: 'Show hidden things', run: () => { showHidden(); toast('Everything hidden is shown again'); }},
     {label: 'Mouse', sub: () => [['skyforge', 'Skyforge'], ['ck', 'Creation Kit'], ['blender', 'Blender']].map(([k, l]) => ({label: l, checked: () => HP.mouse === k, run: () => { HP.mouse = k; hpSave(); toast('Mouse: ' + l); }}))},
     sep,
@@ -248,7 +249,14 @@ function recent(id, name){
   r = [{id, name}].concat(r.filter(x => x.id !== id)).slice(0, 6);
   localStorage.setItem('skyforge-places', JSON.stringify(r));
 }
-async function openCellView(id){
+// opts: {at: {p, facing} where to stand (a door's arrival point), select: a key to select once it's drawn,
+// back: false not to keep where the view was for Back (Alt+←)}
+async function openCellView(id, opts){
+  opts = opts || {};
+  if (S.openCell && opts.back !== false && W.cam){
+    (S.history = S.history || []).push({id: S.openCell, p: W.cam.position.toArray(), yaw: W.yaw, pitch: W.pitch});
+    if (S.history.length > 30) S.history.shift();
+  }
   S.openCell = id;
   showWelcome(false);
   $('ov-t').textContent = 'Opening…'; $('ov-s').textContent = '';
@@ -259,8 +267,17 @@ async function openCellView(id){
     $('ov-s').textContent = (c.name ? c.edid + ' · ' : '') + id + (c.interior ? '' : ' · with the cells round it');
     recent(id, S.openName);
     drawCells();
-    await openCell(c, (n, of) => { $('st-load').textContent = n < of ? 'Drawing ' + n + ' of ' + of : c.things.length + ' things'; });
+    const drawn = openCell(c, (n, of) => { $('st-load').textContent = n < of ? 'Drawing ' + n + ' of ' + of : c.things.length + ' things'; }, opts.at);
+    if (opts.select) setTimeout(() => { if (W.byKey.has(opts.select)) select([opts.select]); }, 300);
+    await drawn;
+    if (opts.view){ W.cam.position.fromArray(opts.view.p); W.yaw = opts.view.yaw; W.pitch = opts.view.pitch; }
   });
+}
+// back to where the view was before the last place was opened (through a door, say)
+async function goBack(){
+  const h = (S.history || []).pop();
+  if (!h){ toast('Nowhere to go back to'); return; }
+  await openCellView(h.id, {back: false, view: h});
 }
 
 // ---------- editing: each change is one Undo step on the server, then the place is redrawn as it is ----------

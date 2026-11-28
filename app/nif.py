@@ -15,7 +15,7 @@ What changed since New Vegas:
 import struct
 
 VERSION = 0x14020007
-NODE_TYPES = {'NiNode', 'BSFadeNode', 'BSLeafAnimNode', 'BSMultiBoundNode', 'BSOrderedNode', 'BSValueNode',
+NODE_TYPES = {'NiNode', 'BSFadeNode', 'BSFaceGenNiNode', 'BSLeafAnimNode', 'BSMultiBoundNode', 'BSOrderedNode', 'BSValueNode',
               'BSBlastNode', 'BSDamageStage', 'BSRangeNode', 'BSDebrisNode', 'BSMasterParticleSystem',
               'NiBillboardNode', 'NiSwitchNode', 'NiLODNode', 'BSTreeNode', 'NiBSAnimationNode', 'NiBSParticleNode'}
 OLD_GEOM = {'NiTriShape', 'NiTriStrips', 'BSLODTriShape'}
@@ -388,6 +388,93 @@ _PARSERS.update({
 EXACT = {_node, _old_geometry, _geometry_data, _texset, _alpha}
 
 
+def tex_path(p):
+    """A texture path as the game looks it up: under Data, from 'textures\\' on (some meshes carry the path of the
+    machine they were made on in front of it: skyrimhd\\build\\pc\\data\\textures\\plants\\...)."""
+    p = p.replace('/', '\\').lstrip('\\')
+    low = p.lower()
+    at = low.find('textures\\')
+    if at > 0:
+        p = p[at:]
+    return p
+
+
+def _skin_instance(nif, r, t):
+    """NiSkinInstance / BSDismemberSkinInstance: where a skinned shape's skin partition is."""
+    b = {'data': r.i32(), 'partition': r.i32(), 'root': r.i32()}
+    b['bones'] = r.many('i', r.u32())
+    if t == 'BSDismemberSkinInstance':
+        r.many('H', 2 * r.u32())
+    return b
+
+
+def _skin_partition(nif, r, t):
+    """NiSkinPartition: in Special Edition a skinned shape keeps its vertices here (one buffer, the shape's own vertex
+    layout) and each partition its triangles; read as the shape stands at rest."""
+    b = {'verts': (), 'uv': (), 'colors': (), 'tris': ()}
+    nparts = r.u32()
+    if nif.bsver != 100:
+        r.p = len(r.d)
+        return b
+    size, vsize, desc = r.u32(), r.u32(), r.u64()
+    n = size // vsize if vsize else 0
+    if n:
+        _vertices(nif, r.d, r.p, n, desc, b)
+        r.p += size
+    tris = []
+    for _ in range(nparts):
+        nv, nt, nb, ns, nw = r.many('H', 5)
+        r.many('H', nb)                                     # bones
+        vmap = r.many('H', nv) if r.u8() else ()
+        if r.u8():
+            r.p += 4 * nv * nw                              # weights
+        lengths = r.many('H', ns)
+        local = []
+        if r.u8():
+            if ns:
+                for ln in lengths:
+                    st = r.many('H', ln)
+                    for k in range(ln - 2):
+                        a, c, d = st[k], st[k + 1], st[k + 2]
+                        if a != c and c != d and a != d:
+                            local += (a, c, d) if k % 2 == 0 else (a, d, c)
+            else:
+                local = list(r.many('H', 3 * nt))
+        if r.u8():
+            r.p += nv * nw                                  # bone indices
+        r.u8(); r.u8()                                      # LOD level, global vertex buffer
+        r.u64()                                             # vertex desc
+        copy = r.many('H', 3 * nt)                          # the triangles again, in the shared buffer's numbering
+        if copy and max(copy) < n:
+            tris += copy
+        elif vmap:
+            tris += [vmap[x] for x in local if x < len(vmap)]
+    b['tris'] = tris
+    return b
+
+
+def _skin_data(nif, r, t):
+    """NiSkinData: for each bone, the transform from the mesh to that bone (what places a face's hair, eyes and mouth
+    on the head: their vertices are kept relative to it)."""
+    def xf():
+        m = r.many('f', 9)
+        return (m[0:3], m[3:6], m[6:9]), r.many('f', 3), r.f32()
+    b = {'overall': xf(), 'bones': []}
+    n = r.u32()
+    weights = r.u8()
+    for _ in range(n):
+        b['bones'].append(xf())
+        r.many('f', 4)                                      # bounding sphere
+        nv = r.u16()
+        if weights:
+            r.p += 6 * nv
+    return b
+
+
+_PARSERS.update({'NiSkinInstance': _skin_instance, 'BSDismemberSkinInstance': _skin_instance,
+                 'NiSkinPartition': _skin_partition, 'NiSkinData': _skin_data})
+
+
 def _mul(a, b):
     return tuple(tuple(sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)) for i in range(3))
 
@@ -420,7 +507,7 @@ def _looks(nif, b):
     al = nif.block(b.get('alpha_prop', -1))
     if al:
         blend, test = bool(al['flags'] & 1), bool(al['flags'] & 0x200)
-    fix = lambda p: p.replace('/', '\\').lstrip('\\')
+    fix = tex_path
     return fix(tex), fix(glow), blend, test, double, vcol, fx
 
 
@@ -432,6 +519,7 @@ def mesh_from_nif(data, max_verts=200000, placed=True):
     shapes = []
     total = [0]
     seen = set()
+    world = {}
     I3 = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
 
     def visit(i, R, t, s):
@@ -457,9 +545,28 @@ def mesh_from_nif(data, max_verts=200000, placed=True):
         if sh and sh['type'] == 'BSLightingShaderProperty' and sh['shader_flags'] & SLSF1_REFRACTION:
             return                              # (a heat-haze card: the editor shows nothing there, as the game nearly does)
         d = nif.block(b['data']) if 'data' in b else b
+        if d is b and not b.get('tris') and b.get('skin', -1) >= 0:
+            si = nif.block(b['skin'])           # (an SE skinned shape keeps its vertices in its skin partition)
+            part = nif.block(si['partition']) if si else None
+            if part and part['tris'] and (part['verts'] or b.get('verts')):
+                d = dict(part)
+                if b.get('verts') and (not part['verts'] or len(b['verts']) == len(part['verts'])):
+                    d['verts'] = b['verts']     # (a face: its positions are the shape's own, the rest in the partition)
         if not d or not d.get('verts') or not d.get('tris'):
-            return                              # (an SE skinned shape keeps its vertices in its skin partition)
+            return
         v = d['verts']
+        si = nif.block(b.get('skin', -1)) if b.get('skin', -1) >= 0 else None
+        sd = nif.block(si['data']) if si and si.get('data', -1) >= 0 else None
+        if si and sd and si['bones'] and sd['bones'] and si['bones'][0] in world:
+            (bR, bt, bs), (wR, wt, ws) = sd['bones'][0], world[si['bones'][0]]
+            moved = []
+            for k in range(0, len(v), 3):
+                p = _apply(bR, v[k:k + 3])
+                p = [bt[a] + bs * p[a] for a in range(3)]
+                q = _apply(wR, p)
+                moved += [wt[a] + ws * q[a] for a in range(3)]
+            v = moved
+            nR, nt, ns = I3, [0.0, 0.0, 0.0], 1.0          # (already placed: the shape's own node isn't applied again)
         pos = []
         for k in range(0, len(v), 3):
             w = _apply(nR, v[k:k + 3])
@@ -479,6 +586,17 @@ def mesh_from_nif(data, max_verts=200000, placed=True):
         total[0] += len(v) // 3
 
     if nif.blocks:
+        # (first where every node stands, so a skinned shape can be put on its bone wherever the bone comes)
+        def place(i, R, t, s):
+            b = nif.block(i)
+            if not b or 'children' not in b or i in world:
+                return
+            lR, lt, ls = (I3, [0.0, 0.0, 0.0], 1.0) if i == 0 and placed else (b['R'], b['t'], b['s'])
+            nR = _mul(R, lR)
+            world[i] = (nR, [t[k] + s * v for k, v in enumerate(_apply(R, lt))], s * ls)
+            for c in b['children']:
+                place(c, *world[i])
+        place(0, I3, [0.0, 0.0, 0.0], 1.0)
         visit(0, I3, [0.0, 0.0, 0.0], 1.0)
     return shapes
 

@@ -17,6 +17,7 @@ import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import actors
 import bsa
 import dds
 import edits
@@ -24,6 +25,7 @@ import espwrite
 import gamedata
 import home
 import nif
+import refinfo
 import tes4
 from version import VERSION
 
@@ -36,6 +38,7 @@ ED = edits.Edits()          # what's changed since the last Save
 STATE = {'loading': False, 'error': '', 'progress': ''}
 _lock = threading.RLock()
 _meshes = {}
+_actors = {}
 
 ACTORS = {'NPC_'}
 # The Object Window's tree, as the Creation Kit groups records (a subset to start with)
@@ -142,6 +145,7 @@ def load(names, active=None):
             GD, ACTIVE = gd, active
             ED = edits.Edits()
             _meshes.clear()
+            _actors.clear()
         STATE.update(progress='Loaded %d files, %d forms in %.0fs' % (len(order), len(gd.forms), time.time() - t))
     except Exception as e:
         traceback.print_exc()
@@ -165,9 +169,14 @@ def state():
 
 
 def is_marker(btype, edid, model):
-    """Editor-only things the game never draws (as the Creation Kit shows with markers switched on)."""
-    m = model.lower().replace('/', '\\').rsplit('\\', 1)[-1]
-    return btype in ('STAT', 'IDLM', 'TXST') and ('marker' in edid.lower() or m.startswith(('marker', 'xmarker')))
+    """Editor-only things the game never draws (as the Creation Kit shows with markers switched on): statics named as
+    markers, and anything whose mesh is a marker's (furniture markers to sit or lean at, spawn and impact markers)."""
+    path = model.lower().replace('/', '\\')
+    name = path.rsplit('\\', 1)[-1]
+    if btype == 'NPC_':
+        return False
+    return ('marker' in name or path.startswith('markers\\') or '\\markers\\' in path
+            or (btype in ('STAT', 'IDLM', 'TXST') and 'marker' in edid.lower()))
 
 
 def light_of(fid):
@@ -190,6 +199,8 @@ def thing(key, base, p, s, state='', leads=False, cell=None):
         t['actor'] = True
     if btype == 'LIGH':
         t['light'] = light_of(base)
+        if not model:
+            t['marker'] = True              # (a light with no lamp: its bulb shows with the markers, as in the Creation Kit)
     if leads:
         t['door'] = True
     return t
@@ -607,10 +618,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(records(q['type'], q.get('q', '')))
                 if u.path == '/api/record':
                     return self.send(record(q['key']))
+                if u.path == '/api/card':
+                    return self.send(refinfo.card(GD, q['key']))
                 if u.path == '/api/mesh':
                     return self.send(mesh(q['path']), cache=True)
                 if u.path == '/api/actor':
-                    return self.send({'parts': [], 'scale': 1.0})      # (people: stand-ins until faces and bodies come)
+                    if q['key'] not in _actors:
+                        try:
+                            _actors[q['key']] = actors.parts(GD, GD.from_key(q['key']))
+                        except Exception as e:
+                            _actors[q['key']] = {'parts': [], 'scale': 1.0, 'error': str(e)}
+                    return self.send(_actors[q['key']])
                 if u.path == '/api/file':
                     path = bsa.norm(q['path'])
                     if path.endswith('.dds') and not path.startswith('textures\\'):

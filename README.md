@@ -19,6 +19,9 @@ signed: **More info › Run anyway**.
 
 - **Like the Creation Kit:** File › Data picks masters and one active file; Save writes the real `.esp` / `.esl`
   into Data, keeping the previous copy in `backups` and checking the new file before it replaces the old one.
+- **Mod Organizer 2:** File › Data can load from an MO2 profile instead of the Data folder: its mods laid over Data
+  as MO2 does (plugins, meshes, textures, archives), without MO2 running. A new plugin is saved as a mod of its own,
+  switched on in the profile.
 - **Render Window:** interiors and the open world, people with outfits and faces, snapping, grab, nudge, groups.
 - **Cards:** doors, locks, owners, containers, people, lights, scripts and their properties.
 - **Records in plain fields** for 50 record types, from weapons to quests, dialogue, AI packages and scenes.

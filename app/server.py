@@ -35,6 +35,7 @@ import vmad
 import fidmap
 import gamesettings
 import loadorder
+import mo2
 import pngio
 import home
 import land
@@ -105,12 +106,77 @@ def plugins_txt():
     return out
 
 
-def data_files(data_dir):
-    """Every plugin in Data as the Data dialog lists it: masters first in the game's order, then the rest as
-    plugins.txt orders them, then any it doesn't mention."""
-    names = {n.lower(): n for n in os.listdir(data_dir) if n.lower().endswith(('.esm', '.esp', '.esl'))}
+# ---------- where plugins come from: Skyrim's Data folder, or a Mod Organizer 2 profile (mo2.py) ----------
+# (File > Data's "Load from". Started from MO2, its virtual folder is in this process and Data already shows the mods:
+# then the plain Data folder is right and the choice isn't offered.)
+LOADOUT = None          # the mo2.Loadout being worked in, made again at each load (a Save adds files), or None
+
+
+def _settings():
+    try:
+        with open(home.SETTINGS, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def source_choice():
+    """{'folder', 'profile'} of the MO2 profile chosen in File > Data, or None for Skyrim's Data folder."""
+    if mo2.under_mo2():
+        return None
+    s = _settings().get('mo2')
+    return s if isinstance(s, dict) and s.get('folder') and s.get('profile') else None
+
+
+def set_source(choice):
+    s = _settings()
+    if choice:
+        mo2.open_loadout(choice['folder'], choice['profile'])        # (refused here if it can't be read)
+        s['mo2'] = {'folder': choice['folder'], 'profile': choice['profile']}
+    else:
+        s.pop('mo2', None)
+    with open(home.SETTINGS, 'w', encoding='utf-8') as f:
+        json.dump(s, f, indent=1)
+
+
+def current_loadout():
+    """The chosen MO2 profile read afresh (a Save may have added a mod), or None."""
+    c = source_choice()
+    if not c:
+        return None
+    try:
+        return mo2.open_loadout(c['folder'], c['profile'])
+    except (OSError, ValueError) as e:
+        print('MO2 profile not read, Data folder used: %s' % e, flush=True)
+        return None
+
+
+def plugin_path(name, lo='current'):
+    """Where a plugin's file is (its mod folder through MO2, else Data), or None when there's none."""
+    lo = LOADOUT if lo == 'current' else lo
+    if lo:
+        return lo.plugin_path(name)
+    p = os.path.join(gamedata.find_data_dir(), name)
+    return p if os.path.isfile(p) else None
+
+
+def source_summary():
+    lo = LOADOUT or current_loadout()
+    return {'mo2': lo.summary() if lo else None, 'choices': mo2.choices(), 'under_mo2': mo2.under_mo2(),
+            'chosen': source_choice()}
+
+
+def data_files(data_dir, lo='current'):
+    """Every plugin the game could load, as the Data dialog lists it: masters first in the game's order, then the
+    rest as the load order has them (plugins.txt, or the MO2 profile's), then any it doesn't mention."""
+    lo = (LOADOUT or current_loadout()) if lo == 'current' else lo
     official = [n.lower() for n in gamedata.official_plugins(data_dir)]
-    listed = plugins_txt()
+    if lo:
+        names = dict(lo.plugin_files())
+        listed = lo.listed()
+    else:
+        names = {n.lower(): n for n in os.listdir(data_dir) if n.lower().endswith(('.esm', '.esp', '.esl'))}
+        listed = plugins_txt()
     on = {n.lower(): o for n, o in listed}
     order = official + [n.lower() for n, _o in listed] + sorted(names)
     out = []
@@ -119,8 +185,9 @@ def data_files(data_dir):
         if low not in names:
             continue
         name = names[low]
+        path = lo.plugin_path(name) if lo else os.path.join(data_dir, name)
         try:
-            p = tes4.PluginFile(os.path.join(data_dir, name))
+            p = tes4.PluginFile(path)
             h, light, master, localized = p.header, p.light, p.master, p.localized
             p.close()
         except (OSError, ValueError, struct.error) as e:
@@ -130,7 +197,7 @@ def data_files(data_dir):
                     'master': master, 'light': light, 'localized': localized, 'masters': h['masters'],
                     'author': h['author'], 'description': h['description'], 'version': h['version'],
                     'loaded': low in loaded, 'active': bool(ACTIVE and ACTIVE.lower() == low),
-                    'size': os.path.getsize(os.path.join(data_dir, name))})
+                    'size': os.path.getsize(path), 'path': path, 'mod': lo.who(low) if lo else None})
     # masters before plugins, as the game loads them
     return [x for x in out if x.get('master')] + [x for x in out if not x.get('master')]
 
@@ -138,12 +205,15 @@ def data_files(data_dir):
 def load(names, active=None):
     """Load these plugins (their masters added, in Data dialog order) with one as the active file. In the
     background: STATE says how it goes."""
-    global GD, ACTIVE, ED
+    global GD, ACTIVE, ED, LOADOUT
     data_dir = gamedata.find_data_dir()
+    lo = current_loadout()
+    if lo:
+        data_dir = lo.data_dir or data_dir
     want = {n.lower() for n in names}
     if active:
         want.add(active.lower())
-    files = data_files(data_dir)
+    files = data_files(data_dir, lo)
     by = {f['name'].lower(): f for f in files}
     stack = list(want)
     while stack:                    # (a plugin's masters come along with it)
@@ -152,13 +222,15 @@ def load(names, active=None):
             if m.lower() not in want:
                 want.add(m.lower())
                 stack.append(m.lower())
-    order = [f['name'] for f in files if f['name'].lower() in want or f.get('official')]
-    STATE.update(loading=True, error='', progress='Loading %d files' % len(order))
+    chosen = [f for f in files if f['name'].lower() in want or f.get('official')]
+    order = [f['path'] if lo else f['name'] for f in chosen if 'error' not in f]
+    STATE.update(loading=True, error='', progress='Loading %d files' % len(order) + (' from MO2 (%s)' % lo.title if lo else ''))
     try:
         t = time.time()
         gd = gamedata.GameData(data_dir, order)
+        gd.view = lo                    # (loose files and archives through the profile's mods too)
         with _lock:
-            GD, ACTIVE = gd, active
+            GD, ACTIVE, LOADOUT = gd, active, lo
             ED = edits.Edits()
             _meshes.clear()
             _actors.clear()
@@ -482,19 +554,23 @@ def save(body):
         name += '.esp'
     if os.path.basename(name) != name or any(ch in name for ch in '<>:"/\\|?*'):
         raise espwrite.CantSave('"%s" isn\'t a file name the game can load.' % name)
-    data_dir = gamedata.find_data_dir()
     low = name.lower()
-    if not ACTIVE and os.path.exists(os.path.join(data_dir, name)):
-        raise espwrite.CantSave('%s is already in Data. Choose it as the active file in File > Data to add to it, '
+    if not ACTIVE and plugin_path(name):
+        raise espwrite.CantSave('%s is already there. Choose it as the active file in File > Data to add to it, '
                                 'or pick another name.' % name)
-    if low in (n.lower() for n in gamedata.official_plugins(data_dir)):
+    if low in (n.lower() for n in gamedata.official_plugins(gamedata.find_data_dir())):
         raise espwrite.CantSave('%s is one of the game\'s own files.' % name)
+    data_dir, new_mod = _save_dir(name)
     w = espwrite.Writer(GD, ED, name, data_dir, light=bool(body.get('light')) or light_new or low.endswith('.esl'),
                         author=body.get('author') or 'Skyforge')
     w.build()
     if low in GD.names:                 # (Windows won't replace a file that's open: let go of it first)
         GD.plugins[GD.names.index(low)].close()
+    if new_mod:
+        mo2.new_mod_folder(LOADOUT, name)
     got = w.finish()
+    if new_mod:
+        got['mo2'] = {'mod': os.path.basename(new_mod), 'profile': LOADOUT.title, 'lists_backup': mo2.list_mod(LOADOUT, new_mod, name)}
     NEW_NAME = None
     loaded = [fname(i) for i in range(len(GD.plugins))]
     if name not in loaded:
@@ -537,6 +613,22 @@ def new_plugin(body):
     return {'name': NEW_NAME, 'light': NEW_LIGHT}
 
 
+def _save_dir(name):
+    """(the folder a plugin is written into, the new MO2 mod folder it goes in or None). Through MO2: where the
+    plugin already is (its mod folder, or Data), else a mod folder of its own (checked here, made at Save). The SEQ
+    and voice files go beside it, as the game finds them there."""
+    if LOADOUT:
+        p = LOADOUT.plugin_path(name)
+        if p:
+            return os.path.dirname(p), None
+        try:
+            folder = mo2.new_mod_folder(LOADOUT, name, make=False)
+        except ValueError as e:
+            raise espwrite.CantSave(str(e))
+        return folder, folder
+    return gamedata.find_data_dir(), None
+
+
 def _check_new_name(name, data_dir):
     name = (name or '').strip()
     if not name:
@@ -545,8 +637,8 @@ def _check_new_name(name, data_dir):
         name += '.esp'
     if os.path.basename(name) != name or any(ch in name for ch in '<>:"/\\|?*'):
         raise espwrite.CantSave('"%s" isn\'t a file name the game can load.' % name)
-    if os.path.exists(os.path.join(data_dir, name)):
-        raise espwrite.CantSave('%s is already in Data: pick another name.' % name)
+    if plugin_path(name) or os.path.exists(os.path.join(data_dir, name)):
+        raise espwrite.CantSave('%s is already there: pick another name.' % name)
     return name
 
 
@@ -555,20 +647,26 @@ def save_as(body):
     global ED
     data_dir = gamedata.find_data_dir()
     new = _check_new_name(body.get('name'), data_dir)
-    if not ACTIVE or not os.path.exists(os.path.join(data_dir, ACTIVE)):
+    old_path = plugin_path(ACTIVE) if ACTIVE else None
+    if not old_path:
         return save({'name': new, 'light': body.get('light')})
-    old_path, new_path = os.path.join(data_dir, ACTIVE), os.path.join(data_dir, new)
+    new_dir, new_mod = _save_dir(new)
+    new_path = os.path.join(new_dir, new)
     keep = old_path + '.skyforge-keep'
-    w = espwrite.Writer(GD, ED, ACTIVE, data_dir, author=body.get('author') or 'Skyforge')
+    w = espwrite.Writer(GD, ED, ACTIVE, os.path.dirname(old_path), author=body.get('author') or 'Skyforge')
     w.build()
     low = ACTIVE.lower()
     GD.plugins[GD.names.index(low)].close()
+    if new_mod:
+        mo2.new_mod_folder(LOADOUT, new)
     shutil.copy2(old_path, keep)
     try:
         got = w.finish()
         shutil.copy2(old_path, new_path)            # (the new file: the old one with the edits)
     finally:
         os.replace(keep, old_path)                  # (the old one exactly as it was)
+    if new_mod:
+        got['mo2'] = {'mod': os.path.basename(new_mod), 'profile': LOADOUT.title, 'lists_backup': mo2.list_mod(LOADOUT, new_mod, new)}
     loaded = [new if fname(i).lower() == low else fname(i) for i in range(len(GD.plugins))]
     ED = edits.Edits()
     keep_recovery()
@@ -582,6 +680,10 @@ def save_as(body):
 def play(body):
     """Play here (at a point of the open cell, maybe giving an item), or Open in game. Edits not saved yet are played
     from a test copy (the play plugin); the active file stays as it was saved."""
+    if LOADOUT:
+        # (Skyrim started by Skyforge wouldn't see the profile's mods: only MO2 lays them over Data)
+        raise playtest.CantPlay('You\'re working in the MO2 profile %s, whose mods only Skyrim started from MO2 sees. '
+                                'Save, then start Skyrim from Mod Organizer 2.' % LOADOUT.title)
     data_dir = gamedata.find_data_dir()
     cell = p = None
     if body.get('mode') == 'here':
@@ -2161,7 +2263,11 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == '/api/saves':
                 return self.send(playtest.saves())
             if u.path == '/api/data':
-                return self.send({'files': data_files(gamedata.find_data_dir()), 'plugins_txt': plugins_txt_path()})
+                return self.send({'files': data_files(gamedata.find_data_dir()), 'plugins_txt': plugins_txt_path(),
+                                  'source': source_summary()})
+            if u.path == '/api/loadorder' and source_choice():
+                # (through MO2 the load order is the profile's, kept by MO2: changed there, not in the game's plugins.txt)
+                return self.send({'mo2': (LOADOUT or current_loadout()).title if (LOADOUT or current_loadout()) else 'MO2'})
             if u.path == '/api/loadorder':          # (the game's plugins.txt: loadorder.py; no loaded game needed)
                 return self.send(loadorder.read(gamedata.find_data_dir(), ACTIVE))
             # scripts (scripts.py): files in Data, not the loaded game; no lock, so a compile doesn't hold up the page
@@ -2194,7 +2300,7 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == '/api/release':
                     if not ACTIVE:
                         return self.send({'error': 'Save your work into a plugin first (File > Save).'}, code=400)
-                    info = release.summary(GD.data_dir, ACTIVE)
+                    info = release.summary(os.path.dirname(plugin_path(ACTIVE) or os.path.join(GD.data_dir, ACTIVE)), ACTIVE)
                     info['header'] = ED.meta.get('$header')
                     return self.send(info)
                 if u.path == '/api/health':
@@ -2295,8 +2401,19 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({'error': 'Save your work into a plugin first (File > Save).'}, code=400)
                 if ED:
                     return self.send({'error': 'There are unsaved changes: Save first, so the pack has them.'}, code=400)
-                return self.send(release.pack(GD.data_dir, ACTIVE, str(body.get('version') or '1.0')))
+                where = os.path.dirname(plugin_path(ACTIVE) or os.path.join(GD.data_dir, ACTIVE))   # (its mod folder, through MO2)
+                return self.send(release.pack(where, ACTIVE, str(body.get('version') or '1.0')))
+            if u.path == '/api/source':
+                # (File > Data's "Load from": {'mo2': {folder, profile}} or {'mo2': null} for Skyrim's Data folder)
+                try:
+                    set_source(body.get('mo2'))
+                except (OSError, ValueError) as e:
+                    return self.send({'error': str(e)}, code=400)
+                return self.send({'files': data_files(gamedata.find_data_dir()), 'source': source_summary()})
             if u.path in ('/api/loadorder', '/api/loadorder/putback'):
+                if source_choice():
+                    return self.send({'error': 'You\'re working through Mod Organizer 2, which keeps the load order: '
+                                               'change it there.'}, code=400)
                 try:
                     if u.path == '/api/loadorder/putback':
                         return self.send(loadorder.put_back())

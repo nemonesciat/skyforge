@@ -610,7 +610,8 @@ async function save(){
     const r = await post('/api/save', body);
     if (r.error){ fail('Not saved: ' + r.error); return; }
     S.lastSave = r;
-    toast('Saved ' + r.active + ': ' + r.changed + ' changed, ' + r.new + ' new' + (r.backup ? '. The previous copy is in backups' : ''), 'ok');
+    toast('Saved ' + r.active + ': ' + r.changed + ' changed, ' + r.new + ' new' + (r.backup ? '. The previous copy is in backups' : '') +
+      (r.mo2 ? `. In MO2 it's the mod "${r.mo2.mod}", switched on in ${r.mo2.profile}` : ''), 'ok', r.mo2 ? 9000 : 4000);
     S.reopenAfterLoad = S.openCell;
   });
 }
@@ -824,13 +825,40 @@ async function openData(){
   S.data = d.files;
   S.dataActive = (S.state && S.state.active) || null;
   for (const f of S.data) f.tick = f.official || f.loaded || f.active;
+  drawSource(d.source);
   drawData();
+}
+// "Load from": Skyrim's Data folder, or a Mod Organizer 2 profile (mo2.py): its mods laid over Data as MO2 does
+function drawSource(src){
+  S.source = src;
+  const sel = $('data-src'), note = $('data-src-note');
+  const ch = src.chosen;
+  const key = c => c.folder + '|' + c.profile;
+  sel.innerHTML = `<option value="">Skyrim's Data folder</option>` +
+    src.choices.map(c => `<option value="${esc(key(c))}">MO2: ${esc(c.title)}${c.selected ? ' (MO2\'s current profile)' : ''}</option>`).join('');
+  sel.value = ch ? key(ch) : '';
+  sel.disabled = src.under_mo2;
+  note.textContent = src.under_mo2 ? 'Started from Mod Organizer 2: Data shows its mods already.'
+    : src.mo2 ? `${src.mo2.mods_on} of ${src.mo2.mods} mods on · ${src.mo2.plugins_on} plugins on. Load order and Play here are MO2's.`
+    : src.choices.length ? '' : 'No Mod Organizer 2 setup for Skyrim found.';
+  sel.title = 'Where plugins come from. Through MO2, a new plugin is saved in a mod folder of its own, switched on in the profile.';
+  sel.onchange = async () => {
+    const c = src.choices.find(x => key(x) === sel.value);
+    const r = await post('/api/source', {mo2: c ? {folder: c.folder, profile: c.profile} : null});
+    if (r.error){ fail(r.error); sel.value = ch ? key(ch) : ''; return; }
+    S.data = r.files;
+    for (const f of S.data) f.tick = f.official || f.on;      // (a new source: what it has on)
+    S.dataActive = null;
+    drawSource(r.source);
+    drawData();
+    $('data-src-note').textContent = (c ? 'Now from MO2. ' : "Now from Skyrim's Data folder. ") + 'OK loads it.';     // (in the dialog: a toast would cover its OK)
+  };
 }
 function drawData(){
   $('data-list').innerHTML = '<table><colgroup><col style="width:34px"><col><col style="width:110px"></colgroup><tr><th></th><th>Filename</th><th>Status</th></tr>' + S.data.map((f, i) =>
     `<tr class="row${S.dataSel === i ? ' on' : ''}" data-i="${i}"><td><input type="checkbox" ${f.tick ? 'checked' : ''} ${f.official ? 'disabled' : ''}></td>` +
     `<td>${esc(f.name)}${f.master ? '<span class="tag">master</span>' : ''}${f.light ? '<span class="tag">light</span>' : ''}${S.dataActive === f.name ? '<span class="tag act">active</span>' : ''}</td>` +
-    `<td class="mono">${f.error ? 'unreadable' : f.official ? 'game' : f.on ? 'on in game' : ''}</td></tr>`).join('') + '</table>';
+    `<td class="mono">${f.error ? 'unreadable' : f.official ? 'game' : f.on ? (S.source && S.source.mo2 ? 'on in profile' : 'on in game') : ''}</td></tr>`).join('') + '</table>';
   for (const tr of $('data-list').querySelectorAll('tr.row')){
     const i = +tr.dataset.i, f = S.data[i];
     tr.onclick = e => { S.dataSel = i; if (e.target.type === 'checkbox') f.tick = e.target.checked; mark($('data-list'), tr); dataSide(f); };
@@ -843,6 +871,7 @@ function dataSide(f){
     `<div class="k">Author</div>${esc(f.author || '—')}<div class="k">Description</div>${esc(f.description || '—')}` +
     `<div class="k">Masters</div>${f.masters.length ? f.masters.map(esc).join('<br>') : '—'}` +
     `<div class="k">Kind</div>${f.master ? 'Master' : 'Plugin'}${f.light ? ', light (ESL)' : ''}${f.localized ? ', localized' : ''}` +
+    (f.mod ? `<div class="k">From</div>${f.mod === 'Data folder' ? 'Skyrim\'s Data folder' : 'the mod ' + esc(f.mod)}` : '') +
     `<div class="k">Size</div>${(f.size / 1048576).toFixed(1)} MB`);
 }
 $('data-activate').onclick = () => {
@@ -865,7 +894,7 @@ $('data-new').onclick = async () => {
     r = await post('/api/load', Object.assign(body, {discard: true}));
   }
   if (r.error) return fail(r.error);
-  toast(`New plugin ${got.name}: loading, then ready to edit. Save (Ctrl+S) writes it into Data`, 'ok', 7000);
+  toast(`New plugin ${got.name}: loading, then ready to edit. Save (Ctrl+S) writes it${S.source && S.source.mo2 ? ' as a mod of its own in MO2' : ' into Data'}`, 'ok', 7000);
 };
 $('data-cancel').onclick = () => $('data-modal').classList.remove('open');
 addEventListener('keydown', e => {                 // (Esc closes it like every other dialog; Enter is OK)

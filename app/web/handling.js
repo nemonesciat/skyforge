@@ -380,3 +380,28 @@ addEventListener('keydown', e => {
   if (typing(e) || document.querySelector('.dlg-back') || CM.el) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g'){ e.preventDefault(); e.shiftKey ? ungroupSel() : groupSel(); }
 });
+
+// ---------- local axes: the handles follow the selection's own turn (a tester, 28 Nov 2026: "rotating an object
+// doesnt align the xyz axis to the new direction") ----------
+// The toolbar's axes button, L, or right-click › Transform; remembered. Several selected: the handles sit in their
+// middle, unturned, so it's the world's axes then. (G/R grab's X/Y/Z and the arrow-key nudge stay the world's.)
+function setLocalAxes(on){
+  HP.local = !!on; hpSave();
+  if (W.gizmo) W.gizmo.setSpace(HP.local ? 'local' : 'world');
+  const b = $('t-local');
+  if (b){ b.classList.toggle('on', HP.local); b.title = 'Local axes (L): ' + (HP.local ? 'on, the handles follow the selection\'s own turn' : 'off, the handles follow the world\'s X, Y and Z'); }
+}
+$('t-local').onclick = () => { setLocalAxes(!HP.local); toast(HP.local ? 'Local axes: the handles follow the thing\'s own turn' : 'World axes'); };
+addEventListener('keydown', e => {
+  if (typing(e) || document.querySelector('.dlg-back') || CM.el || GRB.on || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ((e.key || '').toLowerCase() === 'l'){ e.preventDefault(); $('t-local').click(); }
+});
+(() => {
+  const _entries = viewEntries;
+  viewEntries = (key, point) => {
+    const E = _entries(key, point);
+    if (W.sel.length) E.push({label: HP.local ? 'World axes' : 'Local axes', icon: 'axes', group: 'Transform', key: 'L', run: () => $('t-local').click()});
+    return E;
+  };
+})();
+(function initLocal(){ if (W.gizmo) setLocalAxes(HP.local); else setTimeout(initLocal, 200); })();

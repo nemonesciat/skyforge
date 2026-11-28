@@ -1,0 +1,32 @@
+[size=5][b]Skyforge 0.11.0-test1[/b][/size]
+[i]First test build.[/i] An editor for Skyrim Special Edition that works the way the Creation Kit does, with a 3D view, cards and tools beyond it.
+
+[b]Requirements[/b]
+[list]
+[*]Windows 10 or 11 (64-bit)
+[*]Skyrim Special Edition or Anniversary Edition
+[*]For compiling Papyrus scripts only: the Creation Kit (free, Steam)
+[/list]
+Everything else comes with it: no Python or other downloads, no administrator rights.
+
+[b]Installing[/b]
+Run [b]Skyforge Setup.exe[/b] (Windows may warn because it isn't signed: More info, Run anyway), or unzip the portable download and start Skyforge.exe. It opens in its own window and finds Skyrim by itself (or asks).
+
+[b]What's in it[/b]
+[list]
+[*][b]Works like the CK:[/b] File > Data picks masters and one active file; Save writes your plugin into Data, with the previous copy backed up and the new file checked before it replaces the old one. The game's own files are never changed.
+[*][b]Render Window:[/b] interiors and the open world, people with outfits and faces, snapping, grab, nudge, groups, drop to ground.
+[*][b]Cards:[/b] doors, locks, owners, containers, people, lights, scripts and their properties.
+[*][b]Records in plain fields:[/b] 50 types including quests, dialogue, AI packages and scenes; conditions; effects; new records.
+[*][b]Quests and dialogue:[/b] stages, objectives, aliases, fragments; add a person's lines from their card without leaving the 3D view.
+[*][b]Places and ground:[/b] new interiors and worldspaces, linked doors, terrain tools, height maps.
+[*][b]Play here (F5):[/b] start Skyrim where you're looking, with your unsaved edits.
+[*][b]Beyond the CK:[/b] Changes panel, Health check, conflicts and versions side by side, load order with backup, Get ready to share.
+[/list]
+
+[b]Not yet[/b]
+Races, perks, FaceGen, LOD, scene editing, Mod Organizer 2 profiles, Linux. Voice files and new dialogue are untried in game.
+
+[b]This is a test build:[/b] please report problems in Bugs, and keep backups of plugins you care about.
+
+Licence: CC BY-NC 4.0, (c) 2026 Nemo. Not made by or affiliated with Bethesda Softworks.

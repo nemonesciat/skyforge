@@ -186,6 +186,7 @@ def fname(i):
 def state():
     d = gamedata.find_data_dir()
     return {'version': VERSION, 'python': '%d.%d.%d' % sys.version_info[:3],
+            'no_game': None if d else {'looked': gamedata.looked_in()},
             'licensed': os.path.exists(os.path.join(os.path.dirname(os.path.dirname(WEB)), 'LICENSE')),
             'data': d, 'editable': list(schema.SHOW),
             'loaded': [fname(i) for i in range(len(GD.plugins))] if GD else [],
@@ -2166,6 +2167,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(info)
                 if u.path == '/api/health':
                     return self.send({'findings': health.check(GD)})
+                if u.path == '/api/changes' and 'since' in q:      # (the launcher's "anything unsaved?")
+                    return self.send({'unsaved': bool(ED)})
                 if u.path == '/api/changes':
                     return self.send(changes_list())
                 if u.path == '/api/record/versions':
@@ -2235,6 +2238,26 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         body = json.loads(self.rfile.read(n) or b'{}')
         try:
+            # ---- the launcher's (packaging/launcher.cs) and the first start's ----
+            if u.path == '/api/quit' and self.headers.get('X-Workshop-Quit') == '1':
+                # (the launcher's Quit: unsaved edits stay in the recovery copy, unless "Don't save" threw them away)
+                if self.headers.get('X-Workshop-Discard') == '1':
+                    with _lock:
+                        if os.path.exists(RECOVERY):
+                            os.remove(RECOVERY)
+                self.send({'ok': True})
+                threading.Thread(target=lambda: (time.sleep(0.3), _running_gone(), os._exit(0)), daemon=True).start()
+                return
+            if u.path == '/api/gamefolder':
+                # (no Skyrim found by itself: the folder the user names, remembered, then the game loads)
+                d = gamedata.remember_data_dir(body.get('path') or '')
+                if not d:
+                    return self.send({'error': 'Skyrim Special Edition isn\'t in that folder (no Data\\Skyrim.esm there).'}, code=400)
+                if GD is None and not STATE['loading']:
+                    playtest.restore_if_left()
+                    STATE['loading'] = True
+                    threading.Thread(target=load, args=([],), daemon=True).start()
+                return self.send({'data': d})
             if u.path == '/api/release/pack':
                 if not ACTIVE or GD is None:
                     return self.send({'error': 'Save your work into a plugin first (File > Save).'}, code=400)
@@ -2295,19 +2318,47 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({'error': str(e)}, code=500)
 
 
+RUNNING = os.path.join(home.HOME, 'skyforge_running.json')
+
+
+def _running_gone():
+    try:
+        os.remove(RUNNING)
+    except OSError:
+        pass
+
+
 def main():
     port = PORT
     if '--port' in sys.argv:
         port = int(sys.argv[sys.argv.index('--port') + 1])
-    if not gamedata.find_data_dir():
-        print('Skyrim Special Edition not found: set SKYFORGE_DATA to its Data folder.')
-        return 1
-    playtest.restore_if_left()          # (a Play here left unfinished last time: Skyrim.ini and plugins.txt put back)
-    STATE['loading'] = True
-    threading.Thread(target=load, args=([],), daemon=True).start()     # the game, its DLC and Creation Club
-    srv = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    if gamedata.find_data_dir():
+        playtest.restore_if_left()      # (a Play here left unfinished last time: Skyrim.ini and plugins.txt put back)
+        STATE['loading'] = True
+        threading.Thread(target=load, args=([],), daemon=True).start()     # the game, its DLC and Creation Club
+    else:
+        # (the page asks where the game is: /api/state 'no_game', answered through /api/gamefolder)
+        print('Skyrim Special Edition not found by itself: the page asks where it is.', flush=True)
+    # (the port asked for, else the next free one: another program, or a second Skyforge, may hold it; the launcher
+    # learns which from the running file)
+    for tries in range(20):
+        try:
+            srv = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+            break
+        except OSError:
+            if '--port' in sys.argv or tries == 19:
+                raise
+            port += 1
     url = 'http://127.0.0.1:%d/' % port
     print('Skyforge %s at %s' % (VERSION, url), flush=True)
+    # (the launcher finds a running Skyforge, and its address, through this file; gone again when it stops)
+    try:
+        with open(RUNNING, 'w', encoding='utf-8') as f:
+            json.dump({'url': url, 'pid': os.getpid(), 'port': port, 'version': VERSION}, f)
+        import atexit
+        atexit.register(_running_gone)
+    except OSError:
+        pass
     if '--no-browser' not in sys.argv:
         open_window(url)
     srv.serve_forever()

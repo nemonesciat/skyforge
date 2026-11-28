@@ -137,10 +137,29 @@ async function poll(){
     const stamp = s.loaded.join('|') + '#' + s.active;
     if (!s.loading && s.forms && stamp !== S.stamp){ S.stamp = stamp; afterLoad(); }
     if (s.recovery && !S.recoveryAsked && !s.loading) offerRecovery(s.recovery);
+    if (s.no_game && !S.gameAsked) askGameFolder(s.no_game);
   } catch (e) {
     $('st-load').textContent = 'Skyforge isn\'t answering: is its window still open?'; $('st-load').className = 'err';
   }
   setTimeout(poll, S.state && S.state.loading ? 500 : 2500);
+}
+// Skyrim not found by itself (not in a Steam library, nor where the game's own launcher or GOG put it): ask once,
+// remembered after (gamedata.remember_data_dir); the game loads as soon as the answer is right
+async function askGameFolder(info){
+  S.gameAsked = true;
+  for (let note = ''; ;){
+    const got = await dialog({title: 'Where is Skyrim?', width: 560,
+      body: `<p>Skyforge couldn't find Skyrim Special Edition by itself. Paste the game's folder (the one with SkyrimSE.exe in it, ` +
+        `or its Data folder).</p><label class="fld"><span>Skyrim's folder</span><input class="dlg-in" placeholder="C:\\Program Files (x86)\\Steam\\steamapps\\common\\Skyrim Special Edition"></label>` +
+        (note ? `<p class="note" style="color:var(--red)">${icon('warn')} ${esc(note)}</p>` : '') +
+        `<p class="note">In Steam: right-click Skyrim Special Edition › Manage › Browse local files, then copy the address from the window's top.</p>` +
+        (info.looked && info.looked.length ? `<details class="note"><summary>Where it looked</summary>${info.looked.map(esc).join('<br>')}</details>` : ''),
+      buttons: [['Not now', null], ['Use this folder', b => b.querySelector('.dlg-in').value.trim() || '', true]]});
+    if (got === null) return;
+    const r = await post('/api/gamefolder', {path: got});
+    if (!r.error){ toast('Found Skyrim: reading it now', 'ok'); return; }
+    note = r.error;
+  }
 }
 async function offerRecovery(r){
   S.recoveryAsked = true;
@@ -389,7 +408,9 @@ async function undoRedo(which){
 function showEdits(e){
   if (!e) return;
   S.edits = e;
-  document.title = (e.dirty ? '• ' : '') + 'Skyforge';
+  // ("<plugin> · Skyforge", * while unsaved: the launcher finds its window by the ending, packaging/appwindow.cs)
+  const act = S.state && S.state.active;
+  document.title = act || e.dirty ? (e.dirty ? '* ' : '') + (act || 'New plugin') + ' · Skyforge' : 'Skyforge';
   $('unsaved').classList.toggle('on', !!e.dirty);
   $('unsaved').textContent = e.dirty ? '● unsaved' : '';
   $('st-edits').textContent = e.dirty ? e.changed + ' changed · ' + e.new + ' new' : '';

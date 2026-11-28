@@ -36,6 +36,7 @@ import fidmap
 import gamesettings
 import loadorder
 import mo2
+import navmesh
 import pngio
 import home
 import land
@@ -1837,6 +1838,29 @@ def plugin_details(body):
     return {'edits': ED.summary()}
 
 
+# ---------- navmesh: where people can walk (navmesh.py), drawn over the Render Window ----------
+def navmesh_view(cell_key):
+    """[{key, plugin, verts: [x, y, z, ...], tris: [[a, b, c, flags, cover], ...], doors, links}] for each navmesh
+    of a cell (the winning version of each)."""
+    cell = GD.from_key(cell_key)
+    out = []
+    for fid, (i, rec) in GD.cell_refs.get(cell, {}).items():
+        if rec.tag != 'NAVM' or rec.flags & tes4.DELETED:
+            continue
+        data = GD.plugins[i].data(rec)
+        nv = next((b for t, b in tes4.iter_subrecords(data) if t == 'NVNM'), None)
+        if nv is None:
+            continue
+        try:
+            d = navmesh.decode(nv)
+        except (ValueError, struct.error):
+            continue
+        out.append({'key': GD.key(fid), 'plugin': fname(i), 'verts': [c for v in d['verts'] for c in v],
+                    'tris': [[t[0], t[1], t[2], t[6], t[7]] for t in d['tris']],
+                    'doors': [x[0] for x in d['doors']], 'links': len(d['links']), 'cover': len(d['cover'])})
+    return out
+
+
 # ---------- conflicts: every version of a record side by side (xEdit's view, where you work) ----------
 def _plain_text(f):
     """A plain field's value as short text, for comparing versions."""
@@ -2333,6 +2357,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(changes_list())
                 if u.path == '/api/record/versions':
                     return self.send(record_versions(q['key']))
+                if u.path == '/api/navmesh':
+                    return self.send(navmesh_view(q['cell']))
                 if u.path == '/api/topic':
                     return self.send(topic_view(q['key']))
                 if u.path == '/api/dialogue':

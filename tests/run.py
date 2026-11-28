@@ -1435,6 +1435,27 @@ def test_mo2_profile():
         gd.plugins[-1].close()
 
 
+def test_navmesh_lay_back():
+    """Every navmesh in Skyrim.esm decodes (navmesh.py) consuming NVNM exactly, and encodes back to the same bytes;
+    Breezehome's lies on its floor (vertices within the cell's height)."""
+    import navmesh
+    g = game()
+    p = g.plugins[0]
+    n = 0
+    for rec, _path in p.walk():
+        if rec.tag != 'NAVM' or rec.flags & tes4.DELETED:
+            continue
+        b = dict(tes4.iter_subrecords(p.data(rec)))['NVNM']
+        assert navmesh.encode(navmesh.decode(b)) == b, '%08X' % rec.formid
+        n += 1
+    assert n > 15000, n
+    cell = g.from_key('Skyrim.esm:0165A8')
+    i, rec = next(e for e in g.navmeshes(cell) if not e[1].flags & tes4.DELETED)
+    d = navmesh.decode(dict(tes4.iter_subrecords(g.plugins[i].data(rec)))['NVNM'])
+    assert d['cell'] == 0x0165A8 and len(d['tris']) > 50
+    assert all(-500 < z < 1000 for _x, _y, z in d['verts'])
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

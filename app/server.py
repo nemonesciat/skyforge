@@ -24,6 +24,7 @@ import dds
 import edits
 import espwrite
 import gamedata
+import gamesettings
 import pngio
 import home
 import land
@@ -1109,6 +1110,8 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == '/api/outside':
                     xys = [tuple(int(n) for n in s.split(',')) for s in q['xy'].split(';') if s]
                     return self.send(world_cells(q['world'], xys[:16]))
+                if u.path == '/api/gamesettings':
+                    return self.send(gamesettings.read())
                 if u.path == '/api/heightmap':
                     data, name = heightmap_export(q['world'], int(q['x0']), int(q['y0']), int(q.get('n', 9)))
                     return self.send(data, 'image/png', headers={'Content-Disposition': 'attachment; filename="%s"' % name})
@@ -1170,6 +1173,11 @@ class Handler(BaseHTTPRequestHandler):
                     got = changing[u.path](body)
                     keep_recovery()
                     return self.send(got)
+                if u.path == '/api/gamesettings':
+                    try:
+                        return self.send(gamesettings.write(body))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/play':
                     try:
                         return self.send(play(body))

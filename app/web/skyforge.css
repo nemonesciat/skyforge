@@ -308,3 +308,19 @@ html.light .dlg-back,html.light .modal{background:#3a302044}
 #gb .gb-btns{display:flex;gap:6px}
 #gb .gb-btns button{flex:1;font-size:12px;padding:3px 6px}
 #gb .gb-w{color:var(--muted);font-style:normal;font-size:11px;margin-left:auto}
+/* Skyrim settings */
+.gs{display:flex;flex-direction:column;gap:8px;height:min(560px,70vh)}
+.gs-tabs{display:flex;flex-wrap:wrap;gap:3px}
+.gs-tabs button{padding:3px 10px;font-size:12px}
+.gs-tabs button.on{border-color:var(--accent);color:var(--accent);background:var(--hover)}
+.gs-body{flex:1;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+.gs-row{display:flex;align-items:center;gap:10px;padding:4px 2px;border-bottom:1px solid var(--line2)}
+.gs-row>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gs-c{display:flex;align-items:center;gap:6px;width:300px;justify-content:flex-end}
+.gs-c input[type=range]{flex:1}
+.gs-c .gs-n{width:110px}
+.gs-c select{max-width:220px}
+.gs-sec{margin:8px 0 2px;color:var(--gold);font-size:12px}
+.gs-foot{display:flex;gap:10px;align-items:center;font-size:12px}
+.gs-busy{color:var(--gold);display:flex;align-items:center;gap:5px}
+.gs-count{margin-left:auto;color:var(--accent)}

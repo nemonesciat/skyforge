@@ -371,6 +371,41 @@ def test_height_map_round_trip():
     assert abs(south[0]) < 5 and abs(north[32 * 33] - 3000) < 5, (south[0], north[32 * 33])
 
 
+def test_game_settings_change_in_place():
+    """Skyrim's settings changed on copies of the files (never the real ones): only the changed lines move, floats keep
+    the game's decimals, a missing key joins its section, the old file is kept in backups, the account IDs stay
+    out of sight."""
+    import tempfile
+    import gamesettings
+    import home
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    with open(os.path.join(out, 'SkyrimPrefs.ini'), 'w', encoding='utf-8', newline='\r\n') as f:
+        f.write('[Display]\nfShadowDistance=10000.0000\niSize W=3840\n; a comment\n[Controls]\nbInvertYValues=0\n'
+                '[Bethesda.net]\nuPersistentUuidData0=1\n')
+    with open(os.path.join(out, 'Skyrim.ini'), 'w', encoding='utf-8', newline='\r\n') as f:
+        f.write('[General]\nsLanguage=ENGLISH\n\n[Display]\nbAllowScreenshot=1\n')
+    folder, busy = gamesettings.folder, gamesettings.busy_reason
+    gamesettings.folder, gamesettings.busy_reason = (lambda: out), (lambda: None)
+    try:
+        got = gamesettings.read()
+        assert not any(s['name'] == 'Bethesda.net' for f in got['files'] for s in f['sections'])
+        shown = {i['key']: i for g in got['known'] for i in g['items']}
+        assert shown['fShadowDistance']['value'] == '10000.0000' and shown['fDefaultWorldFOV']['missing']
+        gamesettings.write({'changes': [
+            {'file': 'SkyrimPrefs.ini', 'section': 'Display', 'key': 'fShadowDistance', 'value': '8000'},
+            {'file': 'SkyrimPrefs.ini', 'section': 'Controls', 'key': 'bInvertYValues', 'value': '1'},
+            {'file': 'Skyrim.ini', 'section': 'Display', 'key': 'fDefaultWorldFOV', 'value': '85'}]})
+        prefs = open(os.path.join(out, 'SkyrimPrefs.ini'), encoding='utf-8').read()
+        assert 'fShadowDistance=8000.0000' in prefs and 'bInvertYValues=1' in prefs and '; a comment' in prefs
+        assert 'iSize W=3840' in prefs and 'uPersistentUuidData0=1' in prefs
+        sk = open(os.path.join(out, 'Skyrim.ini'), encoding='utf-8').read().split('\n')
+        assert sk.index('fDefaultWorldFOV=85') == sk.index('bAllowScreenshot=1') + 1
+        assert len(os.listdir(os.path.join(out, 'backups', 'ini'))) == 2
+    finally:
+        gamesettings.folder, gamesettings.busy_reason = folder, busy
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

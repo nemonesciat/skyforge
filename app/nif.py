@@ -29,6 +29,7 @@ VF_FULLPREC = 0x400
 
 # BSLightingShaderProperty shader flags 1 / 2 the view cares about
 SLSF1_VERTEX_ALPHA = 1 << 3
+SLSF1_REFRACTION = 1 << 15              # heat haze and the like: bends what's behind, draws nothing of its own
 SLSF2_DOUBLE_SIDED = 1 << 4
 SLSF2_VERTEX_COLORS = 1 << 5
 SLSF1_EXTERNAL_EMITTANCE = 1 << 6       # glow from the world's lighting
@@ -402,7 +403,7 @@ def _det(R):
 
 def _looks(nif, b):
     """(base texture, glow texture, alpha blend, alpha test, double sided, vertex colours used) of a shape."""
-    tex, glow, blend, test, double, vcol = '', '', False, False, False, True
+    tex, glow, blend, test, double, vcol, fx = '', '', False, False, False, True, False
     sh = nif.block(b.get('shader', -1))
     if sh:
         if sh['type'] == 'BSLightingShaderProperty':
@@ -414,12 +415,13 @@ def _looks(nif, b):
             vcol = bool(sh['shader_flags2'] & SLSF2_VERTEX_COLORS)
         elif sh['type'] == 'BSEffectShaderProperty':
             tex = sh['file']
+            fx = True
         double = bool(sh['shader_flags2'] & SLSF2_DOUBLE_SIDED)
     al = nif.block(b.get('alpha_prop', -1))
     if al:
         blend, test = bool(al['flags'] & 1), bool(al['flags'] & 0x200)
     fix = lambda p: p.replace('/', '\\').lstrip('\\')
-    return fix(tex), fix(glow), blend, test, double, vcol
+    return fix(tex), fix(glow), blend, test, double, vcol, fx
 
 
 def mesh_from_nif(data, max_verts=200000, placed=True):
@@ -451,6 +453,9 @@ def mesh_from_nif(data, max_verts=200000, placed=True):
             for c in b['children']:
                 visit(c, nR, nt, ns)
             return
+        sh = nif.block(b.get('shader', -1))
+        if sh and sh['type'] == 'BSLightingShaderProperty' and sh['shader_flags'] & SLSF1_REFRACTION:
+            return                              # (a heat-haze card: the editor shows nothing there, as the game nearly does)
         d = nif.block(b['data']) if 'data' in b else b
         if not d or not d.get('verts') or not d.get('tris'):
             return                              # (an SE skinned shape keeps its vertices in its skin partition)
@@ -462,9 +467,9 @@ def mesh_from_nif(data, max_verts=200000, placed=True):
         idx = list(d['tris'])
         if _det(nR) < 0:
             idx = [x for k in range(0, len(idx) - 2, 3) for x in (idx[k], idx[k + 2], idx[k + 1])]
-        tex, glow, blend, test, double, vcol = _looks(nif, b)
+        tex, glow, blend, test, double, vcol, fx = _looks(nif, b)
         got = {'p': pos, 'uv': [round(u, 4) for u in d['uv']], 'i': idx, 'tex': tex,
-               'alpha': 'blend' if blend else 'test' if test else '', 'double': double}
+               'alpha': 'fx' if fx else 'blend' if blend else 'test' if test else '', 'double': double}
         if glow:
             got['glow'] = glow
         c = d['colors']

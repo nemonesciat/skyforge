@@ -10,3 +10,5 @@ logs/
 skyforge_settings.json
 skyforge_running.json
 packaging/out/
+recovery.json
+recovery.json.tmp

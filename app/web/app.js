@@ -1,112 +1,271 @@
 // ---------- Skyforge's page ----------
-// The Creation Kit's layout: File > Data, the Object Window (records by kind), the Cell View (places), the
-// Render Window (world.js, from FOLab), and a record panel. This first draft reads and shows; Save comes next.
-const $ = id => document.getElementById(id);
-const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-const get = path => fetch(path).then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); return d; });
-const post = (path, body) => fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}).then(r => r.json());
+// Laid out like the Creation Kit: a menu bar, the Object Window and Cell View, the Render Window (world.js, from
+// FOLab) and the record panel, each a dockable panel (dock.js). Every change goes to the server as one Undo step and
+// the open cell is then redrawn as the server has it.
+const get = path => fetch(path).then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || path + ' ' + r.status); return d; });
+const post = (path, body) => fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})}).then(r => r.json());
 
-const S = {state: null, kind: null, cells: [], worldKey: '', openCell: null, loadedAt: 0, data: null, dataSel: null};
+const S = {state: null, kind: null, cells: [], worldKey: '', openCell: null, openName: '', stamp: null, data: null,
+           dataSel: null, edits: null, clip: null, mouse: null, recoveryAsked: false};
 
-// ---------- menus ----------
-for (const m of document.querySelectorAll('.menu')){
-  m.querySelector(':scope > button').addEventListener('click', e => {
-    const was = m.classList.contains('open');
-    document.querySelectorAll('.menu.open').forEach(x => x.classList.remove('open'));
-    if (!was) m.classList.add('open');
-    e.stopPropagation();
-  });
+// ---------- the menu bar ----------
+const sep = {sep: true};
+const MENUS = [
+  ['File', [
+    {label: 'Data…', key: 'Ctrl+O', run: openData},
+    sep,
+    {label: 'Save', key: 'Ctrl+S', run: save, off: () => !S.edits || !S.edits.dirty},
+    {label: 'Save As…', key: 'Ctrl+Shift+S', run: saveAs, off: () => !S.state || !S.state.forms},
+    sep,
+    {label: 'Show Data folder path', run: () => S.state && copyText(S.state.data, 'the Data folder path')},
+  ]],
+  ['Edit', [
+    {label: () => 'Undo' + (S.edits && S.edits.undo ? ' ' + S.edits.undo : ''), key: 'Ctrl+Z', run: () => undoRedo('undo'), off: () => !S.edits || !S.edits.undo},
+    {label: () => 'Redo' + (S.edits && S.edits.redo ? ' ' + S.edits.redo : ''), key: 'Ctrl+Y', run: () => undoRedo('redo'), off: () => !S.edits || !S.edits.redo},
+    sep,
+    {label: 'Copy', key: 'Ctrl+C', run: copySel, off: () => !W.sel.length},
+    {label: 'Paste', key: 'Ctrl+V', run: () => pasteHere(), off: () => !S.clip || !S.openCell},
+    {label: 'Duplicate', key: 'Ctrl+D', run: duplicateSelected, off: () => !W.sel.length},
+    {label: 'Delete', key: 'Del', run: removeSelected, off: () => !W.sel.length},
+    {label: 'Revert to the game', run: () => revertSel(), off: () => !W.sel.some(g => g.userData.thing.state)},
+    sep,
+    {label: 'Select all', key: 'Ctrl+A', run: () => select([...W.byKey.keys()].filter(k => thingVisible(W.byKey.get(k).userData.thing)))},
+    {label: 'Select none', key: 'Esc', run: () => select([])},
+    sep,
+    {label: 'Preferences…', run: preferences},
+  ]],
+  ['View', [
+    {label: 'Panels', sub: () => Object.values(DOCK.panels).map(p => ({label: p.title, checked: () => !DOCK.layout.closed.includes(p.id), run: () => DOCK.layout.closed.includes(p.id) ? openPanel(p.id) : closePanel(p.id)}))},
+    {label: 'Left dock', checked: () => !DOCK.layout.left.hidden, run: () => showDock('left', DOCK.layout.left.hidden)},
+    {label: 'Right dock', checked: () => !DOCK.layout.right.hidden, run: () => showDock('right', DOCK.layout.right.hidden)},
+    {label: 'Full view', key: 'F11', checked: () => DOCK.layout.left.hidden && DOCK.layout.right.hidden, run: () => fullView()},
+    {label: 'Reset layout', run: resetLayout},
+    sep,
+    {label: 'Markers', key: 'M', checked: () => W.show.markers, run: () => toggleShow('markers')},
+    {label: 'The game\'s lights', checked: () => W.gameLight, run: toggleLight},
+    {label: 'Deleted references', checked: () => !!W.show.removed, run: () => toggleShow('removed')},
+    {label: 'Show hidden things', run: () => { showHidden(); toast('Everything hidden is shown again'); }},
+    sep,
+    {label: 'Theme', sub: () => Object.entries(THEMES).map(([k, t]) => ({label: t.name, checked: () => (themePrefs().theme || 'frost') === k, run: () => setTheme({theme: k})}))
+      .concat([sep, {label: 'Your own…', run: preferences}])},
+  ]],
+  ['World', [
+    {label: 'Cell View', run: () => openPanel('cellview')},
+    {label: 'Object Window', run: () => openPanel('objwin')},
+    {label: 'Open a place by name…', key: 'Ctrl+K', run: gotoPlace},
+    sep,
+    {label: 'Focus on the selection', key: 'F', run: () => focusSel(), off: () => !W.sel.length},
+    {label: 'Drop to what\'s below', key: 'End', run: dropSelected, off: () => !W.sel.length},
+  ]],
+  ['Help', [
+    {label: 'Keys and mouse', key: 'F1', run: keysHelp},
+    {label: 'Welcome', run: () => showWelcome(true)},
+    sep,
+    {label: 'About Skyforge', run: about},
+  ]],
+];
+const MB = {open: null};
+function menuItems(list, box){
+  box.innerHTML = '';
+  for (const it of list){
+    if (it.sep){ box.appendChild(Object.assign(document.createElement('div'), {className: 'sep'})); continue; }
+    const r = document.createElement('div');
+    const off = it.off && it.off();
+    r.className = 'mi' + (off ? ' off' : '') + (it.sub ? ' subm' : '');
+    const ck = it.checked ? `<span class="ck">${it.checked() ? icon('check') : ''}</span>` : '';
+    r.innerHTML = `${ck}<span></span>${it.key ? `<span class="k">${esc(it.key)}</span>` : ''}`;
+    r.querySelector('span:not(.ck):not(.k)').textContent = typeof it.label === 'function' ? it.label() : it.label;
+    if (it.sub){
+      r.onmouseenter = () => {
+        for (const s of box.querySelectorAll(':scope > .mi > .menu')) s.remove();
+        const sub = document.createElement('div'); sub.className = 'menu';
+        menuItems(it.sub(), sub); r.appendChild(sub);
+      };
+    } else {
+      r.onmouseenter = () => { for (const s of box.querySelectorAll(':scope > .mi > .menu')) s.remove(); };
+      r.onclick = e => { e.stopPropagation(); if (off) return; menuClose(); try { const p = it.run(); if (p && p.catch) p.catch(fail); } catch (err) { fail(err); } };
+    }
+    box.appendChild(r);
+  }
 }
-addEventListener('click', () => document.querySelectorAll('.menu.open').forEach(x => x.classList.remove('open')));
-$('m-data').onclick = openData;
-$('m-markers').onclick = () => setShow('markers', !W.show.markers);
-$('m-light').onclick = () => setGameLight(!W.gameLight);
-$('m-about').onclick = () => alert('Skyforge ' + (S.state ? S.state.version : '') + '\nA Skyrim Special Edition editor in the spirit of Morrowind Workshop and FOLab.\nhttps://github.com/nemonesciat/skyforge');
+function menuOpen(i){
+  menuClose();
+  const mb = document.querySelectorAll('.mb')[i];
+  const box = document.createElement('div'); box.className = 'menu';
+  menuItems(MENUS[i][1], box);
+  mb.appendChild(box); mb.classList.add('open'); MB.open = i;
+}
+function menuClose(){
+  for (const m of document.querySelectorAll('.mb.open')){ m.classList.remove('open'); const x = m.querySelector('.menu'); if (x) x.remove(); }
+  MB.open = null;
+}
+MENUS.forEach(([name], i) => {
+  const d = document.createElement('div'); d.className = 'mb';
+  const b = document.createElement('button'); b.textContent = name;
+  b.onclick = e => { e.stopPropagation(); MB.open === i ? menuClose() : menuOpen(i); };
+  b.onmouseenter = () => { if (MB.open !== null && MB.open !== i) menuOpen(i); };
+  d.appendChild(b); $('menus').appendChild(d);
+});
+addEventListener('pointerdown', e => { if (MB.open !== null && !e.target.closest('.mb')) menuClose(); });
+$('active').onclick = openData;
 
-// ---------- state and loading ----------
+// ---------- panels ----------
+ICONS.refresh = ICONS.revert;
+panel('objwin', 'Object Window', 'cube', $('p-objwin'));
+panel('cellview', 'Cell View', 'map', $('p-cellview'), [['refresh', 'Reload the list', () => loadCells()]]);
+panel('record', 'Record', 'record', $('p-record'));
+dockStart();
+
+// ---------- state, loading, recovery ----------
 async function poll(){
   try {
     const s = await get('/api/state');
     S.state = s;
+    W.ver = s.version;            // (meshes are asked for by version: a newer Skyforge never draws an older one's cached copy)
     $('active').innerHTML = 'Active file: <b>' + esc(s.active || 'none') + '</b>';
-    $('st-load').className = s.error ? 'err' : s.loading ? 'busy' : '';
-    $('st-load').textContent = s.error ? 'Error: ' + s.error : s.progress;
-    $('st-forms').textContent = s.forms ? s.loaded.length + ' files loaded · ' + s.forms.toLocaleString() + ' forms' : '';
-    if (s.edits) showEdits(s.edits);
+    const el = $('st-load');
+    el.className = s.error ? 'err' : '';
+    el.textContent = s.error ? 'Error: ' + s.error : s.loading ? '' : s.progress;
+    $('busy').classList.toggle('on', !!s.loading || BUSY.n > 0);
+    if (s.loading) $('busy').querySelector('span').textContent = s.progress || 'Loading the game…';
+    $('st-forms').textContent = s.forms ? s.loaded.length + ' files · ' + s.forms.toLocaleString() + ' forms' : '';
+    showEdits(s.edits);
     const stamp = s.loaded.join('|') + '#' + s.active;
-    if (!s.loading && s.forms && stamp !== S.loadedAt){ S.loadedAt = stamp; afterLoad(); }
-  } catch (e) { $('st-load').textContent = 'Skyforge isn\'t answering: is its window still open?'; $('st-load').className = 'err'; }
-  setTimeout(poll, S.state && S.state.loading ? 600 : 3000);
+    if (!s.loading && s.forms && stamp !== S.stamp){ S.stamp = stamp; afterLoad(); }
+    if (s.recovery && !S.recoveryAsked && !s.loading) offerRecovery(s.recovery);
+  } catch (e) {
+    $('st-load').textContent = 'Skyforge isn\'t answering: is its window still open?'; $('st-load').className = 'err';
+  }
+  setTimeout(poll, S.state && S.state.loading ? 500 : 2500);
 }
-
+async function offerRecovery(r){
+  S.recoveryAsked = true;
+  const when = r.when ? new Date(r.when * 1000).toLocaleString() : 'last time';
+  const keep = await dialog({title: 'Unsaved edits from last time',
+    body: `<p>Skyforge closed with edits that weren't saved (${when}): ${r.changed} changed, ${r.new} new` +
+          `${r.active ? ', for ' + esc(r.active) : ''}.</p><p class="note">Bring them back to carry on, or throw them away.</p>`,
+    buttons: [['Throw away', false], ['Bring back', true, true]]});
+  if (keep === null) { S.recoveryAsked = false; return; }
+  const got = await post('/api/recover', {keep});
+  if (got.error) return fail(got.error);
+  showEdits(got.edits);
+  if (keep) toast('Edits brought back' + (got.lost ? ' (' + got.lost + ' could not be: their files aren\'t loaded)' : ''), 'ok');
+  if (S.openCell) refresh();
+}
 async function afterLoad(){
   const [tree, worlds] = await Promise.all([get('/api/objects'), get('/api/worlds')]);
   drawTree(tree);
   const sel = $('cell-world');
-  sel.innerHTML = '<option value="">Interiors</option>' + worlds.map(w => `<option value="${esc(w.id)}">${esc(w.edid)}${w.name ? ' — ' + esc(w.name) : ''} (${w.cells})</option>`).join('');
+  sel.innerHTML = '<option value="">Interiors</option>' + worlds.map(w => `<option value="${esc(w.id)}">${esc(w.name || w.edid)} (${w.cells})</option>`).join('');
   sel.value = worlds.some(w => w.id === S.worldKey) ? S.worldKey : '';
+  S.worldKey = sel.value;
   loadCells();
   if (S.kind) showKind(S.kind);
   if (S.reopenAfterLoad){ const id = S.reopenAfterLoad; S.reopenAfterLoad = null; openCellView(id); }
+  else showWelcome();
 }
 
 // ---------- Object Window ----------
 function drawTree(tree){
   $('obj-tree').innerHTML = tree.map(g => `<div class="grp">${esc(g.group)}</div>` + g.kinds.filter(k => k.count).map(k =>
-    `<div class="kind${S.kind === k.type ? ' on' : ''}" data-type="${k.type}" title="${esc(k.label)} (${k.type})">${esc(k.label)} <span class="n">${k.count}</span></div>`).join('')).join('');
+    `<div class="kind${S.kind === k.type ? ' on' : ''}" data-type="${k.type}" title="${esc(k.label)} (${k.type})"><span>${esc(k.label)}</span><span class="n">${k.count}</span></div>`).join('')).join('');
   for (const el of $('obj-tree').querySelectorAll('.kind')) el.onclick = () => showKind(el.dataset.type);
 }
 let objTimer;
-$('obj-filter').oninput = () => { clearTimeout(objTimer); objTimer = setTimeout(() => S.kind && showKind(S.kind), 250); };
+$('obj-filter').oninput = () => { clearTimeout(objTimer); objTimer = setTimeout(() => S.kind && showKind(S.kind), 220); };
 async function showKind(type){
   S.kind = type;
   for (const el of $('obj-tree').querySelectorAll('.kind')) el.classList.toggle('on', el.dataset.type === type);
   const d = await get('/api/records?type=' + type + '&q=' + encodeURIComponent($('obj-filter').value));
-  $('obj-count').textContent = d.total.toLocaleString() + (d.total > d.records.length ? ' (first ' + d.records.length + ')' : '');
-  $('obj-list').innerHTML = '<table><tr><th>Editor ID</th><th>Name</th><th>Form ID</th></tr>' + d.records.map(r =>
-    `<tr class="row" draggable="true" data-key="${esc(r.key)}"><td>${esc(r.edid)}</td><td>${esc(r.name)}</td><td class="mono" title="${esc(r.plugin)}">${esc(r.key.split(':')[1])}</td></tr>`).join('') + '</table>';
+  $('obj-list').innerHTML = '<table><colgroup><col style="width:46%"><col><col style="width:62px"></colgroup><tr><th>Editor ID</th><th>Name</th><th>Form ID</th></tr>' + d.records.map(r =>
+    `<tr class="row" draggable="true" data-key="${esc(r.key)}"><td title="${esc(r.edid)}">${esc(r.edid)}</td><td title="${esc(r.name)}">${esc(r.name)}</td><td class="mono" title="${esc(r.plugin)}">${esc(r.key.split(':')[1])}</td></tr>`).join('') + '</table>' +
+    (d.total > d.records.length ? `<div class="empty-note">${d.records.length} of ${d.total.toLocaleString()}: filter to find the rest</div>` : '');
   for (const tr of $('obj-list').querySelectorAll('tr.row')){
     tr.onclick = () => { mark($('obj-list'), tr); showRecord(tr.dataset.key); };
+    tr.ondblclick = () => startPlace(tr.dataset.key);
     tr.ondragstart = e => { e.dataTransfer.setData('text/x-folab', tr.dataset.key); e.dataTransfer.effectAllowed = 'copy'; };
+    tr.oncontextmenu = e => { e.preventDefault(); mark($('obj-list'), tr); cmShow(e, recordEntries(tr.dataset.key, tr.cells[0].textContent)); };
   }
 }
 function mark(list, tr){ for (const x of list.querySelectorAll('tr.on')) x.classList.remove('on'); tr.classList.add('on'); }
+function recordEntries(key, edid){
+  return [
+    {label: 'Place in the Render Window', icon: 'plus', quick: true, run: () => startPlace(key), key: 'Dbl-click'},
+    {label: 'Open the record', icon: 'record', quick: true, run: () => showRecord(key)},
+    {label: 'Copy form ID', icon: 'hash', group: 'Copy', gicon: 'copy', run: () => copyText(key.split(':')[1], 'the form ID')},
+    {label: 'Copy editor ID', icon: 'copy', group: 'Copy', run: () => copyText(edid, edid)},
+    {label: 'Copy key (file:ID)', icon: 'copy', group: 'Copy', run: () => copyText(key, key)},
+  ];
+}
 
 // ---------- Cell View ----------
 $('cell-world').onchange = () => { S.worldKey = $('cell-world').value; loadCells(); };
 $('cell-filter').oninput = drawCells;
 async function loadCells(){
-  $('cell-list').innerHTML = '<div class="note">Loading…</div>';
+  $('cell-list').innerHTML = '<div class="empty-note">Loading…</div>';
   S.cells = await get('/api/cells' + (S.worldKey ? '?world=' + encodeURIComponent(S.worldKey) : ''));
   drawCells();
 }
 function drawCells(){
   const q = $('cell-filter').value.toLowerCase();
-  const rows = S.cells.filter(c => !q || (c.edid + ' ' + c.name).toLowerCase().includes(q)).slice(0, 4000);
+  const rows = S.cells.filter(c => !q || (c.edid + ' ' + c.name + ' ' + (c.x !== undefined ? c.x + ',' + c.y : '')).toLowerCase().includes(q)).slice(0, 4000);
   const ext = !!S.worldKey;
-  $('cell-count').textContent = S.cells.length.toLocaleString();
-  $('cell-list').innerHTML = '<table><tr><th>Editor ID</th><th>Name</th>' + (ext ? '<th>X</th><th>Y</th>' : '<th>File</th>') + '</tr>' + rows.map(c =>
-    `<tr class="row${S.openCell === c.id ? ' on' : ''}" data-id="${esc(c.id)}"><td>${esc(c.edid || '(wilderness)')}</td><td>${esc(c.name)}</td>` +
-    (ext ? `<td class="mono">${c.x}</td><td class="mono">${c.y}</td>` : `<td class="mono">${esc(c.plugin)}</td>`) + '</tr>').join('') + '</table>';
+  $('cell-list').innerHTML = '<table>' + (ext ? '<colgroup><col style="width:44%"><col><col style="width:44px"><col style="width:44px"></colgroup>' : '<colgroup><col style="width:52%"><col></colgroup>') +
+    '<tr><th>Editor ID</th><th>Name</th>' + (ext ? '<th>X</th><th>Y</th>' : '') + '</tr>' + rows.map(c =>
+    `<tr class="row${S.openCell === c.id ? ' on' : ''}" data-id="${esc(c.id)}"><td title="${esc(c.edid)}">${esc(c.edid || '(wilderness)')}</td><td title="${esc(c.name)}">${esc(c.name)}</td>` +
+    (ext ? `<td class="mono">${c.x}</td><td class="mono">${c.y}</td>` : '') + '</tr>').join('') + '</table>' +
+    (!rows.length ? '<div class="empty-note">No cell matches</div>' : '');
   for (const tr of $('cell-list').querySelectorAll('tr.row')){
     tr.onclick = () => { mark($('cell-list'), tr); showRecord(tr.dataset.id); };
     tr.ondblclick = () => openCellView(tr.dataset.id);
+    tr.oncontextmenu = e => {
+      e.preventDefault(); mark($('cell-list'), tr);
+      const id = tr.dataset.id, edid = tr.cells[0].textContent;
+      cmShow(e, [
+        {label: 'Open in the Render Window', icon: 'map', quick: true, key: 'Dbl-click', run: () => openCellView(id)},
+        {label: 'Open the record', icon: 'record', quick: true, run: () => showRecord(id)},
+        {label: 'Copy editor ID', icon: 'copy', group: 'Copy', gicon: 'copy', run: () => copyText(edid, edid)},
+        {label: 'Copy the console line (coc)', icon: 'copy', group: 'Copy', run: () => copyText('coc ' + edid, 'coc ' + edid), disabled: edid.startsWith('(')},
+      ]);
+    };
   }
 }
 
 // ---------- Render Window ----------
 worldInit($('view'));
+W.onNote = text => toast(text);
 W.onSelect = things => {
   $('st-sel').textContent = things.length ? things.length + ' selected' + (things.length === 1 ? ': ' + (things[0].base || things[0].type) : '') : '';
   if (things.length === 1) showRecord(things[0].key, things[0]);
 };
-W.onOpen = key => { const g = W.byKey.get(key); if (g) showRecord(g.userData.thing.bkey); };
-W.onContext = () => {};
+W.onOpen = key => { const g = W.byKey.get(key); if (g){ openPanel('record'); showRecord(key, g.userData.thing); } };
+W.onContext = (e, key, point) => { S.ctxPoint = point; cmShow(e, viewEntries(key, point)); };
+$('view').addEventListener('pointermove', e => { S.mouse = {clientX: e.clientX, clientY: e.clientY}; });
 
-// ---------- editing: every change goes to the server (one undo step each), then the cell is drawn as it now is ----------
+function recent(id, name){
+  let r = []; try { r = JSON.parse(localStorage.getItem('skyforge-places')) || []; } catch (e) {}
+  r = [{id, name}].concat(r.filter(x => x.id !== id)).slice(0, 6);
+  localStorage.setItem('skyforge-places', JSON.stringify(r));
+}
+async function openCellView(id){
+  S.openCell = id;
+  showWelcome(false);
+  $('ov-t').textContent = 'Opening…'; $('ov-s').textContent = '';
+  await busy('Opening the place', async () => {
+    const c = await get('/api/cell?id=' + encodeURIComponent(id));
+    S.openName = c.name || c.edid || '(wilderness)';
+    $('ov-t').textContent = S.openName;
+    $('ov-s').textContent = (c.name ? c.edid + ' · ' : '') + id + (c.interior ? '' : ' · with the cells round it');
+    recent(id, S.openName);
+    drawCells();
+    await openCell(c, (n, of) => { $('st-load').textContent = n < of ? 'Drawing ' + n + ' of ' + of : c.things.length + ' things'; });
+  });
+}
+
+// ---------- editing: each change is one Undo step on the server, then the place is redrawn as it is ----------
 async function send(path, body){
   const r = await post(path, body);
-  if (r.error){ alert(r.error); throw new Error(r.error); }
+  if (r.error){ fail(r.error); throw new Error(r.error); }
   if (r.edits) showEdits(r.edits);
   return r;
 }
@@ -120,112 +279,337 @@ W.onMove = async (moves, label) => {
   const changes = moves.map(([t, p, s]) => s === undefined ? {key: t.key, p} : {key: t.key, p, s});
   try { await send('/api/edit', {label, changes}); } finally { await refresh(moves.map(m => m[0].key)); }
 };
+function selThingsNow(){ return W.sel.map(g => g.userData.thing); }
+async function editSel(label, fn){
+  const ts = selThingsNow(); if (!ts.length) return;
+  const keys = ts.map(t => t.key);
+  await send('/api/edit', {label, changes: ts.map(t => Object.assign({key: t.key}, fn(t)))});
+  await refresh(keys);
+}
 async function removeSelected(){
-  const keys = W.sel.map(g => g.userData.thing.key);
-  if (!keys.length) return;
-  await send('/api/edit', {label: 'Delete', changes: keys.map(key => ({key, removed: true}))});
+  const keys = W.sel.map(g => g.userData.thing.key); if (!keys.length) return;
+  await send('/api/edit', {label: keys.length > 1 ? 'Delete ' + keys.length : 'Delete', changes: keys.map(key => ({key, removed: true}))});
   select([]); await refresh();
 }
+async function revertSel(keys){
+  keys = keys || W.sel.map(g => g.userData.thing.key);
+  const r = await send('/api/revert', {keys}); await refresh(keys.filter(k => !k.startsWith('+')));
+  toast(r.reverted ? 'Back as the game has it' : 'Nothing to revert');
+}
 async function duplicateSelected(){
-  const things = W.sel.map(g => g.userData.thing);
-  if (!things.length || !S.openCell) return;
-  const r = await send('/api/place', {label: 'Duplicate', cell: S.openCell, items: things.map(t => ({base: t.bkey, p: t.p, s: t.s}))});
+  const ts = selThingsNow(); if (!ts.length || !S.openCell) return;
+  const r = await send('/api/place', {label: 'Duplicate', cell: S.openCell, items: ts.map(t => ({base: t.bkey, p: t.p, s: t.s}))});
   await refresh(r.keys);
 }
+function copySel(){
+  const ts = selThingsNow(); if (!ts.length) return;
+  const c = [0, 1, 2].map(i => ts.reduce((a, t) => a + t.p[i], 0) / ts.length);
+  const lowZ = Math.min(...ts.map(t => t.p[2]));
+  S.clip = ts.map(t => ({base: t.bkey, d: [t.p[0] - c[0], t.p[1] - c[1], t.p[2] - lowZ], r: t.p.slice(3), s: t.s}));
+  toast('Copied ' + ts.length + (ts.length > 1 ? ' things' : ' thing'));
+}
+async function pasteHere(e){
+  if (!S.clip || !S.openCell) return;
+  const at = pointUnder(e || S.mouse);
+  const items = S.clip.map(c => ({base: c.base, p: [at.x + c.d[0], at.y + c.d[1], at.z + c.d[2]].concat(c.r).map(v => Math.round(v * 100) / 100), s: c.s}));
+  const r = await send('/api/place', {label: 'Paste', cell: S.openCell, items});
+  await refresh(r.keys);
+}
+async function dropSelected(){
+  if (!W.sel.length) return;
+  landSelected(); commitSelected('Drop');
+}
 async function placeBase(base, p, s){
-  if (!S.openCell){ alert('Open a cell first (double-click it in the Cell View).'); return; }
+  if (!S.openCell){ toast('Open a place first: double-click it in the Cell View'); return; }
   const r = await send('/api/place', {label: 'Place', cell: S.openCell, items: [{base, p, s: s || 1}]});
   await refresh(r.keys);
 }
-W.onPlace = (item, p, s) => { if (!item) return; stopPlacing(); placeBase(item.bkey, p, s); };
+// placing from the Object Window: the thing follows the mouse until clicked down (wheel turns it, Esc stops)
+async function startPlace(key){
+  if (!S.openCell){ toast('Open a place first: double-click it in the Cell View'); return; }
+  const r = await get('/api/record?key=' + encodeURIComponent(key));
+  if (!r.placeable){ toast((r.edid || key) + ' isn\'t something that stands in the world'); return; }
+  startPlacing({key: r.key, bkey: r.key, model: r.model, type: r.type, actor: r.type === 'NPC_'});
+  $('placebar').innerHTML = `${icon('plus')}<span>Placing <b>${esc(r.edid || key)}</b>: click where it goes · wheel turns · Esc stops</span>`;
+  $('placebar').classList.add('on');
+}
+W.onPlace = (item, p, s) => { $('placebar').classList.remove('on'); if (!item) return; stopPlacing(); placeBase(item.bkey, p, s); };
 W.onDropItem = (key, e) => {
   const h = hitThing(e);
-  if (!h){ alert('Drop it onto something in the Render Window: it lands where it touches.'); return; }
+  if (!h){ toast('Drop it onto something in the view: it lands where it touches'); return; }
   placeBase(key, [h.point.x, h.point.y, h.point.z, 0, 0, 0].map(v => Math.round(v * 100) / 100));
 };
 async function undoRedo(which){
   const r = await send('/api/' + which, {});
-  $('st-sel').textContent = r.did ? (which === 'undo' ? 'Undid: ' : 'Redid: ') + r.did : 'Nothing to ' + which;
+  toast(r.did ? (which === 'undo' ? 'Undid: ' : 'Redid: ') + r.did : 'Nothing to ' + which);
   await refresh();
 }
 function showEdits(e){
+  if (!e) return;
   S.edits = e;
-  $('m-save').disabled = !e.dirty;
-  $('m-undo').disabled = !e.undo; $('m-undo').firstChild.textContent = e.undo ? 'Undo ' + e.undo + ' ' : 'Undo ';
-  $('m-redo').disabled = !e.redo; $('m-redo').firstChild.textContent = e.redo ? 'Redo ' + e.redo + ' ' : 'Redo ';
-  document.title = (e.dirty ? '* ' : '') + 'Skyforge';
-  $('st-forms').textContent = (S.state && S.state.forms ? S.state.loaded.length + ' files loaded · ' + S.state.forms.toLocaleString() + ' forms' : '') +
-    (e.dirty ? ' · unsaved: ' + e.changed + ' changed, ' + e.new + ' new' : '');
+  document.title = (e.dirty ? '• ' : '') + 'Skyforge';
+  $('unsaved').classList.toggle('on', !!e.dirty);
+  $('unsaved').textContent = e.dirty ? '● unsaved' : '';
+  $('st-edits').textContent = e.dirty ? e.changed + ' changed · ' + e.new + ' new' : '';
 }
-async function save(){
-  if (!S.edits || !S.edits.dirty) return;
-  let body = {};
-  if (!S.state.active){
-    const name = prompt('There\'s no active file: name a new plugin to save into (in Data).\nEnd it in .esl for a light plugin.', 'MyMod.esp');
-    if (!name) return;
-    body = {name};
+
+// ---------- the right-click menu in the Render Window ----------
+function viewEntries(key, point){
+  const E = [];
+  const g = key && W.byKey.get(key);
+  if (g && !W.sel.includes(g)) select([key]);
+  const ts = selThingsNow(), one = ts.length === 1 ? ts[0] : null, any = ts.length > 0;
+  if (any){
+    E.push({label: 'Open the record', icon: 'record', quick: true, run: () => { openPanel('record'); showRecord(one ? one.key : ts[0].key, one || ts[0]); }, disabled: !one});
+    E.push({label: 'Focus', icon: 'focus', quick: true, key: 'F', run: () => focusSel()});
+    E.push({label: 'Duplicate', icon: 'dup', group: 'Edit', gicon: 'dup', key: 'Ctrl+D', run: duplicateSelected});
+    E.push({label: 'Delete', icon: 'trash', group: 'Edit', key: 'Del', danger: true, run: removeSelected});
+    E.push({label: 'Copy', icon: 'copy', group: 'Edit', key: 'Ctrl+C', run: copySel});
+    E.push({label: 'Revert to the game', icon: 'revert', group: 'Edit', run: () => revertSel(), disabled: !ts.some(t => t.state)});
+    E.push({label: 'Drop to what\'s below', icon: 'ground', group: 'Transform', gicon: 'move', key: 'End', run: dropSelected});
+    E.push({label: 'Turn 90°', icon: 'turn', group: 'Transform', run: () => editSel('Turn 90°', t => ({p: t.p.slice(0, 5).concat([t.p[5] + Math.PI / 2])}))});
+    E.push({label: 'Turn a random amount', icon: 'turn', group: 'Transform', run: () => editSel('Random turn', t => ({p: t.p.slice(0, 5).concat([Math.random() * Math.PI * 2])}))});
+    E.push({label: 'Stand upright', icon: 'rotate', group: 'Transform', run: () => editSel('Upright', t => ({p: t.p.slice(0, 3).concat([0, 0, t.p[5]])}))});
+    E.push({label: 'Reset scale', icon: 'scale', group: 'Transform', run: () => editSel('Reset scale', () => ({s: 1}))});
+    E.push({label: 'Select all like this', icon: 'cube', group: 'Select', gicon: 'cube', run: () => {
+      const b = new Set(ts.map(t => t.bkey)); select([...W.byKey.values()].filter(x => b.has(x.userData.thing.bkey) && thingVisible(x.userData.thing)).map(x => x.userData.thing.key));
+    }});
+    E.push({label: 'Select none', icon: 'x', group: 'Select', key: 'Esc', run: () => select([])});
+    E.push({label: 'Hide', icon: 'eyeoff', group: 'View', gicon: 'eye', key: 'H', run: () => { hideKeys(ts.map(t => t.key)); select([]); }});
+    E.push({label: 'Hide all like this', icon: 'eyeoff', group: 'View', run: () => {
+      const b = new Set(ts.map(t => t.bkey)); hideKeys([...W.byKey.values()].filter(x => b.has(x.userData.thing.bkey)).map(x => x.userData.thing.key)); select([]);
+    }});
+    if (one){
+      E.push({label: 'Open its base', icon: 'cube', group: 'Record', gicon: 'record', run: () => { openPanel('record'); showRecord(one.bkey); }});
+      E.push({label: 'Place another like it', icon: 'plus', group: 'Place', gicon: 'plus', run: () => startPlace(one.bkey)});
+      E.push({label: 'Copy base editor ID', icon: 'copy', group: 'Copy', gicon: 'copy', run: () => copyText(one.base, one.base)});
+      E.push({label: 'Copy reference form ID', icon: 'hash', group: 'Copy', run: () => copyText(one.key.split(':')[1] || one.key, 'the form ID')});
+    }
   }
-  $('st-load').textContent = 'Saving…';
-  const r = await post('/api/save', body);
-  if (r.error){ alert('Not saved: ' + r.error); $('st-load').textContent = 'Not saved'; return; }
-  $('st-sel').textContent = 'Saved ' + r.active + ': ' + r.changed + ' changed, ' + r.new + ' new' + (r.backup ? ' (the previous copy is in backups)' : '') + '. Loading it…';
-  S.reopenAfterLoad = S.openCell;
+  if (S.clip) E.push({label: 'Paste here', icon: 'paste', quick: !any, group: any ? 'Edit' : undefined, key: 'Ctrl+V', run: () => pasteHere(S.mouse)});
+  E.push({label: 'Show hidden things', icon: 'eye', group: 'View', gicon: 'eye', run: showHidden});
+  E.push({label: 'Markers', icon: 'marker', group: 'View', checked: W.show.markers, run: () => toggleShow('markers')});
+  E.push({label: 'Deleted references', icon: 'ghost', group: 'View', checked: !!W.show.removed, run: () => toggleShow('removed')});
+  E.push({label: 'Full view', icon: 'full', group: 'View', key: 'F11', run: () => fullView()});
+  return E;
 }
-$('m-save').onclick = save;
-$('m-undo').onclick = () => undoRedo('undo');
-$('m-redo').onclick = () => undoRedo('redo');
-$('m-dup').onclick = duplicateSelected;
-$('m-del').onclick = removeSelected;
-$('m-removed').onclick = () => setShow('removed', !W.show.removed);
-for (const b of document.querySelectorAll('#tools button')) b.onclick = () => tool(b.dataset.mode);
-function tool(m){ setMode(m); for (const b of document.querySelectorAll('#tools button')) b.classList.toggle('on', b.dataset.mode === m); }
+
+// ---------- toolbar ----------
+for (const b of document.querySelectorAll('#toolbar [data-mode]')) b.onclick = () => tool(b.dataset.mode);
+function tool(m){ setMode(m); for (const b of document.querySelectorAll('#toolbar [data-mode]')) b.classList.toggle('on', b.dataset.mode === m); }
+const SNAPS = Object.assign({grid: false, angle: false, gstep: 64, astep: 45}, JSON.parse(localStorage.getItem('skyforge-snap') || '{}'));
+function snapToggles(){
+  setSnap(SNAPS.grid ? SNAPS.gstep : 0, SNAPS.angle ? SNAPS.astep : 0);
+  $('t-grid').classList.toggle('on', SNAPS.grid); $('t-angle').classList.toggle('on', SNAPS.angle);
+  $('t-grid-step').value = SNAPS.gstep; $('t-angle-step').value = SNAPS.astep;
+  localStorage.setItem('skyforge-snap', JSON.stringify(SNAPS));
+}
+$('t-grid').onclick = () => { SNAPS.grid = !SNAPS.grid; snapToggles(); };
+$('t-angle').onclick = () => { SNAPS.angle = !SNAPS.angle; snapToggles(); };
+$('t-grid-step').onchange = () => { SNAPS.gstep = +$('t-grid-step').value; SNAPS.grid = true; snapToggles(); };
+$('t-angle-step').onchange = () => { SNAPS.astep = +$('t-angle-step').value; SNAPS.angle = true; snapToggles(); };
+snapToggles();
+$('t-drop').onclick = dropSelected;
+$('t-dup').onclick = duplicateSelected;
+$('t-del').onclick = removeSelected;
+function toggleShow(what){ setShow(what, !W.show[what]); syncToggles(); }
+function toggleLight(){ setGameLight(!W.gameLight); syncToggles(); }
+function syncToggles(){
+  $('t-markers').classList.toggle('on', !!W.show.markers);
+  $('t-removed').classList.toggle('on', !!W.show.removed);
+  $('t-light').classList.toggle('on', !!W.gameLight);
+  $('t-full').classList.toggle('on', DOCK.layout.left.hidden && DOCK.layout.right.hidden);
+}
+$('t-markers').onclick = () => toggleShow('markers');
+$('t-removed').onclick = () => toggleShow('removed');
+$('t-light').onclick = toggleLight;
+$('t-full').onclick = () => fullView();
+function onLayout(){ syncToggles(); }
+
+// ---------- keys ----------
 addEventListener('keydown', e => {
-  if (typing(e) || $('data-modal').classList.contains('open')) return;
+  if (typing(e) || $('data-modal').classList.contains('open') || document.querySelector('.dlg-back') || CM.el) return;
   const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
-  if (ctrl && k === 's'){ e.preventDefault(); save(); }
-  else if (ctrl && k === 'z' && !e.shiftKey){ e.preventDefault(); undoRedo('undo'); }
-  else if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))){ e.preventDefault(); undoRedo('redo'); }
-  else if (ctrl && k === 'd'){ e.preventDefault(); duplicateSelected(); }
-  else if (e.key === 'Delete'){ e.preventDefault(); removeSelected(); }
-  else if (!ctrl && k === 'f'){ focusSel(); }
-  else if (!ctrl && ['1', '2', '3'].includes(k)){ tool(['translate', 'rotate', 'scale'][+k - 1]); }
-  else if (e.key === 'Escape' && W.placing) stopPlacing();
+  const run = fn => { e.preventDefault(); const p = fn(); if (p && p.catch) p.catch(fail); };
+  if (ctrl && e.shiftKey && k === 's') run(saveAs);
+  else if (ctrl && k === 's') run(save);
+  else if (ctrl && k === 'o') run(openData);
+  else if (ctrl && k === 'k') run(gotoPlace);
+  else if (ctrl && k === 'z' && !e.shiftKey) run(() => undoRedo('undo'));
+  else if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) run(() => undoRedo('redo'));
+  else if (ctrl && k === 'd') run(duplicateSelected);
+  else if (ctrl && k === 'c') run(copySel);
+  else if (ctrl && k === 'v') run(() => pasteHere(S.mouse));
+  else if (ctrl && k === 'a') run(() => select([...W.byKey.keys()].filter(x => thingVisible(W.byKey.get(x).userData.thing))));
+  else if (e.key === 'Delete') run(removeSelected);
+  else if (e.key === 'End') run(dropSelected);
+  else if (e.key === 'F11') run(() => fullView());
+  else if (e.key === 'F1') run(keysHelp);
+  else if (e.shiftKey && k === 'f'){ e.preventDefault(); cmFavourites(S.mouse || {clientX: innerWidth / 2, clientY: innerHeight / 2}, viewEntries(null, null)); }
+  else if (!ctrl && k === 'f') focusSel();
+  else if (!ctrl && k === 'h'){ if (e.shiftKey) showHidden(); else if (W.sel.length){ hideKeys(W.sel.map(g => g.userData.thing.key)); select([]); } }
+  else if (!ctrl && k === 'm' && !moveKey(e)) toggleShow('markers');
+  else if (!ctrl && ['1', '2', '3'].includes(k)) tool(['translate', 'rotate', 'scale'][+k - 1]);
+  else if (e.key === 'Escape'){ if (W.placing){ stopPlacing(); $('placebar').classList.remove('on'); } else select([]); }
 });
 addEventListener('beforeunload', e => { if (S.edits && S.edits.dirty){ e.preventDefault(); e.returnValue = ''; } });
 
-async function openCellView(id){
-  S.openCell = id;
-  $('empty').style.display = 'none';
-  $('ov-t').textContent = 'Opening…'; $('ov-s').textContent = '';
-  const c = await get('/api/cell?id=' + encodeURIComponent(id));
-  $('ov-t').textContent = (c.name || c.edid || '(wilderness)');
-  $('ov-s').textContent = (c.name ? c.edid + ' · ' : '') + id + (c.interior ? '' : ' · with the cells round it');
-  await openCell(c, (n, of) => { $('st-load').textContent = n < of ? 'Drawing ' + n + ' of ' + of : c.things.length + ' things drawn'; });
-}
+// ---------- camera readout ----------
+setInterval(() => {
+  if (!W.cam || !S.openCell) return;
+  const p = W.cam.position;
+  $('st-cam').textContent = `${Math.round(p.x)}, ${Math.round(p.y)}, ${Math.round(p.z)}` + (S.worldKey || p.x > 4096 || p.x < -4096 ? `  ·  cell ${Math.floor(p.x / 4096)}, ${Math.floor(p.y / 4096)}` : '');
+}, 300);
 
 // ---------- the record panel ----------
+const deg = r => Math.round(r * 180 / Math.PI * 100) / 100;
 async function showRecord(key, thing){
   const body = $('rec-body');
   try {
     const r = await get('/api/record?key=' + encodeURIComponent(key));
-    let html = `<div class="head"><div class="t">${esc(r.edid || r.key)}</div><div class="s">${esc(r.type)} · ${esc(r.key)}${r.name ? ' · ' + esc(r.name) : ''}<br>from ${esc(r.plugin)}</div></div>`;
-    if (thing && thing.bkey) html += `<p class="s"><button id="rec-base">Open its base: ${esc(thing.base || thing.bkey)}</button></p>`;
-    if (r.placeable) html += `<p class="s"><button id="rec-place">Place in the Render Window</button> <span class="s">or drag it from the Object Window</span></p>`;
-    html += '<dl>' + r.fields.map(f => `<dt>${esc(f.tag)}</dt><dd>${esc(f.value)}</dd>`).join('') + '</dl>';
+    const name = r.name ? esc(r.name) : '';
+    let html = `<div class="rc-head"><span class="badge">${esc(r.type)}</span><div><div class="rc-t">${esc(r.edid || name || r.key)}</div>` +
+      `<div class="rc-s">${name && r.edid ? name + ' · ' : ''}<span class="mono" data-copy="${esc(r.key)}" title="Copy">${esc(r.key)}</span> · ${esc(r.plugin)}</div></div></div>`;
+    html += '<div class="rc-acts">';
+    if (thing && thing.bkey && thing.bkey !== key) html += `<button id="rc-base">${icon('cube')}Base: ${esc(thing.base || thing.bkey)}</button>`;
+    if (r.placeable) html += `<button id="rc-place">${icon('plus')}Place</button>`;
+    if (thing && thing.state) html += `<button id="rc-revert">${icon('revert')}Revert</button>`;
+    html += '</div>';
+    if (thing && thing.p){
+      const t = thing;
+      html += `<div class="card"><h5>Position${t.state ? ' · ' + esc(t.state) : ''}</h5><div class="cb xform">` +
+        `<span></span><span>X</span><span>Y</span><span>Z</span>` +
+        `<span>Place</span>${[0, 1, 2].map(i => `<input data-i="${i}" value="${Math.round(t.p[i] * 100) / 100}">`).join('')}` +
+        `<span>Turn °</span>${[3, 4, 5].map(i => `<input data-i="${i}" value="${deg(t.p[i])}">`).join('')}` +
+        `<span>Scale</span><input data-i="s" value="${Math.round((t.s || 1) * 1000) / 1000}"><span></span><span></span></div></div>`;
+    }
+    html += '<div class="card"><h5>Fields</h5><div class="cb"><dl class="fields">' + r.fields.map(f => `<dt>${esc(f.tag)}</dt><dd class="selectable">${esc(f.value)}</dd>`).join('') + '</dl></div></div>';
     body.innerHTML = html;
-    if (thing && $('rec-base')) $('rec-base').onclick = () => showRecord(thing.bkey);
-    if ($('rec-place')) $('rec-place').onclick = () => {
-      if (!S.openCell){ alert('Open a cell first (double-click it in the Cell View).'); return; }
-      startPlacing({key: r.key, bkey: r.key, model: r.model, type: r.type, actor: r.type === 'NPC_'});
-      $('st-sel').textContent = 'Placing ' + (r.edid || r.key) + ': click where it goes (wheel turns it, Esc stops)';
-    };
-  } catch (e) { body.innerHTML = '<div class="note">' + esc(e.message) + '</div>'; }
+    for (const el of body.querySelectorAll('[data-copy]')) el.onclick = () => copyText(el.dataset.copy, el.dataset.copy);
+    if ($('rc-base')) $('rc-base').onclick = () => showRecord(thing.bkey);
+    if ($('rc-place')) $('rc-place').onclick = () => startPlace(r.key);
+    if ($('rc-revert')) $('rc-revert').onclick = () => revertSel([thing.key]);
+    for (const inp of body.querySelectorAll('.xform input')){
+      inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape'){ inp.value = inp.defaultValue; inp.blur(); } };
+      inp.onchange = async () => {
+        const v = parseFloat(inp.value); if (isNaN(v)) { inp.value = inp.defaultValue; return; }
+        const i = inp.dataset.i, p = thing.p.slice();
+        if (i === 's'){ await send('/api/edit', {label: 'Scale', changes: [{key: thing.key, s: Math.max(0.01, Math.min(10, v))}]}); }
+        else { p[+i] = +i >= 3 ? v * Math.PI / 180 : v; await send('/api/edit', {label: +i >= 3 ? 'Turn' : 'Move', changes: [{key: thing.key, p}]}); }
+        await refresh([thing.key]);
+      };
+    }
+  } catch (e) { body.innerHTML = '<div class="empty-note">' + esc(e.message) + '</div>'; }
+}
+
+// ---------- Save, Save As ----------
+async function save(){
+  if (!S.edits || !S.edits.dirty){ toast('Nothing to save'); return; }
+  let body = {};
+  if (!S.state.active){
+    const name = await askText('Save into a new plugin', 'Name (in the game\'s Data folder)', 'MyMod.esp', 'End it in .esl for a light plugin. Tick it in your mod manager to play with it.');
+    if (!name) return;
+    body = {name};
+  }
+  await busy('Saving', async () => {
+    const r = await post('/api/save', body);
+    if (r.error){ fail('Not saved: ' + r.error); return; }
+    toast('Saved ' + r.active + ': ' + r.changed + ' changed, ' + r.new + ' new' + (r.backup ? '. The previous copy is in backups' : ''), 'ok');
+    S.reopenAfterLoad = S.openCell;
+  });
+}
+async function saveAs(){
+  const base = (S.state.active || 'MyMod.esp').replace(/(\.es[pl])$/i, ' copy$1');
+  const name = await askText('Save As', 'New plugin name', base, S.state.active ? S.state.active + ' stays as it was; the new file has it and your edits, and becomes the active file.' : 'End it in .esl for a light plugin.');
+  if (!name) return;
+  await busy('Saving', async () => {
+    const r = await post('/api/save', {as: true, name});
+    if (r.error){ fail('Not saved: ' + r.error); return; }
+    toast('Saved as ' + r.active, 'ok');
+    S.reopenAfterLoad = S.openCell;
+  });
+}
+
+// ---------- open a place by name (Ctrl+K) ----------
+async function gotoPlace(){
+  const all = S.cells.length ? S.cells : await get('/api/cells');
+  const box = document.createElement('div');
+  box.innerHTML = `<input class="dlg-in" placeholder="Type a place's name or editor ID" style="width:100%"><div class="list" style="max-height:320px;margin-top:8px"></div>`;
+  const inp = box.querySelector('input'), list = box.querySelector('.list');
+  let hits = [];
+  const draw = () => {
+    const q = inp.value.toLowerCase();
+    hits = all.filter(c => !q || (c.edid + ' ' + c.name).toLowerCase().includes(q)).slice(0, 60);
+    list.innerHTML = '<table>' + hits.map((c, i) => `<tr class="row${i ? '' : ' on'}" data-id="${esc(c.id)}"><td>${esc(c.name || c.edid || '(wilderness)')}</td><td class="mono">${esc(c.edid)}</td></tr>`).join('') + '</table>';
+    for (const tr of list.querySelectorAll('tr.row')) tr.onclick = () => { document.querySelector('.dlg-back .primary').click(); openCellView(tr.dataset.id); };
+  };
+  inp.oninput = draw;
+  const go = await dialog({title: 'Open a place', body: box, width: 520, buttons: [['Cancel', null], ['Open', () => hits[0] && hits[0].id, true]], onOpen: draw});
+  if (go) openCellView(go);
+}
+
+// ---------- the welcome card ----------
+function showWelcome(force){
+  const w = $('welcome');
+  if (force === false || (S.openCell && !force)){ w.classList.add('gone'); return; }
+  let places = []; try { places = JSON.parse(localStorage.getItem('skyforge-places')) || []; } catch (e) {}
+  const picks = places.length ? places : [{id: 'Skyrim.esm:01605E', name: 'The Bannered Mare'}];
+  w.innerHTML = `<div class="wcard"><div class="wt"><img src="/web/mark.svg" alt=""><div><h1>SKYFORGE</h1><p class="wsub">A Skyrim Special Edition editor</p></div></div>` +
+    `<div class="wgrid">` +
+    `<button class="wbtn" id="w-data">${icon('folder')}<span>Choose files<small>File › Data: what loads, and your active file</small></span></button>` +
+    `<button class="wbtn" id="w-goto">${icon('search')}<span>Open a place<small>By name (Ctrl+K), or from the Cell View</small></span></button>` +
+    `</div><h4>${places.length ? 'Recent places' : 'Try'}</h4><div class="wgrid">` +
+    picks.slice(0, 6).map(p => `<button class="wbtn" data-id="${esc(p.id)}">${icon('map')}<span>${esc(p.name)}<small class="mono">${esc(p.id)}</small></span></button>`).join('') +
+    `</div><h4>Keys</h4><div class="keys">` +
+    [['Right-drag', 'look'], ['W A S D', 'fly'], ['Click', 'select'], ['1 2 3', 'move, turn, scale'], ['Ctrl+D', 'duplicate'], ['Del', 'delete'], ['End', 'drop down'], ['Ctrl+Z', 'undo']]
+      .map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('') + `</div></div>`;
+  w.classList.remove('gone');
+  $('w-data').onclick = openData;
+  $('w-goto').onclick = gotoPlace;
+  for (const b of w.querySelectorAll('[data-id]')) b.onclick = () => openCellView(b.dataset.id);
+}
+
+// ---------- Preferences ----------
+async function preferences(){
+  const p = themePrefs(), cur = p.theme || 'frost';
+  const own = Object.assign({}, THEMES.frost, p.own || {});
+  const box = document.createElement('div');
+  const sw = (k, t) => `<button class="sw${cur === k ? ' on' : ''}" data-t="${k}"><i>${['bg', 'panel2', 'accent', 'gold', 'text'].map(c => `<b style="background:${t[c]}"></b>`).join('')}</i>${esc(t.name)}</button>`;
+  box.innerHTML = `<div class="prefs">` +
+    `<span class="lab">Theme</span><div class="swatches">${Object.entries(THEMES).map(([k, t]) => sw(k, t)).join('')}${sw('own', Object.assign({}, own, {name: 'Your own'}))}</div>` +
+    `<span class="lab">Your own</span><div class="owncolors">${['bg', 'panel', 'panel2', 'line', 'text', 'muted', 'accent', 'gold'].map(c => `<label><input type="color" data-c="${c}" value="${own[c]}">${c}</label>`).join('')}</div>` +
+    `<span class="lab">Text size</span><input type="range" id="pf-size" min="11" max="17" value="${p.size || 13}">` +
+    `<span class="lab">Calm motion</span><label><input type="checkbox" id="pf-calm" ${p.calm ? 'checked' : ''}> No animations</label>` +
+    `</div>`;
+  for (const b of box.querySelectorAll('.sw')) b.onclick = () => {
+    setTheme({theme: b.dataset.t}); for (const x of box.querySelectorAll('.sw')) x.classList.toggle('on', x === b);
+  };
+  for (const c of box.querySelectorAll('[data-c]')) c.oninput = () => {
+    const o = Object.assign({}, themePrefs().own || {}); o[c.dataset.c] = c.value;
+    setTheme({theme: 'own', own: o}); for (const x of box.querySelectorAll('.sw')) x.classList.toggle('on', x.dataset.t === 'own');
+  };
+  box.querySelector('#pf-size').oninput = e => setTheme({size: +e.target.value});
+  box.querySelector('#pf-calm').onchange = e => setTheme({calm: e.target.checked});
+  await dialog({title: 'Preferences', body: box, width: 600, buttons: [['Done', true, true]]});
+}
+
+function keysHelp(){
+  const rows = [['Right-drag', 'Look round'], ['W A S D, Q E', 'Fly; double-tap and hold to sprint'], ['Wheel', 'Forward and back'],
+    ['Click / Shift / Ctrl', 'Select, add, take away'], ['Drag', 'Box select'], ['1 2 3', 'Move, rotate, scale handles'],
+    ['F', 'Focus on the selection'], ['End', 'Drop to what\'s below'], ['H / Shift+H', 'Hide / show hidden'], ['M', 'Markers'],
+    ['Ctrl+C / Ctrl+V', 'Copy / paste at the mouse'], ['Ctrl+D', 'Duplicate'], ['Del', 'Delete'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
+    ['Ctrl+S / Ctrl+Shift+S', 'Save / Save As'], ['Ctrl+O', 'File › Data'], ['Ctrl+K', 'Open a place by name'],
+    ['Right-click', 'Everything for what\'s under the mouse'], ['Shift+F', 'Your favourite right-click entries'], ['F11', 'Full view']];
+  dialog({title: 'Keys and mouse', width: 520, body: '<div class="keys" style="grid-template-columns:auto 1fr">' + rows.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('') + '</div>'});
+}
+function about(){
+  dialog({title: 'About Skyforge', body: `<p>Skyforge ${esc(S.state ? S.state.version : '')}</p><p class="note">A Skyrim Special Edition editor in the spirit of Morrowind Workshop and FOLab. Your game's own files are never changed.</p><p class="note">github.com/nemonesciat/skyforge</p>`});
 }
 
 // ---------- File > Data ----------
 async function openData(){
   $('data-modal').classList.add('open');
-  $('data-list').innerHTML = '<div class="note">Reading Data…</div>';
+  $('data-list').innerHTML = '<div class="empty-note">Reading Data…</div>';
   const d = await get('/api/data');
   S.data = d.files;
   S.dataActive = (S.state && S.state.active) || null;
@@ -233,13 +617,13 @@ async function openData(){
   drawData();
 }
 function drawData(){
-  $('data-list').innerHTML = '<table><tr><th></th><th>Filename</th><th>Status</th></tr>' + S.data.map((f, i) =>
+  $('data-list').innerHTML = '<table><colgroup><col style="width:34px"><col><col style="width:110px"></colgroup><tr><th></th><th>Filename</th><th>Status</th></tr>' + S.data.map((f, i) =>
     `<tr class="row${S.dataSel === i ? ' on' : ''}" data-i="${i}"><td><input type="checkbox" ${f.tick ? 'checked' : ''} ${f.official ? 'disabled' : ''}></td>` +
     `<td>${esc(f.name)}${f.master ? '<span class="tag">master</span>' : ''}${f.light ? '<span class="tag">light</span>' : ''}${S.dataActive === f.name ? '<span class="tag act">active</span>' : ''}</td>` +
     `<td class="mono">${f.error ? 'unreadable' : f.official ? 'game' : f.on ? 'on in game' : ''}</td></tr>`).join('') + '</table>';
   for (const tr of $('data-list').querySelectorAll('tr.row')){
     const i = +tr.dataset.i, f = S.data[i];
-    tr.onclick = e => { S.dataSel = i; if (e.target.type === 'checkbox'){ f.tick = e.target.checked; } mark($('data-list'), tr); dataSide(f); };
+    tr.onclick = e => { S.dataSel = i; if (e.target.type === 'checkbox') f.tick = e.target.checked; mark($('data-list'), tr); dataSide(f); };
     tr.ondblclick = () => { if (!f.official){ f.tick = !f.tick; drawData(); } };
   }
 }
@@ -252,9 +636,8 @@ function dataSide(f){
     `<div class="k">Size</div>${(f.size / 1048576).toFixed(1)} MB`);
 }
 $('data-activate').onclick = () => {
-  const f = S.data[S.dataSel];
-  if (!f) return;
-  if (f.official){ alert(f.name + ' is one of the game\'s own files: it can\'t be the active file.'); return; }
+  const f = S.data[S.dataSel]; if (!f) return;
+  if (f.official){ toast(f.name + ' is one of the game\'s own files: it can\'t be the active file'); return; }
   S.dataActive = f.name; f.tick = true; drawData();
 };
 $('data-noactive').onclick = () => { S.dataActive = null; drawData(); };
@@ -264,10 +647,13 @@ $('data-ok').onclick = async () => {
   $('data-modal').classList.remove('open');
   let r = await post('/api/load', {plugins: names, active: S.dataActive});
   if (r.error === 'unsaved'){
-    if (!confirm('You have unsaved edits (' + r.edits.changed + ' changed, ' + r.edits.new + ' new). Loading other files throws them away. Go on?')) return;
+    const go = await ask('Unsaved edits', 'You have ' + r.edits.changed + ' changed and ' + r.edits.new + ' new things not saved. Loading other files throws them away.', 'Throw them away and load');
+    if (!go) return;
     r = await post('/api/load', {plugins: names, active: S.dataActive, discard: true});
   }
-  if (r.error) alert(r.error);
+  if (r.error) fail(r.error);
+  S.reopenAfterLoad = S.openCell;
 };
 
+showWelcome(true);
 poll();

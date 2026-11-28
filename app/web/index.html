@@ -5,178 +5,127 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Skyforge</title>
 <link href="/web/vendor/fonts.css" rel="stylesheet">
-<style>
-:root{
-  --bg:#0f1215; --panel:#161a1f; --panel2:#1c2127; --line:#2a3038; --line2:#38404a;
-  --text:#dfe4ea; --muted:#8d97a3; --accent:#9fc0dc; --accent2:#c9dcec; --sel:#253446; --hover:#1f2730;
-  --warn:#e2b04a; --red:#e0705b; --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
-}
-*{box-sizing:border-box}
-html,body{margin:0;height:100%}
-body{background:var(--bg);color:var(--text);font:13px/1.4 Inter,"Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
-button,input,select{font:inherit;color:inherit}
-input,select{background:var(--bg);border:1px solid var(--line2);border-radius:4px;padding:4px 7px}
-input:focus,select:focus{outline:none;border-color:var(--accent)}
-button{background:var(--panel2);border:1px solid var(--line2);border-radius:4px;padding:4px 10px;cursor:pointer}
-button:hover{background:var(--hover)} button:disabled{opacity:.45;cursor:default}
-button.primary{background:#2c4a66;border-color:#3d6488}
-/* menu bar */
-#menubar{display:flex;align-items:center;gap:2px;padding:0 8px;height:30px;background:var(--panel);border-bottom:1px solid var(--line);flex:none}
-#menubar .brand{font-family:Cinzel,serif;font-weight:600;letter-spacing:.08em;color:var(--accent2);margin-right:14px}
-.menu{position:relative}
-.menu>button{background:none;border:none;padding:4px 10px}
-.menu>button:hover,.menu.open>button{background:var(--hover)}
-.menu .items{display:none;position:absolute;top:100%;left:0;min-width:210px;background:var(--panel2);border:1px solid var(--line2);border-radius:4px;padding:4px;z-index:20;box-shadow:0 6px 18px #0008}
-.menu.open .items{display:block}
-.menu .items button{display:flex;justify-content:space-between;width:100%;text-align:left;background:none;border:none;padding:5px 10px}
-.menu .items button:hover:not(:disabled){background:var(--sel)}
-.menu .items .hint{color:var(--muted);font-size:11px}
-#active{margin-left:auto;color:var(--muted)} #active b{color:var(--accent2);font-weight:500}
-/* main layout */
-#main{flex:1;display:grid;grid-template-columns:330px 1fr 340px;min-height:0}
-.pane{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--panel)}
-.pane h2{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0;padding:7px 10px;border-bottom:1px solid var(--line);background:var(--panel2);display:flex;align-items:center;gap:8px}
-.pane h2 .sp{margin-left:auto}
-#left{display:grid;grid-template-rows:1fr 1fr;min-height:0;border-right:1px solid var(--line)}
-#left .pane{border-right:none}
-#left .pane+.pane{border-top:1px solid var(--line)}
-.split{display:grid;grid-template-columns:132px 1fr;min-height:0;flex:1}
-.tree{overflow:auto;border-right:1px solid var(--line);padding:4px 0}
-.tree .grp{padding:4px 8px;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
-.tree .kind{padding:2px 8px 2px 16px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tree .kind:hover{background:var(--hover)} .tree .kind.on{background:var(--sel);color:var(--accent2)}
-.tree .kind .n{color:var(--muted);font-size:11px}
-.list{overflow:auto;min-height:0;flex:1}
-table{border-collapse:collapse;width:100%}
-th{position:sticky;top:0;background:var(--panel2);text-align:left;font-weight:500;color:var(--muted);font-size:11px;padding:4px 6px;border-bottom:1px solid var(--line)}
-td{padding:2px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;border-bottom:1px solid #1a1f25}
-tr.row{cursor:pointer} tr.row:hover td{background:var(--hover)} tr.row.on td{background:var(--sel)}
-td.mono{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
-.filter{display:flex;gap:6px;padding:6px;border-bottom:1px solid var(--line)}
-.filter input,.filter select{flex:1;min-width:0}
-/* render window */
-#render{position:relative;min-width:0;min-height:0;background:#0b0d0f;border-right:1px solid var(--line)}
-#view{position:absolute;inset:0}
-#overlay{position:absolute;left:12px;top:10px;pointer-events:none;text-shadow:0 1px 3px #000}
-#overlay .t{font-size:15px;color:var(--accent2)} #overlay .s{color:var(--muted);font-size:12px}
-#help{position:absolute;right:12px;bottom:10px;color:var(--muted);font-size:11.5px;text-shadow:0 1px 3px #000;pointer-events:none}
-#tools{position:absolute;right:12px;top:10px;display:flex;gap:4px}
-#tools button{background:#161a1fcc} #tools button.on{background:#2c4a66;border-color:#3d6488;color:var(--accent2)}
-#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);text-align:center}
-/* record panel */
-#rec .body{overflow:auto;padding:10px;flex:1}
-#rec .head{margin-bottom:10px} #rec .head .t{font-size:15px;color:var(--accent2)} #rec .head .s{color:var(--muted);font-size:12px}
-#rec dl{display:grid;grid-template-columns:52px 1fr;gap:2px 8px;margin:0;font-size:12px}
-#rec dt{font-family:var(--mono);color:var(--accent)} #rec dd{margin:0;font-family:var(--mono);word-break:break-all;color:var(--text)}
-.note{color:var(--muted);font-size:12px;padding:10px}
-/* status bar */
-#status{height:24px;flex:none;display:flex;align-items:center;gap:16px;padding:0 10px;background:var(--panel);border-top:1px solid var(--line);color:var(--muted);font-size:12px}
-#status .busy{color:var(--warn)} #status .err{color:var(--red)}
-/* Data dialog */
-.modal{position:fixed;inset:0;background:#0009;display:none;align-items:center;justify-content:center;z-index:30}
-.modal.open{display:flex}
-.dialog{background:var(--panel);border:1px solid var(--line2);border-radius:6px;width:min(980px,94vw);height:min(680px,90vh);display:flex;flex-direction:column;box-shadow:0 12px 40px #000a}
-.dialog h3{margin:0;padding:10px 14px;border-bottom:1px solid var(--line);font-size:14px;font-weight:600}
-.dialog .cols{flex:1;display:grid;grid-template-columns:1fr 300px;min-height:0}
-.dialog .side{border-left:1px solid var(--line);padding:12px;overflow:auto;font-size:12.5px}
-.dialog .side .k{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em;margin-top:10px}
-.dialog .foot{display:flex;gap:8px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
-.dialog .foot .sp{flex:1;color:var(--muted);font-size:12px}
-.tag{display:inline-block;font-size:10.5px;padding:0 5px;border-radius:3px;border:1px solid var(--line2);color:var(--muted);margin-left:4px}
-.tag.act{border-color:#3d6488;color:var(--accent2);background:#2c4a6655}
-</style>
+<link rel="icon" href="/web/mark.svg" type="image/svg+xml">
+<script src="/web/theme.js"></script>
+<link href="/web/skyforge.css" rel="stylesheet">
 </head>
 <body>
 <div id="menubar">
-  <span class="brand">SKYFORGE</span>
-  <div class="menu" data-menu="file"><button>File</button>
-    <div class="items">
-      <button id="m-data">Data… <span class="hint">choose files and the active file</span></button>
-      <button id="m-save" disabled>Save <span class="hint">Ctrl+S</span></button>
-    </div>
+  <div class="brand" title="Skyforge"><img src="/web/mark.svg" alt=""><span>SKYFORGE</span></div>
+  <nav id="menus"></nav>
+  <div class="mb-right">
+    <span id="unsaved" title="Unsaved changes"></span>
+    <button id="active" class="chip" title="The active file: what Save writes into (File › Data to change it)"></button>
   </div>
-  <div class="menu" data-menu="edit"><button>Edit</button>
-    <div class="items">
-      <button id="m-undo" disabled>Undo <span class="hint">Ctrl+Z</span></button>
-      <button id="m-redo" disabled>Redo <span class="hint">Ctrl+Y</span></button>
-      <button id="m-dup">Duplicate <span class="hint">Ctrl+D</span></button>
-      <button id="m-del">Delete <span class="hint">Del</span></button>
-    </div>
-  </div>
-  <div class="menu" data-menu="view"><button>View</button>
-    <div class="items">
-      <button id="m-markers">Markers <span class="hint">show / hide</span></button>
-      <button id="m-light">Game lighting <span class="hint">on / off</span></button>
-      <button id="m-removed">Deleted references <span class="hint">show / hide</span></button>
-    </div>
-  </div>
-  <div class="menu" data-menu="help"><button>Help</button>
-    <div class="items">
-      <button id="m-about">About Skyforge</button>
-    </div>
-  </div>
-  <span id="active">Active file: <b>none</b></span>
 </div>
+
 <div id="main">
-  <div id="left">
-    <section class="pane" id="objwin">
-      <h2>Object Window <span class="sp" id="obj-count"></span></h2>
-      <div class="split">
-        <div class="tree" id="obj-tree"></div>
-        <div style="display:flex;flex-direction:column;min-height:0">
-          <div class="filter"><input id="obj-filter" placeholder="Filter by editor ID or name"></div>
-          <div class="list" id="obj-list"><div class="note">Choose a kind of record on the left.</div></div>
-        </div>
-      </div>
-    </section>
-    <section class="pane" id="cellview">
-      <h2>Cell View <span class="sp" id="cell-count"></span></h2>
-      <div class="filter">
-        <select id="cell-world"><option value="">Interiors</option></select>
-        <input id="cell-filter" placeholder="Filter">
-      </div>
-      <div class="list" id="cell-list"><div class="note">Loading…</div></div>
-    </section>
-  </div>
+  <aside id="dock-left" class="dock"></aside>
+  <div id="split-left" class="vsplit"></div>
   <section id="render">
     <div id="view"></div>
-    <div id="empty">Double-click a cell in the Cell View to open it here.</div>
-    <div id="overlay"><div class="t" id="ov-t"></div><div class="s" id="ov-s"></div></div>
-    <div id="tools">
-      <button data-mode="translate" class="on" title="Move (1)">Move</button>
-      <button data-mode="rotate" title="Rotate (2)">Rotate</button>
-      <button data-mode="scale" title="Scale (3)">Scale</button>
+    <div id="toolbar">
+      <div class="tgrp">
+        <button class="tb on" data-mode="translate" title="Move (1)">${move}</button>
+        <button class="tb" data-mode="rotate" title="Rotate (2)">${rotate}</button>
+        <button class="tb" data-mode="scale" title="Scale (3)">${scale}</button>
+      </div>
+      <div class="tgrp">
+        <button class="tb" id="t-grid" title="Snap to the grid">${grid}</button>
+        <select id="t-grid-step" title="Grid step">
+          <option>8</option><option>16</option><option>32</option><option selected>64</option><option>128</option><option>256</option>
+        </select>
+        <button class="tb" id="t-angle" title="Snap turns">${angle}</button>
+        <select id="t-angle-step" title="Turn step (degrees)">
+          <option>5</option><option>15</option><option selected>45</option><option>90</option>
+        </select>
+      </div>
+      <div class="tgrp">
+        <button class="tb" id="t-drop" title="Drop to what's below (End)">${ground}</button>
+        <button class="tb" id="t-dup" title="Duplicate (Ctrl+D)">${dup}</button>
+        <button class="tb" id="t-del" title="Delete (Del)">${trash}</button>
+      </div>
+      <div class="tgrp">
+        <button class="tb" id="t-markers" title="Markers">${marker}</button>
+        <button class="tb on" id="t-light" title="The game's lights">${bulb}</button>
+        <button class="tb" id="t-removed" title="Deleted references">${ghost}</button>
+      </div>
+      <div class="tgrp">
+        <button class="tb" id="t-full" title="Full view (F11)">${full}</button>
+      </div>
     </div>
-    <div id="help">Right-drag to look · WASD to fly · click to select · 1 2 3 move, rotate, scale · F to focus · drag a record from the Object Window to place it</div>
+    <div id="placebar"></div>
+    <div id="overlay"><div class="t" id="ov-t"></div><div class="s" id="ov-s"></div></div>
+    <div id="welcome"></div>
+    <button id="edge-left" class="edge" title="Show the left dock">${chev}</button>
+    <button id="edge-right" class="edge" title="Show the right dock">${chev}</button>
   </section>
-  <section class="pane" id="rec">
-    <h2>Record</h2>
-    <div class="body" id="rec-body"><div class="note">Select something in the Render Window or a record in the Object Window.</div></div>
-  </section>
+  <div id="split-right" class="vsplit"></div>
+  <aside id="dock-right" class="dock"></aside>
 </div>
-<div id="status"><span id="st-load">Starting…</span><span id="st-forms"></span><span id="st-sel"></span></div>
+
+<footer id="status">
+  <span id="busy"><i class="spin"></i><span></span></span>
+  <span id="st-load"></span>
+  <span id="st-sel"></span>
+  <span class="grow"></span>
+  <span id="st-edits"></span>
+  <span id="st-cam"></span>
+  <span id="st-forms"></span>
+</footer>
+<div id="floats"></div>
+
+<!-- panel contents (each becomes a dockable panel in app.js) -->
+<div hidden>
+  <div id="p-objwin" class="pcontent">
+    <div class="split2">
+      <div class="tree" id="obj-tree"></div>
+      <div class="col">
+        <div class="filter">${search}<input id="obj-filter" placeholder="Filter by editor ID or name" spellcheck="false"></div>
+        <div class="list" id="obj-list"><div class="empty-note">Choose a kind of record</div></div>
+      </div>
+    </div>
+  </div>
+  <div id="p-cellview" class="pcontent">
+    <div class="filter">
+      <select id="cell-world"><option value="">Interiors</option></select>
+      ${search}<input id="cell-filter" placeholder="Filter" spellcheck="false">
+    </div>
+    <div class="list" id="cell-list"><div class="empty-note">Loading…</div></div>
+  </div>
+  <div id="p-record" class="pcontent">
+    <div class="rec-body" id="rec-body"><div class="empty-note">Select something in the Render Window, or a record in the Object Window</div></div>
+  </div>
+</div>
 
 <div class="modal" id="data-modal">
   <div class="dialog">
     <h3>Data</h3>
     <div class="cols">
       <div class="list" id="data-list"></div>
-      <div class="side" id="data-side"><div class="note">Select a file to see its details.</div></div>
+      <div class="side" id="data-side"><div class="empty-note">Select a file to see its details</div></div>
     </div>
     <div class="foot">
       <button id="data-activate">Set as Active File</button>
       <button id="data-noactive">No Active File</button>
-      <span class="sp" id="data-note">Tick the files to load. Edits go into the active file; with none, Save will ask for a new one.</span>
+      <span class="sp">Tick the files to load. Edits go into the active file.</span>
       <button id="data-cancel">Cancel</button>
       <button class="primary" id="data-ok">OK</button>
     </div>
   </div>
 </div>
 
+<script src="/web/ui.js"></script>
+<script>
+// (the page's ${icon} marks become line icons before anything else runs)
+document.body.innerHTML = document.body.innerHTML.replace(/\$\{(\w+)\}/g, (m, n) => icon(n));
+</script>
 <script src="/web/vendor/three.min.js"></script>
 <script src="/web/vendor/DDSLoader.js"></script>
 <script src="/web/vendor/TransformControls.js"></script>
 <script src="/web/world.js"></script>
+<script src="/web/ctxmenu.js"></script>
+<script src="/web/dock.js"></script>
 <script src="/web/app.js"></script>
 </body>
 </html>

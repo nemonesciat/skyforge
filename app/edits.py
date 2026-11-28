@@ -59,6 +59,15 @@ class Edits:
     def do_redo(self):
         return self._swap(self.redo, self.undo)
 
+    def to_json(self):
+        return {'refs': self.refs, 'new': self.new, 'next': self.next}
+
+    @classmethod
+    def from_json(cls, d):
+        e = cls()
+        e.refs, e.new, e.next = d.get('refs', {}), d.get('new', {}), d.get('next', 0x800)
+        return e
+
     def summary(self):
         return {'changed': len(self.refs), 'new': len(self.new), 'dirty': bool(self),
                 'undo': self.undo[-1][0] if self.undo else None, 'redo': self.redo[-1][0] if self.redo else None}

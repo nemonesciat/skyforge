@@ -34,6 +34,12 @@ function material(tex, alpha, double, shaded, glow){
   const k = tex + '|' + alpha + '|' + double + (shaded ? '|c' : '') + (glow ? '|g' + glow : '');
   if (!tex && alpha === 'skin') return W.mats[k] = W.mats[k] || new T.MeshLambertMaterial({color: 0xc8a888});
   if (W.mats[k]) return W.mats[k];
+  if (alpha === 'fx'){                        // (an effect: light rays, glows, mist: drawn as a soft added light, as the game does)
+    const m = new T.MeshBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false,
+                                       blending: T.AdditiveBlending, side: T.DoubleSide, vertexColors: !!shaded});
+    if (tex) texture(tex).then(t => { if (t){ m.map = t; m.needsUpdate = true; } });
+    return W.mats[k] = m;
+  }
   // plain sand colour until the texture arrives (and for the few shapes that have none)
   const m = new T.MeshLambertMaterial({color: 0xb8a888, side: double || alpha === 'blend' ? T.DoubleSide : T.FrontSide});
   if (shaded) m.vertexColors = true;          // (the shade baked into a model's corners: the game multiplies by it)
@@ -51,7 +57,7 @@ function material(tex, alpha, double, shaded, glow){
 // (tex: a texture to use instead of the mesh's own, for a race's skin)
 // (a request that fails is asked again, and if it never gets through it isn't remembered: that piece isn't left invisible for good)
 function askMesh(path, tries){
-  return api('/api/mesh?path=' + encodeURIComponent(path)).catch(e => {
+  return api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&path=' + encodeURIComponent(path)).catch(e => {
     if (tries <= 1) throw e;
     return new Promise(r => setTimeout(r, 400)).then(() => askMesh(path, tries - 1));
   });
@@ -71,7 +77,7 @@ function model(path, tex){
       g.setIndex(s.i);
       g.computeVertexNormals();
       g.computeBoundingBox();
-      parts.push([g, material(s.tex, s.alpha, s.double, shaded, s.glow), s.alpha === 'blend']);
+      parts.push([g, material(s.tex, s.alpha, s.double, shaded, s.glow), s.alpha === 'blend' || s.alpha === 'fx']);
     }
     return parts;
   }).catch(() => { delete W.models[key]; return []; });

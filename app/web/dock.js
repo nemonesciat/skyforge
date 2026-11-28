@@ -1,0 +1,220 @@
+// ---------- docks and panels ----------
+// Every tool is a panel. A panel sits in the left or right dock, stacked with others (drag the line between two to
+// share the height), folds to its title bar, or floats as a window over the Render Window. Drag a panel by its title
+// to another dock or out over the view; its ⋯ menu does the same. Docks fold away from the View menu or the tabs at
+// the view's edges, and Full view (F11) folds both. The layout is kept in this browser; View > Reset layout.
+const DOCK = {panels: {}, layout: null};
+const LAYOUT_KEY = 'skyforge-layout';
+const DEFAULT_LAYOUT = {
+  left: {w: 340, hidden: false, panels: ['objwin', 'cellview']},
+  right: {w: 340, hidden: false, panels: ['record']},
+  float: {}, folded: {}, grow: {}, closed: [],
+};
+
+function dockLoad(){
+  try {
+    const l = JSON.parse(localStorage.getItem(LAYOUT_KEY));
+    if (l && l.left && l.right) return Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_LAYOUT)), l);
+  } catch (e) {}
+  return JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+}
+function dockSave(){ localStorage.setItem(LAYOUT_KEY, JSON.stringify(DOCK.layout)); }
+
+// register a panel: its content element is moved into a panel frame; acts: extra title-bar buttons [[icon, tip, fn]]
+function panel(id, title, ico, content, acts){
+  const el = document.createElement('section');
+  el.className = 'panel';
+  el.dataset.id = id;
+  el.innerHTML = `<header class="ph"><span class="ph-i">${icon(ico)}</span><span class="ph-t"></span><span class="ph-x"></span>` +
+    `<button class="ib ph-fold" title="Fold">${icon('down')}</button><button class="ib ph-menu" title="Dock, float or close">${icon('dots')}</button></header><div class="pb"></div>`;
+  el.querySelector('.ph-t').textContent = title;
+  for (const [ic, tip, fn] of acts || []){
+    const b = document.createElement('button');
+    b.className = 'ib'; b.title = tip; b.innerHTML = icon(ic); b.onclick = e => { e.stopPropagation(); fn(e); };
+    el.querySelector('.ph-x').appendChild(b);
+  }
+  el.querySelector('.pb').appendChild(content);
+  el.querySelector('.ph-fold').onclick = e => { e.stopPropagation(); foldPanel(id); };
+  el.querySelector('.ph-menu').onclick = e => { e.stopPropagation(); panelMenu(id, e); };
+  el.querySelector('.ph').addEventListener('pointerdown', e => panelDrag(id, e));
+  el.querySelector('.ph').addEventListener('dblclick', e => { if (!e.target.closest('button')) foldPanel(id); });
+  DOCK.panels[id] = {id, title, ico, el};
+}
+
+function dockPlace(){
+  const L = DOCK.layout;
+  for (const side of ['left', 'right']){
+    const d = document.getElementById('dock-' + side);
+    d.innerHTML = '';
+    const ids = L[side].panels.filter(id => DOCK.panels[id] && !L.closed.includes(id) && !L.float[id]);
+    ids.forEach((id, n) => {
+      if (n) d.appendChild(hsplit(side, ids[n - 1], id));
+      const p = DOCK.panels[id].el;
+      p.classList.remove('floating'); p.style.cssText = '';
+      p.classList.toggle('folded', !!L.folded[id]);
+      p.style.flexGrow = L.folded[id] ? 0 : (L.grow[id] || 1);
+      d.appendChild(p);
+    });
+    const empty = !ids.length;
+    if (empty) d.innerHTML = '<div class="dock-empty">Drop a panel here</div>';
+    d.classList.toggle('empty', empty);
+    const shown = !L[side].hidden;
+    d.style.display = shown ? '' : 'none';
+    document.getElementById('split-' + side).style.display = shown && !empty ? '' : 'none';
+    d.style.width = L[side].w + 'px';
+    document.getElementById('edge-' + side).classList.toggle('on', !shown && !empty);
+  }
+  const fl = document.getElementById('floats');
+  for (const [id, f] of Object.entries(L.float)){
+    const p = DOCK.panels[id]; if (!p || L.closed.includes(id)) continue;
+    p.el.classList.add('floating'); p.el.classList.toggle('folded', !!L.folded[id]);
+    Object.assign(p.el.style, {left: f.x + 'px', top: f.y + 'px', width: f.w + 'px', height: L.folded[id] ? '' : f.h + 'px', flexGrow: ''});
+    fl.appendChild(p.el);
+  }
+  for (const id of L.closed) if (DOCK.panels[id]) DOCK.panels[id].el.remove();
+  dockSave();
+  if (typeof onLayout === 'function') onLayout();
+}
+
+function hsplit(side, a, b){
+  const s = document.createElement('div');
+  s.className = 'hsplit';
+  s.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const pa = DOCK.panels[a].el, pb = DOCK.panels[b].el, L = DOCK.layout;
+    if (L.folded[a] || L.folded[b]) return;
+    const ha = pa.getBoundingClientRect().height, hb = pb.getBoundingClientRect().height, y0 = e.clientY;
+    const ga = L.grow[a] || 1, gb = L.grow[b] || 1, tot = ga + gb;
+    const mv = ev => {
+      const dy = Math.max(-ha + 60, Math.min(hb - 60, ev.clientY - y0));
+      L.grow[a] = tot * (ha + dy) / (ha + hb); L.grow[b] = tot - L.grow[a];
+      pa.style.flexGrow = L.grow[a]; pb.style.flexGrow = L.grow[b];
+    };
+    const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); dockSave(); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  });
+  return s;
+}
+
+function dockSplitters(){
+  for (const side of ['left', 'right']){
+    document.getElementById('split-' + side).addEventListener('pointerdown', e => {
+      e.preventDefault();
+      const L = DOCK.layout, x0 = e.clientX, w0 = L[side].w;
+      document.body.classList.add('resizing');
+      const mv = ev => {
+        const dx = (ev.clientX - x0) * (side === 'left' ? 1 : -1);
+        L[side].w = Math.max(220, Math.min(innerWidth * 0.45, w0 + dx));
+        document.getElementById('dock-' + side).style.width = L[side].w + 'px';
+      };
+      const up = () => { document.body.classList.remove('resizing'); removeEventListener('pointermove', mv); removeEventListener('pointerup', up); dockSave(); };
+      addEventListener('pointermove', mv); addEventListener('pointerup', up);
+    });
+    document.getElementById('edge-' + side).onclick = () => showDock(side, true);
+  }
+}
+
+function sideOf(id){ const L = DOCK.layout; return L.left.panels.includes(id) ? 'left' : L.right.panels.includes(id) ? 'right' : null; }
+function unplace(id){ const L = DOCK.layout; for (const s of ['left', 'right']) L[s].panels = L[s].panels.filter(x => x !== id); delete L.float[id]; L.closed = L.closed.filter(x => x !== id); }
+function foldPanel(id, on){ const L = DOCK.layout; L.folded[id] = on === undefined ? !L.folded[id] : on; dockPlace(); }
+function dockPanel(id, side, at){
+  const L = DOCK.layout; unplace(id); L[side].hidden = false;
+  const list = L[side].panels; list.splice(at === undefined ? list.length : at, 0, id);
+  dockPlace();
+}
+function floatPanel(id, x, y){
+  const L = DOCK.layout, r = document.getElementById('render').getBoundingClientRect(), el = DOCK.panels[id].el.getBoundingClientRect();
+  unplace(id);
+  L.float[id] = {x: x !== undefined ? x : r.left + 40, y: y !== undefined ? y : r.top + 60, w: Math.max(280, el.width || 340), h: Math.max(240, Math.min(el.height || 420, r.height - 80))};
+  L.folded[id] = false;
+  dockPlace();
+}
+function closePanel(id){ const L = DOCK.layout; unplace(id); L.closed.push(id); dockPlace(); }
+function openPanel(id){
+  const L = DOCK.layout;
+  if (L.closed.includes(id) || (!sideOf(id) && !L.float[id])) dockPanel(id, 'left');
+  const s = sideOf(id); if (s) showDock(s, true);
+  foldPanel(id, false);
+  DOCK.panels[id].el.classList.add('flash'); setTimeout(() => DOCK.panels[id].el.classList.remove('flash'), 600);
+}
+function showDock(side, on){ DOCK.layout[side].hidden = !on; dockPlace(); }
+function fullView(on){
+  const L = DOCK.layout;
+  if (on === undefined) on = !(L.left.hidden && L.right.hidden);
+  if (on){ L.before = [L.left.hidden, L.right.hidden]; L.left.hidden = L.right.hidden = true; }
+  else { const b = L.before || [false, false]; L.left.hidden = b[0] && b[1] ? false : b[0]; L.right.hidden = b[0] && b[1] ? false : b[1]; }
+  dockPlace();
+}
+function resetLayout(){ DOCK.layout = JSON.parse(JSON.stringify(DEFAULT_LAYOUT)); dockPlace(); toast('Layout reset'); }
+
+function panelMenu(id, e){
+  const L = DOCK.layout, s = sideOf(id);
+  cmShow(e, [
+    {label: 'Dock left', icon: 'layers', run: () => dockPanel(id, 'left'), disabled: s === 'left'},
+    {label: 'Dock right', icon: 'layers', run: () => dockPanel(id, 'right'), disabled: s === 'right'},
+    {label: 'Float over the view', icon: 'full', run: () => floatPanel(id), disabled: !!L.float[id]},
+    {label: L.folded[id] ? 'Unfold' : 'Fold', icon: 'down', run: () => foldPanel(id)},
+    {label: 'Close', icon: 'x', run: () => closePanel(id)},
+  ], {plain: true});
+}
+
+// dragging a panel by its title: over a dock it goes in where the line shows; anywhere else it floats there
+function panelDrag(id, e){
+  if (e.button !== 0 || e.target.closest('button')) return;
+  const L = DOCK.layout, p = DOCK.panels[id].el, start = {x: e.clientX, y: e.clientY};
+  const pr = p.getBoundingClientRect(), off = {x: e.clientX - pr.left, y: e.clientY - pr.top};
+  let moving = false, ghost = null, line = null, target = null;
+  const floating = !!L.float[id];
+  const mv = ev => {
+    if (!moving && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 6) return;
+    if (!moving){
+      moving = true;
+      document.body.classList.add('dragging-panel');
+      if (!floating){ ghost = document.createElement('div'); ghost.className = 'panel-ghost'; ghost.textContent = DOCK.panels[id].title; document.body.appendChild(ghost); }
+      line = document.createElement('div'); line.className = 'drop-line'; document.body.appendChild(line);
+    }
+    target = null; line.style.display = 'none';
+    for (const side of ['left', 'right']){
+      const d = document.getElementById('dock-' + side);
+      if (L[side].hidden) continue;
+      const r = d.getBoundingClientRect();
+      if (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom){
+        const kids = [...d.querySelectorAll(':scope > .panel')].filter(k => k !== p);
+        let at = kids.length, y = r.bottom - 2;
+        for (let n = 0; n < kids.length; n++){ const kr = kids[n].getBoundingClientRect(); if (ev.clientY < kr.top + kr.height / 2){ at = n; y = kr.top - 2; break; } }
+        target = {side, at: L[side].panels.indexOf(kids[at] ? kids[at].dataset.id : null)};
+        if (target.at < 0) target.at = undefined;
+        Object.assign(line.style, {display: 'block', left: r.left + 'px', width: r.width + 'px', top: y + 'px'});
+      }
+    }
+    if (floating && !target){ L.float[id].x = ev.clientX - off.x; L.float[id].y = Math.max(32, ev.clientY - off.y); p.style.left = L.float[id].x + 'px'; p.style.top = L.float[id].y + 'px'; }
+    if (ghost) Object.assign(ghost.style, {left: ev.clientX + 12 + 'px', top: ev.clientY + 8 + 'px'});
+  };
+  const up = ev => {
+    removeEventListener('pointermove', mv); removeEventListener('pointerup', up);
+    document.body.classList.remove('dragging-panel');
+    if (ghost) ghost.remove(); if (line) line.remove();
+    if (!moving) return;
+    if (target) dockPanel(id, target.side, target.at);
+    else if (!floating) floatPanel(id, ev.clientX - 40, Math.max(32, ev.clientY - 14));
+    else dockSave();
+  };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+}
+
+// a floating panel keeps the size it's given by its corner
+const DOCK_RO = new ResizeObserver(entries => {
+  for (const en of entries){
+    const id = en.target.dataset.id, f = DOCK.layout && DOCK.layout.float[id];
+    if (f && !DOCK.layout.folded[id] && en.target.classList.contains('floating')){ f.w = en.target.offsetWidth; f.h = en.target.offsetHeight; dockSave(); }
+  }
+});
+function dockStart(){
+  DOCK.layout = dockLoad();
+  for (const id of Object.keys(DOCK.panels)){
+    DOCK_RO.observe(DOCK.panels[id].el);
+    if (!sideOf(id) && !DOCK.layout.float[id] && !DOCK.layout.closed.includes(id)) DOCK.layout.left.panels.push(id);
+  }
+  dockSplitters();
+  dockPlace();
+}

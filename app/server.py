@@ -7,6 +7,7 @@ draws a place in 3D. This first draft reads and shows; editing and Save come nex
 Python standard library only. Run: py -3 app/server.py [--port N] [--no-browser]"""
 import json
 import os
+import shutil
 import struct
 import sys
 import threading
@@ -21,6 +22,7 @@ import dds
 import edits
 import espwrite
 import gamedata
+import home
 import nif
 import tes4
 from version import VERSION
@@ -158,7 +160,8 @@ def fname(i):
 def state():
     d = gamedata.find_data_dir()
     return {'version': VERSION, 'data': d, 'loaded': [fname(i) for i in range(len(GD.plugins))] if GD else [],
-            'active': ACTIVE, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(), **STATE}
+            'active': ACTIVE, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(),
+            'recovery': recovery_found() if GD and not STATE['loading'] else None, **STATE}
 
 
 def is_marker(btype, edid, model):
@@ -298,10 +301,87 @@ def undo_redo(which):
     return {'did': got[0] if got else None, 'edits': ED.summary()}
 
 
+def revert(body):
+    """Put references back as the load order has them (and take away new ones): one Undo step."""
+    changes = {k: None for k in body['keys'] if ED.get(k) is not None}
+    if changes:
+        ED.apply(body.get('label', 'Revert'), changes)
+    return {'edits': ED.summary(), 'reverted': len(changes)}
+
+
+# ---------- the recovery copy: unsaved edits kept on disk after every change ----------
+
+RECOVERY = os.path.join(home.HOME, 'recovery.json')
+
+
+def keep_recovery():
+    """After every change: the unsaved edits written beside Skyforge, so a crash or a closed window loses nothing."""
+    try:
+        if not ED:
+            if os.path.exists(RECOVERY):
+                os.remove(RECOVERY)
+            return
+        tmp = RECOVERY + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump({'active': ACTIVE, 'when': time.time(), 'edits': ED.to_json()}, f)
+        os.replace(tmp, RECOVERY)
+    except OSError as e:
+        print('recovery copy not kept: %s' % e, flush=True)
+
+
+def recovery_found():
+    """Unsaved edits left from last time, while nothing's been changed since: what the page offers to bring back."""
+    if ED or not os.path.exists(RECOVERY):
+        return None
+    try:
+        with open(RECOVERY, encoding='utf-8') as f:
+            d = json.load(f)
+        e = d['edits']
+        return {'active': d.get('active'), 'when': d.get('when'), 'changed': len(e.get('refs', {})),
+                'new': len(e.get('new', {}))}
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def recover(body):
+    """Bring last time's unsaved edits back (keep) or throw them away. Edits to forms that aren't loaded now are
+    left out, and said."""
+    global ED
+    with open(RECOVERY, encoding='utf-8') as f:
+        d = json.load(f)
+    if not body.get('keep'):
+        os.remove(RECOVERY)
+        return {'edits': ED.summary()}
+    got = edits.Edits.from_json(d['edits'])
+    lost = 0
+    for k in list(got.refs):
+        try:
+            if GD.from_key(k) not in GD.ref_cell:
+                raise KeyError(k)
+        except (KeyError, ValueError):
+            del got.refs[k]
+            lost += 1
+    for k, e in list(got.new.items()):
+        try:
+            GD.from_key(e['cell']), GD.from_key(e['base'])
+        except (KeyError, ValueError):
+            del got.new[k]
+            lost += 1
+    got.undo.append(('Recovered edits', {k: None for k in list(got.refs) + list(got.new)}))
+    ED = got
+    keep_recovery()
+    return {'edits': ED.summary(), 'lost': lost, 'active': d.get('active')}
+
+
 def save(body):
     """Write the edits into the active file (a new one named in body when there's none), then load the game again
-    with it. The page's edits start empty after."""
+    with it. The page's edits start empty after.
+
+    Save As (body['as']): the active file as it now is plus the edits, written under a new name; the old file is
+    left as it was and the new one takes its place in what's loaded."""
     global ED
+    if body.get('as'):
+        return save_as(body)
     name = ACTIVE or (body.get('name') or '').strip()
     if not name:
         raise espwrite.CantSave('Name the new plugin to save into.')
@@ -326,9 +406,51 @@ def save(body):
     if name not in loaded:
         loaded.append(name)
     ED = edits.Edits()
+    keep_recovery()
     STATE['loading'] = True
     threading.Thread(target=load, args=(loaded, name), daemon=True).start()
     return dict(got, active=name)
+
+
+def _check_new_name(name, data_dir):
+    name = (name or '').strip()
+    if not name:
+        raise espwrite.CantSave('Name the new plugin.')
+    if not name.lower().endswith(('.esp', '.esl')):
+        name += '.esp'
+    if os.path.basename(name) != name or any(ch in name for ch in '<>:"/\\|?*'):
+        raise espwrite.CantSave('"%s" isn\'t a file name the game can load.' % name)
+    if os.path.exists(os.path.join(data_dir, name)):
+        raise espwrite.CantSave('%s is already in Data: pick another name.' % name)
+    return name
+
+
+def save_as(body):
+    """The active file and the edits under a new name (see save). With no active file it's a plain first Save."""
+    global ED
+    data_dir = gamedata.find_data_dir()
+    new = _check_new_name(body.get('name'), data_dir)
+    if not ACTIVE or not os.path.exists(os.path.join(data_dir, ACTIVE)):
+        return save({'name': new, 'light': body.get('light')})
+    old_path, new_path = os.path.join(data_dir, ACTIVE), os.path.join(data_dir, new)
+    keep = old_path + '.skyforge-keep'
+    w = espwrite.Writer(GD, ED, ACTIVE, data_dir, author=body.get('author') or 'Skyforge')
+    w.build()
+    low = ACTIVE.lower()
+    GD.plugins[GD.names.index(low)].close()
+    shutil.copy2(old_path, keep)
+    try:
+        got = w.finish()
+        shutil.copy2(old_path, new_path)            # (the new file: the old one with the edits)
+    finally:
+        os.replace(keep, old_path)                  # (the old one exactly as it was)
+    loaded = [new if fname(i).lower() == low else fname(i) for i in range(len(GD.plugins))]
+    ED = edits.Edits()
+    keep_recovery()
+    STATE['loading'] = True
+    threading.Thread(target=load, args=(loaded, new), daemon=True).start()
+    got.update(active=new, path=new_path, backup=None)
+    return got
 
 
 def cells(world=None):
@@ -513,18 +635,20 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({'error': 'Already loading.'}, code=409)
                 if ED and not body.get('discard'):
                     return self.send({'error': 'unsaved', 'edits': ED.summary()}, code=409)
+                if body.get('discard') and os.path.exists(RECOVERY):
+                    os.remove(RECOVERY)
                 STATE['loading'] = True
                 threading.Thread(target=load, args=(body.get('plugins', []), body.get('active')), daemon=True).start()
                 return self.send(state())
             if GD is None or STATE['loading']:
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
-                if u.path == '/api/edit':
-                    return self.send(edit(body))
-                if u.path == '/api/place':
-                    return self.send(place(body))
-                if u.path in ('/api/undo', '/api/redo'):
-                    return self.send(undo_redo(u.path[5:]))
+                changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
+                            '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
+                if u.path in changing:
+                    got = changing[u.path](body)
+                    keep_recovery()
+                    return self.send(got)
                 if u.path == '/api/save':
                     try:
                         return self.send(save(body))

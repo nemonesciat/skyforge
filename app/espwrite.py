@@ -18,7 +18,6 @@ rest keeps its exact bytes. Its masters can't change yet (that needs every recor
 that needs a master it doesn't have is refused with the name of that master.
 
 Writing: to a temporary file beside the plugin, then swapped in; the old plugin is first copied to backups/."""
-import math
 import os
 import shutil
 import struct
@@ -101,6 +100,18 @@ class Writer:
         places = list(ed.places.items())
         renamed = [(gd.from_key(k[1:]), v) for k, v in ed.cellinfo.items()]
         grounds = [(gd.from_key(k[1:]), v) for k, v in ed.land.items() if not k[1:].startswith('+C')]
+        # A city cell that borrows its parent world's ground (Whiterun's, Tamriel's) gets ground of its own (a new
+        # LAND, as the CK and Whiterun Expansion give it): the city draws its own cells' ground, not the parent's.
+        # The parent's ground there is changed the same way, so the city looks the same from outside its walls
+        # (unless that was edited itself).
+        edited = set(c for c, _v in grounds)
+        for c, v in list(grounds):
+            if c not in gd.land and c in gd.ext_cells:
+                xy = gd.cell_grid(c)
+                pc = gd.land_cell(gd.ext_cells[c], *xy) if xy else None
+                if pc is not None and pc not in edited:
+                    grounds.append((pc, v))
+                    edited.add(pc)
         cells = set(c for c, _v in grounds)
         for g, e in changed:
             cells.add(self._home_cell(gd.ref_cell[g], e, gd.forms[g][1].flags))
@@ -141,6 +152,8 @@ class Writer:
         for c, _v in grounds:
             if c in gd.land and not self._ours(self._land_fid(c)):
                 need.add(self._owner(self._land_fid(c)))
+            elif c not in gd.land and c not in gd.ext_cells:
+                raise CantSave('%s has no ground to change.' % gd.key(c))
         for _k, pl in places:
             if pl.get('ltex'):
                 need.add(self._owner(gd.from_key(pl['ltex'])))
@@ -160,29 +173,28 @@ class Writer:
     def _tex_link(self, key):
         return self.local(self.gd.from_key(key))
 
-    def _drop_occlusion(self, cell):
-        """A cell whose ground changed loses TVDT, its precomputed occlusion (what the game may skip drawing because it
-        lies hidden): worked out for the old ground, it would leave new ground undrawn while you still stand on it.
-        Cells without it are drawn without the shortcut, as every new cell is."""
-        hit = self.byform.get(self.local(cell))
-        if not hit:
-            return
-        r = hit[0]
-        subs = list(tes4.iter_subrecords(r.data()))
-        if any(t == 'TVDT' for t, _b in subs):
-            r.set_data(fidmap.encode([(t, b) for t, b in subs if t != 'TVDT']))
-
     def _write_ground(self, cell, entry):
-        """A cell's ground as edited: its LAND (the game's, overridden, or the active file's own) laid out anew."""
+        """A cell's ground as edited: its LAND (the game's, overridden, or the active file's own) laid out anew; a
+        city cell that borrowed its parent's ground gets a new LAND of its own (form ID given in build)."""
         gd = self.gd
         if cell not in gd.land:
-            raise CantSave('%s has no ground of its own to change.' % gd.key(cell))
+            xy = gd.cell_grid(cell)
+            shown = gd.land_at(gd.ext_cells[cell], *xy) if xy else None
+            original = []
+            if shown:
+                original = [(t, b) for t, b in tes4.iter_subrecords(gd.plugins[shown[0]].data(shown[1]))
+                            if t not in ('BTXT', 'ATXT', 'VTXT')]
+            fid = self.place_fid['#' + gd.key(cell)]
+            r = plugintree.Rec.packed('LAND', 0, fid, fidmap.encode(land.encode(entry, original, self._tex_link)))
+            kids = self._cell_children(cell)
+            self._sub(kids, tes4.G_CELL_TEMPORARY, self.local(cell), front=False).kids.insert(0, r)
+            self.byform[fid] = (r, None)
+            return
         lf = self._land_fid(cell)
         i, rec = gd.land[cell]
         if self._ours(lf):
             r, _holder = self.byform[self.local(lf)]
             r.set_packed(fidmap.encode(land.encode(entry, list(tes4.iter_subrecords(r.data())), self._tex_link)))
-            self._drop_occlusion(cell)
             return
         original = [(t, b) for t, b in tes4.iter_subrecords(gd.plugins[i].data(rec)) if t not in ('BTXT', 'ATXT', 'VTXT')]
         data = fidmap.encode(land.encode(entry, original, self._tex_link))
@@ -190,7 +202,6 @@ class Writer:
         # (stored compressed, as the game keeps all its ground)
         r = plugintree.Rec('LAND', (rec.flags & ~tes4.COMPRESSED) | tes4.COMPRESSED, self.local(lf), head, plugintree.pack(data))
         kids = self._cell_children(cell)
-        self._drop_occlusion(cell)
         self._sub(kids, tes4.G_CELL_TEMPORARY, self.local(cell), front=False).kids.insert(0, r)
         self.byform[self.local(lf)] = (r, None)
 
@@ -260,8 +271,9 @@ class Writer:
     def _copy_rec(self, g):
         i, rec, fields = self._copy_fields(g, self.local)
         if rec.tag == 'WRLD':
-            # (OFST: where the master's cells lie inside the master file; this file's own is worked out at the end,
-            # _cell_tables)
+            # (OFST: where the master's cells lie inside the master file. The game reads it for this file's cells too,
+            # and in this file it points at nothing: the cells, their ground with them, would go unseen. xEdit and the
+            # CK leave it out of every plugin.)
             fields = [(t, b) for t, b in fields if t != 'OFST']
         if g in self.rename_cells:
             fields = [('EDID', self.rename_cells[g].encode('ascii') + b'\0')] + [(t, b) for t, b in fields if t != 'EDID']
@@ -463,6 +475,12 @@ class Writer:
             if flags & tes4.LOCALIZED:
                 raise CantSave('%s is localized (its text is in Strings files), and Skyforge can\'t write those yet.'
                                % self.name)
+            # (worlds an earlier Skyforge copied in whole kept the master's OFST: taken out, see _copy_rec)
+            for r, _parent, _path in self.tree.records():
+                if r.tag == 'WRLD':
+                    subs = list(tes4.iter_subrecords(r.data()))
+                    if any(t == 'OFST' for t, _b in subs):
+                        r.set_data(fidmap.encode([(t, b) for t, b in subs if t != 'OFST']))
         else:
             old_head = None
             self.masters = [os.path.basename(gd.plugins[o].path) for o in sorted(need)]
@@ -494,6 +512,10 @@ class Writer:
         for key, _e in sorted(self.new, key=lambda kv: kv[0]):
             made[key] = own | next_id
             next_id += 1
+        for cell, _entry in self.grounds:           # (city cells given ground of their own)
+            if cell not in gd.land:
+                self.place_fid['#' + gd.key(cell)] = own | next_id
+                next_id += 1
         self.made = made
 
         # renamed places of the load order: their record with the new editor ID and name
@@ -551,70 +573,9 @@ class Writer:
         if self.light and next_id - 1 > LIGHT_LAST:
             raise CantSave('A light plugin (ESL) holds at most %d new records; this one would have %d.'
                            % (LIGHT_LAST - LIGHT_FIRST + 1, next_id - LIGHT_FIRST))
-        self._cell_tables()
         self.tree.header.flags = flags if self.exists else (tes4.LIGHT if self.light else 0)
         self.tree.header.raw = self._header_data(self.tree.count(), next_id, old_head)
         return made
-
-    def _cell_tables(self):
-        """Every world in this plugin gets its OFST worked out for this file, as the CK does: one entry a cell over the
-        world's bounds (NAM0 to NAM9 in whole cells, rows from the south-west), each where that cell's record lies in
-        this file counted from the world's record (0: not here; the persistent cell isn't in it). Small worlds such as
-        Whiterun's are found through it in game; a copy of the master's points at nothing here."""
-        top = next((t for t in self.tree.tops if t.label == plugintree.type_label('WRLD')), None)
-        if top is None:
-            return
-        worlds = []
-        for k in top.kids:
-            if k.__class__ is plugintree.Rec and k.tag == 'WRLD':
-                subs = [(t, b) for t, b in tes4.iter_subrecords(k.data()) if t != 'OFST']
-                f = dict(subs)
-                if 'NAM0' not in f or 'NAM9' not in f:
-                    k.set_data(fidmap.encode(subs))
-                    continue
-                x0, y0 = [math.floor(v / 4096.0) for v in struct.unpack_from('<2f', f['NAM0'])]
-                x1, y1 = [math.floor(v / 4096.0) for v in struct.unpack_from('<2f', f['NAM9'])]
-                w, h = x1 - x0 + 1, y1 - y0 + 1
-                if w <= 0 or h <= 0 or w * h > 1 << 20:
-                    k.set_data(fidmap.encode(subs))
-                    continue
-                k.set_data(fidmap.encode(subs + [('OFST', bytes(4 * w * h))]))
-                worlds.append((k, x0, y0, w, h))
-        if not worlds:
-            return
-        # where each record lies, from the start of the WRLD group (sizes are final now: the tables are in)
-        at, pos = {}, [0]
-
-        def walk(kids, inside_block):
-            for k in kids:
-                if k.__class__ is plugintree.Group:
-                    pos[0] += 24
-                    walk(k.kids, k.gtype in (tes4.G_EXT_BLOCK, tes4.G_EXT_SUBBLOCK))
-                else:
-                    at[id(k)] = (pos[0], inside_block)
-                    pos[0] += 24 + len(k.raw)
-        walk(top.kids, False)
-        kids_of = {}
-        for n, k in enumerate(top.kids):
-            if k.__class__ is plugintree.Rec and n + 1 < len(top.kids) and top.kids[n + 1].__class__ is plugintree.Group:
-                kids_of[id(k)] = top.kids[n + 1]
-        for wrec, x0, y0, w, h in worlds:
-            table = [0] * (w * h)
-            start = at[id(wrec)][0]
-            group = kids_of.get(id(wrec))
-            todo = list(group.kids) if group else []
-            while todo:
-                k = todo.pop()
-                if k.__class__ is plugintree.Group:
-                    todo.extend(k.kids)
-                elif k.tag == 'CELL' and at[id(k)][1]:
-                    xc = dict(tes4.iter_subrecords(k.data())).get('XCLC')
-                    if xc and len(xc) >= 8:
-                        x, y = struct.unpack_from('<ii', xc)
-                        if x0 <= x < x0 + w and y0 <= y < y0 + h:
-                            table[(y - y0) * w + (x - x0)] = at[id(k)][0] - start
-            subs = [(t, b) for t, b in tes4.iter_subrecords(wrec.data()) if t != 'OFST']
-            wrec.set_data(fidmap.encode(subs + [('OFST', struct.pack('<%dI' % len(table), *table))]))
 
     def write(self):
         self.build()

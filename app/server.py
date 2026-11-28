@@ -24,7 +24,6 @@ import dds
 import edits
 import espwrite
 import gamedata
-import lod
 import home
 import land
 import nif
@@ -447,11 +446,9 @@ def save(body):
     w = espwrite.Writer(GD, ED, name, data_dir, light=bool(body.get('light')) or low.endswith('.esl'),
                         author=body.get('author') or 'Skyforge')
     w.build()
-    lod_files, lod_warn = _lod_plan(name if low in GD.names else None)
     if low in GD.names:                 # (Windows won't replace a file that's open: let go of it first)
         GD.plugins[GD.names.index(low)].close()
     got = w.finish()
-    got['warnings'] = got.get('warnings', []) + lod_warn + _lod_put(lod_files, data_dir, name)
     loaded = [fname(i) for i in range(len(GD.plugins))]
     if name not in loaded:
         loaded.append(name)
@@ -462,21 +459,6 @@ def save(body):
     # (where each new place went: the page opens it again by its lasting key)
     got['places'] = {k: '%s:%06X' % (name, f & 0xFFFFFF) for k, f in w.place_fid.items()}
     return dict(got, active=name)
-
-
-def _lod_plan(active):
-    """The distant-land meshes the saved ground needs (see lod.py), worked out before the plugin is let go of."""
-    try:
-        return lod.plan(GD, ED, active)
-    except Exception as e:                  # (a Save never fails over its distant land)
-        return [], ['Distant land not brought in line with the ground: %s' % e]
-
-
-def _lod_put(files, data_dir, plugin):
-    try:
-        return lod.put(files, data_dir, plugin=plugin)[1]
-    except OSError as e:
-        return ['Distant land not written: %s' % e]
 
 
 def _check_new_name(name, data_dir):
@@ -503,7 +485,6 @@ def save_as(body):
     keep = old_path + '.skyforge-keep'
     w = espwrite.Writer(GD, ED, ACTIVE, data_dir, author=body.get('author') or 'Skyforge')
     w.build()
-    lod_files, lod_warn = _lod_plan(ACTIVE)
     low = ACTIVE.lower()
     GD.plugins[GD.names.index(low)].close()
     shutil.copy2(old_path, keep)
@@ -512,7 +493,6 @@ def save_as(body):
         shutil.copy2(old_path, new_path)            # (the new file: the old one with the edits)
     finally:
         os.replace(keep, old_path)                  # (the old one exactly as it was)
-    got['warnings'] = got.get('warnings', []) + lod_warn + _lod_put(lod_files, data_dir, new)
     loaded = [new if fname(i).lower() == low else fname(i) for i in range(len(GD.plugins))]
     ED = edits.Edits()
     keep_recovery()
@@ -837,12 +817,11 @@ def land_edit(body):
         if not key.startswith('+C'):
             fid = GD.from_key(key)
             if fid not in GD.land:
-                # (a cell that shows its parent world's ground, as Whiterun's do: the change goes to that ground)
+                # (a city cell that shows its parent world's ground, as most of Whiterun's do: it keeps the edit
+                # and gets ground of its own on Save)
                 xy, w = GD.cell_grid(fid), GD.ext_cells.get(fid)
-                lc = GD.land_cell(w, *xy) if xy and w is not None else None
-                if lc is None:
+                if not xy or w is None or GD.land_cell(w, *xy) is None:
                     raise ValueError('%s has no ground to change.' % key)
-                key = GD.key(lc)
         L = c['land']
         if len(L['h']) != 1089 or len(L['q']) != 4:
             raise ValueError('That isn\'t a cell\'s ground.')
@@ -1034,7 +1013,7 @@ class Handler(BaseHTTPRequestHandler):
                     w = GD.from_key(q['world'])
                     got = outside.cells(GD, w, xys[:16], cell_things)
                     for c in got:
-                        e = ED.land.get('#' + c['land_cell']) if c['land_cell'] else None
+                        e = ED.land.get('#' + c['cell']) if c['cell'] else None
                         if e:
                             c['land'], c['changed_land'] = e, True
                     return self.send(got)

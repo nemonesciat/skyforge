@@ -27,28 +27,6 @@ def game():
     return GD
 
 
-def check_cell_tables(p):
-    """Every world in plugin p has an OFST that finds each of its grid cells in p (as the game's own files do).
-    Returns how many cells it checked."""
-    import math
-    import struct
-    n, world = 0, None
-    for r, grp in p.walk():
-        if r.tag == 'WRLD':
-            f = p.fields(r)
-            assert 'OFST' in f, 'a world without its cell table'
-            o = struct.unpack_from('<%dI' % (len(f['OFST']) // 4), f['OFST'])
-            x0, y0 = [math.floor(v / 4096) for v in struct.unpack_from('<2f', f['NAM0'])]
-            x1, _y1 = [math.floor(v / 4096) for v in struct.unpack_from('<2f', f['NAM9'])]
-            world = (r.offset, x0, y0, x1 - x0 + 1, o)
-        elif r.tag == 'CELL' and world and any(t == tes4.G_EXT_SUBBLOCK for t, _l, _o in grp):
-            x, y = struct.unpack_from('<ii', p.fields(r)['XCLC'])
-            at, x0, y0, w, o = world
-            assert o[(y - y0) * w + (x - x0)] == r.offset - at, 'cell %d, %d not where the table says' % (x, y)
-            n += 1
-    return n
-
-
 def test_lz4_pure_python():
     """The standard-library LZ4 decoder agrees with an archive's file as read either way."""
     g = game()
@@ -213,7 +191,6 @@ def test_new_worldspace_round_trip():
     assert len(g2.grid(w)) == 16 and w in g2.world_persistent
     (c,) = outside.cells(g2, w, [(0, 0)], lambda cell: g2.refs(cell))
     assert c['water'] == 0.0 and set(c['land']['h']) == {512.0} and len(c['things']) == 1
-    assert check_cell_tables(g2.plugins[-1]) == 16
     for p in g2.plugins:
         p.close()
 
@@ -250,10 +227,8 @@ def test_ground_round_trip():
     assert any(l['key'] == g.key(snow) for l in L2['q'][0]['layers'])
     # (no master's OFST in the plugin's worlds: the game would look for the cells where it says, and not find them)
     mine = g2.plugins[-1]
-    assert check_cell_tables(mine) >= 1
-    # (nor the old occlusion in the cell whose ground changed: it would hide the new ground)
-    assert all('TVDT' not in mine.fields(r) for r, _grp in mine.walk() if r.tag == 'CELL')
-    # (and the ground stored compressed, as all the game's own is)
+    assert all('OFST' not in mine.fields(r) for r, _grp in mine.walk() if r.tag == 'WRLD')
+    # (the ground stored compressed, as all the game's own is)
     assert all(r.flags & tes4.COMPRESSED for r, _grp in mine.walk() if r.tag == 'LAND')
     for p in g2.plugins:
         p.close()
@@ -297,62 +272,42 @@ def test_play_plugin_carries_unsaved_edits():
     assert edid == 'SkyforgeTestRoom'
 
 
-def test_distant_land_follows_ground():
-    """A hill raised on Tamriel's ground under Whiterun and on Whiterun's own: the distant-land meshes (which the
-    walled cities show close by) are made with the hill in them at its height, read back as meshes, and are written
-    and listed as Skyforge's (in a temporary folder, never Data)."""
+def test_city_ground_gets_its_own_land():
+    """Ground raised in Whiterun's cell 5,-2, which shows Tamriel's ground (no LAND of its own): saved as a new LAND
+    under Whiterun's cell (as Whiterun Expansion and the CK do it), compressed, with Tamriel's ground there changed
+    the same way; read back, the city cell's ground is the edited one."""
     import copy
     import tempfile
     import edits
-    import lod
-    import nif
+    import espwrite
+    import home
     import outside
-    g = gamedata.GameData()
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
     tam = next(w for w in g.worlds() if g.edid(w) == 'Tamriel')
     ww = next(w for w in g.worlds() if g.edid(w) == 'WhiterunWorld')
-
-    def hill(L):
-        for i in range(1089):
-            r, k = divmod(i, 33)
-            d = ((r - 16) ** 2 + (k - 16) ** 2) ** 0.5
-            if d < 8:
-                L['h'][i] += 900 * (1 - d / 8)
-        return L
+    cell = g.grid(ww)[(5, -2)]
+    assert cell not in g.land
+    L = copy.deepcopy(outside.land_of(g, ww, 5, -2))
+    for i in range(1089):
+        r, k = divmod(i, 33)
+        d = ((r - 16) ** 2 + (k - 16) ** 2) ** 0.5
+        if d < 8:
+            L['h'][i] += 900 * (1 - d / 8)
     ed = edits.Edits()
-    a, b = g.land_cell(ww, 5, -2), g.land_cell(ww, 6, -2)
-    assert g.ext_cells[a] == tam and g.ext_cells[b] == ww
-    ed.land['#' + g.key(a)] = hill(copy.deepcopy(outside.land_of(g, tam, 5, -2)))
-    ed.land['#' + g.key(b)] = hill(copy.deepcopy(outside.land_of(g, ww, 6, -2)))
-    files, warnings = lod.plan(g, ed)
-    names = [rel for rel, _d in files]
-    assert 'meshes\\terrain\\tamriel\\tamriel.4.4.-4.btr' in names and not warnings, (names, warnings)
-    data = dict(files)['meshes\\terrain\\tamriel\\tamriel.4.4.-4.btr']
-    shape = nif.Nif(data).block(1)
-    v = shape['verts']
-    assert len(v) // 3 == 129 * 129 and len(shape['tris']) // 3 == 2 * 128 * 128
-    for (cx, cy), want in [((5, -2), outside.land_of(g, tam, 5, -2)['h'][16 * 33 + 16] + 900),
-                           ((6, -2), outside.land_of(g, ww, 6, -2)['h'][16 * 33 + 16] + 900)]:
-        lx, ly = (cx * 4096 + 2048 - 4 * 4096) / 4, (cy * 4096 + 2048 + 4 * 4096) / 4
-        k = min(range(len(v) // 3), key=lambda k: (v[3 * k] - lx) ** 2 + (v[3 * k + 1] - ly) ** 2)
-        assert abs(v[3 * k + 2] * 4 - want) < 60, (cx, cy, v[3 * k + 2] * 4, want)
-    for rel, d in files:
-        nif.mesh_from_nif(d)
-    out = tempfile.mkdtemp(prefix='skyforge-test-')
-    real, lod.MADE = lod.MADE, os.path.join(out, 'lod-made.json')
-    try:
-        written, _w = lod.put(files, out, plugin='Test.esp')
-        assert len(written) == len(files) and set(lod.made()) == set(names)
-        # and a file another tool put there is left alone
-        other = os.path.join(out, 'other')
-        os.makedirs(other)
-        rel = names[0]
-        os.makedirs(os.path.dirname(os.path.join(other, rel)))
-        open(os.path.join(other, rel), 'wb').write(b'theirs')
-        lod.MADE = os.path.join(other, 'lod-made.json')
-        _written, warn = lod.put(files[:1], other)
-        assert warn and open(os.path.join(other, rel), 'rb').read() == b'theirs'
-    finally:
-        lod.MADE = real
+    ed.apply('Raise', {'#' + g.key(cell): L})
+    espwrite.Writer(g, ed, 'City.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'City.esp')])
+    me = len(g2.plugins) - 1
+    own = g2.land.get(cell)
+    assert own and own[0] == me and own[1].flags & tes4.COMPRESSED, 'no ground of its own'
+    assert own[1].formid >> 24 == len(g2.plugins[me].header['masters']), 'not a new record of the plugin'
+    assert abs(outside.land_of(g2, ww, 5, -2)['h'][16 * 33 + 16] - L['h'][16 * 33 + 16]) <= 8
+    under = g2.grid(tam)[(5, -2)]
+    assert g2.land[under][0] == me and abs(outside.land_of(g2, tam, 5, -2)['h'][16 * 33 + 16] - L['h'][16 * 33 + 16]) <= 8
+    for p in g2.plugins:
+        p.close()
 
 
 def test_bc7_reserved_mode():

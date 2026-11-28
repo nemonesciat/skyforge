@@ -222,6 +222,25 @@ def thing(key, base, p, s, state='', leads=False, cell=None):
     return t
 
 
+def new_thing(key, e, cell):
+    """A reference placed since Save as the Render Window draws it. Its base may be a new record (drawn as the
+    record it copies, named as itself); None when that record is gone."""
+    b = e['base']
+    if not b.startswith('+R'):
+        return thing(key, GD.from_key(b), e['p'], e['s'], 'new', bool(e.get('tel')), cell)
+    rec = ED.records.get('%' + b)
+    if rec is None:
+        return None
+    t = thing(key, GD.from_key(rec['_from']), e['p'], e['s'], 'new', bool(e.get('tel')), cell)
+    t.update(bkey=b, base=rec['EDID'], name=_rec_name(_rfid(b)))
+    return t
+
+
+def _base_fid(key):
+    """The load order's record a base key draws as: itself, or the one a new record copies."""
+    return GD.from_key(_new_rec(key)['_from']) if key.startswith('+R') else GD.from_key(key)
+
+
 def drawable(base):
     btype, _e, _n, model = GD.describe(base)
     return bool(model) or btype in ACTORS or btype == 'LIGH'
@@ -243,7 +262,9 @@ def cell_things(fid):
             out.append(thing(key, r['base'], list(r['pos']) + list(r['rot']), r['scale'], '', r['leads'], ckey))
     for key, e in ED.new.items():
         if e['cell'] == ckey:
-            out.append(thing(key, GD.from_key(e['base']), e['p'], e['s'], 'new', bool(e.get('tel')), ckey))
+            t = new_thing(key, e, ckey)
+            if t:
+                out.append(t)
     return out
 
 
@@ -261,8 +282,7 @@ def cell_block(fid):
 def cell(key):
     if key.startswith('+C'):
         info = place_info(key)
-        things = [thing(k, GD.from_key(e['base']), e['p'], e['s'], 'new', bool(e.get('tel')), key)
-                  for k, e in ED.new.items() if e['cell'] == key]
+        things = [t for t in (new_thing(k, e, key) for k, e in ED.new.items() if e['cell'] == key) if t]
         return dict(info, things=things)
     fid = GD.from_key(key)
     things = []
@@ -315,9 +335,7 @@ def place(body):
     world = None if own else GD.ext_cells.get(opened)
     changes, keys = {}, []
     for it in body['items']:
-        if it['base'].startswith('+R'):
-            raise ValueError('A new record can be placed once it\'s saved into your plugin: Save, then place it.')
-        base = GD.from_key(it['base'])
+        base = _base_fid(it['base'])       # (a new record places as the record it copies is drawn)
         if base not in GD.forms or GD.forms[base][1].tag not in gamedata.MODEL_TYPES | ACTORS:
             raise ValueError('%s can\'t be placed in the world' % it['base'])
         c = opened
@@ -421,7 +439,9 @@ def recover(body):
             lost += 1
     for k, e in list(got.new.items()):
         try:
-            GD.from_key(e['cell']), GD.from_key(e['base'])
+            GD.from_key(e['cell'])
+            if not (e['base'].startswith('+R') and '%' + e['base'] in got.records):
+                GD.from_key(e['base'])
         except (KeyError, ValueError):
             del got.new[k]
             lost += 1
@@ -531,7 +551,7 @@ def play(body):
                 cell = GD.grid(world).get((int(p[0] // GD.CELL_SIZE), int(p[1] // GD.CELL_SIZE)), opened)
     give = body.get('give')
     if give:
-        fid = GD.from_key(give['key'])
+        fid = _base_fid(give['key'])
         if fid not in GD.forms:
             raise playtest.CantPlay('%s isn\'t loaded' % give['key'])
     with _lock:
@@ -703,8 +723,10 @@ def card(key):
         e = ED.new.get(key)
         if e is None:
             raise KeyError(key)
-        c = {'type': 'REFR', 'key': key, 'edid': '', 'base': refinfo.base_card(GD, GD.from_key(e['base'])),
+        c = {'type': 'REFR', 'key': key, 'edid': '', 'base': refinfo.base_card(GD, _base_fid(e['base'])),
              'cell': e['cell'], 'linked': [], 'scripts': []}
+        if e['base'].startswith('+R'):
+            c['base'].update(key=e['base'], edid=_new_rec(e['base'])['EDID'], name=_rec_name(_rfid(e['base'])))
         tel = e.get('tel')
     else:
         c = refinfo.card(GD, key)
@@ -777,8 +799,7 @@ def own_world_cells(key, xys):
             out.append({'x': x, 'y': y, 'cell': None, 'land': None, 'water': None, 'things': []})
             continue
         ck = '%s|%d,%d' % (key, x, y)
-        things = [thing(k, GD.from_key(e['base']), e['p'], e['s'], 'new', bool(e.get('tel')), ck)
-                  for k, e in ED.new.items() if e['cell'] == ck]
+        things = [t for t in (new_thing(k, e, ck) for k, e in ED.new.items() if e['cell'] == ck) if t]
         ground = ED.land.get('#' + ck) or {'h': [pl['height']] * 1089, 'c': None,
                                            'q': [{'base': tex, 'bkey': pl.get('ltex'), 'layers': []} for _ in range(4)]}
         out.append({'x': x, 'y': y, 'cell': ck, 'land_cell': ck, 'name': 'cell %d, %d' % (x, y), 'land': ground,
@@ -1032,7 +1053,8 @@ def record(key):
     if key.startswith('+R'):
         e = _new_rec(key)
         return {'key': key, 'type': e['_type'], 'edid': e['EDID'], 'name': e.get('FULL') or GD.name(GD.from_key(e['_from'])),
-                'plugin': 'new, not saved yet', 'model': '', 'placeable': False, 'placed': False, 'flags': 0,
+                'plugin': 'new, not saved yet', 'model': '', 'placed': False, 'flags': 0,
+                'placeable': e['_type'] in gamedata.MODEL_TYPES or e['_type'] in ACTORS,
                 'fields': [], 'plain': record_plain(key), 'changed': True, 'new': True, 'from': e['_from']}
     fid = GD.from_key(key)
     i, rec = GD.forms[fid]
@@ -1156,11 +1178,13 @@ def record_delete(body):
     """A new record taken away (one Undo), unless something in these edits points at it."""
     key = body['key']
     e = _new_rec(key)
-    users = [k[1:] for k, v in ED.records.items() if k != '%' + key and key in _keys_in(v)]
-    users += [k for k, v in ED.new.items() if v.get('base') == key]
+    users = [_rec_name(_rfid(k[1:])) for k, v in ED.records.items() if k != '%' + key and key in _keys_in(v)]
+    placed = sum(1 for v in ED.new.values() if v.get('base') == key)
+    if placed:
+        users.append('%d placed in the world' % placed)
     if users:
         raise ValueError('%s is still used by %s: take it out there first.' % (
-            e['EDID'], ', '.join(_rec_name(_rfid(u)) for u in users[:3]) + (' and others' if len(users) > 3 else '')))
+            e['EDID'], ', '.join(users[:3]) + (' and others' if len(users) > 3 else '')))
     ED.apply('Delete %s' % e['EDID'], {'%' + key: None})
     return {'edits': ED.summary()}
 

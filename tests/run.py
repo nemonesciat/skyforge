@@ -594,6 +594,42 @@ def test_new_records_round_trip():
         p.close()
 
 
+def test_place_new_record_before_save():
+    """A new record placed before Save: drawn as the record it copies but named as itself, deleting it is refused
+    while it's placed, and saved, the reference's base is the plugin's own new form."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    sword = next(f for f in g.forms if g.edid(f) == 'IronSword')
+    k = server.record_new({'from': g.key(sword)})['key']
+    server.record_edit({'key': k, 'set': {'EDID': 'SkyforgePlacedBlade', 'FULL': 'Placed Blade'}})
+    room = next(c['id'] for c in server.cells(None) if c['edid'] == 'WhiterunBreezehome')
+    got = server.place({'cell': room, 'items': [{'base': k, 'p': [10, 20, 30, 0, 0, 0]}]})
+    t = next(t for t in server.cell(room)['things'] if t['key'] == got['keys'][0])
+    assert t['bkey'] == k and t['name'] == 'Placed Blade' and t['model'] and t['state'] == 'new'
+    assert server.card(got['keys'][0])['base']['name'] == 'Placed Blade'
+    try:
+        server.record_delete({'key': k})
+        raise AssertionError('deleted a placed record')
+    except ValueError as e:
+        assert 'placed' in str(e)
+    espwrite.Writer(g, server.ED, 'Placed.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Placed.esp')])
+    me = len(g2.plugins) - 1
+    blade = next(f for f in g2.forms if g2.edid(f) == 'SkyforgePlacedBlade')
+    refs = [r for r in g2.refs(g2.from_key(room)) if r['base'] == blade]
+    assert blade >> 24 == me and len(refs) == 1 and refs[0]['ref'] >> 24 == me
+    assert [round(v) for v in refs[0]['pos']] == [10, 20, 30]
+    for p in g2.plugins:
+        p.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

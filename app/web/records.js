@@ -131,7 +131,6 @@ async function deleteRecord(key){
   recordEntries = function(key, edid){
     const out = before(key, edid);
     if (key.startsWith('+R')){
-      out.splice(0, 1);      // (placed once it's saved)
       out.push({label: 'Delete', icon: 'trash', quick: true, run: () => deleteRecord(key)});
     }
     if (EDITABLE.has(S.kind)) out.splice(1, 0, {label: 'Duplicate', icon: 'copy', quick: true, run: () => duplicateRecord(key)});

@@ -156,7 +156,8 @@ class Writer:
             if not self._ours(g):
                 self._copy_fields(g, record)
         for _k, e in new:
-            need.add(self._owner(gd.from_key(e['base'])))
+            if not e['base'].startswith('+R'):          # (a new record's masters are the record's own)
+                need.add(self._owner(gd.from_key(e['base'])))
         for _k, e in list(ed.refs.items()) + new:
             tel = e.get('tel')
             if tel and not tel['door'].startswith('+'):
@@ -674,9 +675,14 @@ class Writer:
         # new references
         for key, e in sorted(self.new, key=lambda kv: kv[0]):
             fid = made[key]
-            base = gd.from_key(e['base'])
-            tag = 'ACHR' if gd.forms[base][1].tag == 'NPC_' else 'REFR'
-            data = fidmap.encode(self._set_place([('NAME', struct.pack('<I', self.local(base)))], e))
+            if e['base'].startswith('+R'):      # (a new record made in these same edits)
+                rec = self.edits.records['%' + e['base']]
+                btype, name = rec['_type'], self.new_records[e['base']]
+            else:
+                base = gd.from_key(e['base'])
+                btype, name = gd.forms[base][1].tag, self.local(base)
+            tag = 'ACHR' if btype == 'NPC_' else 'REFR'
+            data = fidmap.encode(self._set_place([('NAME', struct.pack('<I', name))], e))
             persistent = bool(e.get('tel'))
             r = plugintree.Rec.new(tag, tes4.PERSISTENT if persistent else 0, fid, data)
             cell = self._cell_of(e['cell'])

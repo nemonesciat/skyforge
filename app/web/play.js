@@ -101,7 +101,7 @@ async function playOptions(then){
   const _rec = recordEntries;
   recordEntries = (key, edid) => {
     const E = _rec(key, edid);
-    if (GIVEABLE.has(S.kind) && !key.startsWith('+R')) E.splice(2, 0, {label: 'Give it to me', icon: 'play', quick: true, run: () => giveItem(key)});
+    if (GIVEABLE.has(S.kind)) E.splice(2, 0, {label: 'Give it to me', icon: 'play', quick: true, run: () => giveItem(key)});
     return E;
   };
   const _show = showRecord;
@@ -109,7 +109,7 @@ async function playOptions(then){
     await _show(key, thing);
     const acts = $('rec-body').querySelector('.rc-acts');
     const type = (thing && thing.type) || ($('rec-body').querySelector('.badge') || {}).textContent;
-    if (acts && GIVEABLE.has(type) && !key.startsWith('+R')){     // (a new record: once it's saved)
+    if (acts && GIVEABLE.has(type)){
       const b = document.createElement('button');
       b.innerHTML = icon('play') + 'Give it to me';
       b.onclick = () => giveItem(thing ? thing.bkey : key);

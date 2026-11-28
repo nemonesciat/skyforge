@@ -1862,8 +1862,23 @@ def main():
     url = 'http://127.0.0.1:%d/' % port
     print('Skyforge %s at %s' % (VERSION, url), flush=True)
     if '--no-browser' not in sys.argv:
-        webbrowser.open(url)
+        open_window(url)
     srv.serve_forever()
+
+
+def open_window(url):
+    """Skyforge in a window of its own, as MWWS opens (Edge's app mode: no tabs or address bar, 1440 x 900), else
+    in the browser."""
+    for base in (os.environ.get('ProgramFiles(x86)'), os.environ.get('ProgramFiles'), os.environ.get('LOCALAPPDATA')):
+        edge = os.path.join(base or '', 'Microsoft', 'Edge', 'Application', 'msedge.exe')
+        if base and os.path.isfile(edge):
+            try:
+                import subprocess
+                subprocess.Popen([edge, '--app=' + url, '--window-size=1440,900'])
+                return
+            except OSError:
+                break
+    webbrowser.open(url)
 
 
 if __name__ == '__main__':

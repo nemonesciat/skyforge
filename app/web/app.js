@@ -622,16 +622,16 @@ function showWelcome(force){
   if (force === false || (S.openCell && !force)){ w.classList.add('gone'); return; }
   let places = []; try { places = JSON.parse(localStorage.getItem('skyforge-places')) || []; } catch (e) {}
   const picks = places.length ? places : [{id: 'Skyrim.esm:01605E', name: 'The Bannered Mare'}];
-  w.innerHTML = `<div class="wcard"><div class="wt"><img src="/web/mark.svg" alt=""><div><h1>SKYFORGE</h1><p class="wsub">A Skyrim Special Edition editor</p></div></div>` +
-    `<div class="wgrid">` +
-    `<button class="wbtn" id="w-data">${icon('folder')}<span>Choose files<small>File › Data: what loads, and your active file</small></span></button>` +
-    `<button class="wbtn" id="w-goto">${icon('search')}<span>Open a place<small>By name (Ctrl+K), or from the Cell View</small></span></button>` +
-    `<button class="wbtn" id="w-map">${icon('map')}<span>World map<small>Skyrim from above: find a place, go there (Ctrl+M)</small></span></button>` +
-    `</div><h4>${places.length ? 'Recent places' : 'Try'}</h4><div class="wgrid">` +
+  const act = S.state && S.state.active, n = S.edits ? (S.edits.changed || 0) + (S.edits.new || 0) : 0;
+  w.innerHTML = `<div class="wcard"><div class="wt"><img src="/web/mark.svg" alt=""><div><h1>SKYFORGE</h1>` +
+    `<p class="wsub">${act ? 'Working on <b>' + esc(act) + '</b>' : 'No active file yet'} · ${n} change${n === 1 ? '' : 's'}</p></div></div>` +
+    `<button class="wopen" id="w-goto">${icon('search')}Open a place: Whiterun, Riverwood, 4, -2… (Ctrl+K)</button>` +
+    `<div class="wrow"><button id="w-data">${icon('folder')}Choose files</button><button id="w-map">${icon('map')}World map</button></div>` +
+    `<h4>${places.length ? 'Recent places' : 'Try'}</h4><div class="wgrid">` +
     picks.slice(0, 6).map(p => `<button class="wbtn" data-id="${esc(p.id)}">${icon('map')}<span>${esc(p.name)}<small class="mono">${esc(p.id)}</small></span></button>`).join('') +
     `</div>` +
-    (typeof GUIDES !== 'undefined' ? `<h4>Guides</h4><div class="wgrid wguides">` +
-      GUIDES.map(([k, t, ic]) => `<button class="wbtn" data-guide="${k}">${icon(ic)}<span>${esc(t)}</span></button>`).join('') + `</div>` : '') +
+    (typeof GUIDES !== 'undefined' ? `<h4>Guides</h4><div class="wchips">` +
+      GUIDES.map(([k, t]) => `<button data-guide="${k}">${esc(t)}</button>`).join('') + `</div>` : '') +
     `<h4>Keys <a class="wmore" id="w-keys">all of them (F1)</a></h4><div class="keys">` +
     [['Right-drag', 'look'], ['W A S D', 'fly'], ['Click', 'select'], ['1 2 3', 'move, turn, scale'], ['Ctrl+D', 'duplicate'], ['Del', 'delete'], ['End', 'drop down'], ['Ctrl+Z', 'undo']]
       .map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('') + `</div>` +

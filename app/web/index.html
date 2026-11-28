@@ -97,14 +97,11 @@
 
 <!-- panel contents (each becomes a dockable panel in app.js) -->
 <div hidden>
-  <div id="p-objwin" class="pcontent">
-    <div class="split2">
-      <div class="tree" id="obj-tree"></div>
-      <div class="col">
-        <div class="filter">${search}<input id="obj-filter" placeholder="Filter by editor ID or name" spellcheck="false"></div>
-        <div class="list" id="obj-list"><div class="empty-note">Choose a kind of record</div></div>
-      </div>
-    </div>
+  <div id="p-objwin" class="pcontent objwin">
+    <div class="ot-bar" id="ot-bar"></div>
+    <div class="filter">${search}<input id="obj-filter" placeholder="Filter by editor ID or name" spellcheck="false"></div>
+    <div class="list" id="obj-list"><div class="empty-note">Choose a kind of record</div></div>
+    <div class="tree ot-pop" id="obj-tree"></div>
   </div>
   <div id="p-cellview" class="pcontent">
     <div class="filter">
@@ -160,5 +157,6 @@ document.body.innerHTML = document.body.innerHTML.replace(/\$\{(\w+)\}/g, (m, n)
 <script src="/web/scripts.js"></script>
 <script src="/web/quests.js"></script>
 <script src="/web/dialogue.js"></script>
+<script src="/web/frame.js"></script>
 </body>
 </html>

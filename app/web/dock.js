@@ -6,15 +6,19 @@
 const DOCK = {panels: {}, layout: null};
 const LAYOUT_KEY = 'skyforge-layout';
 const DEFAULT_LAYOUT = {
-  left: {w: 340, hidden: false, panels: ['objwin', 'cellview']},
-  right: {w: 340, hidden: false, panels: ['record']},
+  left: {w: 300, hidden: false, panels: ['objwin', 'cellview']},
+  right: {w: 320, hidden: false, panels: ['record']},
   float: {}, folded: {}, grow: {}, closed: [],
 };
 
 function dockLoad(){
   try {
     const l = JSON.parse(localStorage.getItem(LAYOUT_KEY));
-    if (l && l.left && l.right) return Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_LAYOUT)), l);
+    if (l && l.left && l.right){
+      // (layout 2: MWWS's dock widths; an old layout still at the old default 340 takes the new ones)
+      if (!l.v){ if (l.left.w === 340) l.left.w = 300; if (l.right.w === 340) l.right.w = 320; l.v = 2; }
+      return Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_LAYOUT)), l);
+    }
   } catch (e) {}
   return JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
 }

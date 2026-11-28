@@ -88,7 +88,8 @@ addEventListener('keydown', e => {
 (() => { const _leave = leaveOutside; leaveOutside = () => { if (GB.on) groundOff(); _leave(); }; })();
 
 // ---------- the ground's points, across cells ----------
-function gbCells(){ return [...OUT.cells.values()].filter(c => c.data && c.data.land); }
+// (only cells whose ground can be changed: their own LAND, or the parent world's they borrow)
+function gbCells(){ return [...OUT.cells.values()].filter(c => c.data && c.data.land && c.data.land_cell); }
 function gbCellAt(x, y){ return OUT.cells.get(Math.floor(x / CELL) + ',' + Math.floor(y / CELL)); }
 function gbHeight(x, y){
   const c = gbCellAt(x, y); if (!c || !c.data || !c.data.land) return null;
@@ -160,7 +161,7 @@ function gbTouch(c){
   const s = GB.stroke;
   if (!s.cells.has(c)) s.cells.set(c, true);
   c.groundTouched = true;
-  if (!s.before.has(c)) s.before.set(c, c.data.land.h.slice());
+  if (!s.before.has(c)) s.before.set(c, JSON.parse(JSON.stringify(c.data.land)));
 }
 function gbApply(at){
   const R = GB.size, s = GB.stroke, k = GB.strength / 10, touched = new Set();
@@ -307,7 +308,7 @@ async function gbCommit(){
   const moves = [];
   if (GB.follow && (s.ramp || ['raise', 'lower', 'smooth', 'flatten'].includes(GB.tool))){
     const before = (c, x, y) => {
-      const h = s.before.get(c); if (!h) return null;
+      const h = s.before.get(c) && s.before.get(c).h; if (!h) return null;
       const fx = (x - c.x * CELL) / 128, fy = (y - c.y * CELL) / 128, c0 = Math.min(31, Math.floor(fx)), r0 = Math.min(31, Math.floor(fy)), tx = fx - c0, ty = fy - r0;
       const p = (r, k) => h[r * 33 + k];
       return (p(r0, c0) * (1 - tx) + p(r0, c0 + 1) * tx) * (1 - ty) + (p(r0 + 1, c0) * (1 - tx) + p(r0 + 1, c0 + 1) * tx) * ty;
@@ -324,7 +325,13 @@ async function gbCommit(){
   }
   const label = s.ramp ? 'Ramp' : {raise: 'Raise the ground', lower: 'Lower the ground', smooth: 'Smooth the ground', flatten: 'Flatten the ground',
                  paint: 'Paint the ground', tint: 'Tint the ground'}[s.ctrl && GB.tool === 'raise' ? 'lower' : s.ctrl && GB.tool === 'lower' ? 'raise' : GB.tool];
-  await send('/api/land', {label, cells: cells.map(c => ({cell: c.data.cell, land: c.data.land})), moves});
+  try {
+    await send('/api/land', {label, cells: cells.map(c => ({cell: c.data.land_cell, land: c.data.land})), moves});
+  } catch (e){
+    // (refused: the ground goes back to how the server has it, so the view never shows what wasn't kept)
+    for (const c of cells){ c.data.land = s.before.get(c); landRebuild(c); }
+    return;
+  }
   if (moves.length) await refresh();
 }
 

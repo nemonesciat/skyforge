@@ -349,9 +349,17 @@ def revert(body):
 RECOVERY = os.path.join(home.HOME, 'recovery.json')
 
 
+_recovery_waiting = [os.path.exists(RECOVERY)]     # last time's copy, not yet brought back or thrown away
+
+
 def keep_recovery():
-    """After every change: the unsaved edits written beside Skyforge, so a crash or a closed window loses nothing."""
+    """After every change: the unsaved edits written beside Skyforge, so a crash or a closed window loses nothing.
+    Last time's copy, while the page hasn't answered for it yet, is never written over: it's put in backups/ first."""
     try:
+        if _recovery_waiting[0] and os.path.exists(RECOVERY):
+            os.makedirs(home.BACKUPS, exist_ok=True)
+            shutil.copy2(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S.json')))
+        _recovery_waiting[0] = False
         if not ED:
             if os.path.exists(RECOVERY):
                 os.remove(RECOVERY)
@@ -382,6 +390,7 @@ def recover(body):
     """Bring last time's unsaved edits back (keep) or throw them away. Edits to forms that aren't loaded now are
     left out, and said."""
     global ED
+    _recovery_waiting[0] = False
     with open(RECOVERY, encoding='utf-8') as f:
         d = json.load(f)
     if not body.get('keep'):
@@ -757,7 +766,7 @@ def own_world_cells(key, xys):
                   for k, e in ED.new.items() if e['cell'] == ck]
         ground = ED.land.get('#' + ck) or {'h': [pl['height']] * 1089, 'c': None,
                                            'q': [{'base': tex, 'bkey': pl.get('ltex'), 'layers': []} for _ in range(4)]}
-        out.append({'x': x, 'y': y, 'cell': ck, 'name': 'cell %d, %d' % (x, y), 'land': ground,
+        out.append({'x': x, 'y': y, 'cell': ck, 'land_cell': ck, 'name': 'cell %d, %d' % (x, y), 'land': ground,
                     'water': pl['water'], 'things': things})
     return out
 
@@ -804,7 +813,12 @@ def land_edit(body):
         if not key.startswith('+C'):
             fid = GD.from_key(key)
             if fid not in GD.land:
-                raise ValueError('%s has no ground of its own to change.' % key)
+                # (a cell that shows its parent world's ground, as Whiterun's do: the change goes to that ground)
+                xy, w = GD.cell_grid(fid), GD.ext_cells.get(fid)
+                lc = GD.land_cell(w, *xy) if xy and w is not None else None
+                if lc is None:
+                    raise ValueError('%s has no ground to change.' % key)
+                key = GD.key(lc)
         L = c['land']
         if len(L['h']) != 1089 or len(L['q']) != 4:
             raise ValueError('That isn\'t a cell\'s ground.')
@@ -996,7 +1010,7 @@ class Handler(BaseHTTPRequestHandler):
                     w = GD.from_key(q['world'])
                     got = outside.cells(GD, w, xys[:16], cell_things)
                     for c in got:
-                        e = ED.land.get('#' + c['cell']) if c['cell'] else None
+                        e = ED.land.get('#' + c['land_cell']) if c['land_cell'] else None
                         if e:
                             c['land'], c['changed_land'] = e, True
                     return self.send(got)

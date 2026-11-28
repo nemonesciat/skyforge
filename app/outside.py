@@ -70,7 +70,9 @@ def cells(gd, world, xys, things_of):
     out = []
     for x, y in xys:
         c = grid.get((x, y))
+        lc = gd.land_cell(world, x, y)
         out.append({'x': x, 'y': y, 'cell': gd.key(c) if c is not None else None,
+                    'land_cell': gd.key(lc) if lc is not None else None,
                     'land': land_of(gd, world, x, y), 'water': water_of(gd, world, c),
                     'things': things_of(c) if c is not None else []})
     return out

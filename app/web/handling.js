@@ -344,7 +344,7 @@ function selectOnTop(){
     PIVOTS.map(([k, l, tip]) => `<option value="${k}" title="${esc(tip)}">${l}</option>`).join('') + '</select>');
   $('t-pivot').value = HP.pivot;
   $('t-pivot').onchange = e => setPivot(e.target.value);
-  const edit = document.querySelector('#toolbar .tgrp:nth-child(3)');
+  const edit = $('t-drop').parentElement;
   edit.insertAdjacentHTML('afterbegin', `<button class="tb" id="t-land" title="Land on what's below after a move">${icon('ground')}<i class="dot"></i></button>`);
   $('t-land').onclick = () => { HP.land = !HP.land; hpSave(); landSync(); toast(HP.land ? 'Moved things land on what\'s below' : 'Moved things stay where they\'re put'); };
 })();

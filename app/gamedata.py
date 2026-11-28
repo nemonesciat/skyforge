@@ -326,6 +326,15 @@ class GameData:
         parent = self.parent_world(world, 1)
         return self.land_at(parent, x, y) if parent is not None and parent != world else None
 
+    def land_cell(self, world, x, y):
+        """The cell whose LAND a grid square shows: its own, or its parent world's when it borrows the land (Whiterun's
+        and the other walled cities' worlds draw Tamriel's ground)."""
+        c = self.grid(world).get((x, y))
+        if c is not None and c in self.land:
+            return c
+        parent = self.parent_world(world, 1)
+        return self.land_cell(parent, x, y) if parent is not None and parent != world else None
+
     def persistent_in(self, world, x, y):
         """The refs a world keeps always loaded that stand in grid square (x, y)."""
         if world not in self._persist_grid:

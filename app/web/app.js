@@ -388,6 +388,8 @@ function showEdits(e){
   $('unsaved').classList.toggle('on', !!e.dirty);
   $('unsaved').textContent = e.dirty ? '● unsaved' : '';
   $('st-edits').textContent = e.dirty ? e.changed + ' changed · ' + e.new + ' new' : '';
+  $('t-undo').disabled = !e.undo; $('t-undo').title = e.undo ? 'Undo ' + e.undo + ' (Ctrl+Z)' : 'Nothing to undo';
+  $('t-redo').disabled = !e.redo; $('t-redo').title = e.redo ? 'Redo ' + e.redo + ' (Ctrl+Y)' : 'Nothing to redo';
 }
 
 // ---------- the right-click menu in the Render Window ----------
@@ -424,6 +426,8 @@ function viewEntries(key, point){
     }
   }
   if (S.clip) E.push({label: 'Paste here', icon: 'paste', quick: !any, group: any ? 'Edit' : undefined, key: 'Ctrl+V', run: () => pasteHere(S.mouse)});
+  if (S.edits && S.edits.undo) E.push({label: 'Undo ' + S.edits.undo, icon: 'undo', group: 'Edit', gicon: 'undo', key: 'Ctrl+Z', run: () => undoRedo('undo')});
+  if (S.edits && S.edits.redo) E.push({label: 'Redo ' + S.edits.redo, icon: 'redo', group: 'Edit', key: 'Ctrl+Y', run: () => undoRedo('redo')});
   E.push({label: 'Show hidden things', icon: 'eye', group: 'View', gicon: 'eye', run: showHidden});
   E.push({label: 'Markers', icon: 'marker', group: 'View', checked: W.show.markers, run: () => toggleShow('markers')});
   E.push({label: 'Deleted references', icon: 'ghost', group: 'View', checked: !!W.show.removed, run: () => toggleShow('removed')});
@@ -450,6 +454,8 @@ $('t-grid-step').onchange = () => { SNAPS.gstep = +$('t-grid-step').value; SNAPS
 $('t-angle-step').onchange = () => { SNAPS.astep = +$('t-angle-step').value; SNAPS.angle = true; snapToggles(); };
 snapToggles();
 $('t-drop').onclick = dropSelected;
+$('t-undo').onclick = () => undoRedo('undo');
+$('t-redo').onclick = () => undoRedo('redo');
 $('t-dup').onclick = duplicateSelected;
 $('t-del').onclick = removeSelected;
 function toggleShow(what){ setShow(what, !W.show[what]); syncToggles(); }

@@ -99,12 +99,12 @@ def decode(b, key_of, name_of, rtype=None):
                 av, af, an = r.take('<hhH')
                 q['aliases'].append({'alias': alias, 'version': av, 'objfmt': af, 'scripts': r.scripts(af, an)})
             d['quest'] = q
-        elif r.p != len(b) and rtype == 'INFO':
+        elif r.p != len(b) and rtype in ('INFO', 'PACK'):
             # (a response's: extra i8, flags u8 (1 begin, 2 end), its fragment script's name, then each fragment:
-            # unknown i8, script name, function name)
+            # unknown i8, script name, function name; a package's the same with 4 for on change)
             extra, flags = r.take('<bB')
             i = {'extra': extra, 'flags': flags, 'file': r.wstr()}
-            for bit, k in ((1, 'begin'), (2, 'end')):
+            for bit, k in ((1, 'begin'), (2, 'end'), (4, 'change')):
                 if flags & bit:
                     unk = r.take('<b')
                     i[k] = {'unknown': unk, 'script': r.wstr(), 'function': r.wstr()}
@@ -171,9 +171,10 @@ def encode(d, fid_of):
                        _scripts(a['scripts'], af, fid_of))
     i = d.get('info')
     if i is not None:
-        flags = (1 if i.get('begin') else 0) | (2 if i.get('end') else 0) | (int(i.get('flags', 0)) & ~3)
+        flags = (1 if i.get('begin') else 0) | (2 if i.get('end') else 0) | (4 if i.get('change') else 0) | \
+            (int(i.get('flags', 0)) & ~7)
         out.append(struct.pack('<bB', int(i.get('extra', 2)), flags) + _wstr(i.get('file', '')))
-        for k in ('begin', 'end'):
+        for k in ('begin', 'end', 'change'):
             f = i.get(k)
             if f:
                 out.append(struct.pack('<b', int(f.get('unknown', 1))) + _wstr(f['script']) + _wstr(f['function']))

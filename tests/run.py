@@ -1163,6 +1163,35 @@ def test_response_fragments():
         p.close()
 
 
+def test_package_changes_round_trip():
+    """An AI package's schedule and flags changed, saved and read back; its procedure (locations, targets, data
+    inputs) and scripts unchanged."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    pk = next(f for f in g.forms if g.edid(f) == 'HousecarlWhiterunSandboxDragonsreach')
+    p = {i['path']: i for i in server.record_plain(pk)}
+    before = [(t, b) for t, b in server._global_fields(pk) if t not in ('PSDT', 'PKDT')]
+    server.record_edit({'key': g.key(pk), 'set': {'PSDT.hour': 9, 'PSDT.duration': 120, 'PSDT.weekday': 7,
+                                                 'PKDT.flags': p['PKDT.flags']['value'] | 0x400}})
+    espwrite.Writer(g, server.ED, 'Pack.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p_.path for p_ in g.plugins] + [os.path.join(out, 'Pack.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    assert g2.forms[pk][0] == len(g2.plugins) - 1
+    p2 = {i['path']: i for i in server.record_plain(pk)}
+    assert (p2['PSDT.hour']['value'], p2['PSDT.duration']['value'], p2['PSDT.weekday']['value']) == (9, 120, 7)
+    assert p2['PKDT.flags']['value'] & 0x400
+    assert [(t, b) for t, b in server._global_fields(pk) if t not in ('PSDT', 'PKDT')] == before
+    for p_ in g2.plugins:
+        p_.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

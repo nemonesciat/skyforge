@@ -112,6 +112,12 @@ FIDS = {
     'INFO': dict(_COMMON, ENAM=None, TPIC=AT0, PNAM=AT0, CNAM=None, TCLT=AT0, DNAM=AT0, TRDT=(16,), NAM1='lstring',
                  NAM2=None, NAM3=None, SNAM=AT0, LNAM=AT0, CTDA='ctda', CIS1=None, CIS2=None, SCHR=None, SCDA=None,
                  SCTX=None, QNAM=AT0, SCRO=AT0, NEXT=None, RNAM='lstring', ANAM=AT0, TWAT=AT0, ONAM=AT0, DATA=None),
+    # AI packages (a location's or target's form ID only for the kinds that hold one: checked over the game's 7,988)
+    'PACK': dict(_COMMON, PKDT=None, PSDT=None, CTDA='ctda', CIS1=None, CIS2=None, CITC=None, PKCU=(4,), ANAM=None,
+                 TPIC=AT0, CNAM=None, PLDT='pldt', UNAM=None, XNAM=None, POBA=None, INAM=AT0, PDTO='pdto', POEA=None,
+                 POCA=None, QNAM=AT0, PTDA='ptda', PRCB=None, PNAM=None, FNAM=None, PKC2=None, PFO2=None, PFOR=None,
+                 BNAM=None, IDLF=None, IDLC=None, IDLT=None, IDLA='array', SCHR=None, SCTX=None, SCDA=None, TNAM=None,
+                 SCRO=AT0),
 }
 # the order a type's fields go in (xEdit's), so a field a record didn't have goes where the game expects it
 ORDER = {
@@ -411,6 +417,23 @@ SHOW['INFO'] = [('RNAM', 'Prompt (the player\'s line, if different)', 'lstring')
                 ('CNAM', [('favor', '<B', 0, 'Favour level', 'enum', {0: 'None', 1: 'Small', 2: 'Medium', 3: 'Large'})]),
                 ('ANAM', 'Speaker', 'fid'), ('TCLT', 'Then the player can choose', 'fids'), ('TWAT', 'Walk-away topic', 'fid'),
                 ('DNAM', 'Shared lines from', 'fid'), ('CTDA', 'Only when', 'conds')]
+SHOW['PACK'] = [('QNAM', 'Quest', 'fid'), ('PKCU', [('template', '<I', 4, 'Template', 'fid')]),
+                ('PSDT', [('month', '<b', 0, 'Month (-1 any)', 'int'),
+                          ('weekday', '<b', 1, 'Day', 'enum', {-1: 'Any', 0: 'Sunday', 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday',
+                                                               4: 'Thursday', 5: 'Friday', 6: 'Saturday', 7: 'Weekdays',
+                                                               8: 'Weekends', 9: 'Mon, Wed, Fri', 10: 'Tue, Thu'}),
+                          ('date', '<B', 2, 'Date (0 any)', 'int'), ('hour', '<b', 3, 'From hour (-1 any)', 'int'),
+                          ('minute', '<b', 4, 'Minute', 'int'), ('duration', '<i', 8, 'For (minutes)', 'int')]),
+                ('PKDT', [('flags', '<I', 0, 'Flags', 'flags', {0x4: 'Must complete', 0x8: 'Maintain speed at goal',
+                                                              0x40: 'Unlock doors at start', 0x80: 'Unlock doors at end',
+                                                              0x200: 'Continue if PC near', 0x400: 'Once a day',
+                                                              0x2000: 'Preferred speed', 0x20000: 'Always sneak',
+                                                              0x40000: 'Allow swimming', 0x100000: 'Ignore combat',
+                                                              0x200000: 'Weapons unequipped', 0x800000: 'Weapon drawn',
+                                                              0x8000000: 'No combat alert', 0x20000000: 'Wear sleep outfit'}),
+                          ('speed', '<B', 6, 'Speed', 'enum', {0: 'Walk', 1: 'Jog', 2: 'Run', 3: 'Fast walk'})])]
+# (a package's own conditions aren't shown yet: its procedure's branches carry conditions too, and which run is the
+# package's own needs placing for certain first)
 LIST_COUNT = {'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SPLO': 'SPCT'}
 LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8, 'XNAM': 12, ('SHOU', 'SNAM'): 12}   # (by type where it differs)
 ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL', 'TCLT')
@@ -431,6 +454,18 @@ def _mods(b, fn):
         p += 4 + ln
         struct.pack_into('<I', b, p, fn(struct.unpack_from('<I', b, p)[0]))
         p += 8
+    return bytes(b)
+
+
+TYPED_FIDS = {'pldt': {0, 1, 4, 6}, 'ptda': {0, 1, 3}}  # (near/in/object/linked-ref keyword; ref/object/keyword)
+
+
+def _typed_fid(b, fn, spec):
+    b = bytearray(b)
+    if len(b) >= 8 and struct.unpack_from('<i', b, 0)[0] in TYPED_FIDS[spec]:
+        v = struct.unpack_from('<I', b, 4)[0]
+        if v:
+            struct.pack_into('<I', b, 4, fn(v))
     return bytes(b)
 
 
@@ -1077,6 +1112,9 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             block = _cond_block(fields)
             start, end = block if block else (where('CTDA'),) * 2
             fields[start:end] = conds_encode(value, fields[start:end], fid_of)
+            for n, (t, _b) in enumerate(fields):
+                if t == 'CITC':             # (its count, where the record keeps one)
+                    fields[n] = ('CITC', struct.pack('<I', len(value)))
         elif spec[2] in ('fids', 'list'):
             rows = value
             if spec[2] == 'fids':

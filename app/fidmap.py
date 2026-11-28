@@ -147,7 +147,7 @@ def field(rtype, tag, b, fn, lstring=None):
         n = struct.unpack_from('<I', b, 4)[0] if len(b) >= 8 else 0
         return _fids_at(b, range(8, 8 + 8 * n, 8), fn)
     if spec == 'vmad':
-        if rtype in ('QUST', 'INFO'):       # (fragments after the scripts: vmad.py reads quests' and responses')
+        if rtype in ('QUST', 'INFO', 'PACK'):   # (fragments after the scripts: vmad.py reads these)
             d = _vm.decode(b, lambda v: v, lambda v: '', rtype)
             if d is None:
                 raise Unknown('quest script data it can\'t read')
@@ -157,6 +157,8 @@ def field(rtype, tag, b, fn, lstring=None):
         return _schema._mods(b, fn)
     if spec == 'ctda':
         return _schema._ctda(b, fn)
+    if spec in ('pldt', 'ptda'):            # (a package's location / target: a form only for some of their kinds)
+        return _schema._typed_fid(b, fn, spec)
     if spec == 'lstring':
         return lstring(b, tag) if lstring else b
     raise Unknown(spec)

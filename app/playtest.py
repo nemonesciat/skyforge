@@ -2,9 +2,10 @@
 
 No scripts. Skyrim runs one console command at its main menu (Skyrim.ini, [General] sStartingConsoleCommand), and
 `bat <file>` runs a text file of them, so Play here writes:
-- Skyforge Play.esp (light), beside your plugin in Data: the open cell's arrival marker (COCMarkerHeading) moved to
-  the spot you chose, or one added there; an outside cell without an editor ID gets one, so `coc` can find it; for
-  Give it to me, the item lying where you arrive.
+- Skyforge Play.esp (light), beside your plugin in Data: the edits you haven't saved yet (a test copy: your plugin
+  isn't touched until you Save), the open cell's arrival marker (COCMarkerHeading) moved to the spot you chose, or one
+  added there; an outside cell without an editor ID gets one, so `coc` can find it; for Give it to me, the item lying
+  where you arrive. (A regular .esp instead of a light one when the unsaved edits make more than a light plugin holds.)
 - Skyrim.ini [General]: a new character: sStartingCell=<cell> (the game's developer setting: a new game starts in
   that cell, at its arrival marker, past the title screen and the opening; tried 28 Nov 2026: sStartingConsoleCommand
   alone did nothing at the title). A saved character: you load it, and the start-up command takes you there.
@@ -17,6 +18,7 @@ When the game closes, Skyrim.ini and plugins.txt are put back exactly as they we
 What to put back is kept on disk (play-restore.json), so a Skyforge closed meanwhile tidies up next time it starts.
 
 Open in game: only your plugin switched on, no start-up command: load your own save from the menu."""
+import copy
 import ctypes
 import json
 import os
@@ -253,33 +255,63 @@ def _set_plugins(on):
         f.write('\n'.join(out) + '\n')
 
 
-def play_plugin(gd, data_dir, cell, p, give=None):
-    """Skyforge Play.esp: the arrival marker at p ([x, y, z, turn]) in the cell, the item to give lying ahead of it.
-    Returns the editor ID `coc` goes to."""
-    ed = edits.Edits()
-    spot = [float(p[0]), float(p[1]), float(p[2]), 0.0, 0.0, float(p[3]) if len(p) > 3 else 0.0]
-    coc = gd.from_key(COC_MARKER)
-    markers = [r for r in gd.refs(cell) if r['base'] == coc]
-    for r in markers:
-        ed.refs[gd.key(r['ref'])] = {'p': spot, 's': 1.0, 'removed': False}
-    if not markers:
-        ed.new[ed.new_key()] = {'base': COC_MARKER, 'cell': gd.key(cell), 'p': spot, 's': 1.0}
-    if give:
-        import math
-        turn = spot[5]
-        ahead = [spot[0] + math.sin(turn) * 90, spot[1] + math.cos(turn) * 90, spot[2] + 30, 0, 0, 0]
-        for _ in range(max(1, min(int(give.get('count', 1)), 20))):
-            ed.new[ed.new_key()] = {'base': give['key'], 'cell': gd.key(cell), 'p': ahead, 's': 1.0}
-    edid = gd.edid(cell)
+LIGHT_ROOM = 1900          # (a light plugin's own forms: 0x800-0xFFF, with some to spare)
+
+
+def _forms_made(ed):
+    n = len(ed.new)
+    for pl in ed.places.values():
+        n += 1 if pl.get('kind') != 'world' else 2 + 2 * int(pl.get('size', 1)) ** 2
+    return n
+
+
+def play_plugin(gd, data_dir, cell=None, p=None, give=None, unsaved=None):
+    """Skyforge Play.esp: the unsaved edits (a copy of them), the arrival marker at p ([x, y, z, turn]) in the cell (a
+    form, or the '+C' key of an unsaved new interior), the item to give lying ahead of it. Returns the editor ID `coc`
+    goes to (None with no cell: Open in game)."""
+    ed = edits.Edits.from_json(copy.deepcopy(unsaved.to_json())) if unsaved else edits.Edits()
+    edid = None
+    if cell is not None:
+        spot = [float(p[0]), float(p[1]), float(p[2]), 0.0, 0.0, float(p[3]) if len(p) > 3 else 0.0]
+        ckey = cell if isinstance(cell, str) else gd.key(cell)
+        if isinstance(cell, str):
+            place = ed.places.get(cell)
+            if '|' in cell or not place:
+                raise CantPlay('Save first to play in a new worldspace: its cells need their names in Data.')
+            edid = place['edid']
+            markers = []
+        else:
+            coc = gd.from_key(COC_MARKER)
+            markers = [r for r in gd.refs(cell) if r['base'] == coc and
+                       not (ed.refs.get(gd.key(r['ref'])) or {}).get('removed')]
+            info = ed.cellinfo.get('@' + ckey) or {}
+            edid = info.get('edid') or gd.edid(cell)
+        for r in markers:
+            k = gd.key(r['ref'])
+            ed.refs[k] = dict(ed.refs.get(k) or {'s': 1.0}, p=spot, removed=False)
+        mine = [k for k, n in ed.new.items() if n['base'] == COC_MARKER and n['cell'] == ckey]
+        for k in mine:
+            ed.new[k] = dict(ed.new[k], p=spot)
+        if not markers and not mine:
+            ed.new[ed.new_key()] = {'base': COC_MARKER, 'cell': ckey, 'p': spot, 's': 1.0}
+        if give:
+            import math
+            turn = spot[5]
+            ahead = [spot[0] + math.sin(turn) * 90, spot[1] + math.cos(turn) * 90, spot[2] + 30, 0, 0, 0]
+            for _ in range(max(1, min(int(give.get('count', 1)), 20))):
+                ed.new[ed.new_key()] = {'base': give['key'], 'cell': ckey, 'p': ahead, 's': 1.0}
     path = os.path.join(data_dir, PLAY_PLUGIN)
     if os.path.exists(path):
         os.remove(path)                             # (last time's, left behind: always ours)
-    w = espwrite.Writer(gd, ed, PLAY_PLUGIN, data_dir, light=True, author='Skyforge',
+    w = espwrite.Writer(gd, ed, PLAY_PLUGIN, data_dir, light=_forms_made(ed) < LIGHT_ROOM, author='Skyforge',
                         description='Play here: made by Skyforge for one start, removed when the game closes.')
-    if not edid:
+    if cell is not None and not edid:
         edid = 'SkyforgePlayHere'
         w.rename_cells[cell] = edid
-    w.write()
+    try:
+        w.write()
+    except espwrite.CantSave as e:
+        raise CantPlay(str(e))
     return edid
 
 
@@ -296,8 +328,9 @@ def _watch():
     restore()
 
 
-def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None):
-    """mode: 'here' (Play here, maybe giving), or 'open' (Open in game). Returns {via, note}."""
+def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None, unsaved=None):
+    """mode: 'here' (Play here, maybe giving), or 'open' (Open in game). unsaved: the edits not saved yet, played from
+    the play plugin. Returns {via, saved, unsaved}."""
     if STATE['running'] or game_running():
         raise CantPlay('Skyrim is running already: close it first.')
     if os.path.exists(RESTORE):
@@ -307,10 +340,14 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
     made = []
     _keep(made, gdir, data_dir)                  # (nothing's changed yet: what's there now is what goes back)
     try:
-        on = [active] if active else []
+        on = [active] if active and os.path.exists(os.path.join(data_dir, active)) else []
         command = ''
+        if mode != 'here' and unsaved:
+            play_plugin(gd, data_dir, unsaved=unsaved)
+            made.append(os.path.join(data_dir, PLAY_PLUGIN))
+            on.append(PLAY_PLUGIN)
         if mode == 'here':
-            edid = play_plugin(gd, data_dir, cell, p, give)
+            edid = play_plugin(gd, data_dir, cell, p, give, unsaved)
             made.append(os.path.join(data_dir, PLAY_PLUGIN))
             on.append(PLAY_PLUGIN)
             # A new character: the game's own developer setting starts a new game in that cell, past the title
@@ -353,4 +390,4 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
         raise
     STATE.update(running=True, phase='starting', started=time.time())
     threading.Thread(target=_watch, daemon=True).start()
-    return {'via': via, 'saved': bool(options.get('save')) and mode == 'here'}
+    return {'via': via, 'saved': bool(options.get('save')) and mode == 'here', 'unsaved': bool(unsaved)}

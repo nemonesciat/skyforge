@@ -17,27 +17,15 @@ function playSpot(point){
           Math.round((Math.PI / 2 - W.yaw) * 1000) / 1000];
 }
 
-// unsaved edits go into Data first: the game plays what's saved
-async function savedFirst(){
-  if (!S.edits || !S.edits.dirty) return true;
-  const go = await ask('Save first?', 'The game plays what\'s saved in Data: your ' + S.edits.changed + ' changed and ' + S.edits.new + ' new things aren\'t yet.', 'Save and play');
-  if (!go) return false;
-  await save();
-  for (let k = 0; k < 120; k++){            // (Save loads the game's files again: wait for that)
-    await new Promise(r => setTimeout(r, 500));
-    const s = await get('/api/state');
-    if (!s.loading && !s.edits.dirty) return true;
-  }
-  return false;
-}
-
+// Edits not saved yet go with the game in a test copy (Skyforge Play.esp, gone when the game closes): your plugin
+// stays as it was saved until you Save.
 async function playStart(body, label){
-  if (!(await savedFirst())) return;
   await busy(label, async () => {
     const r = await post('/api/play', body);
     if (r.error){ fail(r.error); return; }
     toast(label + ': Skyrim is starting through ' + r.via + (r.saved ? '. Load your save from its menu: you go to the spot then.' :
-      '. It goes straight in, past the title screen.') + ' Skyforge puts things back when it closes.', 'ok', 9000);
+      '. It goes straight in, past the title screen.') + (r.unsaved ? ' Your unsaved edits come too, as a test copy: Save keeps them.' : '') +
+      ' Skyforge puts things back when it closes.', 'ok', 10000);
   });
 }
 

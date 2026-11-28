@@ -229,6 +229,44 @@ def test_ground_round_trip():
         p.close()
 
 
+def test_play_plugin_carries_unsaved_edits():
+    """Play here's test copy (never the game itself): unsaved edits (a moved ref, a new rock, a new interior) and the
+    arrival marker go into the play plugin, and the unsaved edits themselves are left as they were."""
+    import tempfile
+    import edits
+    import home
+    import playtest
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    cell = next(c for c in g.interiors if g.edid(c) == 'RiverwoodSleepingGiantInn')
+    ref = next(r for r in g.refs(cell) if r['base'] != g.from_key(playtest.COC_MARKER))
+    rock = next(f for f, (i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f).startswith('RockCliff'))
+    ed = edits.Edits()
+    ed.apply('Move', {g.key(ref['ref']): {'p': [1, 2, 3, 0, 0, 0], 's': 1.0, 'removed': False}})
+    rk = ed.new_key()
+    ed.apply('Rock', {rk: {'base': g.key(rock), 'cell': g.key(cell), 'p': [10, 20, 30, 0, 0, 0], 's': 1.0}})
+    pk = ed.new_place_key()
+    ed.apply('Room', {pk: {'kind': 'interior', 'edid': 'SkyforgeTestRoom', 'name': 'Test Room', 'like': None}})
+    before = repr(ed.to_json())
+    edid = playtest.play_plugin(g, out, cell, [100, 200, 300, 1.5], unsaved=ed)
+    assert edid == 'RiverwoodSleepingGiantInn' and repr(ed.to_json()) == before
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, playtest.PLAY_PLUGIN)])
+    me = len(g2.plugins) - 1
+    assert g2.plugins[me].light
+    refs = {r['ref']: r for r in g2.refs(cell)}
+    assert list(refs[ref['ref']]['pos']) == [1, 2, 3]
+    assert any(r['base'] == rock and list(r['pos']) == [10, 20, 30] for r in refs.values())
+    cocs = [r for r in refs.values() if r['base'] == g.from_key(playtest.COC_MARKER)]
+    assert cocs and all(list(r['pos']) == [100, 200, 300] for r in cocs)
+    assert any(g2.edid(c) == 'SkyforgeTestRoom' for c in g2.interiors)
+    for p in g2.plugins:
+        p.close()
+    # and into the unsaved new room itself
+    edid = playtest.play_plugin(g, out, pk, [0, 0, 0, 0], unsaved=ed)
+    assert edid == 'SkyforgeTestRoom'
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

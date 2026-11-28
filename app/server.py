@@ -380,8 +380,9 @@ def recovery_found():
         with open(RECOVERY, encoding='utf-8') as f:
             d = json.load(f)
         e = d['edits']
-        return {'active': d.get('active'), 'when': d.get('when'), 'changed': len(e.get('refs', {})),
-                'new': len(e.get('new', {}))}
+        return {'active': d.get('active'), 'when': d.get('when'),
+                'changed': len(e.get('refs', {})) + len(e.get('cellinfo', {})) + len(e.get('land', {})),
+                'new': len(e.get('new', {})) + len(e.get('places', {}))}
     except (OSError, ValueError, KeyError):
         return None
 
@@ -394,7 +395,9 @@ def recover(body):
     with open(RECOVERY, encoding='utf-8') as f:
         d = json.load(f)
     if not body.get('keep'):
-        os.remove(RECOVERY)
+        # (thrown away, but kept in backups/ all the same: a click can be a mistake)
+        os.makedirs(home.BACKUPS, exist_ok=True)
+        os.replace(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-thrown.json')))
         return {'edits': ED.summary()}
     got = edits.Edits.from_json(d['edits'])
     lost = 0
@@ -501,27 +504,28 @@ def save_as(body):
 
 
 def play(body):
-    """Play here (at a point of the open cell, maybe giving an item), or Open in game. Unsaved edits first."""
-    if ED:
-        return {'error': 'unsaved', 'edits': ED.summary()}
+    """Play here (at a point of the open cell, maybe giving an item), or Open in game. Edits not saved yet are played
+    from a test copy (the play plugin); the active file stays as it was saved."""
     data_dir = gamedata.find_data_dir()
     cell = p = None
     if body.get('mode') == 'here':
-        opened = GD.from_key(body['cell'])
         p = [float(v) for v in body['p']]
-        world = GD.ext_cells.get(opened)
-        cell = opened
-        if world is not None:
-            cell = GD.grid(world).get((int(p[0] // GD.CELL_SIZE), int(p[1] // GD.CELL_SIZE)), opened)
+        if body['cell'].startswith('+C'):
+            cell = body['cell']
+        else:
+            opened = GD.from_key(body['cell'])
+            world = GD.ext_cells.get(opened)
+            cell = opened
+            if world is not None:
+                cell = GD.grid(world).get((int(p[0] // GD.CELL_SIZE), int(p[1] // GD.CELL_SIZE)), opened)
     give = body.get('give')
     if give:
         fid = GD.from_key(give['key'])
         if fid not in GD.forms:
             raise playtest.CantPlay('%s isn\'t loaded' % give['key'])
-    if ACTIVE and not os.path.exists(os.path.join(data_dir, ACTIVE)):
-        raise playtest.CantPlay('Save %s first: it isn\'t in Data yet.' % ACTIVE)
     with _lock:
-        got = playtest.start(GD, data_dir, ACTIVE, body.get('mode', 'here'), cell, p, give, body.get('options'))
+        got = playtest.start(GD, data_dir, ACTIVE, body.get('mode', 'here'), cell, p, give, body.get('options'),
+                             ED if ED else None)
     return dict(got, play=dict(playtest.STATE))
 
 

@@ -26,6 +26,7 @@ import espwrite
 import gamedata
 import schema
 import condfuncs
+import scripts
 import fidmap
 import gamesettings
 import pngio
@@ -1037,6 +1038,19 @@ def records(rtype, q='', limit=3000):
     return {'total': len(out), 'records': out[:limit]}
 
 
+def script_post(path, body):
+    """Save a script's source, compile it (saving first when the text comes with it), or unpack the game's sources."""
+    if path == '/api/scripts/unpack':
+        return dict(scripts.unpack(), status=scripts.status())
+    name = body.get('name', '')
+    out = {}
+    if 'text' in body:
+        out['saved'] = scripts.save(name, body['text'])
+    if path == '/api/script/compile':
+        out.update(scripts.compile(name))
+    return out
+
+
 def conditions():
     """What the page needs to show and edit conditions: the functions (the game's own table), which parameter kinds
     are forms, the comparisons and what a condition can run on."""
@@ -1331,6 +1345,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(playtest.saves())
             if u.path == '/api/data':
                 return self.send({'files': data_files(gamedata.find_data_dir()), 'plugins_txt': plugins_txt_path()})
+            # scripts (scripts.py): files in Data, not the loaded game; no lock, so a compile doesn't hold up the page
+            if u.path == '/api/scripts':
+                return self.send(dict(scripts.listing(q.get('q', '')), status=scripts.status()))
+            if u.path == '/api/script':
+                try:
+                    return self.send(scripts.read(q['name']))
+                except scripts.ScriptError as e:
+                    return self.send({'error': str(e)}, code=400)
             if GD is None:
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
@@ -1399,6 +1421,11 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         body = json.loads(self.rfile.read(n) or b'{}')
         try:
+            if u.path in ('/api/script/save', '/api/script/compile', '/api/scripts/unpack'):
+                try:
+                    return self.send(script_post(u.path, body))
+                except scripts.ScriptError as e:
+                    return self.send({'error': str(e)}, code=400)
             if u.path == '/api/load':
                 if STATE['loading']:
                     return self.send({'error': 'Already loading.'}, code=409)

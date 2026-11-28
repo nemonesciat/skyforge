@@ -7,6 +7,7 @@ const GUIDES = [
   ['new-places', 'New places and doors', 'door'],
   ['playing-it', 'Trying it in the game', 'play'],
   ['skyrim-settings', 'Skyrim\'s settings', 'gear'],
+  ['scripts', 'Scripts', 'file'],
 ];
 const TIPS = [
   'Right-click anything: everything that applies to it is there, with a search box.',

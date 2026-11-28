@@ -784,6 +784,45 @@ def test_third_batch_round_trip():
         p.close()
 
 
+def test_scripts_compile():
+    """Papyrus through the CK's compiler (when it's installed): a good script makes a .pex, a bad one's errors come
+    back with their lines. Everything in temporary folders: the game's sources from Scripts.zip, the script, the
+    output (Data isn't written)."""
+    import tempfile
+    import zipfile
+    import scripts
+    st = scripts.status()
+    if not (st['compiler'] and st['zip']):
+        print('      (no Creation Kit: skipped)')
+        return
+    w = scripts.where()
+    tmp = tempfile.mkdtemp(prefix='skyforge-test-')
+    src, mine, out = (os.path.join(tmp, d) for d in ('src', 'mine', 'out'))
+    for d in (mine, out):
+        os.makedirs(d)
+    with zipfile.ZipFile(w['zip']) as z:
+        z.extractall(src, [n for n in z.namelist() if n.startswith(scripts.ZIP_DIR)])
+    vanilla = os.path.join(src, 'Source', 'Scripts')
+    open(os.path.join(mine, 'SkyforgeTestGood.psc'), 'w').write(
+        'Scriptname SkyforgeTestGood extends ObjectReference\n\nInt Property Count = 3 Auto\n\n'
+        'Event OnActivate(ObjectReference akActionRef)\n\tDebug.Notification("Hello " + Count)\nEndEvent\n')
+    open(os.path.join(mine, 'SkyforgeTestBad.psc'), 'w').write(
+        'Scriptname SkyforgeTestBad extends ObjectReference\n\nEvent OnActivate(ObjectReference akActionRef)\n'
+        '\tIntt x = 5\nEndEvent\n')
+    good = scripts.compile('SkyforgeTestGood', extra_imports=[mine, vanilla], out_dir=out)
+    assert good['ok'] and os.path.isfile(os.path.join(out, 'SkyforgeTestGood.pex')), good['log']
+    bad = scripts.compile('SkyforgeTestBad', extra_imports=[mine, vanilla], out_dir=out)
+    assert not bad['ok'] and bad['errors'] and bad['errors'][0]['line'] == 4, bad
+    assert not os.path.exists(os.path.join(out, 'SkyforgeTestBad.pex'))
+    # (the game's own read straight from the zip; a name that isn't one is refused)
+    assert scripts.read('DefaultActivateSelf')['text'].lower().startswith('scriptname defaultactivateself')
+    try:
+        scripts.read('..\\evil')
+        raise AssertionError('a path got through')
+    except scripts.ScriptError:
+        pass
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

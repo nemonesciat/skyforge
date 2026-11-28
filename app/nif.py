@@ -1,0 +1,491 @@
+"""Reads Skyrim meshes for the 3D view: Special Edition's (NIF 20.2.0.7, user version 12, Bethesda version 100)
+and the original Skyrim's (Bethesda version 83), which SE still loads. After FOLab's reader for New Vegas (34).
+
+These files list every block's type and size in the header, so each block is parsed on its own. A parser that reads
+a whole block is checked to end exactly at the block's size (`EXACT`); the shader properties, whose tails vary by
+shader type, are read for what the view needs and the rest skipped by size.
+
+What changed since New Vegas:
+- NiAVObject has no property list any more (Bethesda version > 34): a shape names its shader and alpha directly.
+- SE's shapes are mostly BSTriShape: one packed vertex buffer described by a 64-bit vertex descriptor (sizes and
+  offsets of position, UV, normal, tangent, colour, skin data in 4-byte steps, and which of them are there), then
+  16-bit triangles. A skinned SE shape keeps its vertices in its NiSkinPartition instead (data size 0).
+- Textures come from BSLightingShaderProperty (a texture set: diffuse, normal, glow/skin, height, environment,
+  environment mask, multilayer, specular) or BSEffectShaderProperty (one source texture)."""
+import struct
+
+VERSION = 0x14020007
+NODE_TYPES = {'NiNode', 'BSFadeNode', 'BSLeafAnimNode', 'BSMultiBoundNode', 'BSOrderedNode', 'BSValueNode',
+              'BSBlastNode', 'BSDamageStage', 'BSRangeNode', 'BSDebrisNode', 'BSMasterParticleSystem',
+              'NiBillboardNode', 'NiSwitchNode', 'NiLODNode', 'BSTreeNode', 'NiBSAnimationNode', 'NiBSParticleNode'}
+OLD_GEOM = {'NiTriShape', 'NiTriStrips', 'BSLODTriShape'}
+NEW_GEOM = {'BSTriShape', 'BSDynamicTriShape', 'BSMeshLODTriShape', 'BSSubIndexTriShape'}
+DATA_TYPES = {'NiTriShapeData', 'NiTriStripsData'}
+APP_CULLED = 0x1
+
+# vertex descriptor flags (bits 44 and up)
+VF_VERTEX, VF_UV, VF_UV2, VF_NORMAL, VF_TANGENT, VF_COLORS, VF_SKINNED = 0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40
+VF_FULLPREC = 0x400
+
+# BSLightingShaderProperty shader flags 1 / 2 the view cares about
+SLSF1_VERTEX_ALPHA = 1 << 3
+SLSF2_DOUBLE_SIDED = 1 << 4
+SLSF2_VERTEX_COLORS = 1 << 5
+SLSF1_EXTERNAL_EMITTANCE = 1 << 6       # glow from the world's lighting
+SLSF2_GLOW_MAP = 1 << 6
+
+
+class NifError(ValueError):
+    pass
+
+
+class Reader:
+    __slots__ = ('d', 'p')
+
+    def __init__(self, d, p=0):
+        self.d, self.p = d, p
+
+    def u8(self):
+        v = self.d[self.p]
+        self.p += 1
+        return v
+
+    def u16(self):
+        v = struct.unpack_from('<H', self.d, self.p)[0]
+        self.p += 2
+        return v
+
+    def u32(self):
+        v = struct.unpack_from('<I', self.d, self.p)[0]
+        self.p += 4
+        return v
+
+    def u64(self):
+        v = struct.unpack_from('<Q', self.d, self.p)[0]
+        self.p += 8
+        return v
+
+    def i32(self):
+        v = struct.unpack_from('<i', self.d, self.p)[0]
+        self.p += 4
+        return v
+
+    def f32(self):
+        v = struct.unpack_from('<f', self.d, self.p)[0]
+        self.p += 4
+        return v
+
+    def many(self, fmt, n):
+        size = struct.calcsize('<%d%s' % (n, fmt))
+        v = struct.unpack_from('<%d%s' % (n, fmt), self.d, self.p)
+        self.p += size
+        return v
+
+    def sized(self):
+        n = self.u32()
+        s = bytes(self.d[self.p:self.p + n]).decode('cp1252', 'replace')
+        self.p += n
+        return s
+
+    def short(self):
+        n = self.u8()
+        s = bytes(self.d[self.p:self.p + n]).rstrip(b'\0').decode('cp1252', 'replace')
+        self.p += n
+        return s
+
+
+class Nif:
+    """Header, block table and raw block bytes; block(i) turns the blocks we understand into dicts."""
+
+    def __init__(self, data):
+        self.data = data
+        nl = data.find(b'\n')
+        if nl < 0 or not data.startswith(b'Gamebryo File Format'):
+            raise NifError('not a Gamebryo file')
+        r = Reader(data, nl + 1)
+        self.version = r.u32()
+        if self.version != VERSION:
+            raise NifError('version %08X, expected 20.2.0.7' % self.version)
+        r.u8()                                  # endian: little
+        self.user = r.u32()
+        n = r.u32()
+        self.bsver = r.u32()
+        r.short()                               # author
+        if self.bsver > 130:
+            r.u32()
+        r.short(); r.short()                    # process script, export script
+        if self.bsver == 130:
+            r.short()
+        types = [r.sized() for _ in range(r.u16())]
+        self.types = [types[t & 0x7FFF] for t in r.many('H', n)]
+        sizes = r.many('I', n)
+        nstr = r.u32()
+        r.u32()                                 # longest string
+        self.strings = [r.sized() for _ in range(nstr)]
+        r.many('I', r.u32())                    # groups
+        self.offsets = []
+        p = r.p
+        for s in sizes:
+            self.offsets.append(p)
+            p += s
+        self.sizes = sizes
+        if p > len(data):
+            raise NifError('blocks run past the end of the file')
+        self.blocks = [None] * n
+
+    def string(self, i):
+        return self.strings[i] if 0 <= i < len(self.strings) else ''
+
+    def block(self, i):
+        """The parsed block, or None when its type is not one we read (or i is not a block)."""
+        if not 0 <= i < len(self.blocks):
+            return None
+        if self.blocks[i] is None:
+            t = self.types[i]
+            fn = _PARSERS.get(t)
+            if fn is None:
+                self.blocks[i] = False
+            else:
+                r = Reader(self.data, self.offsets[i])
+                b = fn(self, r, t)
+                end = self.offsets[i] + self.sizes[i]
+                if fn in EXACT and r.p != end:
+                    raise NifError('%s block %d read %d bytes of %d' % (t, i, r.p - self.offsets[i], self.sizes[i]))
+                if r.p > end:
+                    raise NifError('%s block %d ran past its end' % (t, i))
+                b['type'] = t
+                self.blocks[i] = b
+        return self.blocks[i] or None
+
+
+def _object_net(nif, r, b):
+    b['name'] = nif.string(r.i32())
+    b['extra'] = r.many('i', r.u32())
+    b['controller'] = r.i32()
+
+
+def _av_object(nif, r, b):
+    _object_net(nif, r, b)
+    b['flags'] = r.u32() if nif.bsver > 26 else r.u16()
+    b['t'] = r.many('f', 3)
+    m = r.many('f', 9)
+    b['R'] = (m[0:3], m[3:6], m[6:9])
+    b['s'] = r.f32()
+    b['props'] = r.many('i', r.u32()) if nif.bsver <= 34 else ()
+    b['collision'] = r.i32()
+
+
+def _node(nif, r, t):
+    b = {}
+    _av_object(nif, r, b)
+    b['children'] = r.many('i', r.u32())
+    if nif.bsver < 130:
+        b['effects'] = r.many('i', r.u32())
+    if t == 'BSMultiBoundNode':
+        b['multibound'] = r.i32()
+        if nif.bsver >= 83:
+            r.u32()                             # culling mode
+    elif t == 'BSOrderedNode':
+        r.many('f', 4)
+        r.u8()
+    elif t == 'BSValueNode':
+        r.i32()
+        r.u8()
+    elif t in ('BSBlastNode', 'BSDamageStage', 'BSRangeNode', 'BSDebrisNode'):
+        r.many('B', 3)                          # range: min, max, current
+    elif t == 'NiBillboardNode':
+        r.u16()
+    elif t == 'NiSwitchNode':
+        r.u16(); r.i32()
+    elif t == 'NiLODNode':
+        r.u16(); r.i32()
+        r.i32()                                 # LOD level data
+    elif t == 'BSMasterParticleSystem':
+        r.u16()                                 # max emitter objects
+        r.many('i', r.u32())                    # particle systems
+    elif t == 'BSTreeNode':
+        r.many('i', r.u32())
+        r.many('i', r.u32())
+    return b
+
+
+def _old_geometry(nif, r, t):
+    """NiTriShape / NiTriStrips: geometry in a separate data block (the original Skyrim's, and some of SE's)."""
+    b = {}
+    _av_object(nif, r, b)
+    b['data'] = r.i32()
+    b['skin'] = r.i32()
+    nm = r.u32()
+    r.many('i', nm)                             # material names
+    r.many('i', nm)                             # material extra data
+    r.i32()                                     # active material
+    r.u8()                                      # material needs update
+    if nif.bsver > 34:
+        b['shader'] = r.i32()
+        b['alpha_prop'] = r.i32()
+    if t == 'BSLODTriShape':
+        r.many('I', 3)
+    return b
+
+
+def _geometry_data(nif, r, t):
+    b = {}
+    r.i32()                                     # group ID
+    n = r.u16()
+    r.u8(); r.u8()                              # keep / compress flags
+    b['verts'] = r.many('f', 3 * n) if r.u8() else ()
+    vflags = r.u16()
+    if nif.bsver > 34:
+        r.u32()                                 # material CRC
+    b['normals'] = r.many('f', 3 * n) if r.u8() else ()
+    if b['normals'] and vflags & 0x1000:
+        r.p += 24 * n                           # tangents, bitangents
+    r.many('f', 4)                              # bounding sphere
+    b['colors'] = r.many('f', 4 * n) if r.u8() else ()
+    nuv = vflags & 1 if nif.user >= 11 else vflags & 63
+    uvs = r.many('f', 2 * n * nuv)
+    b['uv'] = uvs[:2 * n]
+    r.u16()                                     # consistency
+    r.i32()                                     # additional data
+    ntri = r.u16()
+    if t == 'NiTriShapeData':
+        r.u32()                                 # triangle points
+        b['tris'] = r.many('H', 3 * ntri) if r.u8() else ()
+        for _ in range(r.u16()):                # match groups
+            r.many('H', r.u16())
+    else:
+        lengths = r.many('H', r.u16())
+        tris = []
+        if r.u8():
+            for ln in lengths:
+                s = r.many('H', ln)
+                for k in range(ln - 2):
+                    a, c, d = s[k], s[k + 1], s[k + 2]
+                    if a == c or c == d or a == d:
+                        continue
+                    tris += (a, c, d) if k % 2 == 0 else (a, d, c)
+        b['tris'] = tris
+    return b
+
+
+def _half(h):
+    return struct.unpack('<e', struct.pack('<H', h))[0]
+
+
+def _vertices(nif, data, start, n, desc, b):
+    """Unpack a BSTriShape vertex buffer into b's verts, uv, colors."""
+    stride = (desc & 0xF) * 4
+    flags = desc >> 44
+    o_uv = ((desc >> 8) & 0xF) * 4
+    o_col = ((desc >> 24) & 0xF) * 4
+    verts, uv, colors = [], [], []
+    full = nif.bsver < 130 or flags & VF_FULLPREC
+    unpack = struct.unpack_from
+    for k in range(n):
+        p = start + k * stride
+        if flags & VF_VERTEX:
+            if full:
+                verts += unpack('<3f', data, p)
+            else:
+                verts += unpack('<3e', data, p)
+        if flags & VF_UV:
+            uv += unpack('<2e', data, p + o_uv)
+        if flags & VF_COLORS:
+            c = data[p + o_col:p + o_col + 4]
+            colors += (c[0] / 255.0, c[1] / 255.0, c[2] / 255.0, c[3] / 255.0)
+    b['verts'], b['uv'], b['colors'] = verts, uv, colors
+
+
+def _new_geometry(nif, r, t):
+    """BSTriShape and its kin: SE's shapes, with their vertices packed in the block itself."""
+    b = {}
+    _av_object(nif, r, b)
+    r.many('f', 4)                              # bounding sphere
+    if nif.bsver >= 155:
+        r.many('f', 6)
+    b['skin'] = r.i32()
+    b['shader'] = r.i32()
+    b['alpha_prop'] = r.i32()
+    desc = r.u64()
+    ntri = r.u32() if nif.bsver >= 130 else r.u16()
+    n = r.u16()
+    size = r.u32()
+    b['verts'], b['uv'], b['colors'], b['tris'] = (), (), (), ()
+    if size:
+        _vertices(nif, r.d, r.p, n, desc, b)
+        r.p += (desc & 0xF) * 4 * n
+        b['tris'] = r.many('H', 3 * ntri)
+    if nif.bsver == 100:
+        psize = r.u32()
+        if psize:
+            r.p += 6 * n * 2 + 6 * ntri         # particle vertices and normals (half), triangles
+    if t == 'BSMeshLODTriShape':
+        r.many('I', 3)
+    elif t == 'BSDynamicTriShape':
+        dn = r.u32() // 16                      # the vertices as the game moves them (faces): x, y, z, w
+        v4 = r.many('f', 4 * dn)
+        if dn == n:
+            b['verts'] = [x for k in range(n) for x in v4[4 * k:4 * k + 3]]
+    return b
+
+
+def _lighting_shader(nif, r, t):
+    b = {}
+    if nif.bsver < 130:
+        b['shader_type'] = r.u32()
+    _object_net(nif, r, b)
+    if nif.bsver >= 130:
+        b['shader_type'] = 0
+        b['shader_flags'] = r.u32()
+        b['shader_flags2'] = r.u32()
+    else:
+        b['shader_flags'] = r.u32()
+        b['shader_flags2'] = r.u32()
+    b['uv_offset'] = r.many('f', 2)
+    b['uv_scale'] = r.many('f', 2)
+    b['texset'] = r.i32()
+    b['emissive'] = r.many('f', 3)
+    b['emissive_mult'] = r.f32()
+    r.u32()                                     # texture clamp mode
+    b['alpha'] = r.f32()
+    return b
+
+
+def _effect_shader(nif, r, t):
+    b = {}
+    _object_net(nif, r, b)
+    b['shader_flags'] = r.u32()
+    b['shader_flags2'] = r.u32()
+    b['uv_offset'] = r.many('f', 2)
+    b['uv_scale'] = r.many('f', 2)
+    b['file'] = r.sized()
+    return b
+
+
+def _texset(nif, r, t):
+    return {'textures': [r.sized() for _ in range(r.i32())]}
+
+
+def _alpha(nif, r, t):
+    b = {}
+    _object_net(nif, r, b)
+    b['flags'] = r.u16()
+    b['threshold'] = r.u8()
+    return b
+
+
+_PARSERS = {t: _node for t in NODE_TYPES}
+_PARSERS.update({t: _old_geometry for t in OLD_GEOM})
+_PARSERS.update({t: _new_geometry for t in NEW_GEOM})
+_PARSERS.update({t: _geometry_data for t in DATA_TYPES})
+_PARSERS.update({
+    'BSLightingShaderProperty': _lighting_shader,
+    'BSEffectShaderProperty': _effect_shader,
+    'BSShaderTextureSet': _texset,
+    'NiAlphaProperty': _alpha,
+})
+EXACT = {_node, _old_geometry, _geometry_data, _texset, _alpha}
+
+
+def _mul(a, b):
+    return tuple(tuple(sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)) for i in range(3))
+
+
+def _apply(R, v):
+    return [R[i][0] * v[0] + R[i][1] * v[1] + R[i][2] * v[2] for i in range(3)]
+
+
+def _det(R):
+    return (R[0][0] * (R[1][1] * R[2][2] - R[1][2] * R[2][1]) - R[0][1] * (R[1][0] * R[2][2] - R[1][2] * R[2][0])
+            + R[0][2] * (R[1][0] * R[2][1] - R[1][1] * R[2][0]))
+
+
+def _looks(nif, b):
+    """(base texture, glow texture, alpha blend, alpha test, double sided, vertex colours used) of a shape."""
+    tex, glow, blend, test, double, vcol = '', '', False, False, False, True
+    sh = nif.block(b.get('shader', -1))
+    if sh:
+        if sh['type'] == 'BSLightingShaderProperty':
+            ts = nif.block(sh['texset'])
+            if ts and ts['textures']:
+                tex = ts['textures'][0]
+                if sh['shader_flags2'] & SLSF2_GLOW_MAP and len(ts['textures']) > 2:
+                    glow = ts['textures'][2]
+            vcol = bool(sh['shader_flags2'] & SLSF2_VERTEX_COLORS)
+        elif sh['type'] == 'BSEffectShaderProperty':
+            tex = sh['file']
+        double = bool(sh['shader_flags2'] & SLSF2_DOUBLE_SIDED)
+    al = nif.block(b.get('alpha_prop', -1))
+    if al:
+        blend, test = bool(al['flags'] & 1), bool(al['flags'] & 0x200)
+    fix = lambda p: p.replace('/', '\\').lstrip('\\')
+    return fix(tex), fix(glow), blend, test, double, vcol
+
+
+def mesh_from_nif(data, max_verts=200000, placed=True):
+    """Triangles of a model in its own coordinates, with texture names, for the 3D view. The same shape as
+    Morrowind Workshop's and FOLab's: [{'p', 'uv', 'i', 'tex', 'alpha', 'double'}] with positions in game units, and
+    'c' (red, green, blue a corner, 0-1) where the shape has colours at its corners that aren't all white."""
+    nif = Nif(data)
+    shapes = []
+    total = [0]
+    seen = set()
+    I3 = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+
+    def visit(i, R, t, s):
+        if i in seen or total[0] > max_verts:
+            return
+        seen.add(i)
+        b = nif.block(i)
+        if not b or b['flags'] & APP_CULLED:
+            return
+        lR, lt, ls = b['R'], b['t'], b['s']
+        if i == 0 and placed:
+            # (a placed thing's own position takes the root's place: the game draws a model without its root's
+            # turn, shift and scale, as FOLab found for New Vegas)
+            lR, lt, ls = I3, [0.0, 0.0, 0.0], 1.0
+        nR = _mul(R, lR)
+        nt = [t[k] + s * v for k, v in enumerate(_apply(R, lt))]
+        ns = s * ls
+        if 'children' in b:
+            for c in b['children']:
+                visit(c, nR, nt, ns)
+            return
+        d = nif.block(b['data']) if 'data' in b else b
+        if not d or not d.get('verts') or not d.get('tris'):
+            return                              # (an SE skinned shape keeps its vertices in its skin partition)
+        v = d['verts']
+        pos = []
+        for k in range(0, len(v), 3):
+            w = _apply(nR, v[k:k + 3])
+            pos += [round(nt[a] + ns * w[a], 3) for a in range(3)]
+        idx = list(d['tris'])
+        if _det(nR) < 0:
+            idx = [x for k in range(0, len(idx) - 2, 3) for x in (idx[k], idx[k + 2], idx[k + 1])]
+        tex, glow, blend, test, double, vcol = _looks(nif, b)
+        got = {'p': pos, 'uv': [round(u, 4) for u in d['uv']], 'i': idx, 'tex': tex,
+               'alpha': 'blend' if blend else 'test' if test else '', 'double': double}
+        if glow:
+            got['glow'] = glow
+        c = d['colors']
+        if vcol and c and len(c) == 4 * (len(v) // 3) and any(x < 0.98 for k, x in enumerate(c) if k % 4 != 3):
+            got['c'] = [round(min(1.0, max(0.0, x)), 2) for k, x in enumerate(c) if k % 4 != 3]
+        shapes.append(got)
+        total[0] += len(v) // 3
+
+    if nif.blocks:
+        visit(0, I3, [0.0, 0.0, 0.0], 1.0)
+    return shapes
+
+
+if __name__ == '__main__':
+    import collections
+    import sys
+    import gamedata
+    gd = gamedata.GameData(plugins=['Skyrim.esm'])
+    for path in sys.argv[1:]:
+        data = gd.read_file(path)
+        nif = Nif(data)
+        print(path, 'user', nif.user, 'bsver', nif.bsver, collections.Counter(nif.types).most_common(8))
+        for s in mesh_from_nif(data):
+            print('  %5d verts %5d tris  %-6s %s' % (len(s['p']) // 3, len(s['i']) // 3, s['alpha'], s['tex']))

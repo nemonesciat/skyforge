@@ -18,5 +18,7 @@
 - To fill a link (a race, an enchantment, a list entry), pick the record in the **Object Window**, then click the
   pin or **Add**.
 - An effect marked **if 2** only works under two conditions; they stay with it when you change it.
+- **Duplicate** (right-click in the Object Window, or the Record panel's button) makes a new record of your own, a
+  copy: give it an editor ID and change it. Lists can use it straight away; place it in the world after Save.
 - **Back to the game's own** takes a record's changes away.
 - Changing a character's race or sex makes their face look dark in the game: Skyforge can't remake faces yet.

@@ -182,7 +182,7 @@ async function showKind(type){
   for (const el of $('obj-tree').querySelectorAll('.kind')) el.classList.toggle('on', el.dataset.type === type);
   const d = await get('/api/records?type=' + type + '&q=' + encodeURIComponent($('obj-filter').value));
   $('obj-list').innerHTML = '<table><colgroup><col style="width:46%"><col><col style="width:62px"></colgroup><tr><th>Editor ID</th><th>Name</th><th>Form ID</th></tr>' + d.records.map(r =>
-    `<tr class="row" draggable="true" data-key="${esc(r.key)}"><td title="${esc(r.edid)}">${esc(r.edid)}</td><td title="${esc(r.name)}">${esc(r.name)}</td><td class="mono" title="${esc(r.plugin)}">${esc(r.key.split(':')[1])}</td></tr>`).join('') + '</table>' +
+    `<tr class="row" draggable="true" data-key="${esc(r.key)}"><td title="${esc(r.edid)}">${esc(r.edid)}</td><td title="${esc(r.name)}">${esc(r.name)}</td><td class="mono" title="${esc(r.plugin)}">${esc(r.key.split(':')[1] || 'new')}</td></tr>`).join('') + '</table>' +
     (d.total > d.records.length ? `<div class="empty-note">${d.records.length} of ${d.total.toLocaleString()}: filter to find the rest</div>` : '');
   for (const tr of $('obj-list').querySelectorAll('tr.row')){
     tr.onclick = () => { mark($('obj-list'), tr); showRecord(tr.dataset.key); };
@@ -382,6 +382,8 @@ async function undoRedo(which){
   if (W.sel.length === 1) showRecord(W.sel[0].userData.thing.key, W.sel[0].userData.thing);
   // (a record shown in plain fields, not a selected thing: shown again as it now is)
   else if (S.recordShown && $('rc-plain')) showRecord(S.recordShown);
+  // (a new record made or deleted: the Object Window shows it, or no longer does)
+  if (/^(New|Delete) /.test(r.did || '') && typeof objectsChanged === 'function') objectsChanged();
 }
 function showEdits(e){
   if (!e) return;
@@ -519,11 +521,13 @@ async function showRecord(key, thing){
       `<div class="rc-s">${esc(c.edid || '')} · yours, not saved yet</div></div></div><p class="note">A place of your own: Save writes it into your plugin. Right-click it in the Cell View to rename or delete it.</p>`;
     return;
   }
-  if (key.startsWith('+') && !thing){ const g = W.byKey.get(key); thing = g && g.userData.thing; }
+  // (a placed thing's '+' key; a new record's is '+R…' and is a record like any other)
+  const placedNew = key.startsWith('+') && !key.startsWith('+R');
+  if (placedNew && !thing){ const g = W.byKey.get(key); thing = g && g.userData.thing; }
   try {
     // (a thing placed since the last Save has no record of its own yet: its base, with its place)
-    const r = await get('/api/record?key=' + encodeURIComponent(key.startsWith('+') && thing ? thing.bkey : key));
-    if (key.startsWith('+')){ r.key = key; r.type = (r.type === 'NPC_' ? 'ACHR' : 'REFR'); r.plugin = 'new, not saved yet'; }
+    const r = await get('/api/record?key=' + encodeURIComponent(placedNew && thing ? thing.bkey : key));
+    if (placedNew){ r.key = key; r.type = (r.type === 'NPC_' ? 'ACHR' : 'REFR'); r.plugin = 'new, not saved yet'; }
     const name = r.name ? esc(r.name) : '';
     let html = `<div class="rc-head"><span class="badge">${esc(r.type)}</span><div><div class="rc-t">${esc(r.edid || name || r.key)}</div>` +
       `<div class="rc-s">${name && r.edid ? name + ' · ' : ''}<span class="mono" data-copy="${esc(r.key)}" title="Copy">${esc(r.key)}</span> · ${esc(r.plugin)}</div></div></div>`;
@@ -540,7 +544,7 @@ async function showRecord(key, thing){
         `<span>Turn °</span>${[3, 4, 5].map(i => `<input data-i="${i}" value="${deg(t.p[i])}">`).join('')}` +
         `<span>Scale</span><input data-i="s" value="${Math.round((t.s || 1) * 1000) / 1000}"><span></span><span></span></div></div>`;
     }
-    if (r.plain && !key.startsWith('+')) html += '<div id="rc-plain"></div>';
+    if (r.plain && !placedNew) html += '<div id="rc-plain"></div>';
     html += `<details class="card"${r.plain ? '' : ' open'}><summary><h5>${r.plain ? 'Raw fields' : 'Fields'}</h5></summary><div class="cb"><dl class="fields">` +
       r.fields.map(f => `<dt>${esc(f.tag)}</dt><dd class="selectable">${esc(f.value)}</dd>`).join('') + '</dl></div></details>';
     body.innerHTML = html;

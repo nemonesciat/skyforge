@@ -8,7 +8,9 @@
             {'kind': 'world', 'edid', 'name', 'size': n, 'height': h, 'water': w}  a new worldspace of n x n cells
     cellinfo: {'@' + cell key: {'edid', 'name'}}  a place the load order has, renamed
     records: {'%' + record key: {path: value}}  a record (an item, a leveled list, a recipe…) with these of its
-            plain fields changed (schema.py's paths: 'DATA.value', 'FULL', 'LVLO' [...]), over the load order's own
+            plain fields changed (schema.py's paths: 'DATA.value', 'FULL', 'LVLO' [...]), over the load order's own;
+            {'%+R000801': {'_from': record key, '_type': 'WEAP', 'EDID': editor ID, path: value…}}  a new record,
+            a copy of _from with these changes (its form ID is given at Save)
     land:   {'#' + cell key: {'h': [33*33 heights], 'c': colours or None, 'q': [4 quarters]}}  a cell's ground as it
             should be now (land.decode's shape, textures by key), for the game's cells and the mod's own worlds'
 
@@ -58,6 +60,11 @@ class Edits:
 
     def new_key(self):
         k = '+%06X' % self.next
+        self.next += 1
+        return k
+
+    def new_record_key(self):
+        k = '+R%06X' % self.next
         self.next += 1
         return k
 

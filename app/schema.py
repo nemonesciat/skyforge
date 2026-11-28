@@ -298,6 +298,11 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
                 return
         fields.insert(where(tag), (tag, b))
     for path, value in changes.items():
+        if path.startswith('_'):
+            continue
+        if path == 'EDID':
+            put('EDID', str(value).encode('ascii') + b'\0')
+            continue
         tag, _, member = path.partition('.')
         spec = specs.get(tag)
         if spec is None:

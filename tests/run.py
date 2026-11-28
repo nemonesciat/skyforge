@@ -541,6 +541,59 @@ def test_effect_changes_round_trip():
         p.close()
 
 
+def test_new_records_round_trip():
+    """New records: a copy of the Iron Sword renamed and made stronger, a copy of that copy, a leveled list pointing
+    at the new sword; deleting a new record something uses is refused; editor IDs are checked. Saved and read back,
+    the new ones are the plugin's own forms with what was set, and the list points at the new sword."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    by = lambda e: next(f for f in g.forms if g.edid(f) == e)
+    sword, lvl = by('IronSword'), by('LItemWeaponDaggerBlacksmith')
+    k1 = server.record_new({'from': g.key(sword)})['key']
+    assert server.ED.records['%' + k1]['EDID'] == 'IronSwordCopy'
+    server.record_edit({'key': k1, 'set': {'FULL': 'Sword of Tests: the Second', 'DATA.damage': 13, 'EDID': 'SkyforgeTestSword'}})
+    for bad in ('IronSword', 'has space'):
+        try:
+            server.record_edit({'key': k1, 'set': {'EDID': bad}})
+            raise AssertionError('editor ID %r was let through' % bad)
+        except ValueError:
+            pass
+    k2 = server.record_new({'from': k1})['key']
+    assert server.ED.records['%' + k2]['EDID'] == 'SkyforgeTestSwordCopy'
+    p2 = {i['path']: i for i in server.record_plain(k2)}
+    assert p2['DATA.damage']['value'] == 13 and p2['FULL']['value'] == 'Sword of Tests: the Second'
+    server.record_edit({'key': k2, 'set': {'FULL': 'Sword of Tests III', 'DATA.value': 99}})
+    server.record_edit({'key': g.key(lvl), 'set': {'LVLO': [{'level': 1, 'item': k1, 'count': 1}]}})
+    assert [e['item'][1] for e in {i['path']: i for i in server.record_plain(lvl)}['LVLO']['value']] == ['Sword of Tests: the Second']
+    try:
+        server.record_delete({'key': k1})
+        raise AssertionError('deleted a record a list uses')
+    except ValueError:
+        pass
+    assert any(r['key'] == k1 for r in server.records('WEAP', 'tests')['records'])
+    espwrite.Writer(g, server.ED, 'New.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'New.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    me = len(g2.plugins) - 1
+    s1, s2 = [next(f for f in g2.forms if g2.edid(f) == e) for e in ('SkyforgeTestSword', 'SkyforgeTestSwordCopy')]
+    assert s1 >> 24 == me and s2 >> 24 == me and s1 != s2
+    q1, q2 = ({i['path']: i for i in server.record_plain(f)} for f in (s1, s2))
+    assert q1['FULL']['value'] == 'Sword of Tests: the Second' and q1['DATA.damage']['value'] == 13 and q1['DATA.weight']['value'] == 9.0
+    assert q2['FULL']['value'] == 'Sword of Tests III' and q2['DATA.value']['value'] == 99 and q2['DATA.damage']['value'] == 13
+    assert q1['KWDA']['value'] == {i['path']: i for i in server.record_plain(sword)}['KWDA']['value']
+    l2 = {i['path']: i for i in server.record_plain(lvl)}['LVLO']['value']
+    assert [e['item'][0] for e in l2] == [g2.key(s1)]
+    for p in g2.plugins:
+        p.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

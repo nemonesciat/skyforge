@@ -45,8 +45,10 @@ function recordPlain(box, r){
         `</table><button class="rp-add" ${id} data-act="addrow">${icon('plus')} Add the record picked in the Object Window</button></div>`;
       return '';
     }).join('');
-    box.innerHTML = `<div class="card"><h5>${esc(r.type)} fields${r.changed ? ' · changed' : ''}</h5><div class="cb rp">${rows}` +
-      (r.changed ? `<button class="rp-revert" data-act="revert">${icon('revert')} Back to the game's own</button>` : '') + `</div></div>`;
+    box.innerHTML = `<div class="card"><h5>${esc(r.type)} fields${r.new ? ' · new' : r.changed ? ' · changed' : ''}</h5><div class="cb rp">${rows}` +
+      `<div class="rp-acts"><button data-act="dup" title="A new record of your own, a copy of this one (Duplicate)">${icon('copy')} Duplicate</button>` +
+      (r.new ? `<button data-act="del" title="Take this new record away">${icon('trash')} Delete</button>` :
+        r.changed ? `<button class="rp-revert" data-act="revert">${icon('revert')} Back to the game's own</button>` : '') + `</div></div></div>`;
     wire();
   };
   // (a list or keyword field as the server wants it back: plain keys)
@@ -77,6 +79,8 @@ function recordPlain(box, r){
       const f = b.dataset.n !== undefined ? r.plain[+b.dataset.n] : null;
       b.onclick = async () => {
         const act = b.dataset.act;
+        if (act === 'dup') return duplicateRecord(r.key);
+        if (act === 'del') return deleteRecord(r.key);
         if (act === 'revert'){
           const got = await post('/api/record/revert', {key: r.key});
           if (got.error) return fail(got.error);
@@ -96,4 +100,41 @@ function recordPlain(box, r){
     }
   };
   draw();
+}
+
+// ---------- new records: Duplicate (as the CK's Object Window has it), Delete ----------
+const EDITABLE = new Set('WEAP ARMO AMMO BOOK KEYM MISC SLGM LVLI COBJ CONT NPC_ ALCH INGR SPEL ENCH SCRL'.split(' '));  // (schema.py's)
+async function objectsChanged(select){
+  const tree = await get('/api/objects'); drawTree(tree);
+  if (S.kind) await showKind(S.kind);
+  const tr = select && [...$('obj-list').querySelectorAll('tr.row')].find(x => x.dataset.key === select);
+  if (tr){ mark($('obj-list'), tr); tr.scrollIntoView({block: 'nearest'}); }
+}
+async function duplicateRecord(key){
+  const got = await post('/api/record/new', {from: key});
+  if (got.error) return fail(got.error);
+  showEdits(got.edits);
+  await objectsChanged(got.key);
+  await showRecord(got.key);
+  toast('A copy of your own: give it an editor ID and change what you like');
+}
+async function deleteRecord(key){
+  const got = await post('/api/record/delete', {key});
+  if (got.error) return fail(got.error);
+  showEdits(got.edits);
+  await objectsChanged();
+  $('rec-body').innerHTML = '<div class="empty-note">Deleted (Undo brings it back).</div>';
+  S.recordShown = null;
+}
+{
+  const before = recordEntries;
+  recordEntries = function(key, edid){
+    const out = before(key, edid);
+    if (key.startsWith('+R')){
+      out.splice(0, 1);      // (placed once it's saved)
+      out.push({label: 'Delete', icon: 'trash', quick: true, run: () => deleteRecord(key)});
+    }
+    if (EDITABLE.has(S.kind)) out.splice(1, 0, {label: 'Duplicate', icon: 'copy', quick: true, run: () => duplicateRecord(key)});
+    return out;
+  };
 }

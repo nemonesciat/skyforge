@@ -363,5 +363,6 @@ html.light .dlg-back,html.light .modal{background:#3a302044}
 .rp-list td{padding:1px 3px}
 .rp-list td input{width:70px}
 .rp-add,.rp-revert{align-self:flex-start;font-size:12px;padding:3px 8px;margin-top:3px}
+.rp-acts{display:flex;gap:6px;margin-top:4px}.rp-acts button{font-size:12px;padding:3px 8px}
 details.card>summary{list-style:none;cursor:pointer}
 details.card>summary::-webkit-details-marker{display:none}

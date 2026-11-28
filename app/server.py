@@ -161,6 +161,10 @@ def load(names, active=None):
         STATE.update(error=str(e))
     finally:
         STATE['loading'] = False
+    # (the editor IDs and type counts gathered now, not on the first Duplicate: a few seconds over a million forms)
+    if GD is not None:
+        _edid_taken('')
+        object_tree()
 
 
 # ---------- what the page asks for ----------
@@ -311,6 +315,8 @@ def place(body):
     world = None if own else GD.ext_cells.get(opened)
     changes, keys = {}, []
     for it in body['items']:
+        if it['base'].startswith('+R'):
+            raise ValueError('A new record can be placed once it\'s saved into your plugin: Save, then place it.')
         base = GD.from_key(it['base'])
         if base not in GD.forms or GD.forms[base][1].tag not in gamedata.MODEL_TYPES | ACTORS:
             raise ValueError('%s can\'t be placed in the world' % it['base'])
@@ -972,10 +978,19 @@ def worlds():
     return out
 
 
+_counted = {}       # (the load order's records by type, counted once a load: {id(GD): {type: n}})
+
+
 def object_tree():
-    counts = {}
-    for _fid, (_i, rec) in GD.forms.items():
-        counts[rec.tag] = counts.get(rec.tag, 0) + 1
+    if id(GD) not in _counted:
+        _counted.clear()
+        c = _counted[id(GD)] = {}
+        for _fid, (_i, rec) in GD.forms.items():
+            c[rec.tag] = c.get(rec.tag, 0) + 1
+    counts = dict(_counted[id(GD)])
+    for e in ED.records.values():
+        if '_from' in e:
+            counts[e['_type']] = counts.get(e['_type'], 0) + 1
     return [{'group': g, 'kinds': [{'label': lab, 'type': t, 'count': counts.get(t, 0)} for lab, t in kinds]}
             for g, kinds in OBJECT_TREE]
 
@@ -992,6 +1007,10 @@ def records(rtype, q='', limit=3000):
             continue
         out.append({'key': GD.key(fid), 'edid': edid, 'name': name, 'plugin': fname(i)})
     out.sort(key=lambda r: r['edid'].lower())
+    mine = [{'key': k[1:], 'edid': e['EDID'], 'name': _rec_name(_rfid(k[1:])), 'plugin': 'new'}
+            for k, e in ED.records.items() if '_from' in e and e['_type'] == rtype]
+    mine = [r for r in mine if not q or q in r['edid'].lower() or q in (r['name'] or '').lower()]
+    out = sorted(mine, key=lambda r: r['edid'].lower()) + out
     return {'total': len(out), 'records': out[:limit]}
 
 
@@ -1010,6 +1029,11 @@ def _show(tag, b, rtype, i):
 
 
 def record(key):
+    if key.startswith('+R'):
+        e = _new_rec(key)
+        return {'key': key, 'type': e['_type'], 'edid': e['EDID'], 'name': e.get('FULL') or GD.name(GD.from_key(e['_from'])),
+                'plugin': 'new, not saved yet', 'model': '', 'placeable': False, 'placed': False, 'flags': 0,
+                'fields': [], 'plain': record_plain(key), 'changed': True, 'new': True, 'from': e['_from']}
     fid = GD.from_key(key)
     i, rec = GD.forms[fid]
     f = []
@@ -1038,54 +1062,154 @@ def _global_fields(fid):
     return [(t, fidmap.field(rec.tag, t, b, fn, None)) for t, b in tes4.iter_subrecords(GD.plugins[i].data(rec))]
 
 
+# New records (copies made in these edits, '+R000801') have a stand-in form ID until Save gives them their own: the
+# top byte NEW_TOP, which no plugin of a load order reaches.
+NEW_TOP = 0xFE
+
+
+def _rfid(key):
+    """A record key as a form ID: the load order's, or a new record's stand-in."""
+    return (NEW_TOP << 24) | int(key[2:], 16) if key.startswith('+R') else GD.from_key(key)
+
+
+def _rkey(v):
+    return '+R%06X' % (v & 0xFFFFFF) if v >> 24 == NEW_TOP else GD.key(v)
+
+
+def _new_rec(key):
+    e = ED.records.get('%' + key)
+    if e is None or '_from' not in e:
+        raise ValueError('That new record is gone (undone or deleted).')
+    return e
+
+
+def _rec_name(v):
+    if v >> 24 == NEW_TOP:
+        e = ED.records.get('%' + _rkey(v))
+        return (e.get('FULL') or GD.name(GD.from_key(e['_from'])) or e.get('EDID')) if e else '?'
+    if v not in GD.forms:
+        return '?'
+    name = (ED.records.get('%' + GD.key(v)) or {}).get('FULL')
+    return name or GD.name(v) or GD.edid(v)
+
+
 def record_plain(fid):
-    """A record's plain fields (schema.py) as the load order has it, the unsaved changes laid over."""
-    i, rec = GD.forms[fid]
-    changes = ED.records.get('%' + GD.key(fid), {})
-    fields = _global_fields(fid)
+    """A record's plain fields (schema.py) as the load order has it, the unsaved changes laid over. fid: a form ID
+    or a record key (a new record's '+R…' too, whose fields are its source's with its changes)."""
+    key = fid if isinstance(fid, str) else GD.key(fid)
+    changes = ED.records.get('%' + key, {})
+    src = GD.from_key(changes['_from']) if key.startswith('+R') else _rfid(key)
+    i, rec = GD.forms[src]
+    fields = _global_fields(src)
     if changes:
-        fields = schema.apply(rec.tag, fields, changes, lambda k: GD.from_key(k) if k else 0,
+        fields = schema.apply(rec.tag, fields, changes, lambda k: _rfid(k) if k else 0,
                               lambda t: t.encode('utf-8') + b'\0')
 
     def text_of(tag, b):
         if tag in changes or not GD.plugins[i].localized:
             return tes4.zstr(b)
-        return GD.text(i, rec.tag, tag, b, fid)
-    name_of = lambda v: (GD.name(v) or GD.edid(v)) if v in GD.forms else '?'
-    key_of = lambda v: GD.key(v) if v in GD.forms or (v >> 24) < len(GD.plugins) else ''
-    return schema.decode(rec.tag, fields, name_of, key_of, text_of)
+        return GD.text(i, rec.tag, tag, b, src)
+    key_of = lambda v: _rkey(v) if v >> 24 == NEW_TOP or v in GD.forms or (v >> 24) < len(GD.plugins) else ''
+    out = schema.decode(rec.tag, fields, _rec_name, key_of, text_of)
+    if key.startswith('+R'):
+        out.insert(0, {'path': 'EDID', 'label': 'Editor ID', 'kind': 'text', 'value': changes.get('EDID', '')})
+    return out
+
+
+_edids = {}         # (the load order's editor IDs, lowercased, gathered once a load: {id(GD): set})
+
+
+def _edid_taken(edid, but=None):
+    low = edid.lower()
+    if id(GD) not in _edids:
+        _edids.clear()
+        _edids[id(GD)] = {GD.edid(f).lower() for f in GD.forms}
+    if low in _edids[id(GD)]:
+        return True
+    return any(k != '%' + str(but) and (e.get('EDID') or '').lower() == low for k, e in ED.records.items() if '_from' in e)
+
+
+def record_new(body):
+    """A new record, a copy of {from: key} (a record of the load order or another new one): one Undo. Its editor
+    ID is the source's with 'Copy' after it (a number when that's taken); it has a form ID of its own at Save."""
+    frm = body['from']
+    if frm.startswith('+R'):
+        e = dict(_new_rec(frm))
+    else:
+        fid = GD.from_key(frm)
+        rec = GD.forms[fid][1]
+        if not schema.editable(rec.tag):
+            raise ValueError('%s records can\'t be made here yet.' % rec.tag)
+        e = dict(ED.records.get('%' + frm, {}), _from=frm, _type=rec.tag, EDID=GD.edid(fid))
+    base = re.sub(r'(Copy\d*)+$', '', e.get('EDID') or e['_type']) + 'Copy'
+    edid, n = base, 1
+    while _edid_taken(edid):
+        n += 1
+        edid = '%s%d' % (base, n)
+    e['EDID'] = edid
+    key = ED.new_record_key()
+    ED.apply('New %s' % edid, {'%' + key: e})
+    return {'edits': ED.summary(), 'key': key}
+
+
+def record_delete(body):
+    """A new record taken away (one Undo), unless something in these edits points at it."""
+    key = body['key']
+    e = _new_rec(key)
+    users = [k[1:] for k, v in ED.records.items() if k != '%' + key and key in _keys_in(v)]
+    users += [k for k, v in ED.new.items() if v.get('base') == key]
+    if users:
+        raise ValueError('%s is still used by %s: take it out there first.' % (
+            e['EDID'], ', '.join(_rec_name(_rfid(u)) for u in users[:3]) + (' and others' if len(users) > 3 else '')))
+    ED.apply('Delete %s' % e['EDID'], {'%' + key: None})
+    return {'edits': ED.summary()}
 
 
 def record_edit(body):
     """A record's plain fields changed ({key, set: {path: value}}): one Undo. Checked by laying them over the
     record first, so a value the field can't hold is refused here, not at Save."""
     key = body['key']
-    fid = GD.from_key(key)
+    new = key.startswith('+R')
+    fid = GD.from_key(_new_rec(key)['_from']) if new else GD.from_key(key)
     rec = GD.forms[fid][1]
     if not schema.editable(rec.tag):
         raise ValueError('%s records can\'t be changed here yet.' % rec.tag)
     for k in _keys_in(body['set']):
-        if GD.from_key(k) not in GD.forms:
+        if k.startswith('+R') and '%' + k not in ED.records or not k.startswith('+R') and GD.from_key(k) not in GD.forms:
             raise ValueError('%s isn\'t loaded.' % k)
+    if 'EDID' in body['set']:
+        edid = str(body['set']['EDID']).strip()
+        if not new:
+            raise ValueError('A record of the load order keeps its editor ID: make a copy (New from this) instead.')
+        if not re.fullmatch(r'[A-Za-z0-9_]{1,200}', edid):
+            raise ValueError('An editor ID is letters, digits and _ only.')
+        if _edid_taken(edid, but=key):
+            raise ValueError('%s is taken: editor IDs are one a record.' % edid)
+        body['set']['EDID'] = edid
     now = dict(ED.records.get('%' + key, {}))
     now.update(body['set'])
-    schema.apply(rec.tag, _global_fields(fid), now, lambda k: GD.from_key(k) if k else 0, lambda t: t.encode('utf-8') + b'\0')
-    label = body.get('label') or 'Change %s' % (GD.edid(fid) or key)
+    schema.apply(rec.tag, _global_fields(fid), now, lambda k: _rfid(k) if k else 0, lambda t: t.encode('utf-8') + b'\0')
+    label = body.get('label') or 'Change %s' % (now.get('EDID') if new else GD.edid(fid) or key)
     ED.apply(label, {'%' + key: now})
-    return {'edits': ED.summary(), 'plain': record_plain(fid)}
+    return {'edits': ED.summary(), 'plain': record_plain(key)}
 
 
 def record_revert(body):
     """A record's changes taken away (back to the load order's own): one Undo."""
     key = body['key']
+    if key.startswith('+R'):
+        raise ValueError('A new record has no game\'s own to go back to: delete it instead.')
     ED.apply('Revert %s' % (GD.edid(GD.from_key(key)) or key), {'%' + key: None})
     return {'edits': ED.summary(), 'plain': record_plain(GD.from_key(key))}
+
+
+_RECORD_KEY = re.compile(r'^(\+R[0-9A-F]{6}|[^:/\\]+\.es[mpl]:[0-9A-F]{6})$', re.I)    # (a record key, not text)
 
 
 def _keys_in(v):
     """The record keys inside a changed value (a form field, a keyword list, a list's item column)."""
     if isinstance(v, str):
-        return [v] if ':' in v else []
+        return [v] if _RECORD_KEY.match(v) else []
     if isinstance(v, list):
         return [k for x in v for k in _keys_in(x)]
     if isinstance(v, dict):
@@ -1240,7 +1364,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:

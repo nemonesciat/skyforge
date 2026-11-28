@@ -21,6 +21,7 @@ Writing: to a temporary file beside the plugin, then swapped in; the old plugin 
 import math
 import os
 import shutil
+import re
 import struct
 import time
 
@@ -32,10 +33,13 @@ import schema
 import tes4
 
 
+_RECORD_KEY = re.compile(r'^(\+R[0-9A-F]{6}|[^:/\\]+\.es[mpl]:[0-9A-F]{6})$', re.I)    # (a record key, not text)
+
+
 def _keys_in(v):
     """Record keys inside a changed value (a form field, a keyword list, a list's item column)."""
     if isinstance(v, str):
-        return [v] if ':' in v else []
+        return [v] if _RECORD_KEY.match(v) and not v.startswith('+R') else []
     if isinstance(v, list):
         return [k for x in v for k in _keys_in(x)]
     if isinstance(v, dict):
@@ -176,7 +180,15 @@ class Writer:
                 self._copy_fields(gd.from_key(like), record)
         # records changed in plain fields (items, leveled lists, recipes…): their masters, and those of what they
         # now point at
-        records = [(gd.from_key(k[1:]), v) for k, v in ed.records.items()]
+        records = [(gd.from_key(k[1:]), v) for k, v in ed.records.items() if not k.startswith('%+R')]
+        fresh = sorted((k[1:], v) for k, v in ed.records.items() if k.startswith('%+R'))
+        for _k, e in fresh:                 # (new records: their source's masters, and what they point at)
+            src = gd.from_key(e['_from'])
+            need.add(self._owner(src))
+            self._copy_fields(src, record)
+            for k in _keys_in(e):
+                need.add(self._owner(gd.from_key(k)))
+        self.fresh = fresh
         for g, changes in records:
             need.add(self._owner(g))
             if not self._ours(g):
@@ -331,7 +343,7 @@ class Writer:
         gd = self.gd
         lf = self.local(g)
         text = lambda t: t.encode('cp1252', 'replace') + b'\0'
-        fid_of = lambda k: self.local(gd.from_key(k)) if k else 0
+        fid_of = self._rec_fid
         hit = self.byform.get(lf) if self._ours(g) else None
         if hit:
             r = hit[0]
@@ -344,6 +356,26 @@ class Writer:
         r = plugintree.Rec(rec.tag, rec.flags & ~tes4.COMPRESSED, lf, head, fidmap.encode(fields))
         self.tree.top(rec.tag, ORDER).kids.append(r)
         self.byform[lf] = (r, None)
+
+    def _rec_fid(self, k):
+        """A record key in a changed field as this plugin writes it: a new record's own form ID, or the load order's."""
+        if not k:
+            return 0
+        return self.new_records[k] if k.startswith('+R') else self.local(self.gd.from_key(k))
+
+    def _write_new_record(self, key, e):
+        """A new record: its source's fields (form IDs re-pointed), its changes and editor ID laid over, under a form
+        ID of this plugin's own."""
+        gd = self.gd
+        src = gd.from_key(e['_from'])
+        i, rec, fields = self._copy_fields(src, self.local)
+        fields = schema.apply(rec.tag, fields, e, self._rec_fid, lambda t: t.encode('cp1252', 'replace') + b'\0')
+        fid = self.new_records[key]
+        flags = rec.flags & ~(tes4.COMPRESSED | 0x20)       # (0x20: deleted)
+        head = struct.pack('<4sIII', rec.tag.encode(), 0, flags, fid) + _flags_version(gd, i, rec)
+        r = plugintree.Rec(rec.tag, flags, fid, head, fidmap.encode(fields))
+        self.tree.top(rec.tag, ORDER).kids.append(r)
+        self.byform[fid] = (r, None)
 
     def _copy_rec(self, g):
         i, rec, fields = self._copy_fields(g, self.local)
@@ -582,6 +614,10 @@ class Writer:
         for key, _e in sorted(self.new, key=lambda kv: kv[0]):
             made[key] = own | next_id
             next_id += 1
+        self.new_records = {}
+        for key, _e in self.fresh:                  # (new records: copies made in these edits)
+            self.new_records[key] = own | next_id
+            next_id += 1
         for cell, _entry in self.grounds:           # (city cells given ground of their own)
             if cell not in gd.land:
                 self.place_fid['#' + gd.key(cell)] = own | next_id
@@ -607,6 +643,8 @@ class Writer:
         for cell, entry in self.grounds:
             self._write_ground(cell, entry)
             self._set_hidden(cell, entry)
+        for key, e in self.fresh:
+            self._write_new_record(key, e)
         for g, changes in self.records:
             self._write_record(g, changes)
 

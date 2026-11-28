@@ -1,0 +1,74 @@
+// ---------- help: the guides (web/docs/*.md), read in a window with the list beside them ----------
+const GUIDES = [
+  ['getting-started', 'Getting started', 'folder'],
+  ['getting-around', 'Getting around', 'map'],
+  ['editing-things', 'Placing and changing things', 'move'],
+  ['shaping-the-land', 'Shaping the land', 'terrain'],
+  ['new-places', 'New places and doors', 'door'],
+  ['playing-it', 'Trying it in the game', 'play'],
+  ['skyrim-settings', 'Skyrim\'s settings', 'gear'],
+];
+const TIPS = [
+  'Right-click anything: everything that applies to it is there, with a search box.',
+  'Unsaved edits survive a closed window: Skyforge offers them back when it starts.',
+  'Play here takes your unsaved edits with it in a test copy: no need to save first.',
+  'In Whiterun\'s middle the game hides its ground under street meshes: press U over it to show it.',
+  'Shift+F opens your favourite right-click entries; star one in any right-click menu to add it.',
+  'Alt+← goes back to the last place you were.',
+  'G and R grab what\'s selected: move or turn with the mouse, X Y Z to lock an axis.',
+  'What grows here (Ground card, Scatter) copies the trees and rocks round you.',
+  'Export height map, shape it in another tool, import it back: it lands where it came from.',
+  'View › Mouse switches to Creation Kit or Blender style controls.',
+];
+
+// (just enough Markdown for the guides: headings, lists, paragraphs, bold, emphasis, code)
+function mdHtml(md){
+  const inline = t => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/\*([^*]+)\*/g, '<i>$1</i>');
+  const out = [];
+  let list = null, para = [];
+  const flush = () => {
+    if (para.length){ out.push('<p>' + inline(para.join(' ')) + '</p>'); para = []; }
+    if (list){ out.push(`<${list.tag}>` + list.items.map(i => '<li>' + inline(i) + '</li>').join('') + `</${list.tag}>`); list = null; }
+  };
+  for (const raw of md.split(/\r?\n/)){
+    const ln = raw.trimEnd();
+    let m;
+    if (!ln.trim()){ flush(); continue; }
+    if ((m = ln.match(/^(#{1,3}) (.*)/))){ flush(); out.push(`<h${m[1].length + 1}>${inline(m[2])}</h${m[1].length + 1}>`); continue; }
+    if ((m = ln.match(/^(\s*)([-*]|\d+\.) (.*)/))){
+      if (para.length) flush();
+      const tag = /\d/.test(m[2]) ? 'ol' : 'ul';
+      if (!list || list.tag !== tag){ flush(); list = {tag, items: []}; }
+      list.items.push(m[3]);
+      continue;
+    }
+    if (list && /^\s+\S/.test(raw)){ list.items[list.items.length - 1] += ' ' + ln.trim(); continue; }
+    para.push(ln.trim());
+  }
+  flush();
+  return out.join('');
+}
+
+async function guides(which){
+  const box = document.createElement('div');
+  box.className = 'guides';
+  box.innerHTML = `<div class="g-list">${GUIDES.map(([k, t, ic]) => `<button data-g="${k}">${icon(ic)}<span>${esc(t)}</span></button>`).join('')}</div><div class="g-page"></div>`;
+  const show = async k => {
+    for (const b of box.querySelectorAll('[data-g]')) b.classList.toggle('on', b.dataset.g === k);
+    const page = box.querySelector('.g-page');
+    try {
+      const r = await fetch('/web/docs/' + k + '.md');
+      page.innerHTML = r.ok ? mdHtml(await r.text()) : '<div class="empty-note">That guide is missing</div>';
+    } catch (e){ page.innerHTML = '<div class="empty-note">Couldn\'t read the guide</div>'; }
+    page.scrollTop = 0;
+    localStorage.setItem('skyforge-guide', k);
+  };
+  for (const b of box.querySelectorAll('[data-g]')) b.onclick = () => show(b.dataset.g);
+  show(which || localStorage.getItem('skyforge-guide') || GUIDES[0][0]);
+  await dialog({title: 'Guides', body: box, width: 820, buttons: [['Close', true, true]]});
+}
+(() => {
+  const help = MENUS.find(m => m[0] === 'Help')[1];
+  help.splice(1, 0, {label: 'Guides', run: () => guides()});
+})();

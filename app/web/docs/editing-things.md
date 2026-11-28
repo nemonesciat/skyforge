@@ -1,0 +1,11 @@
+# Placing and changing things
+
+- **Click** selects; **Shift**-click adds, **Ctrl**-click takes away; drag on empty space for a box.
+- **1 2 3**: move, rotate and scale handles. **G** / **R** grab: move or turn with the mouse; **X Y Z** locks an
+  axis, type a number for an exact amount.
+- **Arrows** and **PgUp / PgDn** nudge (Shift for bigger steps). **End** drops things onto what's below.
+- **Ctrl+D** duplicates, **Del** deletes, **Ctrl+C / Ctrl+V** copies and pastes at the mouse.
+- **Place something new**: double-click a record in the **Object Window**, then click where it goes.
+- **Right-click** anything for everything that applies to it: doors (go through, link), people (character
+  sheet), containers (contents), and more. **Shift+F** shows your favourite right-click entries.
+- Snapping to the grid and to angles is on the toolbar; it can be switched off.

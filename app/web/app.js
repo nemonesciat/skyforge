@@ -619,10 +619,17 @@ function showWelcome(force){
     `<button class="wbtn" id="w-map">${icon('map')}<span>World map<small>Skyrim from above: find a place, go there (Ctrl+M)</small></span></button>` +
     `</div><h4>${places.length ? 'Recent places' : 'Try'}</h4><div class="wgrid">` +
     picks.slice(0, 6).map(p => `<button class="wbtn" data-id="${esc(p.id)}">${icon('map')}<span>${esc(p.name)}<small class="mono">${esc(p.id)}</small></span></button>`).join('') +
-    `</div><h4>Keys</h4><div class="keys">` +
+    `</div>` +
+    (typeof GUIDES !== 'undefined' ? `<h4>Guides</h4><div class="wgrid wguides">` +
+      GUIDES.map(([k, t, ic]) => `<button class="wbtn" data-guide="${k}">${icon(ic)}<span>${esc(t)}</span></button>`).join('') + `</div>` : '') +
+    `<h4>Keys <a class="wmore" id="w-keys">all of them (F1)</a></h4><div class="keys">` +
     [['Right-drag', 'look'], ['W A S D', 'fly'], ['Click', 'select'], ['1 2 3', 'move, turn, scale'], ['Ctrl+D', 'duplicate'], ['Del', 'delete'], ['End', 'drop down'], ['Ctrl+Z', 'undo']]
-      .map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('') + `</div></div>`;
+      .map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('') + `</div>` +
+    (typeof TIPS !== 'undefined' ? `<p class="wtip">${icon('info')}<span>${esc(TIPS[Math.floor(Date.now() / 86400000) % TIPS.length])}</span></p>` : '') +
+    `</div>`;
   w.classList.remove('gone');
+  for (const b of w.querySelectorAll('[data-guide]')) b.onclick = () => guides(b.dataset.guide);
+  $('w-keys').onclick = keysHelp;
   $('w-data').onclick = openData;
   $('w-goto').onclick = gotoPlace;
   $('w-map').onclick = () => mapOpen();
@@ -660,16 +667,25 @@ async function preferences(){
   await dialog({title: 'Preferences', body: box, width: 600, buttons: [['Done', true, true]]});
 }
 
-function keysHelp(){
-  const rows = [['Right-drag', 'Look round'], ['W A S D, Q E', 'Fly; double-tap and hold to sprint'], ['Wheel', 'Forward and back'],
-    ['Click / Shift / Ctrl', 'Select, add, take away'], ['Drag', 'Box select'], ['1 2 3', 'Move, rotate, scale handles'],
-    ['F', 'Focus on the selection'], ['End', 'Drop to what\'s below'], ['H / Shift+H', 'Hide / show hidden'], ['M', 'Markers'],
-    ['Ctrl+C / Ctrl+V', 'Copy / paste at the mouse'], ['Ctrl+D', 'Duplicate'], ['Del', 'Delete'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
-    ['Ctrl+S / Ctrl+Shift+S', 'Save / Save As'], ['Ctrl+O', 'File › Data'], ['Ctrl+K', 'Open a place by name'],
+const KEY_SHEET = [
+  ['Getting around', [['Right-drag', 'Look round'], ['W A S D, Q E', 'Fly; double-tap and hold to sprint'], ['Wheel', 'Forward and back'],
+    ['F', 'Focus on the selection'], ['Alt+←', 'Back to the last place'], ['Ctrl+K', 'Open a place by name'], ['Ctrl+M', 'World map'],
+    ['F11', 'Full view']]],
+  ['Selecting and moving', [['Click / Shift / Ctrl', 'Select, add, take away'], ['Drag', 'Box select'], ['1 2 3', 'Move, rotate, scale handles'],
     ['G / R', 'Grab: move or turn with the mouse (X Y Z axis, type a number)'], ['Arrows, PgUp, PgDn', 'Nudge (Shift ×16)'],
-    ['Ctrl+← / Ctrl+→', 'Nudge-turn'], ['Ctrl+G / Ctrl+Shift+G', 'Group / ungroup'],
-    ['Right-click', 'Everything for what\'s under the mouse'], ['Shift+F', 'Your favourite right-click entries'], ['F11', 'Full view']];
-  dialog({title: 'Keys and mouse', width: 520, body: '<div class="keys" style="grid-template-columns:auto 1fr">' + rows.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('') + '</div>'});
+    ['Ctrl+← / Ctrl+→', 'Nudge-turn'], ['End', 'Drop to what\'s below'], ['Ctrl+G / Ctrl+Shift+G', 'Group / ungroup']]],
+  ['Editing', [['Ctrl+C / Ctrl+V', 'Copy / paste at the mouse'], ['Ctrl+D', 'Duplicate'], ['Del', 'Delete'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
+    ['Ctrl+S / Ctrl+Shift+S', 'Save / Save As'], ['Ctrl+O', 'File › Data'], ['Dbl-click a record', 'Place it in the Render Window']]],
+  ['The Ground card', [['Drag', 'Brush the ground'], ['Ctrl+drag', 'The other way (lower, untint)'], ['Shift+click', 'Take the texture or colour under the brush'],
+    ['[ ]', 'Brush size'], ['U', 'Show / hide the ground here in game'], ['Esc', 'Drop a half-made ramp']]],
+  ['Showing', [['H / Shift+H', 'Hide / show hidden things'], ['M', 'Markers']]],
+  ['Everything else', [['Right-click', 'Everything for what\'s under the mouse'], ['Shift+F', 'Your favourite right-click entries'],
+    ['F5', 'Play here'], ['F1', 'This sheet']]],
+];
+function keysHelp(){
+  dialog({title: 'Keys and mouse', width: 760, body: '<div class="keysheet">' + KEY_SHEET.map(([g, rows]) =>
+    `<div class="ks-g"><h4>${esc(g)}</h4><div class="keys" style="grid-template-columns:auto 1fr">` +
+    rows.map(([k, v]) => `<kbd>${esc(k)}</kbd><span>${esc(v)}</span>`).join('') + '</div></div>').join('') + '</div>'});
 }
 function about(){
   dialog({title: 'About Skyforge', body: `<p>Skyforge ${esc(S.state ? S.state.version : '')}</p><p class="note">A Skyrim Special Edition editor in the spirit of Morrowind Workshop and FOLab. Your game's own files are never changed.</p><p class="note">github.com/nemonesciat/skyforge</p>`});

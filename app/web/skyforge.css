@@ -324,3 +324,20 @@ html.light .dlg-back,html.light .modal{background:#3a302044}
 .gs-foot{display:flex;gap:10px;align-items:center;font-size:12px}
 .gs-busy{color:var(--gold);display:flex;align-items:center;gap:5px}
 .gs-count{margin-left:auto;color:var(--accent)}
+/* Help: guides, keys sheet, Home */
+.guides{display:flex;gap:12px;height:min(560px,70vh)}
+.g-list{width:220px;flex:none;display:flex;flex-direction:column;gap:3px}
+.g-list button{display:flex;align-items:center;gap:8px;text-align:left;padding:6px 8px;font-size:12.5px}
+.g-list button.on{border-color:var(--accent);color:var(--accent);background:var(--hover)}
+.g-page{flex:1;overflow:auto;padding:0 8px;line-height:1.55;user-select:text}
+.g-page h2{margin:4px 0 10px;font-size:18px;color:var(--text)}
+.g-page h3{margin:16px 0 6px;font-size:14px;color:var(--gold)}
+.g-page ul,.g-page ol{padding-left:20px;margin:6px 0}
+.g-page li{margin:3px 0}
+.g-page code{background:var(--panel2);padding:0 4px;border-radius:3px;font-size:12px}
+.keysheet{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px}
+.ks-g h4{margin:8px 0 4px;color:var(--gold);font-size:12px;letter-spacing:.04em}
+.wguides{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.wmore{font-weight:normal;font-size:11px;color:var(--accent);cursor:pointer;margin-left:8px}
+.wtip{display:flex;gap:8px;align-items:flex-start;color:var(--muted);font-size:12px;margin-top:14px}
+.wtip .ico{color:var(--gold);flex:none}

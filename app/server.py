@@ -1065,7 +1065,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def file(self, path):
         types = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
-                 '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.ttf': 'font/ttf'}
+                 '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.ttf': 'font/ttf',
+                 '.md': 'text/markdown; charset=utf-8'}
         with open(path, 'rb') as f:
             self.send(f.read(), types.get(os.path.splitext(path)[1], 'application/octet-stream'))
 

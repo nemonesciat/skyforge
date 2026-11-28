@@ -847,7 +847,7 @@ function drawSource(src){
     const r = await post('/api/source', {mo2: c ? {folder: c.folder, profile: c.profile} : null});
     if (r.error){ fail(r.error); sel.value = ch ? key(ch) : ''; return; }
     S.data = r.files;
-    for (const f of S.data) f.tick = f.official || f.on;      // (a new source: what it has on)
+    for (const f of S.data) f.tick = f.official || (f.on && !f.cc);      // (a new source: what it has on)
     S.dataActive = null;
     drawSource(r.source);
     drawData();
@@ -858,7 +858,7 @@ function drawData(){
   $('data-list').innerHTML = '<table><colgroup><col style="width:34px"><col><col style="width:110px"></colgroup><tr><th></th><th>Filename</th><th>Status</th></tr>' + S.data.map((f, i) =>
     `<tr class="row${S.dataSel === i ? ' on' : ''}" data-i="${i}"><td><input type="checkbox" ${f.tick ? 'checked' : ''} ${f.official ? 'disabled' : ''}></td>` +
     `<td>${esc(f.name)}${f.master ? '<span class="tag">master</span>' : ''}${f.light ? '<span class="tag">light</span>' : ''}${S.dataActive === f.name ? '<span class="tag act">active</span>' : ''}</td>` +
-    `<td class="mono">${f.error ? 'unreadable' : f.official ? 'game' : f.on ? (S.source && S.source.mo2 ? 'on in profile' : 'on in game') : ''}</td></tr>`).join('') + '</table>';
+    `<td class="mono">${f.error ? 'unreadable' : f.official ? 'game' : f.cc ? 'Creation Club' : f.on ? (S.source && S.source.mo2 ? 'on in profile' : 'on in game') : ''}</td></tr>`).join('') + '</table>';
   for (const tr of $('data-list').querySelectorAll('tr.row')){
     const i = +tr.dataset.i, f = S.data[i];
     tr.onclick = e => { S.dataSel = i; if (e.target.type === 'checkbox') f.tick = e.target.checked; mark($('data-list'), tr); dataSide(f); };
@@ -876,7 +876,7 @@ function dataSide(f){
 }
 $('data-activate').onclick = () => {
   const f = S.data[S.dataSel]; if (!f) return;
-  if (f.official){ toast(f.name + ' is one of the game\'s own files: it can\'t be the active file'); return; }
+  if (f.official || f.cc){ toast(f.name + ' is one of the game\'s own files: it can\'t be the active file'); return; }
   S.dataActive = f.name; f.tick = true; drawData();
 };
 $('data-noactive').onclick = () => { S.dataActive = null; drawData(); };

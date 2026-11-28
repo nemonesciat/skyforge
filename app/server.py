@@ -139,6 +139,13 @@ def set_source(choice):
         json.dump(s, f, indent=1)
 
 
+def _last():
+    """(plugins, active file) loaded last time, for the next start; ([], None) the first time: the game and DLC."""
+    s = _settings().get('last') or {}
+    plugins = [p for p in s.get('plugins', []) if isinstance(p, str)]
+    return plugins, s.get('active') if isinstance(s.get('active'), str) else None
+
+
 def current_loadout():
     """The chosen MO2 profile read afresh (a Save may have added a mod), or None."""
     c = source_choice()
@@ -170,7 +177,11 @@ def data_files(data_dir, lo='current'):
     """Every plugin the game could load, as the Data dialog lists it: masters first in the game's order, then the
     rest as the load order has them (plugins.txt, or the MO2 profile's), then any it doesn't mention."""
     lo = (LOADOUT or current_loadout()) if lo == 'current' else lo
+    # (the game and its DLC are always loaded, as nearly every mod needs them; the Creation Club plugins the game
+    # also loads by itself are listed first but chosen like any other: ticked, a mod gets them as masters, and the
+    # people without them couldn't use it. A tester, 28 Nov 2026: "all the creation club ... cant be unchecked")
     official = [n.lower() for n in gamedata.official_plugins(data_dir)]
+    locked = {n.lower() for n in gamedata.OFFICIAL}
     if lo:
         names = dict(lo.plugin_files())
         listed = lo.listed()
@@ -193,7 +204,8 @@ def data_files(data_dir, lo='current'):
         except (OSError, ValueError, struct.error) as e:
             out.append({'name': name, 'error': str(e)})
             continue
-        out.append({'name': name, 'official': low in official, 'on': low in official or on.get(low, False),
+        out.append({'name': name, 'official': low in locked, 'cc': low in official and low not in locked,
+                    'on': low in official or on.get(low, False),
                     'master': master, 'light': light, 'localized': localized, 'masters': h['masters'],
                     'author': h['author'], 'description': h['description'], 'version': h['version'],
                     'loaded': low in loaded, 'active': bool(ACTIVE and ACTIVE.lower() == low),
@@ -215,6 +227,8 @@ def load(names, active=None):
         want.add(active.lower())
     files = data_files(data_dir, lo)
     by = {f['name'].lower(): f for f in files}
+    if active and active.lower() not in by and active.lower() not in (NEW_NAME or '').lower():
+        active = None                   # (a remembered active file that's gone: nothing active)
     stack = list(want)
     while stack:                    # (a plugin's masters come along with it)
         f = by.get(stack.pop())
@@ -236,6 +250,14 @@ def load(names, active=None):
             _actors.clear()
             _landtex.clear()
         STATE.update(progress='Loaded %d files, %d forms in %.0fs' % (len(order), len(gd.forms), time.time() - t))
+        # (what's loaded and the active file, loaded again at the next start, as MWWS reopens the last mod)
+        try:
+            s = _settings()
+            s['last'] = {'plugins': [f['name'] for f in chosen if not f.get('official')], 'active': active}
+            with open(home.SETTINGS, 'w', encoding='utf-8') as fh:
+                json.dump(s, fh, indent=1)
+        except OSError:
+            pass
     except Exception as e:
         traceback.print_exc()
         STATE.update(error=str(e))
@@ -2394,7 +2416,7 @@ class Handler(BaseHTTPRequestHandler):
                 if GD is None and not STATE['loading']:
                     playtest.restore_if_left()
                     STATE['loading'] = True
-                    threading.Thread(target=load, args=([],), daemon=True).start()
+                    threading.Thread(target=load, args=_last(), daemon=True).start()
                 return self.send({'data': d})
             if u.path == '/api/release/pack':
                 if not ACTIVE or GD is None:
@@ -2509,7 +2531,7 @@ def main():
     if gamedata.find_data_dir():
         playtest.restore_if_left()      # (a Play here left unfinished last time: Skyrim.ini and plugins.txt put back)
         STATE['loading'] = True
-        threading.Thread(target=load, args=([],), daemon=True).start()     # the game, its DLC and Creation Club
+        threading.Thread(target=load, args=_last(), daemon=True).start()     # what was loaded last time (first: the game and DLC)
     else:
         # (the page asks where the game is: /api/state 'no_game', answered through /api/gamefolder)
         print('Skyrim Special Edition not found by itself: the page asks where it is.', flush=True)

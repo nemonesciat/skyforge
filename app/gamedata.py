@@ -191,10 +191,20 @@ class GameData:
 
     def to_global(self, i, formid):
         """A form ID as plugin i wrote it, re-based on the load order (its high byte names the owning file)."""
-        p = self.plugins[i]
-        owner = p.owner(formid).lower()
-        j = self.names.index(owner) if owner in self.names else i
-        return (j << 24) | (formid & 0xFFFFFF)
+        return self._table(i)[formid >> 24] | (formid & 0xFFFFFF)
+
+    def _table(self, i):
+        """Plugin i's high byte -> its file's place in the load order (<< 24), made once: a master not loaded, or a
+        byte past the masters, is the plugin itself (as tes4.PluginFile.owner says). 3.3 million conversions on a
+        load: worked out name by name each time they were over half of it (28 Nov 2026)."""
+        tabs = self.__dict__.setdefault('_tables', {})
+        t = tabs.get(i)
+        if t is None:
+            masters = self.plugins[i].header['masters']
+            at = {n: k for k, n in enumerate(self.names)}
+            t = [at.get(masters[b].lower(), i) << 24 if b < len(masters) else i << 24 for b in range(256)]
+            tabs[i] = t
+        return t
 
     def key(self, fid):
         """A form's lasting name, 'Skyrim.esm:01A26F': stays right whatever the load order becomes."""
@@ -209,14 +219,34 @@ class GameData:
         return self.forms[fid]
 
     def _index(self, i, p):
-        g = lambda fid: self.to_global(i, fid)
+        tab = self._table(i)
+        g = lambda fid: tab[fid >> 24] | (fid & 0xFFFFFF)
+        forms, versions, cell_refs, ref_cell = self.forms, self.versions, self.cell_refs, self.ref_cell
+        ref_groups = (tes4.G_CELL_PERSISTENT, tes4.G_CELL_TEMPORARY, tes4.G_CELL_VWD)
         for rec, path in p.walk():
-            fid = g(rec.formid)
-            had = self.forms.get(fid)
+            f = rec.formid
+            fid = tab[f >> 24] | (f & 0xFFFFFF)
+            entry = (i, rec)
+            had = forms.get(fid)
             if had is not None:             # (another file's version: every version kept, for the Versions card)
-                self.versions.setdefault(fid, [had]).append((i, rec))
-            self.forms[fid] = (i, rec)
-            if rec.tag == 'CELL':
+                versions.setdefault(fid, [had]).append(entry)
+            forms[fid] = entry
+            tag = rec.tag
+            if tag in REF_TYPES:
+                # (three in four records are placed references, and one sits straight in its cell's group: the last
+                # on its path; looked for further up only if a file nests it oddly)
+                gtype, label, _off = path[-1] if path else (None, 0, 0)
+                if gtype not in ref_groups:
+                    label = next((lab for gt, lab, _o in reversed(path) if gt in ref_groups), None)
+                    if label is None:
+                        continue
+                c = tab[label >> 24] | (label & 0xFFFFFF)
+                refs = cell_refs.get(c)
+                if refs is None:
+                    refs = cell_refs[c] = {}
+                refs[fid] = entry
+                ref_cell[fid] = c
+            elif tag == 'CELL':
                 if path and path[0][1] == 0x4C4C4543 and len(path) >= 2 and path[1][0] == tes4.G_INT_BLOCK:
                     self.interiors.add(fid)                   # top group 'CELL' (label as int) holds interiors
                 else:
@@ -228,22 +258,16 @@ class GameData:
                             self.ext_cells[fid] = g(world)
                         else:
                             self.world_persistent[g(world)] = fid
-            elif rec.tag == 'INFO':
+            elif tag == 'INFO':
                 topic = next((lab for gt, lab, _o in reversed(path) if gt == tes4.G_TOPIC_CHILDREN), None)
                 if topic is not None:
                     t = g(topic)
                     self.info_topic[fid] = t
                     self.topic_infos.setdefault(t, {})[fid] = True
-            elif rec.tag == 'LAND':
+            elif tag == 'LAND':
                 cell = next((lab for gt, lab, _o in reversed(path) if gt in (tes4.G_CELL_TEMPORARY, tes4.G_CELL_CHILDREN)), None)
                 if cell is not None:
-                    self.land[g(cell)] = (i, rec)
-            elif rec.tag in REF_TYPES:
-                for gtype, label, _off in reversed(path):
-                    if gtype in (tes4.G_CELL_PERSISTENT, tes4.G_CELL_TEMPORARY, tes4.G_CELL_VWD):
-                        self.cell_refs.setdefault(g(label), {})[fid] = (i, rec)
-                        self.ref_cell[fid] = g(label)
-                        break
+                    self.land[g(cell)] = entry
 
     def fields(self, fid):
         i, rec = self.forms[fid]

@@ -168,6 +168,33 @@ def test_places_and_links_round_trip():
         p.close()
 
 
+def test_new_worldspace_round_trip():
+    """A new 4 x 4 worldspace (flat land, water, Tamriel's climate) with a rock in it, read back on top of the game."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import outside
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    tam = next(w for w in g.worlds() if g.edid(w) == 'Tamriel')
+    rock = next(f for f, (i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f).startswith('RockCliff'))
+    ed = edits.Edits()
+    wk = ed.new_place_key()
+    ed.apply('World', {wk: {'kind': 'world', 'edid': 'SkyforgeTestLand', 'name': 'Test Land', 'size': 4, 'height': 512.0,
+                            'water': 0.0, 'like': g.key(tam), 'ltex': None}})
+    ed.apply('Rock', {ed.new_key(): {'base': g.key(rock), 'cell': wk + '|0,0', 'p': [2048, 2048, 512, 0, 0, 0], 's': 1.0}})
+    espwrite.Writer(g, ed, 'World.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'World.esp')])
+    w = next(x for x in g2.worlds() if g2.edid(x) == 'SkyforgeTestLand')
+    assert len(g2.grid(w)) == 16 and w in g2.world_persistent
+    (c,) = outside.cells(g2, w, [(0, 0)], lambda cell: g2.refs(cell))
+    assert c['water'] == 0.0 and set(c['land']['h']) == {512.0} and len(c['things']) == 1
+    for p in g2.plugins:
+        p.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

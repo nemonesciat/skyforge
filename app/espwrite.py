@@ -25,6 +25,7 @@ import time
 
 import fidmap
 import home
+import land
 import plugintree
 import tes4
 
@@ -131,6 +132,8 @@ class Writer:
             if tel and not tel['door'].startswith('+'):
                 need.add(self._owner(gd.from_key(tel['door'])))
         for _k, pl in places:
+            if pl.get('ltex'):
+                need.add(self._owner(gd.from_key(pl['ltex'])))
             like = pl.get('like')
             if like:
                 need.add(self._owner(gd.from_key(like)))
@@ -285,7 +288,66 @@ class Writer:
         self.byform[fid] = (rec, sub)
         return self._find_kids_after(sub, rec, tes4.G_CELL_CHILDREN, fid)
 
+    WORLD_KEEP = ('CNAM', 'NAM2', 'NAM3', 'NAM4', 'ZNAM', 'NAMA', 'DATA', 'LTMP', 'INAM')
+
+    def _world_build(self, key):
+        """A new worldspace: its record (the climate, water and music of `like`'s; its own heights and bounds),
+        its always-loaded cell, and size x size cells of flat land round the middle, each painted `ltex`."""
+        pl = self.edits.places[key]
+        n, h = int(pl['size']), float(pl['height'])
+        water = pl.get('water')
+        x0 = -(n // 2)
+        fields = []
+        if pl.get('like'):
+            _i, _rec, got = self._copy_fields(self.gd.from_key(pl['like']), self.local)
+            fields = [(t, b) for t, b in got if t in self.WORLD_KEEP]
+        fields = [(t, b) for t, b in fields if t != 'DATA'] + [('DATA', b'\x01')]       # (a small world: no distant map needed)
+        fields += [('DNAM', struct.pack('<2f', h - 2048, water if water is not None else -14000.0)),
+                   ('NAM0', struct.pack('<2f', x0 * 4096.0, x0 * 4096.0)),
+                   ('NAM9', struct.pack('<2f', (x0 + n) * 4096.0, (x0 + n) * 4096.0))]
+        fields = [('EDID', pl['edid'].encode('ascii') + b'\0'), ('FULL', (pl.get('name') or '').encode('cp1252', 'replace') + b'\0')] + fields
+        wfid = self.place_fid[key]
+        top = self.tree.top('WRLD', ORDER)
+        wrec = plugintree.Rec.new('WRLD', 0, wfid, fidmap.encode(fields))
+        top.kids.append(wrec)
+        self.byform[wfid] = (wrec, top)
+        kids = self._find_kids_after(top, wrec, tes4.G_WORLD_CHILDREN, wfid)
+        # the always-loaded cell first
+        pfid = self.place_fid[key + '|persistent']
+        prec = plugintree.Rec.new('CELL', tes4.PERSISTENT, pfid, fidmap.encode([('DATA', struct.pack('<H', 0x2)),
+                                                                                   ('XCLC', struct.pack('<iiI', 0, 0, 0))]))
+        kids.kids.insert(0, prec)
+        self.byform[pfid] = (prec, kids)
+        self.world_cell_kids[key + '|persistent'] = self._find_kids_after(kids, prec, tes4.G_CELL_CHILDREN, pfid)
+        lab = lambda a, b: struct.unpack('<I', struct.pack('<hh', b, a))[0]
+        ltex = self.local(self.gd.from_key(pl['ltex'])) if pl.get('ltex') else 0
+        flat = {'h': [h] * 1089, 'c': None, 'q': [{'bkey': 'ltex' if ltex else None, 'layers': []} for _ in range(4)]}
+        for x in range(x0, x0 + n):
+            for y in range(x0, x0 + n):
+                ck = '%s|%d,%d' % (key, x, y)
+                cfid, lfid = self.place_fid[ck], self.place_fid[ck + '|land']
+                cf = [('DATA', struct.pack('<H', 0x2 if water is not None else 0x0)), ('XCLC', struct.pack('<iiI', x, y, 0))]
+                if water is not None:
+                    cf.append(('XCLW', struct.pack('<f', water)))
+                crec = plugintree.Rec.new('CELL', 0, cfid, fidmap.encode(cf))
+                block = self._sub(kids, tes4.G_EXT_BLOCK, lab(x // 32, y // 32))
+                sub = self._sub(block, tes4.G_EXT_SUBBLOCK, lab(x // 8, y // 8))
+                sub.kids.append(crec)
+                self.byform[cfid] = (crec, sub)
+                ckids = self._find_kids_after(sub, crec, tes4.G_CELL_CHILDREN, cfid)
+                temp = self._sub(ckids, tes4.G_CELL_TEMPORARY, cfid)
+                temp.kids.append(plugintree.Rec.new('LAND', 0, lfid, fidmap.encode(land.encode(flat, [], lambda _k: ltex))))
+                self.world_cell_kids[ck] = ckids
+
     def _ref_group(self, c, persistent):
+        if isinstance(c, str) and '|' in c:
+            # (a cell of a worldspace of the mod's own; what's persistent goes in the world's always-loaded cell)
+            world = c.split('|')[0]
+            if persistent:
+                c = world + '|persistent'
+            kids = self.world_cell_kids[c]
+            fid = self.place_fid[c]
+            return self._sub(kids, tes4.G_CELL_PERSISTENT if persistent else tes4.G_CELL_TEMPORARY, fid, front=persistent)
         if isinstance(c, str):
             kids = self._place_children(c)
             return self._sub(kids, tes4.G_CELL_PERSISTENT if persistent else tes4.G_CELL_TEMPORARY, self.place_fid[c], front=persistent)
@@ -356,10 +418,21 @@ class Writer:
         next_id = max([next_id, LIGHT_FIRST] + [x + 1 for x in ids])
 
         # form IDs for what's new, first: links may point at a door placed in these same edits
-        made, self.place_fid = {}, {}
-        for key, _pl in sorted(self.places):
+        made, self.place_fid, self.world_cell_kids = {}, {}, {}
+        for key, pl in sorted(self.places):
             self.place_fid[key] = own | next_id
             next_id += 1
+            if pl['kind'] == 'world':
+                self.place_fid[key + '|persistent'] = own | next_id
+                next_id += 1
+                n = int(pl['size'])
+                x0 = -(n // 2)
+                for x in range(x0, x0 + n):
+                    for y in range(x0, x0 + n):
+                        ck = '%s|%d,%d' % (key, x, y)
+                        self.place_fid[ck] = own | next_id
+                        self.place_fid[ck + '|land'] = own | (next_id + 1)
+                        next_id += 2
         for key, _e in sorted(self.new, key=lambda kv: kv[0]):
             made[key] = own | next_id
             next_id += 1
@@ -376,8 +449,11 @@ class Writer:
                 self.rename_cells[g] = v['edid']
                 self.retitle[g] = v.get('name', '')
                 self._cell_children(g)
-        for key, _pl in self.places:
-            self._place_children(key)
+        for key, pl in self.places:
+            if pl['kind'] == 'world':
+                self._world_build(key)
+            else:
+                self._place_children(key)
 
         # references the load order has: change, override or disable
         for g, entry in self.changed:

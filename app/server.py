@@ -25,6 +25,7 @@ import edits
 import espwrite
 import gamedata
 import home
+import land
 import nif
 import outside
 import playtest
@@ -298,7 +299,8 @@ def edit(body):
 def place(body):
     """New references of a base, in the open cell (outside: the grid cell each lands in)."""
     own = body['cell'].startswith('+C')
-    if own and body['cell'] not in ED.places:
+    own_w = own and '|' in body['cell']
+    if own and body['cell'].split('|')[0] not in ED.places:
         raise ValueError('That place is gone (undone or deleted).')
     opened = body['cell'] if own else GD.from_key(body['cell'])
     world = None if own else GD.ext_cells.get(opened)
@@ -308,7 +310,14 @@ def place(body):
         if base not in GD.forms or GD.forms[base][1].tag not in gamedata.MODEL_TYPES | ACTORS:
             raise ValueError('%s can\'t be placed in the world' % it['base'])
         c = opened
-        if world is not None:
+        if own_w:
+            wk = body['cell'].split('|')[0]
+            x0, y0, x1, y1 = own_world_info(wk)['bounds']
+            x, y = int(it['p'][0] // GD.CELL_SIZE), int(it['p'][1] // GD.CELL_SIZE)
+            if not (x0 <= x <= x1 and y0 <= y <= y1):
+                raise ValueError('That\'s past the edge of %s.' % ED.places[wk]['name'])
+            c = '%s|%d,%d' % (wk, x, y)
+        elif world is not None:
             x, y = int(it['p'][0] // GD.CELL_SIZE), int(it['p'][1] // GD.CELL_SIZE)
             c = GD.grid(world).get((x, y))
             if c is None:
@@ -538,6 +547,11 @@ def edid_from(name):
 
 def place_info(key):
     """{edid, name, interior, world, own} for a cell key, one of the mod's own places included."""
+    if key.startswith('+C') and '|' in key:
+        wk, xy = key.split('|')
+        own_world(wk)
+        x, y = (int(n) for n in xy.split(','))
+        return {'id': key, 'edid': '', 'name': '', 'interior': False, 'world': wk, 'x': x, 'y': y, 'own': True}
     if key.startswith('+C'):
         pl = ED.places.get(key)
         if pl is None:
@@ -612,7 +626,7 @@ def delete_place(body):
     key = body['id']
     if not key.startswith('+C'):
         raise ValueError('Only places of your own can be deleted: the game\'s are there for its quests and people.')
-    inside = {k for k, e in ED.new.items() if e['cell'] == key}
+    inside = {k for k, e in ED.new.items() if e['cell'] == key or e['cell'].startswith(key + '|')}
     changes = {key: None}
     for k in inside:
         changes[k] = None
@@ -686,9 +700,90 @@ def card(key):
     return c
 
 
+# ---------- worldspaces of the mod's own: drawn before they're saved from their edit ----------
+
+GROUND_LTEX = ['LFieldGrass01', 'LGrass01', 'LFallForestGrass01NoFern', 'LTundra01NoGrass']
+
+
+def ground_ltex():
+    by = {GD.edid(f).lower(): f for f, (_i, r) in GD.forms.items() if r.tag == 'LTEX'}
+    return next((GD.key(by[e.lower()]) for e in GROUND_LTEX if e.lower() in by), None)
+
+
+def new_world(body):
+    """A new worldspace: size x size cells of flat land at a height, water at a level or none, the climate,
+    weather and music of `like` (Tamriel unless said)."""
+    name = (body.get('name') or 'New Land').strip()
+    size = max(1, min(32, int(body.get('size', 8))))
+    like = body.get('like') or next((GD.key(w) for w in GD.worlds() if GD.edid(w) == 'Tamriel'), None)
+    water = body.get('water')
+    key = ED.new_place_key()
+    ED.apply('New worldspace: ' + name, {key: {
+        'kind': 'world', 'edid': edid_from(body.get('edid') or name), 'name': name, 'size': size,
+        'height': float(body.get('height', 0)), 'water': None if water in (None, '') else float(water),
+        'like': like, 'ltex': body.get('ltex') or ground_ltex()}})
+    return {'key': key, 'cell': key + '|0,0', 'edits': ED.summary()}
+
+
+def own_world(key):
+    pl = ED.places.get(key)
+    if not pl or pl['kind'] != 'world':
+        raise KeyError('%s is gone (undone or deleted)' % key)
+    return pl
+
+
+def own_world_info(key):
+    pl = own_world(key)
+    n = pl['size']
+    x0 = -(n // 2)
+    return {'id': key, 'edid': pl['edid'], 'name': pl.get('name', ''), 'bounds': [x0, x0, x0 + n - 1, x0 + n - 1],
+            'water': pl['water'] if pl['water'] is not None else -14000.0, 'markers': [], 'cells': n * n,
+            'middle': [(x0 + n / 2) * GD.CELL_SIZE, (x0 + n / 2) * GD.CELL_SIZE], 'own': True}
+
+
+def own_world_cells(key, xys):
+    pl = own_world(key)
+    info = own_world_info(key)
+    x0, y0, x1, y1 = info['bounds']
+    tex = land.texture_of_fid(GD, GD.from_key(pl['ltex']), {}) if pl.get('ltex') else land.DEFAULT_TEXTURE
+    out = []
+    for x, y in xys:
+        if not (x0 <= x <= x1 and y0 <= y <= y1):
+            out.append({'x': x, 'y': y, 'cell': None, 'land': None, 'water': None, 'things': []})
+            continue
+        ck = '%s|%d,%d' % (key, x, y)
+        things = [thing(k, GD.from_key(e['base']), e['p'], e['s'], 'new', bool(e.get('tel')), ck)
+                  for k, e in ED.new.items() if e['cell'] == ck]
+        out.append({'x': x, 'y': y, 'cell': ck, 'name': 'cell %d, %d' % (x, y),
+                    'land': {'h': [pl['height']] * 1089, 'c': None, 'q': [{'base': tex, 'layers': []} for _ in range(4)]},
+                    'water': pl['water'], 'things': things})
+    return out
+
+
+def own_world_png(key):
+    pl = own_world(key)
+    n = pl['size']
+    px = outside.PX
+    green, blue = (78, 96, 62), (44, 78, 96)
+    col = blue if pl['water'] is not None and pl['water'] > pl['height'] else green
+    rows = []
+    for y in range(n * px):
+        line = bytearray()
+        for x in range(n * px):
+            edge = x % px == 0 or y % px == 0
+            line += bytes(max(0, c - 14) if edge else c for c in col)
+        rows.append(line)
+    return outside._png(n * px, n * px, rows)
+
+
 def cells(world=None):
     """The Cell View: interiors, or one worldspace's cells by grid."""
     out = []
+    if world and world.startswith('+C'):
+        info = own_world_info(world)
+        x0, y0, x1, y1 = info['bounds']
+        return [{'id': '%s|%d,%d' % (world, x, y), 'edid': '', 'name': '', 'x': x, 'y': y, 'plugin': 'yours, not saved yet'}
+                for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
     if world:
         w = GD.from_key(world)
         for (x, y), c in GD.grid(w).items():
@@ -708,7 +803,8 @@ def cells(world=None):
 
 
 def worlds():
-    out = []
+    out = [{'id': k, 'edid': pl['edid'], 'name': pl.get('name', ''), 'cells': pl['size'] ** 2, 'own': True}
+           for k, pl in ED.places.items() if pl['kind'] == 'world']
     for w in GD.worlds():
         n = len(GD.grid(w))
         if n:
@@ -852,11 +948,15 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == '/api/styles':
                     return self.send(styles())
                 if u.path == '/api/outside':
-                    w = GD.from_key(q['world'])
                     xys = [tuple(int(n) for n in s.split(',')) for s in q['xy'].split(';') if s]
+                    if q['world'].startswith('+C'):
+                        return self.send(own_world_cells(q['world'], xys[:16]))
+                    w = GD.from_key(q['world'])
                     return self.send(outside.cells(GD, w, xys[:16], cell_things))
                 if u.path == '/api/world':
-                    return self.send(outside.world(GD, q['id']))
+                    return self.send(own_world_info(q['id']) if q['id'].startswith('+C') else outside.world(GD, q['id']))
+                if u.path == '/api/worldmap' and q['id'].startswith('+C'):
+                    return self.send(own_world_png(q['id']), 'image/png')
                 if u.path == '/api/worldmap':
                     stamp = '|'.join(GD.names)
                     return self.send(outside.map_png(GD, q['id'], stamp), 'image/png', cache=True)
@@ -904,7 +1004,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
-                            '/api/place/new': new_place, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:

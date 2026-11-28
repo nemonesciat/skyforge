@@ -383,7 +383,7 @@ function gbHideRow(p){
   row.dataset.at = key;
   if (!at || !at.c.data.cell){ row.innerHTML = ''; return; }
   const hidden = (at.c.data.land.hide >> at.q) & 1;
-  row.innerHTML = `<span>In game</span><b title="${hidden ? 'The game leaves this quarter of the cell undrawn (the city's street meshes stand in for it); you still walk on it' : 'The game draws the ground here'}">${hidden ? 'hidden' : 'shown'}</b>` +
+  row.innerHTML = `<span>In game</span><b title="${hidden ? 'The game leaves this quarter of the cell undrawn (street meshes of the city stand in for it); you still walk on it' : 'The game draws the ground here'}">${hidden ? 'hidden' : 'shown'}</b>` +
     `<button data-hide>${hidden ? 'Show it' : 'Hide it'}</button>`;
   row.querySelector('[data-hide]').onclick = () => gbHideToggle(at.c, at.q);
 }
@@ -394,6 +394,6 @@ async function gbHideToggle(c, q){
   $('gb-hide').dataset.at = '';
   try {
     await send('/api/land', {label: (now & (1 << q)) ? 'Hide the ground' : 'Show the ground', cells: [{cell: c.data.cell, land: L}], moves: []});
-    toast((now & (1 << q)) ? 'The game won't draw the ground in this quarter of the cell' : 'The game will draw the ground in this quarter of the cell: the street meshes may sit on or under it', 'ok');
+    toast((now & (1 << q)) ? 'The game will not draw the ground in this quarter of the cell' : 'The game will draw the ground in this quarter of the cell: the street meshes may sit on or under it', 'ok');
   } catch (e){ L.hide = was; landRebuild(c); }
 }

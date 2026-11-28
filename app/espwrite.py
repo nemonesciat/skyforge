@@ -159,6 +159,18 @@ class Writer:
     def _tex_link(self, key):
         return self.local(self.gd.from_key(key))
 
+    def _drop_occlusion(self, cell):
+        """A cell whose ground changed loses TVDT, its precomputed occlusion (what the game may skip drawing because it
+        lies hidden): worked out for the old ground, it would leave new ground undrawn while you still stand on it.
+        Cells without it are drawn without the shortcut, as every new cell is."""
+        hit = self.byform.get(self.local(cell))
+        if not hit:
+            return
+        r = hit[0]
+        subs = list(tes4.iter_subrecords(r.data()))
+        if any(t == 'TVDT' for t, _b in subs):
+            r.set_data(fidmap.encode([(t, b) for t, b in subs if t != 'TVDT']))
+
     def _write_ground(self, cell, entry):
         """A cell's ground as edited: its LAND (the game's, overridden, or the active file's own) laid out anew."""
         gd = self.gd
@@ -169,12 +181,14 @@ class Writer:
         if self._ours(lf):
             r, _holder = self.byform[self.local(lf)]
             r.set_data(fidmap.encode(land.encode(entry, list(tes4.iter_subrecords(r.data())), self._tex_link)))
+            self._drop_occlusion(cell)
             return
         original = [(t, b) for t, b in tes4.iter_subrecords(gd.plugins[i].data(rec)) if t not in ('BTXT', 'ATXT', 'VTXT')]
         data = fidmap.encode(land.encode(entry, original, self._tex_link))
         head = struct.pack('<4sIII', b'LAND', 0, rec.flags & ~tes4.COMPRESSED, self.local(lf)) + _flags_version(gd, i, rec)
         r = plugintree.Rec('LAND', rec.flags & ~tes4.COMPRESSED, self.local(lf), head, data)
         kids = self._cell_children(cell)
+        self._drop_occlusion(cell)
         self._sub(kids, tes4.G_CELL_TEMPORARY, self.local(cell), front=False).kids.insert(0, r)
         self.byform[self.local(lf)] = (r, None)
 

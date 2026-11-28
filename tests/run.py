@@ -228,6 +228,8 @@ def test_ground_round_trip():
     # (no master's OFST in the plugin's worlds: the game would look for the cells where it says, and not find them)
     mine = g2.plugins[-1]
     assert all('OFST' not in mine.fields(r) for r, _grp in mine.walk() if r.tag == 'WRLD')
+    # (nor the old occlusion in the cell whose ground changed: it would hide the new ground)
+    assert all('TVDT' not in mine.fields(r) for r, _grp in mine.walk() if r.tag == 'CELL')
     for p in g2.plugins:
         p.close()
 

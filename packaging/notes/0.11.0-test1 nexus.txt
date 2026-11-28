@@ -14,7 +14,7 @@ Run [b]Skyforge Setup.exe[/b] (Windows may warn because it isn't signed: More in
 
 [b]What's in it[/b]
 [list]
-[*][b]Works like the CK:[/b] File > Data picks masters and one active file; Save writes your plugin into Data, with the previous copy backed up and the new file checked before it replaces the old one. The game's own files are never changed.
+[*][b]Works like the CK:[/b] File > Data picks masters and one active file, or New plugin starts a blank one; Save writes your plugin into Data, with the previous copy backed up and the new file checked before it replaces the old one. The game's own files are never changed.
 [*][b]Render Window:[/b] interiors and the open world, people with outfits and faces, snapping, grab, nudge, groups, drop to ground.
 [*][b]Cards:[/b] doors, locks, owners, containers, people, lights, scripts and their properties.
 [*][b]Records in plain fields:[/b] 50 types including quests, dialogue, AI packages and scenes; conditions; effects; new records.

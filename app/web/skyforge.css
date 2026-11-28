@@ -130,6 +130,24 @@ html.light #overlay .t{color:#fff}
 #edge-left{left:0;border-radius:0 6px 6px 0}
 #edge-right{right:0;border-radius:6px 0 0 6px} #edge-right .ico{transform:rotate(180deg)}
 
+/* world map */
+#worldmap{position:absolute;inset:0;z-index:8;display:none;background:#0e141a}
+#worldmap.on{display:block}
+#wm-canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.wm-side{position:absolute;left:12px;top:12px;bottom:44px;width:260px;display:flex;flex-direction:column;background:color-mix(in srgb,var(--panel) 92%,transparent);
+  border:1px solid var(--line2);border-radius:9px;box-shadow:var(--shadow);backdrop-filter:blur(6px);overflow:hidden}
+.wm-head{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 12px;border-bottom:1px solid var(--line);color:var(--gold)}
+.wm-head select{flex:1;min-width:0}
+.wm-list{flex:1;overflow:auto;padding:4px}
+.wm-row{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:5px;cursor:pointer;white-space:nowrap}
+.wm-row .ico{color:var(--gold);width:14px;height:14px}
+.wm-row span{overflow:hidden;text-overflow:ellipsis}
+.wm-row:hover{background:var(--hover)}
+.wm-foot{position:absolute;left:284px;right:12px;bottom:10px;display:flex;justify-content:space-between;gap:12px;font-size:12px;color:#cfd8df;text-shadow:0 1px 3px #000}
+.wm-tip{color:#9aa8b3}
+#wm-busy{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;padding:10px 16px;color:var(--muted)}
+#wm-busy.on{display:flex}
+
 /* welcome card */
 #welcome{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:4;
   background:radial-gradient(ellipse at 50% 35%, color-mix(in srgb,var(--accent) 10%,transparent), transparent 60%)}

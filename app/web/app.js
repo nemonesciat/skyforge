@@ -55,6 +55,8 @@ const MENUS = [
     {label: 'Cell View', run: () => openPanel('cellview')},
     {label: 'Object Window', run: () => openPanel('objwin')},
     {label: 'Open a place by name…', key: 'Ctrl+K', run: gotoPlace},
+    {label: 'World map', key: 'Ctrl+M', run: () => mapToggle()},
+    {label: 'Cell borders', checked: () => OUT.borders, run: () => toggleBorders()},
     sep,
     {label: 'Focus on the selection', key: 'F', run: () => focusSel(), off: () => !W.sel.length},
     {label: 'Drop to what\'s below', key: 'End', run: dropSelected, off: () => !W.sel.length},
@@ -373,7 +375,9 @@ W.onDropItem = (key, e) => {
 async function undoRedo(which){
   const r = await send('/api/' + which, {});
   toast(r.did ? (which === 'undo' ? 'Undid: ' : 'Redid: ') + r.did : 'Nothing to ' + which);
-  await refresh();
+  const keep = W.sel.map(g => g.userData.thing.key);
+  await refresh(keep);
+  if (W.sel.length === 1) showRecord(W.sel[0].userData.thing.key, W.sel[0].userData.thing);
 }
 function showEdits(e){
   if (!e) return;
@@ -595,6 +599,7 @@ function showWelcome(force){
     `<div class="wgrid">` +
     `<button class="wbtn" id="w-data">${icon('folder')}<span>Choose files<small>File › Data: what loads, and your active file</small></span></button>` +
     `<button class="wbtn" id="w-goto">${icon('search')}<span>Open a place<small>By name (Ctrl+K), or from the Cell View</small></span></button>` +
+    `<button class="wbtn" id="w-map">${icon('map')}<span>World map<small>Skyrim from above: find a place, go there (Ctrl+M)</small></span></button>` +
     `</div><h4>${places.length ? 'Recent places' : 'Try'}</h4><div class="wgrid">` +
     picks.slice(0, 6).map(p => `<button class="wbtn" data-id="${esc(p.id)}">${icon('map')}<span>${esc(p.name)}<small class="mono">${esc(p.id)}</small></span></button>`).join('') +
     `</div><h4>Keys</h4><div class="keys">` +
@@ -603,6 +608,7 @@ function showWelcome(force){
   w.classList.remove('gone');
   $('w-data').onclick = openData;
   $('w-goto').onclick = gotoPlace;
+  $('w-map').onclick = () => mapOpen();
   for (const b of w.querySelectorAll('[data-id]')) b.onclick = () => openCellView(b.dataset.id);
 }
 

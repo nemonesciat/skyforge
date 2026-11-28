@@ -25,6 +25,7 @@ import espwrite
 import gamedata
 import home
 import nif
+import outside
 import refinfo
 import tes4
 from version import VERSION
@@ -195,6 +196,8 @@ def thing(key, base, p, s, state='', leads=False, cell=None):
          'marker': is_marker(btype, edid, model), 'state': state}
     if cell:
         t['cell'] = cell
+    if model.lower().replace('/', '\\').lstrip('\\').startswith('effects\\'):
+        t['fx'] = True                      # (a mesh from the game's effects: birds, smoke, sparks: an Effects thing)
     if btype in ACTORS:
         t['actor'] = True
     if btype == 'LIGH':
@@ -618,6 +621,22 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(records(q['type'], q.get('q', '')))
                 if u.path == '/api/record':
                     return self.send(record(q['key']))
+                if u.path == '/api/cellinfo':
+                    fid = GD.from_key(q['id'])
+                    world = GD.ext_cells.get(fid)
+                    xy = GD.cell_grid(fid) if world is not None else None
+                    return self.send({'id': q['id'], 'edid': GD.edid(fid), 'name': GD.name(fid),
+                                      'interior': fid in GD.interiors, 'world': GD.key(world) if world is not None else None,
+                                      'x': xy[0] if xy else None, 'y': xy[1] if xy else None})
+                if u.path == '/api/outside':
+                    w = GD.from_key(q['world'])
+                    xys = [tuple(int(n) for n in s.split(',')) for s in q['xy'].split(';') if s]
+                    return self.send(outside.cells(GD, w, xys[:16], cell_things))
+                if u.path == '/api/world':
+                    return self.send(outside.world(GD, q['id']))
+                if u.path == '/api/worldmap':
+                    stamp = '|'.join(GD.names)
+                    return self.send(outside.map_png(GD, q['id'], stamp), 'image/png', cache=True)
                 if u.path == '/api/card':
                     return self.send(refinfo.card(GD, q['key']))
                 if u.path == '/api/mesh':

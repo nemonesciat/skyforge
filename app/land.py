@@ -166,13 +166,13 @@ def encode(entry, original, link, beyond=None):
         subs.append(('VCLR', bytes.fromhex(entry['c'])))
     for q, quarter in enumerate(entry['q']):
         if quarter.get('bkey'):
-            subs.append(('BTXT', struct.pack('<IBBh', link(quarter['bkey']), q, 8, -1)))
+            subs.append(('BTXT', struct.pack('<IBBh', link(quarter['bkey']), q, 0, -1)))
         n = 0
         for l in quarter['layers']:
             pts = [(k, a) for k, a in enumerate(l['a']) if a > 0.0005]
             if not pts or not l.get('key') or n >= MAX_LAYERS:
                 continue
-            subs.append(('ATXT', struct.pack('<IBBH', link(l['key']), q, 9, n)))
+            subs.append(('ATXT', struct.pack('<IBBH', link(l['key']), q, 0, n)))
             n += 1
             subs.append(('VTXT', b''.join(struct.pack('<HHf', k, 0, min(1.0, a)) for k, a in pts)))
     return subs + rest

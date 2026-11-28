@@ -180,13 +180,14 @@ class Writer:
         i, rec = gd.land[cell]
         if self._ours(lf):
             r, _holder = self.byform[self.local(lf)]
-            r.set_data(fidmap.encode(land.encode(entry, list(tes4.iter_subrecords(r.data())), self._tex_link)))
+            r.set_packed(fidmap.encode(land.encode(entry, list(tes4.iter_subrecords(r.data())), self._tex_link)))
             self._drop_occlusion(cell)
             return
         original = [(t, b) for t, b in tes4.iter_subrecords(gd.plugins[i].data(rec)) if t not in ('BTXT', 'ATXT', 'VTXT')]
         data = fidmap.encode(land.encode(entry, original, self._tex_link))
         head = struct.pack('<4sIII', b'LAND', 0, rec.flags & ~tes4.COMPRESSED, self.local(lf)) + _flags_version(gd, i, rec)
-        r = plugintree.Rec('LAND', rec.flags & ~tes4.COMPRESSED, self.local(lf), head, data)
+        # (stored compressed, as the game keeps all its ground)
+        r = plugintree.Rec('LAND', (rec.flags & ~tes4.COMPRESSED) | tes4.COMPRESSED, self.local(lf), head, plugintree.pack(data))
         kids = self._cell_children(cell)
         self._drop_occlusion(cell)
         self._sub(kids, tes4.G_CELL_TEMPORARY, self.local(cell), front=False).kids.insert(0, r)
@@ -393,7 +394,7 @@ class Writer:
                 edited = self.edits.land.get('#' + ck)
                 ground = fidmap.encode(land.encode(edited, [], self._tex_link)) if edited else \
                     fidmap.encode(land.encode(flat, [], lambda _k: ltex))
-                temp.kids.append(plugintree.Rec.new('LAND', 0, lfid, ground))
+                temp.kids.append(plugintree.Rec.packed('LAND', 0, lfid, ground))
                 self.world_cell_kids[ck] = ckids
 
     def _ref_group(self, c, persistent):

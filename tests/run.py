@@ -230,6 +230,8 @@ def test_ground_round_trip():
     assert all('OFST' not in mine.fields(r) for r, _grp in mine.walk() if r.tag == 'WRLD')
     # (nor the old occlusion in the cell whose ground changed: it would hide the new ground)
     assert all('TVDT' not in mine.fields(r) for r, _grp in mine.walk() if r.tag == 'CELL')
+    # (and the ground stored compressed, as all the game's own is)
+    assert all(r.flags & tes4.COMPRESSED for r, _grp in mine.walk() if r.tag == 'LAND')
     for p in g2.plugins:
         p.close()
 

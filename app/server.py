@@ -1677,6 +1677,74 @@ def plugin_details(body):
     return {'edits': ED.summary()}
 
 
+# ---------- conflicts: every version of a record side by side (xEdit's view, where you work) ----------
+def _plain_text(f):
+    """A plain field's value as short text, for comparing versions."""
+    k, v = f['kind'], f['value']
+    if k == 'fid':
+        return f.get('name') or v or ''
+    if k == 'enum':
+        return next((l for c, l in f.get('choices', []) if c == v), str(v))
+    if k == 'flags':
+        return ', '.join(l for c, l in f.get('choices', []) if v & c) or '—'
+    if k == 'fids':
+        return ', '.join(n or k_ for k_, n in v)
+    if k == 'float':
+        return ('%.4f' % v).rstrip('0').rstrip('.')
+    if k in ('list', 'responses'):
+        cols = [c for c, _l, _k in f.get('columns', [])] if k == 'list' else ['text']
+        return '; '.join(' '.join(str(r[c][1] or r[c][0]) if isinstance(r.get(c), list) else str(r.get(c, '')) for c in cols)
+                         for r in v)
+    if k == 'conds':
+        return '; '.join(c['name'] for c in v)
+    if k in ('stages', 'objectives', 'aliases'):
+        return '%d' % len(v)
+    return str(v)
+
+
+def record_versions(key):
+    """Every file's version of a record, field by field: {'plugins': [...], 'rows': [{label, values, differs}]}, the
+    last plugin the winner; the unsaved changes as one more column when there are any."""
+    fid = GD.from_key(key)
+    vers = GD.versions.get(fid) or [GD.forms[fid]]
+    cols, names = [], []
+    for i, rec in vers:
+        names.append(fname(i))
+        data = GD.plugins[i].data(rec)
+        if schema.editable(rec.tag):
+            to = lambda v, i=i: GD.to_global(i, v) if v else 0
+            try:
+                fields = [(t, fidmap.field(rec.tag, t, b, to, None)) for t, b in tes4.iter_subrecords(data)]
+                text_of = lambda tag, b, i=i, rec=rec: GD.text(i, rec.tag, tag, b, fid)
+                key_of = lambda v: GD.key(v) if v in GD.forms or (v >> 24) < len(GD.plugins) else ''
+                col = {_l: _plain_text(f) for f in schema.decode(rec.tag, fields, _rec_name, key_of, text_of)
+                       for _l in [f['label']]}
+            except (fidmap.Unknown, ValueError, KeyError, struct.error):
+                col = {}
+        else:
+            col = {}
+        # (and every field raw, with the record's flags: a difference anywhere shows, plain or not)
+        col['Record flags'] = '%08X' % (rec.flags & ~tes4.COMPRESSED)
+        seen = {}
+        for t, b in tes4.iter_subrecords(data):
+            seen[t] = seen.get(t, 0) + 1
+            col['· ' + (t if seen[t] == 1 else '%s %d' % (t, seen[t]))] = _show(t, b, rec.tag, i)
+        cols.append(col)
+    if '%' + key in ED.records:
+        names.append('your changes')
+        cols.append({f['label']: _plain_text(f) for f in record_plain(fid)})
+    order = []
+    for c in cols:
+        for k in c:
+            if k not in order:
+                order.append(k)
+    rows = []
+    for k in order:
+        vals = [c.get(k, '') for c in cols]
+        rows.append({'label': k, 'values': vals, 'differs': len(set(vals)) > 1})
+    return {'plugins': names, 'rows': rows}
+
+
 def topic_view(key):
     """A topic's responses, the unsaved ones and changes included: [{info, lines, conds (a short summary), new,
     changed}], in the order the game keeps them."""
@@ -1785,6 +1853,7 @@ def record(key):
     model = GD.describe(fid)[3]
     placeable = rec.tag in gamedata.MODEL_TYPES or rec.tag in ACTORS
     out = {'key': key, 'type': rec.tag, 'edid': GD.edid(fid), 'name': GD.name(fid), 'plugin': fname(i),
+           'versions': [fname(j) for j, _r in GD.versions.get(fid, [])],
            'model': GD.model_path(rec.tag, model) if model else '', 'placeable': placeable,
            'placed': fid in GD.ref_cell,
            'flags': rec.flags, 'fields': f}
@@ -2094,6 +2163,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({'findings': health.check(GD)})
                 if u.path == '/api/changes':
                     return self.send(changes_list())
+                if u.path == '/api/record/versions':
+                    return self.send(record_versions(q['key']))
                 if u.path == '/api/topic':
                     return self.send(topic_view(q['key']))
                 if u.path == '/api/dialogue':

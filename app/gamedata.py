@@ -174,6 +174,7 @@ class GameData:
         self.forms = {}         # global form ID -> (plugin index, Record)
         self.cell_refs = {}     # global CELL form ID -> {global ref form ID: (plugin index, Record)}
         self.ref_cell = {}      # global ref form ID -> global CELL form ID
+        self.versions = {}      # global form ID -> [(plugin index, Record)] when more than one file has it, in order
         self.info_topic = {}    # global INFO form ID -> its DIAL
         self.topic_infos = {}   # global DIAL form ID -> {INFO: True} in the order the files give them
         self.interiors = set()
@@ -211,6 +212,9 @@ class GameData:
         g = lambda fid: self.to_global(i, fid)
         for rec, path in p.walk():
             fid = g(rec.formid)
+            had = self.forms.get(fid)
+            if had is not None:             # (another file's version: every version kept, for the Versions card)
+                self.versions.setdefault(fid, [had]).append((i, rec))
             self.forms[fid] = (i, rec)
             if rec.tag == 'CELL':
                 if path and path[0][1] == 0x4C4C4543 and len(path) >= 2 and path[1][0] == tes4.G_INT_BLOCK:

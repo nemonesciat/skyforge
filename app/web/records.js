@@ -241,3 +241,47 @@ async function condEditor(el, conds, save){
     save(copy().concat([{fn: fn.i, name: fn.name, kinds: fn.params, op: 0, value: 1, run: 0, p1: ['', ''], p2: 0, ref: 0, p3: -1, or: false, flags: 0}]));
   };
 }
+
+// ---------- conflicts: who changes a record, and every version side by side (server record_versions) ----------
+async function versionsCard(key, r){
+  const body = $('rec-body');
+  if (!r || !r.versions || r.versions.length < 2) return;
+  const head = body.querySelector('.rc-s');
+  if (head && !head.querySelector('.rc-vers')){
+    const s = document.createElement('div');
+    s.className = 'rc-vers';
+    s.innerHTML = `${icon('layers')} ${r.versions.map((p, i) => i === r.versions.length - 1 ? `<b>${esc(p)}</b>` : esc(p)).join(' → ')} <em>(the last one wins)</em>`;
+    head.after(s);
+  }
+  let card = body.querySelector('.ver-card');
+  if (!card){
+    card = document.createElement('details');
+    card.className = 'card ver-card';
+    const raw = body.querySelector('details.card:not(.ver-card)');
+    raw ? body.insertBefore(card, raw) : body.appendChild(card);
+    card.ontoggle = () => { if (card.open && !card.dataset.done) fill(); };
+  }
+  card.innerHTML = `<summary><h5>${icon('layers')}Versions <em>${r.versions.length} files</em></h5></summary><div class="cb">Reading…</div>`;
+  const fill = async () => {
+    const v = await get('/api/record/versions?key=' + encodeURIComponent(key));
+    if (v.error) return;
+    card.dataset.done = '1';
+    const only = localStorage.getItem('skyforge-ver-only') !== '0';
+    const rows = v.rows.filter(x => !only || x.differs);
+    card.querySelector('.cb').innerHTML = `<label class="ver-only"><input type="checkbox" ${only ? 'checked' : ''}> Only what differs</label>` +
+      `<div class="ver-wrap"><table class="ver"><tr><th></th>${v.plugins.map((p, i) => `<th class="${i === v.plugins.length - 1 ? 'win' : ''}" title="${esc(p)}">${esc(p)}</th>`).join('')}</tr>` +
+      rows.map(x => `<tr class="${x.differs ? 'diff' : ''}"><td class="lab" title="${esc(x.label)}">${esc(x.label)}</td>` +
+        x.values.map((val, i) => `<td class="${i && val !== x.values[i - 1] ? 'chg' : ''}${i === x.values.length - 1 ? ' win' : ''}" title="${esc(val)}">${esc(val)}</td>`).join('') + `</tr>`).join('') +
+      (rows.length ? '' : `<tr><td colspan="${v.plugins.length + 1}" class="empty-note">Every file has it the same.</td></tr>`) + `</table></div>`;
+    card.querySelector('.ver-only input').onchange = e => { localStorage.setItem('skyforge-ver-only', e.target.checked ? '1' : '0'); card.dataset.done = ''; fill(); };
+  };
+}
+{
+  const _show = showRecord;
+  showRecord = async (key, thing) => {
+    await _show(key, thing);
+    if (!key || key.startsWith('+')) return;
+    const k = thing && thing.bkey && thing.bkey !== key && !key.includes(':') ? thing.bkey : key;
+    try { versionsCard(k, await get('/api/record?key=' + encodeURIComponent(k))); } catch (e) {}
+  };
+}

@@ -7,7 +7,7 @@ const DOCK = {panels: {}, layout: null};
 const LAYOUT_KEY = 'skyforge-layout';
 const DEFAULT_LAYOUT = {
   left: {w: 300, hidden: false, panels: ['objwin', 'cellview']},
-  right: {w: 320, hidden: false, panels: ['record']},
+  right: {w: 320, hidden: false, panels: ['record'], tabs: true},
   float: {}, folded: {}, grow: {}, closed: [],
 };
 
@@ -17,6 +17,7 @@ function dockLoad(){
     if (l && l.left && l.right){
       // (layout 2: MWWS's dock widths; an old layout still at the old default 340 takes the new ones)
       if (!l.v){ if (l.left.w === 340) l.left.w = 300; if (l.right.w === 340) l.right.w = 320; l.v = 2; }
+      if (l.v < 3){ l.right.tabs = true; l.v = 3; }       // (layout 3: the right dock as tabs, as MWWS's)
       return Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_LAYOUT)), l);
     }
   } catch (e) {}
@@ -51,12 +52,37 @@ function dockPlace(){
     const d = document.getElementById('dock-' + side);
     d.innerHTML = '';
     const ids = L[side].panels.filter(id => DOCK.panels[id] && !L.closed.includes(id) && !L.float[id]);
+    const tabbed = L[side].tabs && ids.length > 1;
+    d.classList.toggle('tabbed', tabbed);
+    if (tabbed){
+      // (tabs: one strip on top, the active panel below it; a tab drags out like a title bar)
+      if (!ids.includes(L[side].active)) L[side].active = ids[0];
+      const strip = document.createElement('div');
+      strip.className = 'dtabs';
+      for (const id of ids){
+        const t = document.createElement('div');                // (not a button: a press on it may start a drag)
+        t.className = 'dtab' + (id === L[side].active ? ' on' : '');
+        t.innerHTML = icon(DOCK.panels[id].ico) + '<span></span>';
+        t.querySelector('span').textContent = DOCK.panels[id].title;
+        t.title = DOCK.panels[id].title;
+        t.onclick = () => { L[side].active = id; dockPlace(); };
+        t.addEventListener('pointerdown', e => panelDrag(id, e));
+        strip.appendChild(t);
+      }
+      const menu = document.createElement('button');
+      menu.className = 'ib dtab-menu'; menu.title = 'Dock, float or close'; menu.innerHTML = icon('dots');
+      menu.onclick = e => { e.stopPropagation(); panelMenu(L[side].active, e); };
+      strip.appendChild(menu);
+      d.appendChild(strip);
+    }
     ids.forEach((id, n) => {
-      if (n) d.appendChild(hsplit(side, ids[n - 1], id));
+      if (n && !tabbed) d.appendChild(hsplit(side, ids[n - 1], id));
       const p = DOCK.panels[id].el;
       p.classList.remove('floating'); p.style.cssText = '';
-      p.classList.toggle('folded', !!L.folded[id]);
-      p.style.flexGrow = L.folded[id] ? 0 : (L.grow[id] || 1);
+      p.classList.toggle('folded', !tabbed && !!L.folded[id]);
+      p.classList.toggle('intab', tabbed);
+      p.style.flexGrow = tabbed ? 1 : L.folded[id] ? 0 : (L.grow[id] || 1);
+      if (tabbed && id !== L[side].active) p.style.display = 'none';
       d.appendChild(p);
     });
     const empty = !ids.length;
@@ -137,7 +163,7 @@ function closePanel(id){ const L = DOCK.layout; unplace(id); L.closed.push(id); 
 function openPanel(id){
   const L = DOCK.layout;
   if (L.closed.includes(id) || (!sideOf(id) && !L.float[id])) dockPanel(id, 'left');
-  const s = sideOf(id); if (s) showDock(s, true);
+  const s = sideOf(id); if (s){ L[s].active = id; showDock(s, true); }
   foldPanel(id, false);
   DOCK.panels[id].el.classList.add('flash'); setTimeout(() => DOCK.panels[id].el.classList.remove('flash'), 600);
 }
@@ -157,7 +183,8 @@ function panelMenu(id, e){
     {label: 'Dock left', icon: 'layers', run: () => dockPanel(id, 'left'), disabled: s === 'left'},
     {label: 'Dock right', icon: 'layers', run: () => dockPanel(id, 'right'), disabled: s === 'right'},
     {label: 'Float over the view', icon: 'full', run: () => floatPanel(id), disabled: !!L.float[id]},
-    {label: L.folded[id] ? 'Unfold' : 'Fold', icon: 'down', run: () => foldPanel(id)},
+    {label: L.folded[id] ? 'Unfold' : 'Fold', icon: 'down', run: () => foldPanel(id), disabled: !!(s && L[s].tabs)},
+    {label: 'Tabs in this dock', icon: 'layers', checked: !!(s && L[s].tabs), disabled: !s, run: () => { L[s].tabs = !L[s].tabs; L[s].active = id; dockPlace(); }},
     {label: 'Close', icon: 'x', run: () => closePanel(id)},
   ], {plain: true});
 }

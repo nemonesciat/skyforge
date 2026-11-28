@@ -429,3 +429,8 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 .qa-row em{color:var(--muted);font-style:normal;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
 .qa-sp{flex:0}
 .qa-a .chip input{width:42px;font-size:11px}
+.rp-if.on{font-weight:700;opacity:1;color:var(--accent)}
+.qf{border:1px solid var(--line);border-radius:5px;padding:4px;display:flex;flex-direction:column;gap:3px}
+.qf-h{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:var(--muted)}
+.qf-h span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.qf-ta{width:100%;font:12px/1.45 ui-monospace,Consolas,monospace;tab-size:4;white-space:pre;resize:vertical}

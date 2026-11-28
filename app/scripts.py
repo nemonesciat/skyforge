@@ -139,7 +139,7 @@ def _backup(path, sub):
     shutil.copy2(path, os.path.join(d, '%s-%s%s' % (base, time.strftime('%Y%m%d-%H%M%S'), ext)))
 
 
-def save(name, text, data_dir=None):
+def save(name, text, data_dir=None, folder=None):
     """A script's source saved into Data\\Source\\Scripts (the old one, if any, to backups\\scripts\\source first).
     Its first line has to name it: Papyrus wants 'Scriptname <file name>'."""
     if not NAME.match(name or ''):
@@ -148,8 +148,9 @@ def save(name, text, data_dir=None):
     if not m or m.group(1).lower() != name.lower():
         raise ScriptError('The script has to start with "Scriptname %s" (the name of its file).' % name)
     w = where(data_dir)
-    os.makedirs(w['source'], exist_ok=True)
-    p = os.path.join(w['source'], name + '.psc')
+    dest = folder or w['source']            # (folder: somewhere else, for tests)
+    os.makedirs(dest, exist_ok=True)
+    p = os.path.join(dest, name + '.psc')
     data = text.replace('\r\n', '\n').replace('\n', '\r\n').encode('cp1252', 'replace')
     if os.path.isfile(p):
         if open(p, 'rb').read() == data:
@@ -202,11 +203,9 @@ def imports(w):
     return [d for d in (w['skse'], w['source']) if os.path.isdir(d)]
 
 
-def compile(name, data_dir=None, extra_imports=(), out_dir=None, timeout=180):
-    """Compile one script with the CK's compiler. {'ok', 'errors': [{line, col, text, file}], 'log', 'pex'}. The .pex
-    is made in a folder of Skyforge's own, then put in Data\\Scripts (or out_dir), any old one backed up first."""
-    if not NAME.match(name or ''):
-        raise ScriptError('A script name is letters, digits and _ only.')
+def ready(data_dir=None, extra_imports=()):
+    """The import folders, once it's sure a compile can run: the compiler is there and the game's sources are
+    unpacked. Raises ScriptError saying what's missing (checked before anything is written)."""
     w = where(data_dir)
     if not os.path.isfile(w['compiler']):
         raise ScriptError('The Papyrus compiler isn\'t there (%s): install the Creation Kit.' % w['compiler'])
@@ -214,6 +213,16 @@ def compile(name, data_dir=None, extra_imports=(), out_dir=None, timeout=180):
     if not any(os.path.isfile(os.path.join(d, 'TESV_Papyrus_Flags.flg')) for d in imp):
         raise ScriptError('The game\'s script sources aren\'t unpacked yet: they are needed to compile (Scripts panel, '
                           'Unpack the game\'s sources).')
+    return imp
+
+
+def compile(name, data_dir=None, extra_imports=(), out_dir=None, timeout=180):
+    """Compile one script with the CK's compiler. {'ok', 'errors': [{line, col, text, file}], 'log', 'pex'}. The .pex
+    is made in a folder of Skyforge's own, then put in Data\\Scripts (or out_dir), any old one backed up first."""
+    if not NAME.match(name or ''):
+        raise ScriptError('A script name is letters, digits and _ only.')
+    w = where(data_dir)
+    imp = ready(data_dir, extra_imports)
     tmp = tempfile.mkdtemp(prefix='skyforge-pex-')
     try:
         cmd = [w['compiler'], name + '.psc', '-f=TESV_Papyrus_Flags.flg', '-i=' + ';'.join(imp), '-o=' + tmp]

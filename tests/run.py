@@ -990,6 +990,73 @@ def test_quest_aliases_round_trip():
         p_.close()
 
 
+def test_quest_fragments():
+    """Stage fragments the CK's way (when it's installed), in temporary folders only: MS13's stage 10 fragment
+    changed (its script rebuilt with every other fragment, compiled against the game's sources), and a copy of
+    a quest given a fragment of its own (its own QF_ script, not the original's). Saved and read back, the quests'
+    VMAD name the right functions and the copy's alias properties point at the copy."""
+    import tempfile
+    import zipfile
+    import edits
+    import espwrite
+    import home
+    import scripts
+    import server
+    import fragments
+    if not (scripts.status()['compiler'] and scripts.status()['zip']):
+        print('      (no Creation Kit: skipped)')
+        return
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    tmp = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(tmp, 'backups')
+    src, mine, out = (os.path.join(tmp, d) for d in ('src', 'mine', 'out'))
+    for d in (mine, out):
+        os.makedirs(d)
+    with zipfile.ZipFile(scripts.where()['zip']) as z:
+        z.extractall(src, [n for n in z.namelist() if n.startswith(scripts.ZIP_DIR)])
+    vanilla = os.path.join(src, 'Source', 'Scripts')
+    ms13 = g.key(next(f for f in g.forms if g.edid(f) == 'MS13'))
+    before = server.quest_fragments(ms13)
+    f10 = next(f for f in before['fragments'] if f['stage'] == 10 and f['log'] == 0)
+    code = f10['code'] + '\nDebug.Notification("Skyforge was here")'
+    got = server.quest_fragment_set({'key': ms13, 'stage': 10, 'log': 0, 'code': code}, folder=mine,
+                                    extra_imports=[vanilla], out_dir=out)
+    assert got['ok'], got.get('log')
+    assert os.path.isfile(os.path.join(out, before['script'] + '.pex'))
+    text = open(os.path.join(mine, before['script'] + '.psc')).read()
+    parsed = fragments.parse(text)
+    assert parsed['fragments'][f10['function']]['code'].endswith('Debug.Notification("Skyforge was here")')
+    assert len(parsed['fragments']) == len(before['fragments'])
+    for f in before['fragments']:
+        if f['function'] != f10['function']:
+            assert parsed['fragments'][f['function']]['code'] == f['code'], f['function']
+    # a copy of a quest without fragments of its own gets QF_<its editor ID>
+    plainq = next(f for f in g.forms if g.forms[f][1].tag == 'QUST' and g.forms[f][0] == 0 and g.edid(f)
+                  and not (server.vmad_get(g.key(f))['vmad'].get('quest') or {}).get('fragments')
+                  and {p['path']: p for p in server.record_plain(f)}['INDX']['value']
+                  and {p['path']: p for p in server.record_plain(f)}['ALST']['value'])
+    k = server.record_new({'from': g.key(plainq)})['key']
+    server.record_edit({'key': k, 'set': {'EDID': 'SkyforgeFragTest'}})
+    st = {p['path']: p for p in server.record_plain(k)}['INDX']['value'][0]['index']
+    got = server.quest_fragment_set({'key': k, 'stage': st, 'log': 0, 'code': 'Debug.Notification("new quest")'},
+                                    folder=mine, extra_imports=[vanilla], out_dir=out)
+    assert got['ok'] and got['script'] == 'QF_SkyforgeFragTest', got
+    assert os.path.isfile(os.path.join(out, 'QF_SkyforgeFragTest.pex'))
+    espwrite.Writer(g, server.ED, 'Frags.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Frags.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    v1 = server.vmad_get(ms13)['vmad']
+    assert [(f['stage'], f['function']) for f in v1['quest']['fragments']] == [(f['stage'], f['function']) for f in before['fragments']]
+    nq = next(f for f in g2.forms if g2.edid(f) == 'SkyforgeFragTest')
+    v2 = server.vmad_get(g2.key(nq))['vmad']
+    assert v2['quest']['file'] == 'QF_SkyforgeFragTest' and v2['quest']['fragments'][0]['stage'] == st
+    qf = next(s for s in v2['scripts'] if s['name'] == 'QF_SkyforgeFragTest')
+    assert qf['props'] and all(p['value'][0] == g2.key(nq) for p in qf['props'] if p['name'].startswith('Alias_'))
+    for p_ in g2.plugins:
+        p_.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

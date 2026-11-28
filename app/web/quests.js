@@ -9,8 +9,9 @@ function qFlags(list, value, at){
   return list.map(([bit, l]) => `<label><input type="checkbox" ${at} data-bit="${bit}" ${(value & bit) ? 'checked' : ''}>${esc(l)}</label>`).join('');
 }
 
-RP_KINDS.stages = (el, f, r, send) => {
+RP_KINDS.stages = (el, f, r, send, redraw) => {
   r._qopen = r._qopen || new Set();
+  r._fopen = r._fopen || new Set();
   const rows = f.value;
   const save = (v, label) => send({[f.path]: v}, label);
   el.innerHTML = rows.map((st, si) => `<div class="qs" data-si="${si}">` +
@@ -23,8 +24,10 @@ RP_KINDS.stages = (el, f, r, send) => {
       `<a class="rp-if" data-act="ifs" title="Only when: this entry's conditions">${lg.conds.length ? 'if ' + lg.conds.length : '+ if'}</a>` +
       `<span class="rp-cf" title="Next quest">${lg.next ? `<a data-go="${esc(lg.next[0])}">${esc(lg.next[1] || lg.next[0])}</a><button class="ib" data-act="nonext">${icon('x')}</button>` : ''}` +
       `<button class="ib" data-act="next" title="Next quest: the quest picked in the Object Window">${icon('pin')}</button></span>` +
+      `<a class="rp-if${lg.fragment ? ' on' : ''}" data-act="frag" title="Papyrus that runs when this entry's stage is set${lg.fragment ? ' (' + esc(lg.fragment) + ')' : ''}">Papyrus</a>` +
       `<button class="ib" data-act="rmlog" title="Take the log entry out">${icon('x')}</button></div>` +
-      (r._qopen.has(si + ':' + li) ? `<div class="rp-conds" data-si="${si}" data-li="${li}"></div>` : '') + `</div>`).join('') +
+      (r._qopen.has(si + ':' + li) ? `<div class="rp-conds" data-si="${si}" data-li="${li}"></div>` : '') +
+      (r._fopen.has(si + ':' + li) ? `<div class="qf" data-si="${si}" data-li="${li}"><div class="empty-note">Reading the fragment…</div></div>` : '') + `</div>`).join('') +
     `<button class="rp-add" data-act="addlog">${icon('plus')} Log entry</button></div>`).join('') +
     `<button class="rp-add" data-act="addstage">${icon('plus')} Stage</button>`;
   for (const a of el.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
@@ -58,8 +61,10 @@ RP_KINDS.stages = (el, f, r, send) => {
     if (act === 'rmlog'){ v[si].logs.splice(li, 1); return save(v, 'Take out a log entry'); }
     if (act === 'nonext'){ v[si].logs[li].next = ''; return save(v, 'No next quest'); }
     if (act === 'next'){ const p = needPicked(); if (!p) return; v[si].logs[li].next = [p.key, p.name]; return save(v, 'Next quest'); }
-    if (act === 'ifs'){ const k = si + ':' + li; r._qopen.has(k) ? r._qopen.delete(k) : r._qopen.add(k); return RP_KINDS.stages(el, f, r, send); }
+    if (act === 'ifs'){ const k = si + ':' + li; r._qopen.has(k) ? r._qopen.delete(k) : r._qopen.add(k); return RP_KINDS.stages(el, f, r, send, redraw); }
+    if (act === 'frag'){ const k = si + ':' + li; r._fopen.has(k) ? r._fopen.delete(k) : r._fopen.add(k); return RP_KINDS.stages(el, f, r, send, redraw); }
   };
+  for (const box of el.querySelectorAll('.qf')) fragEditor(box, r, rows[+box.dataset.si], +box.dataset.li, redraw);
   for (const c of el.querySelectorAll('.rp-conds')){
     const si = +c.dataset.si, li = +c.dataset.li;
     condEditor(c, rows[si].logs[li].conds, conds => { const v = qCopy(rows); v[si].logs[li].conds = conds; return save(v, 'Stage ' + rows[si].index + ' conditions'); });
@@ -235,3 +240,38 @@ RP_KINDS.aliases = (el, f, r, send) => {
     condEditor(c, rows[ai].conds, conds => { const v = qCopy(rows); v[ai].conds = conds; return save(v, (rows[ai].name || 'Alias') + ' conditions'); });
   }
 };
+
+// A log entry's fragment: its code in the quest's QF_ script, compiled with the CK's compiler; only when it compiles
+// does the quest change (one Undo). Empty code and Compile takes the fragment away.
+async function fragEditor(box, r, st, li, redraw){
+  if (!r._frags) r._frags = get('/api/quest/fragments?key=' + encodeURIComponent(r.key));
+  const fr = await r._frags;
+  if (fr.error){ box.innerHTML = `<div class="empty-note">${esc(fr.error)}</div>`; return; }
+  const mine = fr.fragments.find(x => x.stage === st.index && x.log === li);
+  const k = 'code:' + st.index + ':' + li;
+  const code = r[k] !== undefined ? r[k] : mine ? mine.code : '';
+  box.innerHTML = `<div class="qf-h"><span class="mono" title="The quest's fragment script">${esc(fr.script)}${mine ? ' · ' + esc(mine.function) : ''}</span>` +
+    `<button data-act="fcompile" title="Save the script and compile it (F7)">${icon('play')} Compile</button></div>` +
+    (fr.fragments.length && !fr.source ? `<div class="sc-note">${icon('info')} ${esc(fr.script)}'s source isn't here: unpack the game's sources (Scripts panel) to change its fragments.</div>` : '') +
+    `<textarea class="qf-ta" spellcheck="false" wrap="off" rows="${Math.min(14, Math.max(3, code.split('\n').length + 1))}" placeholder="; Papyrus run when stage ${st.index} is set, e.g.&#10;SetObjectiveDisplayed(10)">${esc(code)}</textarea><div class="sc-errs"></div>`;
+  const ta = box.querySelector('.qf-ta'), errs = box.querySelector('.sc-errs');
+  ta.oninput = () => { r[k] = ta.value; };
+  const compile = btn => pressing(btn, async () => {
+    const got = await busy('Compiling ' + fr.script, () => post('/api/quest/fragment', {key: r.key, stage: st.index, log: li, code: ta.value}));
+    if (got.error) return fail(got.error);
+    if (!got.ok){
+      errs.innerHTML = (got.errors || []).map(e => `<div class="sc-err">${icon('x')}<span class="mono">${e.line}:${e.col}</span> ${esc(e.text)}</div>`).join('') ||
+        `<div class="sc-err">${icon('x')} ${esc((got.log || 'The compiler made nothing').trim().split('\n').slice(-2).join(' '))}</div>`;
+      return toast('It didn\'t compile: the quest is unchanged');
+    }
+    delete r[k]; r._frags = null;
+    showEdits(got.edits); r.plain = got.plain; r.changed = true;
+    toast(ta.value.trim() ? 'Compiled: stage ' + st.index + ' runs it' : 'The fragment is taken away', 'ok');
+    redraw();
+  });
+  box.querySelector('[data-act=fcompile]').onclick = e => compile(e.currentTarget);
+  ta.onkeydown = e => {
+    if (e.key === 'F7'){ e.preventDefault(); compile(box.querySelector('[data-act=fcompile]')); }
+    else if (e.key === 'Tab'){ e.preventDefault(); ta.setRangeText('\t', ta.selectionStart, ta.selectionEnd, 'end'); ta.oninput(); }
+  };
+}

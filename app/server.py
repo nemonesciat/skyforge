@@ -27,6 +27,8 @@ import gamedata
 import schema
 import condfuncs
 import scripts
+import fragments
+import copy
 import vmad
 import fidmap
 import gamesettings
@@ -1044,12 +1046,12 @@ SCRIPTABLE = {'ACTI', 'ALCH', 'AMMO', 'ARMO', 'BOOK', 'CONT', 'DOOR', 'FLOR', 'F
               'MISC', 'NPC_', 'SCRL', 'SLGM', 'TREE', 'WEAP', 'MSTT', 'APPA'}
 
 
-def _vmad_of(fields):
+def _vmad_of(fields, rtype=None):
     b = next((b for t, b in fields if t == 'VMAD'), None)
     if b is None:
         return {'version': 5, 'objfmt': 2, 'scripts': []}
     return vmad.decode(b, lambda v: _rkey(v) if v >> 24 == NEW_TOP or v in GD.forms or (v >> 24) < len(GD.plugins) else '',
-                       _rec_name)
+                       _rec_name, rtype)
 
 
 def vmad_get(key):
@@ -1058,7 +1060,7 @@ def vmad_get(key):
     out = {'key': key, 'editable': True}
     if key.startswith('+R'):
         e = _new_rec(key)
-        got = e.get('VMAD') or _vmad_of(_global_fields(GD.from_key(e['_from'])))
+        got = e.get('VMAD') or _vmad_of(_global_fields(GD.from_key(e['_from'])), e['_type'])
         if e['_type'] not in SCRIPTABLE:
             out.update(editable=False, why='%s records don\'t take scripts here.' % e['_type'])
     elif key.startswith('+'):
@@ -1074,7 +1076,7 @@ def vmad_get(key):
             got = st['vmad'] if st and 'vmad' in st else _vmad_of(_global_fields(fid))
         else:
             ch = ED.records.get('%' + key, {})
-            got = ch['VMAD'] if 'VMAD' in ch else _vmad_of(_global_fields(fid))
+            got = ch['VMAD'] if 'VMAD' in ch else _vmad_of(_global_fields(fid), rec.tag)
             if rec.tag not in SCRIPTABLE or not schema.editable(rec.tag):
                 out.update(editable=False, why='%s records\' scripts can\'t be changed here yet.' % rec.tag)
     if got is None:
@@ -1109,6 +1111,110 @@ def vmad_set(body):
     else:
         ED.apply(label, {key: dict(_ref_state(key), vmad=v)})
     return {'edits': ED.summary(), 'vmad': vmad_get(key)['vmad']}
+
+
+# ---------- quest stage fragments (fragments.py): the CK's QF_ script, compiled, and the quest's VMAD ----------
+def _quest_shape(key):
+    """(the quest's scripts as they are now, with fragments; its editor ID; its form ID's low part or None)."""
+    if key.startswith('+R'):
+        e = _new_rec(key)
+        if e['_type'] != 'QUST':
+            raise ValueError('That isn\'t a quest.')
+        shape = e.get('VMAD') or _vmad_of(_global_fields(GD.from_key(e['_from'])), 'QUST')
+        return shape, e['EDID'], None
+    fid = GD.from_key(key)
+    if GD.forms[fid][1].tag != 'QUST':
+        raise ValueError('That isn\'t a quest.')
+    ch = ED.records.get('%' + key, {})
+    shape = ch['VMAD'] if 'VMAD' in ch else _vmad_of(_global_fields(fid), 'QUST')
+    if shape is None:
+        raise ValueError('This quest\'s script data can\'t be read.')
+    return shape, GD.edid(fid), fid & 0xFFFFFF
+
+
+def quest_fragments(key):
+    """A quest's stage fragments: its fragment script's name, and per fragment its stage, log entry, function and
+    code (read from the script's source; '' when there's no source here)."""
+    shape, edid, low = _quest_shape(key)
+    q = shape.get('quest') or {}
+    name = q.get('file') or fragments.script_name(edid, low)
+    try:
+        parsed = fragments.parse(scripts.read(name)['text'])
+        have = True
+    except scripts.ScriptError:
+        parsed, have = {'fragments': {}}, False
+    return {'script': name, 'source': have, 'fragments': [
+        {'stage': f['stage'], 'log': f['log'], 'function': f['function'],
+         'code': (parsed['fragments'].get(f['function']) or {}).get('code', '')} for f in q.get('fragments', [])]}
+
+
+def quest_fragment_set(body, folder=None, extra_imports=(), out_dir=None):
+    """One stage's log entry's fragment ({key, stage, log, code}; no code takes it away): the quest's fragment
+    script written the CK's way (its aliases' properties, every fragment), saved and compiled; only when it
+    compiles does the quest's VMAD change (one Undo). folder / extra_imports / out_dir: elsewhere, for tests."""
+    key, stage, log, code = body['key'], int(body['stage']), int(body.get('log', 0)), body.get('code', '')
+    try:
+        scripts.ready(extra_imports=([folder] if folder else []) + list(extra_imports))   # (before writing anything)
+    except scripts.ScriptError as e:
+        raise ValueError(str(e))
+    shape, edid, low = _quest_shape(key)
+    shape = copy.deepcopy(shape)
+    q = shape.setdefault('quest', {'extra': 2, 'file': '', 'fragments': [], 'aliases': []})
+    name = q.get('file') or fragments.script_name(edid, low)
+    read_from = name
+    if key.startswith('+R') and name.lower() != fragments.script_name(edid).lower():
+        # (a copy of another quest still names that quest's script: it gets one of its own, so the other's stays)
+        name = fragments.script_name(edid)
+        for s in shape['scripts']:
+            if s['name'].lower() == read_from.lower():
+                s['name'] = name
+        for f in q['fragments']:
+            f['script'] = name
+    try:
+        old = fragments.parse(scripts.read(read_from)['text'])
+    except scripts.ScriptError:
+        if q['fragments']:
+            raise ValueError('%s\'s source isn\'t here, so its other fragments would be lost: unpack the game\'s '
+                             'sources first (Scripts panel).' % name)
+        old = {'fragments': {}, 'next': 1, 'tail': ''}
+    nxt = old.get('next', 1)
+    frags = [dict(f) for f in q['fragments']]
+    mine = next((f for f in frags if f['stage'] == stage and f['log'] == log), None)
+    if code.strip():
+        if mine is None:
+            fn = 'Fragment_%d' % nxt
+            nxt += 1
+            mine = {'stage': stage, 'unknown': 0, 'log': log, 'flag': 1, 'script': name, 'function': fn}
+            frags.append(mine)
+    elif mine is not None:
+        frags.remove(mine)
+        mine = None
+    codes = {}
+    for f in frags:
+        codes[f['function']] = code if f is mine else (old['fragments'].get(f['function']) or {}).get('code', '')
+    aliases = next((p['value'] for p in record_plain(key) if p['kind'] == 'aliases'), [])
+    text = fragments.build(name, [(a['name'], a['location']) for a in aliases], codes, nxt, old.get('tail', ''), old)
+    scripts.save(name, text, folder=folder)
+    got = scripts.compile(name, extra_imports=([folder] if folder else []) + list(extra_imports), out_dir=out_dir)
+    if not got['ok']:
+        return {'ok': False, 'errors': got['errors'], 'log': got['log'], 'script': name}
+    q['file'], q['fragments'] = name, frags
+    entry = next((s for s in shape['scripts'] if s['name'].lower() == name.lower()), None)
+    if entry is None:
+        entry = {'name': name, 'status': 0, 'props': []}
+        shape['scripts'].insert(0, entry)
+    own = [fragments.alias_property(a['name']).lower() for a in aliases]
+    entry['props'] = [p for p in entry['props'] if not p['name'].lower().startswith('alias_') or p['name'].lower() in own]
+    for a in aliases:
+        pn = fragments.alias_property(a['name'])
+        p = next((p for p in entry['props'] if p['name'].lower() == pn.lower()), None)
+        val = [key, '', int(a['id'])]
+        if p is None:
+            entry['props'].append({'name': pn, 'type': 1, 'status': 1, 'value': val})
+        else:
+            p['value'] = val
+    out = record_edit({'key': key, 'set': {'VMAD': shape}, 'label': 'Stage %d fragment' % stage})
+    return dict(out, ok=True, errors=got['errors'], script=name)
 
 
 def script_post(path, body):
@@ -1234,6 +1340,14 @@ def record_plain(fid):
         return GD.text(i, rec.tag, tag, b, src)
     key_of = lambda v: _rkey(v) if v >> 24 == NEW_TOP or v in GD.forms or (v >> 24) < len(GD.plugins) else ''
     out = schema.decode(rec.tag, fields, _rec_name, key_of, text_of)
+    if rec.tag == 'QUST':                   # (each log entry says which fragment runs with it)
+        shape = _vmad_of(fields, 'QUST') or {}
+        runs = {(f['stage'], f['log']): f['function'] for f in (shape.get('quest') or {}).get('fragments', [])}
+        for p in out:
+            if p['kind'] == 'stages':
+                for st in p['value']:
+                    for k, lg in enumerate(st['logs']):
+                        lg['fragment'] = runs.get((st['index'], k), '')
     if key.startswith('+R'):
         out.insert(0, {'path': 'EDID', 'label': 'Editor ID', 'kind': 'text', 'value': changes.get('EDID', '')})
     return out
@@ -1441,6 +1555,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(object_tree())
                 if u.path == '/api/vmad':
                     return self.send(vmad_get(q['key']))
+                if u.path == '/api/quest/fragments':
+                    return self.send(quest_fragments(q['key']))
                 if u.path == '/api/conditions':
                     return self.send(conditions())
                 if u.path == '/api/records':
@@ -1517,7 +1633,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:

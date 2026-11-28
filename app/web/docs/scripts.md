@@ -24,4 +24,11 @@ Papyrus scripts, kept where the Creation Kit keeps them. **World › Scripts** o
 - **Add a script by name**; its properties are listed from its source (dimmed until set). Type a number or text,
   tick a box, or pin a record picked in the Object Window (or the thing selected in the Render Window).
 - Each change is one Undo; clearing a value leaves the script's own default. Save writes it into your plugin.
-- Scripts with quest or dialogue fragments are shown but can't be changed yet.
+- Scripts with dialogue, package or scene fragments are shown but can't be changed yet.
+
+## Stage fragments
+
+- In a quest's **Stages**, each log entry has **Papyrus** (bold when it already runs some): the code that runs
+  when the stage is set. **Compile** (or F7) writes the quest's `QF_` script the Creation Kit's way and compiles
+  it; only when it compiles does the quest change (one Undo). Empty code and Compile takes the fragment away.
+- The quest's aliases are there as `Alias_<name>` (e.g. `Alias_Lydia.GetActorRef()`).

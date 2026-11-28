@@ -52,8 +52,9 @@ function gbDraw(){
         `<div class="wm-row${t.key === GB.tex ? ' on' : ''}" data-tex="${esc(t.key)}"><span>${esc(t.edid)}</span></div>`).join('') || '<div class="empty-note">Loading…</div>'}</div>` : '') +
     (GB.tool === 'tint' ? `<label class="gb-row"><span>Colour</span><input type="color" value="${GB.color}" data-gb="color"></label>` : '') +
     (GB.tool === 'scatter' ? `<label class="gb-row"><span>How thick</span><input type="range" min="1" max="10" value="${GB.density}" data-gb="density"><b>${GB.density}</b></label>` +
-      `<div class="gb-list">${GB.scatter.map((s, n) => `<div class="wm-row"><span>${esc(s.edid)}</span><button class="ib" data-scdel="${n}">${icon('x')}</button></div>`).join('') || '<div class="empty-note">Nothing to scatter yet</div>'}</div>` +
-      `<button data-gb="scadd">${icon('plus')} Add the record picked in the Object Window</button>` : '') +
+      `<div class="gb-list">${GB.scatter.map((s, n) => `<div class="wm-row"><span>${esc(s.edid)}</span>${s.w ? `<em class="gb-w">${s.w}</em>` : ''}<button class="ib" data-scdel="${n}">${icon('x')}</button></div>`).join('') || '<div class="empty-note">Nothing to scatter yet</div>'}</div>` +
+      `<div class="gb-btns"><button data-gb="scgrow" title="The trees, plants and rocks placed in the cells round you, as often as they grow there">What grows here</button>` +
+      `<button data-gb="scadd" title="The record picked in the Object Window">${icon('plus')} Picked record</button></div>` : '') +
     (['raise', 'lower', 'smooth', 'flatten', 'ramp'].includes(GB.tool) ? `<label class="gb-row"><input type="checkbox" data-gb="follow" ${GB.follow ? 'checked' : ''}> Things on the ground move with it</label>` : '') +
     `<div class="gb-row gb-hide" id="gb-hide"></div>` +
     `<div class="note">${esc(notes[GB.tool] || '')}${notes[GB.tool] ? ' · ' : ''}[ ] size · each stroke is one Undo</div>`;
@@ -61,6 +62,8 @@ function gbDraw(){
   for (const b of box.querySelectorAll('[data-tool]')) b.onclick = () => { GB.tool = b.dataset.tool; gbRampClear(); gbSave(); gbDraw(); };
   for (const r of box.querySelectorAll('[data-tex]')) r.onclick = () => { GB.tex = r.dataset.tex; gbSave(); gbDraw(); };
   for (const b of box.querySelectorAll('[data-scdel]')) b.onclick = () => { GB.scatter.splice(+b.dataset.scdel, 1); gbSave(); gbDraw(); };
+  const grow = box.querySelector('[data-gb="scgrow"]');
+  if (grow) grow.onclick = () => gbWhatGrows();
   const add = box.querySelector('[data-gb="scadd"]');
   if (add) add.onclick = () => {
     const tr = $('obj-list').querySelector('tr.on');
@@ -292,7 +295,7 @@ function gbScatter(at){
     const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * GB.size;
     const x = at.x + Math.cos(a) * d, y = at.y + Math.sin(a) * d, z = gbHeight(x, y);
     if (z === null) continue;
-    const pick = GB.scatter[Math.floor(Math.random() * GB.scatter.length)];
+    const pick = gbScatterPick();
     s.items.push({base: pick.key, p: [x, y, z - 4, 0, 0, Math.random() * Math.PI * 2].map(v => Math.round(v * 100) / 100),
                   s: Math.round((0.8 + Math.random() * 0.45) * 100) / 100});
   }
@@ -482,3 +485,35 @@ function heightmapImport(){
   const at = world.findIndex(x => x.label === 'Ground brush');
   world.splice(at + 1, 0, {label: 'Export height map', run: heightmapExport}, {label: 'Import height map…', run: heightmapImport});
 })();
+
+// ---------- Scatter: what grows here ----------
+// The trees, flora and landscape pieces (rocks, shrubs, plants: meshes from the game's landscape folder; not cliffs,
+// mountains or roads) placed in the cells round the brush, kept as often as they occur, so a stroke matches its
+// surroundings: tundra rocks and grass by Whiterun, pines and ferns in the Rift.
+function gbWhatGrows(){
+  const at = GB.hoverPoint || W.cam.position;
+  const count = new Map();
+  for (const c of OUT.cells.values()){
+    if (!c.data || !c.data.things || Math.max(Math.abs(c.x * CELL + CELL / 2 - at.x), Math.abs(c.y * CELL + CELL / 2 - at.y)) > CELL * 1.6) continue;
+    for (const t of c.data.things){
+      if (t.state === 'removed' || t.marker || t.fx || t.actor) continue;
+      const m = (t.model || '').toLowerCase();
+      const grows = t.type === 'TREE' || t.type === 'FLOR' ||
+        (/(^|[\\/])landscape[\\/]/.test(m) && !/mountain|cliff|road|bridge|wall|dirtcliff|rockcliff|snowcliff/.test(m));
+      if (!grows || !t.bkey) continue;
+      const e = count.get(t.bkey) || {key: t.bkey, edid: t.base || t.bkey, w: 0};
+      e.w++; count.set(t.bkey, e);
+    }
+  }
+  const top = [...count.values()].sort((a, b) => b.w - a.w).slice(0, 8);
+  if (!top.length){ toast('Nothing grows in the cells round here to copy: pick records in the Object Window instead'); return; }
+  GB.scatter = top; gbSave(); gbDraw();
+  toast('Scattering what grows here: ' + top.slice(0, 3).map(e => e.edid).join(', ') + (top.length > 3 ? ' and ' + (top.length - 3) + ' more' : ''), 'ok');
+}
+// (picked as often as each grows; things added by hand count once)
+function gbScatterPick(){
+  const total = GB.scatter.reduce((a, s) => a + (s.w || 1), 0);
+  let r = Math.random() * total;
+  for (const s of GB.scatter){ r -= s.w || 1; if (r <= 0) return s; }
+  return GB.scatter[GB.scatter.length - 1];
+}

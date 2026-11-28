@@ -31,6 +31,20 @@ FIDS = {
     'LVLI': dict(_COMMON, LVLD=None, LVLF=None, LLCT=None, LVLO=(4,), LVLG=AT0),
     'COBJ': dict(_COMMON, COCT=None, CNTO=AT0, CTDA='ctda', CIS1=None, CIS2=None, CNAM=AT0, BNAM=AT0, NAM1=None),
     'CONT': dict(_COMMON, COCT=None, CNTO=AT0, SNAM=AT0, QNAM=AT0),
+    # characters: every field seen in the 7,281 NPC_ of the game's plugins
+    'NPC_': dict(_COMMON, ACBS=None, SNAM=AT0, INAM=AT0, VTCK=AT0, TPLT=AT0, RNAM=AT0, DEST=None, DSTD=(8, 12),
+                 DSTF=None, DMDL=None, DMDT=None, DMDS='mods', SPCT=None, SPLO=AT0, WNAM=AT0, ANAM=AT0, ATKR=AT0,
+                 ATKD=(8, 28), ATKE=None, SPOR=AT0, OCOR=AT0, GWOR=AT0, ECOR=AT0, PRKZ=None, PRKR=AT0, COCT=None,
+                 CNTO=AT0, AIDT=None, PKID=AT0, CNAM=AT0, SHRT='lstring', DNAM=None, PNAM=AT0, HCLF=AT0, ZNAM=AT0,
+                 GNAM=AT0, NAM5=None, NAM6=None, NAM7=None, NAM8=None, CSDT=None, CSDI=AT0, CSDC=None, CSCR=AT0,
+                 DOFT=AT0, SOFT=AT0, DPLT=AT0, CRIF=AT0, FTST=AT0, QNAM=None, NAM9=None, NAMA=None, TINI=None,
+                 TINC=None, TINV=None, TIAS=None),
+}
+# the order a type's fields go in (xEdit's), so a field a record didn't have goes where the game expects it
+ORDER = {
+    'NPC_': ('EDID VMAD OBND ACBS SNAM INAM VTCK TPLT RNAM DEST DSTD DSTF SPCT SPLO WNAM ANAM ATKR ATKD ATKE SPOR '
+             'OCOR GWOR ECOR PRKZ PRKR COCT CNTO COED AIDT PKID KSIZ KWDA CNAM FULL SHRT DATA DNAM PNAM HCLF ZNAM '
+             'GNAM NAM5 NAM6 NAM7 NAM8 CSDT CSDI CSDC CSCR DOFT SOFT DPLT CRIF FTST QNAM NAM9 NAMA TINI').split(),
 }
 TYPES = tuple(FIDS)
 
@@ -74,8 +88,42 @@ SHOW = {
     'CONT': [NAME, ('CNTO', 'Contents', 'list', [('item', '<I', 0, 'Item', 'fid'), ('count', '<i', 4, 'Count', 'int')]),
              ('DATA', [('flags', '<B', 0, 'Flags', 'flags', {2: 'Respawns'})])],
 }
-LIST_COUNT = {'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ'}
-LIST_SIZE = {'LVLO': 12, 'CNTO': 8}
+NPC_FLAGS = {0x1: 'Female', 0x2: 'Essential', 0x8: 'Respawns', 0x10: 'Works out its stats', 0x20: 'Unique',
+             0x40: 'Doesn\'t affect stealth', 0x80: 'Level scales with the player', 0x800: 'Protected',
+             0x4000: 'Summonable', 0x10000: 'Doesn\'t bleed', 0x100000: 'Simple actor', 0x20000000: 'Ghost',
+             0x80000000: 'Invulnerable'}
+TEMPLATE_USE = {0x1: 'Traits', 0x2: 'Stats', 0x4: 'Factions', 0x8: 'Spells', 0x10: 'AI data', 0x20: 'AI packages',
+                0x80: 'Base data', 0x100: 'Inventory', 0x200: 'Scripts', 0x400: 'Package list', 0x800: 'Attack data',
+                0x1000: 'Keywords'}
+SKILL_ORDER = ('One-handed', 'Two-handed', 'Archery', 'Block', 'Smithing', 'Heavy armor', 'Light armor', 'Pickpocket',
+               'Lockpicking', 'Sneak', 'Alchemy', 'Speech', 'Alteration', 'Conjuration', 'Destruction', 'Illusion',
+               'Restoration', 'Enchanting')
+SHOW['NPC_'] = [
+    NAME, ('SHRT', 'Short name', 'lstring'),
+    ('ACBS', [('flags', '<I', 0, 'Flags', 'flags', NPC_FLAGS), ('level', '<H', 8, 'Level (÷1000 if it scales)', 'int'),
+              ('minlevel', '<H', 10, 'Lowest level', 'int'), ('maxlevel', '<H', 12, 'Highest level', 'int'),
+              ('speed', '<H', 14, 'Speed (%)', 'int'), ('health', '<h', 20, 'Health +', 'int'),
+              ('magicka', '<h', 4, 'Magicka +', 'int'), ('stamina', '<h', 6, 'Stamina +', 'int'),
+              ('uses', '<H', 18, 'From its template', 'flags', TEMPLATE_USE)]),
+    ('TPLT', 'Template', 'fid'), ('RNAM', 'Race', 'fid'), ('CNAM', 'Class', 'fid'), ('VTCK', 'Voice', 'fid'),
+    ('DOFT', 'Outfit', 'fid'), ('SOFT', 'Sleeping outfit', 'fid'), ('WNAM', 'Skin', 'fid'), ('ZNAM', 'Combat style', 'fid'),
+    ('CRIF', 'Crime faction', 'fid'), ('INAM', 'Death item', 'fid'), ('HCLF', 'Hair colour', 'fid'),
+    ('NAM6', [('height', '<f', 0, 'Height', 'float')]), ('NAM7', [('weight', '<f', 0, 'Weight (0-100)', 'float')]),
+    ('AIDT', [('aggression', '<B', 0, 'Aggression', 'enum', {0: 'Unaggressive', 1: 'Aggressive', 2: 'Very aggressive', 3: 'Frenzied'}),
+              ('confidence', '<B', 1, 'Confidence', 'enum', {0: 'Cowardly', 1: 'Cautious', 2: 'Average', 3: 'Brave', 4: 'Foolhardy'}),
+              ('morality', '<B', 3, 'Morality', 'enum', {0: 'Any crime', 1: 'Violence against enemies', 2: 'Property crime only', 3: 'No crime'}),
+              ('mood', '<B', 4, 'Mood', 'enum', {0: 'Neutral', 1: 'Angry', 2: 'Fear', 3: 'Happy', 4: 'Sad', 5: 'Surprised', 6: 'Puzzled', 7: 'Disgusted'}),
+              ('assistance', '<B', 5, 'Helps', 'enum', {0: 'Nobody', 1: 'Allies', 2: 'Friends and allies'})]),
+    ('DNAM', [('hp', '<H', 36, 'Health', 'int'), ('mp', '<H', 38, 'Magicka', 'int'), ('sp', '<H', 40, 'Stamina', 'int')] +
+             [('skill%d' % n, '<B', n, s, 'int') for n, s in enumerate(SKILL_ORDER)]),
+    ('SNAM', 'Factions', 'list', [('faction', '<I', 0, 'Faction', 'fid'), ('rank', '<b', 4, 'Rank', 'int')]),
+    ('CNTO', 'Inventory', 'list', [('item', '<I', 0, 'Item', 'fid'), ('count', '<i', 4, 'Count', 'int')]),
+    ('PRKR', 'Perks', 'list', [('perk', '<I', 0, 'Perk', 'fid'), ('rank', '<B', 4, 'Rank', 'int')]),
+    ('SPLO', 'Spells', 'fids'), ('PKID', 'AI packages', 'fids'), ('KWDA', 'Keywords', 'fids'),
+]
+LIST_COUNT = {'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SPLO': 'SPCT'}
+LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8}
+ONE_EACH = ('SPLO', 'PKID', 'PNAM')     # (fids lists held one form ID a field, not packed into one)
 
 
 def editable(rtype):
@@ -165,12 +213,25 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
     fields = list(fields)
     specs = {s[0]: s for s in SHOW.get(rtype, [])}
 
-    def put(tag, b, at_end=True):
+    order = ORDER.get(rtype)
+
+    def where(tag):
+        """Where a field the record hasn't got goes: after the last field that comes before it, else at the end."""
+        if not order or tag not in order:
+            return len(fields)
+        before = set(order[:order.index(tag)])
+        at = 0
+        for n, (t, _x) in enumerate(fields):
+            if t in before:
+                at = n + 1
+        return at
+
+    def put(tag, b):
         for n, (t, _x) in enumerate(fields):
             if t == tag:
                 fields[n] = (tag, b)
                 return
-        fields.append((tag, b))
+        fields.insert(where(tag), (tag, b))
     for path, value in changes.items():
         tag, _, member = path.partition('.')
         spec = specs.get(tag)
@@ -196,22 +257,26 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
         elif spec[2] in ('fids', 'list'):
             rows = value
             if spec[2] == 'fids':
-                new = [('KWDA', b''.join(struct.pack('<I', fid_of(k)) for k in rows))] if rows else []
+                ids = [struct.pack('<I', fid_of(k)) for k in rows]
+                new = [(tag, x) for x in ids] if tag in ONE_EACH else ([(tag, b''.join(ids))] if rows else [])
             else:
                 size = LIST_SIZE[tag]
+                old = [b for t, b in fields if t == tag]
                 new = []
-                for row in rows:
-                    b = bytearray(size)
+                for j, row in enumerate(rows):
+                    # (a row starts from the one that stood there, so bytes no column covers stay as they were)
+                    b = bytearray(old[j]) if j < len(old) and len(old[j]) == size else bytearray(size)
                     for name, fmt, off, _lab, mk in spec[3]:
                         v = row.get(name, 0)
                         struct.pack_into(fmt, b, off, fid_of(v) if mk == 'fid' else int(v))
                     new.append((tag, bytes(b)))
-            count_tag = LIST_COUNT[tag]
-            # (the list replaces the old one where it stood; its count field just before it)
-            at = next((n for n, (t, _b) in enumerate(fields) if t in (tag, count_tag)), len(fields))
+            count_tag = LIST_COUNT.get(tag)
+            # (the list replaces the old one where it stood, its count field just before it; else where it goes)
+            at = next((n for n, (t, _b) in enumerate(fields) if t in (tag, count_tag)), None)
             fields = [(t, b) for t, b in fields if t not in (tag, count_tag) and not (tag in ('LVLO', 'CNTO') and t == 'COED')]
-            fmt = '<B' if count_tag == 'LLCT' else '<I'
+            if at is None:
+                at = where(count_tag or tag)
             n = len(rows)
-            block = ([(count_tag, struct.pack(fmt, n))] if n else []) + new
+            block = ([(count_tag, struct.pack('<B' if count_tag == 'LLCT' else '<I', n))] if n and count_tag else []) + new
             fields[at:at] = block
     return fields

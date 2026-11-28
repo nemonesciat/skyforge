@@ -447,6 +447,56 @@ def test_record_changes_round_trip():
         p.close()
 
 
+def test_character_changes_round_trip():
+    """A character's plain fields changed and saved: Lydia's name, level, health, a faction, a perk, inventory, and
+    a spell for a character who had none (its SPCT/SPLO go where the game's order puts them)."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    import schema
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    by = lambda e: next(f for f in g.forms if g.edid(f) == e)
+    lydia = by('HousecarlWhiterun')
+    plain = {i['path']: i for i in server.record_plain(lydia)}
+    assert plain['RNAM']['name'] and plain['ACBS.flags']['value'] & 1      # (a Nord, female)
+    facs = [{'faction': k, 'rank': r} for (k, _n), r in ((e['faction'], e['rank']) for e in plain['SNAM']['value'])]
+    facs.append({'faction': g.key(by('CompanionsFaction')), 'rank': 2})
+    perks = [{'perk': e['perk'][0], 'rank': e['rank']} for e in plain['PRKR']['value']] + [{'perk': g.key(by('Armsman00')), 'rank': 1}]
+    inv = [{'item': g.key(by('IronSword')), 'count': 1}, {'item': g.key(by('Gold001')), 'count': 50}]
+    server.record_edit({'key': g.key(lydia), 'set': {'FULL': 'Lydia the Bold', 'ACBS.level': 30, 'DNAM.hp': 250,
+                                                    'SNAM': facs, 'PRKR': perks, 'CNTO': inv}})
+    # someone with no spells at all gets one
+    plain_npc = next(f for f in g.forms if g.forms[f][1].tag == 'NPC_' and g.forms[f][0] == 0 and
+                     not {i['path']: i for i in server.record_plain(f)}['SPLO']['value'] and g.name(f))
+    flames = g.key(by('Flames'))
+    server.record_edit({'key': g.key(plain_npc), 'set': {'SPLO': [flames]}})
+    espwrite.Writer(g, server.ED, 'People.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'People.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    me = len(g2.plugins) - 1
+    assert g2.forms[lydia][0] == me and g2.forms[plain_npc][0] == me
+    p2 = {i['path']: i for i in server.record_plain(lydia)}
+    assert p2['FULL']['value'] == 'Lydia the Bold' and p2['ACBS.level']['value'] == 30 and p2['DNAM.hp']['value'] == 250
+    assert [(e['faction'][0], e['rank']) for e in p2['SNAM']['value']] == [(f['faction'], f['rank']) for f in facs]
+    assert [(e['perk'][0], e['rank']) for e in p2['PRKR']['value']] == [(p['perk'], p['rank']) for p in perks]
+    assert [(e['item'][0], e['count']) for e in p2['CNTO']['value']] == [(i['item'], i['count']) for i in inv]
+    assert p2['RNAM']['value'] == plain['RNAM']['value'] and p2['DNAM.skill0']['value'] == plain['DNAM.skill0']['value']
+    s2 = {i['path']: i for i in server.record_plain(plain_npc)}
+    assert [k for k, _n in s2['SPLO']['value']] == [flames]
+    i, rec = g2.forms[plain_npc]
+    tags = [t for t, _b in tes4.iter_subrecords(g2.plugins[i].data(rec))]
+    pos = [schema.ORDER['NPC_'].index(t) for t in tags if t in schema.ORDER['NPC_']]
+    assert pos == sorted(pos), tags
+    assert tags.index('SPCT') + 1 == tags.index('SPLO')
+    for p in g2.plugins:
+        p.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

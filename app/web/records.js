@@ -14,6 +14,9 @@ function needPicked(){
 
 function recordPlain(box, r){
   const send1 = async (set, label) => {
+    // (a character's face is made for its race and sex: changing either shows the dark face until it's made again)
+    if (r.type === 'NPC_' && ('RNAM' in set || ('ACBS.flags' in set && ((set['ACBS.flags'] ^ (r.plain.find(f => f.path === 'ACBS.flags') || {}).value) & 1))))
+      toast('Its face in the game is made for the old race and sex: it will look dark until the face is made again (not in Skyforge yet)');
     const got = await post('/api/record/edit', {key: r.key, set, label});
     if (got.error){ fail(got.error); return draw(); }
     if (got.edits) showEdits(got.edits);
@@ -77,8 +80,8 @@ function recordPlain(box, r){
         }
         if (act === 'clear') return send1({[f.path]: ''}, 'Clear ' + f.label.toLowerCase());
         if (act === 'pick'){ const p = needPicked(); if (p) send1({[f.path]: p.key}, f.label); return; }
-        if (act === 'rm') return send1({[f.path]: f.value.filter((_x, j) => j !== +b.dataset.j).map(([k]) => k)}, 'Take away a keyword');
-        if (act === 'add'){ const p = needPicked(); if (p) send1({[f.path]: f.value.map(([k]) => k).concat([p.key])}, 'Add a keyword'); return; }
+        if (act === 'rm') return send1({[f.path]: f.value.filter((_x, j) => j !== +b.dataset.j).map(([k]) => k)}, 'Take out of ' + f.label.toLowerCase());
+        if (act === 'add'){ const p = needPicked(); if (p) send1({[f.path]: f.value.map(([k]) => k).concat([p.key])}, 'Add to ' + f.label.toLowerCase()); return; }
         if (act === 'rmrow') return send1({[f.path]: listValue(f).filter((_x, j) => j !== +b.dataset.j)}, 'Take out of ' + f.label.toLowerCase());
         if (act === 'addrow'){
           const p = needPicked(); if (!p) return;

@@ -9,3 +9,12 @@
 - **Right-click** anything for everything that applies to it: doors (go through, link), people (character
   sheet), containers (contents), and more. **Shift+F** shows your favourite right-click entries.
 - Snapping to the grid and to angles is on the toolbar; it can be switched off.
+
+## Changing records
+
+- Open a record (an item, a leveled list, a recipe, a container or a character) and the **Record** panel shows its
+  fields in words. Each change is one Undo; Save writes it into your plugin.
+- To fill a link (a race, an enchantment, a list entry), pick the record in the **Object Window**, then click the
+  pin or **Add**.
+- **Back to the game's own** takes a record's changes away.
+- Changing a character's race or sex makes their face look dark in the game: Skyforge can't remake faces yet.

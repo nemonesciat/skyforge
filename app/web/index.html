@@ -39,6 +39,7 @@
         <select id="t-angle-step" title="Turn step (degrees)">
           <option>5</option><option>15</option><option selected>45</option><option>90</option>
         </select>
+        <button class="tb" id="t-pieces" title="Line up with pieces: building pieces join their neighbours as they're moved">${layers}</button>
       </div>
       <div class="tgrp">
         <button class="tb" id="t-drop" title="Drop to what's below (End)">${ground}</button>
@@ -55,6 +56,7 @@
       </div>
     </div>
     <div id="placebar"></div>
+    <div id="hint"></div>
     <div id="overlay"><div class="t" id="ov-t"></div><div class="s" id="ov-s"></div></div>
     <div id="welcome"></div>
     <button id="edge-left" class="edge" title="Show the left dock">${chev}</button>
@@ -127,5 +129,6 @@ document.body.innerHTML = document.body.innerHTML.replace(/\$\{(\w+)\}/g, (m, n)
 <script src="/web/ctxmenu.js"></script>
 <script src="/web/dock.js"></script>
 <script src="/web/app.js"></script>
+<script src="/web/handling.js"></script>
 </body>
 </html>

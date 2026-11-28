@@ -192,7 +192,7 @@ function look(){ const d = dir(); W.cam.lookAt(W.cam.position.clone().add(d)); r
 
 function move(dt){
   const k = W.keys;
-  let speed = (k.shift ? 2400 : 700) * dt;
+  let speed = (k.shift ? 2400 : 700) * dt * (W.speed || 1);
   if (W.sprint && k[W.sprint]) speed *= 4;
   // (W and S go the way the view looks, up and down too, as the Workshop flies; A and D slide level)
   const f = dir(), r = new T.Vector3(Math.sin(W.yaw), -Math.cos(W.yaw), 0);
@@ -353,7 +353,7 @@ function controls(el){
   el.addEventListener('wheel', e => {
     e.preventDefault();
     if (W.placing) return placeWheel(e);                                // (placing: the wheel works on what's being placed)
-    W.cam.position.addScaledVector(dir(), -Math.sign(e.deltaY) * (W.keys.shift ? 800 : 200));
+    W.cam.position.addScaledVector(dir(), -Math.sign(e.deltaY) * (W.keys.shift ? 800 : 200) * (W.speed || 1));
   }, {passive: false});
   addEventListener('keydown', e => {                                    // (heard first: Esc while a handle is dragged puts it back)
     if (e.key === 'Escape' && W.dragging && !W.grabbing){ cancelDrag(); e.preventDefault(); e.stopImmediatePropagation(); }   // (G/R's own: grab.js)
@@ -730,9 +730,9 @@ function snapApply(){
   // (say so: a jump nobody explains is a jump nobody can turn off)
   const h = document.getElementById('hint');
   if (h && !W.placing){
-    h.textContent = 'Lined up with a piece beside it. Untick "Line up with pieces" in the toolbar to move freely.';
-    h.style.display = 'block'; clearTimeout(W.snapHintTimer);
-    W.snapHintTimer = setTimeout(() => { if (!W.placing) h.style.display = 'none'; }, 2500);
+    h.textContent = 'Lined up with a piece beside it. Switch off "Line up with pieces" in the toolbar to move freely.';
+    h.classList.add('on'); clearTimeout(W.snapHintTimer);
+    W.snapHintTimer = setTimeout(() => { if (!W.placing) h.classList.remove('on'); }, 2500);
   }
 }
 
@@ -860,12 +860,12 @@ function arrivalFor(g){
 W.place = {yaw: 0, scale: 1, raise: 0};
 function placeHint(){
   const it = W.placing; if (!it) return;
-  const P = W.place, deg = Math.round(P.yaw * 180 / Math.PI * 10) / 10, h = $('#hint');
+  const P = W.place, deg = Math.round(P.yaw * 180 / Math.PI * 10) / 10, h = document.getElementById('hint');
   const now = [`${deg}°`];
   if (P.scale !== 1) now.push(`size ${P.scale}`);
   if (P.raise) now.push(`${P.raise > 0 ? 'up' : 'down'} ${Math.abs(P.raise)}`);
   h.innerHTML = `<b>${esc(it.edid || it.prefab || it.name || 'Placing')}</b> · ${now.join(' · ')}<br><small><kbd>Click</kbd> put it down · <kbd>Wheel</kbd> turn (<kbd>Shift</kbd> 1°) · <kbd>R</kbd> 90° · <kbd>Ctrl+wheel</kbd> size · <kbd>Alt+wheel</kbd> height · <kbd>0</kbd> reset · <kbd>Esc</kbd> stop</small>`;
-  h.style.display = 'block';
+  h.classList.add('on');
 }
 function placeShape(){
   if (W.ghost){
@@ -882,7 +882,7 @@ function placeWheel(e){
   const d = e.deltaY || e.deltaX, up = d < 0 ? 1 : -1;       // (with Shift held, the browser reports the wheel as sideways)
   if (e.ctrlKey) return placeSize(up > 0 ? 1.1 : 1 / 1.1);
   if (e.altKey) return placeRaise(up * (e.shiftKey ? 1 : 8));
-  placeTurn(up * (e.shiftKey ? 1 : +$('#t-angle').value || 15));
+  placeTurn(up * (e.shiftKey ? 1 : (SNAPS_TURN() || 15)));
 }
 function placeKey(e){
   if (e.ctrlKey || e.metaKey || e.altKey) return false;
@@ -928,6 +928,7 @@ async function startPlacing(item){
 
 function stopPlacing(){
   W.placing = null;
+  const h = document.getElementById('hint'); if (h) h.classList.remove('on');
   if (W.ghost){ W.scene.remove(W.ghost); W.ghost = null; }
   W.onPlace(null);
 }

@@ -45,6 +45,7 @@ const MENUS = [
     {label: 'The game\'s lights', checked: () => W.gameLight, run: toggleLight},
     {label: 'Deleted references', checked: () => !!W.show.removed, run: () => toggleShow('removed')},
     {label: 'Show hidden things', run: () => { showHidden(); toast('Everything hidden is shown again'); }},
+    {label: 'Mouse', sub: () => [['skyforge', 'Skyforge'], ['ck', 'Creation Kit'], ['blender', 'Blender']].map(([k, l]) => ({label: l, checked: () => HP.mouse === k, run: () => { HP.mouse = k; hpSave(); toast('Mouse: ' + l); }}))},
     sep,
     {label: 'Theme', sub: () => Object.entries(THEMES).map(([k, t]) => ({label: t.name, checked: () => (themePrefs().theme || 'frost') === k, run: () => setTheme({theme: k})}))
       .concat([sep, {label: 'Your own…', run: preferences}])},
@@ -330,10 +331,23 @@ async function startPlace(key){
   const r = await get('/api/record?key=' + encodeURIComponent(key));
   if (!r.placeable){ toast((r.edid || key) + ' isn\'t something that stands in the world'); return; }
   startPlacing({key: r.key, bkey: r.key, model: r.model, type: r.type, actor: r.type === 'NPC_'});
-  $('placebar').innerHTML = `${icon('plus')}<span>Placing <b>${esc(r.edid || key)}</b>: click where it goes · wheel turns · Esc stops</span>`;
+  $('placebar').innerHTML = `${icon('plus')}<span>Placing <b>${esc(r.edid || key)}</b>: click where it goes · wheel turns · Esc stops</span>` +
+    `<label title="Keep it in hand to place many"><input type="checkbox" id="pb-stamp" ${HP.stamp ? 'checked' : ''}> Stamp</label>` +
+    `<label title="Each one turned a new way"><input type="checkbox" id="pb-turn" ${HP.stampTurn ? 'checked' : ''}> Random turn</label>`;
   $('placebar').classList.add('on');
+  $('pb-stamp').onchange = e => { HP.stamp = e.target.checked; hpSave(); };
+  $('pb-turn').onchange = e => { HP.stampTurn = e.target.checked; hpSave(); };
 }
-W.onPlace = (item, p, s) => { $('placebar').classList.remove('on'); if (!item) return; stopPlacing(); placeBase(item.bkey, p, s); };
+W.onPlace = (item, p, s) => {
+  if (!item){ $('placebar').classList.remove('on'); return; }
+  // (stamping: it stays in hand, turned a new way each time when Random turn is on, until Esc)
+  if (typeof HP !== 'undefined' && HP.stamp){
+    placeBase(item.bkey, p, s);
+    if (HP.stampTurn){ W.place.yaw = Math.random() * Math.PI * 2; placeShape(); }
+    return;
+  }
+  $('placebar').classList.remove('on'); stopPlacing(); placeBase(item.bkey, p, s);
+};
 W.onDropItem = (key, e) => {
   const h = hitThing(e);
   if (!h){ toast('Drop it onto something in the view: it lands where it touches'); return; }
@@ -397,14 +411,17 @@ function viewEntries(key, point){
 // ---------- toolbar ----------
 for (const b of document.querySelectorAll('#toolbar [data-mode]')) b.onclick = () => tool(b.dataset.mode);
 function tool(m){ setMode(m); for (const b of document.querySelectorAll('#toolbar [data-mode]')) b.classList.toggle('on', b.dataset.mode === m); }
-const SNAPS = Object.assign({grid: false, angle: false, gstep: 64, astep: 45}, JSON.parse(localStorage.getItem('skyforge-snap') || '{}'));
+const SNAPS = Object.assign({grid: false, angle: false, gstep: 64, astep: 45, pieces: true}, JSON.parse(localStorage.getItem('skyforge-snap') || '{}'));
+function SNAPS_TURN(){ return SNAPS.angle ? SNAPS.astep : 15; }
 function snapToggles(){
   setSnap(SNAPS.grid ? SNAPS.gstep : 0, SNAPS.angle ? SNAPS.astep : 0);
   $('t-grid').classList.toggle('on', SNAPS.grid); $('t-angle').classList.toggle('on', SNAPS.angle);
+  W.snapPieces = SNAPS.pieces; $('t-pieces').classList.toggle('on', SNAPS.pieces);
   $('t-grid-step').value = SNAPS.gstep; $('t-angle-step').value = SNAPS.astep;
   localStorage.setItem('skyforge-snap', JSON.stringify(SNAPS));
 }
 $('t-grid').onclick = () => { SNAPS.grid = !SNAPS.grid; snapToggles(); };
+$('t-pieces').onclick = () => { SNAPS.pieces = !SNAPS.pieces; snapToggles(); toast(SNAPS.pieces ? 'Building pieces line up with their neighbours' : 'Pieces move freely'); };
 $('t-angle').onclick = () => { SNAPS.angle = !SNAPS.angle; snapToggles(); };
 $('t-grid-step').onchange = () => { SNAPS.gstep = +$('t-grid-step').value; SNAPS.grid = true; snapToggles(); };
 $('t-angle-step').onchange = () => { SNAPS.astep = +$('t-angle-step').value; SNAPS.angle = true; snapToggles(); };
@@ -465,8 +482,11 @@ setInterval(() => {
 const deg = r => Math.round(r * 180 / Math.PI * 100) / 100;
 async function showRecord(key, thing){
   const body = $('rec-body');
+  if (key.startsWith('+') && !thing){ const g = W.byKey.get(key); thing = g && g.userData.thing; }
   try {
-    const r = await get('/api/record?key=' + encodeURIComponent(key));
+    // (a thing placed since the last Save has no record of its own yet: its base, with its place)
+    const r = await get('/api/record?key=' + encodeURIComponent(key.startsWith('+') && thing ? thing.bkey : key));
+    if (key.startsWith('+')){ r.key = key; r.type = (r.type === 'NPC_' ? 'ACHR' : 'REFR'); r.plugin = 'new, not saved yet'; }
     const name = r.name ? esc(r.name) : '';
     let html = `<div class="rc-head"><span class="badge">${esc(r.type)}</span><div><div class="rc-t">${esc(r.edid || name || r.key)}</div>` +
       `<div class="rc-s">${name && r.edid ? name + ' · ' : ''}<span class="mono" data-copy="${esc(r.key)}" title="Copy">${esc(r.key)}</span> · ${esc(r.plugin)}</div></div></div>`;
@@ -579,6 +599,10 @@ async function preferences(){
     `<span class="lab">Theme</span><div class="swatches">${Object.entries(THEMES).map(([k, t]) => sw(k, t)).join('')}${sw('own', Object.assign({}, own, {name: 'Your own'}))}</div>` +
     `<span class="lab">Your own</span><div class="owncolors">${['bg', 'panel', 'panel2', 'line', 'text', 'muted', 'accent', 'gold'].map(c => `<label><input type="color" data-c="${c}" value="${own[c]}">${c}</label>`).join('')}</div>` +
     `<span class="lab">Text size</span><input type="range" id="pf-size" min="11" max="17" value="${p.size || 13}">` +
+    `<span class="lab">Mouse</span><select id="pf-mouse"><option value="skyforge">Skyforge: right-drag looks, drag draws a box</option>` +
+    `<option value="ck">Creation Kit: drag a thing to slide it, Z+drag raises, right-drag turns</option>` +
+    `<option value="blender">Blender: middle-drag circles, G and R grab and turn</option></select>` +
+    `<span class="lab">Camera speed</span><input type="range" id="pf-speed" min="0.25" max="4" step="0.25" value="${HP.speed || 1}">` +
     `<span class="lab">Calm motion</span><label><input type="checkbox" id="pf-calm" ${p.calm ? 'checked' : ''}> No animations</label>` +
     `</div>`;
   for (const b of box.querySelectorAll('.sw')) b.onclick = () => {
@@ -590,6 +614,9 @@ async function preferences(){
   };
   box.querySelector('#pf-size').oninput = e => setTheme({size: +e.target.value});
   box.querySelector('#pf-calm').onchange = e => setTheme({calm: e.target.checked});
+  box.querySelector('#pf-mouse').value = HP.mouse;
+  box.querySelector('#pf-mouse').onchange = e => { HP.mouse = e.target.value; hpSave(); };
+  box.querySelector('#pf-speed').oninput = e => { HP.speed = W.speed = +e.target.value; hpSave(); };
   await dialog({title: 'Preferences', body: box, width: 600, buttons: [['Done', true, true]]});
 }
 
@@ -599,6 +626,8 @@ function keysHelp(){
     ['F', 'Focus on the selection'], ['End', 'Drop to what\'s below'], ['H / Shift+H', 'Hide / show hidden'], ['M', 'Markers'],
     ['Ctrl+C / Ctrl+V', 'Copy / paste at the mouse'], ['Ctrl+D', 'Duplicate'], ['Del', 'Delete'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
     ['Ctrl+S / Ctrl+Shift+S', 'Save / Save As'], ['Ctrl+O', 'File › Data'], ['Ctrl+K', 'Open a place by name'],
+    ['G / R', 'Grab: move or turn with the mouse (X Y Z axis, type a number)'], ['Arrows, PgUp, PgDn', 'Nudge (Shift ×16)'],
+    ['Ctrl+← / Ctrl+→', 'Nudge-turn'], ['Ctrl+G / Ctrl+Shift+G', 'Group / ungroup'],
     ['Right-click', 'Everything for what\'s under the mouse'], ['Shift+F', 'Your favourite right-click entries'], ['F11', 'Full view']];
   dialog({title: 'Keys and mouse', width: 520, body: '<div class="keys" style="grid-template-columns:auto 1fr">' + rows.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('') + '</div>'});
 }

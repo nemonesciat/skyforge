@@ -141,3 +141,14 @@ function cmFavourites(e, entries){
   if (!list.length){ toast('No favourites here yet: hover an entry in a right-click menu and press its star'); return; }
   cmShow(e, list, {plain: true, title: 'Favourites'});
 }
+
+// no browser menu (Back, Reload, Print…) anywhere in Skyforge (as in MWWS). The Render Window opens its menu as the
+// button comes up, so the browser's right-click lands on that new menu, not the view. Text boxes and selected text
+// keep it, for Copy and Paste.
+document.addEventListener('contextmenu', e => {
+  const t = e.target;
+  if (t.closest && t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+  const s = getSelection();
+  if (s && !s.isCollapsed && String(s).trim()) return;
+  e.preventDefault();
+});

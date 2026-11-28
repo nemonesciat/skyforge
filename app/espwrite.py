@@ -849,8 +849,112 @@ class Writer:
                 f.write(chunk)
         os.replace(tmp, self.path)
         seq = self._write_seq()
+        voices = self._write_voices()
         return {'path': self.path, 'backup': backup, 'masters': self.masters, 'new': len(self.made),
-                'changed': len(self.changed), 'warnings': self.warnings, 'seq': seq}
+                'changed': len(self.changed), 'warnings': self.warnings, 'seq': seq, 'voices': voices}
+
+    # ---------- silent voice files: a line with no sound passes in a blink in game ----------
+    VOICE_RATE = 22050
+
+    def _rec_of(self, local):
+        """(tag, fields) of a form as this plugin numbers it: its own (in the tree) or a master's (the load order)."""
+        hit = self.byform.get(local)
+        if hit:
+            return hit[0].tag, dict(tes4.iter_subrecords(hit[0].data()))
+        idx = local >> 24
+        if idx >= len(self.masters):
+            return None, {}
+        g = (self.gd.names.index(self.masters[idx].lower()) << 24) | (local & 0xFFFFFF)
+        if g not in self.gd.forms:
+            return None, {}
+        i, rec = self.gd.forms[g]
+        fn = lambda v: self.local(self.gd.to_global(i, v)) if v else 0
+        out = {}
+        for t, b in tes4.iter_subrecords(self.gd.plugins[i].data(rec)):
+            if t in ('EDID', 'VTCK', 'TPLT', 'ACBS') and t not in out:
+                out[t] = fidmap.field(rec.tag, t, b, fn) if t in ('VTCK', 'TPLT') else b
+        return rec.tag, out
+
+    def _voice_of(self, local, depth=4):
+        """A person's voice type's editor ID (following a template that gives its traits), or None."""
+        tag, f = self._rec_of(local)
+        if tag != 'NPC_' or depth == 0:
+            return None
+        acbs = f.get('ACBS', b'')
+        uses_traits = len(acbs) >= 20 and struct.unpack_from('<H', acbs, 18)[0] & 0x1
+        if uses_traits and f.get('TPLT'):
+            got = self._voice_of(struct.unpack('<I', f['TPLT'])[0], depth - 1)
+            if got:
+                return got
+        if f.get('VTCK'):
+            vt, vf = self._rec_of(struct.unpack('<I', f['VTCK'])[0])
+            return tes4.zstr(vf.get('EDID', b'')) or None
+        return None
+
+    def _write_voices(self):
+        """For every response of this plugin whose speaker is known (GetIsID <someone>, or its speaker), a silent
+        .wav for each line where the game looks for it: Sound\\Voice\\<plugin>\\<voice type>\\<quest editor ID,
+        10>_<topic editor ID, 15>_<form ID, mod byte 00>_<line>.wav, a little longer the more it says. A file
+        Skyforge didn't make (its list: cache/voice-made.json) is never written over."""
+        import json
+        top = next((t for t in self.tree.tops if t.label == plugintree.type_label('DIAL')), None)
+        if top is None:
+            return 0
+        own = len(self.masters) << 24
+        made_list = os.path.join(home.HOME, 'cache', 'voice-made.json')
+        try:
+            made = set(json.load(open(made_list)))
+        except (OSError, ValueError):
+            made = set()
+        base = os.path.join(os.path.dirname(self.path), 'Sound', 'Voice', self.name)
+        n_written = 0
+        dial = None
+        for k in top.kids:
+            if k.__class__ is not plugintree.Group:
+                dial = k
+                continue
+            if k.gtype != tes4.G_TOPIC_CHILDREN or dial is None:
+                continue
+            df = dict(tes4.iter_subrecords(dial.data()))
+            topic = tes4.zstr(df.get('EDID', b''))[:15]
+            qn = struct.unpack('<I', df['QNAM'])[0] if len(df.get('QNAM', b'')) == 4 else 0
+            quest = tes4.zstr(self._rec_of(qn)[1].get('EDID', b''))[:10] if qn else ''
+            for info in k.kids:
+                if info.__class__ is plugintree.Group or info.formid & 0xFF000000 != own:
+                    continue                    # (only this plugin's own responses get files)
+                fields = list(tes4.iter_subrecords(info.data()))
+                speakers = []
+                for t, b in fields:
+                    if t == 'CTDA' and len(b) >= 16 and struct.unpack_from('<H', b, 8)[0] == 72 and b[0] >> 5 == 0:
+                        speakers.append(struct.unpack_from('<I', b, 12)[0])
+                    elif t == 'ANAM' and len(b) == 4:
+                        speakers.append(struct.unpack('<I', b)[0])
+                voices = {v for v in (self._voice_of(s) for s in speakers) if v}
+                lines = []
+                for t, b in fields:
+                    if t == 'TRDT' and len(b) >= 13:
+                        lines.append([b[12], ''])
+                    elif t == 'NAM1' and lines:
+                        lines[-1][1] = tes4.zstr(b)
+                for voice in voices:
+                    folder = os.path.join(base, voice)
+                    for num, text in lines:
+                        path = os.path.join(folder, '%s_%s_%08X_%d.wav' % (quest, topic, info.formid & 0xFFFFFF, num or 1))
+                        if os.path.exists(path) and path.lower() not in made:
+                            continue
+                        os.makedirs(folder, exist_ok=True)
+                        secs = min(20.0, 1.2 + len(text) / 14.0)
+                        frames = int(self.VOICE_RATE * secs)
+                        with open(path, 'wb') as f:
+                            f.write(struct.pack('<4sI4s4sIHHIIHH4sI', b'RIFF', 36 + frames * 2, b'WAVE', b'fmt ', 16, 1, 1,
+                                                self.VOICE_RATE, self.VOICE_RATE * 2, 2, 16, b'data', frames * 2))
+                            f.write(bytes(frames * 2))
+                        made.add(path.lower())
+                        n_written += 1
+        if n_written:
+            os.makedirs(os.path.dirname(made_list), exist_ok=True)
+            json.dump(sorted(made), open(made_list, 'w'))
+        return n_written
 
     def _write_seq(self):
         """Data\\SEQ\\<plugin>.seq: the form IDs (as this plugin numbers them) of its quests that start with the game,

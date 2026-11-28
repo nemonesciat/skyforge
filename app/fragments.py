@@ -82,5 +82,21 @@ def build(name, aliases, fragments, nxt, tail='', old=None):
     return text + (tail if tail.strip() else '\n')
 
 
+def build_info(name, fragments, nxt, tail='', old=None):
+    """A response's fragment script, the CK's way: extends TopicInfo, each fragment given the speaker
+    (akSpeakerRef, and akSpeaker as an Actor)."""
+    old = old or {'fragments': {}}
+    out = [BEGIN, ';NEXT FRAGMENT INDEX %d' % nxt, 'Scriptname %s Extends TopicInfo Hidden' % name, '']
+    for fn, code in fragments.items():
+        block = (old['fragments'].get(fn) or {}).get('block')
+        if not (block and CODE.search(block)):
+            block = ('Function %s(ObjectReference akSpeakerRef)\nActor akSpeaker = akSpeakerRef as Actor\n'
+                     ';BEGIN CODE\n\n;END CODE\nEndFunction' % fn)
+        out.append(_fragment(fn, code, block))
+    out.append(END)
+    text = '\n'.join(out)
+    return text + (tail if tail.strip() else '\n')
+
+
 def alias_property(alias_name):
     return 'Alias_' + re.sub(r'\W', '_', alias_name)

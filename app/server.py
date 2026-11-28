@@ -1149,6 +1149,100 @@ def quest_fragments(key):
          'code': (parsed['fragments'].get(f['function']) or {}).get('code', '')} for f in q.get('fragments', [])]}
 
 
+def _info_shape(key):
+    """(a response's scripts as they are now, with its fragments; its form ID's low part or None)."""
+    if key.startswith('+R'):
+        e = _new_rec(key)
+        if e['_type'] != 'INFO':
+            raise ValueError('That isn\'t a response.')
+        shape = e.get('VMAD') or _vmad_of(_global_fields(GD.from_key(e['_from'])), 'INFO')
+        if not e.get('VMAD') and e.get('_only') is not None and 'VMAD' not in e['_only']:
+            shape = {'version': 5, 'objfmt': 2, 'scripts': []}      # (made from a template: its scripts not taken)
+        return shape, None
+    fid = GD.from_key(key)
+    if GD.forms[fid][1].tag != 'INFO':
+        raise ValueError('That isn\'t a response.')
+    ch = ED.records.get('%' + key, {})
+    shape = ch['VMAD'] if 'VMAD' in ch else _vmad_of(_global_fields(fid), 'INFO')
+    if shape is None:
+        raise ValueError('This response\'s script data can\'t be read.')
+    return shape, fid & 0xFFFFFF
+
+
+def _info_script_name(key, shape, low):
+    i = shape.get('info') or {}
+    if i.get('file'):
+        return i['file']
+    if low is not None:
+        return 'TIF__%08X' % low
+    # (an unsaved new response has no form ID yet: a name of its own that won't come round again)
+    return 'TIF__SF%08X' % (int(time.time() * 1000) & 0xFFFFFFFF)
+
+
+def info_fragments(key):
+    """A response's Begin and End fragments: {script, begin: {function, code} | None, end, missing (no source)}."""
+    shape, low = _info_shape(key)
+    name = _info_script_name(key, shape, low)
+    i = shape.get('info') or {}
+    try:
+        parsed = fragments.parse(scripts.read(name)['text'])
+        missing = False
+    except scripts.ScriptError:
+        parsed, missing = {'fragments': {}}, bool(i.get('begin') or i.get('end'))
+    out = {'script': name, 'missing': missing}
+    for w in ('begin', 'end'):
+        f = i.get(w)
+        out[w] = {'function': f['function'], 'code': (parsed['fragments'].get(f['function']) or {}).get('code', '')} if f else None
+    return out
+
+
+def info_fragment_set(body, folder=None, extra_imports=(), out_dir=None):
+    """A response's Begin or End fragment ({key, which, code}; no code takes it away): its TIF__ script written the
+    CK's way, saved and compiled; only when it compiles does the response change (one Undo)."""
+    key, which, code = body['key'], body['which'], body.get('code', '')
+    if which not in ('begin', 'end'):
+        raise ValueError('Begin or end?')
+    try:
+        scripts.ready(extra_imports=([folder] if folder else []) + list(extra_imports))
+    except scripts.ScriptError as e:
+        raise ValueError(str(e))
+    shape, low = _info_shape(key)
+    shape = copy.deepcopy(shape)
+    name = _info_script_name(key, shape, low)
+    i = shape.setdefault('info', {'extra': 2, 'flags': 0, 'file': name})
+    try:
+        old = fragments.parse(scripts.read(name)['text'])
+    except scripts.ScriptError:
+        if i.get('begin') or i.get('end'):
+            raise ValueError('%s\'s source isn\'t here: unpack the game\'s sources first (Scripts panel).' % name)
+        old = {'fragments': {}, 'next': 0, 'tail': ''}
+    nxt = old.get('next', 0)
+    if code.strip():
+        if not i.get(which):
+            i[which] = {'unknown': 1, 'script': name, 'function': 'Fragment_%d' % nxt}
+            nxt += 1
+    else:
+        i.pop(which, None)
+    codes = {}
+    for w in ('begin', 'end'):
+        if i.get(w):
+            fn = i[w]['function']
+            codes[fn] = code if w == which else (old['fragments'].get(fn) or {}).get('code', '')
+    text = fragments.build_info(name, codes, nxt, old.get('tail', ''), old)
+    scripts.save(name, text, folder=folder)
+    got = scripts.compile(name, extra_imports=([folder] if folder else []) + list(extra_imports), out_dir=out_dir)
+    if not got['ok']:
+        return {'ok': False, 'errors': got['errors'], 'log': got['log'], 'script': name}
+    i['file'] = name
+    if not any(s['name'].lower() == name.lower() for s in shape['scripts']):
+        shape['scripts'].insert(0, {'name': name, 'status': 0, 'props': []})
+    if not (i.get('begin') or i.get('end')):
+        shape.pop('info', None)
+        shape['scripts'] = [s for s in shape['scripts'] if s['name'].lower() != name.lower()]
+    out = record_edit({'key': key, 'set': {'VMAD': shape}, 'label': 'Response fragment'})
+    return dict(out, ok=True, errors=got['errors'], script=name)
+
+
 def quest_fragment_set(body, folder=None, extra_imports=(), out_dir=None):
     """One stage's log entry's fragment ({key, stage, log, code}; no code takes it away): the quest's fragment
     script written the CK's way (its aliases' properties, every fragment), saved and compiled; only when it
@@ -1227,7 +1321,8 @@ SUBTYPES = {b'CUST': 'Topic', b'HELO': 'Hello', b'IDLE': 'Idle chatter', b'GBYE'
             b'AGRE': 'Agree', b'REFU': 'Refuse', b'SHOW': 'Show', b'FFGP': 'Friendly fire', b'SCEN': 'Scene',
             b'FMFF': 'Follower: make a decision', b'FMTR': 'Follower: trade', b'FMWT': 'Follower: wait',
             b'FMBF': 'Follower: commands', b'BRIB': 'Bribe', b'INTI': 'Intimidate', b'PERS': 'Persuade',
-            b'NOTI': 'Noticed', b'LOCT': 'Lost'}
+            b'NOTI': 'Noticed', b'LOCT': 'Lost', b'TAUT': 'Taunt', b'POAT': 'Power attack', b'BLOC': 'Block',
+            b'ALIL': 'Alert idle', b'NOTA': 'Notices', b'LOIL': 'Lost idle', b'NORM': 'Back to normal', b'ALKL': 'Ally killed'}
 _said = {}          # {id(GD): {NPC_ form: [INFO forms]}}: lines conditioned on a person (GetIsID) or spoken by them
 
 
@@ -1298,9 +1393,7 @@ def npc_dialogue(key):
             else:
                 quest = tp['QNAM']['value']
                 edid = GD.edid(GD.from_key(tk))
-            sub = b''
-            if not tk.startswith('+R'):
-                sub = GD.fields(GD.from_key(tk)).get('SNAM', b'')
+            sub = GD.fields(GD.from_key(_new_rec(tk)['_from'] if tk.startswith('+R') else tk)).get('SNAM', b'')
             topics[tk] = {'topic': tk, 'player': tp['FULL']['value'], 'edid': edid,
                           'kind': SUBTYPES.get(sub, sub.decode('latin-1', 'replace').strip('\0_')) if sub else 'Topic',
                           'quest': _rec_name(_rfid(quest)) if quest else '', 'lines': []}
@@ -1344,11 +1437,11 @@ def dialogue_add(body):
     """A new line for a person ({npc, player, says}; topic: a topic key to add a response to instead): what the CK
     makes, as one Undo: the plugin's dialogue quest (once), a top-level branch, its topic (what the player says),
     and the response (what they answer), only when talking to this person (GetIsID)."""
-    npc = _person(body['npc'])
+    npc = _person(body['npc']) if body.get('npc') else None       # (none: a response for anyone the topic reaches)
     says = (body.get('says') or '').strip()
     if not says:
         raise ValueError('What do they say?')
-    changes = {}
+    changes = dict(body.get('_changes') or {})
     topic = body.get('topic')
     if not topic:
         player = (body.get('player') or '').strip()
@@ -1357,7 +1450,7 @@ def dialogue_add(body):
         quest, made = _dialogue_quest()
         changes.update(made)
         n = len([e for e in ED.records.values() if e.get('_type') == 'DIAL']) + 1
-        stem = re.sub(r'\W', '', _rec_name(_rfid(npc)) or 'Someone')[:20] + 'Topic'
+        stem = re.sub(r'\W', '', (_rec_name(_rfid(npc)) if npc else '') or 'Someone')[:20] + 'Topic'
         tedid, k = stem + '%02d' % n, n
         while _edid_taken(tedid):
             k += 1
@@ -1377,9 +1470,54 @@ def dialogue_add(body):
     changes['%' + info] = {'_from': info_tpl, '_type': 'INFO', 'EDID': '', '_topic': topic,
                            '_only': ['ENAM', 'CNAM', 'TRDT', 'NAM1', 'NAM2', 'NAM3'], 'ENAM.flags': 0,
                            'TRDT': [{'emotion': 0, 'value': 50, 'number': 1, 'flags': 0, 'text': says, 'notes': '', 'edits': ''}],
-                           'CTDA': [cond]}
+                           'CTDA': [cond] if npc else []}
     ED.apply('Dialogue: ' + says[:30], changes)
     return {'edits': ED.summary(), 'info': info, 'topic': topic}
+
+
+def topic_view(key):
+    """A topic's responses, the unsaved ones and changes included: [{info, lines, conds (a short summary), new,
+    changed}], in the order the game keeps them."""
+    if key.startswith('+R'):
+        infos = []
+    else:
+        infos = [GD.key(f) for f in GD.topic_infos.get(GD.from_key(key), {})]
+    infos += [k[1:] for k, e in ED.records.items() if e.get('_type') == 'INFO' and e.get('_topic') == key and k[1:] not in infos]
+    out = []
+    for ik in infos:
+        p = {x['path']: x for x in record_plain(ik)}
+        conds = p['CTDA']['value'] if 'CTDA' in p else []
+        out.append({'info': ik, 'lines': [r['text'] for r in p['TRDT']['value']] if 'TRDT' in p else [],
+                    'conds': ['%s%s' % (c['name'], (' ' + c['p1'][1]) if isinstance(c.get('p1'), list) and c['p1'][1] else '')
+                              for c in conds[:3]] + (['…'] if len(conds) > 3 else []),
+                    'new': ik.startswith('+R'), 'changed': '%' + ik in ED.records})
+    return {'topic': key, 'responses': out}
+
+
+def dialogue_greeting(body):
+    """What a person says when you talk to them ({npc, says}): a response in the plugin's own Hello topic (made
+    once, in its dialogue quest), only for this person. One Undo."""
+    npc = _person(body['npc'])
+    says = (body.get('says') or '').strip()
+    if not says:
+        raise ValueError('What do they say?')
+    quest, changes = _dialogue_quest()
+    hello = None
+    for k, e in list(ED.records.items()) + list(changes.items()):
+        if e.get('_type') == 'DIAL' and e.get('_hello'):
+            hello = k[1:]
+    base = re.sub(r'\W', '', os.path.splitext(ACTIVE or 'Skyforge')[0]) or 'Skyforge'
+    if hello is None:                       # (one saved before: the plugin's own Hello topic by its editor ID)
+        f = next((f for f in GD.forms if GD.forms[f][1].tag == 'DIAL' and GD.edid(f) == base + 'Hello'), None)
+        hello = GD.key(f) if f is not None else None
+    if hello is None:
+        tpl = _template('DIAL', lambda f, i, rec: GD.plugins[i].fields(rec).get('SNAM') == b'HELO')
+        hello = ED.new_record_key()
+        base = re.sub(r'\W', '', os.path.splitext(ACTIVE or 'Skyforge')[0]) or 'Skyforge'
+        changes['%' + hello] = {'_from': tpl, '_type': 'DIAL', 'EDID': base + 'Hello', 'QNAM': quest, '_hello': True,
+                                '_only': ['PNAM', 'DATA', 'SNAM', 'TIFC']}
+    got = dialogue_add({'npc': npc, 'topic': hello, 'says': says, '_changes': changes})
+    return got
 
 
 def dialogue_line(body):
@@ -1740,8 +1878,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(object_tree())
                 if u.path == '/api/vmad':
                     return self.send(vmad_get(q['key']))
+                if u.path == '/api/topic':
+                    return self.send(topic_view(q['key']))
                 if u.path == '/api/dialogue':
                     return self.send(npc_dialogue(q['key']))
+                if u.path == '/api/info/fragments':
+                    return self.send(info_fragments(q['key']))
                 if u.path == '/api/quest/fragments':
                     return self.send(quest_fragments(q['key']))
                 if u.path == '/api/conditions':
@@ -1820,7 +1962,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/dialogue/add': dialogue_add, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/dialogue/add': dialogue_add, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:

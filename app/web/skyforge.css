@@ -485,3 +485,8 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 .dtab.on{color:var(--accent2);border-bottom-color:var(--gold);max-width:200px}
 .dtab-menu{margin-left:auto;align-self:center}
 .panel.intab>.ph{display:none}
+.dlg-btns{display:flex;gap:6px}
+.tpc-r{border:1px solid var(--line);border-radius:5px;padding:4px 7px;margin-bottom:4px;font-size:12px;cursor:pointer}
+.tpc-r:hover{background:var(--hover)}
+.tpc-r.new{border-color:var(--accent)}
+.tpc-r small{display:block;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -28,7 +28,8 @@ async function dialogueCard(key, focus){
       `<button class="rp-add" data-act="more" data-topic="${esc(t.topic)}">${icon('plus')} Another answer</button></div>`).join('') :
       `<div class="empty-note">No lines of their own yet (lines for their voice or faction aren't listed here).</div>`) +
     `<div class="dlg-add"><input class="dlg-pl" placeholder="The player says…"><textarea class="dlg-np" rows="2" placeholder="${who} answers… (Enter adds it)"></textarea>` +
-    `<button data-act="add">${icon('plus')} Add a line</button></div></div>`;
+    `<div class="dlg-btns"><button data-act="add">${icon('plus')} Add a line</button>` +
+    `<button data-act="greet" title="What they say when you talk to them (a Hello line)">${icon('person')} Greeting</button></div></div></div>`;
   for (const a of card.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
   const grow = ta => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
   for (const ta of card.querySelectorAll('textarea[data-info]')){
@@ -56,6 +57,15 @@ async function dialogueCard(key, focus){
   np.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); pressing(add, () => doAdd()); } };
   pl.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); np.focus(); } };
   for (const b of card.querySelectorAll('[data-act=more]')) b.onclick = () => doAdd(b.dataset.topic);
+  card.querySelector('[data-act=greet]').onclick = async () => {
+    const says = np.value.trim() || await askText('Greeting', d.name + ' says, when you talk to them');
+    if (!says) return;
+    const got = await post('/api/dialogue/greeting', {npc: d.npc, says});
+    if (got.error) return fail(got.error);
+    showEdits(got.edits);
+    toast('Greeting added: it\'s in your plugin when you Save', 'ok');
+    dialogueCard(key);
+  };
   if (focus){ card.scrollIntoView({block: 'nearest'}); pl.focus(); }
 }
 
@@ -76,3 +86,117 @@ async function dialogueCard(key, focus){
   };
 }
 const DLG_FOCUS = {on: false};
+
+// ---------- a response's spoken lines in the Record panel (schema 'responses': TRDT + text, notes, edits) ----------
+const EMOTION = ['Neutral', 'Anger', 'Disgust', 'Fear', 'Sad', 'Happy', 'Surprise', 'Puzzled'];
+RP_KINDS.responses = (el, f, r, send) => {
+  const rows = f.value;
+  const save = (v, label) => send({[f.path]: v}, label);
+  el.innerHTML = rows.map((ln, j) => `<div class="qs" data-j="${j}"><textarea data-f="text" rows="2" placeholder="What they say">${esc(ln.text)}</textarea>` +
+    `<div class="rp-cl"><select data-f="emotion" title="Emotion">${EMOTION.map((e, k) => `<option value="${k}" ${k === ln.emotion ? 'selected' : ''}>${e}</option>`).join('')}</select>` +
+    `<input type="number" data-f="value" value="${ln.value}" min="0" max="100" title="How strongly (0-100)" style="width:56px">` +
+    `<input data-f="notes" value="${esc(ln.notes)}" placeholder="Notes for the voice actor" style="flex:1;min-width:80px">` +
+    `<button class="ib" data-act="rm" title="Take the line out">${icon('x')}</button></div></div>`).join('') +
+    `<button class="rp-add" data-act="add">${icon('plus')} Line</button>`;
+  for (const x of el.querySelectorAll('[data-f]')){
+    x.onkeydown = e => { if (e.key === 'Enter' && x.tagName === 'INPUT') x.blur(); };
+    x.onchange = () => {
+      const j = +x.closest('[data-j]').dataset.j, v = qCopy(rows), fd = x.dataset.f;
+      v[j][fd] = fd === 'emotion' || fd === 'value' ? (parseInt(x.value) || 0) : x.value;
+      return save(v, 'Line ' + (j + 1));
+    };
+  }
+  for (const b of el.querySelectorAll('[data-act]')) b.onclick = () => {
+    const v = qCopy(rows);
+    if (b.dataset.act === 'add'){ v.push({emotion: 0, value: 50, number: v.length + 1, flags: 0, text: '', notes: '', edits: '', sound: ''}); return save(v, 'Add a line'); }
+    v.splice(+b.closest('[data-j]').dataset.j, 1);
+    v.forEach((x, k) => { x.number = k + 1; });
+    return save(v, 'Take out a line');
+  };
+};
+
+// ---------- a topic's responses (a DIAL in the Record panel) ----------
+async function topicCard(key){
+  const body = $('rec-body');
+  let t;
+  try { t = await get('/api/topic?key=' + encodeURIComponent(key)); } catch (e) { return; }
+  if (!t || t.error) return;
+  let card = body.querySelector('.tpc-card');
+  if (!card){
+    card = document.createElement('div');
+    card.className = 'card tpc-card';
+    const after = body.querySelector('.sca') || body.querySelector('details.card');
+    after ? body.insertBefore(card, after) : body.appendChild(card);
+  }
+  card.innerHTML = `<h5>${icon('person')}Responses <em>${t.responses.length}</em></h5><div class="cb">` +
+    t.responses.map(rs => `<div class="tpc-r${rs.new ? ' new' : ''}" data-go="${esc(rs.info)}" title="${esc(rs.info)}">` +
+      `<div>${rs.lines.length ? rs.lines.map(l => esc(l || '(no text)')).join('<br>') : '<em>no lines</em>'}</div>` +
+      (rs.conds.length ? `<small>if ${esc(rs.conds.join(', '))}</small>` : '') + `</div>`).join('') +
+    `<button class="rp-add" data-act="add">${icon('plus')} Response</button></div>`;
+  for (const a of card.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
+  card.querySelector('[data-act=add]').onclick = async () => {
+    const says = await askText('New response', 'What is said');
+    if (!says) return;
+    const got = await post('/api/dialogue/add', {topic: key, says});
+    if (got.error) return fail(got.error);
+    showEdits(got.edits);
+    topicCard(key);
+  };
+}
+{
+  const _show = showRecord;
+  showRecord = async (key, thing) => {
+    await _show(key, thing);
+    const b = $('rec-body') && $('rec-body').querySelector('.rc-head .badge');
+    if (key && b && b.textContent === 'DIAL') topicCard(key);
+  };
+}
+
+// ---------- a response's fragments (Begin, End): the CK's TIF__ script, compiled; only then does it change ----------
+async function infoFragCard(key){
+  const body = $('rec-body');
+  let fr;
+  try { fr = await get('/api/info/fragments?key=' + encodeURIComponent(key)); } catch (e) { return; }
+  if (!fr || fr.error) return;
+  let card = body.querySelector('.ifr-card');
+  if (!card){
+    card = document.createElement('div');
+    card.className = 'card ifr-card';
+    const after = body.querySelector('.sca') || body.querySelector('details.card');
+    after ? body.insertBefore(card, after) : body.appendChild(card);
+  }
+  card.innerHTML = `<h5>${icon('file')}Papyrus <em class="mono">${esc(fr.script)}</em></h5><div class="cb">` +
+    (fr.missing ? `<div class="sc-note">${icon('info')} ${esc(fr.script)}'s source isn't here: unpack the game's sources (Scripts panel) to change it.</div>` : '') +
+    ['begin', 'end'].map(w => `<div class="ifr" data-w="${w}"><div class="qf-h"><span>${w === 'begin' ? 'When the line starts' : 'When the line ends'}` +
+      `${fr[w] ? ' · ' + esc(fr[w].function) : ''}</span><button data-act="compile">${icon('play')} Compile</button></div>` +
+      `<textarea class="qf-ta" spellcheck="false" wrap="off" rows="${Math.min(10, Math.max(2, ((fr[w] && fr[w].code) || '').split('\n').length + 1))}" ` +
+      `placeholder="; akSpeaker is who says it, e.g. akSpeaker.SetRelationshipRank(Game.GetPlayer(), 1)">${esc((fr[w] && fr[w].code) || '')}</textarea><div class="sc-errs"></div></div>`).join('') + `</div>`;
+  for (const box of card.querySelectorAll('.ifr')){
+    const ta = box.querySelector('textarea'), errs = box.querySelector('.sc-errs'), btn = box.querySelector('[data-act=compile]');
+    const run = () => pressing(btn, async () => {
+      const got = await busy('Compiling ' + fr.script, () => post('/api/info/fragment', {key, which: box.dataset.w, code: ta.value}));
+      if (got.error) return fail(got.error);
+      if (!got.ok){
+        errs.innerHTML = (got.errors || []).map(e => `<div class="sc-err">${icon('x')}<span class="mono">${e.line}:${e.col}</span> ${esc(e.text)}</div>`).join('') ||
+          `<div class="sc-err">${icon('x')} ${esc((got.log || 'The compiler made nothing').trim().split('\n').slice(-2).join(' '))}</div>`;
+        return toast('It didn\'t compile: the response is unchanged');
+      }
+      showEdits(got.edits);
+      toast(ta.value.trim() ? 'Compiled: it runs when the line ' + (box.dataset.w === 'begin' ? 'starts' : 'ends') : 'The fragment is taken away', 'ok');
+      infoFragCard(key);
+    });
+    btn.onclick = run;
+    ta.onkeydown = e => {
+      if (e.key === 'F7'){ e.preventDefault(); run(); }
+      else if (e.key === 'Tab'){ e.preventDefault(); ta.setRangeText('\t', ta.selectionStart, ta.selectionEnd, 'end'); }
+    };
+  }
+}
+{
+  const _show = showRecord;
+  showRecord = async (key, thing) => {
+    await _show(key, thing);
+    const b = $('rec-body') && $('rec-body').querySelector('.rc-head .badge');
+    if (key && b && b.textContent === 'INFO') infoFragCard(key);
+  };
+}

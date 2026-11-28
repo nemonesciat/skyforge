@@ -185,7 +185,10 @@ def restore():
             shutil.copyfile(src, keep[k])
     for p in keep.get('made', []):
         try:
-            os.remove(p)
+            if os.path.isdir(p):
+                shutil.rmtree(p)                    # (only ever a folder of the play plugin's own)
+            else:
+                os.remove(p)
         except OSError:
             pass
     os.remove(RESTORE)
@@ -345,6 +348,9 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
             on.append(PLAY_PLUGIN)
         if os.path.exists(seq):
             made.append(seq)                        # (its quests' SEQ file: taken away with it)
+        voice = os.path.join(data_dir, 'Sound', 'Voice', PLAY_PLUGIN)
+        if os.path.isdir(voice):
+            made.append(voice)                      # (its lines' silent voice files: a folder of its own)
             # A new character: the game's own developer setting starts a new game in that cell, past the title
             # screen and the opening (sStartingCell, at the cell's arrival marker the play plugin put at the spot).
             # A saved one: you load it from the menu; the start-up command then takes you there.

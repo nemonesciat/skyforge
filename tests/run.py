@@ -1078,13 +1078,19 @@ def test_npc_dialogue_round_trip():
     game_line = server.npc_dialogue(lydia)['topics'][0]['lines'][0]
     assert not game_line['new']
     server.dialogue_line({'info': game_line['info'], 'text': 'Skyforge changed this.'})
+    server.dialogue_greeting({'npc': lydia, 'says': 'My Thane.'})
     w = espwrite.Writer(g, server.ED, 'Talk.esp', out)
     res = w.write()
+    # (a silent voice file for each of the plugin's own lines, in Lydia's voice type's folder)
+    voice = os.path.join(out, 'Sound', 'Voice', 'Talk.esp', 'FemaleEvenToned')
+    wavs = sorted(os.listdir(voice))
+    assert res['voices'] == 3 and len(wavs) == 3 and all(w_.endswith('_1.wav') for w_ in wavs), wavs
+    assert any('_SkyforgeHello_' in w_ for w_ in wavs)
     g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Talk.esp')])
     server.GD, server.ED = g2, edits.Edits()
     me = len(g2.plugins) - 1
     tags = sorted(g2.forms[f][1].tag for f in g2.forms if f >> 24 == me)
-    assert tags == ['DIAL', 'DLBR', 'INFO', 'INFO', 'QUST'], tags
+    assert tags == ['DIAL', 'DIAL', 'DLBR', 'INFO', 'INFO', 'INFO', 'QUST'], tags
     d = {t['player']: t for t in server.npc_dialogue(lydia)['topics']}
     mine = d['Do you like Skyforge?']
     assert [l['text'][0] for l in mine['lines']] == ['I am sworn to carry your mods.', 'And a second answer.']
@@ -1095,6 +1101,64 @@ def test_npc_dialogue_round_trip():
     q = next(f for f in g2.forms if f >> 24 == me and g2.forms[f][1].tag == 'QUST')
     seq = open(res['seq'], 'rb').read()
     assert struct.unpack('<I', seq) == (q & 0xFFFFFF | (len(w.masters) << 24),), (seq, hex(q))
+    for p in g2.plugins:
+        p.close()
+
+
+def test_response_fragments():
+    """A response's Begin / End fragments the CK's way (when it's installed), in temporary folders: one of Lydia's
+    game lines gets a Begin fragment (TIF__<its form ID>), a new line an End one. Saved and read back, each response's
+    VMAD names its script and function, and the script compiled."""
+    import tempfile
+    import zipfile
+    import edits
+    import espwrite
+    import home
+    import scripts
+    import server
+    import fragments
+    if not (scripts.status()['compiler'] and scripts.status()['zip']):
+        print('      (no Creation Kit: skipped)')
+        return
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    tmp = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(tmp, 'backups')
+    src, mine, out = (os.path.join(tmp, d) for d in ('src', 'mine', 'out'))
+    for d in (mine, out):
+        os.makedirs(d)
+    with zipfile.ZipFile(scripts.where()['zip']) as z:
+        z.extractall(src, [n for n in z.namelist() if n.startswith(scripts.ZIP_DIR)])
+    vanilla = os.path.join(src, 'Source', 'Scripts')
+    lydia = 'Skyrim.esm:0A2C8E'
+    game_info = server.npc_dialogue(lydia)['topics'][0]['lines'][0]['info']
+    assert not server.info_fragments(game_info)['begin']
+    got = server.info_fragment_set({'key': game_info, 'which': 'begin', 'code': 'akSpeaker.SetRelationshipRank(Game.GetPlayer(), 1)'},
+                                   folder=mine, extra_imports=[vanilla], out_dir=out)
+    assert got['ok'], got.get('log')
+    name = got['script']
+    assert name == 'TIF__%08X' % (g.from_key(game_info) & 0xFFFFFF) and os.path.isfile(os.path.join(out, name + '.pex'))
+    before_end = (server.vmad_get(game_info)['vmad'].get('info') or {}).get('end')
+    fn = server._info_shape(game_info)[0]['info']['begin']['function']
+    parsed = fragments.parse(open(os.path.join(mine, name + '.psc')).read())['fragments']
+    assert 'SetRelationshipRank' in parsed[fn]['code']
+    if before_end:                          # (its End fragment, the game's, kept as it was)
+        assert before_end['function'] in parsed
+    new = server.dialogue_add({'npc': lydia, 'player': 'Fragments?', 'says': 'Indeed.'})
+    got2 = server.info_fragment_set({'key': new['info'], 'which': 'end', 'code': 'Debug.Notification("done")'},
+                                    folder=mine, extra_imports=[vanilla], out_dir=out)
+    assert got2['ok'] and got2['script'].startswith('TIF__SF'), got2
+    espwrite.Writer(g, server.ED, 'Frag2.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Frag2.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    v = server.vmad_get(game_info)['vmad']
+    assert v['info']['file'] == name and v['info']['begin']['function'] == fn
+    assert (v['info'].get('end') or {}).get('function') == (before_end or {}).get('function')
+    assert any(s['name'] == name for s in v['scripts'])
+    me = len(g2.plugins) - 1
+    ni = next(f for f in g2.forms if f >> 24 == me and g2.forms[f][1].tag == 'INFO')
+    v2 = server.vmad_get(g2.key(ni))['vmad']
+    assert v2['info']['file'] == got2['script'] and v2['info']['end']['function'] == 'Fragment_0'
     for p in g2.plugins:
         p.close()
 

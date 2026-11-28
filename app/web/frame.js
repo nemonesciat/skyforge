@@ -26,7 +26,7 @@ const TB = {more: null, pop: null};
 // into ⋯ when there's no room, the last first, and come back in their own order.
 function tbFit(){
   const bar = $('toolbar');
-  const right = bar.querySelector(':scope > .tgrp.right');
+  const right = document.querySelector('#toolbar > .tgrp.right, .tb-pop > .tgrp.right');
   for (const g of [...TB.pop.children].sort((a, b) => a.dataset.tbi - b.dataset.tbi)) bar.insertBefore(g, TB.more);
   bar.insertBefore(TB.more, right || null);
   const gs = [...bar.querySelectorAll(':scope > .tgrp')].filter(g => !g.classList.contains('right') && !g.classList.contains('keep'));
@@ -42,6 +42,9 @@ function tbFit(){
     bar.insertBefore(g, TB.more);
     if (!room()) TB.pop.appendChild(g);
   }
+  // (a very narrow Render Window: the view's group goes in too, then the first; Play itself always stays)
+  for (const g of [right, gs[0]]) if (g && !room()){ g.dataset.tbi = g === right ? 99 : 0; TB.pop.appendChild(g); }
+  for (const g of [...TB.pop.children].sort((a, b) => a.dataset.tbi - b.dataset.tbi)) TB.pop.appendChild(g);
 }
 new ResizeObserver(() => tbFit()).observe($('render'));
 addEventListener('load', () => setTimeout(tbFit, 50));

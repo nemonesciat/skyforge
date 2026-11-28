@@ -292,8 +292,9 @@ async function questMapCard(key){
   const out = m.pins.filter(p => p.world), inside = m.pins.filter(p => p.inside);
   card.innerHTML = `<h5>${icon('map')}Where it happens <em>${m.pins.length}</em></h5><div class="cb">` +
     (out.length ? `<button data-act="map">${icon('map')} Show on the world map</button>` : '') +
-    m.pins.map((p, i) => `<div class="qm-row" data-i="${i}"><b>${esc(p.alias)}</b> <span>${esc(p.label || '')}</span>` +
-      (p.inside ? ` <em>inside ${esc(p.inside)}</em>` : '') + (p.objectives.length ? ` <em class="qm-o">${esc(p.objectives.join(' · '))}</em>` : '') + `</div>`).join('') +
+    m.pins.map((p, i) => `<div class="qm-row" data-i="${i}" title="${esc([p.alias, p.label, p.inside && 'inside ' + p.inside, ...p.objectives].filter(Boolean).join('\n'))}">` +
+      `<div><b>${esc(p.alias)}</b>${p.inside ? ` <em>inside ${esc(p.inside)}</em>` : ''}</div>` +
+      (p.label || p.objectives.length ? `<div><span>${esc(p.label || '')}</span>${p.objectives.length ? ` <em class="qm-o">${esc(p.objectives.join(' · '))}</em>` : ''}</div>` : '') + `</div>`).join('') +
     (m.none.length ? `<div class="empty-note">Not placed ahead of time: ${esc(m.none.map(n => n.alias).join(', '))}</div>` : '') + `</div>`;
   const map = card.querySelector('[data-act=map]');
   if (map) map.onclick = async () => {

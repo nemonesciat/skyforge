@@ -12,6 +12,8 @@ scBox.className = 'sc';
 panel('scripts', 'Scripts', 'file', scBox);
 if (!['left', 'right'].some(s => DOCK.layout[s].panels.includes('scripts')) && !DOCK.layout.float.scripts &&
     !DOCK.layout.closed.includes('scripts')) DOCK.layout.closed.push('scripts');
+// (shown any way at all, as a dock's tab too, an empty panel fills itself with the list)
+new ResizeObserver(() => { if (scBox.offsetWidth && !scBox.childElementCount && SC.view === 'list') scList().catch(() => {}); }).observe(scBox);
 
 function scriptsOpen(){
   const L = DOCK.layout;
@@ -34,7 +36,7 @@ async function scList(){
       <button data-act="unpack">${icon('folder')} Unpack the game's sources</button></div>` : '';
   scBox.innerHTML = `<div class="sc-top"><span class="fi">${icon('search')}<input class="sc-q" placeholder="Filter" value="${esc(SC.q)}"></span>` +
     `<button data-act="new">${icon('plus')} New</button></div>${note}<div class="sc-list"><table>` +
-    d.scripts.map(s => `<tr class="row" data-name="${esc(s.name)}"><td>${esc(s.name)}</td><td class="sc-from ${s.from}">${SC_FROM[s.from]}</td>` +
+    d.scripts.map(s => `<tr class="row" data-name="${esc(s.name)}"><td title="${esc(s.name)}">${esc(s.name)}</td><td class="sc-from ${s.from}">${SC_FROM[s.from]}</td>` +
       `<td title="${s.compiled ? 'Compiled: in Data\\Scripts' : 'Not compiled here (the game\'s are in its archives)'}">${s.compiled ? icon('check') : ''}</td></tr>`).join('') +
     `</table>${d.total > d.scripts.length ? `<div class="empty-note">${d.scripts.length} of ${d.total.toLocaleString()}: filter to find the rest</div>` : ''}</div>`;
   const q = scBox.querySelector('.sc-q');
@@ -215,7 +217,7 @@ async function scriptsCard(key){
     if (t >= 12) return `<input ${at} value="${set ? esc(val.join(', ')) : ''}" placeholder="a, b, c">`;
     return `<input ${at} value="${set ? esc(val) : ''}">`;
   };
-  card.innerHTML = `<h5>Scripts${v.scripts.length ? ' <em>' + v.scripts.length + '</em>' : ''}</h5><div class="cb">` +
+  card.innerHTML = `<h5>${icon('file')}Scripts${v.scripts.length ? ' <em>' + v.scripts.length + '</em>' : ''}</h5><div class="cb">` +
     v.scripts.map((s, si) => {
       const setBy = new Map(s.props.map(p => [p.name.toLowerCase(), p]));
       const rows = declared[si].map(d => ({name: d.name, type: d.type, of: d.of, def: d.default, p: setBy.get(d.name.toLowerCase())}))

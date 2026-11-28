@@ -50,10 +50,13 @@ function baseCards(b){
   return h;
 }
 
-function scriptCards(list, title){
+// (own: the shown thing's own scripts, which the editable Scripts card (scripts.js, .sca) shows too: hidden then,
+// so there's one card for them; the base's are only read here, under their own name)
+function scriptCards(list, title, own){
   if (!list || !list.length) return '';
   return card(title || 'Scripts', list.map(s => `<div class="scr"><b>${esc(s.name)}</b>` +
-    (s.props.length ? kv(s.props.map(p => [p.name, esc(Array.isArray(p.value) ? p.value.join(', ') : p.value)])) : '') + '</div>').join(''), 'record');
+    (s.props.length ? kv(s.props.map(p => [p.name, esc(Array.isArray(p.value) ? p.value.join(', ') : p.value)])) : '') + '</div>').join(''), 'record')
+    .replace('<div class="card">', `<div class="card${own ? ' scr-own' : ''}">`);
 }
 
 function refCards(c){
@@ -90,8 +93,8 @@ function refCards(c){
     const c = await cardFor(ref);
     if (!c || !body.isConnected) return;
     const isRef = 'base' in c && c.type !== 'NPC_' && !!c.cell;
-    let html = isRef ? refCards(c) + baseCards(c.base) + scriptCards(c.scripts, 'Scripts on this one') + scriptCards(c.base && c.base.scripts)
-                     : baseCards(c) + scriptCards(c.scripts);
+    let html = isRef ? refCards(c) + baseCards(c.base) + scriptCards(c.scripts, 'Scripts', true) + scriptCards(c.base && c.base.scripts, 'Scripts on the base')
+                     : baseCards(c) + scriptCards(c.scripts, 'Scripts', true);
     const kw = isRef ? c.base && c.base.keywords : c.keywords;
     if (kw && kw.length) html += card('Keywords', chips(kw), 'hash');
     const fields = [...body.querySelectorAll('.card')].find(x => x.querySelector('h5') && x.querySelector('h5').textContent === 'Fields');

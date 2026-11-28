@@ -21,14 +21,14 @@ async function dialogueCard(key, focus){
   }
   const who = esc(d.name || 'They');
   card.innerHTML = `<h5>${icon('person')}Dialogue${d.topics.length ? ' <em>' + d.topics.length + '</em>' : ''}</h5><div class="cb">` +
-    (d.topics.length ? d.topics.map((t, ti) => `<div class="dlg-t" data-ti="${ti}"><div class="dlg-p" title="${esc(t.edid)}${t.quest ? ' · ' + esc(t.quest) : ''}">` +
+    (d.topics.length ? d.topics.map((t, ti) => `<div class="dl-t" data-ti="${ti}"><div class="dl-p" title="${esc(t.edid)}${t.quest ? ' · ' + esc(t.quest) : ''}">` +
       `<a data-go="${esc(t.topic)}">${t.player ? '“' + esc(t.player) + '”' : '<em>' + esc(t.kind || 'Topic') + '</em>' + (t.edid ? ' · ' + esc(t.edid) : '')}</a></div>` +
-      t.lines.map(l => l.text.map((tx, n) => `<div class="dlg-l${l.new ? ' new' : ''}"><textarea rows="1" data-info="${esc(l.info)}" data-n="${n}" title="${esc(l.info)}">${esc(tx)}</textarea>` +
+      t.lines.map(l => l.text.map((tx, n) => `<div class="dl-l${l.new ? ' new' : ''}"><textarea rows="1" data-info="${esc(l.info)}" data-n="${n}" title="${esc(l.info)}">${esc(tx)}</textarea>` +
         (n === 0 ? `<a class="ib" data-go="${esc(l.info)}" title="Everything about this response">${icon('record')}</a>` : '') + `</div>`).join('')).join('') +
       `<button class="rp-add" data-act="more" data-topic="${esc(t.topic)}">${icon('plus')} Another answer</button></div>`).join('') :
       `<div class="empty-note">No lines of their own yet (lines for their voice or faction aren't listed here).</div>`) +
-    `<div class="dlg-add"><input class="dlg-pl" placeholder="The player says…"><textarea class="dlg-np" rows="2" placeholder="${who} answers… (Enter adds it)"></textarea>` +
-    `<div class="dlg-btns"><button data-act="add">${icon('plus')} Add a line</button>` +
+    `<div class="dl-add"><input class="dl-pl" placeholder="The player says…"><textarea class="dl-np" rows="2" placeholder="${who} answers… (Enter adds it)"></textarea>` +
+    `<div class="dl-btns"><button data-act="add">${icon('plus')} Add a line</button>` +
     `<button data-act="greet" title="What they say when you talk to them (a Hello line)">${icon('person')} Greeting</button></div></div></div>`;
   for (const a of card.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
   const grow = ta => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
@@ -42,7 +42,7 @@ async function dialogueCard(key, focus){
       showEdits(got.edits);
     };
   }
-  const pl = card.querySelector('.dlg-pl'), np = card.querySelector('.dlg-np'), add = card.querySelector('[data-act=add]');
+  const pl = card.querySelector('.dl-pl'), np = card.querySelector('.dl-np'), add = card.querySelector('[data-act=add]');
   const doAdd = async (topic) => {
     const says = topic ? await askText('Another answer', d.name + ' says') : np.value.trim();
     if (!says) return;

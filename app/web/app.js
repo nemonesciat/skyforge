@@ -209,6 +209,7 @@ async function loadCells(){
   $('cell-list').innerHTML = '<div class="empty-note">Loading…</div>';
   S.cells = await get('/api/cells' + (S.worldKey ? '?world=' + encodeURIComponent(S.worldKey) : ''));
   drawCells();
+  if (!$('welcome').classList.contains('gone')) showWelcome(true);    // (its recent places name their editor IDs now)
 }
 function drawCells(){
   const q = $('cell-filter').value.toLowerCase();
@@ -538,7 +539,7 @@ async function showRecord(key, thing){
     html += '</div>';
     if (thing && thing.p){
       const t = thing;
-      html += `<div class="card"><h5>Position${t.state ? ' · ' + esc(t.state) : ''}</h5><div class="cb xform">` +
+      html += `<div class="card"><h5>${icon('move')}Position${t.state ? ' · ' + esc(t.state) : ''}</h5><div class="cb xform">` +
         `<span></span><span>X</span><span>Y</span><span>Z</span>` +
         `<span>Place</span>${[0, 1, 2].map(i => `<input data-i="${i}" value="${Math.round(t.p[i] * 100) / 100}">`).join('')}` +
         `<span>Turn °</span>${[3, 4, 5].map(i => `<input data-i="${i}" value="${deg(t.p[i])}">`).join('')}` +
@@ -621,6 +622,10 @@ function showWelcome(force){
   const w = $('welcome');
   if (force === false || (S.openCell && !force)){ w.classList.add('gone'); return; }
   let places = []; try { places = JSON.parse(localStorage.getItem('skyforge-places')) || []; } catch (e) {}
+  // (an unsaved new place from an earlier session is gone: only the ones that still exist; under each its editor ID)
+  const cells = new Map((S.cells || []).map(c => [c.id, c]));
+  if (!(S.edits && S.edits.dirty)) places = places.filter(p => !p.id.startsWith('+'));
+  const sub = p => (cells.get(p.id) || {}).edid || (p.id.startsWith('+') ? 'new, not saved yet' : p.id);
   const picks = places.length ? places : [{id: 'Skyrim.esm:01605E', name: 'The Bannered Mare'}];
   const act = S.state && S.state.active, n = S.edits ? (S.edits.changed || 0) + (S.edits.new || 0) : 0;
   w.innerHTML = `<div class="wcard"><div class="wt"><img src="/web/mark.svg" alt=""><div><h1>SKYFORGE</h1>` +
@@ -628,7 +633,7 @@ function showWelcome(force){
     `<button class="wopen" id="w-goto">${icon('search')}Open a place: Whiterun, Riverwood, 4, -2… (Ctrl+K)</button>` +
     `<div class="wrow"><button id="w-data">${icon('folder')}Choose files</button><button id="w-map">${icon('map')}World map</button></div>` +
     `<h4>${places.length ? 'Recent places' : 'Try'}</h4><div class="wgrid">` +
-    picks.slice(0, 6).map(p => `<button class="wbtn" data-id="${esc(p.id)}">${icon('map')}<span>${esc(p.name)}<small class="mono">${esc(p.id)}</small></span></button>`).join('') +
+    picks.slice(0, 6).map(p => `<button class="wbtn" data-id="${esc(p.id)}">${icon('map')}<span>${esc(p.name)}<small class="mono">${esc(sub(p))}</small></span></button>`).join('') +
     `</div>` +
     (typeof GUIDES !== 'undefined' ? `<h4>Guides</h4><div class="wchips">` +
       GUIDES.map(([k, t]) => `<button data-guide="${k}">${esc(t)}</button>`).join('') + `</div>` : '') +
@@ -655,11 +660,11 @@ async function preferences(){
   box.innerHTML = `<div class="prefs">` +
     `<span class="lab">Theme</span><div class="swatches">${Object.entries(THEMES).map(([k, t]) => sw(k, t)).join('')}${sw('own', Object.assign({}, own, {name: 'Your own'}))}</div>` +
     `<span class="lab">Your own</span><div class="owncolors">${['bg', 'panel', 'panel2', 'line', 'text', 'muted', 'accent', 'gold'].map(c => `<label><input type="color" data-c="${c}" value="${own[c]}">${c}</label>`).join('')}</div>` +
-    `<span class="lab">Text size</span><input type="range" id="pf-size" min="11" max="17" value="${p.size || 13}">` +
+    `<span class="lab">Text size</span><div class="pf-r"><input type="range" id="pf-size" min="11" max="17" value="${p.size || 13}"><output id="pf-size-v">${p.size || 13} px</output></div>` +
     `<span class="lab">Mouse</span><select id="pf-mouse"><option value="skyforge">Skyforge: right-drag looks, drag draws a box</option>` +
     `<option value="ck">Creation Kit: drag a thing to slide it, Z+drag raises, right-drag turns</option>` +
     `<option value="blender">Blender: middle-drag circles, G and R grab and turn</option></select>` +
-    `<span class="lab">Camera speed</span><input type="range" id="pf-speed" min="0.25" max="4" step="0.25" value="${HP.speed || 1}">` +
+    `<span class="lab">Camera speed</span><div class="pf-r"><input type="range" id="pf-speed" min="0.25" max="4" step="0.25" value="${HP.speed || 1}"><output id="pf-speed-v">${HP.speed || 1}×</output></div>` +
     `<span class="lab">Calm motion</span><label><input type="checkbox" id="pf-calm" ${p.calm ? 'checked' : ''}> No animations</label>` +
     `</div>`;
   for (const b of box.querySelectorAll('.sw')) b.onclick = () => {
@@ -669,11 +674,11 @@ async function preferences(){
     const o = Object.assign({}, themePrefs().own || {}); o[c.dataset.c] = c.value;
     setTheme({theme: 'own', own: o}); for (const x of box.querySelectorAll('.sw')) x.classList.toggle('on', x.dataset.t === 'own');
   };
-  box.querySelector('#pf-size').oninput = e => setTheme({size: +e.target.value});
+  box.querySelector('#pf-size').oninput = e => { setTheme({size: +e.target.value}); box.querySelector('#pf-size-v').textContent = e.target.value + ' px'; };
   box.querySelector('#pf-calm').onchange = e => setTheme({calm: e.target.checked});
   box.querySelector('#pf-mouse').value = HP.mouse;
   box.querySelector('#pf-mouse').onchange = e => { HP.mouse = e.target.value; hpSave(); };
-  box.querySelector('#pf-speed').oninput = e => { HP.speed = W.speed = +e.target.value; hpSave(); };
+  box.querySelector('#pf-speed').oninput = e => { HP.speed = W.speed = +e.target.value; hpSave(); box.querySelector('#pf-speed-v').textContent = e.target.value + '×'; };
   await dialog({title: 'Preferences', body: box, width: 600, buttons: [['Done', true, true]]});
 }
 
@@ -693,7 +698,7 @@ const KEY_SHEET = [
     ['F5', 'Play here'], ['F1', 'This sheet']]],
 ];
 function keysHelp(){
-  dialog({title: 'Keys and mouse', width: 760, body: '<div class="keysheet">' + KEY_SHEET.map(([g, rows]) =>
+  dialog({title: 'Keys and mouse', width: innerWidth >= 1240 ? 1120 : 760, body: '<div class="keysheet">' + KEY_SHEET.map(([g, rows]) =>
     `<div class="ks-g"><h4>${esc(g)}</h4><div class="keys" style="grid-template-columns:auto 1fr">` +
     rows.map(([k, v]) => `<kbd>${esc(k)}</kbd><span>${esc(v)}</span>`).join('') + '</div></div>').join('') + '</div>'});
 }
@@ -737,6 +742,10 @@ $('data-activate').onclick = () => {
 };
 $('data-noactive').onclick = () => { S.dataActive = null; drawData(); };
 $('data-cancel').onclick = () => $('data-modal').classList.remove('open');
+addEventListener('keydown', e => {                 // (Esc closes it like every other dialog; Enter is OK)
+  if (!$('data-modal').classList.contains('open') || document.querySelector('.dlg-back')) return;
+  if (e.key === 'Escape'){ e.preventDefault(); $('data-cancel').click(); }
+});
 $('data-ok').onclick = async () => {
   const names = S.data.filter(f => f.tick && !f.official).map(f => f.name);
   $('data-modal').classList.remove('open');

@@ -43,12 +43,21 @@ function recordPlain(box, r){
         `<button class="ib" ${id} data-act="add" title="Add the record picked in the Object Window">${icon('plus')}</button></div></div>`;
       if (RP_KINDS[f.kind]) return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length || ''}</em></span><div class="rp-x" ${id}></div></div>`;
       if (f.kind === 'conds') return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length || ''}</em></span><div class="rp-conds" ${id}></div></div>`;
-      if (f.kind === 'list') return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length}</em></span><table class="rp-list"><tr>${f.columns.map(c => `<th>${esc(c[1])}</th>`).join('')}<th></th></tr>` +
-        f.value.map((row, j) => `<tr>${f.columns.map(([c, _l, k]) => k === 'fid' ? `<td><a data-go="${esc(row[c][0])}" title="${esc(row[c][0])}">${esc(row[c][1] || row[c][0])}</a>` +
-            (f.path === 'EFID' ? ` <a class="rp-if" ${id} data-j="${j}" title="Only when: this effect's conditions">${row._conds ? 'if ' + row._conds : '+ if'}</a>` : '') + `</td>` :
-          `<td><input type="number" step="${k === 'float' ? 'any' : 1}" ${id} data-j="${j}" data-c="${c}" value="${k === 'float' ? +(+row[c]).toPrecision(7) : row[c]}"></td>`).join('')}<td><button class="ib" ${id} data-act="rmrow" data-j="${j}" title="Take it out">${icon('x')}</button></td></tr>` +
-          (r._open && r._open.has(n + ':' + j) ? `<tr class="rp-sub"><td colspan="${f.columns.length + 1}"><div class="rp-conds" ${id} data-j="${j}"></div></td></tr>` : '')).join('') +
-        `</table><button class="rp-add" ${id} data-act="addrow">${icon('plus')} Add the record picked in the Object Window</button></div>`;
+      // (a list entry is two lines: what it is, across the card, with its if and ×; then its numbers under short
+      // headers, so neither a name nor a number is ever cut in a 300px dock)
+      if (f.kind === 'list'){
+        const fc = f.columns.filter(c => c[2] === 'fid'), nc = f.columns.filter(c => c[2] !== 'fid'), span = Math.max(1, nc.length);
+        return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length}</em></span><table class="rp-list${fc.length ? ' two' : ''}">` +
+          (nc.length ? `<tr>${nc.map(c => `<th title="${esc(c[1])}">${esc(c[1])}</th>`).join('')}<th></th></tr>` : '') +
+          f.value.map((row, j) => {
+            const del = `<button class="ib" ${id} data-act="rmrow" data-j="${j}" title="Take it out">${icon('x')}</button>`;
+            const name = fc.length ? `<tr class="rp-name"><td colspan="${span}">` + fc.map(([c]) => `<a data-go="${esc(row[c][0])}" title="${esc(row[c][1] || '')} · ${esc(row[c][0])}">${esc(row[c][1] || row[c][0])}</a>`).join(' · ') +
+              (f.path === 'EFID' ? ` <a class="rp-if" ${id} data-j="${j}" title="Only when: this effect's conditions">${row._conds ? 'if ' + row._conds : '+ if'}</a>` : '') + `</td><td>${del}</td></tr>` : '';
+            const nums = nc.length ? `<tr class="rp-nums">${nc.map(([c, l, k]) => `<td><input type="number" title="${esc(l)}" step="${k === 'float' ? 'any' : 1}" ${id} data-j="${j}" data-c="${c}" value="${k === 'float' ? +(+row[c]).toPrecision(7) : row[c]}"></td>`).join('')}<td>${fc.length ? '' : del}</td></tr>` : '';
+            return name + nums + (r._open && r._open.has(n + ':' + j) ? `<tr class="rp-sub"><td colspan="${span + 1}"><div class="rp-conds" ${id} data-j="${j}"></div></td></tr>` : '');
+          }).join('') +
+          `</table><button class="rp-add" ${id} data-act="addrow" title="Add the record picked in the Object Window">${icon('plus')} Add</button></div>`;
+      }
       return '';
     }).join('');
     box.innerHTML = `<div class="card"><h5>${esc(r.type)} fields${r.new ? ' · new' : r.changed ? ' · changed' : ''}</h5><div class="cb rp">${rows}` +

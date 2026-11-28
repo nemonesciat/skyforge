@@ -1,0 +1,341 @@
+"""Play here, Open in game, Give it to me: starting Skyrim where you're working.
+
+No scripts. Skyrim runs one console command at its main menu (Skyrim.ini, [General] sStartingConsoleCommand), and
+`bat <file>` runs a text file of them, so Play here writes:
+- Skyforge Play.esp (light), beside your plugin in Data: the open cell's arrival marker (COCMarkerHeading) moved to
+  the spot you chose, or one added there; an outside cell without an editor ID gets one, so `coc` can find it; for
+  Give it to me, the item lying where you arrive.
+- skyforgeplay.txt (in the game's folder and in Data: Skyrim looks in one or the other): the toggles you ticked
+  (tgm, tdetect, tcl, tai, tmm 1, the hour), `load "<save>"` to play as a saved character, then `coc <cell>`.
+- Skyrim.ini's start-up command set to `bat skyforgeplay`; plugins.txt with your plugin and the play plugin on.
+Then it starts the game: through skse64_loader.exe when the SKSE there matches the game's version, else Steam.
+When the game closes, Skyrim.ini and plugins.txt are put back exactly as they were and the files above removed.
+What to put back is kept on disk (play-restore.json), so a Skyforge closed meanwhile tidies up next time it starts.
+
+Open in game: only your plugin switched on, no start-up command: load your own save from the menu."""
+import ctypes
+import json
+import os
+import shutil
+import struct
+import subprocess
+import threading
+import time
+
+import edits
+import espwrite
+import gamedata
+import home
+
+PLAY_PLUGIN = 'Skyforge Play.esp'
+BAT = 'skyforgeplay.txt'
+RESTORE = os.path.join(home.HOME, 'play-restore.json')
+COC_MARKER = 'Skyrim.esm:000032'
+EXE = 'SkyrimSE.exe'
+STATE = {'running': False, 'phase': '', 'started': 0.0}
+TOGGLES = {'god': 'tgm', 'unseen': 'tdetect', 'noclip': 'tcl', 'noai': 'tai', 'map': 'tmm 1'}
+
+
+class CantPlay(ValueError):
+    pass
+
+
+# ---------- where things are ----------
+
+def ini_path():
+    return os.path.join(os.path.expanduser('~'), 'Documents', 'My Games', 'Skyrim Special Edition', 'Skyrim.ini')
+
+
+def saves_dir():
+    return os.path.join(os.path.dirname(ini_path()), 'Saves')
+
+
+def plugins_txt():
+    return os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Skyrim Special Edition', 'plugins.txt')
+
+
+def game_dir(data_dir):
+    return os.path.dirname(data_dir.rstrip('\\/'))
+
+
+def exe_version(path):
+    """(major, minor, build, private) of a Windows program's file version, or None."""
+    try:
+        v = ctypes.windll.version
+        size = v.GetFileVersionInfoSizeW(path, None)
+        if not size:
+            return None
+        buf = ctypes.create_string_buffer(size)
+        v.GetFileVersionInfoW(path, 0, size, buf)
+        p, n = ctypes.c_void_p(), ctypes.c_uint()
+        v.VerQueryValueW(buf, '\\', ctypes.byref(p), ctypes.byref(n))
+        info = ctypes.string_at(p.value, n.value)
+        ms, ls = struct.unpack_from('<II', info, 8)
+        return ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def skse(gdir):
+    """(loader path, why not) — SKSE is used when its loader is there with the library made for this game's version."""
+    loader = os.path.join(gdir, 'skse64_loader.exe')
+    if not os.path.isfile(loader):
+        return None, 'SKSE isn\'t installed'
+    ver = exe_version(os.path.join(gdir, EXE))
+    if not ver:
+        return loader, ''
+    dll = 'skse64_%d_%d_%d.dll' % ver[:3]
+    if not os.path.isfile(os.path.join(gdir, dll)):
+        return None, 'the SKSE there is for another version of the game (it needs %s)' % dll
+    return loader, ''
+
+
+def game_running():
+    try:
+        out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq ' + EXE, '/NH'], capture_output=True, text=True,
+                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), timeout=10).stdout
+        return EXE.lower() in out.lower()
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+# ---------- saved characters ----------
+
+def _wstr(b, p):
+    n = struct.unpack_from('<H', b, p)[0]
+    return b[p + 2:p + 2 + n].decode('cp1252', 'replace'), p + 2 + n
+
+
+def save_info(path):
+    """A save's character: {file, name, level, place, race, when}, from the start of the .ess."""
+    with open(path, 'rb') as f:
+        b = f.read(2048)
+    if not b.startswith(b'TESV_SAVEGAME'):
+        return None
+    p = 13 + 4 + 4 + 4                              # magic, header size, version, save number
+    name, p = _wstr(b, p)
+    level = struct.unpack_from('<I', b, p)[0]
+    place, p = _wstr(b, p + 4)
+    _date, p = _wstr(b, p)
+    race, p = _wstr(b, p)
+    return {'file': os.path.splitext(os.path.basename(path))[0], 'name': name, 'level': level, 'place': place,
+            'race': race.replace('Race', ''), 'when': os.path.getmtime(path)}
+
+
+def saves(limit=40):
+    """The newest saves, one line each (the newest of each character first)."""
+    d = saves_dir()
+    try:
+        files = sorted((os.path.join(d, f) for f in os.listdir(d) if f.lower().endswith('.ess')), key=os.path.getmtime, reverse=True)
+    except OSError:
+        return []
+    out = []
+    for f in files[:limit]:
+        try:
+            got = save_info(f)
+        except (OSError, struct.error, UnicodeError):
+            got = None
+        if got:
+            out.append(got)
+    return out
+
+
+# ---------- the files Play here changes, and putting them back ----------
+
+def _read(path):
+    try:
+        with open(path, 'rb') as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _keep(paths_made, gdir, data_dir):
+    """Write down what to put back before changing anything."""
+    keep = {'ini': ini_path(), 'plugins': plugins_txt(), 'made': paths_made}
+    folder = os.path.join(home.BACKUPS, 'play')
+    os.makedirs(folder, exist_ok=True)
+    for k in ('ini', 'plugins'):
+        b = _read(keep[k])
+        keep[k + '_had'] = b is not None
+        if b is not None:
+            with open(os.path.join(folder, k), 'wb') as f:
+                f.write(b)
+    keep['when'] = time.time()
+    with open(RESTORE, 'w', encoding='utf-8') as f:
+        json.dump(keep, f)
+
+
+def restore():
+    """Put Skyrim.ini and plugins.txt back as they were and take away what Play here made. Safe to call any time."""
+    if not os.path.exists(RESTORE):
+        return False
+    with open(RESTORE, encoding='utf-8') as f:
+        keep = json.load(f)
+    folder = os.path.join(home.BACKUPS, 'play')
+    for k in ('ini', 'plugins'):
+        src = os.path.join(folder, k)
+        if keep.get(k + '_had') and os.path.exists(src):
+            shutil.copyfile(src, keep[k])
+    for p in keep.get('made', []):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+    os.remove(RESTORE)
+    STATE.update(running=False, phase='')
+    return True
+
+
+def restore_if_left():
+    """At start: a Play here left unfinished (Skyforge closed while the game ran) is tidied once the game's gone."""
+    if os.path.exists(RESTORE) and not game_running():
+        restore()
+
+
+# ---------- writing the start ----------
+
+def _set_ini(command):
+    """Skyrim.ini's [General] sStartingConsoleCommand (added when missing; '' takes it out)."""
+    path = ini_path()
+    text = (_read(path) or b'').decode('utf-8', 'replace')
+    lines = text.splitlines()
+    out, in_general, done = [], False, False
+    for ln in lines:
+        s = ln.strip()
+        if s.startswith('['):
+            if in_general and not done and command:
+                out.append('sStartingConsoleCommand=' + command)
+                done = True
+            in_general = s.lower() == '[general]'
+        elif in_general and s.lower().startswith('sstartingconsolecommand='):
+            if command and not done:
+                out.append('sStartingConsoleCommand=' + command)
+                done = True
+            continue
+        out.append(ln)
+    if command and not done:
+        if not any(l.strip().lower() == '[general]' for l in lines):
+            out = ['[General]'] + out
+            out.insert(1, 'sStartingConsoleCommand=' + command)
+        else:
+            out.append('sStartingConsoleCommand=' + command)
+    with open(path, 'w', encoding='utf-8', newline='\r\n') as f:
+        f.write('\n'.join(out) + '\n')
+
+
+def _set_plugins(on):
+    """plugins.txt with these plugins switched on (added at the end when missing)."""
+    path = plugins_txt()
+    lines = (_read(path) or b'').decode('utf-8', 'replace').splitlines()
+    want = {n.lower(): n for n in on}
+    out = []
+    for ln in lines:
+        name = ln.strip().lstrip('*')
+        if name.lower() in want:
+            out.append('*' + name)
+            want.pop(name.lower())
+        else:
+            out.append(ln)
+    for n in on:
+        if n.lower() in want:
+            out.append('*' + n)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8', newline='\r\n') as f:
+        f.write('\n'.join(out) + '\n')
+
+
+def play_plugin(gd, data_dir, cell, p, give=None):
+    """Skyforge Play.esp: the arrival marker at p ([x, y, z, turn]) in the cell, the item to give lying ahead of it.
+    Returns the editor ID `coc` goes to."""
+    ed = edits.Edits()
+    spot = [float(p[0]), float(p[1]), float(p[2]), 0.0, 0.0, float(p[3]) if len(p) > 3 else 0.0]
+    coc = gd.from_key(COC_MARKER)
+    markers = [r for r in gd.refs(cell) if r['base'] == coc]
+    for r in markers:
+        ed.refs[gd.key(r['ref'])] = {'p': spot, 's': 1.0, 'removed': False}
+    if not markers:
+        ed.new[ed.new_key()] = {'base': COC_MARKER, 'cell': gd.key(cell), 'p': spot, 's': 1.0}
+    if give:
+        import math
+        turn = spot[5]
+        ahead = [spot[0] + math.sin(turn) * 90, spot[1] + math.cos(turn) * 90, spot[2] + 30, 0, 0, 0]
+        for _ in range(max(1, min(int(give.get('count', 1)), 20))):
+            ed.new[ed.new_key()] = {'base': give['key'], 'cell': gd.key(cell), 'p': ahead, 's': 1.0}
+    edid = gd.edid(cell)
+    path = os.path.join(data_dir, PLAY_PLUGIN)
+    if os.path.exists(path):
+        os.remove(path)                             # (last time's, left behind: always ours)
+    w = espwrite.Writer(gd, ed, PLAY_PLUGIN, data_dir, light=True, author='Skyforge',
+                        description='Play here: made by Skyforge for one start, removed when the game closes.')
+    if not edid:
+        edid = 'SkyforgePlayHere'
+        w.rename_cells[cell] = edid
+    w.write()
+    return edid
+
+
+def _watch():
+    """Wait for the game to start and then to close; then put everything back."""
+    t0 = time.time()
+    STATE['phase'] = 'starting'
+    while time.time() - t0 < 180 and not game_running():
+        time.sleep(2)
+    if game_running():
+        STATE['phase'] = 'running'
+        while game_running():
+            time.sleep(3)
+    restore()
+
+
+def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None):
+    """mode: 'here' (Play here, maybe giving), or 'open' (Open in game). Returns {via, note}."""
+    if STATE['running'] or game_running():
+        raise CantPlay('Skyrim is running already: close it first.')
+    if os.path.exists(RESTORE):
+        restore()
+    gdir = game_dir(data_dir)
+    options = options or {}
+    made = []
+    _keep(made, gdir, data_dir)                  # (nothing's changed yet: what's there now is what goes back)
+    try:
+        on = [active] if active else []
+        command = ''
+        if mode == 'here':
+            edid = play_plugin(gd, data_dir, cell, p, give)
+            made.append(os.path.join(data_dir, PLAY_PLUGIN))
+            on.append(PLAY_PLUGIN)
+            lines = [TOGGLES[k] for k in ('god', 'unseen', 'noclip', 'noai', 'map') if options.get(k)]
+            if options.get('save'):
+                lines.append('load "%s"' % options['save'])
+            lines.append('coc ' + edid)
+            if options.get('hour') not in (None, ''):
+                lines.append('set gamehour to %s' % float(options['hour']))
+            text = '\r\n'.join(lines) + '\r\n'
+            for folder in (gdir, data_dir):          # (Skyrim looks for it in one or the other)
+                path = os.path.join(folder, BAT)
+                with open(path, 'w', encoding='cp1252', newline='') as f:
+                    f.write(text)
+                made.append(path)
+            command = 'bat ' + os.path.splitext(BAT)[0]
+        with open(RESTORE, encoding='utf-8') as f:
+            keep = json.load(f)
+        keep['made'] = made
+        with open(RESTORE, 'w', encoding='utf-8') as f:
+            json.dump(keep, f)
+        _set_plugins(on)
+        if command:
+            _set_ini(command)
+        loader, why = skse(gdir)
+        if loader:
+            subprocess.Popen([loader], cwd=gdir, creationflags=getattr(subprocess, 'DETACHED_PROCESS', 0))
+            via = 'SKSE'
+        else:
+            os.startfile('steam://rungameid/%d' % gamedata.STEAM_APP)
+            via = 'Steam' + (' (%s)' % why if why else '')
+    except Exception:
+        restore()
+        raise
+    STATE.update(running=True, phase='starting', started=time.time())
+    threading.Thread(target=_watch, daemon=True).start()
+    return {'via': via, 'bat': mode == 'here'}

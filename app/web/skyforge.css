@@ -130,6 +130,15 @@ html.light #overlay .t{color:#fff}
 #edge-left{left:0;border-radius:0 6px 6px 0}
 #edge-right{right:0;border-radius:6px 0 0 6px} #edge-right .ico{transform:rotate(180deg)}
 
+/* play */
+.tb.tplay{gap:5px;padding:4px 9px 4px 7px;color:var(--accent2);font-size:12px;font-weight:600;letter-spacing:.04em}
+.tb.tplay span{font-family:var(--title)}
+.tb.tplay .ico{color:var(--ok)}
+#st-play{display:none;color:var(--ok)} #st-play.on{display:inline}
+.ptoggles{display:flex;flex-wrap:wrap;gap:6px 14px}
+.pt{display:flex;align-items:center;gap:5px;cursor:pointer}
+.hourrow{display:flex;align-items:center;gap:10px} .hourrow input[type=range]{flex:1}
+
 /* world map */
 #worldmap{position:absolute;inset:0;z-index:8;display:none;background:#0e141a}
 #worldmap.on{display:block}

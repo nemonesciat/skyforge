@@ -60,6 +60,7 @@ class Writer:
         self.light = name.lower().endswith('.esl') if light is None else light
         self.author, self.description = author, description
         self.warnings = []
+        self.rename_cells = {}      # {global CELL: editor ID} given to cells copied in (Play here names one for coc)
 
     # ---------- which files this plugin needs ----------
 
@@ -175,6 +176,8 @@ class Writer:
 
     def _copy_rec(self, g):
         i, rec, fields = self._copy_fields(g, self.local)
+        if g in self.rename_cells:
+            fields = [('EDID', self.rename_cells[g].encode('ascii') + b'\0')] + [(t, b) for t, b in fields if t != 'EDID']
         head = struct.pack('<4sIII', rec.tag.encode(), 0, rec.flags & ~tes4.COMPRESSED, self.local(g)) + \
             _flags_version(self.gd, i, rec)
         return plugintree.Rec(rec.tag, rec.flags & ~tes4.COMPRESSED, self.local(g), head, fidmap.encode(fields))

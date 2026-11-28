@@ -26,6 +26,7 @@ import gamedata
 import home
 import nif
 import outside
+import playtest
 import refinfo
 import tes4
 from version import VERSION
@@ -166,7 +167,8 @@ def state():
     d = gamedata.find_data_dir()
     return {'version': VERSION, 'data': d, 'loaded': [fname(i) for i in range(len(GD.plugins))] if GD else [],
             'active': ACTIVE, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(),
-            'recovery': recovery_found() if GD and not STATE['loading'] else None, **STATE}
+            'recovery': recovery_found() if GD and not STATE['loading'] else None,
+            'play': dict(playtest.STATE), **STATE}
 
 
 def is_marker(btype, edid, model):
@@ -467,6 +469,31 @@ def save_as(body):
     return got
 
 
+def play(body):
+    """Play here (at a point of the open cell, maybe giving an item), or Open in game. Unsaved edits first."""
+    if ED:
+        return {'error': 'unsaved', 'edits': ED.summary()}
+    data_dir = gamedata.find_data_dir()
+    cell = p = None
+    if body.get('mode') == 'here':
+        opened = GD.from_key(body['cell'])
+        p = [float(v) for v in body['p']]
+        world = GD.ext_cells.get(opened)
+        cell = opened
+        if world is not None:
+            cell = GD.grid(world).get((int(p[0] // GD.CELL_SIZE), int(p[1] // GD.CELL_SIZE)), opened)
+    give = body.get('give')
+    if give:
+        fid = GD.from_key(give['key'])
+        if fid not in GD.forms:
+            raise playtest.CantPlay('%s isn\'t loaded' % give['key'])
+    if ACTIVE and not os.path.exists(os.path.join(data_dir, ACTIVE)):
+        raise playtest.CantPlay('Save %s first: it isn\'t in Data yet.' % ACTIVE)
+    with _lock:
+        got = playtest.start(GD, data_dir, ACTIVE, body.get('mode', 'here'), cell, p, give, body.get('options'))
+    return dict(got, play=dict(playtest.STATE))
+
+
 def cells(world=None):
     """The Cell View: interiors, or one worldspace's cells by grid."""
     out = []
@@ -604,6 +631,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(p)
             if u.path == '/api/state':
                 return self.send(state())
+            if u.path == '/api/saves':
+                return self.send(playtest.saves())
             if u.path == '/api/data':
                 return self.send({'files': data_files(gamedata.find_data_dir()), 'plugins_txt': plugins_txt_path()})
             if GD is None:
@@ -686,6 +715,11 @@ class Handler(BaseHTTPRequestHandler):
                     got = changing[u.path](body)
                     keep_recovery()
                     return self.send(got)
+                if u.path == '/api/play':
+                    try:
+                        return self.send(play(body))
+                    except (playtest.CantPlay, espwrite.CantSave) as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/save':
                     try:
                         return self.send(save(body))
@@ -704,6 +738,7 @@ def main():
     if not gamedata.find_data_dir():
         print('Skyrim Special Edition not found: set SKYFORGE_DATA to its Data folder.')
         return 1
+    playtest.restore_if_left()          # (a Play here left unfinished last time: Skyrim.ini and plugins.txt put back)
     STATE['loading'] = True
     threading.Thread(target=load, args=([],), daemon=True).start()     # the game, its DLC and Creation Club
     srv = ThreadingHTTPServer(('127.0.0.1', port), Handler)

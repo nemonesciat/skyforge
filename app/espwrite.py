@@ -28,7 +28,19 @@ import fidmap
 import home
 import land
 import plugintree
+import schema
 import tes4
+
+
+def _keys_in(v):
+    """Record keys inside a changed value (a form field, a keyword list, a list's item column)."""
+    if isinstance(v, str):
+        return [v] if ':' in v else []
+    if isinstance(v, list):
+        return [k for x in v for k in _keys_in(x)]
+    if isinstance(v, dict):
+        return [k for x in v.values() for k in _keys_in(x)]
+    return []
 
 # The top groups in the order the game's own files keep them
 ORDER = ('GMST KYWD LCRT AACT TXST GLOB CLAS FACT HDPT HAIR EYES RACE SOUN ASPC MGEF SCPT LTEX ENCH SPEL SCRL ACTI '
@@ -78,7 +90,7 @@ class Writer:
         src = gd.plugins[i]
         local_fn = lambda v: fn(gd.to_global(i, v)) if v else 0
         ours_localized = False
-        lstring = (lambda b: (gd.text(i, rec.tag, 'FULL', b, g).encode('cp1252', 'replace') + b'\0')) \
+        lstring = (lambda b, tag='FULL': (gd.text(i, rec.tag, tag, b, g).encode('cp1252', 'replace') + b'\0')) \
             if src.localized and not ours_localized else None
         out = []
         for tag, b in tes4.iter_subrecords(src.data(rec)):
@@ -162,6 +174,16 @@ class Writer:
             if like:
                 need.add(self._owner(gd.from_key(like)))
                 self._copy_fields(gd.from_key(like), record)
+        # records changed in plain fields (items, leveled lists, recipes…): their masters, and those of what they
+        # now point at
+        records = [(gd.from_key(k[1:]), v) for k, v in ed.records.items()]
+        for g, changes in records:
+            need.add(self._owner(g))
+            if not self._ours(g):
+                self._copy_fields(g, record)
+            for k in _keys_in(changes):
+                need.add(self._owner(gd.from_key(k)))
+        self.records = records
         need.discard(self.ai)
         self.changed, self.new, self.cells, self.worlds, self.persistent_of = changed, new, cells, worlds, persistent_of
         self.places, self.renamed, self.grounds = places, renamed, grounds
@@ -302,6 +324,26 @@ class Writer:
         else:
             parent.kids.append(g)
         return g
+
+    def _write_record(self, g, changes):
+        """A record with its plain fields changed (schema.py): the load order's own copied in (or the active file's
+        own changed in place), the changes laid over, in its type's top group."""
+        gd = self.gd
+        lf = self.local(g)
+        text = lambda t: t.encode('cp1252', 'replace') + b'\0'
+        fid_of = lambda k: self.local(gd.from_key(k)) if k else 0
+        hit = self.byform.get(lf) if self._ours(g) else None
+        if hit:
+            r = hit[0]
+            fields = schema.apply(r.tag, list(tes4.iter_subrecords(r.data())), changes, fid_of, text)
+            r.set_data(fidmap.encode(fields))
+            return
+        i, rec, fields = self._copy_fields(g, self.local)
+        fields = schema.apply(rec.tag, fields, changes, fid_of, text)
+        head = struct.pack('<4sIII', rec.tag.encode(), 0, rec.flags & ~tes4.COMPRESSED, lf) + _flags_version(gd, i, rec)
+        r = plugintree.Rec(rec.tag, rec.flags & ~tes4.COMPRESSED, lf, head, fidmap.encode(fields))
+        self.tree.top(rec.tag, ORDER).kids.append(r)
+        self.byform[lf] = (r, None)
 
     def _copy_rec(self, g):
         i, rec, fields = self._copy_fields(g, self.local)
@@ -565,6 +607,8 @@ class Writer:
         for cell, entry in self.grounds:
             self._write_ground(cell, entry)
             self._set_hidden(cell, entry)
+        for g, changes in self.records:
+            self._write_record(g, changes)
 
         # references the load order has: change, override or disable
         for g, entry in self.changed:

@@ -24,6 +24,8 @@ import dds
 import edits
 import espwrite
 import gamedata
+import schema
+import fidmap
 import gamesettings
 import pngio
 import home
@@ -383,7 +385,8 @@ def recovery_found():
             d = json.load(f)
         e = d['edits']
         return {'active': d.get('active'), 'when': d.get('when'),
-                'changed': len(e.get('refs', {})) + len(e.get('cellinfo', {})) + len(e.get('land', {})),
+                'changed': len(e.get('refs', {})) + len(e.get('cellinfo', {})) + len(e.get('land', {})) +
+                len(e.get('records', {})),
                 'new': len(e.get('new', {})) + len(e.get('places', {}))}
     except (OSError, ValueError, KeyError):
         return None
@@ -1014,10 +1017,80 @@ def record(key):
         f.append({'tag': tag, 'size': len(b), 'value': _show(tag, b, rec.tag, i)})
     model = GD.describe(fid)[3]
     placeable = rec.tag in gamedata.MODEL_TYPES or rec.tag in ACTORS
-    return {'key': key, 'type': rec.tag, 'edid': GD.edid(fid), 'name': GD.name(fid), 'plugin': fname(i),
-            'model': GD.model_path(rec.tag, model) if model else '', 'placeable': placeable,
-            'placed': fid in GD.ref_cell,
-            'flags': rec.flags, 'fields': f}
+    out = {'key': key, 'type': rec.tag, 'edid': GD.edid(fid), 'name': GD.name(fid), 'plugin': fname(i),
+           'model': GD.model_path(rec.tag, model) if model else '', 'placeable': placeable,
+           'placed': fid in GD.ref_cell,
+           'flags': rec.flags, 'fields': f}
+    if schema.editable(rec.tag):
+        out['plain'] = record_plain(fid)
+        out['changed'] = '%' + key in ED.records
+        if out['changed']:
+            name = ED.records['%' + key].get('FULL')
+            if name is not None:
+                out['name'] = name
+    return out
+
+
+def _global_fields(fid):
+    """A record's fields with every form ID made global (the load order's numbering)."""
+    i, rec = GD.forms[fid]
+    fn = lambda v: GD.to_global(i, v) if v else 0
+    return [(t, fidmap.field(rec.tag, t, b, fn, None)) for t, b in tes4.iter_subrecords(GD.plugins[i].data(rec))]
+
+
+def record_plain(fid):
+    """A record's plain fields (schema.py) as the load order has it, the unsaved changes laid over."""
+    i, rec = GD.forms[fid]
+    changes = ED.records.get('%' + GD.key(fid), {})
+    fields = _global_fields(fid)
+    if changes:
+        fields = schema.apply(rec.tag, fields, changes, lambda k: GD.from_key(k) if k else 0,
+                              lambda t: t.encode('utf-8') + b'\0')
+
+    def text_of(tag, b):
+        if tag in changes or not GD.plugins[i].localized:
+            return tes4.zstr(b)
+        return GD.text(i, rec.tag, tag, b, fid)
+    name_of = lambda v: (GD.name(v) or GD.edid(v)) if v in GD.forms else '?'
+    key_of = lambda v: GD.key(v) if v in GD.forms or (v >> 24) < len(GD.plugins) else ''
+    return schema.decode(rec.tag, fields, name_of, key_of, text_of)
+
+
+def record_edit(body):
+    """A record's plain fields changed ({key, set: {path: value}}): one Undo. Checked by laying them over the
+    record first, so a value the field can't hold is refused here, not at Save."""
+    key = body['key']
+    fid = GD.from_key(key)
+    rec = GD.forms[fid][1]
+    if not schema.editable(rec.tag):
+        raise ValueError('%s records can\'t be changed here yet.' % rec.tag)
+    for k in _keys_in(body['set']):
+        if GD.from_key(k) not in GD.forms:
+            raise ValueError('%s isn\'t loaded.' % k)
+    now = dict(ED.records.get('%' + key, {}))
+    now.update(body['set'])
+    schema.apply(rec.tag, _global_fields(fid), now, lambda k: GD.from_key(k) if k else 0, lambda t: t.encode('utf-8') + b'\0')
+    label = body.get('label') or 'Change %s' % (GD.edid(fid) or key)
+    ED.apply(label, {'%' + key: now})
+    return {'edits': ED.summary(), 'plain': record_plain(fid)}
+
+
+def record_revert(body):
+    """A record's changes taken away (back to the load order's own): one Undo."""
+    key = body['key']
+    ED.apply('Revert %s' % (GD.edid(GD.from_key(key)) or key), {'%' + key: None})
+    return {'edits': ED.summary(), 'plain': record_plain(GD.from_key(key))}
+
+
+def _keys_in(v):
+    """The record keys inside a changed value (a form field, a keyword list, a list's item column)."""
+    if isinstance(v, str):
+        return [v] if ':' in v else []
+    if isinstance(v, list):
+        return [k for x in v for k in _keys_in(x)]
+    if isinstance(v, dict):
+        return [k for x in v.values() for k in _keys_in(x)]
+    return []
 
 
 def mesh(path):
@@ -1167,7 +1240,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:

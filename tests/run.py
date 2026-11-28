@@ -406,6 +406,47 @@ def test_game_settings_change_in_place():
         gamesettings.folder, gamesettings.busy_reason = folder, busy
 
 
+def test_record_changes_round_trip():
+    """Plain record fields changed and saved: the Iron Sword's name, value, damage and keywords, a leveled list's
+    entries, a recipe's components; read back from the saved plugin through a new load, they are what was set."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    by = lambda e: next(f for f in g.forms if g.edid(f) == e)
+    sword, lvl, recipe = by('IronSword'), by('LItemWeaponDaggerBlacksmith'), by('RecipeWeaponIronSword')
+    plain = {i['path']: i for i in server.record_plain(sword)}
+    kw = [k for k, _n in plain['KWDA']['value']] + [g.key(by('VendorItemWeapon'))]
+    server.record_edit({'key': g.key(sword), 'set': {'FULL': 'Old Iron Sword', 'DATA.value': 60, 'DATA.damage': 11, 'KWDA': kw}})
+    ingot = g.key(by('IngotIron'))
+    server.record_edit({'key': g.key(lvl), 'set': {'LVLO': [{'level': 1, 'item': g.key(sword), 'count': 2},
+                                                            {'level': 5, 'item': g.key(by('SteelSword')), 'count': 1}]}})
+    needs = [{'item': k, 'count': c} for k, c in [(ingot, 3), (g.key(by('LeatherStrips')), 1), (g.key(by('Firewood01')), 2)]]
+    server.record_edit({'key': g.key(recipe), 'set': {'CNTO': needs}})
+    assert len(server.ED.undo) == 3 and len(server.ED.records) == 3
+    espwrite.Writer(g, server.ED, 'Records.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Records.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    me = len(g2.plugins) - 1
+    for f in (sword, lvl, recipe):
+        assert g2.forms[f][0] == me, g.edid(f)
+    p2 = {i['path']: i for i in server.record_plain(sword)}
+    assert p2['FULL']['value'] == 'Old Iron Sword' and p2['DATA.value']['value'] == 60 and p2['DATA.damage']['value'] == 11
+    assert p2['DATA.weight']['value'] == 9.0 and [k for k, _n in p2['KWDA']['value']] == kw
+    l2 = {i['path']: i for i in server.record_plain(lvl)}['LVLO']['value']
+    assert [(e['level'], e['item'][0], e['count']) for e in l2] == [(1, g.key(sword), 2), (5, g.key(by('SteelSword')), 1)]
+    r2 = {i['path']: i for i in server.record_plain(recipe)}
+    assert [(e['item'][0], e['count']) for e in r2['CNTO']['value']] == [(n['item'], n['count']) for n in needs]
+    assert r2['CNAM']['value'] == g.key(sword)
+    for p in g2.plugins:
+        p.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

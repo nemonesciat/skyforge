@@ -49,6 +49,11 @@ LAYOUTS['WRLD'] = {
 }
 
 
+import schema as _schema               # (items, leveled lists, recipes, containers: schema.py says where)
+for _t, _layout in _schema.FIDS.items():
+    LAYOUTS[_t] = _layout
+
+
 def _vmad(b, fn):
     """Scripts on a reference: each property that points at an object (or a list of them) holds a form ID.
     version i16, object format i16 (1: form ID first; 2: form ID last), script count u16; per script a name
@@ -137,8 +142,12 @@ def field(rtype, tag, b, fn, lstring=None):
         return _fids_at(b, range(8, 8 + 8 * n, 8), fn)
     if spec == 'vmad':
         return _vmad(b, fn)
+    if spec == 'mods':
+        return _schema._mods(b, fn)
+    if spec == 'ctda':
+        return _schema._ctda(b, fn)
     if spec == 'lstring':
-        return lstring(b) if lstring else b
+        return lstring(b, tag) if lstring else b
     raise Unknown(spec)
 
 

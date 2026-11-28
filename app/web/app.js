@@ -380,6 +380,8 @@ async function undoRedo(which){
   const keep = W.sel.map(g => g.userData.thing.key);
   await refresh(keep);
   if (W.sel.length === 1) showRecord(W.sel[0].userData.thing.key, W.sel[0].userData.thing);
+  // (a record shown in plain fields, not a selected thing: shown again as it now is)
+  else if (S.recordShown && $('rc-plain')) showRecord(S.recordShown);
 }
 function showEdits(e){
   if (!e) return;
@@ -538,8 +540,12 @@ async function showRecord(key, thing){
         `<span>Turn °</span>${[3, 4, 5].map(i => `<input data-i="${i}" value="${deg(t.p[i])}">`).join('')}` +
         `<span>Scale</span><input data-i="s" value="${Math.round((t.s || 1) * 1000) / 1000}"><span></span><span></span></div></div>`;
     }
-    html += '<div class="card"><h5>Fields</h5><div class="cb"><dl class="fields">' + r.fields.map(f => `<dt>${esc(f.tag)}</dt><dd class="selectable">${esc(f.value)}</dd>`).join('') + '</dl></div></div>';
+    if (r.plain && !key.startsWith('+')) html += '<div id="rc-plain"></div>';
+    html += `<details class="card"${r.plain ? '' : ' open'}><summary><h5>${r.plain ? 'Raw fields' : 'Fields'}</h5></summary><div class="cb"><dl class="fields">` +
+      r.fields.map(f => `<dt>${esc(f.tag)}</dt><dd class="selectable">${esc(f.value)}</dd>`).join('') + '</dl></div></details>';
     body.innerHTML = html;
+    S.recordShown = r.plain && !thing ? key : null;
+    if (r.plain && $('rc-plain') && typeof recordPlain === 'function') recordPlain($('rc-plain'), r);
     for (const el of body.querySelectorAll('[data-copy]')) el.onclick = () => copyText(el.dataset.copy, el.dataset.copy);
     if ($('rc-base')) $('rc-base').onclick = () => showRecord(thing.bkey);
     if ($('rc-place')) $('rc-place').onclick = () => startPlace(r.key);

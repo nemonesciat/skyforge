@@ -424,3 +424,8 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 .qs-l textarea{width:100%;font-size:12px;resize:vertical}
 .qa{width:100%;border-collapse:collapse;font-size:12px}
 .qa td{padding:2px 4px;white-space:nowrap}
+.qa-row{cursor:pointer}
+.qa-row b{font-size:12px}
+.qa-row em{color:var(--muted);font-style:normal;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.qa-sp{flex:0}
+.qa-a .chip input{width:42px;font-size:11px}

@@ -2,6 +2,7 @@
 write anything into the game."""
 import os
 import random
+import struct
 import sys
 import time
 import traceback
@@ -927,6 +928,64 @@ def test_quest_changes_round_trip():
     after_vmad = server.vmad_get(g.key(q))['vmad']
     frag = lambda d: [(f['stage'], f['function']) for f in (d.get('quest') or {}).get('fragments', [])]
     assert frag(after_vmad) == frag(before_vmad) and len(after_vmad['scripts']) == len(before_vmad['scripts'])
+    for p_ in g2.plugins:
+        p_.close()
+
+
+def test_quest_aliases_round_trip():
+    """A quest's aliases: one renamed and given a keyword, a new reference alias filled with Lydia (a spell, an
+    item), a new location alias (Whiterun), an objective's marker on the new alias. Saved and read back; the next
+    alias ID (ANAM) covers the new ones; the untouched aliases are as they were."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    edid_of = {}
+    for f in g.forms:
+        edid_of.setdefault(g.edid(f), f)
+    key = lambda e: g.key(edid_of[e])
+    plain = lambda f: {i['path']: i for i in server.record_plain(f)}
+    q = edid_of['MS13']
+    al = plain(q)['ALST']['value']
+    keep = [dict(a) for a in al[2:]]
+    al[0]['name'] = 'SkyforgeRenamed'
+    al[1]['keywords'] = al[1]['keywords'] + [[key('VendorItemWeapon'), '']]
+    nid = max(a['id'] for a in al) + 1
+    al.append({'id': nid, 'location': False, 'name': 'SkyforgeLydia', 'flags': 0x2, 'fill': 'unique',
+               'f': {'what': [key('HousecarlWhiterun'), '']}, 'conds': [], 'keywords': [], 'items': [{'item': [key('IronSword'), ''], 'count': 2}],
+               'spells': [[key('Flames'), '']], 'factions': [], 'packages': [], 'display': ''})
+    al.append({'id': nid + 1, 'location': True, 'name': 'SkyforgeTown', 'flags': 0, 'fill': 'location',
+               'f': {'what': [key('WhiterunLocation'), '']}, 'conds': [], 'keywords': [], 'items': [], 'spells': [],
+               'factions': [], 'packages': [], 'display': ''})
+    server.record_edit({'key': g.key(q), 'set': {'ALST': al}})
+    objs = plain(q)['QOBJ']['value']
+    objs[0]['targets'] = [{'alias': nid, 'flags': 0, 'conds': []}]
+    server.record_edit({'key': g.key(q), 'set': {'QOBJ': objs}})
+    espwrite.Writer(g, server.ED, 'Aliases.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Aliases.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    p2 = plain(q)
+    a2 = {a['id']: a for a in p2['ALST']['value']}
+    assert a2[al[0]['id']]['name'] == 'SkyforgeRenamed'
+    assert [k[0] for k in a2[al[1]['id']]['keywords']][-1] == key('VendorItemWeapon')
+    lyd = a2[nid]
+    assert lyd['name'] == 'SkyforgeLydia' and lyd['fill'] == 'unique' and lyd['f']['what'][0] == key('HousecarlWhiterun')
+    assert lyd['flags'] == 0x2 and [(i['item'][0], i['count']) for i in lyd['items']] == [(key('IronSword'), 2)]
+    assert [s[0] for s in lyd['spells']] == [key('Flames')]
+    town = a2[nid + 1]
+    assert town['location'] and town['fill'] == 'location' and town['f']['what'][0] == key('WhiterunLocation')
+    assert p2['QOBJ']['value'][0]['targets'][0]['alias'] == nid
+    for a in keep:
+        b = a2[a['id']]
+        assert (b['name'], b['fill'], b['flags'], len(b['conds'])) == (a['name'], a['fill'], a['flags'], len(a['conds']))
+    i2, rec = g2.forms[q]
+    anam = next(b for t, b in tes4.iter_subrecords(g2.plugins[i2].data(rec)) if t == 'ANAM')
+    assert struct.unpack('<I', anam)[0] >= nid + 2
     for p_ in g2.plugins:
         p_.close()
 

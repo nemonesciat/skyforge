@@ -633,6 +633,138 @@ ALIAS_FILLS = (('ALUA', 'unique actor'), ('ALFR', 'forced'), ('ALCO', 'created')
                ('ALEQ', 'from another quest'), ('ALFE', 'from an event'), ('ALNA', 'near another alias'))
 
 
+ALIAS_ORDER = ('ALST ALLS ALID FNAM ALFI ALFE ALFD ALUA ALFR ALCO ALCA ALCL ALFA ALRT ALNA ALNT ALEQ ALEA CTDA KNAM ALFL '
+               'KSIZ KWDA COCT CNTO SPOR OCOR GWOR ECOR ALDN ALSP ALFC ALPC VTCK ALED').split()
+# what an alias is filled with (the fields of each fill; one of them in an alias)
+FILLS = {'unique': ('ALUA',), 'forced': ('ALFR',), 'created': ('ALCO', 'ALCA', 'ALCL'), 'location_ref': ('ALFA', 'ALRT', 'KNAM'),
+         'near': ('ALNA', 'ALNT'), 'event': ('ALFE', 'ALFD'), 'external': ('ALEQ', 'ALEA'), 'location': ('ALFL',)}
+FILL_TAGS = {t for ts in FILLS.values() for t in ts}
+ALIAS_FLAGS = {0x1: 'Reserves it', 0x2: 'Optional', 0x4: 'Quest object', 0x8: 'Reuse in the quest', 0x10: 'Allow dead',
+               0x20: 'In a loaded area', 0x40: 'Essential', 0x80: 'Allow disabled', 0x100: 'Stores text',
+               0x200: 'Allow reserved', 0x400: 'Protected', 0x1000: 'Allow destroyed', 0x2000: 'Closest',
+               0x4000: 'Uses stored text', 0x8000: 'Initially disabled', 0x10000: 'Allow cleared',
+               0x20000: 'Clear name when removed'}
+
+
+def _alias_blocks(fields):
+    """A quest's aliases [[fields of one, ALST/ALLS to ALED]] and where they lie (after ANAM, else at the end)."""
+    start = next((n for n, (t, _b) in enumerate(fields) if t in ('ALST', 'ALLS')), None)
+    if start is None:
+        at = next((n + 1 for n, (t, _b) in enumerate(fields) if t == 'ANAM'), len(fields))
+        return [], (at, at)
+    out, n = [], start
+    while n < len(fields) and fields[n][0] in ('ALST', 'ALLS'):
+        one = []
+        while n < len(fields):
+            one.append(fields[n])
+            n += 1
+            if one[-1][0] == 'ALED':
+                break
+        out.append(one)
+    return out, (start, n)
+
+
+def _alias_decode(a, n, key_of, name_of):
+    by = {}
+    for t, b in a:
+        by.setdefault(t, []).append(b)
+    u32 = lambda t, d=0: struct.unpack('<I', by[t][0][:4])[0] if t in by and len(by[t][0]) >= 4 else d
+    form = lambda v: [key_of(v), name_of(v)] if v else ''
+    fids = lambda t: [form(struct.unpack('<I', b[:4])[0]) for b in by.get(t, []) if len(b) >= 4]
+    fill = next((k for k, ts in FILLS.items() if ts[0] in by), 'conditions')
+    f = {}
+    if fill in ('unique', 'forced', 'location'):
+        f['what'] = form(u32(FILLS[fill][0]))
+    elif fill == 'created':
+        ca = by.get('ALCA', [b'\0\0\0\0'])[0]
+        at, how = struct.unpack('<hH', ca[:4]) if len(ca) >= 4 else (0, 0)
+        f.update(what=form(u32('ALCO')), at=at, inside=bool(how & 0x8000), level=u32('ALCL'))
+    elif fill == 'location_ref':
+        f.update(alias=u32('ALFA'), reftype=form(u32('ALRT')), keyword=form(u32('KNAM')))
+    elif fill == 'near':
+        f.update(alias=u32('ALNA'), type=u32('ALNT'))
+    elif fill == 'event':
+        f.update(event=by['ALFE'][0][:4].decode('latin-1'), data=by.get('ALFD', [b''])[0][:4].decode('latin-1'))
+    elif fill == 'external':
+        f.update(quest=form(u32('ALEQ')), alias=u32('ALEA'))
+    items = []
+    for b in by.get('CNTO', []):
+        if len(b) >= 8:
+            v, c = struct.unpack('<Ii', b[:8])
+            items.append({'item': form(v), 'count': c})
+    kw = [x for b in by.get('KWDA', []) for x in struct.unpack('<%dI' % (len(b) // 4), b)]
+    conds = [cond_decode(b, x, j, key_of, name_of) for j, (b, x) in enumerate(_cond_groups(a))]
+    return {'id': u32(a[0][0]), 'location': a[0][0] == 'ALLS', '_n': n,
+            'name': by.get('ALID', [b''])[0].rstrip(b'\0').decode('cp1252', 'replace'), 'flags': u32('FNAM'),
+            'fill': fill, 'f': f, 'conds': conds, 'keywords': [form(v) for v in kw], 'items': items,
+            'spells': fids('ALSP'), 'factions': fids('ALFC'), 'packages': fids('ALPC'),
+            'display': form(u32('ALDN'))}
+
+
+def _alias_encode(row, old_aliases, fid_of):
+    """One alias's fields: what the row says, and what it doesn't show kept from the alias it came from (_n), all
+    in the game's order."""
+    n = row.get('_n')
+    old = old_aliases[n] if isinstance(n, int) and 0 <= n < len(old_aliases) else []
+    key = lambda v: (v[0] if isinstance(v, list) else v) or ''
+    fid = lambda v: struct.pack('<I', fid_of(key(v)) if key(v) else 0)
+    groups = {}
+    for t, b in old:
+        groups.setdefault('CTDA' if t in COND_TAGS else t, []).append((t, b))
+    head = 'ALLS' if row.get('location') else 'ALST'
+    groups.pop('ALST', None); groups.pop('ALLS', None)
+    groups[head] = [(head, struct.pack('<I', int(row['id'])))]
+    groups['ALID'] = [('ALID', str(row.get('name', '')).encode('cp1252', 'replace') + b'\0')]
+    if 'FNAM' in groups or row.get('flags'):
+        groups['FNAM'] = [('FNAM', struct.pack('<I', int(row.get('flags', 0))))]
+    if 'fill' in row:
+        for t in FILL_TAGS:
+            groups.pop(t, None)
+        fill, f = row['fill'], row.get('f') or {}
+        if fill in ('unique', 'forced', 'location'):
+            groups[FILLS[fill][0]] = [(FILLS[fill][0], fid(f.get('what')))]
+        elif fill == 'created':
+            groups['ALCO'] = [('ALCO', fid(f.get('what')))]
+            groups['ALCA'] = [('ALCA', struct.pack('<hH', int(f.get('at', 0)), 0x8000 if f.get('inside') else 0))]
+            groups['ALCL'] = [('ALCL', struct.pack('<I', int(f.get('level', 0))))]
+        elif fill == 'location_ref':
+            groups['ALFA'] = [('ALFA', struct.pack('<I', int(f.get('alias', 0))))]
+            if key(f.get('reftype')):
+                groups['ALRT'] = [('ALRT', fid(f['reftype']))]
+            if key(f.get('keyword')):
+                groups['KNAM'] = [('KNAM', fid(f['keyword']))]
+        elif fill == 'near':
+            groups['ALNA'] = [('ALNA', struct.pack('<I', int(f.get('alias', 0))))]
+            groups['ALNT'] = [('ALNT', struct.pack('<I', int(f.get('type', 0))))]
+        elif fill == 'event':
+            groups['ALFE'] = [('ALFE', str(f.get('event', '')).encode('latin-1')[:4].ljust(4, b'\0'))]
+            groups['ALFD'] = [('ALFD', str(f.get('data', '')).encode('latin-1')[:4].ljust(4, b'\0'))]
+        elif fill == 'external':
+            groups['ALEQ'] = [('ALEQ', fid(f.get('quest')))]
+            groups['ALEA'] = [('ALEA', struct.pack('<I', int(f.get('alias', 0))))]
+    if 'conds' in row:
+        groups['CTDA'] = conds_encode(row['conds'], [x for x in old if x[0] in COND_TAGS], fid_of)
+    if 'keywords' in row:
+        ks = [key(k) for k in row['keywords'] if key(k)]
+        groups['KSIZ'] = [('KSIZ', struct.pack('<I', len(ks)))] if ks else []
+        groups['KWDA'] = [('KWDA', b''.join(struct.pack('<I', fid_of(k)) for k in ks))] if ks else []
+    if 'items' in row:
+        its = [i for i in row['items'] if key(i.get('item'))]
+        counted = 'COCT' in groups or 'CNTO' not in groups      # (a few of the game's have items with no count)
+        groups['COCT'] = [('COCT', struct.pack('<I', len(its)))] if its and counted else []
+        groups['CNTO'] = [('CNTO', struct.pack('<Ii', fid_of(key(i['item'])), int(i.get('count', 1)))) for i in its]
+    for t, k in (('ALSP', 'spells'), ('ALFC', 'factions'), ('ALPC', 'packages')):
+        if k in row:
+            groups[t] = [(t, fid(x)) for x in row[k] if key(x)]
+    if 'display' in row:
+        groups['ALDN'] = [('ALDN', fid(row['display']))] if key(row['display']) else []
+    if 'VTCK' not in groups and not row.get('location'):
+        groups['VTCK'] = [('VTCK', b'\0\0\0\0')]                  # (every reference alias has one: none)
+    groups['ALED'] = [('ALED', b'')]
+    out = [f for t in ALIAS_ORDER for f in groups.pop(t, [])]
+    return out + [f for fs in groups.values() for f in fs]         # (anything else: kept, after)
+
+
 def _aliases(fields, key_of, name_of):
     """A quest's aliases, read only for now: [{id, name, location (bool), fill, what: [key, name]}]."""
     out = []
@@ -720,7 +852,8 @@ def decode(rtype, fields, name_of, key_of, text_of):
             out.append({'path': tag, 'label': label, 'kind': 'objectives',
                         'value': [_objective_decode(ob, n, key_of, name_of, text_of) for n, ob in enumerate(_quest_blocks(fields)[1])]})
         elif kind == 'aliases':
-            out.append({'path': tag, 'label': label, 'kind': 'aliases', 'value': _aliases(fields, key_of, name_of)})
+            out.append({'path': tag, 'label': label, 'kind': 'aliases',
+                        'value': [_alias_decode(a, n, key_of, name_of) for n, a in enumerate(_alias_blocks(fields)[0])]})
         elif kind == 'conds':
             block = _cond_block(fields)
             got = _cond_groups(fields[block[0]:block[1]]) if block else []
@@ -834,7 +967,16 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
                 block += [('EFID', struct.pack('<I', fid_of(row['effect']))), ('EFIT', bytes(efit))] + rest
             fields[start:end] = block
         elif spec[2] == 'aliases':
-            raise ValueError('A quest\'s aliases can\'t be changed here yet.')
+            old, (a0, a1) = _alias_blocks(fields)
+            fields[a0:a1] = [f for row in value for f in _alias_encode(row, old, fid_of)]
+            ids = [int(row['id']) for row in value]
+            nxt = struct.pack('<I', max(ids) + 1 if ids else 0)
+            at = next((n for n, (t, _b) in enumerate(fields) if t == 'ANAM'), None)
+            if at is not None:              # (ANAM: the next alias ID, never below what's there)
+                if struct.unpack('<I', fields[at][1])[0] < max(ids, default=-1) + 1:
+                    fields[at] = ('ANAM', nxt)
+            elif ids:
+                fields.insert(a0, ('ANAM', nxt))
         elif spec[2] in ('stages', 'objectives'):
             stages, objectives, (s0, s1), (o0, o1) = _quest_blocks(fields, spans=True)
             if spec[2] == 'stages':

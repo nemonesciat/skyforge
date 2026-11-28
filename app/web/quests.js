@@ -114,9 +114,124 @@ RP_KINDS.objectives = (el, f, r, send) => {
   }
 };
 
-RP_KINDS.aliases = (el, f) => {
-  el.innerHTML = f.value.length ? `<table class="qa">${f.value.map(a => `<tr><td class="mono">${a.id}</td><td>${esc(a.name || '')}</td>` +
-    `<td>${a.location ? 'location' : 'reference'}</td><td>${esc(a.fill)}${a.what ? `: <a data-go="${esc(a.what[0])}">${esc(a.what[1] || a.what[0])}</a>` : ''}</td></tr>`).join('')}</table>` +
-    `<div class="empty-note">Aliases can't be changed here yet.</div>` : '<div class="empty-note">No aliases</div>';
-  for (const a of el.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
+// Aliases: one line each (ID, name, how it's filled); click it to open everything about it. Each change is one Undo.
+const ALIAS_FLAGS = [[0x2, 'Optional'], [0x1, 'Reserves it'], [0x4, 'Quest object'], [0x40, 'Essential'], [0x400, 'Protected'],
+  [0x10, 'Allow dead'], [0x80, 'Allow disabled'], [0x200, 'Allow reserved'], [0x8, 'Reuse in the quest'], [0x20, 'In a loaded area'],
+  [0x2000, 'Closest'], [0x100, 'Stores text'], [0x4000, 'Uses stored text'], [0x8000, 'Initially disabled'], [0x1000, 'Allow destroyed'],
+  [0x10000, 'Allow cleared'], [0x20000, 'Clear name when removed']];
+const FILL_REF = [['conditions', 'Matching conditions'], ['unique', 'A unique actor'], ['forced', 'A forced reference'],
+  ['created', 'Created'], ['location_ref', 'From a location alias'], ['near', 'Near another alias'], ['event', 'From an event'],
+  ['external', 'From another quest']];
+const FILL_LOC = [['conditions', 'Matching conditions'], ['location', 'A specific location'], ['location_ref', 'From a location alias'],
+  ['event', 'From an event'], ['external', 'From another quest']];
+const FILL_LABEL = Object.fromEntries(FILL_REF.concat(FILL_LOC));
+
+RP_KINDS.aliases = (el, f, r, send) => {
+  r._aopen = r._aopen || new Set();
+  r._qopen = r._qopen || new Set();
+  const rows = f.value;
+  const save = (v, label) => send({[f.path]: v}, label);
+  const aliasSel = (sel, at, loc) => `<select ${at}>${rows.filter(a => loc === undefined || a.location === loc).map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name || '#' + a.id)}</option>`).join('')}` +
+    (rows.some(a => a.id === sel) ? '' : `<option selected value="${sel}">#${sel}</option>`) + '</select>';
+  const link = (v, act, refOk, clear) => `<span class="rp-cf">${v ? `<a data-go="${esc(v[0])}" title="${esc(v[0])}">${esc(v[1] || v[0])}</a>` : '<em>none</em>'}` +
+    `<button class="ib" data-act="${act}" data-ref="${refOk ? 1 : ''}" title="Use the record picked in the Object Window${refOk ? ' (or the thing selected in the Render Window)' : ''}">${icon('pin')}</button>` +
+    (v && clear ? `<button class="ib" data-act="${clear}" title="Clear">${icon('x')}</button>` : '') + '</span>';
+  const chips = (list, what) => `<span class="rp-chips">${list.map((k, j) => `<span class="chip"><a data-go="${esc(k[0])}">${esc(k[1] || k[0])}</a><button class="ib" data-act="rm-${what}" data-j="${j}">${icon('x')}</button></span>`).join('')}` +
+    `<button class="ib" data-act="add-${what}" title="Add the record picked in the Object Window">${icon('plus')}</button></span>`;
+  const fillHtml = a => {
+    const F = a.f || {};
+    if (a.fill === 'unique' || a.fill === 'forced' || a.fill === 'location') return link(F.what, 'what', a.fill === 'forced');
+    if (a.fill === 'created') return `${link(F.what, 'what')} <label><em>at</em>${aliasSel(F.at, 'data-ff="at"')}</label>` +
+      `<label><input type="checkbox" data-ff="inside" ${F.inside ? 'checked' : ''}>inside it</label>` +
+      `<label><em>level</em><select data-ff="level">${[[0, 'Easy'], [1, 'Medium'], [2, 'Hard'], [3, 'Very hard'], [4, 'None']].map(([v, l]) => `<option value="${v}" ${v === F.level ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+    if (a.fill === 'location_ref') return `<label><em>location</em>${aliasSel(F.alias, 'data-ff="alias"', true)}</label> <em>ref type</em>${link(F.reftype, 'reftype')} <em>keyword</em>${link(F.keyword, 'keyword', false, 'nokeyword')}`;
+    if (a.fill === 'near') return `<label><em>near</em>${aliasSel(F.alias, 'data-ff="alias"', false)}</label><label><em>type</em><input type="number" data-ff="type" value="${F.type || 0}"></label>`;
+    if (a.fill === 'event') return `<label><em>event</em><input data-ff="event" value="${esc(F.event || '')}" maxlength="4" size="5"></label><label><em>data</em><input data-ff="data" value="${esc(F.data || '')}" maxlength="4" size="5"></label>`;
+    if (a.fill === 'external') return `<em>quest</em>${link(F.quest, 'quest')}<label><em>alias</em><input type="number" data-ff="alias" value="${F.alias || 0}"></label>`;
+    return '<em>the conditions below pick it</em>';
+  };
+  el.innerHTML = rows.map((a, ai) => {
+    const open = r._aopen.has(ai);
+    const sum = a.fill === 'conditions' ? FILL_LABEL.conditions : FILL_LABEL[a.fill] + (a.f && a.f.what ? ': ' + (a.f.what[1] || a.f.what[0]) : '');
+    return `<div class="qs qa-a" data-ai="${ai}"><div class="qs-h qa-row" data-act="toggle" title="${open ? 'Fold' : 'Open'}">` +
+      `<span class="mono">${a.id}</span><b>${esc(a.name || '(no name)')}</b><em>${a.location ? 'location' : 'reference'} · ${esc(sum)}</em>` +
+      `<span class="qa-sp"></span><button class="ib" data-act="rmalias" title="Take the alias out">${icon('x')}</button></div>` +
+      (open ? `<div class="rp-cl"><label><em>Name</em><input data-af="name" value="${esc(a.name)}"></label></div>` +
+        `<div class="rp-flags">${qFlags(ALIAS_FLAGS.filter(([b]) => !a.location || [0x1, 0x2, 0x8, 0x200, 0x20000].includes(b)), a.flags, 'data-af="flag"')}</div>` +
+        `<div class="rp-cl"><em>Filled with</em><select data-af="fill">${(a.location ? FILL_LOC : FILL_REF).map(([k, l]) => `<option value="${k}" ${k === a.fill ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` +
+        `<div class="rp-cl">${fillHtml(a)}</div>` +
+        `<div class="rp-cl"><a class="rp-if" data-act="ifa">${a.conds.length ? 'if ' + a.conds.length : '+ if'}</a></div>` +
+        (r._qopen.has('a' + ai) ? `<div class="rp-conds" data-ai="${ai}"></div>` : '') +
+        (a.location ? '' :
+          `<div class="rp-cl"><em>Keywords</em>${chips(a.keywords, 'keywords')}</div>` +
+          `<div class="rp-cl"><em>Spells</em>${chips(a.spells, 'spells')}</div>` +
+          `<div class="rp-cl"><em>Factions</em>${chips(a.factions, 'factions')}</div>` +
+          `<div class="rp-cl"><em>Packages</em>${chips(a.packages, 'packages')}</div>` +
+          `<div class="rp-cl"><em>Inventory</em><span class="rp-chips">${a.items.map((it, j) => `<span class="chip"><a data-go="${esc(it.item[0])}">${esc(it.item[1] || it.item[0])}</a>` +
+            `<input type="number" data-af="count" data-j="${j}" value="${it.count}" title="How many"><button class="ib" data-act="rm-items" data-j="${j}">${icon('x')}</button></span>`).join('')}` +
+            `<button class="ib" data-act="add-items" title="Add the record picked in the Object Window">${icon('plus')}</button></span></div>` +
+          `<div class="rp-cl"><em>Display name</em>${link(a.display, 'display', false, 'nodisplay')}</div>`) : '') + '</div>';
+  }).join('') + `<div class="rp-cl"><button class="rp-add" data-act="addref">${icon('plus')} Reference alias</button><button class="rp-add" data-act="addloc">${icon('plus')} Location alias</button></div>`;
+  for (const a of el.querySelectorAll('[data-go]')) a.onclick = e => { e.stopPropagation(); showRecord(a.dataset.go); };
+  const idx = x => { const a = x.closest('[data-ai]'); return a ? +a.dataset.ai : -1; };
+  const nextId = () => rows.length ? Math.max(...rows.map(a => a.id)) + 1 : 0;
+  for (const x of el.querySelectorAll('[data-af], [data-ff]')){
+    x.onclick = e => e.stopPropagation();
+    x.onkeydown = e => { if (e.key === 'Enter' && x.tagName === 'INPUT') x.blur(); };
+    x.onchange = () => {
+      const ai = idx(x), v = qCopy(rows), a = v[ai];
+      a.f = a.f || {};
+      if (x.dataset.ff){
+        const k = x.dataset.ff;
+        a.f[k] = x.type === 'checkbox' ? x.checked : (k === 'event' || k === 'data') ? x.value : parseInt(x.value) || 0;
+        return save(v, (a.name || 'Alias') + ': fill');
+      }
+      const k = x.dataset.af;
+      if (k === 'name'){
+        if (!x.value.trim()) { x.value = a.name; return; }
+        a.name = x.value; return save(v, 'Rename an alias');
+      }
+      if (k === 'flag'){ a.flags = x.checked ? a.flags | +x.dataset.bit : a.flags & ~+x.dataset.bit; return save(v, (a.name || 'Alias') + ' flags'); }
+      if (k === 'fill'){ a.fill = x.value; a.f = {}; return save(v, (a.name || 'Alias') + ': filled with'); }
+      if (k === 'count'){ a.items[+x.dataset.j].count = parseInt(x.value) || 1; return save(v, (a.name || 'Alias') + ' inventory'); }
+    };
+  }
+  for (const b of el.querySelectorAll('[data-act]')) b.onclick = e => {
+    e.stopPropagation();
+    const ai = idx(b), act = b.dataset.act, v = qCopy(rows), a = v[ai];
+    if (act === 'toggle'){ r._aopen.has(ai) ? r._aopen.delete(ai) : r._aopen.add(ai); return RP_KINDS.aliases(el, f, r, send); }
+    if (act === 'ifa'){ const k = 'a' + ai; r._qopen.has(k) ? r._qopen.delete(k) : r._qopen.add(k); return RP_KINDS.aliases(el, f, r, send); }
+    if (act === 'addref' || act === 'addloc'){
+      const loc = act === 'addloc', id = nextId();
+      v.push({id, location: loc, name: (loc ? 'Location' : 'Alias') + id, flags: 0, fill: 'conditions', f: {}, conds: [], keywords: [], items: [],
+        spells: [], factions: [], packages: [], display: ''});
+      r._aopen.add(v.length - 1);
+      return save(v, 'Add an alias');
+    }
+    if (act === 'rmalias'){
+      const used = (r.plain.find(x => x.kind === 'objectives') || {value: []}).value.some(o => o.targets.some(t => t.alias === a.id));
+      if (used) toast('Objective markers still point at ' + (a.name || a.id) + ': change them too');
+      r._aopen.clear();
+      return save(v.filter((_x, k) => k !== ai), 'Take out alias ' + (a.name || a.id));
+    }
+    const refOk = !!b.dataset.ref;
+    const pickInto = (fn, label) => { const p = pickForm(refOk); if (!p) return; fn([p.key, p.name]); return save(v, (a.name || 'Alias') + ': ' + label); };
+    if (act === 'what') return pickInto(x => { a.f = a.f || {}; a.f.what = x; }, 'fill');
+    if (act === 'reftype') return pickInto(x => { a.f.reftype = x; }, 'ref type');
+    if (act === 'keyword') return pickInto(x => { a.f.keyword = x; }, 'keyword');
+    if (act === 'nokeyword'){ a.f.keyword = ''; return save(v, (a.name || 'Alias') + ': keyword'); }
+    if (act === 'quest') return pickInto(x => { a.f.quest = x; }, 'quest');
+    if (act === 'display') return pickInto(x => { a.display = x; }, 'display name');
+    if (act === 'nodisplay'){ a.display = ''; return save(v, (a.name || 'Alias') + ': display name'); }
+    const m = act.match(/^(add|rm)-(\w+)$/);
+    if (m){
+      const list = m[2];
+      if (m[1] === 'rm'){ a[list].splice(+b.dataset.j, 1); return save(v, (a.name || 'Alias') + ' ' + list); }
+      return pickInto(x => { list === 'items' ? a.items.push({item: x, count: 1}) : a[list].push(x); }, list);
+    }
+  };
+  for (const c of el.querySelectorAll('.rp-conds')){
+    const ai = +c.dataset.ai;
+    condEditor(c, rows[ai].conds, conds => { const v = qCopy(rows); v[ai].conds = conds; return save(v, (rows[ai].name || 'Alias') + ' conditions'); });
+  }
 };

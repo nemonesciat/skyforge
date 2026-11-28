@@ -719,13 +719,15 @@ function about(){
     `<p class="note">An editor for Skyrim Special Edition that works the way the Creation Kit does, with the 3D view, cards and tools beyond it.</p></div>` +
     `<img src="/web/mark.svg" alt="" class="ab-logo"></div>` +
     `<table class="ab-kv"><tr><td>Made by</td><td><b>Nemo</b>, with Claude, an AI model by Anthropic</td></tr>` +
+    (st.licensed ? `<tr><td>Licence</td><td>© 2026 Nemo · ${a('https://creativecommons.org/licenses/by-nc/4.0/', 'Creative Commons Attribution-NonCommercial 4.0 (CC BY-NC 4.0)')}: ` +
+      `share and change it, with credit, but not for commercial purposes. Mods you make with it are yours.</td></tr>` : '') +
     `<tr><td>Source</td><td>${a('https://github.com/nemonesciat/skyforge', 'github.com/nemonesciat/skyforge')}</td></tr></table>` +
     `<p class="note ab-legal">Not made by or affiliated with Bethesda Softworks. Skyrim is a trademark of Bethesda Softworks / ZeniMax Media; ` +
     `Skyforge includes none of its files, it reads the ones you own, and never changes them.</p>` +
     `<h4 class="ab-h">Built with</h4><table class="ab-built">` +
     built.map(([n, v, who, l, read, site]) => `<tr><td><b>${esc(n)}</b>${v ? ' ' + esc(v) : ''}<div class="note">${esc(who)}</div></td>` +
       `<td>${esc(l)}${read ? ' · ' + a(read, 'read') : ''}</td><td>${a(site, 'website')}</td></tr>`).join('') + `</table>` +
-    `<p class="note">The licence texts are in app\\web\\vendor\\licenses in Skyforge's folder.</p></div>`;
+    `<p class="note">The full notices are in LICENSE in Skyforge's folder, the other licences in app\\web\\vendor\\licenses.</p></div>`;
   dialog({title: 'About Skyforge', body, width: 640, buttons: [['Close', true, true]]});
 }
 // the logo: a click goes to the start card (as MWWS's does), a right-click offers About

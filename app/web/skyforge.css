@@ -625,7 +625,7 @@ table.ver td.win{font-weight:600}
 .ab-ver{margin:0 0 6px}
 .ab-logo{width:96px;height:96px;flex:none}
 .ab-kv,.ab-built{width:100%;border-collapse:collapse;margin:10px 0}
-.ab-kv td,.ab-built td{padding:6px 6px;border-top:1px solid var(--line);vertical-align:top}
+.ab-kv td,.ab-built td{padding:4px 6px;border-top:1px solid var(--line);vertical-align:top}
 .ab-kv tr:last-child td,.ab-built tr:last-child td{border-bottom:1px solid var(--line)}
 .ab-kv td:first-child{width:80px;color:var(--muted)}
 .ab-built td:nth-child(2){width:210px}
@@ -637,3 +637,5 @@ table.ver td.win{font-weight:600}
 .brand{cursor:pointer}
 .rp-list.one td:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rp-list.one td:nth-child(2){width:72px}
+.ab td{white-space:normal;overflow:visible;text-overflow:clip}
+.ab-kv td:last-child{font-weight:normal}

@@ -27,5 +27,13 @@ Tests: `py -3 tests/run.py` (they read the game's files and never write to them)
 
 ## Your game is safe
 
-Skyforge never changes the game's own files. Plugins it makes are written to its own `build` folder and only copied
-into the game's Data folder when you choose to.
+Skyforge never changes the game's own files (Skyrim.esm, the DLC, Creation Club content, the game's archives). Like
+the Creation Kit, it saves your plugin into Data when you press Save, and keeps the previous copy in `backups` first.
+
+## Licence
+
+© 2026 Nemo. Skyforge's own code and documentation are licensed under
+[Creative Commons Attribution-NonCommercial 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (CC BY-NC 4.0):
+share and change them, with credit, but not for commercial purposes. Mods you make with Skyforge are yours. See
+[LICENSE](LICENSE) for the details and the third-party parts (three.js, the Cinzel and Inter fonts) with their own
+licences.

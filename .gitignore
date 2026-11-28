@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+cache/
+projects/
+build/
+backups/
+releases/
+downloads/
+logs/
+skyforge_settings.json
+skyforge_running.json
+packaging/out/

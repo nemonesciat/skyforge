@@ -17,7 +17,9 @@
   fields in words. Each change is one Undo; Save writes it into your plugin.
 - To fill a link (a race, an enchantment, a list entry), pick the record in the **Object Window**, then click the
   pin or **Add**.
-- An effect marked **if 2** only works under two conditions; they stay with it when you change it.
+- **Only when**: conditions on a recipe or a magic effect; click an effect's **if 2** (or **+ if**) for its own.
+  Each is a function (the game's own list), what it's given, what it runs on, and a comparison; **or** joins it
+  with the next one. Pin a record picked in the Object Window, or a thing selected in the Render Window.
 - **Duplicate** (right-click in the Object Window, or the Record panel's button) makes a new record of your own, a
   copy: give it an editor ID and change it. Lists can use it, and you can place it or Give it to me, straight away.
 - **Back to the game's own** takes a record's changes away.

@@ -10,6 +10,8 @@ A field's `show`: [(name, struct format, offset, label, kind)] where kind is int
 enum:{...} | flags:{...}; or a list type ('list') for repeated fields (LVLO, CNTO, KWDA)."""
 import struct
 
+import condfuncs
+
 AT0 = (0,)
 
 # ---------- where the form IDs are, by type (every field these types use) ----------
@@ -77,6 +79,7 @@ ORDER = {
              'GNAM NAM5 NAM6 NAM7 NAM8 CSDT CSDI CSDC CSCR DOFT SOFT DPLT CRIF FTST QNAM NAM9 NAMA TINI').split(),
     # (the rest: as every record of the type in the game's plugins has them, worked out field by field)
     'MGEF': 'EDID VMAD FULL MDOB KSIZ KWDA DATA SNDD DNAM CTDA'.split(),
+    'COBJ': 'EDID COCT CNTO COED CTDA CIS1 CIS2 CNAM BNAM NAM1'.split(),
     'LIGH': 'EDID VMAD OBND MODL MODT FULL DATA FNAM SNAM'.split(),
     'DOOR': 'EDID VMAD OBND FULL MODL MODT MODS SNAM ANAM BNAM FNAM'.split(),
     'ACTI': 'EDID VMAD OBND FULL MODL MODT MODS DEST DSTD DMDL DMDT DMDS DSTF KSIZ KWDA PNAM SNAM VNAM RNAM WNAM FNAM KNAM'.split(),
@@ -128,7 +131,8 @@ SHOW = {
              ('LVLF', [('flags', '<B', 0, 'How it picks', 'flags', {1: 'From all levels up to the player\'s', 2: 'Each of the count', 4: 'Use all'})]),
              ('LVLO', 'Entries', 'list', [('level', '<H', 0, 'Level', 'int'), ('item', '<I', 4, 'Item', 'fid'), ('count', '<H', 8, 'Count', 'int')])],
     'COBJ': [('CNAM', 'Makes', 'fid'), ('NAM1', [('count', '<H', 0, 'How many', 'int')]), ('BNAM', 'At (workbench keyword)', 'fid'),
-             ('CNTO', 'Needs', 'list', [('item', '<I', 0, 'Item', 'fid'), ('count', '<i', 4, 'Count', 'int')])],
+             ('CNTO', 'Needs', 'list', [('item', '<I', 0, 'Item', 'fid'), ('count', '<i', 4, 'Count', 'int')]),
+             ('CTDA', 'Only when', 'conds')],
     'CONT': [NAME, ('CNTO', 'Contents', 'list', [('item', '<I', 0, 'Item', 'fid'), ('count', '<i', 4, 'Count', 'int')]),
              ('DATA', [('flags', '<B', 0, 'Flags', 'flags', {2: 'Respawns'})])],
 }
@@ -235,7 +239,7 @@ SHOW['MGEF'] = [NAME, ('DATA', [('flags', '<I', 0, 'Flags', 'flags', MGEF_FLAGS)
                                 ('ability', '<I', 128, 'Equip ability', 'fid'), ('perk', '<I', 136, 'Perk to apply', 'fid'),
                                 ('hitshader', '<I', 32, 'Hit shader', 'fid'), ('castart', '<I', 92, 'Casting art', 'fid'),
                                 ('hitart', '<I', 96, 'Hit art', 'fid'), ('skillmult', '<f', 104, 'Skill use ×', 'float')]),
-                ('DNAM', 'Description', 'lstring'), ('KWDA', 'Keywords', 'fids')]
+                ('DNAM', 'Description', 'lstring'), ('KWDA', 'Keywords', 'fids'), ('CTDA', 'Only when', 'conds')]
 SHOW['LIGH'] = [NAME, ('DATA', [('radius', '<I', 4, 'Radius', 'int'), ('r', '<B', 8, 'Red', 'int'), ('g', '<B', 9, 'Green', 'int'),
                                 ('b', '<B', 10, 'Blue', 'int'),
                                 ('flags', '<I', 12, 'Flags', 'flags', {0x1: 'Dynamic', 0x2: 'Can be carried', 0x4: 'Negative',
@@ -287,17 +291,132 @@ def _mods(b, fn):
 
 
 def _ctda(b, fn):
-    """A condition: the comparison value is a global's form ID when flag 4 is set; the two parameters and the
-    reference it runs on may be form IDs (a value that isn't one has a top byte of 0, which re-pointing leaves as
-    it is: the game's own file is always the first master)."""
+    """A condition: the comparison value is a global's form ID when flag 4 is set; a parameter is a form ID when the
+    game's own table says its type holds one (condfuncs), the reference at 24 when it runs on a reference. Without
+    the table, the rule of thumb: a value with a top byte is a form (one with 0 needs no re-pointing: the game's own
+    file is always the first master)."""
     b = bytearray(b)
-    offs = [12, 16, 24] + ([4] if b and b[0] & 0x04 else [])
+    if len(b) < 32:
+        return bytes(b)
+    pt = condfuncs.params(struct.unpack_from('<H', b, 8)[0])
+    if pt is None:
+        offs = [o for o in (12, 16, 24) if struct.unpack_from('<I', b, o)[0] >> 24]
+    else:
+        offs = [o for k, o in ((0, 12), (1, 16)) if k < len(pt) and pt[k] in condfuncs.FORM]
+        if struct.unpack_from('<I', b, 20)[0] == RUN_REFERENCE:
+            offs.append(24)
+    if b[0] & 0x04:
+        offs.append(4)
     for o in offs:
-        if o + 4 <= len(b):
-            v = struct.unpack_from('<I', b, o)[0]
-            if v >> 24:
-                struct.pack_into('<I', b, o, fn(v))
+        v = struct.unpack_from('<I', b, o)[0]
+        if v:
+            struct.pack_into('<I', b, o, fn(v))
     return bytes(b)
+
+
+# ---------- conditions in plain fields ----------
+OPS = ['==', '!=', '>', '>=', '<', '<=']
+RUN_ON = ['Subject', 'Target', 'Reference', 'Combat target', 'Linked reference', 'Quest alias', 'Package data',
+          'Event data']
+RUN_REFERENCE = 2
+COND_TAGS = ('CTDA', 'CIS1', 'CIS2')
+
+
+def _cond_groups(fields):
+    """[(CTDA bytes, {'CIS1': text bytes, 'CIS2': …})] from a run of condition fields."""
+    out = []
+    for t, b in fields:
+        if t == 'CTDA':
+            out.append((b, {}))
+        elif t in ('CIS1', 'CIS2') and out:
+            out[-1][1][t] = b
+    return out
+
+
+def cond_decode(b, extra, n, key_of, name_of):
+    """One condition as the page shows it. A form parameter is [key, name]; a value that isn't a loaded form stays a
+    number (written back as it was)."""
+    flags, fn = b[0], struct.unpack_from('<H', b, 8)[0]
+    pt = condfuncs.params(fn)
+    info = condfuncs.functions().get(fn)
+
+    def form(v):
+        k = key_of(v) if v else ''
+        return [k, name_of(v)] if k else v
+    d = {'fn': fn, 'name': info['name'] if info else '#%d' % fn, 'kinds': pt or [], 'op': flags >> 5,
+         'or': bool(flags & 1), 'flags': flags & 0x1A, '_n': n,
+         'run': struct.unpack_from('<I', b, 20)[0], 'p3': struct.unpack_from('<i', b, 28)[0]}
+    v = struct.unpack_from('<I', b, 4)[0]
+    if flags & 4:
+        d['glob'] = form(v)
+    else:
+        d['value'] = struct.unpack_from('<f', b, 4)[0]
+    for k, o in ((0, 12), (1, 16)):
+        v = struct.unpack_from('<I', b, o)[0]
+        d['p%d' % (k + 1)] = form(v) if pt and k < len(pt) and pt[k] in condfuncs.FORM else struct.unpack_from('<i', b, o)[0]
+    v = struct.unpack_from('<I', b, 24)[0]
+    d['ref'] = form(v) if d['run'] == RUN_REFERENCE else v
+    for t in ('CIS1', 'CIS2'):
+        if t in extra:
+            d[t.lower()] = extra[t].rstrip(b'\0').decode('cp1252', 'replace')
+    return d
+
+
+def cond_encode(d, old, fid_of):
+    """A condition's fields ([('CTDA', bytes), CIS…]) from the page's shape. Bytes no value covers stay as they were
+    (old), so an untouched condition comes back the same."""
+    b = bytearray(old) if old and len(old) == 32 else bytearray(32)
+    if not (old and len(old) == 32):
+        struct.pack_into('<i', b, 28, -1)
+
+    def val(v):
+        if isinstance(v, list):
+            return fid_of(v[0]) if v and v[0] else 0
+        if isinstance(v, str):
+            return fid_of(v) if v else 0
+        return int(v or 0) & 0xFFFFFFFF
+    glob = d.get('glob')
+    b[0] = (int(d.get('op', 0)) & 7) << 5 | (int(d.get('flags', 0)) & 0x1A) | (1 if d.get('or') else 0) | \
+        (4 if glob is not None else 0)
+    if glob is not None:
+        struct.pack_into('<I', b, 4, val(glob))
+    else:
+        struct.pack_into('<f', b, 4, float(d.get('value', 0) or 0))
+    struct.pack_into('<H', b, 8, int(d['fn']))
+    struct.pack_into('<I', b, 12, val(d.get('p1', 0)))
+    struct.pack_into('<I', b, 16, val(d.get('p2', 0)))
+    struct.pack_into('<I', b, 20, int(d.get('run', 0)))
+    struct.pack_into('<I', b, 24, val(d.get('ref', 0)))
+    struct.pack_into('<i', b, 28, int(d.get('p3', -1)))
+    out = [('CTDA', bytes(b))]
+    for t in ('CIS1', 'CIS2'):
+        s = d.get(t.lower())
+        if s is not None:
+            out.append((t, str(s).encode('cp1252', 'replace') + b'\0'))
+    return out
+
+
+def conds_encode(rows, old_fields, fid_of):
+    """A list of conditions (rows from the page, each with _n when it came from old_fields) as fields."""
+    old = _cond_groups(old_fields)
+    out = []
+    for d in rows:
+        n = d.get('_n')
+        prev = old[n] if isinstance(n, int) and 0 <= n < len(old) else (None, {})
+        out += cond_encode(d, prev[0], fid_of)
+    return out
+
+
+def _cond_block(fields):
+    """(start, end) of the record's own run of conditions (outside any effect), or None."""
+    eff_start, _e, eff_end = _effects(fields)
+    for n, (t, _b) in enumerate(fields):
+        if t == 'CTDA' and not (eff_start <= n < eff_end):
+            m = n
+            while m < len(fields) and fields[m][0] in COND_TAGS:
+                m += 1
+            return n, m
+    return None
 
 
 def decode(rtype, fields, name_of, key_of, text_of):
@@ -347,13 +466,19 @@ def decode(rtype, fields, name_of, key_of, text_of):
                 rows.append(row)
             out.append({'path': tag, 'label': label, 'kind': 'list', 'value': rows,
                         'columns': [[n, lab, mk] for n, _f, _o, lab, mk in members]})
+        elif kind == 'conds':
+            block = _cond_block(fields)
+            got = _cond_groups(fields[block[0]:block[1]]) if block else []
+            out.append({'path': tag, 'label': label, 'kind': 'conds',
+                        'value': [cond_decode(b, x, n, key_of, name_of) for n, (b, x) in enumerate(got)]})
         elif kind == 'effects':
             rows = []
             for n, (eid, efit, rest) in enumerate(_effects(fields)[1]):
                 v = struct.unpack_from('<I', eid)[0] if len(eid) >= 4 else 0
                 mag, area, dur = struct.unpack_from('<fII', efit) if len(efit) >= 12 else (0.0, 0, 0)
+                conds = [cond_decode(b, x, k, key_of, name_of) for k, (b, x) in enumerate(_cond_groups(rest))]
                 rows.append({'effect': [key_of(v), name_of(v)], 'magnitude': mag, 'area': area, 'duration': dur,
-                             '_n': n, '_conds': sum(1 for t, _b in rest if t == 'CTDA')})
+                             '_n': n, '_conds': len(conds), 'conds': conds})
             out.append({'path': tag, 'label': label, 'kind': 'list', 'value': rows,
                         'columns': [[n, lab, mk] for n, _f, _o, lab, mk in spec[3]]})
     return out
@@ -439,8 +564,13 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
                 keep = old[n] if isinstance(n, int) and 0 <= n < len(old) else (b'', b'', [])
                 efit = bytearray(keep[1] if len(keep[1]) == 12 else bytes(12))
                 struct.pack_into('<fII', efit, 0, float(row.get('magnitude', 0)), int(row.get('area', 0)), int(row.get('duration', 0)))
-                block += [('EFID', struct.pack('<I', fid_of(row['effect']))), ('EFIT', bytes(efit))] + list(keep[2])
+                rest = conds_encode(row['conds'], keep[2], fid_of) if 'conds' in row else list(keep[2])
+                block += [('EFID', struct.pack('<I', fid_of(row['effect']))), ('EFIT', bytes(efit))] + rest
             fields[start:end] = block
+        elif spec[2] == 'conds':
+            block = _cond_block(fields)
+            start, end = block if block else (where('CTDA'),) * 2
+            fields[start:end] = conds_encode(value, fields[start:end], fid_of)
         elif spec[2] in ('fids', 'list'):
             rows = value
             if spec[2] == 'fids':

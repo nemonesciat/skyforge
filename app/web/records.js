@@ -38,10 +38,12 @@ function recordPlain(box, r){
       if (f.kind === 'fids') return `<div class="rp-row long"><span>${esc(f.label)}</span><div class="rp-chips">` +
         f.value.map(([k, nm], j) => `<span class="chip"><a data-go="${esc(k)}">${esc(nm || k)}</a><button class="ib" ${id} data-act="rm" data-j="${j}">${icon('x')}</button></span>`).join('') +
         `<button class="ib" ${id} data-act="add" title="Add the record picked in the Object Window">${icon('plus')}</button></div></div>`;
+      if (f.kind === 'conds') return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length || ''}</em></span><div class="rp-conds" ${id}></div></div>`;
       if (f.kind === 'list') return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length}</em></span><table class="rp-list"><tr>${f.columns.map(c => `<th>${esc(c[1])}</th>`).join('')}<th></th></tr>` +
         f.value.map((row, j) => `<tr>${f.columns.map(([c, _l, k]) => k === 'fid' ? `<td><a data-go="${esc(row[c][0])}" title="${esc(row[c][0])}">${esc(row[c][1] || row[c][0])}</a>` +
-            (row._conds ? ` <em title="Its conditions are kept as they are">if ${row._conds}</em>` : '') + `</td>` :
-          `<td><input type="number" step="${k === 'float' ? 'any' : 1}" ${id} data-j="${j}" data-c="${c}" value="${k === 'float' ? +(+row[c]).toPrecision(7) : row[c]}"></td>`).join('')}<td><button class="ib" ${id} data-act="rmrow" data-j="${j}" title="Take it out">${icon('x')}</button></td></tr>`).join('') +
+            (f.path === 'EFID' ? ` <a class="rp-if" ${id} data-j="${j}" title="Only when: this effect's conditions">${row._conds ? 'if ' + row._conds : '+ if'}</a>` : '') + `</td>` :
+          `<td><input type="number" step="${k === 'float' ? 'any' : 1}" ${id} data-j="${j}" data-c="${c}" value="${k === 'float' ? +(+row[c]).toPrecision(7) : row[c]}"></td>`).join('')}<td><button class="ib" ${id} data-act="rmrow" data-j="${j}" title="Take it out">${icon('x')}</button></td></tr>` +
+          (r._open && r._open.has(n + ':' + j) ? `<tr class="rp-sub"><td colspan="${f.columns.length + 1}"><div class="rp-conds" ${id} data-j="${j}"></div></td></tr>` : '')).join('') +
         `</table><button class="rp-add" ${id} data-act="addrow">${icon('plus')} Add the record picked in the Object Window</button></div>`;
       return '';
     }).join('');
@@ -57,6 +59,18 @@ function recordPlain(box, r){
     row._n !== undefined ? {_n: row._n} : {}));
   const wire = () => {
     for (const a of box.querySelectorAll('[data-go]')) a.onclick = () => a.dataset.go && showRecord(a.dataset.go);
+    for (const a of box.querySelectorAll('.rp-if')) a.onclick = () => {
+      r._open = r._open || new Set(); const k = a.dataset.n + ':' + a.dataset.j;
+      r._open.has(k) ? r._open.delete(k) : r._open.add(k); draw();
+    };
+    for (const el of box.querySelectorAll('.rp-conds')){
+      const f = r.plain[+el.dataset.n];
+      if (el.dataset.j === undefined) condEditor(el, f.value, v => send1({[f.path]: v}, 'Change ' + f.label.toLowerCase()));
+      else {
+        const j = +el.dataset.j;
+        condEditor(el, f.value[j].conds || [], v => { const rows = listValue(f); rows[j].conds = v; return send1({[f.path]: rows}, 'Change an effect\'s conditions'); });
+      }
+    }
     for (const el of box.querySelectorAll('input[data-n]:not([type=checkbox]), textarea[data-n], select[data-n]')){
       const f = r.plain[+el.dataset.n];
       el.onkeydown = e => { if (e.key === 'Enter' && el.tagName !== 'TEXTAREA') el.blur(); };
@@ -136,5 +150,88 @@ async function deleteRecord(key){
     }
     if (EDITABLE.has(S.kind)) out.splice(1, 0, {label: 'Duplicate', icon: 'copy', quick: true, run: () => duplicateRecord(key)});
     return out;
+  };
+}
+
+// ---------- conditions ("only when"): the game's own functions, read from SkyrimSE.exe by the server ----------
+// Each row: function, its parameters, what it runs on, the comparison, the value (or a global), and how it joins the
+// next row (AND / OR: the game reads OR as "this or the next"). A form parameter takes the record picked in the
+// Object Window; one that's a reference also takes the thing selected in the Render Window.
+let CONDS = null;
+const condMeta = () => CONDS || (CONDS = get('/api/conditions').then(m => (m.byI = new Map(m.functions.map(f => [f.i, f])), m.formSet = new Set(m.form), m)));
+const AV_NAMES = ['Aggression', 'Confidence', 'Energy', 'Morality', 'Mood', 'Assistance', 'One-handed', 'Two-handed', 'Archery',
+  'Block', 'Smithing', 'Heavy armor', 'Light armor', 'Pickpocket', 'Lockpicking', 'Sneak', 'Alchemy', 'Speech', 'Alteration',
+  'Conjuration', 'Destruction', 'Illusion', 'Restoration', 'Enchanting', 'Health', 'Magicka', 'Stamina', 'Heal rate',
+  'Magicka rate', 'Stamina rate', 'Speed', 'Inventory weight', 'Carry weight', 'Critical chance', 'Melee damage',
+  'Unarmed damage', 'Mass', 'Voice points', 'Voice rate', 'Damage resist', 'Poison resist', 'Fire resist', 'Shock resist',
+  'Frost resist', 'Magic resist', 'Disease resist'];
+const REF_KINDS = new Set([0x04, 0x06]);
+function pickForm(refOk){
+  if (refOk && W.sel && W.sel.length === 1){
+    const t = W.sel[0].userData.thing;
+    if (t.key.includes(':')) return {key: t.key, name: t.name || t.base};
+    toast('Save first: a thing placed since the last Save has no form ID yet'); return null;
+  }
+  return needPicked();
+}
+async function condEditor(el, conds, save){
+  const m = await condMeta();
+  const fnOpts = sel => m.functions.map(f => `<option value="${f.i}" ${f.i === sel ? 'selected' : ''} title="${esc(f.help || '')}">${esc(f.name)}</option>`).join('');
+  const opt = (pairs, v) => pairs.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  const formCell = (v, at, refOk) => {
+    const k = Array.isArray(v) ? v[0] : '', nm = Array.isArray(v) ? (v[1] || v[0]) : (v ? '#' + v : '');
+    return `<span class="rp-cf">${k ? `<a data-go="${esc(k)}" title="${esc(k)}">${esc(nm)}</a>` : nm ? esc(nm) : '<em>none</em>'}` +
+      `<button class="ib" data-pick="${at}" data-ref="${refOk ? 1 : ''}" title="Use the record picked in the Object Window${refOk ? ' (or the thing selected in the Render Window)' : ''}">${icon('pin')}</button></span>`;
+  };
+  const param = (d, k) => {
+    const kind = d.kinds[k], at = 'p' + (k + 1), v = d[at];
+    if (kind === undefined) return '';
+    if (m.formSet.has(kind)) return formCell(v, at, REF_KINDS.has(kind));
+    if (kind === 0x05) return `<select data-f="${at}">${opt(AV_NAMES.map((n, i) => [i, n]), v)}${v >= AV_NAMES.length ? `<option selected value="${v}">#${v}</option>` : ''}</select>`;
+    if (kind === 0x12) return `<select data-f="${at}">${opt([[0, 'Male'], [1, 'Female']], v)}</select>`;
+    if (kind === 0x08) return `<select data-f="${at}">${opt([[88, 'X'], [89, 'Y'], [90, 'Z']], v)}</select>`;
+    if (kind === 0x00) return `<input data-s="cis${k + 1}" value="${esc(d['cis' + (k + 1)] || '')}" placeholder="text">`;
+    return `<input type="number" data-f="${at}" value="${Array.isArray(v) ? 0 : v}">`;
+  };
+  // (one condition a block that wraps: the function on its own line, then what it's given, then the comparison)
+  const pname = (d, k) => esc(((m.byI.get(d.fn) || {}).pnames || [])[k] || '');
+  const rowHtml = (d, j) => `<div class="rp-cond" data-j="${j}">` +
+    `<div class="rp-cl"><select data-f="fn" class="rp-fn" title="${esc((m.byI.get(d.fn) || {}).help || 'Function')}">${m.byI.has(d.fn) ? '' : `<option selected value="${d.fn}">${esc(d.name)}</option>`}${fnOpts(d.fn)}</select>` +
+    `<button class="ib" data-act="rm" title="Take it out">${icon('x')}</button></div>` +
+    (d.kinds.length ? `<div class="rp-cl">${[0, 1].filter(k => d.kinds[k] !== undefined).map(k => `<label title="${pname(d, k)}"><em>${pname(d, k)}</em>${param(d, k)}</label>`).join('')}</div>` : '') +
+    `<div class="rp-cl"><label title="What it's asked of"><em>on</em><select data-f="run">${opt(m.run.map((n, i) => [i, n]), d.run)}</select></label>${d.run === 2 ? formCell(d.ref, 'ref', true) : ''}` +
+    `<select data-f="op" title="Comparison">${opt(m.ops.map((n, i) => [i, n]), d.op)}</select>` +
+    (d.glob !== undefined ? `<span class="rp-cf">${formCell(d.glob, 'glob', false)}<button class="ib" data-act="num" title="A number instead">${icon('x')}</button></span>` :
+      `<span class="rp-cf"><input type="number" step="any" data-f="value" value="${+(+d.value).toPrecision(7)}" title="Value"><button class="ib" data-pick="glob" title="Compare with the global picked in the Object Window">G</button></span>`) +
+    `<select data-f="or" title="How it joins the next one (OR: this or the next)">${opt([[0, 'and'], [1, 'or']], d.or ? 1 : 0)}</select></div></div>`;
+  el.innerHTML = conds.map(rowHtml).join('') + `<button class="rp-add" data-act="add">${icon('plus')} Add a condition</button>`;
+  const copy = () => JSON.parse(JSON.stringify(conds));
+  const change = (j, fn) => { const c = copy(); fn(c[j]); save(c); };
+  for (const a of el.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
+  for (const tr of el.querySelectorAll('.rp-cond')){
+    const j = +tr.dataset.j;
+    for (const x of tr.querySelectorAll('[data-f]')) x.onchange = () => change(j, d => {
+      const f = x.dataset.f, v = x.value;
+      if (f === 'fn'){
+        const fn = m.byI.get(+v); d.fn = +v; d.name = fn.name; d.kinds = fn.params;
+        for (const k of [0, 1]){ const kd = fn.params[k]; d['p' + (k + 1)] = kd !== undefined && m.formSet.has(kd) ? ['', ''] : 0; delete d['cis' + (k + 1)]; if (kd === 0) d['cis' + (k + 1)] = ''; }
+      } else if (f === 'or') d.or = v === '1';
+      else if (f === 'value') d.value = parseFloat(v) || 0;
+      else if (f === 'run'){ d.run = +v; d.ref = +v === 2 ? ['', ''] : 0; }
+      else d[f] = parseInt(v) || 0;
+    });
+    for (const x of tr.querySelectorAll('[data-s]')) x.onchange = () => change(j, d => { d[x.dataset.s] = x.value; });
+    for (const b of tr.querySelectorAll('[data-pick]')) b.onclick = () => {
+      const p = pickForm(!!b.dataset.ref); if (!p) return;
+      change(j, d => { const at = b.dataset.pick; d[at] = [p.key, p.name]; if (at === 'glob') delete d.value; });
+    };
+    for (const b of tr.querySelectorAll('[data-act]')) b.onclick = () => {
+      if (b.dataset.act === 'rm') return save(copy().filter((_x, i) => i !== j));
+      if (b.dataset.act === 'num') change(j, d => { delete d.glob; d.value = 0; });
+    };
+  }
+  el.querySelector('[data-act=add]').onclick = () => {
+    const fn = m.byI.get(72) || m.functions[0];          // (GetIsID: the commonest start)
+    save(copy().concat([{fn: fn.i, name: fn.name, kinds: fn.params, op: 0, value: 1, run: 0, p1: ['', ''], p2: 0, ref: 0, p3: -1, or: false, flags: 0}]));
   };
 }

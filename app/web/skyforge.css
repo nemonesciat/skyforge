@@ -366,3 +366,17 @@ html.light .dlg-back,html.light .modal{background:#3a302044}
 .rp-acts{display:flex;gap:6px;margin-top:4px}.rp-acts button{font-size:12px;padding:3px 8px}
 details.card>summary{list-style:none;cursor:pointer}
 details.card>summary::-webkit-details-marker{display:none}
+
+/* conditions in the Record panel: one wrapped block each */
+.rp-conds{width:100%}
+.rp-cond{border:1px solid var(--line);border-radius:5px;padding:4px 5px;margin:0 0 4px;display:flex;flex-direction:column;gap:3px;font-size:12px}
+.rp-cl{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.rp-cl label{display:inline-flex;align-items:center;gap:3px}
+.rp-cl em{font-style:normal;color:var(--muted);font-size:11px}
+.rp-cond select,.rp-cond input{font-size:12px;max-width:150px}
+.rp-cond input[type=number]{width:62px}
+.rp-cond .rp-fn{flex:1;max-width:none}
+.rp-cf{display:inline-flex;align-items:center;gap:2px}
+.rp-if{margin-left:6px;font-size:11px;cursor:pointer;opacity:.8}
+tr.rp-sub>td{padding:2px 0 6px 8px}
+.rp-cond select[data-f=op]{min-width:52px}.rp-cond select[data-f=or]{min-width:56px}.rp-cond select[data-f=run]{min-width:90px}

@@ -25,6 +25,7 @@ import edits
 import espwrite
 import gamedata
 import schema
+import condfuncs
 import fidmap
 import gamesettings
 import pngio
@@ -1036,6 +1037,16 @@ def records(rtype, q='', limit=3000):
     return {'total': len(out), 'records': out[:limit]}
 
 
+def conditions():
+    """What the page needs to show and edit conditions: the functions (the game's own table), which parameter kinds
+    are forms, the comparisons and what a condition can run on."""
+    fs = condfuncs.functions()
+    return {'functions': sorted(({'i': i, 'name': f['name'], 'params': f['params'], 'pnames': f.get('pnames', []),
+                                  'help': f.get('help', '')} for i, f in fs.items()),
+                                key=lambda f: f['name'].lower()),
+            'form': sorted(condfuncs.FORM), 'ops': schema.OPS, 'run': schema.RUN_ON}
+
+
 def _show(tag, b, rtype, i):
     """A subrecord as text for the record view: text, a number, a form, or bytes."""
     if tag in ('FULL', 'DESC', 'NAM1', 'RNAM', 'ITXT', 'CNAM') and GD.plugins[i].localized and len(b) == 4:
@@ -1111,7 +1122,9 @@ def _rec_name(v):
         e = ED.records.get('%' + _rkey(v))
         return (e.get('FULL') or GD.name(GD.from_key(e['_from'])) or e.get('EDID')) if e else '?'
     if v not in GD.forms:
-        return '?'
+        return 'Player' if v == 0x14 else '?'          # (PlayerRef: made by the engine, in no plugin)
+    if GD.forms[v][1].tag in ('REFR', 'ACHR'):         # (a reference, as conditions run on: its own ID, else its base)
+        return GD.edid(v) or ('%s (placed)' % _rec_name(_base_of(GD.key(v))))
     name = (ED.records.get('%' + GD.key(v)) or {}).get('FULL')
     return name or GD.name(v) or GD.edid(v)
 
@@ -1200,7 +1213,16 @@ def record_edit(body):
     if not schema.editable(rec.tag):
         raise ValueError('%s records can\'t be changed here yet.' % rec.tag)
     for k in _keys_in(body['set']):
-        if k.startswith('+R') and '%' + k not in ED.records or not k.startswith('+R') and GD.from_key(k) not in GD.forms:
+        if k.startswith('+R'):
+            ok = '%' + k in ED.records
+        else:
+            # (a record, a placed reference (conditions run on them), or one the engine makes, under 0x800: PlayerRef)
+            try:
+                f = GD.from_key(k)
+            except ValueError:
+                f = None
+            ok = f is not None and (f in GD.forms or f in GD.ref_cell or (f & 0xFFFFFF) < 0x800)
+        if not ok:
             raise ValueError('%s isn\'t loaded.' % k)
     if 'EDID' in body['set']:
         edid = str(body['set']['EDID']).strip()
@@ -1320,6 +1342,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(cell(q['id']))
                 if u.path == '/api/objects':
                     return self.send(object_tree())
+                if u.path == '/api/conditions':
+                    return self.send(conditions())
                 if u.path == '/api/records':
                     return self.send(records(q['type'], q.get('q', '')))
                 if u.path == '/api/record':

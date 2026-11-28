@@ -511,7 +511,7 @@ def test_effect_changes_round_trip():
     home.BACKUPS = os.path.join(out, 'backups')
     by = lambda e: next(f for f in g.forms if g.edid(f) == e)
     rows = lambda f: {i['path']: i for i in server.record_plain(f)}
-    send = lambda f: [{k: (v[0] if isinstance(v, list) else v) for k, v in r.items() if k != '_conds'} for r in rows(f)['EFID']['value']]
+    send = lambda f: [{k: (v[0] if isinstance(v, list) else v) for k, v in r.items() if k not in ('_conds', 'conds')} for r in rows(f)['EFID']['value']]
     potion, flames = by('RestoreHealth01'), by('Flames')
     eff = send(potion)
     eff[0]['magnitude'] = 40.0
@@ -680,6 +680,49 @@ def test_more_types_round_trip():
             assert got == v, (g.edid(f), path, got, v)
     new_kw = next(f for f in g2.forms if g2.edid(f) == 'SkyforgeTestKeyword')
     assert g2.key(new_kw) in [k for k, _n in {i['path']: i for i in server.record_plain(by('IronSword'))}['KWDA']['value']]
+    for p in g2.plugins:
+        p.close()
+
+
+def test_condition_changes_round_trip():
+    """Conditions: a recipe gets 'HasPerk Steel Smithing == 1' run on the player's reference; one of Ice Storm's
+    effects has a condition's comparison and value changed and one taken out; the other effects' conditions stay."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    import condfuncs
+    assert condfuncs.functions().get(448, {}).get('name') == 'HasPerk'
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    by = lambda e: next(f for f in g.forms if g.edid(f) == e)
+    plain = lambda f: {i['path']: i for i in server.record_plain(f)}
+    recipe, storm = by('RecipeWeaponIronSword'), g.from_key('Skyrim.esm:10FE20')
+    steel = g.key(by('SteelSmithing'))
+    cond = {'fn': 448, 'op': 0, 'value': 1, 'run': 2, 'ref': 'Skyrim.esm:000014', 'p1': [steel, ''], 'p2': 0, 'p3': -1,
+            'or': False, 'flags': 0}
+    server.record_edit({'key': g.key(recipe), 'set': {'CTDA': plain(recipe)['CTDA']['value'] + [cond]}})
+    effs = plain(storm)['EFID']['value']
+    before = [[(c['fn'], c['op'], c['value']) for c in e['conds']] for e in effs]
+    rows = [{'effect': e['effect'][0], 'magnitude': e['magnitude'], 'area': e['area'], 'duration': e['duration'], '_n': e['_n']} for e in effs]
+    conds = effs[1]['conds']
+    conds[0]['op'], conds[0]['value'] = 3, 0.5
+    rows[1]['conds'] = conds[:1] + conds[2:]
+    server.record_edit({'key': g.key(storm), 'set': {'EFID': rows}})
+    espwrite.Writer(g, server.ED, 'Conds.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Conds.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    rc = plain(recipe)['CTDA']['value'][-1]
+    assert rc['name'] == 'HasPerk' and rc['p1'][0] == steel and rc['run'] == 2 and rc['ref'][0] == 'Skyrim.esm:000014'
+    assert rc['op'] == 0 and rc['value'] == 1.0
+    e2 = plain(storm)['EFID']['value']
+    after = [[(c['fn'], c['op'], c['value']) for c in e['conds']] for e in e2]
+    want = [list(x) for x in before]
+    want[1] = [(want[1][0][0], 3, 0.5)] + want[1][2:]
+    assert after == want, (after, want)
     for p in g2.plugins:
         p.close()
 

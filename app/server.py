@@ -24,6 +24,7 @@ import dds
 import edits
 import espwrite
 import gamedata
+import pngio
 import home
 import land
 import nif
@@ -775,6 +776,102 @@ def own_world_cells(key, xys):
     return out
 
 
+def world_cells(world, xys, things=True):
+    """/api/outside's cells: the game's (or the mod's own world's), with the unsaved ground edits laid over."""
+    if world.startswith('+C'):
+        return own_world_cells(world, xys)
+    got = outside.cells(GD, GD.from_key(world), xys, cell_things if things else (lambda c: []))
+    for c in got:
+        e = ED.land.get('#' + c['cell']) if c['cell'] else None
+        if e:
+            # (an edit from before hidden quarters were kept: the cell's own)
+            hide = e['hide'] if 'hide' in e else (c['land'] or {}).get('hide', 0)
+            c['land'], c['changed_land'] = dict(e, hide=hide), True
+    return got
+
+
+# ---------- height maps: the ground of a square of cells as a 16-bit greyscale PNG, out and back in ----------
+HM_PX = 32                  # (pixels a cell: its 33 grid points, the edge one shared with the next cell)
+
+
+def _hm_area(world, x0, y0, n):
+    n = max(1, min(64, n))
+    xys = [(x, y) for y in range(y0, y0 + n) for x in range(x0, x0 + n)]
+    cells = {}
+    for i in range(0, len(xys), 64):
+        for c in world_cells(world, xys[i:i + 64], things=False):
+            if c.get('cell') and c.get('land'):
+                cells[(c['x'], c['y'])] = c
+    return n, cells
+
+
+def heightmap_export(world, x0, y0, n):
+    """(PNG bytes, file name): cells x0..x0+n-1, y0.. as one image, north at the top, (n*32+1) pixels a side; the
+    height range and where it came from are in its text, so importing it puts it back exactly."""
+    n, cells = _hm_area(world, x0, y0, n)
+    if not cells:
+        raise ValueError('There\'s no ground in those cells.')
+    side = n * HM_PX + 1
+    grid = [None] * (side * side)
+    for (x, y), c in cells.items():
+        h = c['land']['h']
+        for r in range(33):
+            for k in range(33):
+                gx, gy = (x - x0) * HM_PX + k, (y - y0) * HM_PX + r
+                grid[(side - 1 - gy) * side + gx] = h[r * 33 + k]
+    known = [v for v in grid if v is not None]
+    lo, hi = min(known), max(known)
+    if hi - lo < 1:
+        hi = lo + 1
+    vals = [0 if v is None else int(round((v - lo) / (hi - lo) * 65535)) for v in grid]
+    info = {'world': world, 'x0': x0, 'y0': y0, 'n': n, 'min': lo, 'max': hi}
+    name = 'heightmap %s %d,%d x%d.png' % ((GD.edid(GD.from_key(world)) if not world.startswith('+C') else
+                                             own_world(world).get('edid', 'world')), x0, y0, n)
+    return pngio.write_gray16(side, side, vals, {'skyforge': json.dumps(info)}), name
+
+
+def heightmap_import(body):
+    """A height map onto the ground (one Undo). A map Skyforge made goes back where it came from, with its heights;
+    another tool's covers the square of n cells from x0, y0 (the page sends the cells round the camera) between
+    body's low and high heights. Things standing on the ground are left where they are."""
+    import base64
+    w, h, vals, text = pngio.read(base64.b64decode(body['png']))
+    info = {}
+    try:
+        info = json.loads(text.get('skyforge', '{}'))
+    except ValueError:
+        pass
+    world = body['world']
+    if info and info.get('world') == world and not body.get('here'):
+        x0, y0, n, lo, hi = info['x0'], info['y0'], info['n'], info['min'], info['max']
+    else:
+        x0, y0, n = int(body['x0']), int(body['y0']), int(body.get('n', 9))
+        lo = float(body['min']) if body.get('min') not in (None, '') else info.get('min')
+        hi = float(body['max']) if body.get('max') not in (None, '') else info.get('max')
+        if lo is None or hi is None:
+            raise ValueError('Give the lowest and highest heights the image stands for.')
+    n, cells = _hm_area(world, x0, y0, n)
+    side = n * HM_PX + 1
+
+    def sample(gx, gy):                 # (the image stretched over the square, north at its top)
+        fx = gx / (side - 1) * (w - 1)
+        fy = (side - 1 - gy) / (side - 1) * (h - 1)
+        c0, r0 = min(w - 2, int(fx)) if w > 1 else 0, min(h - 2, int(fy)) if h > 1 else 0
+        tx, ty = fx - c0, fy - r0
+        p = lambda r, c: vals[min(h - 1, r) * w + min(w - 1, c)]
+        v = (p(r0, c0) * (1 - tx) + p(r0, c0 + 1) * tx) * (1 - ty) + (p(r0 + 1, c0) * (1 - tx) + p(r0 + 1, c0 + 1) * tx) * ty
+        return lo + v * (hi - lo)
+    changes = {}
+    for (x, y), c in cells.items():
+        L = c['land']
+        hs = [round(sample((x - x0) * HM_PX + k, (y - y0) * HM_PX + r), 2) for r in range(33) for k in range(33)]
+        changes['#' + c['cell']] = {'h': hs, 'c': L.get('c'), 'q': L['q'], 'hide': int(L.get('hide') or 0)}
+    if not changes:
+        raise ValueError('There\'s no ground in those cells.')
+    ED.apply('Import height map', changes)
+    return {'edits': ED.summary(), 'cells': len(changes), 'x0': x0, 'y0': y0, 'n': n}
+
+
 def own_world_png(key):
     pl = own_world(key)
     n = pl['size']
@@ -953,11 +1050,13 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *a):
         pass
 
-    def send(self, body, ctype='application/json', code=200, cache=False):
+    def send(self, body, ctype='application/json', code=200, cache=False, headers=None):
         if not isinstance(body, (bytes, bytearray)):
             body = json.dumps(body).encode()
         self.send_response(code)
         self.send_header('Content-Type', ctype)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'max-age=86400' if cache else 'no-store')
         self.end_headers()
@@ -1009,17 +1108,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(styles())
                 if u.path == '/api/outside':
                     xys = [tuple(int(n) for n in s.split(',')) for s in q['xy'].split(';') if s]
-                    if q['world'].startswith('+C'):
-                        return self.send(own_world_cells(q['world'], xys[:16]))
-                    w = GD.from_key(q['world'])
-                    got = outside.cells(GD, w, xys[:16], cell_things)
-                    for c in got:
-                        e = ED.land.get('#' + c['cell']) if c['cell'] else None
-                        if e:
-                            # (an edit from before hidden quarters were kept: the cell's own)
-                            hide = e['hide'] if 'hide' in e else (c['land'] or {}).get('hide', 0)
-                            c['land'], c['changed_land'] = dict(e, hide=hide), True
-                    return self.send(got)
+                    return self.send(world_cells(q['world'], xys[:16]))
+                if u.path == '/api/heightmap':
+                    data, name = heightmap_export(q['world'], int(q['x0']), int(q['y0']), int(q.get('n', 9)))
+                    return self.send(data, 'image/png', headers={'Content-Disposition': 'attachment; filename="%s"' % name})
                 if u.path == '/api/world':
                     return self.send(own_world_info(q['id']) if q['id'].startswith('+C') else outside.world(GD, q['id']))
                 if u.path == '/api/worldmap' and q['id'].startswith('+C'):
@@ -1071,7 +1163,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:

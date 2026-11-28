@@ -421,7 +421,64 @@ async function gbHideToggle(c, q){
                 group: 'Ground', gicon: 'terrain', key: GB.on ? 'U' : undefined, quick: hidden ? true : undefined,
                 run: () => gbHideToggle(at.c, at.q)});
       }
+      E.push({label: 'Export height map', icon: 'download', group: 'Ground', gicon: 'terrain', run: () => heightmapExport()});
+      E.push({label: 'Import height map…', icon: 'upload', group: 'Ground', run: () => heightmapImport()});
     }
     return E;
   };
+})();
+
+// ---------- height maps: the ground round you out as a 16-bit greyscale PNG, and an image back in ----------
+// Export: the 9 x 9 cells round the camera, north at the top, 32 pixels a cell (World Machine, Gaea and image editors
+// read it). Import: one Skyforge made goes back where it came from with its heights; another tool's covers the
+// 9 x 9 cells round the camera between the lowest and highest heights you give. One Undo either way.
+function hmArea(){
+  const [cx, cy] = camCell();
+  return {x0: cx - 4, y0: cy - 4, n: 9};
+}
+async function heightmapExport(){
+  if (!OUT.world){ toast('Height maps are of the ground outside: open an outside cell first'); return; }
+  const a = hmArea();
+  await busy('Making the height map', async () => {
+    const r = await fetch(`/api/heightmap?world=${encodeURIComponent(OUT.world)}&x0=${a.x0}&y0=${a.y0}&n=${a.n}`);
+    if (!r.ok || !(r.headers.get('Content-Type') || '').includes('png')){ const j = await r.json().catch(() => ({})); fail(j.error || 'No height map: ' + r.status); return; }
+    const name = ((r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/) || [])[1] || 'heightmap.png';
+    const url = URL.createObjectURL(await r.blob());
+    const link = Object.assign(document.createElement('a'), {href: url, download: name});
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast('Height map of the 9 x 9 cells round you saved to your downloads: ' + name, 'ok', 7000);
+  });
+}
+function heightmapImport(){
+  if (!OUT.world){ toast('Height maps are of the ground outside: open an outside cell first'); return; }
+  const pick = Object.assign(document.createElement('input'), {type: 'file', accept: 'image/png'});
+  pick.onchange = async () => {
+    const f = pick.files[0]; if (!f) return;
+    const b64 = await new Promise(done => { const fr = new FileReader(); fr.onload = () => done(fr.result.split(',')[1]); fr.readAsDataURL(f); });
+    const a = hmArea();
+    const body = {world: OUT.world, png: b64, x0: a.x0, y0: a.y0, n: a.n};
+    let r = await post('/api/heightmap/import', body);
+    if (r.error && /lowest and highest/.test(r.error)){
+      // (another tool's image: it says nothing of the heights it stands for)
+      const got = await dialog({title: 'Import height map', width: 380,
+        body: `<p class="note">Black and white in the image stand for these heights. It covers the 9 x 9 cells round you.</p>` +
+          `<label class="fld"><span>Lowest</span><input class="hm-lo" type="number" value="-2000"></label>` +
+          `<label class="fld"><span>Highest</span><input class="hm-hi" type="number" value="6000"></label>`,
+        buttons: [['Cancel', null], ['Import', back => ({min: +back.querySelector('.hm-lo').value, max: +back.querySelector('.hm-hi').value}), true]]});
+      if (!got) return;
+      r = await post('/api/heightmap/import', Object.assign(body, got, {here: true}));
+    }
+    if (r.error){ fail(r.error); return; }
+    if (r.edits) showEdits(r.edits);
+    for (const c of OUT.cells.values()) c.groundTouched = true;
+    await refresh();
+    toast('Height map laid on ' + r.cells + ' cells (one Undo)', 'ok');
+  };
+  pick.click();
+}
+(() => {
+  const world = MENUS.find(m => m[0] === 'World')[1];
+  const at = world.findIndex(x => x.label === 'Ground brush');
+  world.splice(at + 1, 0, {label: 'Export height map', run: heightmapExport}, {label: 'Import height map…', run: heightmapImport});
 })();

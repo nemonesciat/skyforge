@@ -341,6 +341,36 @@ def test_city_ground_gets_its_own_land():
         p.close()
 
 
+def test_height_map_round_trip():
+    """Riverwood's 3 x 3 cells out as a 16-bit PNG and back in: the heights come back (within the image's steps). A
+    plain image from another tool, light at the top: the north of the square comes out high."""
+    import base64
+    import edits
+    import pngio
+    import server
+    server.GD, server.ED = game(), edits.Edits()
+    tam = server.GD.key(next(w for w in server.GD.worlds() if server.GD.edid(w) == 'Tamriel'))
+    data, name = server.heightmap_export(tam, 4, -13, 3)
+    w, h, vals, text = pngio.read(data)
+    assert w == h == 3 * 32 + 1 and 'skyforge' in text and name.endswith('.png')
+    before = {c['cell']: c['land']['h'] for c in server.world_cells(tam, [(5, -12)], things=False)}
+    got = server.heightmap_import({'world': tam, 'png': base64.b64encode(data).decode()})
+    assert got['cells'] == 9 and server.ED.undo[-1][0] == 'Import height map'
+    info = __import__('json').loads(text['skyforge'])
+    step = (info['max'] - info['min']) / 65535
+    for k, hs in before.items():
+        now = server.ED.land['#' + k]['h']
+        assert max(abs(a - b) for a, b in zip(hs, now)) <= step + 0.02
+    # another tool's image: a ramp, white at the top (north), black at the bottom
+    ramp = pngio.write_gray16(65, 65, [int((64 - y) / 64 * 65535) for y in range(65) for x in range(65)])
+    server.ED = edits.Edits()
+    server.heightmap_import({'world': tam, 'png': base64.b64encode(ramp).decode(), 'x0': 4, 'y0': -13, 'n': 3,
+                             'min': 0, 'max': 3000, 'here': True})
+    south = server.ED.land['#' + server.GD.key(server.GD.grid(server.GD.from_key(tam))[(4, -13)])]['h']
+    north = server.ED.land['#' + server.GD.key(server.GD.grid(server.GD.from_key(tam))[(4, -11)])]['h']
+    assert abs(south[0]) < 5 and abs(north[32 * 33] - 3000) < 5, (south[0], north[32 * 33])
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

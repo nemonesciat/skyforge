@@ -186,18 +186,27 @@ class Writer:
         # records changed in plain fields (items, leveled lists, recipes…): their masters, and those of what they
         # now point at
         records = [(gd.from_key(k[1:]), v) for k, v in ed.records.items() if not k.startswith('%+R')]
-        fresh = sorted((k[1:], v) for k, v in ed.records.items() if k.startswith('%+R'))
+        fresh = sorted(((k[1:], v) for k, v in ed.records.items() if k.startswith('%+R')),
+                       key=lambda kv: (kv[1].get('_type') == 'INFO', kv[0]))       # (topics before responses)
         for _k, e in fresh:                 # (new records: their source's masters, and what they point at)
             src = gd.from_key(e['_from'])
             need.add(self._owner(src))
             self._copy_fields(src, record)
             for k in _keys_in(e):
                 need.add(self._owner(gd.from_key(k)))
+            if e.get('_type') == 'INFO':
+                t = self._topic_of(src, e)
+                if not isinstance(t, str):
+                    need.add(self._owner(t))
+                    self._copy_fields(t, record)
         self.fresh = fresh
         for g, changes in records:
             need.add(self._owner(g))
             if not self._ours(g):
                 self._copy_fields(g, record)
+            if g in gd.info_topic:          # (a response goes in its topic's group: the topic comes along)
+                need.add(self._owner(gd.info_topic[g]))
+                self._copy_fields(gd.info_topic[g], record)
             for k in _keys_in(changes):
                 need.add(self._owner(gd.from_key(k)))
         self.records = records
@@ -359,8 +368,9 @@ class Writer:
         fields = schema.apply(rec.tag, fields, changes, fid_of, text)
         head = struct.pack('<4sIII', rec.tag.encode(), 0, rec.flags & ~tes4.COMPRESSED, lf) + _flags_version(gd, i, rec)
         r = plugintree.Rec(rec.tag, rec.flags & ~tes4.COMPRESSED, lf, head, fidmap.encode(fields))
-        self.tree.top(rec.tag, ORDER).kids.append(r)
-        self.byform[lf] = (r, None)
+        holder = self._info_group(gd.info_topic[g]) if rec.tag == 'INFO' else self.tree.top(rec.tag, ORDER)
+        holder.kids.append(r)
+        self.byform[lf] = (r, holder)
 
     def _set_scripts(self, fields, entry):
         """A reference's VMAD as its entry has it ('vmad': vmad.py's shape; no scripts = no VMAD), right after its
@@ -391,8 +401,57 @@ class Writer:
         flags = rec.flags & ~(tes4.COMPRESSED | 0x20)       # (0x20: deleted)
         head = struct.pack('<4sIII', rec.tag.encode(), 0, flags, fid) + _flags_version(gd, i, rec)
         r = plugintree.Rec(rec.tag, flags, fid, head, fidmap.encode(fields))
-        self.tree.top(rec.tag, ORDER).kids.append(r)
-        self.byform[fid] = (r, None)
+        holder = self._info_group(self._topic_of(src, e)) if rec.tag == 'INFO' else self.tree.top(rec.tag, ORDER)
+        holder.kids.append(r)
+        self.byform[fid] = (r, holder)
+
+    def _topic_of(self, src, e):
+        """A new response's topic: the one it was put under ('_topic': a key, '+R…' for a new topic), else its
+        source's. A global form ID, or a new topic's key."""
+        t = e.get('_topic')
+        if t:
+            return t if t.startswith('+R') else self.gd.from_key(t)
+        return self.gd.info_topic[src]
+
+    def _info_group(self, topic):
+        """The group a topic's responses go in, in this plugin (right after the topic's record in the DIAL top group);
+        the topic itself copied in first when the plugin hasn't got it."""
+        gd = self.gd
+        top = self.tree.top('DIAL', ORDER)
+        tfid = self.new_records[topic] if isinstance(topic, str) else self.local(topic)
+        hit = self.byform.get(tfid)
+        if hit is None:
+            i, rec, fields = self._copy_fields(topic, self.local)
+            head = struct.pack('<4sIII', b'DIAL', 0, rec.flags & ~tes4.COMPRESSED, tfid) + _flags_version(gd, i, rec)
+            hit = (plugintree.Rec('DIAL', rec.flags & ~tes4.COMPRESSED, tfid, head, fidmap.encode(fields)), top)
+            top.kids.append(hit[0])
+            self.byform[tfid] = hit
+        rec, holder = hit
+        kids = holder.kids if holder is not None else top.kids
+        at = kids.index(rec)
+        nxt = kids[at + 1] if at + 1 < len(kids) else None
+        if nxt.__class__ is plugintree.Group and nxt.gtype == tes4.G_TOPIC_CHILDREN and nxt.label == tfid:
+            return nxt
+        g = plugintree.Group(tfid, tes4.G_TOPIC_CHILDREN)
+        kids.insert(at + 1, g)
+        return g
+
+    def _topic_counts(self):
+        """Every topic in this plugin gets TIFC = the responses it holds here (as the CK writes it)."""
+        top = next((t for t in self.tree.tops if t.label == plugintree.type_label('DIAL')), None)
+        if top is None:
+            return
+        for n, k in enumerate(top.kids):
+            if k.__class__ is plugintree.Group or k.tag != 'DIAL':
+                continue
+            nxt = top.kids[n + 1] if n + 1 < len(top.kids) else None
+            count = sum(1 for x in nxt.kids if x.__class__ is not plugintree.Group) \
+                if nxt.__class__ is plugintree.Group and nxt.gtype == tes4.G_TOPIC_CHILDREN else 0
+            fields = list(tes4.iter_subrecords(k.data()))
+            want = struct.pack('<I', count)
+            if next((b for t, b in fields if t == 'TIFC'), None) != want:
+                fields = [(t, b) for t, b in fields if t != 'TIFC'] + [('TIFC', want)]
+                k.set_data(fidmap.encode(fields))
 
     def _copy_rec(self, g):
         i, rec, fields = self._copy_fields(g, self.local)
@@ -707,6 +766,7 @@ class Writer:
             raise CantSave('A light plugin (ESL) holds at most %d new records; this one would have %d.'
                            % (LIGHT_LAST - LIGHT_FIRST + 1, next_id - LIGHT_FIRST))
         self._cell_tables()
+        self._topic_counts()
         self.tree.header.flags = flags if self.exists else (tes4.LIGHT if self.light else 0)
         self.tree.header.raw = self._header_data(self.tree.count(), next_id, old_head)
         return made
@@ -788,5 +848,31 @@ class Writer:
             for chunk in self.tree.chunks():
                 f.write(chunk)
         os.replace(tmp, self.path)
+        seq = self._write_seq()
         return {'path': self.path, 'backup': backup, 'masters': self.masters, 'new': len(self.made),
-                'changed': len(self.changed), 'warnings': self.warnings}
+                'changed': len(self.changed), 'warnings': self.warnings, 'seq': seq}
+
+    def _write_seq(self):
+        """Data\\SEQ\\<plugin>.seq: the form IDs (as this plugin numbers them) of its quests that start with the game,
+        as the CK's Generate SEQ makes it: without it a quest's dialogue may not start in a game already under way.
+        An old one is backed up first; none is written when no quest needs it."""
+        ids = []
+        for r, _holder, _path in self.tree.records():
+            if r.tag == 'QUST':
+                d = next((b for t, b in tes4.iter_subrecords(r.data()) if t == 'DNAM'), b'')
+                if len(d) >= 2 and struct.unpack_from('<H', d)[0] & 0x1:
+                    ids.append(r.formid)
+        if not ids:
+            return None
+        folder = os.path.join(os.path.dirname(self.path), 'SEQ')
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, os.path.splitext(self.name)[0] + '.seq')
+        data = struct.pack('<%dI' % len(ids), *ids)
+        if os.path.exists(path):
+            if open(path, 'rb').read() == data:
+                return path
+            stem = os.path.splitext(self.name)[0]
+            shutil.copy2(path, os.path.join(home.BACKUPS, '%s %s.seq' % (stem, time.strftime('%Y-%m-%d %H%M%S'))))
+        with open(path, 'wb') as f:
+            f.write(data)
+        return path

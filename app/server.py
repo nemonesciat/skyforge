@@ -170,6 +170,7 @@ def load(names, active=None):
     if GD is not None:
         _edid_taken('')
         object_tree()
+        _said_index()                       # (who says what: the Dialogue card's lines)
 
 
 # ---------- what the page asks for ----------
@@ -1217,6 +1218,181 @@ def quest_fragment_set(body, folder=None, extra_imports=(), out_dir=None):
     return dict(out, ok=True, errors=got['errors'], script=name)
 
 
+# ---------- a person's dialogue (the Dialogue card): their lines, and adding one as the CK would ----------
+# a topic's subtype (DIAL SNAM) in words, for topics the player doesn't start (greetings, chatter, combat…)
+SUBTYPES = {b'CUST': 'Topic', b'HELO': 'Hello', b'IDLE': 'Idle chatter', b'GBYE': 'Goodbye', b'ATCK': 'Attack',
+            b'HIT_': 'Hit', b'FLEE': 'Flee', b'BLED': 'Bleedout', b'AVTH': 'Avoid threat', b'DETH': 'Death',
+            b'LOOT': 'Looting', b'SWMW': 'Spots a weapon', b'TRES': 'Trespass', b'NOTA': 'Notices', b'ASSA': 'Assault',
+            b'MURD': 'Murder', b'STEA': 'Steal', b'PICC': 'Pickpocket', b'RCUS': 'Recognises', b'GREE': 'Greeting',
+            b'AGRE': 'Agree', b'REFU': 'Refuse', b'SHOW': 'Show', b'FFGP': 'Friendly fire', b'SCEN': 'Scene',
+            b'FMFF': 'Follower: make a decision', b'FMTR': 'Follower: trade', b'FMWT': 'Follower: wait',
+            b'FMBF': 'Follower: commands', b'BRIB': 'Bribe', b'INTI': 'Intimidate', b'PERS': 'Persuade',
+            b'NOTI': 'Noticed', b'LOCT': 'Lost'}
+_said = {}          # {id(GD): {NPC_ form: [INFO forms]}}: lines conditioned on a person (GetIsID) or spoken by them
+
+
+def _said_index():
+    if id(GD) in _said:
+        return _said[id(GD)]
+    _said.clear()
+    idx = _said[id(GD)] = {}
+    for fid, (i, rec) in GD.forms.items():
+        if rec.tag != 'INFO':
+            continue
+        for t, b in tes4.iter_subrecords(GD.plugins[i].data(rec)):
+            v = None
+            if t == 'CTDA' and len(b) >= 16 and struct.unpack_from('<H', b, 8)[0] == 72 and b[0] >> 5 == 0:
+                v = struct.unpack_from('<I', b, 12)[0]               # (GetIsID <someone> ==)
+            elif t == 'ANAM' and len(b) == 4:
+                v = struct.unpack('<I', b)[0]                        # (the speaker)
+            if v:
+                idx.setdefault(GD.to_global(i, v), []).append(fid)
+    for k in idx:
+        idx[k] = list(dict.fromkeys(idx[k]))
+    return idx
+
+
+def _person(key):
+    """A person's base form key, from their key or a placed reference's."""
+    if key.startswith('+R'):
+        return key
+    if key.startswith('+'):
+        return ED.new[key]['base']
+    fid = GD.from_key(key)
+    if GD.forms[fid][1].tag in ('ACHR', 'REFR'):
+        return GD.key(_base_of(key))
+    return key
+
+
+def _first_line(plain):
+    rows = next((p['value'] for p in plain if p['kind'] == 'responses'), [])
+    return [r['text'] for r in rows]
+
+
+def npc_dialogue(key):
+    """What a person says: their lines grouped by the topic that starts them (what the player says, or the topic's
+    editor ID), the unsaved ones included. {'npc', 'name', 'topics': [{topic, player, quest, lines: [{info, text,
+    new, changed}]}]}."""
+    npc = _person(key)
+    infos = []
+    if not npc.startswith('+R'):
+        infos = [GD.key(f) for f in _said_index().get(GD.from_key(npc), [])]
+    for k, e in ED.records.items():          # (unsaved new lines on this person)
+        if e.get('_type') == 'INFO' and k[1:] not in infos and npc in _keys_in(e.get('CTDA') or []) + _keys_in(e.get('ANAM') or ''):
+            infos.append(k[1:])
+    topics = {}
+    for ik in infos:
+        if ik.startswith('+R'):
+            e = _new_rec(ik)
+            tk = e.get('_topic') or GD.key(GD.info_topic[GD.from_key(e['_from'])])
+        else:
+            tk = GD.key(GD.info_topic[GD.from_key(ik)]) if GD.from_key(ik) in GD.info_topic else ''
+        if not tk:
+            continue
+        if tk not in topics:
+            tp = {p['path']: p for p in record_plain(tk)}
+            if tk.startswith('+R'):
+                te = _new_rec(tk)
+                quest = te.get('QNAM') or ''
+                edid = te.get('EDID', '')
+            else:
+                quest = tp['QNAM']['value']
+                edid = GD.edid(GD.from_key(tk))
+            sub = b''
+            if not tk.startswith('+R'):
+                sub = GD.fields(GD.from_key(tk)).get('SNAM', b'')
+            topics[tk] = {'topic': tk, 'player': tp['FULL']['value'], 'edid': edid,
+                          'kind': SUBTYPES.get(sub, sub.decode('latin-1', 'replace').strip('\0_')) if sub else 'Topic',
+                          'quest': _rec_name(_rfid(quest)) if quest else '', 'lines': []}
+        topics[tk]['lines'].append({'info': ik, 'text': _first_line(record_plain(ik)), 'new': ik.startswith('+R'),
+                                    'changed': '%' + ik in ED.records})
+    name = _rec_name(_rfid(npc))
+    return {'npc': npc, 'name': name, 'topics': list(topics.values())}
+
+
+_templates = {}
+
+
+def _template(rtype, ok):
+    """A record of the game's to make a new one from (its fields then mostly replaced: '_only')."""
+    k = (id(GD), rtype)
+    if k not in _templates:
+        _templates[k] = next((GD.key(f) for f, (i, rec) in GD.forms.items() if rec.tag == rtype and i == 0 and ok(f, i, rec)), None)
+        if _templates[k] is None:
+            raise ValueError('No %s in the game to start from.' % rtype)
+    return _templates[k]
+
+
+def _dialogue_quest():
+    """This plugin's dialogue quest (key), made new if there's none: '<plugin>Dialogue', starting with the game."""
+    base = re.sub(r'\W', '', os.path.splitext(ACTIVE or 'Skyforge')[0]) or 'Skyforge'
+    edid = base + 'Dialogue'
+    for k, e in ED.records.items():
+        if e.get('_type') == 'QUST' and e.get('EDID') == edid:
+            return k[1:], {}
+    f = next((f for f in GD.forms if GD.forms[f][1].tag == 'QUST' and GD.edid(f) == edid), None)
+    if f is not None:
+        return GD.key(f), {}
+    tpl = _template('QUST', lambda f, i, rec: set(GD.plugins[i].fields(rec)) <= {'EDID', 'FULL', 'DNAM', 'NEXT', 'ANAM', 'ENAM'})
+    key = ED.new_record_key()
+    e = {'_from': tpl, '_type': 'QUST', 'EDID': edid, 'FULL': base + ' dialogue', '_only': ['DNAM', 'NEXT', 'ANAM'],
+         'DNAM.flags': 0x1, 'DNAM.priority': 50, 'DNAM.type': 0}
+    return key, {'%' + key: e}
+
+
+def dialogue_add(body):
+    """A new line for a person ({npc, player, says}; topic: a topic key to add a response to instead): what the CK
+    makes, as one Undo: the plugin's dialogue quest (once), a top-level branch, its topic (what the player says),
+    and the response (what they answer), only when talking to this person (GetIsID)."""
+    npc = _person(body['npc'])
+    says = (body.get('says') or '').strip()
+    if not says:
+        raise ValueError('What do they say?')
+    changes = {}
+    topic = body.get('topic')
+    if not topic:
+        player = (body.get('player') or '').strip()
+        if not player:
+            raise ValueError('What does the player say?')
+        quest, made = _dialogue_quest()
+        changes.update(made)
+        n = len([e for e in ED.records.values() if e.get('_type') == 'DIAL']) + 1
+        stem = re.sub(r'\W', '', _rec_name(_rfid(npc)) or 'Someone')[:20] + 'Topic'
+        tedid, k = stem + '%02d' % n, n
+        while _edid_taken(tedid):
+            k += 1
+            tedid = stem + '%02d' % k
+        dial_tpl = _template('DIAL', lambda f, i, rec: GD.plugins[i].fields(rec).get('SNAM') == b'CUST'
+                             and 'BNAM' in GD.plugins[i].fields(rec) and GD.plugins[i].fields(rec).get('DATA', b'xx')[1:2] == b'\0')
+        br_tpl = _template('DLBR', lambda f, i, rec: GD.plugins[i].fields(rec).get('DNAM') == b'\1\0\0\0')
+        topic, branch = ED.new_record_key(), ED.new_record_key()
+        changes['%' + topic] = {'_from': dial_tpl, '_type': 'DIAL', 'EDID': tedid, 'FULL': player, 'QNAM': quest,
+                                'BNAM': branch, 'PNAM.priority': 50.0, '_only': ['PNAM', 'DATA', 'SNAM', 'TIFC']}
+        changes['%' + branch] = {'_from': br_tpl, '_type': 'DLBR', 'EDID': tedid + 'Branch', 'QNAM': quest,
+                                 'SNAM': topic, 'DNAM.flags': 1, 'TNAM.kind': 0, '_only': ['TNAM', 'DNAM']}
+    info_tpl = _template('INFO', lambda f, i, rec: [t for t, _b in tes4.iter_subrecords(GD.plugins[i].data(rec))][:6] ==
+                         ['ENAM', 'CNAM', 'TRDT', 'NAM1', 'NAM2', 'NAM3'])
+    info = ED.new_record_key()
+    cond = {'fn': 72, 'op': 0, 'value': 1.0, 'run': 0, 'p1': [npc, ''], 'p2': 0, 'ref': 0, 'p3': -1, 'or': False, 'flags': 0}
+    changes['%' + info] = {'_from': info_tpl, '_type': 'INFO', 'EDID': '', '_topic': topic,
+                           '_only': ['ENAM', 'CNAM', 'TRDT', 'NAM1', 'NAM2', 'NAM3'], 'ENAM.flags': 0,
+                           'TRDT': [{'emotion': 0, 'value': 50, 'number': 1, 'flags': 0, 'text': says, 'notes': '', 'edits': ''}],
+                           'CTDA': [cond]}
+    ED.apply('Dialogue: ' + says[:30], changes)
+    return {'edits': ED.summary(), 'info': info, 'topic': topic}
+
+
+def dialogue_line(body):
+    """A line's text changed ({info, text}; n: which spoken line, the first by default): one Undo."""
+    ik, n = body['info'], int(body.get('n', 0))
+    rows = next(p['value'] for p in record_plain(ik) if p['kind'] == 'responses')
+    rows = [dict(r, sound=r['sound']) for r in rows]
+    if n >= len(rows):
+        raise ValueError('There\'s no line %d.' % (n + 1))
+    rows[n]['text'] = body['text']
+    return record_edit({'key': ik, 'set': {'TRDT': rows}, 'label': 'Dialogue: ' + body['text'][:30]})
+
+
 def script_post(path, body):
     """Save a script's source, compile it (saving first when the text comes with it), or unpack the game's sources."""
     if path == '/api/scripts/unpack':
@@ -1378,14 +1554,23 @@ def record_new(body):
         if not schema.editable(rec.tag):
             raise ValueError('%s records can\'t be made here yet.' % rec.tag)
         e = dict(ED.records.get('%' + frm, {}), _from=frm, _type=rec.tag, EDID=GD.edid(fid))
-    base = re.sub(r'(Copy\d*)+$', '', e.get('EDID') or e['_type']) + 'Copy'
-    edid, n = base, 1
-    while _edid_taken(edid):
-        n += 1
-        edid = '%s%d' % (base, n)
-    e['EDID'] = edid
+    if body.get('topic'):                   # (a response put under another topic: a key, or a new topic's '+R…')
+        e['_topic'] = body['topic']
+    if e['_type'] == 'INFO' and not e.get('EDID'):
+        e['EDID'] = ''                      # (responses go without an editor ID, as the game's mostly do)
+        label = 'New line'
+    else:
+        base = re.sub(r'(Copy\d*)+$', '', e.get('EDID') or e['_type']) + 'Copy'
+        edid, n = base, 1
+        while _edid_taken(edid):
+            n += 1
+            edid = '%s%d' % (base, n)
+        e['EDID'] = edid
+        label = 'New %s' % edid
+    for k, v in (body.get('set') or {}).items():        # (changes made with it, in the same Undo)
+        e[k] = v
     key = ED.new_record_key()
-    ED.apply('New %s' % edid, {'%' + key: e})
+    ED.apply(label, {'%' + key: e})
     return {'edits': ED.summary(), 'key': key}
 
 
@@ -1555,6 +1740,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(object_tree())
                 if u.path == '/api/vmad':
                     return self.send(vmad_get(q['key']))
+                if u.path == '/api/dialogue':
+                    return self.send(npc_dialogue(q['key']))
                 if u.path == '/api/quest/fragments':
                     return self.send(quest_fragments(q['key']))
                 if u.path == '/api/conditions':
@@ -1633,7 +1820,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/dialogue/add': dialogue_add, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:

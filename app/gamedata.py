@@ -174,6 +174,8 @@ class GameData:
         self.forms = {}         # global form ID -> (plugin index, Record)
         self.cell_refs = {}     # global CELL form ID -> {global ref form ID: (plugin index, Record)}
         self.ref_cell = {}      # global ref form ID -> global CELL form ID
+        self.info_topic = {}    # global INFO form ID -> its DIAL
+        self.topic_infos = {}   # global DIAL form ID -> {INFO: True} in the order the files give them
         self.interiors = set()
         self.ext_cells = {}         # global exterior CELL form ID -> its WRLD
         self.world_persistent = {}  # WRLD -> its persistent CELL
@@ -222,6 +224,12 @@ class GameData:
                             self.ext_cells[fid] = g(world)
                         else:
                             self.world_persistent[g(world)] = fid
+            elif rec.tag == 'INFO':
+                topic = next((lab for gt, lab, _o in reversed(path) if gt == tes4.G_TOPIC_CHILDREN), None)
+                if topic is not None:
+                    t = g(topic)
+                    self.info_topic[fid] = t
+                    self.topic_infos.setdefault(t, {})[fid] = True
             elif rec.tag == 'LAND':
                 cell = next((lab for gt, lab, _o in reversed(path) if gt in (tes4.G_CELL_TEMPORARY, tes4.G_CELL_CHILDREN)), None)
                 if cell is not None:

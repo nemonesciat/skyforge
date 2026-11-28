@@ -334,6 +334,7 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
     try:
         on = [active] if active and os.path.exists(os.path.join(data_dir, active)) else []
         command = ''
+        seq = os.path.join(data_dir, 'SEQ', os.path.splitext(PLAY_PLUGIN)[0] + '.seq')
         if mode != 'here' and unsaved:
             play_plugin(gd, data_dir, unsaved=unsaved)
             made.append(os.path.join(data_dir, PLAY_PLUGIN))
@@ -342,6 +343,8 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
             edid = play_plugin(gd, data_dir, cell, p, give, unsaved)
             made.append(os.path.join(data_dir, PLAY_PLUGIN))
             on.append(PLAY_PLUGIN)
+        if os.path.exists(seq):
+            made.append(seq)                        # (its quests' SEQ file: taken away with it)
             # A new character: the game's own developer setting starts a new game in that cell, past the title
             # screen and the opening (sStartingCell, at the cell's arrival marker the play plugin put at the spot).
             # A saved one: you load it from the menu; the start-up command then takes you there.

@@ -434,3 +434,13 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 .qf-h{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:var(--muted)}
 .qf-h span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .qf-ta{width:100%;font:12px/1.45 ui-monospace,Consolas,monospace;tab-size:4;white-space:pre;resize:vertical}
+/* a person's Dialogue card */
+.dlg-t{border:1px solid var(--line);border-radius:5px;padding:4px 6px;margin-bottom:5px}
+.dlg-p{font-size:12px;margin-bottom:3px}
+.dlg-p a{cursor:pointer}
+.dlg-l{display:flex;align-items:flex-start;gap:4px;margin:2px 0 2px 10px}
+.dlg-l textarea{flex:1;font-size:12px;resize:none;overflow:hidden;min-height:22px}
+.dlg-l.new textarea{border-color:var(--accent)}
+.dlg-add{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.dlg-add textarea{resize:vertical;font-size:12px}
+.dlg-add button{align-self:flex-start}

@@ -1057,6 +1057,48 @@ def test_quest_fragments():
         p_.close()
 
 
+def test_npc_dialogue_round_trip():
+    """A person's dialogue: a line for Lydia makes the plugin's dialogue quest (starts with the game), a top-level
+    branch, the topic and the response (GetIsID Lydia); a second answer under it; a line's text changed; a game
+    response's text changed too (an override in its topic's group, the topic copied along). Saved: the responses sit
+    under their topic, TIFC counts them, the SEQ file names the quest; her Dialogue card reads it all back."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    lydia = 'Skyrim.esm:0A2C8E'
+    first = server.dialogue_add({'npc': lydia, 'player': 'Do you like Skyforge?', 'says': 'I am sworn to carry your burdens.'})
+    server.dialogue_add({'npc': lydia, 'topic': first['topic'], 'says': 'And a second answer.'})
+    server.dialogue_line({'info': first['info'], 'text': 'I am sworn to carry your mods.'})
+    game_line = server.npc_dialogue(lydia)['topics'][0]['lines'][0]
+    assert not game_line['new']
+    server.dialogue_line({'info': game_line['info'], 'text': 'Skyforge changed this.'})
+    w = espwrite.Writer(g, server.ED, 'Talk.esp', out)
+    res = w.write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Talk.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    me = len(g2.plugins) - 1
+    tags = sorted(g2.forms[f][1].tag for f in g2.forms if f >> 24 == me)
+    assert tags == ['DIAL', 'DLBR', 'INFO', 'INFO', 'QUST'], tags
+    d = {t['player']: t for t in server.npc_dialogue(lydia)['topics']}
+    mine = d['Do you like Skyforge?']
+    assert [l['text'][0] for l in mine['lines']] == ['I am sworn to carry your mods.', 'And a second answer.']
+    assert any(l['text'][0] == 'Skyforge changed this.' for t in d.values() for l in t['lines'])
+    dial = g2.from_key(mine['topic'])
+    i, rec = g2.forms[dial]
+    assert struct.unpack('<I', g2.plugins[i].fields(rec)['TIFC'])[0] == 2
+    q = next(f for f in g2.forms if f >> 24 == me and g2.forms[f][1].tag == 'QUST')
+    seq = open(res['seq'], 'rb').read()
+    assert struct.unpack('<I', seq) == (q & 0xFFFFFF | (len(w.masters) << 24),), (seq, hex(q))
+    for p in g2.plugins:
+        p.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

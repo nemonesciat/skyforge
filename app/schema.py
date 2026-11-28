@@ -106,6 +106,12 @@ FIDS = {
                  ALEQ=AT0, ALEA=None, ALFE=None, ALFD=None, ALNA=None, ALNT=None, ALDN=AT0, ALSP=AT0, ALFC=AT0,
                  ALPC=AT0, VTCK=AT0, SPOR=AT0, OCOR=AT0, GWOR=AT0, ECOR=AT0, KNAM=AT0, ALED=None, COCT=None,
                  CNTO=AT0),
+    # dialogue: branches, topics, and their responses (in the topic's child group)
+    'DLBR': dict(_COMMON, QNAM=AT0, TNAM=None, DNAM=None, SNAM=AT0),
+    'DIAL': dict(_COMMON, PNAM=None, BNAM=AT0, QNAM=AT0, DATA=None, SNAM=None, TIFC=None),
+    'INFO': dict(_COMMON, ENAM=None, TPIC=AT0, PNAM=AT0, CNAM=None, TCLT=AT0, DNAM=AT0, TRDT=(16,), NAM1='lstring',
+                 NAM2=None, NAM3=None, SNAM=AT0, LNAM=AT0, CTDA='ctda', CIS1=None, CIS2=None, SCHR=None, SCDA=None,
+                 SCTX=None, QNAM=AT0, SCRO=AT0, NEXT=None, RNAM='lstring', ANAM=AT0, TWAT=AT0, ONAM=AT0, DATA=None),
 }
 # the order a type's fields go in (xEdit's), so a field a record didn't have goes where the game expects it
 ORDER = {
@@ -115,6 +121,11 @@ ORDER = {
     # (the rest: as every record of the type in the game's plugins has them, worked out field by field)
     'MGEF': 'EDID VMAD FULL MDOB KSIZ KWDA DATA SNDD DNAM CTDA'.split(),
     'COBJ': 'EDID COCT CNTO COED CTDA CIS1 CIS2 CNAM BNAM NAM1'.split(),
+    'DIAL': 'EDID FULL PNAM BNAM QNAM DATA SNAM TIFC'.split(),
+    'DLBR': 'EDID QNAM TNAM DNAM SNAM'.split(),
+    'QUST': ('EDID VMAD FULL DNAM ENAM QTGL FLTR CTDA NEXT ANAM').split(),
+    'INFO': ('EDID VMAD DATA ENAM TPIC PNAM CNAM TCLT DNAM TRDT NAM1 NAM2 NAM3 SNAM LNAM CTDA CIS1 CIS2 SCHR SCDA '
+             'SCTX QNAM SCRO NEXT RNAM ANAM TWAT ONAM').split(),
     'LIGH': 'EDID VMAD OBND MODL MODT FULL DATA FNAM SNAM'.split(),
     'DOOR': 'EDID VMAD OBND FULL MODL MODT MODS SNAM ANAM BNAM FNAM'.split(),
     'ACTI': 'EDID VMAD OBND FULL MODL MODT MODS DEST DSTD DMDL DMDT DMDS DSTF KSIZ KWDA PNAM SNAM VNAM RNAM WNAM FNAM KNAM'.split(),
@@ -380,9 +391,29 @@ QUEST_TYPES = {0: 'None', 1: 'Main quest', 2: 'Mages\' Guild', 3: 'Thieves\' Gui
 SHOW['QUST'] = [NAME, ('DNAM', [('flags', '<H', 0, 'Flags', 'flags', QUEST_FLAGS), ('priority', '<B', 2, 'Priority', 'int'),
                                 ('type', '<I', 8, 'Type', 'enum', QUEST_TYPES)]),
                 ('INDX', 'Stages', 'stages'), ('QOBJ', 'Objectives', 'objectives'), ('ALST', 'Aliases', 'aliases')]
+TOPIC_CATEGORY = {0: 'Topic', 1: 'Favor', 2: 'Scene', 3: 'Combat', 4: 'Favors', 5: 'Detection', 6: 'Service',
+                  7: 'Miscellaneous'}
+SHOW['DLBR'] = [('QNAM', 'Quest', 'fid'), ('SNAM', 'Starting topic', 'fid'),
+                ('DNAM', [('flags', '<I', 0, 'Flags', 'flags', {1: 'Top level', 2: 'Blocking', 4: 'Exclusive'})]),
+                ('TNAM', [('kind', '<I', 0, 'Kind', 'enum', {0: 'Player', 1: 'Command'})])]
+SHOW['DIAL'] = [('FULL', 'Player says', 'lstring'), ('PNAM', [('priority', '<f', 0, 'Priority', 'float')]),
+                ('QNAM', 'Quest', 'fid'), ('BNAM', 'Branch', 'fid'),
+                ('DATA', [('flags', '<B', 0, 'Flags', 'flags', {1: 'Do all before repeating'}),
+                          ('category', '<B', 1, 'Category', 'enum', TOPIC_CATEGORY)])]
+INFO_FLAGS = {0x1: 'Goodbye', 0x2: 'Random', 0x4: 'Say once', 0x8: 'Needs the player to start it', 0x10: 'Refusal',
+              0x20: 'Random end', 0x40: 'Invisible continue', 0x80: 'Walk away', 0x100: 'Walk away invisible in menu',
+              0x200: 'Force subtitle', 0x400: 'Can move while greeting', 0x800: 'No lip file',
+              0x1000: 'Needs post-processing', 0x2000: 'Audio output override', 0x4000: 'Spends favour points'}
+EMOTIONS = {0: 'Neutral', 1: 'Anger', 2: 'Disgust', 3: 'Fear', 4: 'Sad', 5: 'Happy', 6: 'Surprise', 7: 'Puzzled'}
+SHOW['INFO'] = [('RNAM', 'Prompt (the player\'s line, if different)', 'lstring'),
+                ('TRDT', 'Lines', 'responses'),
+                ('ENAM', [('flags', '<H', 0, 'Flags', 'flags', INFO_FLAGS)]),
+                ('CNAM', [('favor', '<B', 0, 'Favour level', 'enum', {0: 'None', 1: 'Small', 2: 'Medium', 3: 'Large'})]),
+                ('ANAM', 'Speaker', 'fid'), ('TCLT', 'Then the player can choose', 'fids'), ('TWAT', 'Walk-away topic', 'fid'),
+                ('DNAM', 'Shared lines from', 'fid'), ('CTDA', 'Only when', 'conds')]
 LIST_COUNT = {'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SPLO': 'SPCT'}
 LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8, 'XNAM': 12, ('SHOU', 'SNAM'): 12}   # (by type where it differs)
-ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL')
+ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL', 'TCLT')
 PACKED = {('EQUP', 'PNAM')}     # (…but packed into one field in these types)     # (fids lists held one form ID a field, not packed into one)
 
 
@@ -633,6 +664,53 @@ ALIAS_FILLS = (('ALUA', 'unique actor'), ('ALFR', 'forced'), ('ALCO', 'created')
                ('ALEQ', 'from another quest'), ('ALFE', 'from an event'), ('ALNA', 'near another alias'))
 
 
+LINE_TAGS = ('TRDT', 'NAM1', 'NAM2', 'NAM3', 'SNAM', 'LNAM')
+
+
+def _lines(fields):
+    """A response's spoken lines [[TRDT and what follows it]] and where they lie (empty: before the conditions)."""
+    start = next((n for n, (t, _b) in enumerate(fields) if t == 'TRDT'), None)
+    if start is None:
+        at = next((n for n, (t, _b) in enumerate(fields) if t in ('CTDA', 'SCHR', 'NEXT', 'RNAM', 'ANAM', 'TWAT', 'ONAM')),
+                  len(fields))
+        return [], (at, at)
+    out, n = [], start
+    while n < len(fields) and fields[n][0] in LINE_TAGS:
+        if fields[n][0] == 'TRDT':
+            out.append([])
+        out[-1].append(fields[n])
+        n += 1
+    return out, (start, n)
+
+
+def _line_decode(ln, n, key_of, name_of, text_of):
+    trdt = ln[0][1] + bytes(24 - len(ln[0][1])) if len(ln[0][1]) < 24 else ln[0][1]
+    emo, val, _u, num = struct.unpack_from('<IIiB', trdt)
+    sound, flags = struct.unpack_from('<IB', trdt, 16)
+    by = {t: b for t, b in ln[1:]}
+    z = lambda t: by.get(t, b'').rstrip(b'\0').decode('cp1252', 'replace')
+    return {'emotion': emo, 'value': val, 'number': num, 'sound': [key_of(sound), name_of(sound)] if sound else '',
+            'flags': flags, 'text': text_of('NAM1', by['NAM1']) if 'NAM1' in by else '', 'notes': z('NAM2'),
+            'edits': z('NAM3'), '_n': n}
+
+
+def _line_encode(row, old_lines, fid_of, text_bytes):
+    n = row.get('_n')
+    old = old_lines[n] if isinstance(n, int) and 0 <= n < len(old_lines) else [('TRDT', bytes(24))]
+    by = {t: b for t, b in old[1:]}
+    trdt = bytearray(old[0][1] if len(old[0][1]) == 24 else bytes(24))
+    snd = row.get('sound')
+    struct.pack_into('<IIiB', trdt, 0, int(row.get('emotion', 0)), int(row.get('value', 50)),
+                     struct.unpack_from('<i', trdt, 8)[0], int(row.get('number', 1)))
+    struct.pack_into('<IB', trdt, 16, fid_of(snd[0] if isinstance(snd, list) else snd) if snd else 0, int(row.get('flags', 0)))
+    out = [('TRDT', bytes(trdt))]
+    out.append(('NAM1', text_bytes(row['text']) if 'text' in row else by.get('NAM1', b'\0')))
+    z = lambda k, t: str(row[k]).encode('cp1252', 'replace') + b'\0' if k in row else by.get(t, b'\0')
+    out += [('NAM2', z('notes', 'NAM2')), ('NAM3', z('edits', 'NAM3'))]
+    out += [(t, by[t]) for t in ('SNAM', 'LNAM') if t in by]
+    return out
+
+
 ALIAS_ORDER = ('ALST ALLS ALID FNAM ALFI ALFE ALFD ALUA ALFR ALCO ALCA ALCL ALFA ALRT ALNA ALNT ALEQ ALEA CTDA KNAM ALFL '
                'KSIZ KWDA COCT CNTO SPOR OCOR GWOR ECOR ALDN ALSP ALFC ALPC VTCK ALED').split()
 # what an alias is filled with (the fields of each fill; one of them in an alias)
@@ -845,6 +923,9 @@ def decode(rtype, fields, name_of, key_of, text_of):
                 rows.append(row)
             out.append({'path': tag, 'label': label, 'kind': 'list', 'value': rows,
                         'columns': [[n, lab, mk] for n, _f, _o, lab, mk in members]})
+        elif kind == 'responses':
+            out.append({'path': tag, 'label': label, 'kind': 'responses',
+                        'value': [_line_decode(ln, n, key_of, name_of, text_of) for n, ln in enumerate(_lines(fields)[0])]})
         elif kind == 'stages':
             out.append({'path': tag, 'label': label, 'kind': 'stages',
                         'value': [_stage_decode(st, n, key_of, name_of, text_of) for n, st in enumerate(_quest_blocks(fields)[0])]})
@@ -916,11 +997,17 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
                 fields[n] = (tag, b)
                 return
         fields.insert(where(tag), (tag, b))
+    if changes.get('_only'):
+        keep = set(changes['_only'])
+        fields = [(t, b) for t, b in fields if t in keep]
     for path, value in changes.items():
         if path.startswith('_'):
             continue
         if path == 'EDID':
-            put('EDID', str(value).encode('ascii') + b'\0')
+            if value:
+                put('EDID', str(value).encode('ascii') + b'\0')
+            else:
+                fields = [(t, b) for t, b in fields if t != 'EDID']
             continue
         if path == 'VMAD':                  # (scripts attached: vmad.py's shape; none left = no VMAD)
             fields = [(t, b) for t, b in fields if t != 'VMAD']
@@ -966,6 +1053,9 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
                 rest = conds_encode(row['conds'], keep[2], fid_of) if 'conds' in row else list(keep[2])
                 block += [('EFID', struct.pack('<I', fid_of(row['effect']))), ('EFIT', bytes(efit))] + rest
             fields[start:end] = block
+        elif spec[2] == 'responses':
+            old, (r0, r1) = _lines(fields)
+            fields[r0:r1] = [f for row in value for f in _line_encode(row, old, fid_of, text_bytes)]
         elif spec[2] == 'aliases':
             old, (a0, a1) = _alias_blocks(fields)
             fields[a0:a1] = [f for row in value for f in _alias_encode(row, old, fid_of)]

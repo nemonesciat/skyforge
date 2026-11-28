@@ -286,3 +286,20 @@ html.light .dlg-back,html.light .modal{background:#3a302044}
 .dialog .foot .sp{flex:1;color:var(--muted);font-size:12px}
 .tag{display:inline-block;font-size:10.5px;padding:0 5px;border-radius:3px;border:1px solid var(--line2);color:var(--muted);margin-left:5px}
 .tag.act{border-color:var(--accent);color:var(--accent2);background:var(--accent-dim)}
+
+/* the Ground brush's card */
+#gb{position:absolute;right:12px;top:52px;width:270px;display:none;flex-direction:column;gap:7px;z-index:7;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;box-shadow:var(--shadow);font-size:12.5px;max-height:calc(100% - 70px)}
+#gb.on{display:flex}
+#gb .gb-h{display:flex;align-items:center;gap:7px} #gb .gb-h .ico{color:var(--accent)} #gb .sp{flex:1}
+#gb .gb-tools{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}
+#gb .gb-tools button{padding:3px 0;font-size:12px}
+#gb .gb-tools button.on{border-color:var(--accent);color:var(--accent);background:var(--hover)}
+#gb .gb-row{display:flex;align-items:center;gap:7px;color:var(--muted)}
+#gb .gb-row>span{width:64px;flex:none}
+#gb .gb-row input[type=range]{flex:1;min-width:0}
+#gb .gb-row input[type=number]{width:58px}
+#gb .gb-row b{color:var(--text);min-width:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#gb .gb-list{overflow:auto;max-height:180px;min-height:40px;border:1px solid var(--line);border-radius:5px;padding:2px}
+#gb .gb-list .wm-row.on{background:var(--hover);color:var(--accent)}
+#gb .gb-list .wm-row .ib{margin-left:auto}
+#gb .note{color:var(--muted);font-size:11.5px}

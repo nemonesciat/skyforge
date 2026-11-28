@@ -150,6 +150,7 @@ def load(names, active=None):
             ED = edits.Edits()
             _meshes.clear()
             _actors.clear()
+            _landtex.clear()
         STATE.update(progress='Loaded %d files, %d forms in %.0fs' % (len(order), len(gd.forms), time.time() - t))
     except Exception as e:
         traceback.print_exc()
@@ -754,8 +755,9 @@ def own_world_cells(key, xys):
         ck = '%s|%d,%d' % (key, x, y)
         things = [thing(k, GD.from_key(e['base']), e['p'], e['s'], 'new', bool(e.get('tel')), ck)
                   for k, e in ED.new.items() if e['cell'] == ck]
-        out.append({'x': x, 'y': y, 'cell': ck, 'name': 'cell %d, %d' % (x, y),
-                    'land': {'h': [pl['height']] * 1089, 'c': None, 'q': [{'base': tex, 'layers': []} for _ in range(4)]},
+        ground = ED.land.get('#' + ck) or {'h': [pl['height']] * 1089, 'c': None,
+                                           'q': [{'base': tex, 'bkey': pl.get('ltex'), 'layers': []} for _ in range(4)]}
+        out.append({'x': x, 'y': y, 'cell': ck, 'name': 'cell %d, %d' % (x, y), 'land': ground,
                     'water': pl['water'], 'things': things})
     return out
 
@@ -774,6 +776,44 @@ def own_world_png(key):
             line += bytes(max(0, c - 14) if edge else c for c in col)
         rows.append(line)
     return outside._png(n * px, n * px, rows)
+
+
+# ---------- the ground: edits to a cell's land ----------
+
+_landtex = []
+
+
+def land_textures():
+    """Every landscape texture (LTEX) the load order has: key, editor ID, picture."""
+    if not _landtex:
+        cache = {}
+        for f, (_i, r) in GD.forms.items():
+            if r.tag == 'LTEX':
+                tex = land.texture_of_fid(GD, f, cache)
+                if tex:
+                    _landtex.append({'key': GD.key(f), 'edid': GD.edid(f), 'tex': tex})
+        _landtex.sort(key=lambda t: t['edid'].lower())
+    return _landtex
+
+
+def land_edit(body):
+    """One stroke of the Ground brush: the cells it touched, as they now are, and the things it moved: one Undo."""
+    changes = {}
+    for c in body['cells']:
+        key = c['cell']
+        if not key.startswith('+C'):
+            fid = GD.from_key(key)
+            if fid not in GD.land:
+                raise ValueError('%s has no ground of its own to change.' % key)
+        L = c['land']
+        if len(L['h']) != 1089 or len(L['q']) != 4:
+            raise ValueError('That isn\'t a cell\'s ground.')
+        changes['#' + key] = {'h': [round(float(x), 2) for x in L['h']], 'c': L.get('c'), 'q': L['q']}
+    for m in body.get('moves', []):
+        cur = _ref_state(m['key'])
+        changes[m['key']] = dict(cur, p=[float(x) for x in m['p']])
+    ED.apply(body.get('label', 'Ground'), changes)
+    return {'edits': ED.summary()}
 
 
 def cells(world=None):
@@ -945,6 +985,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(record(q['key']))
                 if u.path == '/api/cellinfo':
                     return self.send(place_info(q['id']))
+                if u.path == '/api/landtex':
+                    return self.send(land_textures())
                 if u.path == '/api/styles':
                     return self.send(styles())
                 if u.path == '/api/outside':
@@ -952,7 +994,12 @@ class Handler(BaseHTTPRequestHandler):
                     if q['world'].startswith('+C'):
                         return self.send(own_world_cells(q['world'], xys[:16]))
                     w = GD.from_key(q['world'])
-                    return self.send(outside.cells(GD, w, xys[:16], cell_things))
+                    got = outside.cells(GD, w, xys[:16], cell_things)
+                    for c in got:
+                        e = ED.land.get('#' + c['cell']) if c['cell'] else None
+                        if e:
+                            c['land'], c['changed_land'] = e, True
+                    return self.send(got)
                 if u.path == '/api/world':
                     return self.send(own_world_info(q['id']) if q['id'].startswith('+C') else outside.world(GD, q['id']))
                 if u.path == '/api/worldmap' and q['id'].startswith('+C'):
@@ -1004,7 +1051,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:

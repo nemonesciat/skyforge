@@ -99,7 +99,8 @@ class Writer:
         new = list(ed.new.items())
         places = list(ed.places.items())
         renamed = [(gd.from_key(k[1:]), v) for k, v in ed.cellinfo.items()]
-        cells = set()
+        grounds = [(gd.from_key(k[1:]), v) for k, v in ed.land.items() if not k[1:].startswith('+C')]
+        cells = set(c for c, _v in grounds)
         for g, e in changed:
             cells.add(self._home_cell(gd.ref_cell[g], e, gd.forms[g][1].flags))
         for _k, e in new:
@@ -131,6 +132,14 @@ class Writer:
             tel = e.get('tel')
             if tel and not tel['door'].startswith('+'):
                 need.add(self._owner(gd.from_key(tel['door'])))
+        for _k, entry in list(ed.land.items()):
+            for q in entry['q']:
+                for k in [q.get('bkey')] + [l.get('key') for l in q.get('layers', [])]:
+                    if k:
+                        need.add(self._owner(gd.from_key(k)))
+        for c, _v in grounds:
+            if c in gd.land and not self._ours(self._land_fid(c)):
+                need.add(self._owner(self._land_fid(c)))
         for _k, pl in places:
             if pl.get('ltex'):
                 need.add(self._owner(gd.from_key(pl['ltex'])))
@@ -140,8 +149,34 @@ class Writer:
                 self._copy_fields(gd.from_key(like), record)
         need.discard(self.ai)
         self.changed, self.new, self.cells, self.worlds, self.persistent_of = changed, new, cells, worlds, persistent_of
-        self.places, self.renamed = places, renamed
+        self.places, self.renamed, self.grounds = places, renamed, grounds
         return need
+
+    def _land_fid(self, cell):
+        i, rec = self.gd.land[cell]
+        return self.gd.to_global(i, rec.formid)
+
+    def _tex_link(self, key):
+        return self.local(self.gd.from_key(key))
+
+    def _write_ground(self, cell, entry):
+        """A cell's ground as edited: its LAND (the game's, overridden, or the active file's own) laid out anew."""
+        gd = self.gd
+        if cell not in gd.land:
+            raise CantSave('%s has no ground of its own to change.' % gd.key(cell))
+        lf = self._land_fid(cell)
+        i, rec = gd.land[cell]
+        if self._ours(lf):
+            r, _holder = self.byform[self.local(lf)]
+            r.set_data(fidmap.encode(land.encode(entry, list(tes4.iter_subrecords(r.data())), self._tex_link)))
+            return
+        original = [(t, b) for t, b in tes4.iter_subrecords(gd.plugins[i].data(rec)) if t not in ('BTXT', 'ATXT', 'VTXT')]
+        data = fidmap.encode(land.encode(entry, original, self._tex_link))
+        head = struct.pack('<4sIII', b'LAND', 0, rec.flags & ~tes4.COMPRESSED, self.local(lf)) + _flags_version(gd, i, rec)
+        r = plugintree.Rec('LAND', rec.flags & ~tes4.COMPRESSED, self.local(lf), head, data)
+        kids = self._cell_children(cell)
+        self._sub(kids, tes4.G_CELL_TEMPORARY, self.local(cell), front=False).kids.insert(0, r)
+        self.byform[self.local(lf)] = (r, None)
 
     def _home_cell(self, cell, entry, flags):
         """Where a reference is written: a linked door outside goes in its world's always-loaded cell, as the
@@ -336,7 +371,10 @@ class Writer:
                 self.byform[cfid] = (crec, sub)
                 ckids = self._find_kids_after(sub, crec, tes4.G_CELL_CHILDREN, cfid)
                 temp = self._sub(ckids, tes4.G_CELL_TEMPORARY, cfid)
-                temp.kids.append(plugintree.Rec.new('LAND', 0, lfid, fidmap.encode(land.encode(flat, [], lambda _k: ltex))))
+                edited = self.edits.land.get('#' + ck)
+                ground = fidmap.encode(land.encode(edited, [], self._tex_link)) if edited else \
+                    fidmap.encode(land.encode(flat, [], lambda _k: ltex))
+                temp.kids.append(plugintree.Rec.new('LAND', 0, lfid, ground))
                 self.world_cell_kids[ck] = ckids
 
     def _ref_group(self, c, persistent):
@@ -454,6 +492,8 @@ class Writer:
                 self._world_build(key)
             else:
                 self._place_children(key)
+        for cell, entry in self.grounds:
+            self._write_ground(cell, entry)
 
         # references the load order has: change, override or disable
         for g, entry in self.changed:

@@ -7,6 +7,8 @@
             new interior, empty or a copy of `like`'s cell record: its light, sound, owner), or
             {'kind': 'world', 'edid', 'name', 'size': n, 'height': h, 'water': w}  a new worldspace of n x n cells
     cellinfo: {'@' + cell key: {'edid', 'name'}}  a place the load order has, renamed
+    land:   {'#' + cell key: {'h': [33*33 heights], 'c': colours or None, 'q': [4 quarters]}}  a cell's ground as it
+            should be now (land.decode's shape, textures by key), for the game's cells and the mod's own worlds'
 
     link 'tel': {'door': door key (a game ref or a '+' one), 'p': [x, y, z, rx, ry, rz]} where it leads and where you
     arrive; None takes a link away.
@@ -22,18 +24,21 @@ class Edits:
         self.new = {}
         self.places = {}
         self.cellinfo = {}
+        self.land = {}
         self.next = 0x800
         self.undo = []          # (label, {key: state before})
         self.redo = []          # (label, {key: state after undo, i.e. before redo})
 
     def __bool__(self):
-        return bool(self.refs or self.new or self.places or self.cellinfo)
+        return bool(self.refs or self.new or self.places or self.cellinfo or self.land)
 
     def _where(self, key):
         if key.startswith('+C'):
             return self.places
         if key.startswith('@'):
             return self.cellinfo
+        if key.startswith('#'):
+            return self.land
         return self.new if key.startswith('+') else self.refs
 
     def get(self, key):
@@ -81,16 +86,17 @@ class Edits:
         return self._swap(self.redo, self.undo)
 
     def to_json(self):
-        return {'refs': self.refs, 'new': self.new, 'places': self.places, 'cellinfo': self.cellinfo, 'next': self.next}
+        return {'refs': self.refs, 'new': self.new, 'places': self.places, 'cellinfo': self.cellinfo, 'land': self.land,
+                'next': self.next}
 
     @classmethod
     def from_json(cls, d):
         e = cls()
         e.refs, e.new, e.next = d.get('refs', {}), d.get('new', {}), d.get('next', 0x800)
-        e.places, e.cellinfo = d.get('places', {}), d.get('cellinfo', {})
+        e.places, e.cellinfo, e.land = d.get('places', {}), d.get('cellinfo', {}), d.get('land', {})
         return e
 
     def summary(self):
-        return {'changed': len(self.refs) + len(self.cellinfo), 'new': len(self.new) + len(self.places),
+        return {'changed': len(self.refs) + len(self.cellinfo) + len(self.land), 'new': len(self.new) + len(self.places),
                 'places': len(self.places), 'dirty': bool(self),
                 'undo': self.undo[-1][0] if self.undo else None, 'redo': self.redo[-1][0] if self.redo else None}

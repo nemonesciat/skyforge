@@ -195,6 +195,40 @@ def test_new_worldspace_round_trip():
         p.close()
 
 
+def test_ground_round_trip():
+    """Riverwood's ground raised in the middle and given a snow layer: the LAND override reads back as edited."""
+    import copy
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import outside
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    tam = next(w for w in g.worlds() if g.edid(w) == 'Tamriel')
+    c = g.grid(tam)[(5, -12)]
+    L = copy.deepcopy(outside.land_of(g, tam, 5, -12))
+    for i in range(1089):
+        r, k = divmod(i, 33)
+        d = ((r - 16) ** 2 + (k - 16) ** 2) ** 0.5
+        if d < 6:
+            L['h'][i] += 300 * (1 - d / 6)
+    snow = next(f for f, (i, r) in g.forms.items() if r.tag == 'LTEX' and 'snow' in g.edid(f).lower())
+    L['q'][0]['layers'].append({'tex': '', 'key': g.key(snow), 'a': [1.0] * 289})
+    ed = edits.Edits()
+    ed.apply('Raise', {'#' + g.key(c): L})
+    espwrite.Writer(g, ed, 'Ground.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Ground.esp')])
+    assert g2.land[c][0] == len(g2.plugins) - 1, 'LAND not overridden'
+    L2 = outside.land_of(g2, tam, 5, -12)
+    assert abs(L2['h'][16 * 33 + 16] - L['h'][16 * 33 + 16]) <= 8
+    assert L2['h'][0] == L['h'][0]
+    assert any(l['key'] == g.key(snow) for l in L2['q'][0]['layers'])
+    for p in g2.plugins:
+        p.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

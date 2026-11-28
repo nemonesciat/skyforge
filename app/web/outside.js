@@ -132,15 +132,31 @@ function cellDrop(c){
   }
 }
 
-// after an edit, an undo or a redo: the things of the cells on show as the server now has them
+// a cell's ground drawn again from its data (the Ground brush, an undo); water and borders follow it
+function landRebuild(c){
+  if (c.land){
+    if (W.lands) W.lands.delete(c.land);
+    W.scene.remove(c.land);
+    c.land.traverse(m => { if (m.isMesh) m.geometry.dispose(); });
+    c.land = null;
+  }
+  if (c.data && c.data.land){ c.land = landMesh(c.data.land, c.x, c.y); c.land.userData.cell = c; W.scene.add(c.land); if (W.lands) W.lands.add(c.land); }
+  waterRebuild(c); borderRebuild(c);
+}
+
+// after an edit, an undo or a redo: the things (and ground) of the cells on show as the server now has them; cells
+// further out are looked at too when their ground was changed here
 async function outsideResync(selectKeys){
-  const shown = [...OUT.cells.values()].filter(c => c.shown && c.data && c.data.cell);
+  const shown = [...OUT.cells.values()].filter(c => c.data && c.data.cell && (c.shown || c.data.changed_land || c.groundTouched));
   const token = OUT.token;
   for (let i = 0; i < shown.length; i += 8){
     const part = shown.slice(i, i + 8);
     const got = await get(`/api/outside?world=${encodeURIComponent(OUT.world)}&xy=${part.map(c => c.x + ',' + c.y).join(';')}`);
     if (token !== OUT.token) return;
     part.forEach((c, n) => {
+      if (JSON.stringify(got[n].land) !== JSON.stringify(c.data.land)){ c.data.land = got[n].land; landRebuild(c); }
+      c.data.changed_land = got[n].changed_land;
+      if (!c.shown){ c.data.things = got[n].things; return; }
       const fresh = got[n].things, keys = new Set(fresh.map(t => t.key));
       c.data.things = fresh;
       for (const k of c.keys) if (!keys.has(k)) dropThing(k);

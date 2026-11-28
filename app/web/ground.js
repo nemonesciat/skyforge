@@ -1,0 +1,357 @@
+// ---------- the Ground brush: shape, paint, tint and dress the ground outside (after FOLab's ground.js) ----------
+// The toolbar's Ground button (outside) opens the card. Drag on the ground: Raise and Lower (Ctrl: the other way),
+// Smooth, Flatten (to where the stroke began), Paint a landscape texture (Shift+click: take the one under the brush),
+// Tint the ground's colour (Ctrl: back to plain), Scatter what you picked (rocks, plants…, each turned and sized a
+// little differently). Ramp: click where it starts, click where it ends: an even slope between, as wide as the brush.
+// [ and ] size the brush. The ground changes as you drag; letting go saves the stroke as one Undo, with the things
+// standing on the ground moved with it. Heights are 33 x 33 points a cell, the edge points shared with the cell next
+// door: each stroke works out every point first and writes them after, so both copies of an edge always agree.
+ICONS.terrain = 'M2 20l6-9 4 5 3-4 7 8z M15 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z';
+const GB = Object.assign({on: false, tool: 'raise', size: 768, strength: 4, follow: true, tex: null, color: '#8a6b4a', density: 4,
+                          scatter: [], q: ''}, JSON.parse(localStorage.getItem('skyforge-ground') || '{}'),
+                         {on: false, stroke: null, ring: null, texes: null, ramp: null});
+const GB_TOOLS = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], ['flatten', 'Flatten'], ['ramp', 'Ramp'],
+                  ['paint', 'Paint'], ['tint', 'Tint'], ['scatter', 'Scatter']];
+function gbSave(){ localStorage.setItem('skyforge-ground', JSON.stringify({tool: GB.tool, size: GB.size, strength: GB.strength, follow: GB.follow,
+  tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter})); }
+
+// ---------- the card ----------
+function groundToggle(){ GB.on ? groundOff() : groundOn(); }
+async function groundOn(){
+  if (!OUT.world){ toast('The Ground brush works outside: open an outside cell or a worldspace'); return; }
+  GB.on = true; W.tool = GROUND_TOOL;
+  $('t-ground').classList.add('on');
+  $('gb').classList.add('on');
+  gbDraw();
+  if (!GB.texes){
+    try { GB.texes = await get('/api/landtex'); } catch (e){ toast('Couldn\'t read the landscape textures: ' + e.message); }
+  }
+  gbDraw();
+}
+function groundOff(){
+  GB.on = false; if (W.tool === GROUND_TOOL) W.tool = null;
+  $('t-ground').classList.remove('on'); $('gb').classList.remove('on');
+  if (GB.ring){ W.scene.remove(GB.ring); GB.ring = null; }
+  gbRampClear();
+}
+function gbDraw(){
+  const box = $('gb');
+  const tex = (GB.texes || []).find(t => t.key === GB.tex);
+  const strengthy = ['raise', 'lower', 'smooth', 'flatten', 'paint', 'tint'].includes(GB.tool);
+  const notes = {raise: 'Ctrl: lower instead', lower: 'Ctrl: raise instead', flatten: 'To the height where the stroke began',
+    ramp: GB.ramp ? 'Now click where the slope ends' : 'Click where the slope starts, then where it ends',
+    tint: 'Ctrl: back to plain · Shift+click: take the ground\'s colour', paint: 'Shift+click: take the texture under the brush',
+    smooth: '', scatter: 'Pick records in the Object Window, then + Add'};
+  box.innerHTML = `<div class="gb-h">${icon('terrain')}<b>Ground</b><span class="sp"></span><button class="ib" data-gb="close" title="Close">${icon('x')}</button></div>` +
+    `<div class="gb-tools">${GB_TOOLS.map(([k, l]) => `<button class="${GB.tool === k ? 'on' : ''}" data-tool="${k}">${l}</button>`).join('')}</div>` +
+    `<label class="gb-row"><span>Size</span><input type="range" min="128" max="4096" step="64" value="${GB.size}" data-gb="size"><input type="number" value="${GB.size}" data-gb="sizen"></label>` +
+    (strengthy ? `<label class="gb-row"><span>Strength</span><input type="range" min="1" max="10" value="${GB.strength}" data-gb="strength"><b>${GB.strength}</b></label>` : '') +
+    (GB.tool === 'paint' ? `<div class="gb-row"><span>Texture</span><b class="gb-tex" title="${esc(tex ? tex.tex : '')}">${esc(tex ? tex.edid : 'pick one')}</b></div>` +
+      `<div class="filter">${icon('search')}<input data-gb="find" placeholder="Landscape textures…" value="${esc(GB.q)}" spellcheck="false"></div>` +
+      `<div class="gb-list">${(GB.texes || []).filter(t => !GB.q || (t.edid + ' ' + t.tex).toLowerCase().includes(GB.q)).slice(0, 250).map(t =>
+        `<div class="wm-row${t.key === GB.tex ? ' on' : ''}" data-tex="${esc(t.key)}"><span>${esc(t.edid)}</span></div>`).join('') || '<div class="empty-note">Loading…</div>'}</div>` : '') +
+    (GB.tool === 'tint' ? `<label class="gb-row"><span>Colour</span><input type="color" value="${GB.color}" data-gb="color"></label>` : '') +
+    (GB.tool === 'scatter' ? `<label class="gb-row"><span>How thick</span><input type="range" min="1" max="10" value="${GB.density}" data-gb="density"><b>${GB.density}</b></label>` +
+      `<div class="gb-list">${GB.scatter.map((s, n) => `<div class="wm-row"><span>${esc(s.edid)}</span><button class="ib" data-scdel="${n}">${icon('x')}</button></div>`).join('') || '<div class="empty-note">Nothing to scatter yet</div>'}</div>` +
+      `<button data-gb="scadd">${icon('plus')} Add the record picked in the Object Window</button>` : '') +
+    (['raise', 'lower', 'smooth', 'flatten', 'ramp'].includes(GB.tool) ? `<label class="gb-row"><input type="checkbox" data-gb="follow" ${GB.follow ? 'checked' : ''}> Things on the ground move with it</label>` : '') +
+    `<div class="note">${esc(notes[GB.tool] || '')}${notes[GB.tool] ? ' · ' : ''}[ ] size · each stroke is one Undo</div>`;
+  box.querySelector('[data-gb="close"]').onclick = groundOff;
+  for (const b of box.querySelectorAll('[data-tool]')) b.onclick = () => { GB.tool = b.dataset.tool; gbRampClear(); gbSave(); gbDraw(); };
+  for (const r of box.querySelectorAll('[data-tex]')) r.onclick = () => { GB.tex = r.dataset.tex; gbSave(); gbDraw(); };
+  for (const b of box.querySelectorAll('[data-scdel]')) b.onclick = () => { GB.scatter.splice(+b.dataset.scdel, 1); gbSave(); gbDraw(); };
+  const add = box.querySelector('[data-gb="scadd"]');
+  if (add) add.onclick = () => {
+    const tr = $('obj-list').querySelector('tr.on');
+    if (!tr){ toast('Pick a record in the Object Window first (a rock, a plant, a tree…)'); return; }
+    if (GB.scatter.some(s => s.key === tr.dataset.key)) return;
+    GB.scatter.push({key: tr.dataset.key, edid: tr.cells[0].textContent}); GB.scatter = GB.scatter.slice(-8); gbSave(); gbDraw();
+  };
+  const on = (k, fn) => { const el = box.querySelector(`[data-gb="${k}"]`); if (el) el.oninput = fn; };
+  on('size', e => { GB.size = +e.target.value; box.querySelector('[data-gb="sizen"]').value = GB.size; gbSave(); });
+  on('sizen', e => { GB.size = Math.max(64, Math.min(8192, +e.target.value || 64)); box.querySelector('[data-gb="size"]').value = GB.size; gbSave(); });
+  on('strength', e => { GB.strength = +e.target.value; e.target.nextElementSibling.textContent = GB.strength; gbSave(); });
+  on('density', e => { GB.density = +e.target.value; e.target.nextElementSibling.textContent = GB.density; gbSave(); });
+  on('color', e => { GB.color = e.target.value; gbSave(); });
+  on('find', e => { GB.q = e.target.value.toLowerCase(); const pos = e.target.selectionStart; gbDraw(); const f = box.querySelector('[data-gb="find"]'); f.focus(); f.setSelectionRange(pos, pos); });
+  const fo = box.querySelector('[data-gb="follow"]'); if (fo) fo.onchange = e => { GB.follow = e.target.checked; gbSave(); };
+}
+addEventListener('keydown', e => {
+  if (!GB.on || typing(e)) return;
+  if (e.key === '[' || e.key === ']'){
+    GB.size = Math.max(64, Math.min(8192, Math.round(GB.size * (e.key === ']' ? 1.25 : 0.8) / 64) * 64));
+    gbSave(); gbDraw();
+  }
+  if (e.key === 'Escape' && GB.ramp){ gbRampClear(); gbDraw(); }
+});
+// (leaving the outside closes the card)
+(() => { const _leave = leaveOutside; leaveOutside = () => { if (GB.on) groundOff(); _leave(); }; })();
+
+// ---------- the ground's points, across cells ----------
+function gbCells(){ return [...OUT.cells.values()].filter(c => c.data && c.data.land); }
+function gbCellAt(x, y){ return OUT.cells.get(Math.floor(x / CELL) + ',' + Math.floor(y / CELL)); }
+function gbHeight(x, y){
+  const c = gbCellAt(x, y); if (!c || !c.data || !c.data.land) return null;
+  const h = c.data.land.h, fx = (x - c.x * CELL) / 128, fy = (y - c.y * CELL) / 128;
+  const c0 = Math.min(31, Math.floor(fx)), r0 = Math.min(31, Math.floor(fy)), tx = fx - c0, ty = fy - r0;
+  const p = (r, k) => h[r * 33 + k];
+  return (p(r0, c0) * (1 - tx) + p(r0, c0 + 1) * tx) * (1 - ty) + (p(r0 + 1, c0) * (1 - tx) + p(r0 + 1, c0 + 1) * tx) * ty;
+}
+function gbPoints(px, py, R){
+  const out = [];
+  for (const c of gbCells()){
+    const x0 = c.x * CELL, y0 = c.y * CELL;
+    if (px + R < x0 || px - R > x0 + CELL || py + R < y0 || py - R > y0 + CELL) continue;
+    for (let r = 0; r < 33; r++) for (let k = 0; k < 33; k++){
+      const x = x0 + k * 128, y = y0 + r * 128, d = Math.hypot(x - px, y - py);
+      if (d > R) continue;
+      const f = 1 - d / R;
+      out.push([c, r * 33 + k, x, y, f * f * (3 - 2 * f)]);
+    }
+  }
+  return out;
+}
+function gbPointsQuarter(c, q, px, py, R){
+  const out = [], x0 = c.x * CELL + (q & 1) * 2048, y0 = c.y * CELL + (q >> 1) * 2048;
+  if (px + R < x0 || px - R > x0 + 2048 || py + R < y0 || py - R > y0 + 2048) return out;
+  for (let r = 0; r < 17; r++) for (let k = 0; k < 17; k++){
+    const x = x0 + k * 128, y = y0 + r * 128, d = Math.hypot(x - px, y - py);
+    if (d > R) continue;
+    const f = 1 - d / R;
+    out.push([c, r * 17 + k, x, y, f * f * (3 - 2 * f)]);
+  }
+  return out;
+}
+
+// ---------- strokes ----------
+// (the brush looks at the ground alone, through whatever stands on it)
+function gbHit(e){
+  if (!W.lands || !W.lands.size) return null;
+  const hit = ray(e).intersectObjects([...W.lands], true)[0];
+  return hit ? {point: hit.point} : null;
+}
+const GROUND_TOOL = {
+  down(e){
+    const h = gbHit(e); if (!h) return false;
+    if (e.shiftKey && (GB.tool === 'paint' || GB.tool === 'tint')){ gbPick(h.point); return true; }
+    if (GB.tool === 'ramp'){ gbRampClick(h.point); return true; }
+    if (GB.tool === 'scatter'){
+      if (!GB.scatter.length){ toast('Add something to scatter first: pick it in the Object Window, then + Add'); return true; }
+      GB.stroke = {scatter: true, items: [], last: 0, lastAt: null};
+      gbScatter(h.point);
+      return true;
+    }
+    if (GB.tool === 'paint' && !GB.tex){ toast('Pick a texture first (or Shift+click the ground to take its)'); return true; }
+    GB.stroke = {cells: new Map(), level: gbHeight(h.point.x, h.point.y), ctrl: e.ctrlKey, last: 0, before: new Map()};
+    gbApply(h.point);
+    return true;
+  },
+  move(e){
+    if (!GB.stroke) return;
+    const now = performance.now(); if (now - GB.stroke.last < 40) return;
+    GB.stroke.last = now;
+    const h = gbHit(e); if (!h) return;
+    GB.stroke.scatter ? gbScatter(h.point) : gbApply(h.point);
+  },
+  up(){ if (GB.stroke) gbCommit(); },
+  hover(e){ gbRing(e); },
+};
+function gbTouch(c){
+  const s = GB.stroke;
+  if (!s.cells.has(c)) s.cells.set(c, true);
+  c.groundTouched = true;
+  if (!s.before.has(c)) s.before.set(c, c.data.land.h.slice());
+}
+function gbApply(at){
+  const R = GB.size, s = GB.stroke, k = GB.strength / 10, touched = new Set();
+  if (['raise', 'lower', 'smooth', 'flatten'].includes(GB.tool)){
+    const pts = gbPoints(at.x, at.y, R);
+    const sign = (GB.tool === 'raise') !== s.ctrl ? 1 : -1;
+    const next = pts.map(([c, i, x, y, f]) => {
+      const h = c.data.land.h[i];
+      if (GB.tool === 'raise' || GB.tool === 'lower') return h + sign * f * k * 40;
+      if (GB.tool === 'flatten') return h + (s.level - h) * f * k * 0.5;
+      const n = [[128, 0], [-128, 0], [0, 128], [0, -128]].map(([dx, dy]) => gbHeight(x + dx, y + dy)).filter(v => v !== null);
+      return n.length ? h + (n.reduce((a, b) => a + b, 0) / n.length - h) * f * k : h;
+    });
+    pts.forEach(([c, i], n) => { if (!touched.has(c)){ touched.add(c); gbTouch(c); } c.data.land.h[i] = Math.round(next[n] * 100) / 100; });
+  } else if (GB.tool === 'paint'){
+    const tex = GB.texes.find(t => t.key === GB.tex);
+    for (const c of gbCells()) for (let q = 0; q < 4; q++){
+      for (const [cc, i, , , f] of gbPointsQuarter(c, q, at.x, at.y, R)){
+        if (!touched.has(cc)){ touched.add(cc); gbTouch(cc); }
+        gbPaintPoint(cc.data.land.q[q], i, tex, f * k * 0.6);
+      }
+    }
+  } else if (GB.tool === 'tint'){
+    const want = s.ctrl ? [255, 255, 255] : [1, 3, 5].map(o => parseInt(GB.color.substr(o, 2), 16));
+    for (const [c, i, , , f] of gbPoints(at.x, at.y, R)){
+      if (!touched.has(c)){ touched.add(c); gbTouch(c); }
+      const L = c.data.land;
+      if (!L.c) L.c = 'ff'.repeat(33 * 33 * 3);
+      let hex = '';
+      const cur = [0, 1, 2].map(j => parseInt(L.c.substr((i * 3 + j) * 2, 2), 16));
+      for (let j = 0; j < 3; j++) hex += Math.round(cur[j] + (want[j] - cur[j]) * f * k * 0.5).toString(16).padStart(2, '0');
+      L.c = L.c.slice(0, i * 6) + hex + L.c.slice(i * 6 + 6);
+    }
+  }
+  for (const c of touched) landRebuild(c);
+}
+// paint one point of a quarter: the texture shows more there, the layers over it less (six layers at most)
+function gbPaintPoint(quarter, i, tex, a){
+  if (a <= 0) return;
+  if (quarter.bkey === tex.key){
+    for (const l of quarter.layers) l.a[i] *= (1 - a);
+  } else {
+    let at = quarter.layers.findIndex(l => l.key === tex.key);
+    if (at < 0){
+      quarter.layers = quarter.layers.filter(l => l.a.some(v => v > 0.0005));
+      if (quarter.layers.length >= 6){
+        const sums = quarter.layers.map(l => l.a.reduce((x, y) => x + y, 0));
+        quarter.layers.splice(sums.indexOf(Math.min(...sums)), 1);
+      }
+      quarter.layers.push({tex: tex.tex, key: tex.key, a: new Array(289).fill(0)});
+      at = quarter.layers.length - 1;
+    }
+    const l = quarter.layers[at];
+    l.a[i] = Math.min(1, l.a[i] + a * (1 - l.a[i]));
+    for (let j = at + 1; j < quarter.layers.length; j++) quarter.layers[j].a[i] *= (1 - a);
+  }
+  for (const l of quarter.layers) l.a[i] = Math.round(l.a[i] * 1000) / 1000;
+}
+function gbPick(at){
+  const c = gbCellAt(at.x, at.y); if (!c || !c.data.land) return;
+  const lx = at.x - c.x * CELL, ly = at.y - c.y * CELL;
+  if (GB.tool === 'tint'){
+    const i = Math.round(ly / 128) * 33 + Math.round(lx / 128), L = c.data.land;
+    GB.color = L.c ? '#' + L.c.substr(i * 6, 6) : '#ffffff';
+  } else {
+    const q = (lx >= 2048 ? 1 : 0) + (ly >= 2048 ? 2 : 0), quarter = c.data.land.q[q];
+    const i = Math.min(16, Math.round((ly - (q >> 1) * 2048) / 128)) * 17 + Math.min(16, Math.round((lx - (q & 1) * 2048) / 128));
+    const top = [...quarter.layers].reverse().find(l => l.a[i] > 0.5);
+    GB.tex = top ? top.key : quarter.bkey;
+    if (GB.tex && GB.texes && !GB.texes.some(t => t.key === GB.tex)) GB.texes.push({key: GB.tex, edid: GB.tex, tex: top ? top.tex : quarter.base});
+    toast('Painting with ' + ((GB.texes || []).find(t => t.key === GB.tex) || {edid: GB.tex}).edid);
+  }
+  gbSave(); gbDraw();
+}
+
+// ---------- the Ramp: an even slope between two clicks, as wide as the brush ----------
+function gbRampClear(){ if (GB.ramp && GB.ramp.mark) W.scene.remove(GB.ramp.mark); GB.ramp = null; }
+function gbRampClick(p){
+  const z = gbHeight(p.x, p.y);
+  if (!GB.ramp){
+    const mark = new T.Mesh(new T.SphereGeometry(24, 12, 8), new T.MeshBasicMaterial({color: 0xffd27a}));
+    mark.position.set(p.x, p.y, z + 24); W.scene.add(mark);
+    GB.ramp = {a: [p.x, p.y, z], mark};
+    gbDraw();
+    return;
+  }
+  const [ax, ay, az] = GB.ramp.a, bx = p.x, by = p.y, bz = z;
+  gbRampClear();
+  const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+  if (len2 < 1){ gbDraw(); return; }
+  const half = GB.size / 2;
+  GB.stroke = {cells: new Map(), before: new Map(), ramp: true};
+  const touched = new Set();
+  for (const c of gbCells()){
+    const x0 = c.x * CELL, y0 = c.y * CELL;
+    for (let r = 0; r < 33; r++) for (let k = 0; k < 33; k++){
+      const x = x0 + k * 128, y = y0 + r * 128;
+      const t = ((x - ax) * dx + (y - ay) * dy) / len2;
+      if (t < -0.05 || t > 1.05) continue;
+      const tc = Math.max(0, Math.min(1, t));
+      const d = Math.hypot(x - (ax + dx * tc), y - (ay + dy * tc));
+      if (d > half * 1.6) continue;
+      // (full on the ramp's width, easing off to the ground either side of it)
+      const f = d <= half ? 1 : 1 - (d - half) / (half * 0.6);
+      const want = az + (bz - az) * tc, i = r * 33 + k;
+      if (!touched.has(c)){ touched.add(c); gbTouch(c); }
+      c.data.land.h[i] = Math.round((c.data.land.h[i] + (want - c.data.land.h[i]) * f * f * (3 - 2 * f)) * 100) / 100;
+    }
+  }
+  for (const c of touched) landRebuild(c);
+  gbCommit();
+  gbDraw();
+}
+
+// ---------- Scatter: what's picked, along the stroke ----------
+function gbScatter(at){
+  const s = GB.stroke;
+  if (s.lastAt && Math.hypot(at.x - s.lastAt.x, at.y - s.lastAt.y) < GB.size / 3) return;
+  s.lastAt = {x: at.x, y: at.y};
+  const n = Math.max(1, Math.round(GB.density * GB.size * GB.size / (1024 * 1024)));
+  for (let k = 0; k < n; k++){
+    const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * GB.size;
+    const x = at.x + Math.cos(a) * d, y = at.y + Math.sin(a) * d, z = gbHeight(x, y);
+    if (z === null) continue;
+    const pick = GB.scatter[Math.floor(Math.random() * GB.scatter.length)];
+    s.items.push({base: pick.key, p: [x, y, z - 4, 0, 0, Math.random() * Math.PI * 2].map(v => Math.round(v * 100) / 100),
+                  s: Math.round((0.8 + Math.random() * 0.45) * 100) / 100});
+  }
+  gbRing({clientX: W.mouse ? W.mouse.clientX : 0, clientY: W.mouse ? W.mouse.clientY : 0});
+}
+
+async function gbCommit(){
+  const s = GB.stroke; GB.stroke = null;
+  if (!s) return;
+  if (s.scatter){
+    if (!s.items.length) return;
+    const r = await send('/api/place', {label: 'Scatter ' + s.items.length, cell: S.openCell, items: s.items});
+    await refresh();
+    toast('Scattered ' + r.keys.length);
+    return;
+  }
+  const cells = [...s.cells.keys()];
+  if (!cells.length) return;
+  const moves = [];
+  if (GB.follow && (s.ramp || ['raise', 'lower', 'smooth', 'flatten'].includes(GB.tool))){
+    const before = (c, x, y) => {
+      const h = s.before.get(c); if (!h) return null;
+      const fx = (x - c.x * CELL) / 128, fy = (y - c.y * CELL) / 128, c0 = Math.min(31, Math.floor(fx)), r0 = Math.min(31, Math.floor(fy)), tx = fx - c0, ty = fy - r0;
+      const p = (r, k) => h[r * 33 + k];
+      return (p(r0, c0) * (1 - tx) + p(r0, c0 + 1) * tx) * (1 - ty) + (p(r0 + 1, c0) * (1 - tx) + p(r0 + 1, c0 + 1) * tx) * ty;
+    };
+    for (const c of cells) for (const t of (c.data.things || [])){
+      if (t.state === 'removed' || t.fx) continue;
+      const tc = gbCellAt(t.p[0], t.p[1]); if (!tc || !s.before.has(tc)) continue;
+      const was = before(tc, t.p[0], t.p[1]), now = gbHeight(t.p[0], t.p[1]);
+      // (only what stands on the ground: not a bird in the sky or a lantern on a pole far above it)
+      if (was === null || now === null || Math.abs(now - was) < 0.5 || Math.abs(t.p[2] - was) > 200) continue;
+      const p = t.p.slice(); p[2] = Math.round((p[2] + now - was) * 100) / 100;
+      moves.push({key: t.key, p});
+    }
+  }
+  const label = s.ramp ? 'Ramp' : {raise: 'Raise the ground', lower: 'Lower the ground', smooth: 'Smooth the ground', flatten: 'Flatten the ground',
+                 paint: 'Paint the ground', tint: 'Tint the ground'}[s.ctrl && GB.tool === 'raise' ? 'lower' : s.ctrl && GB.tool === 'lower' ? 'raise' : GB.tool];
+  await send('/api/land', {label, cells: cells.map(c => ({cell: c.data.cell, land: c.data.land})), moves});
+  if (moves.length) await refresh();
+}
+
+// the brush's reach, drawn on the ground
+function gbRing(e){
+  if (!GB.on) return;
+  const h = gbHit(e);
+  if (!GB.ring){
+    GB.ring = new T.LineLoop(new T.BufferGeometry(), new T.LineBasicMaterial({color: 0xffd27a, depthTest: false, transparent: true, opacity: 0.9}));
+    GB.ring.renderOrder = 10; W.scene.add(GB.ring);
+  }
+  if (!h){ GB.ring.visible = false; return; }
+  const pts = [], R = GB.tool === 'ramp' ? GB.size / 2 : GB.size;
+  for (let i = 0; i < 64; i++){
+    const a = i / 64 * Math.PI * 2, x = h.point.x + Math.cos(a) * R, y = h.point.y + Math.sin(a) * R;
+    pts.push(x, y, (gbHeight(x, y) ?? h.point.z) + 8);
+  }
+  GB.ring.geometry.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
+  GB.ring.geometry.computeBoundingSphere();
+  GB.ring.visible = true;
+}
+
+// ---------- the toolbar ----------
+(() => {
+  $('t-map').insertAdjacentHTML('beforebegin', `<button class="tb" id="t-ground" title="Ground: shape, paint and dress the land (outside)">${icon('terrain')}</button>`);
+  $('t-ground').onclick = groundToggle;
+  const world = MENUS.find(m => m[0] === 'World')[1];
+  const at = world.findIndex(x => x.label === 'Cell borders');
+  world.splice(at + 1, 0, {label: 'Ground brush', checked: () => GB.on, run: groundToggle});
+})();

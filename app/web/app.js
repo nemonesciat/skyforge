@@ -12,6 +12,7 @@ const S = {state: null, kind: null, cells: [], worldKey: '', openCell: null, ope
 const sep = {sep: true};
 const MENUS = [
   ['File', [
+    {label: 'New plugin…', run: () => newPlugin()},       // (no key, on purpose: the owner, a stray press mustn't start one)
     {label: 'Data…', key: 'Ctrl+O', run: openData},
     sep,
     {label: 'Save', key: 'Ctrl+S', run: save, off: () => !S.edits || !S.edits.dirty},
@@ -126,7 +127,7 @@ async function poll(){
     const s = await get('/api/state');
     S.state = s;
     W.ver = s.version;            // (meshes are asked for by version: a newer Skyforge never draws an older one's cached copy)
-    $('active').innerHTML = 'Active file: <b>' + esc(s.active || 'none') + '</b>';
+    $('active').innerHTML = activeHtml(s);
     const el = $('st-load');
     el.className = s.error ? 'err' : '';
     el.textContent = s.error ? 'Error: ' + s.error : s.loading ? '' : s.progress;
@@ -409,7 +410,7 @@ function showEdits(e){
   if (!e) return;
   S.edits = e;
   // ("<plugin> · Skyforge", * while unsaved: the launcher finds its window by the ending, packaging/appwindow.cs)
-  const act = S.state && S.state.active;
+  const act = S.state && (S.state.active || S.state.new_name);
   document.title = act || e.dirty ? (e.dirty ? '* ' : '') + (act || 'New plugin') + ' · Skyforge' : 'Skyforge';
   $('unsaved').classList.toggle('on', !!e.dirty);
   $('unsaved').textContent = e.dirty ? '● unsaved' : '';
@@ -591,9 +592,10 @@ async function showRecord(key, thing){
 
 // ---------- Save, Save As ----------
 async function save(){
-  if (!S.edits || !S.edits.dirty){ toast('Nothing to save'); return; }
+  // (a new plugin can be saved empty: it's then in Data, ready to tick, as MWWS's new mod is)
+  if ((!S.edits || !S.edits.dirty) && !(S.state && S.state.new_name)){ toast('Nothing to save'); return; }
   let body = {};
-  if (!S.state.active){
+  if (!S.state.active && !S.state.new_name){
     const name = await askText('Save into a new plugin', 'Name (in the game\'s Data folder)', 'MyMod.esp', 'End it in .esl for a light plugin. Tick it in your mod manager to play with it.');
     if (!name) return;
     body = {name};
@@ -605,6 +607,46 @@ async function save(){
     toast('Saved ' + r.active + ': ' + r.changed + ' changed, ' + r.new + ' new' + (r.backup ? '. The previous copy is in backups' : ''), 'ok');
     S.reopenAfterLoad = S.openCell;
   });
+}
+// ---------- File › New plugin (as MWWS's "Start a mod") ----------
+// Named first; whatever's loaded stays loaded (the old active file too, to build on); the first Save writes it into
+// Data under that name. Unsaved edits are asked about first.
+// the name and kind of a new plugin: {name: 'MyMod.esp', light} or null
+async function askNewPlugin(builds){
+  const box = document.createElement('div');
+  box.innerHTML = `<label class="fld"><span>Name</span><input class="dlg-in np-name" value="MyMod" spellcheck="false"></label>` +
+    `<div class="np-kind"><label><input type="radio" name="np-k" value="esp" checked> <b>Regular</b> <span class="note">(.esp) any size</span></label>` +
+    `<label><input type="radio" name="np-k" value="esl"> <b>Light</b> <span class="note">(.esl) doesn't use up one of the 254 plugin slots; up to about 4,000 new records</span></label></div>` +
+    `<p class="note">${builds ? esc(builds) + ' ' : ''}Nothing is written until you Save (Ctrl+S): then it goes into Skyrim's Data folder.</p>`;
+  const got = await dialog({title: 'New plugin', body: box, width: 520, buttons: [['Cancel', null],
+    ['Make it', b => ({name: b.querySelector('.np-name').value.trim(), light: b.querySelector('[name=np-k]:checked').value === 'esl'}), true]]});
+  if (!got || !got.name) return null;
+  got.name = got.name.replace(/\.es[mpl]$/i, '') + (got.light ? '.esl' : '.esp');
+  return got;
+}
+async function newPlugin(){
+  if (!S.state || !S.state.forms) return toast('Wait until the game has loaded');
+  const got = await askNewPlugin(S.state.active ? `It builds on what's loaded now, ${S.state.active} included (File › Data chooses other masters).`
+                                                : 'Its masters are what\'s loaded now (File › Data chooses others).');
+  if (!got) return;
+  let r = await post('/api/newplugin', got);
+  if (r.error === 'unsaved'){
+    const what = await dialog({title: 'Unsaved changes', body: `<p>${esc(S.state.active || 'Your work')} has unsaved changes.</p>`,
+      buttons: [['Cancel', null], ['Throw them away', 'discard'], ['Save first', 'save', true]]});
+    if (!what) return;
+    if (what === 'save'){ await save(); return toast('Saved. Choose File › New plugin again to start the new one'); }
+    r = await post('/api/newplugin', Object.assign(got, {discard: true}));
+  }
+  if (r.error) return fail(r.error);
+  S.state.new_name = r.name;
+  S.state.active = null;
+  $('active').innerHTML = activeHtml(S.state);
+  toast(`New plugin ${r.name}: Save (Ctrl+S) writes it into Data`, 'ok', 6000);
+}
+function activeHtml(s){
+  return s.active ? 'Active file: <b>' + esc(s.active) + '</b>'
+    : s.new_name ? 'Active file: <b>' + esc(s.new_name) + '</b> <em class="act-new" title="Not in Data yet: Save writes it there">new</em>'
+    : 'Active file: <b>none</b>';
 }
 async function saveAs(){
   const base = (S.state.active || 'MyMod.esp').replace(/(\.es[pl])$/i, ' copy$1');
@@ -650,9 +692,9 @@ function showWelcome(force){
   const picks = places.length ? places : [{id: 'Skyrim.esm:01605E', name: 'The Bannered Mare'}];
   const act = S.state && S.state.active, n = S.edits ? (S.edits.changed || 0) + (S.edits.new || 0) : 0;
   w.innerHTML = `<div class="wcard"><div class="wt"><img src="/web/mark.svg" alt=""><div><h1>SKYFORGE</h1>` +
-    `<p class="wsub">${act ? 'Working on <b>' + esc(act) + '</b>' : 'No active file yet'} · ${n} change${n === 1 ? '' : 's'}</p></div></div>` +
+    `<p class="wsub">${act ? 'Working on <b>' + esc(act) + '</b>' : S.state && S.state.new_name ? 'Working on <b>' + esc(S.state.new_name) + '</b> (new: Save writes it)' : 'No active file yet'} · ${n} change${n === 1 ? '' : 's'}</p></div></div>` +
     `<button class="wopen" id="w-goto">${icon('search')}Open a place: Whiterun, Riverwood, 4, -2… (Ctrl+K)</button>` +
-    `<div class="wrow"><button id="w-data">${icon('folder')}Choose files</button><button id="w-map">${icon('map')}World map</button></div>` +
+    `<div class="wrow"><button id="w-new">${icon('plus')}New plugin</button><button id="w-data">${icon('folder')}Choose files</button><button id="w-map">${icon('map')}World map</button></div>` +
     `<h4>${places.length ? 'Recent places' : 'Try'}</h4><div class="wgrid">` +
     picks.slice(0, 6).map(p => `<button class="wbtn" data-id="${esc(p.id)}">${icon('map')}<span>${esc(p.name)}<small class="mono">${esc(sub(p))}</small></span></button>`).join('') +
     `</div>` +
@@ -667,6 +709,7 @@ function showWelcome(force){
   for (const b of w.querySelectorAll('[data-guide]')) b.onclick = () => guides(b.dataset.guide);
   $('w-keys').onclick = keysHelp;
   $('w-data').onclick = openData;
+  $('w-new').onclick = () => newPlugin();
   $('w-goto').onclick = gotoPlace;
   $('w-map').onclick = () => mapOpen();
   for (const b of w.querySelectorAll('[data-id]')) b.onclick = () => openCellView(b.dataset.id);
@@ -802,6 +845,22 @@ $('data-activate').onclick = () => {
   S.dataActive = f.name; f.tick = true; drawData();
 };
 $('data-noactive').onclick = () => { S.dataActive = null; drawData(); };
+// New Plugin: the ticked files load, with a new blank plugin as the active file, ready to edit (Save writes it)
+$('data-new').onclick = async () => {
+  const names = S.data.filter(f => f.tick && !f.official).map(f => f.name);
+  const got = await askNewPlugin(names.length ? 'Its masters: the game and ' + names.length + ' ticked file' + (names.length === 1 ? '' : 's') + '.' : 'Its masters: the game and its DLC.');
+  if (!got) return;
+  $('data-modal').classList.remove('open');
+  const body = {plugins: names, active: null, new_name: got.name, new_light: got.light};
+  let r = await post('/api/load', body);
+  if (r.error === 'unsaved'){
+    const go = await ask('Unsaved edits', 'You have ' + r.edits.changed + ' changed and ' + r.edits.new + ' new things not saved. Starting a new plugin throws them away.', 'Throw them away');
+    if (!go) return;
+    r = await post('/api/load', Object.assign(body, {discard: true}));
+  }
+  if (r.error) return fail(r.error);
+  toast(`New plugin ${got.name}: loading, then ready to edit. Save (Ctrl+S) writes it into Data`, 'ok', 7000);
+};
 $('data-cancel').onclick = () => $('data-modal').classList.remove('open');
 addEventListener('keydown', e => {                 // (Esc closes it like every other dialog; Enter is OK)
   if (!$('data-modal').classList.contains('open') || document.querySelector('.dlg-back')) return;

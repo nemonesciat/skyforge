@@ -190,7 +190,7 @@ def state():
             'licensed': os.path.exists(os.path.join(os.path.dirname(os.path.dirname(WEB)), 'LICENSE')),
             'data': d, 'editable': list(schema.SHOW),
             'loaded': [fname(i) for i in range(len(GD.plugins))] if GD else [],
-            'active': ACTIVE, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(),
+            'active': ACTIVE, 'new_name': None if ACTIVE else NEW_NAME, 'new_light': NEW_LIGHT, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(),
             'recovery': recovery_found() if GD and not STATE['loading'] else None,
             'play': dict(playtest.STATE), **STATE}
 
@@ -473,9 +473,11 @@ def save(body):
     global ED
     if body.get('as'):
         return save_as(body)
-    name = ACTIVE or (body.get('name') or '').strip()
+    global NEW_NAME
+    name = ACTIVE or (body.get('name') or '').strip() or NEW_NAME
     if not name:
         raise espwrite.CantSave('Name the new plugin to save into.')
+    light_new = not ACTIVE and not body.get('name') and NEW_LIGHT
     if not name.lower().endswith(('.esp', '.esl')):
         name += '.esp'
     if os.path.basename(name) != name or any(ch in name for ch in '<>:"/\\|?*'):
@@ -487,12 +489,13 @@ def save(body):
                                 'or pick another name.' % name)
     if low in (n.lower() for n in gamedata.official_plugins(data_dir)):
         raise espwrite.CantSave('%s is one of the game\'s own files.' % name)
-    w = espwrite.Writer(GD, ED, name, data_dir, light=bool(body.get('light')) or low.endswith('.esl'),
+    w = espwrite.Writer(GD, ED, name, data_dir, light=bool(body.get('light')) or light_new or low.endswith('.esl'),
                         author=body.get('author') or 'Skyforge')
     w.build()
     if low in GD.names:                 # (Windows won't replace a file that's open: let go of it first)
         GD.plugins[GD.names.index(low)].close()
     got = w.finish()
+    NEW_NAME = None
     loaded = [fname(i) for i in range(len(GD.plugins))]
     if name not in loaded:
         loaded.append(name)
@@ -503,6 +506,35 @@ def save(body):
     # (where each new place went: the page opens it again by its lasting key)
     got['places'] = {k: '%s:%06X' % (name, f & 0xFFFFFF) for k, f in w.place_fid.items()}
     return dict(got, active=name)
+
+
+# File > New plugin (as MWWS's "Start a mod"): named first, then worked on; the first Save writes it into Data under
+# that name (nothing is written before, as in the CK). Whatever is loaded stays loaded, the active file among them
+# (a new plugin may build on it); File > Data choosing a file forgets the name.
+NEW_NAME = None
+NEW_LIGHT = False
+
+
+def new_plugin(body):
+    global NEW_NAME, NEW_LIGHT
+    data_dir = gamedata.find_data_dir()
+    name = _check_new_name(body.get('name'), data_dir)
+    if name.lower() in (n.lower() for n in gamedata.official_plugins(data_dir)):
+        raise espwrite.CantSave('%s is one of the game\'s own files.' % name)
+    if ED and not body.get('discard'):
+        return {'error': 'unsaved', 'edits': ED.summary()}
+    if body.get('discard') and os.path.exists(RECOVERY):
+        os.remove(RECOVERY)
+    NEW_NAME, NEW_LIGHT = name, bool(body.get('light')) or name.lower().endswith('.esl')
+    if ACTIVE:
+        # (the old active file stays loaded, as a file the new one can build on)
+        loaded = [fname(i) for i in range(len(GD.plugins))]
+        STATE['loading'] = True
+        threading.Thread(target=load, args=(loaded, None), daemon=True).start()
+    elif ED:
+        globals()['ED'] = edits.Edits()
+        keep_recovery()
+    return {'name': NEW_NAME, 'light': NEW_LIGHT}
 
 
 def _check_new_name(name, data_dir):
@@ -2283,6 +2315,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({'error': 'unsaved', 'edits': ED.summary()}, code=409)
                 if body.get('discard') and os.path.exists(RECOVERY):
                     os.remove(RECOVERY)
+                # (File > Data's New Plugin: the ticked files load with a new blank plugin as the active file; any
+                # other choice there forgets a pending new one)
+                new = None
+                if body.get('new_name'):
+                    try:
+                        new = _check_new_name(body['new_name'], gamedata.find_data_dir())
+                    except espwrite.CantSave as e:
+                        return self.send({'error': str(e)}, code=400)
+                    if new.lower() in (n.lower() for n in gamedata.official_plugins(gamedata.find_data_dir())):
+                        return self.send({'error': '%s is one of the game\'s own files.' % new}, code=400)
+                globals()['NEW_NAME'] = new
+                globals()['NEW_LIGHT'] = bool(new) and (bool(body.get('new_light')) or new.lower().endswith('.esl'))
                 STATE['loading'] = True
                 threading.Thread(target=load, args=(body.get('plugins', []), body.get('active')), daemon=True).start()
                 return self.send(state())
@@ -2307,6 +2351,12 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(play(body))
                     except (playtest.CantPlay, espwrite.CantSave) as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path == '/api/newplugin':
+                    try:
+                        got = new_plugin(body)
+                        return self.send(got, code=409 if got.get('error') == 'unsaved' else 200)
+                    except espwrite.CantSave as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/save':
                     try:
                         return self.send(save(body))
@@ -2319,6 +2369,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 RUNNING = os.path.join(home.HOME, 'skyforge_running.json')
+
+
+class Server(ThreadingHTTPServer):
+    # (on Windows SO_REUSEADDR lets a second program bind a port that's already taken, and requests then go to either:
+    # a development copy sat on an installed one's 8781, 28 Nov 2026. Without it the bind fails and the next port is
+    # tried. Elsewhere it only allows a quick restart, as it should.)
+    allow_reuse_address = os.name != 'nt'
 
 
 def _running_gone():
@@ -2343,7 +2400,7 @@ def main():
     # learns which from the running file)
     for tries in range(20):
         try:
-            srv = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+            srv = Server(('127.0.0.1', port), Handler)
             break
         except OSError:
             if '--port' in sys.argv or tries == 19:

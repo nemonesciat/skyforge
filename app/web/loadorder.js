@@ -204,6 +204,7 @@ async function loadOrder(again){
   viewEntries = (key, point) => {
     const E = _entries(key, point);
     E.push({label: 'Load order', icon: 'order', group: 'Tools', gicon: 'file', key: 'Ctrl+Shift+L', run: loadOrder});
+    E.push({label: 'New plugin…', icon: 'plus', group: 'Tools', run: () => newPlugin()});
     return E;
   };
   const keys = KEY_SHEET.find(g => g[0] === 'Everything else');

@@ -639,3 +639,7 @@ table.ver td.win{font-weight:600}
 .rp-list.one td:nth-child(2){width:72px}
 .ab td{white-space:normal;overflow:visible;text-overflow:clip}
 .ab-kv td:last-child{font-weight:normal}
+/* File > New plugin: the kinds one under the other; the Active file mark for one not saved yet */
+.np-kind{display:flex;flex-direction:column;gap:6px;margin:2px 0 10px}
+.np-kind label{display:flex;align-items:baseline;gap:6px}
+.act-new{font-style:normal;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--gold);margin-left:4px}

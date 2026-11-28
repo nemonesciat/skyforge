@@ -727,6 +727,63 @@ def test_condition_changes_round_trip():
         p.close()
 
 
+def test_third_batch_round_trip():
+    """Factions, shouts, texture sets, armour addons, encounter zones, locations, projectiles, messages: one change
+    each, saved and read back."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    edid_of = {}
+    for f in g.forms:
+        edid_of.setdefault(g.edid(f), f)
+    plain = lambda f: {i['path']: i for i in server.record_plain(f)}
+    first = lambda t, need=None: next(f for f in g.forms if g.forms[f][1].tag == t and g.forms[f][0] == 0 and g.edid(f)
+                                      and (need is None or need(plain(f))))
+    fact = first('FACT', lambda p: 'CRVA.murder' in p)
+    shou = first('SHOU', lambda p: p['SNAM']['value'])
+    txst = first('TXST', lambda p: p['TX00']['value'])
+    arma = first('ARMA')
+    eczn, lctn, proj, mesg = first('ECZN'), first('LCTN'), first('PROJ'), first('MESG')
+    other = g.key(edid_of['CompanionsFaction'])
+    rel = [{'faction': e['faction'][0], 'mod': e['mod'], 'reaction': e['reaction']} for e in plain(fact)['XNAM']['value']]
+    words = [{'word': e['word'][0], 'spell': e['spell'][0], 'recovery': e['recovery']} for e in plain(shou)['SNAM']['value']]
+    words[0]['recovery'] = 4.5
+    sets = {
+        fact: {'CRVA.murder': 1234, 'XNAM': rel + [{'faction': other, 'mod': 10, 'reaction': 3}]},
+        shou: {'SNAM': words},
+        txst: {'TX00': 'textures\\skyforge\\test_d.dds'},
+        arma: {'MODL': [k for k, _n in plain(arma)['MODL']['value']] + [g.key(edid_of['ElderRace'])]},
+        eczn: {'DATA.min': 7, 'DATA.max': 33},
+        lctn: {'FULL': 'Skyforge Test Place'},
+        proj: {'DATA.speed': 5000.0},
+        mesg: {'DESC': 'A test message.'},
+    }
+    for f, s in sets.items():
+        server.record_edit({'key': g.key(f), 'set': s})
+    espwrite.Writer(g, server.ED, 'Third.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Third.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    me = len(g2.plugins) - 1
+    for f, s in sets.items():
+        assert g2.forms[f][0] == me, g.edid(f)
+        p2 = {i['path']: i for i in server.record_plain(f)}
+        for path, v in s.items():
+            got = p2[path]['value']
+            if p2[path]['kind'] == 'list':
+                got = [{c: (row[c][0] if mk == 'fid' else row[c]) for c, _l, mk in p2[path]['columns']} for row in got]
+            elif p2[path]['kind'] == 'fids':
+                got = [k for k, _n in got]
+            assert got == v, (g.edid(f), path, got, v)
+    for p in g2.plugins:
+        p.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

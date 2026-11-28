@@ -125,6 +125,9 @@ def field(rtype, tag, b, fn, lstring=None):
     spec = layout[tag]
     if spec is None:
         return b
+    if isinstance(spec, tuple) and spec and spec[0] == 'every':     # (an array of n-byte entries: these offsets in each)
+        _e, size, offs = spec
+        return _fids_at(b, [k + o for k in range(0, len(b) - size + 1, size) for o in offs], fn)
     if isinstance(spec, tuple):
         return _fids_at(b, spec, fn)
     if spec == 'array':

@@ -71,6 +71,31 @@ FIDS = {
     'FURN': dict(_COMMON, DEST=None, DSTD=(8, 12), DSTF=None, DMDL=None, DMDT=None, DMDS='mods', PNAM=None,
                  FNAM=None, KNAM=AT0, MNAM=None, WBDT=None, NAM1=AT0, ENAM=None, NAM0=None, FNMK=AT0, FNPR=None,
                  XMRK=None),
+    # third batch (form IDs in arrays and wide fields: where the game's records hold forms, offset by offset)
+    'FACT': dict(_COMMON, XNAM=AT0, JAIL=AT0, WAIT=AT0, STOL=AT0, PLCN=AT0, CRGR=AT0, JOUT=AT0, CRVA=None, RNAM=None,
+                 MNAM='lstring', FNAM='lstring', VEND=AT0, VENC=AT0, VENV=None, PLVD=(4,), CITC=None, CTDA='ctda',
+                 CIS1=None, CIS2=None),
+    'SHOU': dict(_COMMON, MDOB=AT0, SNAM=(0, 4)),
+    'WOOP': dict(_COMMON, TNAM='lstring'),
+    'TXST': dict(_COMMON, TX00=None, TX01=None, TX02=None, TX03=None, TX04=None, TX05=None, TX06=None, TX07=None,
+                 DODT=None, DNAM=None),
+    'ARMA': dict(_COMMON, BODT=None, BOD2=None, RNAM=AT0, DNAM=None, MOD3=None, MO3T=None, MO3S='mods', MOD5=None,
+                 MO5T=None, MO5S='mods', NAM0=AT0, NAM1=AT0, NAM2=AT0, NAM3=AT0, MODL=AT0, SNDD=AT0, ONAM=AT0),
+    'MSTT': dict(_COMMON, DEST=None, DSTD=(8, 12), DSTF=None, DMDL=None, DMDT=None, DMDS='mods', SNAM=AT0),
+    'MESG': dict(_COMMON, INAM=AT0, QNAM=AT0, DNAM=None, TNAM=None, ITXT='lstring', CTDA='ctda', CIS1=None, CIS2=None),
+    'ECZN': dict(_COMMON, DATA=(0, 4)),
+    'SOUN': dict(_COMMON, FNAM=None, SNDD=(16,), SDSC=AT0),
+    'EQUP': dict(_COMMON, PNAM='array'),
+    'HAZD': dict(_COMMON, MNAM=AT0, DATA=(24, 28, 32, 36)),
+    'EXPL': dict(_COMMON, MNAM=AT0, DATA=(0, 4, 8, 12, 16, 20)),
+    'PROJ': dict(_COMMON, DEST=None, DSTD=(8, 12), DSTF=None, DMDL=None, DMDT=None, DMDS='mods',
+                 DATA=(16, 20, 36, 40, 56, 60, 64, 84, 88), NAM1=None, NAM2=None, VNAM=None),
+    'LCTN': dict(_COMMON, LCPR=('every', 12, (0, 4)), ACPR=('every', 12, (0, 4)), RCPR=('every', 12, (0, 4)),
+                 LCUN=('every', 12, (0, 4, 8)), ACUN=('every', 12, (0, 4, 8)),
+                 LCSR=('every', 16, (0, 4, 8)), ACSR=('every', 16, (0, 4, 8)),
+                 LCEC=AT0, ACEC=AT0, RCEC=AT0, LCID='array', ACID='array',
+                 LCEP=('every', 12, (0, 4)), ACEP=('every', 12, (0, 4)),
+                 PNAM=AT0, NAM1=AT0, FNAM=AT0, MNAM=AT0, RNAM=None, NAM0=AT0, CNAM=None),
 }
 # the order a type's fields go in (xEdit's), so a field a record didn't have goes where the game expects it
 ORDER = {
@@ -90,6 +115,22 @@ ORDER = {
     'FURN': ('EDID VMAD OBND FULL MODL MODT MODS DEST DSTD DMDL DMDT DMDS DSTF KSIZ KWDA PNAM FNAM KNAM MNAM WBDT NAM1 '
              'ENAM NAM0 FNMK FNPR XMRK').split(),
     'STAT': 'EDID OBND MODL MODT MODS DNAM MNAM'.split(),
+    'FACT': ('EDID FULL XNAM DATA JAIL WAIT STOL PLCN CRGR JOUT CRVA RNAM MNAM FNAM VEND VENC VENV PLVD CITC CTDA CIS1 '
+             'CIS2').split(),
+    'SHOU': 'EDID FULL MDOB DESC SNAM'.split(),
+    'WOOP': 'EDID FULL TNAM'.split(),
+    'TXST': 'EDID OBND TX00 TX01 TX02 TX03 TX04 TX05 TX06 TX07 DODT DNAM'.split(),
+    'ARMA': ('EDID BODT BOD2 RNAM DNAM MOD2 MO2T MO2S MOD3 MO3T MO3S MOD4 MO4T MO4S MOD5 MO5T MO5S NAM0 NAM1 NAM2 NAM3 '
+             'MODL SNDD ONAM').split(),
+    'MSTT': 'EDID OBND FULL MODL MODT MODS DEST DSTD DMDL DMDT DMDS DSTF DATA SNAM'.split(),
+    'MESG': 'EDID DESC FULL INAM QNAM DNAM TNAM ITXT CTDA'.split(),
+    'SOUN': 'EDID OBND FNAM SNDD SDSC'.split(),
+    'EQUP': 'EDID PNAM DATA'.split(),
+    'HAZD': 'EDID OBND FULL MODL MODT MNAM DATA'.split(),
+    'EXPL': 'EDID OBND FULL MODL MODT EITM MNAM DATA'.split(),
+    'PROJ': 'EDID OBND FULL MODL MODT DEST DSTD DSTF DATA NAM1 NAM2 VNAM'.split(),
+    'LCTN': ('EDID LCPR LCUN LCSR LCEC LCID LCEP ACPR ACUN RCPR ACSR RCEC ACEC ACID ACEP FULL KSIZ KWDA PNAM NAM1 FNAM '
+             'MNAM RNAM NAM0 CNAM').split(),
     'LVLN': 'EDID OBND LVLD LVLF LLCT LVLO MODL MODT'.split(),
     'LVSP': 'EDID OBND LVLD LVLF LLCT LVLO'.split(),
 }
@@ -268,9 +309,63 @@ SHOW['FURN'] = [NAME, ('KNAM', 'Interaction keyword', 'fid'),
                                                                    7: 'Smithing armour'}),
                           ('skill', '<b', 1, 'Uses skill', 'enum', SKILLS)]),
                 ('NAM1', 'Spell', 'fid'), ('KWDA', 'Keywords', 'fids')]
+CRIME_FLAGS = {0x1: 'Hidden from the player', 0x2: 'Special combat', 0x40: 'Tracks crime', 0x80: 'Ignores murder',
+               0x100: 'Ignores assault', 0x200: 'Ignores stealing', 0x400: 'Ignores trespass',
+               0x800: 'Doesn\'t report crimes on members', 0x1000: 'Default crime gold', 0x2000: 'Ignores pickpocket',
+               0x4000: 'Vendor', 0x8000: 'Can be an owner', 0x10000: 'Ignores werewolves'}
+SHOW['FACT'] = [NAME, ('DATA', [('flags', '<I', 0, 'Flags', 'flags', CRIME_FLAGS)]),
+                ('XNAM', 'Relations', 'list', [('faction', '<I', 0, 'Faction', 'fid'), ('mod', '<i', 4, 'Modifier', 'int'),
+                                               ('reaction', '<I', 8, 'Reaction (0 neutral 1 enemy 2 ally 3 friend)', 'int')]),
+                ('CRVA', [('arrest', '<B', 0, 'Arrests', 'int'), ('aos', '<B', 1, 'Attacks on sight', 'int'),
+                          ('murder', '<H', 2, 'Murder bounty', 'int'), ('assault', '<H', 4, 'Assault bounty', 'int'),
+                          ('trespass', '<H', 6, 'Trespass bounty', 'int'), ('pickpocket', '<H', 8, 'Pickpocket bounty', 'int'),
+                          ('steal', '<f', 12, 'Stealing ×', 'float'), ('escape', '<H', 16, 'Escape bounty', 'int'),
+                          ('werewolf', '<H', 18, 'Werewolf bounty', 'int')]),
+                ('JAIL', 'Jail marker', 'fid'), ('WAIT', 'Follower wait marker', 'fid'), ('STOL', 'Stolen goods chest', 'fid'),
+                ('PLCN', 'Player\'s things chest', 'fid'), ('CRGR', 'Crime group (list)', 'fid'), ('JOUT', 'Jail outfit', 'fid'),
+                ('VEND', 'Vendor buys (list)', 'fid'), ('VENC', 'Vendor chest', 'fid'),
+                ('VENV', [('open', '<H', 0, 'Vendor opens (hour)', 'int'), ('close', '<H', 2, 'Vendor closes (hour)', 'int'),
+                          ('radius', '<I', 4, 'Vendor radius', 'int')])]
+SHOW['SHOU'] = [NAME, ('SNAM', 'Words', 'list', [('word', '<I', 0, 'Word', 'fid'), ('spell', '<I', 4, 'Spell', 'fid'),
+                                                 ('recovery', '<f', 8, 'Recovery (s)', 'float')]),
+                ('MDOB', 'Menu display', 'fid'), ('DESC', 'Description', 'lstring')]
+SHOW['WOOP'] = [NAME, ('TNAM', 'Translation', 'lstring')]
+SHOW['TXST'] = [('TX00', 'Diffuse', 'str'), ('TX01', 'Normal', 'str'), ('TX02', 'Glow / skin', 'str'), ('TX03', 'Height', 'str'),
+                ('TX04', 'Environment', 'str'), ('TX05', 'Environment mask', 'str'), ('TX06', 'Multilayer', 'str'),
+                ('TX07', 'Specular / back light', 'str')]
+SHOW['ARMA'] = [('RNAM', 'Race', 'fid'), ('MODL', 'Other races', 'fids'),
+                ('BOD2', [('slots', '<I', 0, 'Body slots', 'flags', BODY)]),
+                ('MOD2', 'Male model', 'str'), ('MOD3', 'Female model', 'str'), ('MOD4', 'Male 1st person', 'str'),
+                ('MOD5', 'Female 1st person', 'str'), ('NAM0', 'Male skin', 'fid'), ('NAM1', 'Female skin', 'fid'),
+                ('SNDD', 'Footsteps', 'fid')]
+SHOW['MSTT'] = [NAME, ('DATA', [('flags', '<B', 0, 'Flags', 'flags', {1: 'On the local map'})]), ('SNAM', 'Sound', 'fid')]
+SHOW['MESG'] = [NAME, ('DESC', 'Text', 'lstring'), ('DNAM', [('flags', '<I', 0, 'Flags', 'flags', {1: 'Message box', 2: 'Shows by itself'})]),
+                ('TNAM', [('time', '<I', 0, 'Shows for (s)', 'int')]), ('QNAM', 'Quest', 'fid')]
+SHOW['ECZN'] = [('DATA', [('owner', '<I', 0, 'Owner', 'fid'), ('location', '<I', 4, 'Location', 'fid'),
+                          ('rank', '<b', 8, 'Rank', 'int'), ('min', '<b', 9, 'Lowest level', 'int'),
+                          ('flags', '<B', 10, 'Flags', 'flags', {1: 'Never resets', 2: 'Match the player below lowest', 4: 'No combat boundary'}),
+                          ('max', '<b', 11, 'Highest level', 'int')])]
+SHOW['SOUN'] = [('SDSC', 'Sound descriptor', 'fid')]
+SHOW['EQUP'] = [('PNAM', 'Counts as', 'fids'), ('DATA', [('flags', '<I', 0, 'Flags', 'flags', {1: 'Use all parents', 2: 'Parents optional'})])]
+SHOW['HAZD'] = [NAME, ('DATA', [('limit', '<I', 0, 'Limit', 'int'), ('radius', '<f', 4, 'Radius', 'float'),
+                                ('life', '<f', 8, 'Lasts (s)', 'float'), ('interval', '<f', 16, 'Hits every (s)', 'float'),
+                                ('spell', '<I', 24, 'Spell', 'fid'), ('light', '<I', 28, 'Light', 'fid'), ('sound', '<I', 36, 'Sound', 'fid')])]
+SHOW['EXPL'] = [NAME, ('DATA', [('force', '<f', 24, 'Force', 'float'), ('damage', '<f', 28, 'Damage', 'float'),
+                                ('radius', '<f', 32, 'Radius', 'float'), ('light', '<I', 0, 'Light', 'fid'),
+                                ('sound', '<I', 4, 'Sound', 'fid'), ('placed', '<I', 16, 'Places', 'fid'),
+                                ('projectile', '<I', 20, 'Spawns projectile', 'fid')]),
+                ('EITM', 'Enchantment', 'fid')]
+SHOW['PROJ'] = [NAME, ('DATA', [('speed', '<f', 8, 'Speed', 'float'), ('gravity', '<f', 4, 'Gravity', 'float'),
+                                ('range', '<f', 12, 'Range', 'float'), ('lifetime', '<f', 76, 'Lifetime (s)', 'float'),
+                                ('force', '<f', 52, 'Impact force', 'float'), ('light', '<I', 16, 'Light', 'fid'),
+                                ('explosion', '<I', 36, 'Explosion', 'fid'), ('sound', '<I', 40, 'Sound', 'fid')])]
+SHOW['LCTN'] = [NAME, ('PNAM', 'Inside (location)', 'fid'), ('NAM1', 'Music', 'fid'), ('FNAM', 'Unreported crime faction', 'fid'),
+                ('MNAM', 'Map marker (reference)', 'fid'), ('NAM0', 'Horse marker (reference)', 'fid'),
+                ('RNAM', [('radius', '<f', 0, 'Radius', 'float')]), ('KWDA', 'Keywords', 'fids')]
 LIST_COUNT = {'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SPLO': 'SPCT'}
-LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8}
-ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM')     # (fids lists held one form ID a field, not packed into one)
+LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8, 'XNAM': 12, ('SHOU', 'SNAM'): 12}   # (by type where it differs)
+ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL')
+PACKED = {('EQUP', 'PNAM')}     # (…but packed into one field in these types)     # (fids lists held one form ID a field, not packed into one)
 
 
 def editable(rtype):
@@ -445,6 +540,10 @@ def decode(rtype, fields, name_of, key_of, text_of):
                 out.append(item)
             continue
         label, kind = spec[1], spec[2]
+        if kind == 'str':
+            out.append({'path': tag, 'label': label, 'kind': 'text',
+                        'value': (by.get(tag) or [b''])[0].rstrip(b'\0').decode('cp1252', 'replace')})
+            continue
         if kind == 'lstring':
             out.append({'path': tag, 'label': label, 'kind': 'text', 'value': text_of(tag, (by.get(tag) or [b''])[0]),
                         'long': tag in ('DESC', 'CNAM') and rtype != 'COBJ'})
@@ -550,6 +649,11 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             put(tag, bytes(b))
         elif spec[2] == 'lstring':
             put(tag, text_bytes(str(value)))
+        elif spec[2] == 'str':
+            if value:
+                put(tag, str(value).encode('cp1252', 'replace') + b'\0')
+            else:
+                fields = [(t, b) for t, b in fields if t != tag]
         elif spec[2] == 'fid':
             if value:
                 put(tag, struct.pack('<I', fid_of(value)))
@@ -577,9 +681,9 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
                 ids = [struct.pack('<I', fid_of(k)) for k in rows]
                 # (a packed list with no count field keeps an empty field if it had one: an empty outfit)
                 keep_empty = tag not in LIST_COUNT and any(t == tag for t, _b in fields)
-                new = [(tag, x) for x in ids] if tag in ONE_EACH else ([(tag, b''.join(ids))] if rows or keep_empty else [])
+                new = [(tag, x) for x in ids] if tag in ONE_EACH and (rtype, tag) not in PACKED else ([(tag, b''.join(ids))] if rows or keep_empty else [])
             else:
-                size = LIST_SIZE[tag]
+                size = LIST_SIZE.get((rtype, tag)) or LIST_SIZE[tag]
                 old = [b for t, b in fields if t == tag]
                 new = []
                 for j, row in enumerate(rows):
@@ -587,7 +691,7 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
                     b = bytearray(old[j]) if j < len(old) and len(old[j]) == size else bytearray(size)
                     for name, fmt, off, _lab, mk in spec[3]:
                         v = row.get(name, 0)
-                        struct.pack_into(fmt, b, off, fid_of(v) if mk == 'fid' else int(v))
+                        struct.pack_into(fmt, b, off, fid_of(v) if mk == 'fid' else float(v) if mk == 'float' else int(v))
                     new.append((tag, bytes(b)))
             count_tag = LIST_COUNT.get(tag)
             # (the list replaces the old one where it stood, its count field just before it; else where it goes)

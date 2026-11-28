@@ -96,12 +96,13 @@ class Strings:
             self._tables[kind] = got
         return self._tables[kind]
 
-    def get(self, sid, kind='strings'):
-        """The text for an ID, '' for 0 (no text), or None when no file has it."""
+    def get(self, sid, kind='strings', strict=False):
+        """The text for an ID, '' for 0 (no text), or None when no file has it. strict: only from that kind's table
+        (an ID read in another file's tables must not land on an unrelated line of dialogue)."""
         if sid == 0:
             return ''
         t = self.table(kind).get(sid)
-        if t is None:
+        if t is None and not strict:
             for other in TABLES:
                 if other != kind:
                     t = self.table(other).get(sid)

@@ -703,7 +703,45 @@ function keysHelp(){
     rows.map(([k, v]) => `<kbd>${esc(k)}</kbd><span>${esc(v)}</span>`).join('') + '</div></div>').join('') + '</div>'});
 }
 function about(){
-  dialog({title: 'About Skyforge', body: `<p>Skyforge ${esc(S.state ? S.state.version : '')}</p><p class="note">A Skyrim Special Edition editor in the spirit of Morrowind Workshop and FOLab. Your game's own files are never changed.</p><p class="note">github.com/nemonesciat/skyforge</p>`});
+  // (after MWWS's: who made it, where it lives, and everything it's built with and their licences)
+  const st = S.state || {};
+  const lic = f => `/web/vendor/licenses/${f}`;
+  const built = [
+    ['Python', st.python || '', 'Python Software Foundation', 'PSF License', '', 'https://www.python.org/'],
+    ['three.js', 'r128', 'three.js authors', 'MIT', lic('three.js-LICENSE.txt'), 'https://threejs.org/'],
+    ['Cinzel (font)', '', 'The Cinzel Project Authors', 'SIL Open Font License 1.1', lic('Cinzel-OFL.txt'), 'https://github.com/NDISCOVER/Cinzel'],
+    ['Inter (font)', '', 'The Inter Project Authors', 'SIL Open Font License 1.1', lic('Inter-OFL.txt'), 'https://rsms.me/inter/'],
+  ];
+  const a = (href, t) => `<a href="${href}" target="_blank" rel="noopener">${t}</a>`;
+  const body = `<div class="ab">` +
+    `<div class="ab-top"><div><h2>Skyforge</h2>` +
+    `<p class="ab-ver">Version <b>${esc(st.version || '')}</b>${st.python ? ' · Python ' + esc(st.python) : ''}</p>` +
+    `<p class="note">An editor for Skyrim Special Edition that works the way the Creation Kit does, with the 3D view, cards and tools beyond it.</p></div>` +
+    `<img src="/web/mark.svg" alt="" class="ab-logo"></div>` +
+    `<table class="ab-kv"><tr><td>Made by</td><td><b>Nemo</b>, with Claude, an AI model by Anthropic</td></tr>` +
+    `<tr><td>Source</td><td>${a('https://github.com/nemonesciat/skyforge', 'github.com/nemonesciat/skyforge')}</td></tr></table>` +
+    `<p class="note ab-legal">Not made by or affiliated with Bethesda Softworks. Skyrim is a trademark of Bethesda Softworks / ZeniMax Media; ` +
+    `Skyforge includes none of its files, it reads the ones you own, and never changes them.</p>` +
+    `<h4 class="ab-h">Built with</h4><table class="ab-built">` +
+    built.map(([n, v, who, l, read, site]) => `<tr><td><b>${esc(n)}</b>${v ? ' ' + esc(v) : ''}<div class="note">${esc(who)}</div></td>` +
+      `<td>${esc(l)}${read ? ' · ' + a(read, 'read') : ''}</td><td>${a(site, 'website')}</td></tr>`).join('') + `</table>` +
+    `<p class="note">The licence texts are in app\\web\\vendor\\licenses in Skyforge's folder.</p></div>`;
+  dialog({title: 'About Skyforge', body, width: 640, buttons: [['Close', true, true]]});
+}
+// the logo: a click goes to the start card (as MWWS's does), a right-click offers About
+{
+  const brand = document.querySelector('.brand');
+  if (brand){
+    brand.title = 'Start (right-click: About Skyforge)';
+    brand.style.cursor = 'pointer';
+    brand.onclick = () => showWelcome(true);
+    brand.oncontextmenu = e => { e.preventDefault(); cmShow(e, [{label: 'About Skyforge…', icon: 'info', run: about}], {plain: true}); };
+  }
+  // (over an open place the card closes again with a click beside it or Esc; the place is never unloaded for it)
+  $('welcome').addEventListener('click', e => { if (e.target === $('welcome') && S.openCell) showWelcome(false); });
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape' && S.openCell && !$('welcome').classList.contains('gone') && !document.querySelector('.dlg-back') && !CM.el) showWelcome(false);
+  });
 }
 
 // ---------- File > Data ----------

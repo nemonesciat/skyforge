@@ -103,3 +103,13 @@ function otTrim(){
   addEventListener('keydown', e => { if (e.key === 'Escape') $('obj-tree').classList.remove('open'); });
   otDraw();
 }
+
+// ---------- showing a record brings its tab forward (a dock of tabs on Changes or Health would hide it) ----------
+{
+  const _show = showRecord;
+  showRecord = async (key, ...rest) => {
+    const s = key && sideOf('record'), L = DOCK.layout;
+    if (s && L[s].tabs && L[s].active !== 'record'){ L[s].active = 'record'; dockPlace(); dockSave(); }
+    return _show(key, ...rest);
+  };
+}

@@ -47,6 +47,15 @@ function recordPlain(box, r){
       // headers, so neither a name nor a number is ever cut in a 300px dock)
       if (f.kind === 'list'){
         const fc = f.columns.filter(c => c[2] === 'fid'), nc = f.columns.filter(c => c[2] !== 'fid'), span = Math.max(1, nc.length);
+        // (one number, like an item's count: the name and the number share a line, the column's name in the tooltip)
+        if (fc.length && nc.length === 1){
+          const [c, l, k] = nc[0];
+          return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length}</em></span><table class="rp-list one">` +
+            f.value.map((row, j) => `<tr><td>` + fc.map(([fcn]) => `<a data-go="${esc(row[fcn][0])}" title="${esc(row[fcn][1] || '')} · ${esc(row[fcn][0])}">${esc(row[fcn][1] || row[fcn][0])}</a>`).join(' · ') + `</td>` +
+              `<td><input type="number" title="${esc(l)}" step="${k === 'float' ? 'any' : 1}" ${id} data-j="${j}" data-c="${c}" value="${k === 'float' ? +(+row[c]).toPrecision(7) : row[c]}"></td>` +
+              `<td><button class="ib" ${id} data-act="rmrow" data-j="${j}" title="Take it out">${icon('x')}</button></td></tr>`).join('') +
+            `</table><button class="rp-add" ${id} data-act="addrow" title="Add the record picked in the Object Window">${icon('plus')} Add</button></div>`;
+        }
         return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length}</em></span><table class="rp-list${fc.length ? ' two' : ''}">` +
           (nc.length ? `<tr>${nc.map(c => `<th title="${esc(c[1])}">${esc(c[1])}</th>`).join('')}<th></th></tr>` : '') +
           f.value.map((row, j) => {
@@ -60,7 +69,9 @@ function recordPlain(box, r){
       }
       return '';
     }).join('');
-    box.innerHTML = `<div class="card"><h5>${esc(r.type)} fields${r.new ? ' · new' : r.changed ? ' · changed' : ''}</h5><div class="cb rp">${rows}` +
+    // (titled by the kind's name as the Object Window and the CK give it, the type code beside it)
+    const kindName = typeof otLabel === 'function' ? otLabel(r.type).name : r.type;
+    box.innerHTML = `<div class="card"><h5>${icon('record')}${esc(kindName)}${kindName !== r.type ? ` <em>${esc(r.type)}</em>` : ''}${r.new ? ' · new' : r.changed ? ' · changed' : ''}</h5><div class="cb rp">${rows}` +
       `<div class="rp-acts"><button data-act="dup" title="A new record of your own, a copy of this one (Duplicate)">${icon('copy')} Duplicate</button>` +
       (r.new ? `<button data-act="del" title="Take this new record away">${icon('trash')} Delete</button>` :
         r.changed ? `<button class="rp-revert" data-act="revert">${icon('revert')} Back to the game's own</button>` : '') + `</div></div></div>`;

@@ -24,7 +24,12 @@ async function groundOn(){
   $('gb').classList.add('on');
   gbDraw();
   if (!GB.texes){
-    try { GB.texes = await get('/api/landtex'); } catch (e){ toast('Couldn\'t read the landscape textures: ' + e.message); }
+    // (the game's own first, then the DLC's and Creation Club's, each by name; one retry if the first ask is dropped)
+    const official = k => /^(skyrim|update|dawnguard|hearthfires|dragonborn)\.esm:/i.test(k) ? 0 : 1;
+    for (let tries = 0; tries < 2 && !GB.texes; tries++){
+      try { GB.texes = (await get('/api/landtex')).sort((a, b) => official(a.key) - official(b.key) || a.edid.localeCompare(b.edid)); }
+      catch (e){ if (tries) toast('Couldn\'t read the landscape textures: ' + e.message); }
+    }
   }
   gbDraw();
 }
@@ -45,13 +50,13 @@ function gbDraw(){
   box.innerHTML = `<div class="gb-h">${icon('terrain')}<b>Ground</b><span class="sp"></span><button class="ib" data-gb="close" title="Close">${icon('x')}</button></div>` +
     `<div class="gb-tools">${GB_TOOLS.map(([k, l]) => `<button class="${GB.tool === k ? 'on' : ''}" data-tool="${k}">${l}</button>`).join('')}</div>` +
     `<label class="gb-row"><span>Size</span><input type="range" min="128" max="4096" step="64" value="${GB.size}" data-gb="size"><input type="number" value="${GB.size}" data-gb="sizen"></label>` +
-    (strengthy ? `<label class="gb-row"><span>Strength</span><input type="range" min="1" max="10" value="${GB.strength}" data-gb="strength"><b>${GB.strength}</b></label>` : '') +
+    (strengthy ? `<label class="gb-row"><span>Strength</span><input type="range" min="1" max="10" value="${GB.strength}" data-gb="strength"><b class="gb-v">${GB.strength}</b></label>` : '') +
     (GB.tool === 'paint' ? `<div class="gb-row"><span>Texture</span><b class="gb-tex" title="${esc(tex ? tex.tex : '')}">${esc(tex ? tex.edid : 'pick one')}</b></div>` +
       `<div class="filter">${icon('search')}<input data-gb="find" placeholder="Landscape textures…" value="${esc(GB.q)}" spellcheck="false"></div>` +
       `<div class="gb-list">${(GB.texes || []).filter(t => !GB.q || (t.edid + ' ' + t.tex).toLowerCase().includes(GB.q)).slice(0, 250).map(t =>
-        `<div class="wm-row${t.key === GB.tex ? ' on' : ''}" data-tex="${esc(t.key)}"><span>${esc(t.edid)}</span></div>`).join('') || '<div class="empty-note">Loading…</div>'}</div>` : '') +
+        `<div class="wm-row${t.key === GB.tex ? ' on' : ''}" data-tex="${esc(t.key)}" title="${esc(t.edid + ' · ' + t.tex)}"><span>${esc(t.edid)}</span></div>`).join('') || '<div class="empty-note">Loading…</div>'}</div>` : '') +
     (GB.tool === 'tint' ? `<label class="gb-row"><span>Colour</span><input type="color" value="${GB.color}" data-gb="color"></label>` : '') +
-    (GB.tool === 'scatter' ? `<label class="gb-row"><span>How thick</span><input type="range" min="1" max="10" value="${GB.density}" data-gb="density"><b>${GB.density}</b></label>` +
+    (GB.tool === 'scatter' ? `<label class="gb-row"><span>How thick</span><input type="range" min="1" max="10" value="${GB.density}" data-gb="density"><b class="gb-v">${GB.density}</b></label>` +
       `<div class="gb-list">${GB.scatter.map((s, n) => `<div class="wm-row"><span>${esc(s.edid)}</span>${s.w ? `<em class="gb-w">${s.w}</em>` : ''}<button class="ib" data-scdel="${n}">${icon('x')}</button></div>`).join('') || '<div class="empty-note">Nothing to scatter yet</div>'}</div>` +
       `<div class="gb-btns"><button data-gb="scgrow" title="The trees, plants and rocks placed in the cells round you, as often as they grow there">What grows here</button>` +
       `<button data-gb="scadd" title="The record picked in the Object Window">${icon('plus')} Picked record</button></div>` : '') +

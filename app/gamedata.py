@@ -281,7 +281,7 @@ class GameData:
             sid, kind = struct.unpack('<I', raw)[0], strings.table_for(record_type, field)
             got = self.strings_of(i).get(sid, kind)
             if got is None and fid is not None and (fid >> 24) != i and self.plugins[fid >> 24].localized:
-                got = self.strings_of(fid >> 24).get(sid, kind)
+                got = self.strings_of(fid >> 24).get(sid, kind, strict=True)
             return got if got is not None else ''
         return tes4.zstr(raw)
 
@@ -412,7 +412,10 @@ class GameData:
                 found = sorted(glob.glob(os.path.join(self.data_dir, 'Skyrim - *.bsa')))
                 for n in self.names:
                     stem = os.path.splitext(n)[0]
-                    found += sorted(glob.glob(os.path.join(self.data_dir, stem + ' - *.bsa')))
+                    # (a plugin's own archive is '<plugin>.bsa' and '<plugin> - Textures.bsa' and the like: every
+                    # Creation Club plugin keeps its meshes, textures and strings in the first, as most mods do)
+                    found += glob.glob(os.path.join(glob.escape(self.data_dir), glob.escape(stem) + '.bsa'))
+                    found += sorted(glob.glob(os.path.join(glob.escape(self.data_dir), glob.escape(stem) + ' - *.bsa')))
                 found += glob.glob(os.path.join(self.data_dir, 'Update.bsa'))
                 made = [bsa.Archive(p) for p in dict.fromkeys(found)]
             self._archives = made

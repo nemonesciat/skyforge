@@ -154,17 +154,18 @@ async function deletePlace(id, c){
 
 // ---------- a new worldspace: flat land to shape and build on ----------
 async function newWorld(){
-  const worlds = (await get('/api/worlds').catch(() => [])).filter(w => !w.own);
+  // (the game's test and effects worlds aren't a look anyone wants: left out of Sky and weather)
+  const worlds = (await get('/api/worlds').catch(() => [])).filter(w => !w.own && !/test|^FXLight/i.test(w.edid));
   const box = document.createElement('div');
   box.innerHTML = `<div class="prefs">` +
     `<span class="lab">Name</span><input class="dlg-in" id="nw-name" value="New Land">` +
     `<span class="lab">Size</span><select id="nw-size"><option value="4">4 × 4 cells (about 0.7 km across)</option>` +
     `<option value="8" selected>8 × 8 cells (about 1.5 km)</option><option value="16">16 × 16 cells (about 3 km)</option>` +
     `<option value="32">32 × 32 cells (about 6 km)</option></select>` +
-    `<span class="lab">Ground</span><input id="nw-height" type="number" value="0" step="64" title="The flat ground's height, in game units">` +
-    `<span class="lab">Water</span><div class="hourrow"><label><input type="checkbox" id="nw-water"> water at</label><input id="nw-wlevel" type="number" value="-64" step="16" disabled></div>` +
+    `<span class="lab">Ground height</span><input id="nw-height" type="number" value="0" step="64" title="The flat ground's height, in game units">` +
+    `<span class="lab">Water</span><div class="hourrow"><label title="Water over the whole world at this height"><input type="checkbox" id="nw-water"> At height</label><input id="nw-wlevel" type="number" value="-64" step="16" disabled></div>` +
     `<span class="lab">Sky and weather</span><select id="nw-like">${worlds.map(w => `<option value="${esc(w.id)}" ${w.edid === 'Tamriel' ? 'selected' : ''}>Like ${esc(w.name || w.edid)}</option>`).join('')}</select>` +
-    `</div><p class="note">Flat ground to begin with, painted grass, centred on cell 0, 0. Shape it with the terrain tools (coming), build on it, and link a door to it from anywhere.</p>`;
+    `</div><p class="note">Flat ground to begin with, painted grass, centred on cell 0, 0. Shape it with the Ground tools, build on it, and link a door to it from anywhere.</p>`;
   box.querySelector('#nw-water').onchange = e => { box.querySelector('#nw-wlevel').disabled = !e.target.checked; };
   const go = await dialog({title: 'New worldspace', body: box, width: 560, buttons: [['Cancel', null], ['Make it', true, true]]});
   if (!go) return;

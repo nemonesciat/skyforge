@@ -327,7 +327,8 @@ html.light .dlg-back,html.light .modal{background:#3a302044}
 #gb .gb-row{display:flex;align-items:center;gap:7px;color:var(--muted)}
 #gb .gb-row>span{width:64px;flex:none}
 #gb .gb-row input[type=range]{flex:1;min-width:0}
-#gb .gb-row input[type=number]{width:58px}
+#gb .gb-row input[type=number]{width:58px;flex:none}
+#gb .gb-row b.gb-v{width:58px;flex:none;padding-left:9px;font-weight:500;font-variant-numeric:tabular-nums}
 #gb .gb-row b{color:var(--text);min-width:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #gb .gb-list{overflow:auto;max-height:180px;min-height:40px;border:1px solid var(--line);border-radius:5px;padding:2px}
 #gb .gb-list .wm-row.on{background:var(--hover);color:var(--accent)}
@@ -473,6 +474,8 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 .qf{border:1px solid var(--line);border-radius:5px;padding:4px;display:flex;flex-direction:column;gap:3px}
 .qf-h{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:var(--muted)}
 .qf-h span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.qf-h button{flex:none;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:12px;padding:3px 9px}
+.qf-h button .ico{width:13px;height:13px}
 .qf-ta{width:100%;font:12px/1.45 ui-monospace,Consolas,monospace;tab-size:4;white-space:pre;resize:vertical}
 /* a person's Dialogue card */
 .dl-t{border:1px solid var(--line);border-radius:5px;padding:4px 6px;margin-bottom:5px}
@@ -614,3 +617,23 @@ table.ver td.win{font-weight:600}
 
 /* one Scripts card: the editable one (scripts.js) stands in for the read-only list of the same scripts */
 .rec-body:has(.sca) .scr-own{display:none}
+
+/* About Skyforge (after MWWS's): name, version and the mark, who and where, then what it's built with */
+.ab-top{display:flex;gap:18px;align-items:flex-start}
+.ab-top > div{flex:1;min-width:0}
+.ab h2{font-family:var(--title);font-weight:600;letter-spacing:.06em;font-size:22px;margin:0 0 4px;color:var(--accent2)}
+.ab-ver{margin:0 0 6px}
+.ab-logo{width:96px;height:96px;flex:none}
+.ab-kv,.ab-built{width:100%;border-collapse:collapse;margin:10px 0}
+.ab-kv td,.ab-built td{padding:6px 6px;border-top:1px solid var(--line);vertical-align:top}
+.ab-kv tr:last-child td,.ab-built tr:last-child td{border-bottom:1px solid var(--line)}
+.ab-kv td:first-child{width:80px;color:var(--muted)}
+.ab-built td:nth-child(2){width:210px}
+.ab-built td:last-child{width:60px;text-align:right}
+.ab-built .note{font-size:11.5px}
+.ab a{color:var(--accent)}
+.ab-h{font-family:var(--title);font-size:14px;letter-spacing:.05em;color:var(--accent2);margin:14px 0 0;text-transform:none}
+.ab-legal{margin:8px 0}
+.brand{cursor:pointer}
+.rp-list.one td:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rp-list.one td:nth-child(2){width:72px}

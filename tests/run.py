@@ -76,6 +76,21 @@ def test_localized_names():
     assert g.describe(g.from_key('Skyrim.esm:01A26F'))[2] == 'Whiterun'
 
 
+def test_plugin_archives_and_their_text():
+    """A plugin's own '<plugin>.bsa' is read (every Creation Club plugin keeps meshes, textures and strings there), and
+    a name read through another file's tables never lands on a line of dialogue: with the whole game, Solstheim (won by
+    ccBGSSSE025-AdvDSGS.esm, whose strings are in its archive) is 'Solstheim', not a Dragonborn dialogue line."""
+    g = gamedata.GameData()
+    names = {os.path.basename(a.path).lower() for a in g.archives()}
+    cc = [n for n in g.names if n.startswith('cc')]
+    if not cc:
+        return                                          # (a game without Creation Club content: nothing to check)
+    assert any(os.path.splitext(n)[0] + '.bsa' in names for n in cc), sorted(names)[:20]
+    sol = next((f for f, (i, r) in g.forms.items() if r.tag == 'WRLD' and g.edid(f) == 'DLC2SolstheimWorld'), None)
+    if sol is not None:
+        assert g.name(sol) == 'Solstheim', g.name(sol)
+
+
 def test_cell_refs():
     g = game()
     cell = next(c for c in g.interiors if g.edid(c) == 'WhiterunBanneredMare')

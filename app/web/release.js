@@ -25,7 +25,11 @@ async function readyToShare(){
   if (!S.state || !S.state.active) return fail('Save your work into a plugin first (File › Save).');
   const info = await get('/api/release');
   if (info.error) return fail(info.error);
-  const words = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${n} ${esc(t)}`).join(', ') || 'none';
+  // (kinds in words: what the Object Window calls them, plain names for the ones it doesn't list; the code in a tooltip)
+  const PLAIN = {REFR: 'Placed things', ACHR: 'Placed people', CELL: 'Cells', LAND: 'Ground', NAVM: 'Navmeshes', WRLD: 'Worldspaces',
+    INFO: 'Responses', DIAL: 'Topics', NPC_: 'Actors', QUST: 'Quests', CONT: 'Containers', SCEN: 'Scenes', PACK: 'AI packages', DLBR: 'Branches'};
+  const kind = t => PLAIN[t] || (typeof otLabel === 'function' ? otLabel(t).name : t);
+  const words = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<span title="${esc(t)}">${esc(kind(t))} ${n}</span>`).join(' · ') || 'none';
   const body = document.createElement('div');
   body.className = 'rel';
   body.innerHTML = `<div class="kv"><span>Plugin</span><span><b>${esc(info.name)}</b>${info.light ? ' · light (ESL)' : ''} · header ${info.version}</span>` +

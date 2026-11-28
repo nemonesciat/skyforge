@@ -1,0 +1,58 @@
+[size=6][b]Skyforge[/b][/size]
+[size=4]A modern editor for Skyrim Special Edition that works the way the Creation Kit does, with a fast 3D view, cards for what you select, and tools beyond the CK.[/size]
+
+[i]Test builds: please report what goes wrong in Bugs or Posts, and keep backups of plugins you care about.[/i]
+
+[size=5][b]Why Skyforge[/b][/size]
+[list]
+[*][b]Works the way the Creation Kit does.[/b] File > Data picks your masters and one active file; Save writes a real .esp or .esl into Data. The CK's names for things (Object Window, Cell View, Render Window), so its tutorials carry over.
+[*][b]Safe.[/b] The game's own files are never changed. Before a plugin is overwritten, the previous copy goes to Skyforge's backups, and every new file is read back and checked before it replaces the old one. Unsaved work is kept in a recovery copy.
+[*][b]Fast and smooth.[/b] Reads the game in seconds; flies round interiors and the open world with the camera, snapping and grabbing that feel like a modern 3D program.
+[*][b]Mod Organizer 2.[/b] Load straight from an MO2 profile, without MO2 running: every mod's plugins, meshes, textures and archives as the game sees them. A new plugin becomes an MO2 mod of its own, switched on in the profile.
+[/list]
+
+[size=5][b]What you can do[/b][/size]
+[list]
+[*][b]Build places:[/b] place, move, turn and scale anything with snapping and local or world axes; drop things onto the ground; groups; new interiors in the style of an inn, a cave, a Nordic ruin...; new worldspaces; doors linked both ways.
+[*][b]Shape the ground:[/b] raise, lower, smooth, flatten, ramps, paint with Skyrim's landscape textures, tint, scatter plants and rocks the way the area grows them; height maps in and out.
+[*][b]People and things:[/b] right-click anything for its card: a person's sheet, outfit, inventory, factions and AI packages; containers, doors and where they lead, locks, owners, lights, scripts and their properties.
+[*][b]Records in plain fields:[/b] weapons, armour, potions, spells, enchantments, leveled lists, recipes, factions, magic effects and 40 more types, with conditions and effects. Duplicate any record to make your own.
+[*][b]Quests and dialogue:[/b] stages with journal entries, objectives and their map markers, aliases, Papyrus fragments compiled with the CK's own compiler. Add a person's lines straight from their card without leaving the 3D view; silent voice files are written so lines stay on screen.
+[*][b]Play here:[/b] press F5 and Skyrim starts right where you're looking, with your unsaved changes, god mode or unseen if you like. Everything is put back when the game closes.
+[/list]
+
+[size=5][b]Beyond the Creation Kit[/b][/size]
+[list]
+[*][b]Health check[/b] over your whole load order: missing or misordered masters, plugin slots, light plugin ranges, deleted references and navmeshes, records identical to their master.
+[*][b]Conflicts where you work:[/b] which plugins change a record, and every version side by side with the differences marked.
+[*][b]Changes panel:[/b] every unsaved change by kind; go to it, or take it back.
+[*][b]Load order[/b] with live master checks and sorting (plugins.txt, backed up).
+[*][b]Get ready to share:[/b] author and description in the header, a zip laid out for mod managers, a readme and text for your Nexus page.
+[*][b]World map[/b] of every worldspace with search; Skyrim's ini settings in plain words.
+[/list]
+
+[size=5][b]Requirements[/b][/size]
+[list]
+[*]Windows 10 or 11 (64-bit)
+[*]Skyrim Special Edition or Anniversary Edition
+[*]For compiling Papyrus scripts only: the Creation Kit (free, Steam)
+[/list]
+Everything else comes with it: no Python or other downloads, no administrator rights.
+
+[size=5][b]Installing[/b][/size]
+Run [b]Skyforge Setup.exe[/b]. Windows may say "Windows protected your PC" because the installer isn't signed: click More info, then Run anyway. Or unzip the [b]portable[/b] download somewhere you can save files (not Program Files, not Skyrim's folder) and start Skyforge.exe. It opens in its own window and finds Skyrim by itself, or asks where it is. Running a newer setup updates Skyforge and keeps its settings and backups.
+
+[size=5][b]First steps[/b][/size]
+[list=1]
+[*]Start a [b]New plugin[/b] from the start card, or choose plugins and an active file in File > Data (with Load from set to your MO2 profile if you use Mod Organizer 2).
+[*]Open a place with Ctrl+K, the Cell View or the World map (Ctrl+M). Drag records from the Object Window into the view; right-click anything for everything you can do with it.
+[*][b]Save[/b] (Ctrl+S), and press [b]F5[/b] to try it in the game. The guides on the start card and F1 for every key show the rest.
+[/list]
+
+[size=5][b]Not there yet[/b][/size]
+Races, perks, FaceGen for changed faces, distant LOD and scene editing. Voice files and new dialogue are still untried in game. Linux comes later.
+
+[size=5][b]Source and licence[/b][/size]
+Source: [url=https://github.com/nemonesciat/skyforge]github.com/nemonesciat/skyforge[/url]
+(c) 2026 Nemo, CC BY-NC 4.0: share and change it, with credit, not for commercial purposes. Mods you make with Skyforge are yours. Made in the spirit of Morrowind Workshop and FOLab.
+Not made by or affiliated with Bethesda Softworks. Skyrim is a trademark of Bethesda Softworks / ZeniMax Media.

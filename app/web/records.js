@@ -39,8 +39,9 @@ function recordPlain(box, r){
         f.value.map(([k, nm], j) => `<span class="chip"><a data-go="${esc(k)}">${esc(nm || k)}</a><button class="ib" ${id} data-act="rm" data-j="${j}">${icon('x')}</button></span>`).join('') +
         `<button class="ib" ${id} data-act="add" title="Add the record picked in the Object Window">${icon('plus')}</button></div></div>`;
       if (f.kind === 'list') return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length}</em></span><table class="rp-list"><tr>${f.columns.map(c => `<th>${esc(c[1])}</th>`).join('')}<th></th></tr>` +
-        f.value.map((row, j) => `<tr>${f.columns.map(([c, _l, k]) => k === 'fid' ? `<td><a data-go="${esc(row[c][0])}" title="${esc(row[c][0])}">${esc(row[c][1] || row[c][0])}</a></td>` :
-          `<td><input type="number" ${id} data-j="${j}" data-c="${c}" value="${row[c]}"></td>`).join('')}<td><button class="ib" ${id} data-act="rmrow" data-j="${j}" title="Take it out">${icon('x')}</button></td></tr>`).join('') +
+        f.value.map((row, j) => `<tr>${f.columns.map(([c, _l, k]) => k === 'fid' ? `<td><a data-go="${esc(row[c][0])}" title="${esc(row[c][0])}">${esc(row[c][1] || row[c][0])}</a>` +
+            (row._conds ? ` <em title="Its conditions are kept as they are">if ${row._conds}</em>` : '') + `</td>` :
+          `<td><input type="number" step="${k === 'float' ? 'any' : 1}" ${id} data-j="${j}" data-c="${c}" value="${k === 'float' ? +(+row[c]).toPrecision(7) : row[c]}"></td>`).join('')}<td><button class="ib" ${id} data-act="rmrow" data-j="${j}" title="Take it out">${icon('x')}</button></td></tr>`).join('') +
         `</table><button class="rp-add" ${id} data-act="addrow">${icon('plus')} Add the record picked in the Object Window</button></div>`;
       return '';
     }).join('');
@@ -49,7 +50,9 @@ function recordPlain(box, r){
     wire();
   };
   // (a list or keyword field as the server wants it back: plain keys)
-  const listValue = f => f.value.map(row => Object.fromEntries(f.columns.map(([c, _l, k]) => [c, k === 'fid' ? row[c][0] : row[c]])));
+  // (a row that came from the record keeps its _n, so the server keeps what the columns don't show: conditions)
+  const listValue = f => f.value.map(row => Object.assign(Object.fromEntries(f.columns.map(([c, _l, k]) => [c, k === 'fid' ? row[c][0] : row[c]])),
+    row._n !== undefined ? {_n: row._n} : {}));
   const wire = () => {
     for (const a of box.querySelectorAll('[data-go]')) a.onclick = () => a.dataset.go && showRecord(a.dataset.go);
     for (const el of box.querySelectorAll('input[data-n]:not([type=checkbox]), textarea[data-n], select[data-n]')){
@@ -57,7 +60,8 @@ function recordPlain(box, r){
       el.onkeydown = e => { if (e.key === 'Enter' && el.tagName !== 'TEXTAREA') el.blur(); };
       el.onchange = () => {
         if (f.kind === 'list'){
-          const v = listValue(f); v[+el.dataset.j][el.dataset.c] = parseInt(el.value) || 0;
+          const col = f.columns.find(([c]) => c === el.dataset.c);
+          const v = listValue(f); v[+el.dataset.j][el.dataset.c] = (col && col[2] === 'float' ? parseFloat(el.value) : parseInt(el.value)) || 0;
           return send1({[f.path]: v}, 'Change ' + f.label.toLowerCase());
         }
         const v = f.kind === 'int' || f.kind === 'enum' ? parseInt(el.value) : f.kind === 'float' ? parseFloat(el.value) : el.value;
@@ -85,7 +89,7 @@ function recordPlain(box, r){
         if (act === 'rmrow') return send1({[f.path]: listValue(f).filter((_x, j) => j !== +b.dataset.j)}, 'Take out of ' + f.label.toLowerCase());
         if (act === 'addrow'){
           const p = needPicked(); if (!p) return;
-          const row = Object.fromEntries(f.columns.map(([c, _l, k]) => [c, k === 'fid' ? p.key : c === 'level' ? 1 : 1]));
+          const row = Object.fromEntries(f.columns.map(([c, _l, k]) => [c, k === 'fid' ? p.key : f.path === 'EFID' ? 0 : 1]));
           return send1({[f.path]: listValue(f).concat([row])}, 'Add to ' + f.label.toLowerCase());
         }
       };

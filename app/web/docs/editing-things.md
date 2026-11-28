@@ -12,9 +12,11 @@
 
 ## Changing records
 
-- Open a record (an item, a leveled list, a recipe, a container or a character) and the **Record** panel shows its
+- Open a record (an item, a leveled list, a recipe, a container, a character, a potion, a spell or an
+  enchantment) and the **Record** panel shows its
   fields in words. Each change is one Undo; Save writes it into your plugin.
 - To fill a link (a race, an enchantment, a list entry), pick the record in the **Object Window**, then click the
   pin or **Add**.
+- An effect marked **if 2** only works under two conditions; they stay with it when you change it.
 - **Back to the game's own** takes a record's changes away.
 - Changing a character's race or sex makes their face look dark in the game: Skyforge can't remake faces yet.

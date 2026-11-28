@@ -39,6 +39,13 @@ FIDS = {
                  GNAM=AT0, NAM5=None, NAM6=None, NAM7=None, NAM8=None, CSDT=None, CSDI=AT0, CSDC=None, CSCR=AT0,
                  DOFT=AT0, SOFT=AT0, DPLT=AT0, CRIF=AT0, FTST=AT0, QNAM=None, NAM9=None, NAMA=None, TINI=None,
                  TINC=None, TINV=None, TIAS=None),
+    # potions, ingredients, spells, enchantments, scrolls: each effect is EFID (the magic effect), EFIT, then its
+    # own conditions
+    'ALCH': dict(_COMMON, ENIT=(8, 16), EFID=AT0, EFIT=None, CTDA='ctda', CIS1=None, CIS2=None),
+    'INGR': dict(_COMMON, ENIT=None, EFID=AT0, EFIT=None, CTDA='ctda', CIS1=None, CIS2=None),
+    'SPEL': dict(_COMMON, SPIT=(32,), MDOB=AT0, EFID=AT0, EFIT=None, CTDA='ctda', CIS1=None, CIS2=None),
+    'ENCH': dict(_COMMON, ENIT=(28, 32), EFID=AT0, EFIT=None, CTDA='ctda', CIS1=None, CIS2=None),
+    'SCRL': dict(_COMMON, SPIT=(32,), MDOB=AT0, EFID=AT0, EFIT=None, CTDA='ctda', CIS1=None, CIS2=None),
 }
 # the order a type's fields go in (xEdit's), so a field a record didn't have goes where the game expects it
 ORDER = {
@@ -121,6 +128,36 @@ SHOW['NPC_'] = [
     ('PRKR', 'Perks', 'list', [('perk', '<I', 0, 'Perk', 'fid'), ('rank', '<B', 4, 'Rank', 'int')]),
     ('SPLO', 'Spells', 'fids'), ('PKID', 'AI packages', 'fids'), ('KWDA', 'Keywords', 'fids'),
 ]
+EFFECTS = ('EFID', 'Effects', 'effects', [('effect', '<I', 0, 'Effect', 'fid'), ('magnitude', '<f', 0, 'Magnitude', 'float'),
+                                       ('area', '<I', 4, 'Area', 'int'), ('duration', '<I', 8, 'Duration (s)', 'int')])
+CAST = {0: 'Constant', 1: 'Fire and forget', 2: 'Concentration', 3: 'Scroll'}
+DELIVERY = {0: 'Self', 1: 'Touch', 2: 'Aimed', 3: 'Target actor', 4: 'Target location'}
+SPELL = [('SPIT', [('cost', '<I', 0, 'Cost', 'int'),
+                   ('flags', '<I', 4, 'Flags', 'flags', {0x1: 'Cost set by hand', 0x80000: 'Area ignores line of sight',
+                                                          0x200000: "Can't be absorbed or reflected", 0x800000: 'No dual casting'}),
+                   ('type', '<I', 8, 'Type', 'enum', {0: 'Spell', 1: 'Disease', 2: 'Power', 3: 'Lesser power', 4: 'Ability',
+                                                       5: 'Poison', 10: 'Addiction', 11: 'Voice'}),
+                   ('charge', '<f', 12, 'Charge time (s)', 'float'), ('cast', '<I', 16, 'Cast', 'enum', CAST),
+                   ('delivery', '<I', 20, 'Delivery', 'enum', DELIVERY), ('duration', '<f', 24, 'Cast duration (s)', 'float'),
+                   ('range', '<f', 28, 'Range', 'float'), ('perk', '<I', 32, 'Half cost with', 'fid')]),
+         ('ETYP', 'Equipped in', 'fid'), ('DESC', 'Description', 'lstring')]
+SHOW['ALCH'] = [NAME, ('DATA', [('weight', '<f', 0, 'Weight', 'float')]),
+                ('ENIT', [('value', '<i', 0, 'Value', 'int'),
+                          ('flags', '<I', 4, 'Flags', 'flags', {0x1: 'Value set by hand', 0x2: 'Food', 0x10000: 'Medicine', 0x20000: 'Poison'}),
+                          ('addiction', '<I', 8, 'Addiction', 'fid'), ('chance', '<f', 12, 'Addiction chance', 'float')]),
+                ('KWDA', 'Keywords', 'fids'), EFFECTS]
+SHOW['INGR'] = [NAME, ('DATA', VALUE_WEIGHT),
+                ('ENIT', [('cost', '<i', 0, 'Ingredient value', 'int'), ('flags', '<I', 4, 'Flags', 'flags', {0x1: 'Value set by hand', 0x2: 'Food'})]),
+                ('KWDA', 'Keywords', 'fids'), EFFECTS]
+SHOW['SPEL'] = [NAME] + SPELL + [EFFECTS]
+SHOW['SCRL'] = [NAME, ('DATA', VALUE_WEIGHT)] + SPELL + [('KWDA', 'Keywords', 'fids'), EFFECTS]
+SHOW['ENCH'] = [NAME, ('ENIT', [('cost', '<i', 0, 'Cost', 'int'),
+                                ('flags', '<I', 4, 'Flags', 'flags', {0x1: 'Cost set by hand', 0x4: 'Longer on recast'}),
+                                ('cast', '<I', 8, 'Cast', 'enum', CAST), ('charge', '<i', 12, 'Charge', 'int'),
+                                ('delivery', '<I', 16, 'Delivery', 'enum', DELIVERY),
+                                ('type', '<I', 20, 'Type', 'enum', {6: 'Enchantment', 12: 'Staff enchantment'}),
+                                ('base', '<I', 28, 'Base enchantment', 'fid'), ('worn', '<I', 32, 'Only on (list)', 'fid')]),
+                EFFECTS]
 LIST_COUNT = {'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SPLO': 'SPCT'}
 LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8}
 ONE_EACH = ('SPLO', 'PKID', 'PNAM')     # (fids lists held one form ID a field, not packed into one)
@@ -204,7 +241,35 @@ def decode(rtype, fields, name_of, key_of, text_of):
                 rows.append(row)
             out.append({'path': tag, 'label': label, 'kind': 'list', 'value': rows,
                         'columns': [[n, lab, mk] for n, _f, _o, lab, mk in members]})
+        elif kind == 'effects':
+            rows = []
+            for n, (eid, efit, rest) in enumerate(_effects(fields)[1]):
+                v = struct.unpack_from('<I', eid)[0] if len(eid) >= 4 else 0
+                mag, area, dur = struct.unpack_from('<fII', efit) if len(efit) >= 12 else (0.0, 0, 0)
+                rows.append({'effect': [key_of(v), name_of(v)], 'magnitude': mag, 'area': area, 'duration': dur,
+                             '_n': n, '_conds': sum(1 for t, _b in rest if t == 'CTDA')})
+            out.append({'path': tag, 'label': label, 'kind': 'list', 'value': rows,
+                        'columns': [[n, lab, mk] for n, _f, _o, lab, mk in spec[3]]})
     return out
+
+
+def _effects(fields):
+    """(where the effects start, [(EFID bytes, EFIT bytes, [its condition fields])], where they end)."""
+    start = next((n for n, (t, _b) in enumerate(fields) if t == 'EFID'), None)
+    if start is None:
+        return len(fields), [], len(fields)
+    effs, n = [], start
+    while n < len(fields) and fields[n][0] == 'EFID':
+        eid = fields[n][1]
+        n += 1
+        efit = fields[n][1] if n < len(fields) and fields[n][0] == 'EFIT' else b''
+        n += 1 if efit else 0
+        rest = []
+        while n < len(fields) and fields[n][0] in ('CTDA', 'CIS1', 'CIS2'):
+            rest.append(fields[n])
+            n += 1
+        effs.append((eid, efit, rest))
+    return start, effs, n
 
 
 def apply(rtype, fields, changes, fid_of, text_bytes):
@@ -254,6 +319,17 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
                 put(tag, struct.pack('<I', fid_of(value)))
             else:
                 fields = [(t, b) for t, b in fields if t != tag]
+        elif spec[2] == 'effects':
+            # (a row that came from the record (_n) keeps its conditions; a new one has none)
+            start, old, end = _effects(fields)
+            block = []
+            for row in value:
+                n = row.get('_n')
+                keep = old[n] if isinstance(n, int) and 0 <= n < len(old) else (b'', b'', [])
+                efit = bytearray(keep[1] if len(keep[1]) == 12 else bytes(12))
+                struct.pack_into('<fII', efit, 0, float(row.get('magnitude', 0)), int(row.get('area', 0)), int(row.get('duration', 0)))
+                block += [('EFID', struct.pack('<I', fid_of(row['effect']))), ('EFIT', bytes(efit))] + list(keep[2])
+            fields[start:end] = block
         elif spec[2] in ('fids', 'list'):
             rows = value
             if spec[2] == 'fids':

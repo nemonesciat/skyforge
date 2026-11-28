@@ -497,6 +497,50 @@ def test_character_changes_round_trip():
         p.close()
 
 
+def test_effect_changes_round_trip():
+    """Potions, spells, enchantments: a potion's value and magnitude, Flames' cost and a second effect, and an
+    enchantment whose effects have conditions, its first effect made stronger: the conditions stay with their effect."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    by = lambda e: next(f for f in g.forms if g.edid(f) == e)
+    rows = lambda f: {i['path']: i for i in server.record_plain(f)}
+    send = lambda f: [{k: (v[0] if isinstance(v, list) else v) for k, v in r.items() if k != '_conds'} for r in rows(f)['EFID']['value']]
+    potion, flames = by('RestoreHealth01'), by('Flames')
+    eff = send(potion)
+    eff[0]['magnitude'] = 40.0
+    server.record_edit({'key': g.key(potion), 'set': {'ENIT.value': 30, 'EFID': eff}})
+    fl = send(flames) + [{'effect': g.key(by('FrostDamageConcAimed')), 'magnitude': 3.0, 'area': 0, 'duration': 1}]
+    server.record_edit({'key': g.key(flames), 'set': {'SPIT.cost': 20, 'EFID': fl}})
+    ench = next(f for f in g.forms if g.forms[f][1].tag == 'ENCH' and g.forms[f][0] == 0 and
+                len(rows(f)['EFID']['value']) >= 2 and rows(f)['EFID']['value'][1]['_conds'])
+    before = [(r['effect'][0], r['_conds']) for r in rows(ench)['EFID']['value']]
+    en = send(ench)
+    en[0]['magnitude'] = en[0]['magnitude'] + 5
+    server.record_edit({'key': g.key(ench), 'set': {'EFID': en}})
+    espwrite.Writer(g, server.ED, 'Magic.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Magic.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    me = len(g2.plugins) - 1
+    assert all(g2.forms[f][0] == me for f in (potion, flames, ench))
+    p2 = rows(potion)
+    assert p2['ENIT.value']['value'] == 30 and p2['EFID']['value'][0]['magnitude'] == 40.0
+    f2 = rows(flames)
+    assert f2['SPIT.cost']['value'] == 20 and [r['effect'][0] for r in f2['EFID']['value']] == [r['effect'] for r in fl]
+    assert f2['EFID']['value'][-1]['magnitude'] == 3.0 and f2['EFID']['value'][-1]['duration'] == 1
+    e2 = rows(ench)['EFID']['value']
+    assert [(r['effect'][0], r['_conds']) for r in e2] == before
+    assert abs(e2[0]['magnitude'] - en[0]['magnitude']) < 1e-4
+    for p in g2.plugins:
+        p.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

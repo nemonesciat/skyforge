@@ -173,6 +173,19 @@ class Writer:
     def _tex_link(self, key):
         return self.local(self.gd.from_key(key))
 
+    CITY_LAND = 0x400
+
+    def _ground_data(self, cell, entry, original):
+        """The LAND's subrecords for the edited ground. In a world that borrows its parent's ground (the walled cities)
+        DATA carries 0x400, as every one of the game's own LAND there does (55 of 55; none of Tamriel's 11,186) and
+        Whiterun Expansion's do: without it the game walks on the ground but doesn't draw it."""
+        subs = land.encode(entry, original, self._tex_link)
+        w = self.gd.ext_cells.get(cell)
+        if w is not None and self.gd.parent_world(w, 1) is not None:
+            subs = [(t, struct.pack('<I', struct.unpack('<I', b)[0] | self.CITY_LAND) if t == 'DATA' and len(b) == 4 else b)
+                    for t, b in subs]
+        return fidmap.encode(subs)
+
     def _write_ground(self, cell, entry):
         """A cell's ground as edited: its LAND (the game's, overridden, or the active file's own) laid out anew; a
         city cell that borrowed its parent's ground gets a new LAND of its own (form ID given in build)."""
@@ -185,7 +198,7 @@ class Writer:
                 original = [(t, b) for t, b in tes4.iter_subrecords(gd.plugins[shown[0]].data(shown[1]))
                             if t not in ('BTXT', 'ATXT', 'VTXT')]
             fid = self.place_fid['#' + gd.key(cell)]
-            r = plugintree.Rec.packed('LAND', 0, fid, fidmap.encode(land.encode(entry, original, self._tex_link)))
+            r = plugintree.Rec.packed('LAND', 0, fid, self._ground_data(cell, entry, original))
             kids = self._cell_children(cell)
             self._sub(kids, tes4.G_CELL_TEMPORARY, self.local(cell), front=False).kids.insert(0, r)
             self.byform[fid] = (r, None)
@@ -194,10 +207,10 @@ class Writer:
         i, rec = gd.land[cell]
         if self._ours(lf):
             r, _holder = self.byform[self.local(lf)]
-            r.set_packed(fidmap.encode(land.encode(entry, list(tes4.iter_subrecords(r.data())), self._tex_link)))
+            r.set_packed(self._ground_data(cell, entry, list(tes4.iter_subrecords(r.data()))))
             return
         original = [(t, b) for t, b in tes4.iter_subrecords(gd.plugins[i].data(rec)) if t not in ('BTXT', 'ATXT', 'VTXT')]
-        data = fidmap.encode(land.encode(entry, original, self._tex_link))
+        data = self._ground_data(cell, entry, original)
         head = struct.pack('<4sIII', b'LAND', 0, rec.flags & ~tes4.COMPRESSED, self.local(lf)) + _flags_version(gd, i, rec)
         # (stored compressed, as the game keeps all its ground)
         r = plugintree.Rec('LAND', (rec.flags & ~tes4.COMPRESSED) | tes4.COMPRESSED, self.local(lf), head, plugintree.pack(data))

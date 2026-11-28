@@ -277,6 +277,7 @@ def test_city_ground_gets_its_own_land():
     under Whiterun's cell (as Whiterun Expansion and the CK do it), compressed, with Tamriel's ground there changed
     the same way; read back, the city cell's ground is the edited one."""
     import copy
+    import struct
     import tempfile
     import edits
     import espwrite
@@ -306,6 +307,9 @@ def test_city_ground_gets_its_own_land():
     assert abs(outside.land_of(g2, ww, 5, -2)['h'][16 * 33 + 16] - L['h'][16 * 33 + 16]) <= 8
     under = g2.grid(tam)[(5, -2)]
     assert g2.land[under][0] == me and abs(outside.land_of(g2, tam, 5, -2)['h'][16 * 33 + 16] - L['h'][16 * 33 + 16]) <= 8
+    # (city ground carries DATA 0x400, as all the game's own does; Tamriel's doesn't)
+    data = lambda e: struct.unpack('<I', dict(tes4.iter_subrecords(g2.plugins[e[0]].data(e[1])))['DATA'])[0]
+    assert data(own) & 0x400 and not data(g2.land[under]) & 0x400
     for p in g2.plugins:
         p.close()
 

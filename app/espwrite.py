@@ -243,6 +243,11 @@ class Writer:
 
     def _copy_rec(self, g):
         i, rec, fields = self._copy_fields(g, self.local)
+        if rec.tag == 'WRLD':
+            # (OFST: where the master's cells lie inside the master file. The game reads it for this file's cells too,
+            # and in this file it points at nothing: the cells, their ground with them, would go unseen. xEdit and the
+            # CK leave it out of every plugin.)
+            fields = [(t, b) for t, b in fields if t != 'OFST']
         if g in self.rename_cells:
             fields = [('EDID', self.rename_cells[g].encode('ascii') + b'\0')] + [(t, b) for t, b in fields if t != 'EDID']
         if g in self.retitle:
@@ -443,6 +448,12 @@ class Writer:
             if flags & tes4.LOCALIZED:
                 raise CantSave('%s is localized (its text is in Strings files), and Skyforge can\'t write those yet.'
                                % self.name)
+            # (worlds an earlier Skyforge copied in whole kept the master's OFST: taken out, see _copy_rec)
+            for r, _parent, _path in self.tree.records():
+                if r.tag == 'WRLD':
+                    subs = list(tes4.iter_subrecords(r.data()))
+                    if any(t == 'OFST' for t, _b in subs):
+                        r.set_data(fidmap.encode([(t, b) for t, b in subs if t != 'OFST']))
         else:
             old_head = None
             self.masters = [os.path.basename(gd.plugins[o].path) for o in sorted(need)]

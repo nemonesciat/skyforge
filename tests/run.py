@@ -225,6 +225,9 @@ def test_ground_round_trip():
     assert abs(L2['h'][16 * 33 + 16] - L['h'][16 * 33 + 16]) <= 8
     assert L2['h'][0] == L['h'][0]
     assert any(l['key'] == g.key(snow) for l in L2['q'][0]['layers'])
+    # (no master's OFST in the plugin's worlds: the game would look for the cells where it says, and not find them)
+    mine = g2.plugins[-1]
+    assert all('OFST' not in mine.fields(r) for r, _grp in mine.walk() if r.tag == 'WRLD')
     for p in g2.plugins:
         p.close()
 

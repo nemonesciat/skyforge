@@ -2,10 +2,10 @@
 
 No scripts. Skyrim runs one console command at its main menu (Skyrim.ini, [General] sStartingConsoleCommand), and
 `bat <file>` runs a text file of them, so Play here writes:
-- Skyforge Play.esp (light), beside your plugin in Data: the edits you haven't saved yet (a test copy: your plugin
+- Skyforge Play.esp (a regular plugin), beside your plugin in Data: the edits you haven't saved yet (a test copy: your plugin
   isn't touched until you Save), the open cell's arrival marker (COCMarkerHeading) moved to the spot you chose, or one
   added there; an outside cell without an editor ID gets one, so `coc` can find it; for Give it to me, the item lying
-  where you arrive. (A regular .esp instead of a light one when the unsaved edits make more than a light plugin holds.)
+  where you arrive.
 - Skyrim.ini [General]: a new character: sStartingCell=<cell> (the game's developer setting: a new game starts in
   that cell, at its arrival marker, past the title screen and the opening; tried 28 Nov 2026: sStartingConsoleCommand
   alone did nothing at the title). A saved character: you load it, and the start-up command takes you there.
@@ -255,16 +255,6 @@ def _set_plugins(on):
         f.write('\n'.join(out) + '\n')
 
 
-LIGHT_ROOM = 1900          # (a light plugin's own forms: 0x800-0xFFF, with some to spare)
-
-
-def _forms_made(ed):
-    n = len(ed.new)
-    for pl in ed.places.values():
-        n += 1 if pl.get('kind') != 'world' else 2 + 2 * int(pl.get('size', 1)) ** 2
-    return n
-
-
 def play_plugin(gd, data_dir, cell=None, p=None, give=None, unsaved=None):
     """Skyforge Play.esp: the unsaved edits (a copy of them), the arrival marker at p ([x, y, z, turn]) in the cell (a
     form, or the '+C' key of an unsaved new interior), the item to give lying ahead of it. Returns the editor ID `coc`
@@ -303,7 +293,9 @@ def play_plugin(gd, data_dir, cell=None, p=None, give=None, unsaved=None):
     path = os.path.join(data_dir, PLAY_PLUGIN)
     if os.path.exists(path):
         os.remove(path)                             # (last time's, left behind: always ours)
-    w = espwrite.Writer(gd, ed, PLAY_PLUGIN, data_dir, light=_forms_made(ed) < LIGHT_ROOM, author='Skyforge',
+    # (a regular plugin, not a light one: inside Whiterun the game ignored everything a light test plugin put there,
+    # ground and placed things alike, 28 Nov 2026, while Whiterun Expansion, a regular .esp, works)
+    w = espwrite.Writer(gd, ed, PLAY_PLUGIN, data_dir, light=False, author='Skyforge',
                         description='Play here: made by Skyforge for one start, removed when the game closes.')
     if cell is not None and not edid:
         edid = 'SkyforgePlayHere'

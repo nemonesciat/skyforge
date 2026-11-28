@@ -258,7 +258,7 @@ def test_play_plugin_carries_unsaved_edits():
     assert edid == 'RiverwoodSleepingGiantInn' and repr(ed.to_json()) == before
     g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, playtest.PLAY_PLUGIN)])
     me = len(g2.plugins) - 1
-    assert g2.plugins[me].light
+    assert not g2.plugins[me].light          # (a regular plugin: see play_plugin)
     refs = {r['ref']: r for r in g2.refs(cell)}
     assert list(refs[ref['ref']]['pos']) == [1, 2, 3]
     assert any(r['base'] == rock and list(r['pos']) == [10, 20, 30] for r in refs.values())

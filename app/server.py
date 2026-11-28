@@ -24,6 +24,7 @@ import dds
 import edits
 import espwrite
 import gamedata
+import lod
 import home
 import land
 import nif
@@ -446,9 +447,11 @@ def save(body):
     w = espwrite.Writer(GD, ED, name, data_dir, light=bool(body.get('light')) or low.endswith('.esl'),
                         author=body.get('author') or 'Skyforge')
     w.build()
+    lod_files, lod_warn = _lod_plan(name if low in GD.names else None)
     if low in GD.names:                 # (Windows won't replace a file that's open: let go of it first)
         GD.plugins[GD.names.index(low)].close()
     got = w.finish()
+    got['warnings'] = got.get('warnings', []) + lod_warn + _lod_put(lod_files, data_dir, name)
     loaded = [fname(i) for i in range(len(GD.plugins))]
     if name not in loaded:
         loaded.append(name)
@@ -459,6 +462,21 @@ def save(body):
     # (where each new place went: the page opens it again by its lasting key)
     got['places'] = {k: '%s:%06X' % (name, f & 0xFFFFFF) for k, f in w.place_fid.items()}
     return dict(got, active=name)
+
+
+def _lod_plan(active):
+    """The distant-land meshes the saved ground needs (see lod.py), worked out before the plugin is let go of."""
+    try:
+        return lod.plan(GD, ED, active)
+    except Exception as e:                  # (a Save never fails over its distant land)
+        return [], ['Distant land not brought in line with the ground: %s' % e]
+
+
+def _lod_put(files, data_dir, plugin):
+    try:
+        return lod.put(files, data_dir, plugin=plugin)[1]
+    except OSError as e:
+        return ['Distant land not written: %s' % e]
 
 
 def _check_new_name(name, data_dir):
@@ -485,6 +503,7 @@ def save_as(body):
     keep = old_path + '.skyforge-keep'
     w = espwrite.Writer(GD, ED, ACTIVE, data_dir, author=body.get('author') or 'Skyforge')
     w.build()
+    lod_files, lod_warn = _lod_plan(ACTIVE)
     low = ACTIVE.lower()
     GD.plugins[GD.names.index(low)].close()
     shutil.copy2(old_path, keep)
@@ -493,6 +512,7 @@ def save_as(body):
         shutil.copy2(old_path, new_path)            # (the new file: the old one with the edits)
     finally:
         os.replace(keep, old_path)                  # (the old one exactly as it was)
+    got['warnings'] = got.get('warnings', []) + lod_warn + _lod_put(lod_files, data_dir, new)
     loaded = [new if fname(i).lower() == low else fname(i) for i in range(len(GD.plugins))]
     ED = edits.Edits()
     keep_recovery()

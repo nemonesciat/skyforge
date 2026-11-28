@@ -30,6 +30,7 @@ import time
 
 import edits
 import espwrite
+import lod
 import gamedata
 import home
 
@@ -172,6 +173,15 @@ def _keep(paths_made, gdir, data_dir):
         json.dump(keep, f)
 
 
+def _note(made, put_back):
+    """What Play here made and what it wrote over, added to what restore() puts back."""
+    with open(RESTORE, encoding='utf-8') as f:
+        keep = json.load(f)
+    keep['made'], keep['put_back'] = made, put_back
+    with open(RESTORE, 'w', encoding='utf-8') as f:
+        json.dump(keep, f)
+
+
 def restore():
     """Put Skyrim.ini and plugins.txt back as they were and take away what Play here made. Safe to call any time."""
     if not os.path.exists(RESTORE):
@@ -186,6 +196,11 @@ def restore():
     for p in keep.get('made', []):
         try:
             os.remove(p)
+        except OSError:
+            pass
+    for copy_, path in keep.get('put_back', []):       # (distant land of a Save that Play here wrote over)
+        try:
+            shutil.copyfile(copy_, path)
         except OSError:
             pass
     os.remove(RESTORE)
@@ -370,11 +385,18 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
                     made.append(path)
                 keys['sStartingConsoleCommand'] = 'bat ' + os.path.splitext(BAT)[0]
             command = keys
-        with open(RESTORE, encoding='utf-8') as f:
-            keep = json.load(f)
-        keep['made'] = made
-        with open(RESTORE, 'w', encoding='utf-8') as f:
-            json.dump(keep, f)
+        # distant land (LOD) to match the changed ground: inside the walled cities it's what you see of it
+        put_back = []
+        try:
+            files, _warn = lod.plan(gd, unsaved or edits.Edits(), active)
+            # (written straight after these lists are kept, so a crash between leaves nothing behind)
+            ours = lod.made()
+            _note(made + [os.path.join(data_dir, rel) for rel, _d in files
+                          if rel in ours or not os.path.exists(os.path.join(data_dir, rel))], put_back)
+            lod.put(files, data_dir, made_now=made, put_back=put_back)
+        except Exception as e:                              # (never stops the game starting)
+            print('distant land not made: %s' % e, flush=True)
+        _note(made, put_back)
         _set_plugins(on)
         if command:
             _set_ini(command)

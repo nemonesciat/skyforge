@@ -297,6 +297,64 @@ def test_play_plugin_carries_unsaved_edits():
     assert edid == 'SkyforgeTestRoom'
 
 
+def test_distant_land_follows_ground():
+    """A hill raised on Tamriel's ground under Whiterun and on Whiterun's own: the distant-land meshes (which the
+    walled cities show close by) are made with the hill in them at its height, read back as meshes, and are written
+    and listed as Skyforge's (in a temporary folder, never Data)."""
+    import copy
+    import tempfile
+    import edits
+    import lod
+    import nif
+    import outside
+    g = gamedata.GameData()
+    tam = next(w for w in g.worlds() if g.edid(w) == 'Tamriel')
+    ww = next(w for w in g.worlds() if g.edid(w) == 'WhiterunWorld')
+
+    def hill(L):
+        for i in range(1089):
+            r, k = divmod(i, 33)
+            d = ((r - 16) ** 2 + (k - 16) ** 2) ** 0.5
+            if d < 8:
+                L['h'][i] += 900 * (1 - d / 8)
+        return L
+    ed = edits.Edits()
+    a, b = g.land_cell(ww, 5, -2), g.land_cell(ww, 6, -2)
+    assert g.ext_cells[a] == tam and g.ext_cells[b] == ww
+    ed.land['#' + g.key(a)] = hill(copy.deepcopy(outside.land_of(g, tam, 5, -2)))
+    ed.land['#' + g.key(b)] = hill(copy.deepcopy(outside.land_of(g, ww, 6, -2)))
+    files, warnings = lod.plan(g, ed)
+    names = [rel for rel, _d in files]
+    assert 'meshes\\terrain\\tamriel\\tamriel.4.4.-4.btr' in names and not warnings, (names, warnings)
+    data = dict(files)['meshes\\terrain\\tamriel\\tamriel.4.4.-4.btr']
+    shape = nif.Nif(data).block(1)
+    v = shape['verts']
+    assert len(v) // 3 == 129 * 129 and len(shape['tris']) // 3 == 2 * 128 * 128
+    for (cx, cy), want in [((5, -2), outside.land_of(g, tam, 5, -2)['h'][16 * 33 + 16] + 900),
+                           ((6, -2), outside.land_of(g, ww, 6, -2)['h'][16 * 33 + 16] + 900)]:
+        lx, ly = (cx * 4096 + 2048 - 4 * 4096) / 4, (cy * 4096 + 2048 + 4 * 4096) / 4
+        k = min(range(len(v) // 3), key=lambda k: (v[3 * k] - lx) ** 2 + (v[3 * k + 1] - ly) ** 2)
+        assert abs(v[3 * k + 2] * 4 - want) < 60, (cx, cy, v[3 * k + 2] * 4, want)
+    for rel, d in files:
+        nif.mesh_from_nif(d)
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    real, lod.MADE = lod.MADE, os.path.join(out, 'lod-made.json')
+    try:
+        written, _w = lod.put(files, out, plugin='Test.esp')
+        assert len(written) == len(files) and set(lod.made()) == set(names)
+        # and a file another tool put there is left alone
+        other = os.path.join(out, 'other')
+        os.makedirs(other)
+        rel = names[0]
+        os.makedirs(os.path.dirname(os.path.join(other, rel)))
+        open(os.path.join(other, rel), 'wb').write(b'theirs')
+        lod.MADE = os.path.join(other, 'lod-made.json')
+        _written, warn = lod.put(files[:1], other)
+        assert warn and open(os.path.join(other, rel), 'rb').read() == b'theirs'
+    finally:
+        lod.MADE = real
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

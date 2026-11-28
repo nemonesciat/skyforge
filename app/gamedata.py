@@ -178,6 +178,13 @@ class GameData:
         self.ext_cells = {}         # global exterior CELL form ID -> its WRLD
         self.world_persistent = {}  # WRLD -> its persistent CELL
         self.land = {}              # CELL -> (plugin index, LAND Record)
+        # the same from the game's own files only: the ground its distant-land (LOD) meshes were made from
+        self.land_base = {}
+        self._official = {n.lower() for n in OFFICIAL}
+        try:
+            self._official |= {n.lower() for n in official_plugins(self.data_dir)}
+        except OSError:
+            pass
         self._grids = {}            # WRLD -> {(x, y): CELL}, filled when asked
         self._persist_grid = {}     # WRLD -> {(x, y): [ref form ID]}, its persistent refs by where they stand
         for i, p in enumerate(self.plugins):
@@ -226,6 +233,8 @@ class GameData:
                 cell = next((lab for gt, lab, _o in reversed(path) if gt in (tes4.G_CELL_TEMPORARY, tes4.G_CELL_CHILDREN)), None)
                 if cell is not None:
                     self.land[g(cell)] = (i, rec)
+                    if self.names[i] in self._official:
+                        self.land_base[g(cell)] = (i, rec)
             elif rec.tag in REF_TYPES:
                 for gtype, label, _off in reversed(path):
                     if gtype in (tes4.G_CELL_PERSISTENT, tes4.G_CELL_TEMPORARY, tes4.G_CELL_VWD):

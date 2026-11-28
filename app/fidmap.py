@@ -49,6 +49,7 @@ LAYOUTS['WRLD'] = {
 }
 
 
+import vmad as _vm
 import schema as _schema               # (items, leveled lists, recipes, containers: schema.py says where)
 for _t, _layout in _schema.FIDS.items():
     LAYOUTS[_t] = _layout
@@ -146,6 +147,11 @@ def field(rtype, tag, b, fn, lstring=None):
         n = struct.unpack_from('<I', b, 4)[0] if len(b) >= 8 else 0
         return _fids_at(b, range(8, 8 + 8 * n, 8), fn)
     if spec == 'vmad':
+        if rtype == 'QUST':                 # (a quest's goes on with fragments and its aliases' scripts: vmad.py)
+            d = _vm.decode(b, lambda v: v, lambda v: '', 'QUST')
+            if d is None:
+                raise Unknown('quest script data it can\'t read')
+            return _vm.encode(d, lambda k: fn(k) if k else 0)
         return _vmad(b, fn)
     if spec == 'mods':
         return _schema._mods(b, fn)

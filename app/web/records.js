@@ -12,6 +12,9 @@ function needPicked(){
   return p;
 }
 
+// (field kinds drawn by other files: quests.js's stages, objectives, aliases: fn(el, field, record, send1, redraw))
+const RP_KINDS = {};
+
 function recordPlain(box, r){
   const send1 = async (set, label) => {
     // (a character's face is made for its race and sex: changing either shows the dark face until it's made again)
@@ -38,6 +41,7 @@ function recordPlain(box, r){
       if (f.kind === 'fids') return `<div class="rp-row long"><span>${esc(f.label)}</span><div class="rp-chips">` +
         f.value.map(([k, nm], j) => `<span class="chip"><a data-go="${esc(k)}">${esc(nm || k)}</a><button class="ib" ${id} data-act="rm" data-j="${j}">${icon('x')}</button></span>`).join('') +
         `<button class="ib" ${id} data-act="add" title="Add the record picked in the Object Window">${icon('plus')}</button></div></div>`;
+      if (RP_KINDS[f.kind]) return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length || ''}</em></span><div class="rp-x" ${id}></div></div>`;
       if (f.kind === 'conds') return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length || ''}</em></span><div class="rp-conds" ${id}></div></div>`;
       if (f.kind === 'list') return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length}</em></span><table class="rp-list"><tr>${f.columns.map(c => `<th>${esc(c[1])}</th>`).join('')}<th></th></tr>` +
         f.value.map((row, j) => `<tr>${f.columns.map(([c, _l, k]) => k === 'fid' ? `<td><a data-go="${esc(row[c][0])}" title="${esc(row[c][0])}">${esc(row[c][1] || row[c][0])}</a>` +
@@ -112,6 +116,8 @@ function recordPlain(box, r){
         }
       };
     }
+    // (other files' kinds last, so their own buttons keep their own handlers)
+    for (const el of box.querySelectorAll('.rp-x')){ const f = r.plain[+el.dataset.n]; RP_KINDS[f.kind](el, f, r, send1, draw); }
   };
   draw();
 }

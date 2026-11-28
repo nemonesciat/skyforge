@@ -885,6 +885,52 @@ def test_attached_scripts_round_trip():
         p.close()
 
 
+def test_quest_changes_round_trip():
+    """A quest's stages and objectives: one stage's journal text changed, a new last stage that completes the quest,
+    an objective's text changed and a new one with a map marker on the quest's first alias. Saved and read back,
+    the rest of the quest (other stages' conditions, aliases, scripts and fragments) is as it was."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    plain = lambda f: {i['path']: i for i in server.record_plain(f)}
+    q = next(f for f in g.forms if g.forms[f][1].tag == 'QUST' and g.forms[f][0] == 0 and g.edid(f) == 'MS13')
+    p = plain(q)
+    stages, objs, aliases = p['INDX']['value'], p['QOBJ']['value'], p['ALST']['value']
+    assert stages and objs and aliases
+    before_vmad = server.vmad_get(g.key(q))['vmad']
+    stages[0]['logs'][0]['text'] = 'Skyforge was here.'
+    last = max(s['index'] for s in stages) + 10
+    stages.append({'index': last, 'flags': 0, 'unk': 0, 'logs': [{'flags': 1, 'text': 'It is done.', 'conds': [], 'next': ''}]})
+    server.record_edit({'key': g.key(q), 'set': {'INDX': stages}})
+    objs[0]['text'] = 'Find out what Skyforge does'
+    objs.append({'index': 999, 'flags': 0, 'text': 'A new objective', 'targets': [{'alias': aliases[0]['id'], 'flags': 0, 'conds': []}]})
+    server.record_edit({'key': g.key(q), 'set': {'QOBJ': objs}})
+    espwrite.Writer(g, server.ED, 'Quest.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Quest.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    assert g2.forms[q][0] == len(g2.plugins) - 1
+    p2 = plain(q)
+    s2, o2 = p2['INDX']['value'], p2['QOBJ']['value']
+    assert s2[0]['logs'][0]['text'] == 'Skyforge was here.'
+    assert s2[-1]['index'] == last and s2[-1]['logs'][0]['flags'] == 1 and s2[-1]['logs'][0]['text'] == 'It is done.'
+    strip = lambda rows: [[(c['fn'], c['op'], c['value'] if 'value' in c else c['glob'][0]) for lg in s['logs'] for c in lg['conds']] for s in rows]
+    assert strip(s2[:-1]) == strip(stages[:-1])
+    assert o2[0]['text'] == 'Find out what Skyforge does' and o2[-1]['index'] == 999
+    assert o2[-1]['targets'][0]['alias'] == aliases[0]['id']
+    assert [a['name'] for a in p2['ALST']['value']] == [a['name'] for a in aliases]
+    after_vmad = server.vmad_get(g.key(q))['vmad']
+    frag = lambda d: [(f['stage'], f['function']) for f in (d.get('quest') or {}).get('fragments', [])]
+    assert frag(after_vmad) == frag(before_vmad) and len(after_vmad['scripts']) == len(before_vmad['scripts'])
+    for p_ in g2.plugins:
+        p_.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

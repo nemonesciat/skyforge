@@ -97,6 +97,15 @@ FIDS = {
                  LCEC=AT0, ACEC=AT0, RCEC=AT0, LCID='array', ACID='array',
                  LCEP=('every', 12, (0, 4)), ACEP=('every', 12, (0, 4)),
                  PNAM=AT0, NAM1=AT0, FNAM=AT0, MNAM=AT0, RNAM=None, NAM0=AT0, CNAM=None),
+    # quests: form IDs where the game's 2,640 hold forms, field by field (alias fills, packages, spells, factions,
+    # voice types, display names); scripts with fragments (vmad.py)
+    'QUST': dict(_COMMON, DNAM=None, ENAM=None, QTGL=AT0, FLTR=None, CTDA='ctda', CIS1=None, CIS2=None, NEXT=None,
+                 ANAM=None, INDX=None, QSDT=None, SCHR=None, SCTX=None, SCDA=None, SCRO=AT0, QNAM=AT0, CNAM='lstring',
+                 NAM0=AT0, QOBJ=None, FNAM=None, NNAM='lstring', QSTA=None, ALST=None, ALLS=None, ALID=None,
+                 ALFI=None, ALFL=AT0, ALFR=AT0, ALUA=AT0, ALFA=None, ALRT=AT0, ALCO=AT0, ALCA=None, ALCL=None,
+                 ALEQ=AT0, ALEA=None, ALFE=None, ALFD=None, ALNA=None, ALNT=None, ALDN=AT0, ALSP=AT0, ALFC=AT0,
+                 ALPC=AT0, VTCK=AT0, SPOR=AT0, OCOR=AT0, GWOR=AT0, ECOR=AT0, KNAM=AT0, ALED=None, COCT=None,
+                 CNTO=AT0),
 }
 # the order a type's fields go in (xEdit's), so a field a record didn't have goes where the game expects it
 ORDER = {
@@ -363,6 +372,14 @@ SHOW['PROJ'] = [NAME, ('DATA', [('speed', '<f', 8, 'Speed', 'float'), ('gravity'
 SHOW['LCTN'] = [NAME, ('PNAM', 'Inside (location)', 'fid'), ('NAM1', 'Music', 'fid'), ('FNAM', 'Unreported crime faction', 'fid'),
                 ('MNAM', 'Map marker (reference)', 'fid'), ('NAM0', 'Horse marker (reference)', 'fid'),
                 ('RNAM', [('radius', '<f', 0, 'Radius', 'float')]), ('KWDA', 'Keywords', 'fids')]
+QUEST_FLAGS = {0x1: 'Starts with the game', 0x4: 'Hello topic: idle', 0x8: 'Stages can repeat', 0x100: 'Runs once',
+               0x200: 'Not in dialogue export', 0x400: 'Warn if an alias doesn\'t fill', 0x1000: 'Conditions again on repeat',
+               0x2000: 'Keeps instance data', 0x4000: 'Want dormant', 0x8000: 'Has dialogue data'}
+QUEST_TYPES = {0: 'None', 1: 'Main quest', 2: 'Mages\' Guild', 3: 'Thieves\' Guild', 4: 'Dark Brotherhood', 5: 'Companions',
+               6: 'Miscellaneous', 7: 'Daedric', 8: 'Side quest', 9: 'Civil War', 10: 'Dawnguard', 11: 'Dragonborn'}
+SHOW['QUST'] = [NAME, ('DNAM', [('flags', '<H', 0, 'Flags', 'flags', QUEST_FLAGS), ('priority', '<B', 2, 'Priority', 'int'),
+                                ('type', '<I', 8, 'Type', 'enum', QUEST_TYPES)]),
+                ('INDX', 'Stages', 'stages'), ('QOBJ', 'Objectives', 'objectives'), ('ALST', 'Aliases', 'aliases')]
 LIST_COUNT = {'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SPLO': 'SPCT'}
 LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8, 'XNAM': 12, ('SHOU', 'SNAM'): 12}   # (by type where it differs)
 ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL')
@@ -503,6 +520,136 @@ def conds_encode(rows, old_fields, fid_of):
     return out
 
 
+# ---------- quests: stages (INDX, then log entries from QSDT) and objectives (QOBJ, its targets from QSTA) ----------
+STAGE_TAGS = ('INDX', 'QSDT', 'CTDA', 'CIS1', 'CIS2', 'CNAM', 'NAM0', 'SCHR', 'SCTX', 'SCDA', 'SCRO', 'QNAM')
+OBJECTIVE_TAGS = ('QOBJ', 'FNAM', 'NNAM', 'QSTA', 'CTDA', 'CIS1', 'CIS2')
+
+
+def _quest_blocks(fields, spans=False):
+    """A quest's stages [[fields of one stage]] and objectives [[fields of one]], and where each run lies (an empty
+    run sits where xEdit's order puts it: stages before objectives, objectives before ANAM)."""
+    def run(first, tags, stop_at):
+        start = next((n for n, (t, _b) in enumerate(fields) if t == first), None)
+        if start is None:
+            at = next((n for n, (t, _b) in enumerate(fields) if t in stop_at), len(fields))
+            return [], (at, at)
+        end, groups = start, []
+        while end < len(fields) and fields[end][0] in tags:
+            if fields[end][0] == first:
+                groups.append([])
+            groups[-1].append(fields[end])
+            end += 1
+        return groups, (start, end)
+    stages, ss = run('INDX', STAGE_TAGS, ('QOBJ', 'ANAM', 'ALST', 'ALLS'))
+    objectives, os_ = run('QOBJ', OBJECTIVE_TAGS, ('ANAM', 'ALST', 'ALLS'))
+    if not objectives and ss[1] > os_[0]:
+        os_ = (ss[1], ss[1])
+    return (stages, objectives, ss, os_) if spans else (stages, objectives)
+
+
+def _split(fields, head):
+    """[[fields from one `head` to the next]] (what comes before the first head is dropped)."""
+    out = []
+    for f in fields:
+        if f[0] == head:
+            out.append([])
+        if out:
+            out[-1].append(f)
+    return out
+
+
+def _text(tag, fs, text_of):
+    b = next((b for t, b in fs if t == tag), None)
+    return text_of(tag, b) if b is not None else ''
+
+
+def _stage_decode(st, n, key_of, name_of, text_of):
+    index, flags, unk = struct.unpack_from('<HBB', st[0][1]) if len(st[0][1]) >= 4 else (0, 0, 0)
+    logs = []
+    for k, lg in enumerate(_split(st[1:], 'QSDT')):
+        nxt = next((struct.unpack('<I', b)[0] for t, b in lg if t == 'NAM0' and len(b) == 4), 0)
+        logs.append({'flags': lg[0][1][0] if lg[0][1] else 0, '_n': k, 'text': _text('CNAM', lg, text_of),
+                     'next': [key_of(nxt), name_of(nxt)] if nxt else '',
+                     'conds': [cond_decode(b, x, j, key_of, name_of) for j, (b, x) in enumerate(_cond_groups(lg))]})
+    return {'index': index, 'flags': flags, 'unk': unk, '_n': n, 'logs': logs}
+
+
+def _stage_encode(row, old_stages, fid_of, text_bytes):
+    n = row.get('_n')
+    old = old_stages[n] if isinstance(n, int) and 0 <= n < len(old_stages) else [('INDX', b'')]
+    old_logs = _split(old[1:], 'QSDT')
+    out = [('INDX', struct.pack('<HBB', int(row['index']), int(row.get('flags', 0)), int(row.get('unk', 0))))]
+    for lg in row.get('logs', []):
+        k = lg.get('_n')
+        prev = old_logs[k] if isinstance(k, int) and 0 <= k < len(old_logs) else [('QSDT', b'\0')]
+        out.append(('QSDT', struct.pack('<B', int(lg.get('flags', 0)))))
+        out += conds_encode(lg['conds'], prev, fid_of) if 'conds' in lg else [f for f in prev if f[0] in COND_TAGS]
+        if 'text' in lg:
+            if lg['text']:
+                out.append(('CNAM', text_bytes(lg['text'])))
+        else:
+            out += [f for f in prev if f[0] == 'CNAM']
+        nxt = lg.get('next')
+        if 'next' in lg:
+            if nxt:
+                out.append(('NAM0', struct.pack('<I', fid_of(nxt[0] if isinstance(nxt, list) else nxt))))
+        else:
+            out += [f for f in prev if f[0] == 'NAM0']
+        out += [f for f in prev if f[0] in ('SCHR', 'SCDA', 'SCTX', 'QNAM', 'SCRO')]     # (old script data, kept)
+    return out
+
+
+def _objective_decode(ob, n, key_of, name_of, text_of):
+    index = struct.unpack_from('<H', ob[0][1])[0] if len(ob[0][1]) >= 2 else 0
+    flags = next((struct.unpack('<I', b)[0] for t, b in ob if t == 'FNAM' and len(b) == 4), 0)
+    targets = []
+    for k, tg in enumerate(_split(ob, 'QSTA')):
+        alias, tflags = struct.unpack_from('<iI', tg[0][1]) if len(tg[0][1]) >= 8 else (0, 0)
+        targets.append({'alias': alias, 'flags': tflags, '_n': k,
+                        'conds': [cond_decode(b, x, j, key_of, name_of) for j, (b, x) in enumerate(_cond_groups(tg))]})
+    return {'index': index, 'flags': flags, 'text': _text('NNAM', ob[:next((i for i, f in enumerate(ob) if f[0] == 'QSTA'), len(ob))], text_of),
+            '_n': n, 'targets': targets}
+
+
+def _objective_encode(row, old_objs, fid_of, text_bytes):
+    n = row.get('_n')
+    old = old_objs[n] if isinstance(n, int) and 0 <= n < len(old_objs) else [('QOBJ', b'')]
+    head = old[:next((i for i, f in enumerate(old) if f[0] == 'QSTA'), len(old))]
+    old_targets = _split(old, 'QSTA')
+    out = [('QOBJ', struct.pack('<H', int(row['index']))), ('FNAM', struct.pack('<I', int(row.get('flags', 0))))]
+    if 'text' in row:
+        out.append(('NNAM', text_bytes(row['text'] or '')))
+    else:
+        out += [f for f in head if f[0] == 'NNAM']
+    for tg in row.get('targets', []):
+        k = tg.get('_n')
+        prev = old_targets[k] if isinstance(k, int) and 0 <= k < len(old_targets) else [('QSTA', b'')]
+        out.append(('QSTA', struct.pack('<iI', int(tg.get('alias', 0)), int(tg.get('flags', 0)))))
+        out += conds_encode(tg['conds'], prev, fid_of) if 'conds' in tg else [f for f in prev if f[0] in COND_TAGS]
+    return out
+
+
+ALIAS_FILLS = (('ALUA', 'unique actor'), ('ALFR', 'forced'), ('ALCO', 'created'), ('ALFL', 'location'),
+               ('ALEQ', 'from another quest'), ('ALFE', 'from an event'), ('ALNA', 'near another alias'))
+
+
+def _aliases(fields, key_of, name_of):
+    """A quest's aliases, read only for now: [{id, name, location (bool), fill, what: [key, name]}]."""
+    out = []
+    for t, b in fields:
+        if t in ('ALST', 'ALLS') and len(b) >= 4:
+            out.append({'id': struct.unpack('<I', b[:4])[0], 'location': t == 'ALLS', 'name': '', 'fill': 'conditions',
+                        'what': ''})
+        elif out and t == 'ALID':
+            out[-1]['name'] = b.rstrip(b'\0').decode('cp1252', 'replace')
+        elif out and t in dict(ALIAS_FILLS) and out[-1]['fill'] == 'conditions':
+            out[-1]['fill'] = dict(ALIAS_FILLS)[t]
+            if t in ('ALUA', 'ALFR', 'ALCO', 'ALFL', 'ALEQ') and len(b) == 4:
+                v = struct.unpack('<I', b)[0]
+                out[-1]['what'] = [key_of(v), name_of(v)] if v else ''
+    return out
+
+
 def _cond_block(fields):
     """(start, end) of the record's own run of conditions (outside any effect), or None."""
     eff_start, _e, eff_end = _effects(fields)
@@ -566,6 +713,14 @@ def decode(rtype, fields, name_of, key_of, text_of):
                 rows.append(row)
             out.append({'path': tag, 'label': label, 'kind': 'list', 'value': rows,
                         'columns': [[n, lab, mk] for n, _f, _o, lab, mk in members]})
+        elif kind == 'stages':
+            out.append({'path': tag, 'label': label, 'kind': 'stages',
+                        'value': [_stage_decode(st, n, key_of, name_of, text_of) for n, st in enumerate(_quest_blocks(fields)[0])]})
+        elif kind == 'objectives':
+            out.append({'path': tag, 'label': label, 'kind': 'objectives',
+                        'value': [_objective_decode(ob, n, key_of, name_of, text_of) for n, ob in enumerate(_quest_blocks(fields)[1])]})
+        elif kind == 'aliases':
+            out.append({'path': tag, 'label': label, 'kind': 'aliases', 'value': _aliases(fields, key_of, name_of)})
         elif kind == 'conds':
             block = _cond_block(fields)
             got = _cond_groups(fields[block[0]:block[1]]) if block else []
@@ -678,6 +833,14 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
                 rest = conds_encode(row['conds'], keep[2], fid_of) if 'conds' in row else list(keep[2])
                 block += [('EFID', struct.pack('<I', fid_of(row['effect']))), ('EFIT', bytes(efit))] + rest
             fields[start:end] = block
+        elif spec[2] == 'aliases':
+            raise ValueError('A quest\'s aliases can\'t be changed here yet.')
+        elif spec[2] in ('stages', 'objectives'):
+            stages, objectives, (s0, s1), (o0, o1) = _quest_blocks(fields, spans=True)
+            if spec[2] == 'stages':
+                fields[s0:s1] = [f for n, row in enumerate(value) for f in _stage_encode(row, stages, fid_of, text_bytes)]
+            else:
+                fields[o0:o1] = [f for row in value for f in _objective_encode(row, objectives, fid_of, text_bytes)]
         elif spec[2] == 'conds':
             block = _cond_block(fields)
             start, end = block if block else (where('CTDA'),) * 2

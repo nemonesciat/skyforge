@@ -414,3 +414,13 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 .sca-t input:not([type=checkbox]){width:100%;max-width:170px;font-size:12px}
 .sca-add{display:flex;gap:4px}
 .sca-add input{flex:1;font-size:12px}
+/* quests in the Record panel */
+.rp-x{width:100%}
+.qs{border:1px solid var(--line);border-radius:5px;padding:4px 6px;margin-bottom:5px;display:flex;flex-direction:column;gap:3px;font-size:12px}
+.qs-h{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.qs-ix{width:58px}
+.qs-t{flex:1;min-width:120px}
+.qs-l{border-left:2px solid var(--line);padding-left:6px;display:flex;flex-direction:column;gap:2px}
+.qs-l textarea{width:100%;font-size:12px;resize:vertical}
+.qa{width:100%;border-collapse:collapse;font-size:12px}
+.qa td{padding:2px 4px;white-space:nowrap}

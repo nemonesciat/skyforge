@@ -30,12 +30,13 @@ class Edits:
         self.cellinfo = {}
         self.land = {}
         self.records = {}
+        self.meta = {}
         self.next = 0x800
         self.undo = []          # (label, {key: state before})
         self.redo = []          # (label, {key: state after undo, i.e. before redo})
 
     def __bool__(self):
-        return bool(self.refs or self.new or self.places or self.cellinfo or self.land or self.records)
+        return bool(self.refs or self.new or self.places or self.cellinfo or self.land or self.records or self.meta)
 
     def _where(self, key):
         if key.startswith('+C'):
@@ -46,6 +47,8 @@ class Edits:
             return self.land
         if key.startswith('%'):
             return self.records
+        if key.startswith('$'):
+            return self.meta                # ('$header': the plugin's author and description, written at Save)
         return self.new if key.startswith('+') else self.refs
 
     def get(self, key):
@@ -99,7 +102,7 @@ class Edits:
 
     def to_json(self):
         return {'refs': self.refs, 'new': self.new, 'places': self.places, 'cellinfo': self.cellinfo, 'land': self.land,
-                'records': self.records, 'next': self.next}
+                'records': self.records, 'meta': self.meta, 'next': self.next}
 
     @classmethod
     def from_json(cls, d):
@@ -107,6 +110,7 @@ class Edits:
         e.refs, e.new, e.next = d.get('refs', {}), d.get('new', {}), d.get('next', 0x800)
         e.places, e.cellinfo, e.land = d.get('places', {}), d.get('cellinfo', {}), d.get('land', {})
         e.records = d.get('records', {})
+        e.meta = d.get('meta', {})
         return e
 
     def summary(self):

@@ -118,6 +118,11 @@ FIDS = {
                  POCA=None, QNAM=AT0, PTDA='ptda', PRCB=None, PNAM=None, FNAM=None, PKC2=None, PFO2=None, PFOR=None,
                  BNAM=None, IDLF=None, IDLC=None, IDLT=None, IDLA='array', SCHR=None, SCTX=None, SCDA=None, TNAM=None,
                  SCRO=AT0),
+    # scenes (forms where the game's 2,161 hold them: an action's topic, packages, old script data's quest)
+    'SCEN': dict(_COMMON, FNAM=None, HNAM=None, NAM0=None, NEXT=None, WNAM=None, ALID=None, LNAM=None, DNAM=None,
+                 ANAM=None, INAM=None, SNAM=None, ENAM=None, DATA=AT0, HTID=None, DMAX=None, DMIN=None, DEMO=None,
+                 DEVA=None, PNAM=AT0, VNAM=None, CTDA='ctda', CIS1=None, CIS2=None, SCHR=None, QNAM=AT0, SCDA=None,
+                 SCTX=None, SCRO=AT0),
 }
 # the order a type's fields go in (xEdit's), so a field a record didn't have goes where the game expects it
 ORDER = {
@@ -434,6 +439,8 @@ SHOW['PACK'] = [('QNAM', 'Quest', 'fid'), ('PKCU', [('template', '<I', 4, 'Templ
                           ('speed', '<B', 6, 'Speed', 'enum', {0: 'Walk', 1: 'Jog', 2: 'Run', 3: 'Fast walk'})])]
 # (a package's own conditions aren't shown yet: its procedure's branches carry conditions too, and which run is the
 # package's own needs placing for certain first)
+SHOW['SCEN'] = [('FNAM', [('flags', '<I', 0, 'Flags', 'flags', {0x1: 'Begins when the quest starts', 0x2: 'Stops when the quest stops',
+                                                       0x8: 'Repeats while its conditions hold', 0x10: 'Can be interrupted'})])]
 LIST_COUNT = {'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SPLO': 'SPCT'}
 LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8, 'XNAM': 12, ('SHOU', 'SNAM'): 12}   # (by type where it differs)
 ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL', 'TCLT')

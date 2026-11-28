@@ -496,3 +496,36 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 .qm-row span{color:var(--muted)} .qm-row em{font-style:normal;color:var(--muted);font-size:11px}
 .qm-row .qm-o{color:var(--accent)}
 .qmap-card button{margin-bottom:5px}
+
+.scn-q{font-size:12px;margin-bottom:5px;color:var(--muted)}
+.scn-p{border-left:2px solid var(--line2);padding-left:7px;margin-bottom:6px;font-size:12px}
+.scn-p>b{font-size:11px;color:var(--gold);text-transform:uppercase;letter-spacing:.06em}
+.scn-a{padding:1px 0}
+.scn-a em{font-style:normal;color:var(--accent2)}
+.scn-a a{cursor:pointer}
+
+/* the Changes panel */
+.chg{overflow:auto;height:100%;padding:4px 0}
+.chg-h{display:flex;align-items:center;gap:6px;padding:4px 8px;cursor:pointer;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--gold)}
+.chg-h .ico{width:12px;height:12px;transition:transform .15s}
+.chg-g.folded .chg-h .ico{transform:rotate(-90deg)}
+.chg-g.folded .chg-rows{display:none}
+.chg-h em{font-style:normal;color:var(--muted);margin-left:auto}
+.chg-r{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;gap:6px;padding:2px 6px 2px 20px;font-size:12.5px;cursor:pointer}
+.chg-r:hover{background:var(--hover)}
+.chg-l,.chg-s{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chg-s{color:var(--muted);font-size:11.5px}
+.chg-r .ib{opacity:.5} .chg-r:hover .ib{opacity:1}
+/* the Health panel */
+.hlt{overflow:auto;height:100%;padding:6px 8px;font-size:12.5px}
+.hlt-top{display:flex;gap:6px;margin-bottom:6px}
+.hlt-top button{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;font-size:12.5px}
+.hlt-g h4{font-size:10.5px;text-transform:uppercase;letter-spacing:.1em;margin:8px 0 4px}
+.hlt-g.fix h4{color:#e06c6c} .hlt-g.look h4{color:var(--gold)} .hlt-g.info h4{color:var(--muted)}
+.hlt-g h4 em{font-style:normal;color:var(--muted)}
+.hlt-i{border:1px solid var(--line);border-radius:6px;padding:4px 7px;margin-bottom:4px}
+.hlt-g.fix .hlt-i{border-color:#7a3a3a}
+.hlt-i>div{color:var(--muted);font-size:12px}
+.hlt-k a{cursor:pointer;font-family:var(--mono);font-size:11px;margin-right:4px}
+.hlt-ok{display:flex;align-items:center;gap:6px;color:var(--ok);margin:6px 0}
+.rel .kv{margin-bottom:8px} .rel-files{max-height:220px;overflow:auto;font-size:12px;margin:6px 0;padding-left:18px}

@@ -1192,6 +1192,104 @@ def test_package_changes_round_trip():
         p_.close()
 
 
+def test_changes_list():
+    """The Changes panel: a moved thing, a placed one, a changed record, a new record and a line of dialogue are each
+    listed in their group; taking one back is one Undo and it leaves the list."""
+    import edits
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    room = next(c['id'] for c in server.cells(None) if c['edid'] == 'WhiterunBreezehome')
+    things = [t for t in server.cell(room)['things'] if not t['key'].startswith('+')]
+    t0 = things[0]
+    server.edit({'changes': [{'key': t0['key'], 'p': [t0['p'][0] + 5] + t0['p'][1:]}]})
+    sword = g.key(next(f for f in g.forms if g.edid(f) == 'IronSword'))
+    server.place({'cell': room, 'items': [{'base': sword, 'p': [0, 0, 0, 0, 0, 0]}]})
+    server.record_edit({'key': sword, 'set': {'DATA.value': 99}})
+    server.record_new({'from': sword})
+    server.dialogue_add({'npc': 'Skyrim.esm:0A2C8E', 'player': 'Changes?', 'says': 'Listed.'})
+    d = {gr['group']: gr['rows'] for gr in server.changes_list()['groups']}
+    assert set(d) >= {'Things changed', 'Things placed', 'Changed records', 'New records'}, list(d)
+    assert d['Things changed'][0]['sub'].startswith('moved') and d['Things placed'][0]['label'] == 'Iron Sword'
+    assert any(r['label'] == 'IronSword' and 'DATA.value' in r['sub'] for r in d['Changed records'])
+    n = len(server.ED.undo)
+    server.changes_drop({'keys': [t0['key']]})
+    assert len(server.ED.undo) == n + 1 and t0['key'] not in server.ED.refs
+    d2 = {gr['group']: gr['rows'] for gr in server.changes_list()['groups']}
+    assert 'Things changed' not in d2
+
+
+def test_health_check():
+    """The health check finds what a dirty plugin carries: a record identical to its master (an ITM), a reference
+    deleted outright (a UDR), and a master that loads after it; the game's own files are never judged."""
+    import tempfile
+    import edits
+    import espwrite
+    import health
+    import home
+    import plugintree
+    import server
+    g = game()
+    assert not [f for f in health.check(g) if f['level'] != 'info']
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    sword = g.key(next(f for f in g.forms if g.edid(f) == 'IronSword'))
+    server.record_edit({'key': sword, 'set': {'DATA.value': 25}})          # (the value it has: an ITM)
+    room = next(c['id'] for c in server.cells(None) if c['edid'] == 'WhiterunBreezehome')
+    t0 = next(t for t in server.cell(room)['things'] if not t['key'].startswith('+'))
+    server.edit({'changes': [{'key': t0['key'], 'p': [t0['p'][0] + 1] + t0['p'][1:]}]})
+    espwrite.Writer(g, server.ED, 'Dirty.esp', out).write()
+    path = os.path.join(out, 'Dirty.esp')
+    tree = plugintree.Plugin.read(path)
+    ref = next(r for r, _h, _p in tree.records() if r.tag in ('REFR', 'ACHR'))
+    ref.set_data(ref.data(), ref.flags | 0x20)          # (deleted outright, as dirty mods do)
+    with open(path + '.tmp', 'wb') as f:
+        for c in tree.chunks():
+            f.write(c)
+    os.replace(path + '.tmp', path)
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [path])
+    found = {f['title']: f for f in health.check(g2)}
+    assert found['Identical to master']['count'] == 1 and found['Identical to master']['keys'] == [sword]
+    assert found['Deleted references']['count'] == 1
+    for p in g2.plugins:
+        p.close()
+    # loaded before its master
+    g3 = gamedata.GameData(g.data_dir, [path] + [p.path for p in g.plugins])
+    assert any(f['title'] == 'Master loads after' for f in health.check(g3))
+    for p in g3.plugins:
+        p.close()
+
+
+def test_plugin_details_and_pack():
+    """Plugin details go into the header at Save; Get ready to share packs the plugin with its SEQ and voice files
+    (laid out as in Data), a readme saying what it adds, and Nexus text; nothing is written into Data."""
+    import tempfile
+    import zipfile
+    import edits
+    import espwrite
+    import home
+    import release
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.plugin_details({'author': 'Test Author', 'description': 'A line for Lydia.'})
+    server.dialogue_add({'npc': 'Skyrim.esm:0A2C8E', 'player': 'Packed?', 'says': 'Packed.'})
+    espwrite.Writer(g, server.ED, 'Share.esp', out, author='Skyforge').write()
+    info = release.summary(out, 'Share.esp')
+    assert info['author'] == 'Test Author' and info['description'] == 'A line for Lydia.'
+    assert info['new'].get('INFO') == 1 and info['masters'] == ['Skyrim.esm']
+    rel = os.path.join(out, 'rel')
+    got = release.pack(out, 'Share.esp', '1.2', out_dir=rel)
+    names = zipfile.ZipFile(got['zip']).namelist()
+    assert 'Share.esp' in names and 'SEQ/Share.seq' in names and any(n.startswith('Sound/Voice/Share.esp/') for n in names), names
+    readme = open(os.path.join(rel, 'readme.txt'), encoding='utf-8').read()
+    assert 'Version 1.2 by Test Author' in readme and '1 line of dialogue' in readme and 'Skyrim.esm' in readme
+    assert '[b]Requirements[/b]' in open(os.path.join(rel, 'nexus.txt'), encoding='utf-8').read()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

@@ -99,6 +99,21 @@ def decode(b, key_of, name_of, rtype=None):
                 av, af, an = r.take('<hhH')
                 q['aliases'].append({'alias': alias, 'version': av, 'objfmt': af, 'scripts': r.scripts(af, an)})
             d['quest'] = q
+        elif r.p != len(b) and rtype == 'SCEN':
+            # (a scene's: like a response's begin / end, then its phases' fragments: count u16; each flags u8
+            # (1 start, 2 end), phase u8, unknown i16, u8 (0), i8 (1), script name, function name)
+            extra, flags = r.take('<bB')
+            i = {'extra': extra, 'flags': flags, 'file': r.wstr()}
+            for bit, k in ((1, 'begin'), (2, 'end')):
+                if flags & bit:
+                    unk = r.take('<b')
+                    i[k] = {'unknown': unk, 'script': r.wstr(), 'function': r.wstr()}
+            i['phases'] = []
+            for _ in range(r.take('<H')):
+                pf, ph, u1, u2, u3 = r.take('<BBhBb')
+                i['phases'].append({'flags': pf, 'phase': ph, 'unknown': u1, 'unknown2': u2, 'unknown3': u3,
+                                    'script': r.wstr(), 'function': r.wstr()})
+            d['scene'] = i
         elif r.p != len(b) and rtype in ('INFO', 'PACK'):
             # (a response's: extra i8, flags u8 (1 begin, 2 end), its fragment script's name, then each fragment:
             # unknown i8, script name, function name; a package's the same with 4 for on change)
@@ -169,6 +184,18 @@ def encode(d, fid_of):
             af = int(a.get('objfmt', 2))
             out.append(_obj(a['alias'], fmt, fid_of) + struct.pack('<hhH', int(a.get('version', 5)), af, len(a['scripts'])) +
                        _scripts(a['scripts'], af, fid_of))
+    sc = d.get('scene')
+    if sc is not None:
+        flags = (1 if sc.get('begin') else 0) | (2 if sc.get('end') else 0) | (int(sc.get('flags', 0)) & ~3)
+        out.append(struct.pack('<bB', int(sc.get('extra', 2)), flags) + _wstr(sc.get('file', '')))
+        for k in ('begin', 'end'):
+            f = sc.get(k)
+            if f:
+                out.append(struct.pack('<b', int(f.get('unknown', 1))) + _wstr(f['script']) + _wstr(f['function']))
+        out.append(struct.pack('<H', len(sc['phases'])))
+        for ph in sc['phases']:
+            out.append(struct.pack('<BBhBb', int(ph['flags']), int(ph['phase']), int(ph.get('unknown', 0)),
+                                   int(ph.get('unknown2', 0)), int(ph.get('unknown3', 1))) + _wstr(ph['script']) + _wstr(ph['function']))
     i = d.get('info')
     if i is not None:
         flags = (1 if i.get('begin') else 0) | (2 if i.get('end') else 0) | (4 if i.get('change') else 0) | \

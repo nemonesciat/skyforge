@@ -200,3 +200,36 @@ async function infoFragCard(key){
     if (key && b && b.textContent === 'INFO') infoFragCard(key);
   };
 }
+
+// ---------- a scene, read as it plays (server scene_outline): phases, who says what ----------
+async function sceneCard(key){
+  const body = $('rec-body');
+  let sc;
+  try { sc = await get('/api/scene?key=' + encodeURIComponent(key)); } catch (e) { return; }
+  if (!sc || sc.error) return;
+  let card = body.querySelector('.scn-card');
+  if (!card){
+    card = document.createElement('div');
+    card.className = 'card scn-card';
+    const first = body.querySelector('#rc-plain');
+    first ? body.insertBefore(card, first) : body.appendChild(card);
+  }
+  const byPhase = {};
+  for (const a of sc.actions) (byPhase[a.start || 0] = byPhase[a.start || 0] || []).push(a);
+  card.innerHTML = `<h5>${icon('play')}Scene <em>${sc.phases} phase${sc.phases === 1 ? '' : 's'}</em></h5><div class="cb">` +
+    (sc.quest ? `<div class="scn-q">In <a data-go="${esc(sc.quest)}">${esc(sc.quest_name || sc.quest)}</a>` +
+      (sc.actors.length ? ` · with ${esc(sc.actors.join(', '))}` : '') + `</div>` : '') +
+    Object.keys(byPhase).sort((a, b) => a - b).map(ph => `<div class="scn-p"><b>Phase ${+ph + 1}</b>` +
+      byPhase[ph].map(a => `<div class="scn-a"><em>${esc(a.actor || '')}</em> ${a.kind === 'says' ? 'says' : esc(a.kind)}` +
+        (a.what ? ` <a ${a.topic ? `data-go="${esc(a.topic)}"` : a.package ? `data-go="${esc(a.package)}"` : ''}>${esc(a.what)}</a>` : '') + `</div>`).join('') + `</div>`).join('') +
+    `<div class="empty-note">Read only for now: changing a scene's phases comes later.</div></div>`;
+  for (const a of card.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
+}
+{
+  const _show = showRecord;
+  showRecord = async (key, thing) => {
+    await _show(key, thing);
+    const b = $('rec-body') && $('rec-body').querySelector('.rc-head .badge');
+    if (key && b && b.textContent === 'SCEN') sceneCard(key);
+  };
+}

@@ -314,6 +314,16 @@ class Writer:
 
     def _header_data(self, count, next_id, old=None):
         out = [('HEDR', struct.pack('<fiI', HEADER_VERSION, count, next_id))]
+        h = getattr(self.edits, 'meta', {}).get('$header')
+        if h:                               # (Plugin details: author and description, as the CK's File > Data sets them)
+            self.author, self.description = h.get('author', self.author), h.get('description', self.description)
+            if old is not None:
+                old = [(t, b) for t, b in old if t not in ('CNAM', 'SNAM')]
+                at = next((n for n, (t, _b) in enumerate(old) if t not in ('HEDR', 'OFST', 'DELE')), len(old))
+                extra = [('CNAM', self.author.encode('cp1252', 'replace') + b'\0')]
+                if self.description:
+                    extra.append(('SNAM', self.description.encode('cp1252', 'replace') + b'\0'))
+                old[at:at] = extra
         if old is None:
             out.append(('CNAM', self.author.encode('cp1252', 'replace') + b'\0'))
             if self.description:
@@ -847,6 +857,7 @@ class Writer:
         with open(tmp, 'wb') as f:
             for chunk in self.tree.chunks():
                 f.write(chunk)
+        self._check_written(tmp)
         os.replace(tmp, self.path)
         seq = self._write_seq()
         voices = self._write_voices()
@@ -955,6 +966,28 @@ class Writer:
             os.makedirs(os.path.dirname(made_list), exist_ok=True)
             json.dump(sorted(made), open(made_list, 'w'))
         return n_written
+
+    def _check_written(self, tmp):
+        """The new file read back before it takes the old one's place (the community's rule for a safe save): it
+        parses as a plugin, every record and group in it reads, and it holds as many as were meant to be written.
+        Anything else and Save refuses, the old file untouched."""
+        want = sum(1 for _r in self.tree.records())
+        try:
+            p = tes4.PluginFile(tmp)
+            try:
+                got = 0
+                for rec, _path in p.walk():
+                    p.data(rec)                 # (each record's data, decompressed where it is: it has to read)
+                    got += 1
+            finally:
+                p.close()
+        except Exception as e:
+            os.remove(tmp)
+            raise CantSave('The new %s didn\'t read back (%s): nothing was changed. Please report this.' % (self.name, e))
+        if got != want:
+            os.remove(tmp)
+            raise CantSave('The new %s read back with %d records instead of %d: nothing was changed. Please report '
+                           'this.' % (self.name, got, want))
 
     def _write_seq(self):
         """Data\\SEQ\\<plugin>.seq: the form IDs (as this plugin numbers them) of its quests that start with the game,

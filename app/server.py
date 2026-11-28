@@ -27,6 +27,8 @@ import gamedata
 import schema
 import condfuncs
 import scripts
+import release
+import health
 import fragments
 import copy
 import vmad
@@ -1539,6 +1541,142 @@ def quest_map(key):
     return {'pins': pins, 'none': none}
 
 
+def scene_outline(key):
+    """A scene read as it plays: its quest, the actors (by their alias names), and each phase with what happens in
+    it (who says which line, a package, a timer). Read only for now."""
+    fid = GD.from_key(key)
+    i, rec = GD.forms[fid]
+    fields = list(tes4.iter_subrecords(GD.plugins[i].data(rec)))
+    g = lambda b: GD.to_global(i, struct.unpack('<I', b)[0]) if len(b) == 4 and struct.unpack('<I', b)[0] else 0
+    quest = next((g(b) for t, b in fields if t == 'PNAM'), 0)
+    # (the record's own PNAM, the last one, is its quest; actions' PNAMs, before it, are packages)
+    pnams = [g(b) for t, b in fields if t == 'PNAM']
+    quest = pnams[-1] if pnams else 0
+    alias_names = {}
+    if quest and GD.forms.get(quest, (0, None))[1] is not None and GD.forms[quest][1].tag == 'QUST':
+        for a in next((p['value'] for p in record_plain(GD.key(quest)) if p['kind'] == 'aliases'), []):
+            alias_names[a['id']] = a['name']
+    actors, actions, phases = [], [], 0
+    cur = None
+    in_action = False
+    for t, b in fields:
+        if t == 'HNAM' and not in_action:
+            phases += 0.5                   # (a phase starts and ends with an HNAM)
+        elif t == 'ALID' and not in_action:
+            actors.append(alias_names.get(struct.unpack('<i', b)[0], 'alias %d' % struct.unpack('<i', b)[0]))
+        elif t == 'ANAM':
+            if not in_action and len(b) == 2:
+                in_action = True
+                cur = {'kind': ['says', 'package', 'timer'][struct.unpack('<H', b)[0]] if struct.unpack('<H', b)[0] < 3 else 'action'}
+            else:
+                in_action = False
+                if cur:
+                    actions.append(cur)
+                cur = None
+        elif in_action and cur is not None:
+            if t == 'ALID':
+                a = struct.unpack('<i', b)[0]
+                cur['actor'] = alias_names.get(a, 'alias %d' % a)
+            elif t == 'SNAM' and len(b) == 4:
+                cur['start'] = struct.unpack('<I', b)[0]
+            elif t == 'ENAM' and len(b) == 4:
+                cur['end'] = struct.unpack('<I', b)[0]
+            elif t == 'DATA' and len(b) == 4 and g(b):
+                topic = g(b)
+                lines = []
+                for info in list(GD.topic_infos.get(topic, {}))[:2]:
+                    rows = next((p['value'] for p in record_plain(GD.key(info)) if p['kind'] == 'responses'), [])
+                    lines += [r['text'] for r in rows[:1]]
+                cur['topic'] = GD.key(topic)
+                cur['what'] = ' / '.join(x for x in lines if x) or GD.edid(topic)
+            elif t == 'PNAM' and g(b):
+                cur['what'] = GD.edid(g(b))
+                cur['package'] = GD.key(g(b))
+    return {'quest': GD.key(quest) if quest else '', 'quest_name': _rec_name(quest) if quest else '',
+            'actors': actors, 'phases': int(phases), 'actions': actions}
+
+
+# ---------- the Changes panel ("My mod" in MWWS): every unsaved change, by kind ----------
+def _cell_label(ck):
+    if not ck:
+        return ''
+    if ck.startswith('+C'):
+        pl = ED.places.get(ck.split('|')[0])
+        return (pl.get('name') or pl.get('edid') or ck) if pl else ck
+    try:
+        c = GD.from_key(ck)
+        return GD.name(c) or GD.edid(c) or ck
+    except (KeyError, ValueError):
+        return ck
+
+
+def changes_list():
+    """Every unsaved change, grouped: [{group, rows: [{key, label, sub, go: {kind, key}}]}]. go says how the page
+    shows it (a record, a thing in its cell, a place, ground)."""
+    groups = {}
+
+    def add(g, row):
+        groups.setdefault(g, []).append(row)
+    for k, e in ED.records.items():
+        key = k[1:]
+        if key.startswith('+R'):
+            add('New records', {'key': k, 'label': e.get('EDID') or _rec_name(_rfid(key)) or key,
+                                'sub': '%s · a copy of %s' % (e.get('_type'), GD.edid(GD.from_key(e['_from'])) or e['_from']),
+                                'go': {'kind': 'record', 'key': key}})
+        else:
+            f = GD.from_key(key)
+            add('Changed records', {'key': k, 'label': GD.edid(f) or _rec_name(f) or key,
+                                    'sub': '%s · %s' % (GD.forms[f][1].tag, ', '.join(sorted(p for p in e if not p.startswith('_')))[:80]),
+                                    'go': {'kind': 'record', 'key': key}})
+    for k, e in ED.refs.items():
+        f = GD.from_key(k)
+        what = 'removed' if e.get('removed') else 'moved' if 'p' in e else 'changed'
+        add('Things changed', {'key': k, 'label': _rec_name(_base_of(k)) if GD.forms[f][1].tag in ('REFR', 'ACHR') else k,
+                               'sub': '%s · %s' % (what, _cell_label(GD.key(GD.ref_cell[f])) if f in GD.ref_cell else ''),
+                               'go': {'kind': 'thing', 'key': k, 'cell': GD.key(GD.ref_cell[f]) if f in GD.ref_cell else ''}})
+    for k, e in ED.new.items():
+        b = e['base']
+        add('Things placed', {'key': k, 'label': _rec_name(_rfid(b)) if b.startswith('+R') else (GD.name(GD.from_key(b)) or GD.edid(GD.from_key(b))),
+                              'sub': _cell_label(e['cell']), 'go': {'kind': 'thing', 'key': k, 'cell': e['cell']}})
+    for k, pl in ED.places.items():
+        add('New places', {'key': k, 'label': pl.get('name') or pl.get('edid') or k, 'sub': pl.get('kind', ''),
+                           'go': {'kind': 'place', 'key': k}})
+    for k, e in ED.cellinfo.items():
+        add('Places renamed', {'key': k, 'label': e.get('name') or e.get('edid'), 'sub': _cell_label(k[1:]),
+                               'go': {'kind': 'place', 'key': k[1:]}})
+    for k in ED.land:
+        add('Ground', {'key': k, 'label': _cell_label(k[1:]) or k[1:], 'sub': 'ground shaped or painted',
+                       'go': {'kind': 'place', 'key': k[1:]}})
+    order = ['Things placed', 'Things changed', 'New places', 'Places renamed', 'Ground', 'New records', 'Changed records']
+    return {'groups': [{'group': g, 'rows': groups[g]} for g in order if g in groups], 'edits': ED.summary()}
+
+
+def changes_drop(body):
+    """Take changes back ({keys}): one Undo. A new record something still uses, or a new place, goes through its own
+    delete (which says what's in the way)."""
+    keys = body['keys']
+    simple = {}
+    for k in keys:
+        if k.startswith('%+R'):
+            if len(keys) == 1:
+                return record_delete({'key': k[1:]})
+            raise ValueError('Take new records out one at a time (each says what still uses it).')
+        if k.startswith('+C'):
+            if len(keys) == 1:
+                return delete_place({'id': k})
+            raise ValueError('Take new places out one at a time.')
+        simple[k] = None
+    ED.apply('Take back %d change%s' % (len(simple), '' if len(simple) == 1 else 's') if len(simple) > 1 else 'Take back a change', simple)
+    return {'edits': ED.summary()}
+
+
+def plugin_details(body):
+    """The plugin's author and description ({author, description}), written into its header at Save: one Undo."""
+    h = {'author': str(body.get('author', ''))[:500], 'description': str(body.get('description', ''))[:2000]}
+    ED.apply('Plugin details', {'$header': h})
+    return {'edits': ED.summary()}
+
+
 def topic_view(key):
     """A topic's responses, the unsaved ones and changes included: [{info, lines, conds (a short summary), new,
     changed}], in the order the game keeps them."""
@@ -1944,6 +2082,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(vmad_get(q['key']))
                 if u.path == '/api/quest/map':
                     return self.send(quest_map(q['key']))
+                if u.path == '/api/scene':
+                    return self.send(scene_outline(q['key']))
+                if u.path == '/api/release':
+                    if not ACTIVE:
+                        return self.send({'error': 'Save your work into a plugin first (File > Save).'}, code=400)
+                    info = release.summary(GD.data_dir, ACTIVE)
+                    info['header'] = ED.meta.get('$header')
+                    return self.send(info)
+                if u.path == '/api/health':
+                    return self.send({'findings': health.check(GD)})
+                if u.path == '/api/changes':
+                    return self.send(changes_list())
                 if u.path == '/api/topic':
                     return self.send(topic_view(q['key']))
                 if u.path == '/api/dialogue':
@@ -2009,6 +2159,12 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         body = json.loads(self.rfile.read(n) or b'{}')
         try:
+            if u.path == '/api/release/pack':
+                if not ACTIVE or GD is None:
+                    return self.send({'error': 'Save your work into a plugin first (File > Save).'}, code=400)
+                if ED:
+                    return self.send({'error': 'There are unsaved changes: Save first, so the pack has them.'}, code=400)
+                return self.send(release.pack(GD.data_dir, ACTIVE, str(body.get('version') or '1.0')))
             if u.path in ('/api/script/save', '/api/script/compile', '/api/scripts/unpack'):
                 try:
                     return self.send(script_post(u.path, body))
@@ -2028,7 +2184,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/dialogue/add': dialogue_add, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:

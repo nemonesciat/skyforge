@@ -46,12 +46,49 @@ FIDS = {
     'SPEL': dict(_COMMON, SPIT=(32,), MDOB=AT0, EFID=AT0, EFIT=None, CTDA='ctda', CIS1=None, CIS2=None),
     'ENCH': dict(_COMMON, ENIT=(28, 32), EFID=AT0, EFIT=None, CTDA='ctda', CIS1=None, CIS2=None),
     'SCRL': dict(_COMMON, SPIT=(32,), MDOB=AT0, EFID=AT0, EFIT=None, CTDA='ctda', CIS1=None, CIS2=None),
+    # leveled characters and spells, outfits, form lists, globals, keywords, classes
+    'LVLN': dict(_COMMON, LVLD=None, LVLF=None, LLCT=None, LVLO=(4,), MODL=None, MODT=None),
+    'LVSP': dict(_COMMON, LVLD=None, LVLF=None, LLCT=None, LVLO=(4,)),
+    'OTFT': dict(_COMMON, INAM='array'),
+    'FLST': dict(_COMMON, LNAM=AT0),
+    'GLOB': dict(_COMMON, FNAM=None, FLTV=None),
+    'KYWD': dict(_COMMON, CNAM=None),
+    'CLAS': dict(_COMMON),
+    # magic effects (form IDs in DATA where the game's 2,189 hold forms: checked offset by offset)
+    'MGEF': dict(_COMMON, MDOB=AT0, DATA=(8, 24, 32, 36, 72, 76, 92, 96, 100, 108, 116, 120, 124, 128, 132, 136),
+                 SNDD='pairs8at4', DNAM='lstring', CTDA='ctda', CIS1=None, CIS2=None, ESCE='array'),
+    # things in the world
+    'LIGH': dict(_COMMON, FNAM=None, SNAM=AT0),
+    'STAT': dict(_COMMON, DNAM=(4,), MNAM=None),
+    'DOOR': dict(_COMMON, SNAM=AT0, ANAM=AT0, BNAM=AT0, FNAM=None),
+    'ACTI': dict(_COMMON, DEST=None, DSTD=(8, 12), DSTF=None, DMDL=None, DMDT=None, DMDS='mods', PNAM=None,
+                 FNAM=None, KNAM=AT0, SNAM=AT0, VNAM=AT0, RNAM='lstring', WNAM=AT0),
+    'FLOR': dict(_COMMON, PNAM=None, RNAM='lstring', FNAM=None, PFIG=AT0, SNAM=AT0, PFPC=None),
+    'TREE': dict(_COMMON, PFIG=AT0, SNAM=AT0, PFPC=None, CNAM=None),
+    'APPA': dict(_COMMON, QUAL=None),
+    'FURN': dict(_COMMON, DEST=None, DSTD=(8, 12), DSTF=None, DMDL=None, DMDT=None, DMDS='mods', PNAM=None,
+                 FNAM=None, KNAM=AT0, MNAM=None, WBDT=None, NAM1=AT0, ENAM=None, NAM0=None, FNMK=AT0, FNPR=None,
+                 XMRK=None),
 }
 # the order a type's fields go in (xEdit's), so a field a record didn't have goes where the game expects it
 ORDER = {
     'NPC_': ('EDID VMAD OBND ACBS SNAM INAM VTCK TPLT RNAM DEST DSTD DSTF SPCT SPLO WNAM ANAM ATKR ATKD ATKE SPOR '
              'OCOR GWOR ECOR PRKZ PRKR COCT CNTO COED AIDT PKID KSIZ KWDA CNAM FULL SHRT DATA DNAM PNAM HCLF ZNAM '
              'GNAM NAM5 NAM6 NAM7 NAM8 CSDT CSDI CSDC CSCR DOFT SOFT DPLT CRIF FTST QNAM NAM9 NAMA TINI').split(),
+    # (the rest: as every record of the type in the game's plugins has them, worked out field by field)
+    'MGEF': 'EDID VMAD FULL MDOB KSIZ KWDA DATA SNDD DNAM CTDA'.split(),
+    'LIGH': 'EDID VMAD OBND MODL MODT FULL DATA FNAM SNAM'.split(),
+    'DOOR': 'EDID VMAD OBND FULL MODL MODT MODS SNAM ANAM BNAM FNAM'.split(),
+    'ACTI': 'EDID VMAD OBND FULL MODL MODT MODS DEST DSTD DMDL DMDT DMDS DSTF KSIZ KWDA PNAM SNAM VNAM RNAM WNAM FNAM KNAM'.split(),
+    'FLOR': 'EDID VMAD OBND FULL MODL MODT MODS PNAM RNAM FNAM PFIG SNAM PFPC'.split(),
+    'TREE': 'EDID OBND MODL MODT PFIG SNAM PFPC FULL CNAM'.split(),
+    'APPA': 'EDID OBND FULL QUAL DESC DATA'.split(),
+    'CLAS': 'EDID FULL DESC DATA'.split(),
+    'FURN': ('EDID VMAD OBND FULL MODL MODT MODS DEST DSTD DMDL DMDT DMDS DSTF KSIZ KWDA PNAM FNAM KNAM MNAM WBDT NAM1 '
+             'ENAM NAM0 FNMK FNPR XMRK').split(),
+    'STAT': 'EDID OBND MODL MODT MODS DNAM MNAM'.split(),
+    'LVLN': 'EDID OBND LVLD LVLF LLCT LVLO MODL MODT'.split(),
+    'LVSP': 'EDID OBND LVLD LVLF LLCT LVLO'.split(),
 }
 TYPES = tuple(FIDS)
 
@@ -158,9 +195,78 @@ SHOW['ENCH'] = [NAME, ('ENIT', [('cost', '<i', 0, 'Cost', 'int'),
                                 ('type', '<I', 20, 'Type', 'enum', {6: 'Enchantment', 12: 'Staff enchantment'}),
                                 ('base', '<I', 28, 'Base enchantment', 'fid'), ('worn', '<I', 32, 'Only on (list)', 'fid')]),
                 EFFECTS]
+LEVELED_HOW = ('LVLF', [('flags', '<B', 0, 'How it picks', 'flags', {1: 'From all levels up to the player\'s', 2: 'Each of the count', 4: 'Use all'})])
+SHOW['LVLN'] = [('LVLD', [('none', '<B', 0, 'Chance of nothing (%)', 'int')]), LEVELED_HOW,
+                ('LVLO', 'Entries', 'list', [('level', '<H', 0, 'Level', 'int'), ('item', '<I', 4, 'Character', 'fid'), ('count', '<H', 8, 'Count', 'int')])]
+SHOW['LVSP'] = [('LVLD', [('none', '<B', 0, 'Chance of nothing (%)', 'int')]), LEVELED_HOW,
+                ('LVLO', 'Entries', 'list', [('level', '<H', 0, 'Level', 'int'), ('item', '<I', 4, 'Spell', 'fid'), ('count', '<H', 8, 'Count', 'int')])]
+SHOW['OTFT'] = [('INAM', 'Wears', 'fids')]
+SHOW['FLST'] = [('LNAM', 'Forms', 'fids')]
+SHOW['GLOB'] = [('FNAM', [('kind', '<B', 0, 'Type', 'enum', {115: 'Short', 108: 'Long', 102: 'Float'})]),
+                ('FLTV', [('value', '<f', 0, 'Value', 'float')])]
+SHOW['KYWD'] = [('CNAM', [('r', '<B', 0, 'Red', 'int'), ('g', '<B', 1, 'Green', 'int'), ('b', '<B', 2, 'Blue', 'int')])]
+SHOW['CLAS'] = [NAME, ('DATA', [('teaches', '<b', 4, 'Trainer of', 'enum', dict([(-1, 'None')] + list(enumerate(SKILL_ORDER)))),
+                                ('maxtrain', '<B', 5, 'Trains up to', 'int'),
+                                ('hw', '<B', 32, 'Health weight', 'int'), ('mw', '<B', 33, 'Magicka weight', 'int'),
+                                ('sw', '<B', 34, 'Stamina weight', 'int'), ('bleed', '<f', 24, 'Bleedout at', 'float'),
+                                ('voice', '<I', 28, 'Voice points', 'int')] +
+                               [('w%d' % n, '<B', 6 + n, s + ' weight', 'int') for n, s in enumerate(SKILL_ORDER)]),
+                ('DESC', 'Description', 'lstring')]
+ARCHETYPES = {0: 'Value modifier', 1: 'Script', 2: 'Dispel', 3: 'Cure disease', 4: 'Absorb', 5: 'Dual value modifier',
+              6: 'Calm', 7: 'Demoralize', 8: 'Frenzy', 9: 'Disarm', 10: 'Command summoned', 11: 'Invisibility', 12: 'Light',
+              15: 'Lock', 16: 'Open', 17: 'Bound weapon', 18: 'Summon creature', 19: 'Detect life', 20: 'Telekinesis',
+              21: 'Paralysis', 22: 'Reanimate', 23: 'Soul trap', 24: 'Turn undead', 25: 'Guide', 26: 'Werewolf feed',
+              27: 'Cure paralysis', 28: 'Cure addiction', 29: 'Cure poison', 30: 'Concussion', 31: 'Value and parts',
+              32: 'Accumulate magnitude', 33: 'Stagger', 34: 'Peak value modifier', 35: 'Cloak', 36: 'Werewolf',
+              37: 'Slow time', 38: 'Rally', 39: 'Enhance weapon', 40: 'Spawn hazard', 41: 'Etherealize', 42: 'Banish',
+              43: 'Spawn scripted ref', 44: 'Disguise', 45: 'Grab actor', 46: 'Vampire lord'}
+MGEF_FLAGS = {0x1: 'Hostile', 0x2: 'Recover', 0x4: 'Detrimental', 0x10: 'No hit event', 0x100: 'Dispel with keywords',
+              0x200: 'No duration', 0x400: 'No magnitude', 0x800: 'No area', 0x1000: 'Effect persists',
+              0x4000: 'Gory visuals', 0x8000: 'Hidden', 0x20000: 'No recast', 0x200000: 'Power affects magnitude',
+              0x400000: 'Power affects duration', 0x4000000: 'Painless', 0x8000000: 'No hit effect',
+              0x10000000: 'No death dispel'}
+SHOW['MGEF'] = [NAME, ('DATA', [('flags', '<I', 0, 'Flags', 'flags', MGEF_FLAGS), ('cost', '<f', 4, 'Base cost', 'float'),
+                                ('archetype', '<I', 64, 'Archetype', 'enum', ARCHETYPES),
+                                ('av', '<i', 68, 'Actor value (number)', 'int'),
+                                ('skill', '<i', 12, 'School', 'enum', SKILLS), ('level', '<I', 40, 'Lowest skill level', 'int'),
+                                ('cast', '<I', 80, 'Cast', 'enum', CAST), ('delivery', '<I', 84, 'Delivery', 'enum', DELIVERY),
+                                ('item', '<I', 8, 'Goes with (summon, light…)', 'fid'),
+                                ('projectile', '<I', 72, 'Projectile', 'fid'), ('explosion', '<I', 76, 'Explosion', 'fid'),
+                                ('ability', '<I', 128, 'Equip ability', 'fid'), ('perk', '<I', 136, 'Perk to apply', 'fid'),
+                                ('hitshader', '<I', 32, 'Hit shader', 'fid'), ('castart', '<I', 92, 'Casting art', 'fid'),
+                                ('hitart', '<I', 96, 'Hit art', 'fid'), ('skillmult', '<f', 104, 'Skill use ×', 'float')]),
+                ('DNAM', 'Description', 'lstring'), ('KWDA', 'Keywords', 'fids')]
+SHOW['LIGH'] = [NAME, ('DATA', [('radius', '<I', 4, 'Radius', 'int'), ('r', '<B', 8, 'Red', 'int'), ('g', '<B', 9, 'Green', 'int'),
+                                ('b', '<B', 10, 'Blue', 'int'),
+                                ('flags', '<I', 12, 'Flags', 'flags', {0x1: 'Dynamic', 0x2: 'Can be carried', 0x4: 'Negative',
+                                                                       0x8: 'Flickers', 0x20: 'Off by default', 0x40: 'Flickers slowly',
+                                                                       0x80: 'Pulses', 0x400: 'Spotlight shadow',
+                                                                       0x800: 'Hemisphere shadow', 0x1000: 'Omni shadow',
+                                                                       0x2000: 'Portal-strict'}),
+                                ('falloff', '<f', 16, 'Falloff', 'float'), ('fov', '<f', 20, 'Field of view', 'float'),
+                                ('period', '<f', 28, 'Flicker period', 'float'), ('time', '<i', 0, 'Burns for (s, -1 always)', 'int'),
+                                ('value', '<I', 40, 'Value', 'int'), ('weight', '<f', 44, 'Weight', 'float')]),
+                ('FNAM', [('fade', '<f', 0, 'Fade', 'float')]), ('SNAM', 'Sound', 'fid')]
+SHOW['STAT'] = [('DNAM', [('angle', '<f', 0, 'Snow/dirt angle', 'float'), ('material', '<I', 4, 'Material', 'fid')])]
+SHOW['DOOR'] = [NAME, ('FNAM', [('flags', '<B', 0, 'Flags', 'flags', {0x2: 'Automatic', 0x4: 'Hidden', 0x8: 'Minimal use', 0x10: 'Sliding'})]),
+                ('SNAM', 'Open sound', 'fid'), ('ANAM', 'Close sound', 'fid'), ('BNAM', 'Loop sound', 'fid')]
+SHOW['ACTI'] = [NAME, ('RNAM', 'Activate text', 'lstring'), ('KNAM', 'Interaction keyword', 'fid'), ('SNAM', 'Sound', 'fid'),
+                ('VNAM', 'Activate sound', 'fid'), ('WNAM', 'Water', 'fid'), ('KWDA', 'Keywords', 'fids')]
+SEASONS = ('PFPC', [('spring', '<B', 0, 'Spring (%)', 'int'), ('summer', '<B', 1, 'Summer (%)', 'int'),
+                    ('fall', '<B', 2, 'Autumn (%)', 'int'), ('winter', '<B', 3, 'Winter (%)', 'int')])
+SHOW['FLOR'] = [NAME, ('PFIG', 'Gives', 'fid'), ('SNAM', 'Harvest sound', 'fid'), SEASONS, ('RNAM', 'Activate text', 'lstring')]
+SHOW['TREE'] = [NAME, ('PFIG', 'Gives', 'fid'), ('SNAM', 'Harvest sound', 'fid'), SEASONS]
+SHOW['APPA'] = [NAME, ('QUAL', [('quality', '<I', 0, 'Quality', 'enum', {0: 'Novice', 1: 'Apprentice', 2: 'Journeyman', 3: 'Expert', 4: 'Master'})]),
+                ('DATA', VALUE_WEIGHT), ('DESC', 'Description', 'lstring')]
+SHOW['FURN'] = [NAME, ('KNAM', 'Interaction keyword', 'fid'),
+                ('WBDT', [('bench', '<B', 0, 'Workbench', 'enum', {0: 'None', 1: 'Create object', 2: 'Smithing weapon', 3: 'Enchanting',
+                                                                   4: 'Enchanting experiment', 5: 'Alchemy', 6: 'Alchemy experiment',
+                                                                   7: 'Smithing armour'}),
+                          ('skill', '<b', 1, 'Uses skill', 'enum', SKILLS)]),
+                ('NAM1', 'Spell', 'fid'), ('KWDA', 'Keywords', 'fids')]
 LIST_COUNT = {'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SPLO': 'SPCT'}
 LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8}
-ONE_EACH = ('SPLO', 'PKID', 'PNAM')     # (fids lists held one form ID a field, not packed into one)
+ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM')     # (fids lists held one form ID a field, not packed into one)
 
 
 def editable(rtype):
@@ -339,7 +445,9 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             rows = value
             if spec[2] == 'fids':
                 ids = [struct.pack('<I', fid_of(k)) for k in rows]
-                new = [(tag, x) for x in ids] if tag in ONE_EACH else ([(tag, b''.join(ids))] if rows else [])
+                # (a packed list with no count field keeps an empty field if it had one: an empty outfit)
+                keep_empty = tag not in LIST_COUNT and any(t == tag for t, _b in fields)
+                new = [(tag, x) for x in ids] if tag in ONE_EACH else ([(tag, b''.join(ids))] if rows or keep_empty else [])
             else:
                 size = LIST_SIZE[tag]
                 old = [b for t, b in fields if t == tag]

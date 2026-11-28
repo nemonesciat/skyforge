@@ -28,7 +28,7 @@ function recordPlain(box, r){
       const id = `data-n="${n}"`;
       if (f.kind === 'text') return `<div class="rp-row${f.long ? ' long' : ''}"><span>${esc(f.label)}</span>` +
         (f.long ? `<textarea ${id} rows="4">${esc(f.value)}</textarea>` : `<input ${id} value="${esc(f.value)}">`) + `</div>`;
-      if (f.kind === 'int' || f.kind === 'float') return `<div class="rp-row"><span>${esc(f.label)}</span><input ${id} type="number" step="${f.kind === 'int' ? 1 : 'any'}" value="${f.value}"></div>`;
+      if (f.kind === 'int' || f.kind === 'float') return `<div class="rp-row"><span>${esc(f.label)}</span><input ${id} type="number" step="${f.kind === 'int' ? 1 : 'any'}" value="${f.kind === 'float' ? +(+f.value).toPrecision(7) : f.value}"></div>`;
       if (f.kind === 'enum') return `<div class="rp-row"><span>${esc(f.label)}</span><select ${id}>${f.choices.map(([v, l]) => `<option value="${v}" ${v === f.value ? 'selected' : ''}>${esc(l)}</option>`).join('')}${f.choices.some(([v]) => v === f.value) ? '' : `<option selected value="${f.value}">${f.value}</option>`}</select></div>`;
       if (f.kind === 'flags') return `<div class="rp-row flags"><span>${esc(f.label)}</span><div class="rp-flags">${f.choices.map(([v, l]) => `<label><input type="checkbox" ${id} data-bit="${v}" ${(f.value & v) ? 'checked' : ''}>${esc(l)}</label>`).join('')}</div></div>`;
       if (f.kind === 'fid') return `<div class="rp-row"><span>${esc(f.label)}</span><div class="rp-fid">` +
@@ -103,7 +103,8 @@ function recordPlain(box, r){
 }
 
 // ---------- new records: Duplicate (as the CK's Object Window has it), Delete ----------
-const EDITABLE = new Set('WEAP ARMO AMMO BOOK KEYM MISC SLGM LVLI COBJ CONT NPC_ ALCH INGR SPEL ENCH SCRL'.split(' '));  // (schema.py's)
+let EDITABLE = new Set();      // (the types schema.py knows, as the server says)
+get('/api/state').then(s => { EDITABLE = new Set(s.editable || []); });
 async function objectsChanged(select){
   const tree = await get('/api/objects'); drawTree(tree);
   if (S.kind) await showKind(S.kind);

@@ -176,7 +176,8 @@ def fname(i):
 
 def state():
     d = gamedata.find_data_dir()
-    return {'version': VERSION, 'data': d, 'loaded': [fname(i) for i in range(len(GD.plugins))] if GD else [],
+    return {'version': VERSION, 'data': d, 'editable': list(schema.SHOW),
+            'loaded': [fname(i) for i in range(len(GD.plugins))] if GD else [],
             'active': ACTIVE, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(),
             'recovery': recovery_found() if GD and not STATE['loading'] else None,
             'play': dict(playtest.STATE), **STATE}

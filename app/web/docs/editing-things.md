@@ -12,8 +12,8 @@
 
 ## Changing records
 
-- Open a record (an item, a leveled list, a recipe, a container, a character, a potion, a spell or an
-  enchantment) and the **Record** panel shows its
+- Open a record (an item, a leveled list, a recipe, a container, a character, a potion, a spell, an
+  enchantment, a magic effect, an outfit, a form list, a global, a class, a light, a door, furniture…) and the **Record** panel shows its
   fields in words. Each change is one Undo; Save writes it into your plugin.
 - To fill a link (a race, an enchantment, a list entry), pick the record in the **Object Window**, then click the
   pin or **Add**.

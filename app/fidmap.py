@@ -129,6 +129,8 @@ def field(rtype, tag, b, fn, lstring=None):
         return _fids_at(b, spec, fn)
     if spec == 'array':
         return _fids_at(b, range(0, len(b) - 3, 4), fn)
+    if spec == 'pairs8at4':                     # (MGEF SNDD: a type, then a sound)
+        return _fids_at(b, range(4, len(b) - 3, 8), fn)
     if spec == 'pairs8':
         return _fids_at(b, range(0, len(b) - 3, 8), fn)
     if spec == 'xtel':

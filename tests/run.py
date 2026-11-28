@@ -630,6 +630,60 @@ def test_place_new_record_before_save():
         p.close()
 
 
+def test_more_types_round_trip():
+    """The second batch of types: a leveled character's entries, an outfit and a form list grown, a global's value,
+    a magic effect's cost and flags, a light's radius and colour, a door's sound, a class's weights, a new keyword."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    edid_of = {}
+    for f in g.forms:
+        edid_of.setdefault(g.edid(f), f)
+    by = lambda e: edid_of[e]
+    plain = lambda f: {i['path']: i for i in server.record_plain(f)}
+    first = lambda t: next(f for f in g.forms if g.forms[f][1].tag == t and g.forms[f][0] == 0 and g.edid(f))
+    lvln, otft, flst, glob, mgef, ligh, door, clas, kywd = [first(t) for t in ('LVLN', 'OTFT', 'FLST', 'GLOB', 'MGEF', 'LIGH', 'DOOR', 'CLAS', 'KYWD')]
+    lydia, sword = g.key(by('HousecarlWhiterun')), g.key(by('IronSword'))
+    sets = {
+        lvln: {'LVLO': [{'level': 3, 'item': lydia, 'count': 1}]},
+        otft: {'INAM': [k for k, _n in plain(otft)['INAM']['value']] + [sword]},
+        flst: {'LNAM': [k for k, _n in plain(flst)['LNAM']['value']] + [sword]},
+        glob: {'FLTV.value': 42.5},
+        mgef: {'DATA.cost': 7.25, 'DATA.flags': plain(mgef)['DATA.flags']['value'] | 0x8000},
+        ligh: {'DATA.radius': 777, 'DATA.r': 12},
+        door: {'SNAM': g.key(next(f for f in g.forms if g.forms[f][1].tag == 'SNDR'))},
+        clas: {'DATA.hw': 9, 'DATA.w3': 4},
+    }
+    for f, s in sets.items():
+        server.record_edit({'key': g.key(f), 'set': s})
+    kw = server.record_new({'from': g.key(kywd)})['key']
+    server.record_edit({'key': kw, 'set': {'EDID': 'SkyforgeTestKeyword'}})
+    server.record_edit({'key': g.key(by('IronSword')), 'set': {'KWDA': [k for k, _n in plain(by('IronSword'))['KWDA']['value']] + [kw]}})
+    espwrite.Writer(g, server.ED, 'More.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'More.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    me = len(g2.plugins) - 1
+    for f, s in sets.items():
+        assert g2.forms[f][0] == me, g.edid(f)
+        p2 = {i['path']: i for i in server.record_plain(f)}
+        for path, v in s.items():
+            got = p2[path]['value']
+            if isinstance(got, list):
+                got = [x['item'][0] if isinstance(x, dict) and 'item' in x else x[0] if isinstance(x, list) else x for x in got]
+                v = [x['item'] if isinstance(x, dict) else x for x in v]
+            assert got == v, (g.edid(f), path, got, v)
+    new_kw = next(f for f in g2.forms if g2.edid(f) == 'SkyforgeTestKeyword')
+    assert g2.key(new_kw) in [k for k, _n in {i['path']: i for i in server.record_plain(by('IronSword'))}['KWDA']['value']]
+    for p in g2.plugins:
+        p.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

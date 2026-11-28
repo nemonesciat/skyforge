@@ -276,6 +276,12 @@ function recent(id, name){
 // back: false not to keep where the view was for Back (Alt+←)}
 async function openCellView(id, opts){
   opts = opts || {};
+  // (still reading the game: say so, and open it the moment the game is read, instead of doing nothing)
+  if (!S.state || S.state.loading || !S.state.forms){
+    S.reopenAfterLoad = id;
+    toast('Still reading the game: it opens as soon as that\'s done', 'info', 5000);
+    return;
+  }
   if (S.openCell && opts.back !== false && W.cam){
     (S.history = S.history || []).push({id: S.openCell, p: W.cam.position.toArray(), yaw: W.yaw, pitch: W.pitch});
     if (S.history.length > 30) S.history.shift();

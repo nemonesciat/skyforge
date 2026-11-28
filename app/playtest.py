@@ -5,9 +5,13 @@ No scripts. Skyrim runs one console command at its main menu (Skyrim.ini, [Gener
 - Skyforge Play.esp (light), beside your plugin in Data: the open cell's arrival marker (COCMarkerHeading) moved to
   the spot you chose, or one added there; an outside cell without an editor ID gets one, so `coc` can find it; for
   Give it to me, the item lying where you arrive.
-- skyforgeplay.txt (in the game's folder and in Data: Skyrim looks in one or the other): the toggles you ticked
-  (tgm, tdetect, tcl, tai, tmm 1, the hour), `load "<save>"` to play as a saved character, then `coc <cell>`.
-- Skyrim.ini's start-up command set to `bat skyforgeplay`; plugins.txt with your plugin and the play plugin on.
+- Skyrim.ini [General]: a new character: sStartingCell=<cell> (the game's developer setting: a new game starts in
+  that cell, at its arrival marker, past the title screen and the opening; tried 28 Nov 2026: sStartingConsoleCommand
+  alone did nothing at the title). A saved character: you load it, and the start-up command takes you there.
+- skyforgeplay.txt (in the game's folder and in Data: Skyrim looks in one or the other), run as the start-up
+  command (sStartingConsoleCommand=bat skyforgeplay): the toggles you ticked (tgm, tdetect, tcl, tai, tmm 1), `coc
+  <cell>` for a saved character, the hour.
+- plugins.txt with your plugin and the play plugin on.
 Then it starts the game: through skse64_loader.exe when the SKSE there matches the game's version, else Steam.
 When the game closes, Skyrim.ini and plugins.txt are put back exactly as they were and the files above removed.
 What to put back is kept on disk (play-restore.json), so a Skyforge closed meanwhile tidies up next time it starts.
@@ -195,31 +199,35 @@ def restore_if_left():
 
 # ---------- writing the start ----------
 
-def _set_ini(command):
-    """Skyrim.ini's [General] sStartingConsoleCommand (added when missing; '' takes it out)."""
+def _set_ini(keys):
+    """Skyrim.ini's [General] keys set (added when missing): {'sStartingCell': 'WhiterunBanneredMare', ...}."""
     path = ini_path()
-    text = (_read(path) or b'').decode('utf-8', 'replace')
-    lines = text.splitlines()
-    out, in_general, done = [], False, False
+    lines = (_read(path) or b'').decode('utf-8', 'replace').splitlines()
+    low = {k.lower(): k for k in keys}
+    out, in_general, done = [], False, set()
+
+    def rest():
+        for k, v in keys.items():
+            if k.lower() not in done:
+                out.append('%s=%s' % (k, v))
+                done.add(k.lower())
     for ln in lines:
-        s = ln.strip()
-        if s.startswith('['):
-            if in_general and not done and command:
-                out.append('sStartingConsoleCommand=' + command)
-                done = True
-            in_general = s.lower() == '[general]'
-        elif in_general and s.lower().startswith('sstartingconsolecommand='):
-            if command and not done:
-                out.append('sStartingConsoleCommand=' + command)
-                done = True
+        st = ln.strip()
+        if st.startswith('['):
+            if in_general:
+                rest()
+            in_general = st.lower() == '[general]'
+        elif in_general and '=' in st and st.split('=', 1)[0].strip().lower() in low:
+            k = st.split('=', 1)[0].strip().lower()
+            if k not in done:
+                out.append('%s=%s' % (low[k], keys[low[k]]))
+                done.add(k)
             continue
         out.append(ln)
-    if command and not done:
-        if not any(l.strip().lower() == '[general]' for l in lines):
-            out = ['[General]'] + out
-            out.insert(1, 'sStartingConsoleCommand=' + command)
-        else:
-            out.append('sStartingConsoleCommand=' + command)
+    if in_general:
+        rest()
+    if len(done) < len(keys):
+        out = ['[General]'] + ['%s=%s' % (k, v) for k, v in keys.items() if k.lower() not in done] + out
     with open(path, 'w', encoding='utf-8', newline='\r\n') as f:
         f.write('\n'.join(out) + '\n')
 
@@ -305,19 +313,26 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
             edid = play_plugin(gd, data_dir, cell, p, give)
             made.append(os.path.join(data_dir, PLAY_PLUGIN))
             on.append(PLAY_PLUGIN)
+            # A new character: the game's own developer setting starts a new game in that cell, past the title
+            # screen and the opening (sStartingCell, at the cell's arrival marker the play plugin put at the spot).
+            # A saved one: you load it from the menu; the start-up command then takes you there.
             lines = [TOGGLES[k] for k in ('god', 'unseen', 'noclip', 'noai', 'map') if options.get(k)]
+            keys = {}
             if options.get('save'):
-                lines.append('load "%s"' % options['save'])
-            lines.append('coc ' + edid)
+                lines.append('coc ' + edid)
+            else:
+                keys['sStartingCell'] = edid
             if options.get('hour') not in (None, ''):
                 lines.append('set gamehour to %s' % float(options['hour']))
-            text = '\r\n'.join(lines) + '\r\n'
-            for folder in (gdir, data_dir):          # (Skyrim looks for it in one or the other)
-                path = os.path.join(folder, BAT)
-                with open(path, 'w', encoding='cp1252', newline='') as f:
-                    f.write(text)
-                made.append(path)
-            command = 'bat ' + os.path.splitext(BAT)[0]
+            if lines:
+                text = '\r\n'.join(lines) + '\r\n'
+                for folder in (gdir, data_dir):          # (Skyrim looks for it in one or the other)
+                    path = os.path.join(folder, BAT)
+                    with open(path, 'w', encoding='cp1252', newline='') as f:
+                        f.write(text)
+                    made.append(path)
+                keys['sStartingConsoleCommand'] = 'bat ' + os.path.splitext(BAT)[0]
+            command = keys
         with open(RESTORE, encoding='utf-8') as f:
             keep = json.load(f)
         keep['made'] = made
@@ -338,4 +353,4 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
         raise
     STATE.update(running=True, phase='starting', started=time.time())
     threading.Thread(target=_watch, daemon=True).start()
-    return {'via': via, 'bat': mode == 'here'}
+    return {'via': via, 'saved': bool(options.get('save')) and mode == 'here'}

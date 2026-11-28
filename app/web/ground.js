@@ -84,6 +84,11 @@ addEventListener('keydown', e => {
     gbSave(); gbDraw();
   }
   if (e.key === 'Escape' && GB.ramp){ gbRampClear(); gbDraw(); }
+  // U: show or hide (in game) the quarter of ground under the brush, without reaching for the card
+  if ((e.key === 'u' || e.key === 'U') && !e.ctrlKey && !e.altKey && GB.hoverPoint){
+    const at = gbQuarterAt(GB.hoverPoint);
+    if (at && at.c.data.cell){ e.preventDefault(); gbHideToggle(at.c, at.q); }
+  }
 });
 // (leaving the outside closes the card)
 (() => { const _leave = leaveOutside; leaveOutside = () => { if (GB.on) groundOff(); _leave(); }; })();
@@ -345,7 +350,11 @@ function gbRing(e){
     GB.ring.renderOrder = 10; W.scene.add(GB.ring);
   }
   if (!h){ GB.ring.visible = false; return; }
-  gbHideRow(h.point);
+  // (the card's row follows the brush only once it rests, so crossing other ground on the way to the button
+  // doesn't change which quarter it means)
+  GB.hoverPoint = h.point.clone();
+  clearTimeout(GB.rowTimer);
+  GB.rowTimer = setTimeout(() => gbHideRow(GB.hoverPoint), 350);
   const pts = [], R = GB.tool === 'ramp' ? GB.size / 2 : GB.size;
   for (let i = 0; i < 64; i++){
     const a = i / 64 * Math.PI * 2, x = h.point.x + Math.cos(a) * R, y = h.point.y + Math.sin(a) * R;
@@ -383,6 +392,7 @@ function gbHideRow(p){
   row.dataset.at = key;
   if (!at || !at.c.data.cell){ row.innerHTML = ''; return; }
   const hidden = (at.c.data.land.hide >> at.q) & 1;
+  row.title = 'U: switch it without the card · right-click the ground: the same';
   row.innerHTML = `<span>In game</span><b title="${hidden ? 'The game leaves this quarter of the cell undrawn (street meshes of the city stand in for it); you still walk on it' : 'The game draws the ground here'}">${hidden ? 'hidden' : 'shown'}</b>` +
     `<button data-hide>${hidden ? 'Show it' : 'Hide it'}</button>`;
   row.querySelector('[data-hide]').onclick = () => gbHideToggle(at.c, at.q);
@@ -391,9 +401,27 @@ async function gbHideToggle(c, q){
   const L = c.data.land, was = L.hide || 0, now = was ^ (1 << q);
   L.hide = now; c.groundTouched = true;
   landRebuild(c);
-  $('gb-hide').dataset.at = '';
+  if ($('gb-hide')){ $('gb-hide').dataset.at = ''; if (GB.hoverPoint) gbHideRow(GB.hoverPoint); }
   try {
     await send('/api/land', {label: (now & (1 << q)) ? 'Hide the ground' : 'Show the ground', cells: [{cell: c.data.cell, land: L}], moves: []});
     toast((now & (1 << q)) ? 'The game will not draw the ground in this quarter of the cell' : 'The game will draw the ground in this quarter of the cell: the street meshes may sit on or under it', 'ok');
   } catch (e){ L.hide = was; landRebuild(c); }
 }
+
+// right-click on the ground, outside: show or hide it there in game (the Ground card needn't be open)
+(() => {
+  const _entries = viewEntries;
+  viewEntries = function(key, point){
+    const E = _entries(key, point);
+    if (OUT.world && point && !key){
+      const at = gbQuarterAt(point);
+      if (at && at.c.data.cell){
+        const hidden = ((at.c.data.land.hide || 0) >> at.q) & 1;
+        E.push({label: hidden ? 'Show the ground here in game' : 'Hide the ground here in game', icon: hidden ? 'eye' : 'ghost',
+                group: 'Ground', gicon: 'terrain', key: GB.on ? 'U' : undefined, quick: hidden ? true : undefined,
+                run: () => gbHideToggle(at.c, at.q)});
+      }
+    }
+    return E;
+  };
+})();

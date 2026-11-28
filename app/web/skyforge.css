@@ -490,3 +490,9 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 .tpc-r:hover{background:var(--hover)}
 .tpc-r.new{border-color:var(--accent)}
 .tpc-r small{display:block;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.qm-row{font-size:12px;padding:2px 4px;border-radius:4px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qm-row:hover{background:var(--hover)}
+.qm-row span{color:var(--muted)} .qm-row em{font-style:normal;color:var(--muted);font-size:11px}
+.qm-row .qm-o{color:var(--accent)}
+.qmap-card button{margin-bottom:5px}

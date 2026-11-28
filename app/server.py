@@ -1475,6 +1475,70 @@ def dialogue_add(body):
     return {'edits': ED.summary(), 'info': info, 'topic': topic}
 
 
+# ---------- quests on the world map: where a quest's aliases point ----------
+_placed = {}        # {id(GD): {base: [placed references]}} for people (ACHR), built when first asked
+
+
+def _placed_people():
+    if id(GD) not in _placed:
+        _placed.clear()
+        idx = _placed[id(GD)] = {}
+        for ref in GD.ref_cell:
+            i, rec = GD.forms[ref]
+            if rec.tag == 'ACHR':
+                b = GD.plugins[i].fields(rec).get('NAME')
+                if b and len(b) == 4:
+                    idx.setdefault(GD.to_global(i, struct.unpack('<I', b)[0]), []).append(ref)
+    return _placed[id(GD)]
+
+
+def _where_ref(ref):
+    """{world, p: [x, y]} for a reference outside, or {inside: the cell's name} for one in an interior."""
+    cell = GD.ref_cell.get(ref)
+    if cell is None:
+        return None
+    world = GD.ext_cells.get(cell)
+    if world is None:
+        world = next((w for w, c in GD.world_persistent.items() if c == cell), None)
+    st = _game_state(GD.key(ref))
+    if world is None:
+        return {'inside': GD.name(cell) or GD.edid(cell), 'cell': GD.key(cell)}
+    return {'world': GD.key(world), 'p': st['p'][:2]}
+
+
+def quest_map(key):
+    """Pins for a quest's aliases: a forced reference where it stands, a unique actor where they're placed, a
+    location at its map marker; each objective's map markers name the objective. {'pins': [{label, alias, world, p}
+    or {label, alias, inside}], 'none': aliases that can't be placed (filled by conditions, events…)}."""
+    plain = {p['path']: p for p in record_plain(key)}
+    aliases = plain['ALST']['value'] if 'ALST' in plain else []
+    objectives = plain['QOBJ']['value'] if 'QOBJ' in plain else []
+    marks = {}
+    for ob in objectives:
+        for tg in ob['targets']:
+            marks.setdefault(tg['alias'], []).append(ob['text'] or 'Objective %d' % ob['index'])
+    pins, none = [], []
+    for a in aliases:
+        what = (a.get('f') or {}).get('what')
+        refs = []
+        if a['fill'] == 'forced' and what:
+            refs = [GD.from_key(what[0])]
+        elif a['fill'] == 'unique' and what and not what[0].startswith('+'):
+            refs = _placed_people().get(GD.from_key(what[0]), [])[:3]
+        elif a['fill'] == 'location' and what and not what[0].startswith('+'):
+            mn = GD.fields(GD.from_key(what[0])).get('MNAM')
+            if mn and len(mn) == 4:
+                i = GD.forms[GD.from_key(what[0])][0]
+                refs = [GD.to_global(i, struct.unpack('<I', mn)[0])]
+        got = [w for w in (_where_ref(r) for r in refs if r in GD.forms) if w]
+        if not got:
+            none.append({'alias': a['name'] or str(a['id']), 'fill': a['fill']})
+        for w in got:
+            pins.append(dict(w, alias=a['name'] or str(a['id']), label=(what[1] if what and what[1] else a['name']),
+                             objectives=marks.get(a['id'], [])))
+    return {'pins': pins, 'none': none}
+
+
 def topic_view(key):
     """A topic's responses, the unsaved ones and changes included: [{info, lines, conds (a short summary), new,
     changed}], in the order the game keeps them."""
@@ -1878,6 +1942,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(object_tree())
                 if u.path == '/api/vmad':
                     return self.send(vmad_get(q['key']))
+                if u.path == '/api/quest/map':
+                    return self.send(quest_map(q['key']))
                 if u.path == '/api/topic':
                     return self.send(topic_view(q['key']))
                 if u.path == '/api/dialogue':

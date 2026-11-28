@@ -275,3 +275,43 @@ async function fragEditor(box, r, st, li, redraw){
     else if (e.key === 'Tab'){ e.preventDefault(); ta.setRangeText('\t', ta.selectionStart, ta.selectionEnd, 'end'); ta.oninput(); }
   };
 }
+
+// ---------- a quest on the world map: its aliases' places as pins (server quest_map) ----------
+async function questMapCard(key){
+  const body = $('rec-body');
+  let m;
+  try { m = await get('/api/quest/map?key=' + encodeURIComponent(key)); } catch (e) { return; }
+  if (!m || m.error) return;
+  let card = body.querySelector('.qmap-card');
+  if (!card){
+    card = document.createElement('div');
+    card.className = 'card qmap-card';
+    const first = body.querySelector('#rc-plain');
+    first ? body.insertBefore(card, first) : body.appendChild(card);
+  }
+  const out = m.pins.filter(p => p.world), inside = m.pins.filter(p => p.inside);
+  card.innerHTML = `<h5>${icon('map')}Where it happens <em>${m.pins.length}</em></h5><div class="cb">` +
+    (out.length ? `<button data-act="map">${icon('map')} Show on the world map</button>` : '') +
+    m.pins.map((p, i) => `<div class="qm-row" data-i="${i}"><b>${esc(p.alias)}</b> <span>${esc(p.label || '')}</span>` +
+      (p.inside ? ` <em>inside ${esc(p.inside)}</em>` : '') + (p.objectives.length ? ` <em class="qm-o">${esc(p.objectives.join(' · '))}</em>` : '') + `</div>`).join('') +
+    (m.none.length ? `<div class="empty-note">Not placed ahead of time: ${esc(m.none.map(n => n.alias).join(', '))}</div>` : '') + `</div>`;
+  const map = card.querySelector('[data-act=map]');
+  if (map) map.onclick = async () => {
+    MAP.pins = out;
+    await mapOpen(out[0].world);
+    MAP.cx = out[0].p[0]; MAP.cy = out[0].p[1]; mapDraw();
+  };
+  for (const r of card.querySelectorAll('.qm-row')) r.onclick = async () => {
+    const p = m.pins[+r.dataset.i];
+    if (p.inside) return openCellView(p.cell);
+    MAP.pins = out; await mapOpen(p.world); MAP.cx = p.p[0]; MAP.cy = p.p[1]; MAP.z = Math.max(MAP.z, 0.08); mapDraw();
+  };
+}
+{
+  const _show = showRecord;
+  showRecord = async (key, thing) => {
+    await _show(key, thing);
+    const b = $('rec-body') && $('rec-body').querySelector('.rc-head .badge');
+    if (key && b && b.textContent === 'QUST') questMapCard(key);
+  };
+}

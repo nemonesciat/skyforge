@@ -80,6 +80,16 @@ function mapDraw(){
         g.fillStyle = hot ? '#fff' : '#f2ead8'; g.fillText(m.name, sx + 7, sy);
       }
     }
+    // a quest's pins (quests.js: Show on the world map), in blue, named
+    for (const pin of MAP.pins || []){
+      if (pin.world !== MAP.world) continue;
+      const [sx, sy] = m2s(pin.p[0], pin.p[1]);
+      g.fillStyle = pin.objectives.length ? '#7fd1ff' : '#a9c4d8'; g.strokeStyle = '#000c'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(sx, sy - 7); g.lineTo(sx + 6, sy); g.lineTo(sx, sy + 7); g.lineTo(sx - 6, sy); g.closePath(); g.fill(); g.stroke();
+      const label = pin.label + (pin.objectives.length ? ' · ' + pin.objectives[0] : '');
+      g.font = '600 12px Inter, sans-serif'; g.lineWidth = 3; g.strokeStyle = '#000d'; g.strokeText(label, sx + 9, sy);
+      g.fillStyle = '#dff3ff'; g.fillText(label, sx + 9, sy); g.font = '12px Inter, sans-serif';
+    }
     // the camera, when it's in this world
     if (OUT.world === MAP.world){
       const [sx, sy] = m2s(W.cam.position.x, W.cam.position.y);

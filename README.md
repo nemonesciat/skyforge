@@ -6,9 +6,14 @@ A Skyrim Special Edition editor in the spirit of
 places, land, items, people and quests in 3D and on a map, and saves your work as a plugin (.esp / .esl) the game
 loads like any other mod.
 
-**Status: first draft, read-only.** It reads the game and shows it the way the Creation Kit lays it out: File → Data
+**Status: first draft.** It reads the game and shows it the way the Creation Kit lays it out: File → Data
 (choose plugins and the active file), the Object Window, the Cell View, a 3D Render Window and each record's fields.
-Editing and Save come next. The plan is in `docs/skyforge-plan.md`.
+In the Render Window you can move, rotate, scale, duplicate (Ctrl+D) and delete things, place new ones (drag a
+record from the Object Window), undo and redo, and **Save** (Ctrl+S) into the active file in Data, or a new plugin
+when there's none. The previous copy of a plugin is kept in `backups/` first. The plan is in `docs/skyforge-plan.md`.
+
+Saving writes into the game's Data folder as the Creation Kit does, but doesn't switch the plugin on: tick it in
+your mod manager or the game's launcher.
 
 ## Starting it
 

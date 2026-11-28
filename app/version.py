@@ -1,2 +1,2 @@
 """Skyforge's version: shown in Help > About and in problem reports."""
-VERSION = '0.1.0-draft1'
+VERSION = '0.2.0-draft2'

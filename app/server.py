@@ -18,6 +18,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import bsa
 import dds
+import edits
+import espwrite
 import gamedata
 import nif
 import tes4
@@ -28,6 +30,7 @@ PORT = 8781
 
 GD = None                   # gamedata.GameData of what's loaded
 ACTIVE = None               # the active file's name (the plugin edits go into), or None
+ED = edits.Edits()          # what's changed since the last Save
 STATE = {'loading': False, 'error': '', 'progress': ''}
 _lock = threading.RLock()
 _meshes = {}
@@ -114,7 +117,7 @@ def data_files(data_dir):
 def load(names, active=None):
     """Load these plugins (their masters added, in Data dialog order) with one as the active file. In the
     background: STATE says how it goes."""
-    global GD, ACTIVE
+    global GD, ACTIVE, ED
     data_dir = gamedata.find_data_dir()
     want = {n.lower() for n in names}
     if active:
@@ -135,6 +138,7 @@ def load(names, active=None):
         gd = gamedata.GameData(data_dir, order)
         with _lock:
             GD, ACTIVE = gd, active
+            ED = edits.Edits()
             _meshes.clear()
         STATE.update(progress='Loaded %d files, %d forms in %.0fs' % (len(order), len(gd.forms), time.time() - t))
     except Exception as e:
@@ -153,8 +157,8 @@ def fname(i):
 
 def state():
     d = gamedata.find_data_dir()
-    return {'version': VERSION, 'data': d, 'loaded': [fname(i) for i in range(len(GD.plugins))] if GD else [], 'active': ACTIVE,
-            'forms': len(GD.forms) if GD else 0, **STATE}
+    return {'version': VERSION, 'data': d, 'loaded': [fname(i) for i in range(len(GD.plugins))] if GD else [],
+            'active': ACTIVE, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(), **STATE}
 
 
 def is_marker(btype, edid, model):
@@ -171,46 +175,160 @@ def light_of(fid):
     return {'radius': radius, 'color': [r, g, b], 'off': bool(flags & 0x20), 'negative': bool(flags & 0x4)}
 
 
-def thing(r):
-    btype, edid, name, model = GD.describe(r['base'])
-    t = {'key': GD.key(r['ref']), 'bkey': GD.key(r['base']), 'base': edid, 'type': btype, 'name': name,
-         'model': GD.model_path(btype, model) if model else '', 'p': list(r['pos']) + list(r['rot']),
-         's': r['scale'], 'marker': is_marker(btype, edid, model), 'state': ''}
+def thing(key, base, p, s, state='', leads=False, cell=None):
+    """A placed thing as the Render Window draws it."""
+    btype, edid, name, model = GD.describe(base)
+    t = {'key': key, 'bkey': GD.key(base), 'base': edid, 'type': btype, 'name': name,
+         'model': GD.model_path(btype, model) if model else '', 'p': [float(v) for v in p], 's': s,
+         'marker': is_marker(btype, edid, model), 'state': state}
+    if cell:
+        t['cell'] = cell
     if btype in ACTORS:
         t['actor'] = True
     if btype == 'LIGH':
-        t['light'] = light_of(r['base'])
-    if r['leads']:
+        t['light'] = light_of(base)
+    if leads:
         t['door'] = True
     return t
 
 
+def drawable(base):
+    btype, _e, _n, model = GD.describe(base)
+    return bool(model) or btype in ACTORS or btype == 'LIGH'
+
+
 def cell_things(fid):
+    """The cell's references with the unsaved edits laid over them, and the ones placed since."""
     out = []
+    ckey = GD.key(fid)
     for r in GD.refs(fid):
-        if r['base'] not in GD.forms or not r['pos']:
+        if r['base'] not in GD.forms or not r['pos'] or not drawable(r['base']):
             continue
-        btype, _e, _n, model = GD.describe(r['base'])
-        if not model and btype not in ACTORS and btype != 'LIGH':
-            continue
-        out.append(thing(r))
+        key = GD.key(r['ref'])
+        e = ED.refs.get(key)
+        if e:
+            out.append(thing(key, r['base'], e['p'], e['s'], 'removed' if e.get('removed') else 'moved',
+                             r['leads'], ckey))
+        else:
+            out.append(thing(key, r['base'], list(r['pos']) + list(r['rot']), r['scale'], '', r['leads'], ckey))
+    for key, e in ED.new.items():
+        if e['cell'] == ckey:
+            out.append(thing(key, GD.from_key(e['base']), e['p'], e['s'], 'new', False, ckey))
     return out
+
+
+def cell_block(fid):
+    """The cells the Render Window shows for a cell: itself, and outside the eight round it."""
+    world = GD.ext_cells.get(fid)
+    if world is None:
+        return [fid]
+    x, y = GD.cell_grid(fid)
+    grid = GD.grid(world)
+    return [fid] + [grid[(x + dx, y + dy)] for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                    if (dx or dy) and (x + dx, y + dy) in grid]
 
 
 def cell(key):
     fid = GD.from_key(key)
-    things = cell_things(fid)
+    things = []
+    for c in cell_block(fid):
+        things += cell_things(c)
     world = GD.ext_cells.get(fid)
-    if world is not None:               # an exterior: its neighbours too, as the Render Window loads a block
-        x, y = GD.cell_grid(fid)
-        grid = GD.grid(world)
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                c = grid.get((x + dx, y + dy))
-                if c is not None and c != fid:
-                    things += cell_things(c)
     return {'id': key, 'edid': GD.edid(fid), 'name': GD.name(fid), 'interior': fid in GD.interiors,
             'world': GD.key(world) if world is not None else None, 'things': things}
+
+
+# ---------- editing (edits.py) and Save (espwrite.py) ----------
+
+def _game_state(key):
+    """A reference as the load order has it: its full edit state."""
+    fid = GD.from_key(key)
+    i, rec = GD.forms[fid]
+    f = GD.plugins[i].fields(rec)
+    v = struct.unpack_from('<6f', f['DATA'])
+    s = struct.unpack_from('<f', f['XSCL'])[0] if 'XSCL' in f else 1.0
+    return {'p': list(v), 's': s, 'removed': False}
+
+
+def edit(body):
+    """Moves, turns, rescales and removals from the Render Window: [{key, p?, s?, removed?}], one undo step."""
+    changes = {}
+    for c in body['changes']:
+        key = c['key']
+        cur = ED.get(key)
+        if key.startswith('+'):
+            if cur is None:
+                continue
+            changes[key] = None if c.get('removed') else dict(cur, p=c.get('p', cur['p']), s=c.get('s', cur['s']))
+        else:
+            if GD.from_key(key) not in GD.ref_cell:
+                raise ValueError('%s is not a placed reference' % key)
+            cur = cur or _game_state(key)
+            changes[key] = dict(cur, p=c.get('p', cur['p']), s=c.get('s', cur['s']),
+                                removed=c.get('removed', cur.get('removed', False)))
+    ED.apply(body.get('label', 'Edit'), changes)
+    return {'edits': ED.summary()}
+
+
+def place(body):
+    """New references of a base, in the open cell (outside: the grid cell each lands in)."""
+    opened = GD.from_key(body['cell'])
+    world = GD.ext_cells.get(opened)
+    changes, keys = {}, []
+    for it in body['items']:
+        base = GD.from_key(it['base'])
+        if base not in GD.forms or GD.forms[base][1].tag not in gamedata.MODEL_TYPES | ACTORS:
+            raise ValueError('%s can\'t be placed in the world' % it['base'])
+        c = opened
+        if world is not None:
+            x, y = int(it['p'][0] // GD.CELL_SIZE), int(it['p'][1] // GD.CELL_SIZE)
+            c = GD.grid(world).get((x, y))
+            if c is None:
+                raise ValueError('There\'s no cell at %d, %d to put it in.' % (x, y))
+        k = ED.new_key()
+        changes[k] = {'base': it['base'], 'cell': GD.key(c), 'p': [float(v) for v in it['p']],
+                      's': float(it.get('s', 1.0))}
+        keys.append(k)
+    ED.apply(body.get('label', 'Place'), changes)
+    return {'keys': keys, 'edits': ED.summary()}
+
+
+def undo_redo(which):
+    got = ED.do_undo() if which == 'undo' else ED.do_redo()
+    return {'did': got[0] if got else None, 'edits': ED.summary()}
+
+
+def save(body):
+    """Write the edits into the active file (a new one named in body when there's none), then load the game again
+    with it. The page's edits start empty after."""
+    global ED
+    name = ACTIVE or (body.get('name') or '').strip()
+    if not name:
+        raise espwrite.CantSave('Name the new plugin to save into.')
+    if not name.lower().endswith(('.esp', '.esl')):
+        name += '.esp'
+    if os.path.basename(name) != name or any(ch in name for ch in '<>:"/\\|?*'):
+        raise espwrite.CantSave('"%s" isn\'t a file name the game can load.' % name)
+    data_dir = gamedata.find_data_dir()
+    low = name.lower()
+    if not ACTIVE and os.path.exists(os.path.join(data_dir, name)):
+        raise espwrite.CantSave('%s is already in Data. Choose it as the active file in File > Data to add to it, '
+                                'or pick another name.' % name)
+    if low in (n.lower() for n in gamedata.official_plugins(data_dir)):
+        raise espwrite.CantSave('%s is one of the game\'s own files.' % name)
+    w = espwrite.Writer(GD, ED, name, data_dir, light=bool(body.get('light')) or low.endswith('.esl'),
+                        author=body.get('author') or 'Skyforge')
+    w.build()
+    if low in GD.names:                 # (Windows won't replace a file that's open: let go of it first)
+        GD.plugins[GD.names.index(low)].close()
+    got = w.finish()
+    loaded = [fname(i) for i in range(len(GD.plugins))]
+    if name not in loaded:
+        loaded.append(name)
+    ED = edits.Edits()
+    STATE['loading'] = True
+    threading.Thread(target=load, args=(loaded, name), daemon=True).start()
+    return dict(got, active=name)
 
 
 def cells(world=None):
@@ -282,7 +400,11 @@ def record(key):
     f = []
     for tag, b in tes4.iter_subrecords(GD.plugins[i].data(rec)):
         f.append({'tag': tag, 'size': len(b), 'value': _show(tag, b, rec.tag, i)})
+    model = GD.describe(fid)[3]
+    placeable = rec.tag in gamedata.MODEL_TYPES or rec.tag in ACTORS
     return {'key': key, 'type': rec.tag, 'edid': GD.edid(fid), 'name': GD.name(fid), 'plugin': fname(i),
+            'model': GD.model_path(rec.tag, model) if model else '', 'placeable': placeable,
+            'placed': fid in GD.ref_cell,
             'flags': rec.flags, 'fields': f}
 
 
@@ -389,9 +511,25 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == '/api/load':
                 if STATE['loading']:
                     return self.send({'error': 'Already loading.'}, code=409)
+                if ED and not body.get('discard'):
+                    return self.send({'error': 'unsaved', 'edits': ED.summary()}, code=409)
                 STATE['loading'] = True
                 threading.Thread(target=load, args=(body.get('plugins', []), body.get('active')), daemon=True).start()
                 return self.send(state())
+            if GD is None or STATE['loading']:
+                return self.send({'error': 'Still loading the game.'}, code=503)
+            with _lock:
+                if u.path == '/api/edit':
+                    return self.send(edit(body))
+                if u.path == '/api/place':
+                    return self.send(place(body))
+                if u.path in ('/api/undo', '/api/redo'):
+                    return self.send(undo_redo(u.path[5:]))
+                if u.path == '/api/save':
+                    try:
+                        return self.send(save(body))
+                    except espwrite.CantSave as e:
+                        return self.send({'error': str(e)}, code=400)
             return self.send({'error': 'unknown ' + u.path}, code=404)
         except Exception as e:
             traceback.print_exc()

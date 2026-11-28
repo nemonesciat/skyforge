@@ -60,6 +60,8 @@ td.mono{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
 #overlay{position:absolute;left:12px;top:10px;pointer-events:none;text-shadow:0 1px 3px #000}
 #overlay .t{font-size:15px;color:var(--accent2)} #overlay .s{color:var(--muted);font-size:12px}
 #help{position:absolute;right:12px;bottom:10px;color:var(--muted);font-size:11.5px;text-shadow:0 1px 3px #000;pointer-events:none}
+#tools{position:absolute;right:12px;top:10px;display:flex;gap:4px}
+#tools button{background:#161a1fcc} #tools button.on{background:#2c4a66;border-color:#3d6488;color:var(--accent2)}
 #empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);text-align:center}
 /* record panel */
 #rec .body{overflow:auto;padding:10px;flex:1}
@@ -90,13 +92,22 @@ td.mono{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
   <div class="menu" data-menu="file"><button>File</button>
     <div class="items">
       <button id="m-data">Data… <span class="hint">choose files and the active file</span></button>
-      <button disabled>Save <span class="hint">coming next</span></button>
+      <button id="m-save" disabled>Save <span class="hint">Ctrl+S</span></button>
+    </div>
+  </div>
+  <div class="menu" data-menu="edit"><button>Edit</button>
+    <div class="items">
+      <button id="m-undo" disabled>Undo <span class="hint">Ctrl+Z</span></button>
+      <button id="m-redo" disabled>Redo <span class="hint">Ctrl+Y</span></button>
+      <button id="m-dup">Duplicate <span class="hint">Ctrl+D</span></button>
+      <button id="m-del">Delete <span class="hint">Del</span></button>
     </div>
   </div>
   <div class="menu" data-menu="view"><button>View</button>
     <div class="items">
       <button id="m-markers">Markers <span class="hint">show / hide</span></button>
       <button id="m-light">Game lighting <span class="hint">on / off</span></button>
+      <button id="m-removed">Deleted references <span class="hint">show / hide</span></button>
     </div>
   </div>
   <div class="menu" data-menu="help"><button>Help</button>
@@ -131,7 +142,12 @@ td.mono{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
     <div id="view"></div>
     <div id="empty">Double-click a cell in the Cell View to open it here.</div>
     <div id="overlay"><div class="t" id="ov-t"></div><div class="s" id="ov-s"></div></div>
-    <div id="help">Right-drag to look · WASD to fly (Shift faster) · click to select · double-click for the record</div>
+    <div id="tools">
+      <button data-mode="translate" class="on" title="Move (1)">Move</button>
+      <button data-mode="rotate" title="Rotate (2)">Rotate</button>
+      <button data-mode="scale" title="Scale (3)">Scale</button>
+    </div>
+    <div id="help">Right-drag to look · WASD to fly · click to select · 1 2 3 move, rotate, scale · F to focus · drag a record from the Object Window to place it</div>
   </section>
   <section class="pane" id="rec">
     <h2>Record</h2>

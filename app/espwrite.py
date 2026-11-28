@@ -1,0 +1,344 @@
+"""Save: the edits made in the Render Window written into the active file, as the Creation Kit writes it.
+
+What gets written:
+- a reference that a master placed and you moved, turned, rescaled or removed: an override, a copy of the
+  reference as the load order has it with every form ID re-pointed at this plugin's masters (fidmap.py), under a
+  copy of its cell (and, outside, its worldspace), in the groups the game expects: top CELL group, interior block
+  and sub-block by the cell's object ID's last digits, or top WRLD group, the world's children, exterior block and
+  sub-block by grid (32 and 8 cells across), then the cell's persistent or temporary children.
+  Removing a master's reference writes it initially disabled and sunk out of sight (z -30000) without its enable
+  parent, as modders do instead of the CK's Delete: a deleted reference crashes the game when something else still
+  points at it.
+- a reference the active file already has (its own, or its override): changed where it is; removed outright if
+  it's the file's own new one.
+- a new reference: a REFR (an ACHR for an actor) with its base, position, turn and scale.
+
+The active file, when it already exists, is read as a tree (plugintree.py) and only what changed is touched: the
+rest keeps its exact bytes. Its masters can't change yet (that needs every record in it re-pointed), so an edit
+that needs a master it doesn't have is refused with the name of that master.
+
+Writing: to a temporary file beside the plugin, then swapped in; the old plugin is first copied to backups/."""
+import os
+import shutil
+import struct
+import time
+
+import fidmap
+import home
+import plugintree
+import tes4
+
+# The top groups in the order the game's own files keep them
+ORDER = ('GMST KYWD LCRT AACT TXST GLOB CLAS FACT HDPT HAIR EYES RACE SOUN ASPC MGEF SCPT LTEX ENCH SPEL SCRL ACTI '
+         'TACT ARMO BOOK CONT DOOR INGR LIGH MISC APPA STAT SCOL MSTT PWAT GRAS TREE CLDC FLOR FURN WEAP AMMO NPC_ '
+         'LVLN KEYM ALCH IDLM COBJ PROJ HAZD SLGM LVLI WTHR CLMT SPGD RFCT REGN NAVI CELL WRLD DIAL QUST IDLE PACK '
+         'CSTY LSCR LVSP ANIO WATR EFSH EXPL DEBR IMGS IMAD FLST PERK BPTD ADDN AVIF CAMS CPTH VTYP MATT IPCT IPDS '
+         'ARMA ECZN LCTN MESG RGDL DOBJ LGTM MUSC FSTP FSTS SMBN SMQN SMEN DLBR MUST DLVW WOOP SHOU EQUP RELA SCEN '
+         'ASTP OTFT ARTO MATO MOVT SNDR DUAL SNCT SOPM COLL CLFM REVB').split()
+INITIALLY_DISABLED = 0x800
+SUNK_Z = -30000.0
+HEADER_VERSION = 1.71
+LIGHT_FIRST, LIGHT_LAST = 0x800, 0xFFF
+
+
+class CantSave(ValueError):
+    pass
+
+
+def _flags_version(gd, i, rec):
+    """A record's version stamp bytes (16-24 of its header), kept when it's copied."""
+    p = gd.plugins[i]
+    return bytes(p.mm[rec.offset + 16:rec.offset + 24])
+
+
+class Writer:
+    def __init__(self, gd, edits, name, data_dir, light=None, author='', description=''):
+        self.gd, self.edits, self.name, self.data_dir = gd, edits, name, data_dir
+        self.path = os.path.join(data_dir, name)
+        self.ai = gd.names.index(name.lower()) if name.lower() in gd.names else None
+        self.exists = os.path.isfile(self.path)
+        self.light = name.lower().endswith('.esl') if light is None else light
+        self.author, self.description = author, description
+        self.warnings = []
+
+    # ---------- which files this plugin needs ----------
+
+    def _owner(self, g):
+        return g >> 24
+
+    def _copy_fields(self, g, fn):
+        """The record of global form g as the load order has it, its fields passed through fn (a form ID as its
+        own file wrote it, re-based on the load order, to what this plugin should hold)."""
+        gd = self.gd
+        i, rec = gd.forms[g]
+        src = gd.plugins[i]
+        local_fn = lambda v: fn(gd.to_global(i, v)) if v else 0
+        ours_localized = False
+        lstring = (lambda b: (gd.text(i, rec.tag, 'FULL', b, g).encode('cp1252', 'replace') + b'\0')) \
+            if src.localized and not ours_localized else None
+        out = []
+        for tag, b in tes4.iter_subrecords(src.data(rec)):
+            try:
+                out.append((tag, fidmap.field(rec.tag, tag, b, local_fn, lstring)))
+            except fidmap.Unknown as e:
+                raise CantSave('Skyforge can\'t copy %s %s safely yet: it has %s.' % (rec.tag, gd.key(g), e))
+        return i, rec, out
+
+    def plan(self):
+        """What to write: (references to change, new references, cells, worlds), and the files needed as masters."""
+        gd, ed = self.gd, self.edits
+        changed = []                    # (global ref, entry)
+        for key, entry in ed.refs.items():
+            changed.append((gd.from_key(key), entry))
+        new = [(k, e) for k, e in ed.new.items()]
+        cells = set()
+        for g, _e in changed:
+            cells.add(gd.ref_cell[g])
+        for _k, e in new:
+            cells.add(gd.from_key(e['cell']))
+        worlds = set()
+        persistent_of = {c: w for w, c in gd.world_persistent.items()}
+        for c in cells:
+            if c in gd.ext_cells:
+                worlds.add(gd.ext_cells[c])
+            elif c in persistent_of:
+                worlds.add(persistent_of[c])
+        need = set()
+        record = lambda g: need.add(self._owner(g)) or g
+        for g in list(cells) + list(worlds):
+            need.add(self._owner(g))
+            if not self._ours(g):
+                self._copy_fields(g, record)
+        for g, _e in changed:
+            need.add(self._owner(g))
+            if not self._ours(g):
+                self._copy_fields(g, record)
+        for _k, e in new:
+            need.add(self._owner(gd.from_key(e['base'])))
+        need.discard(self.ai)
+        self.changed, self.new, self.cells, self.worlds, self.persistent_of = changed, new, cells, worlds, persistent_of
+        return need
+
+    def _ours(self, g):
+        """Whether the record that wins for form g is the active file's own copy (it's in the tree already)."""
+        return self.ai is not None and self.gd.forms[g][0] == self.ai
+
+    # ---------- form IDs as this plugin writes them ----------
+
+    def local(self, g):
+        o = self._owner(g)
+        if o == self.ai:
+            return (len(self.masters) << 24) | (g & 0xFFFFFF)
+        name = self.gd.names[o]
+        return (self.master_index[name] << 24) | (g & 0xFFFFFF)
+
+    # ---------- the tree ----------
+
+    def _header_data(self, count, next_id, old=None):
+        out = [('HEDR', struct.pack('<fiI', HEADER_VERSION, count, next_id))]
+        if old is None:
+            out.append(('CNAM', self.author.encode('cp1252', 'replace') + b'\0'))
+            if self.description:
+                out.append(('SNAM', self.description.encode('cp1252', 'replace') + b'\0'))
+            for m in self.masters:
+                out += [('MAST', m.encode('cp1252') + b'\0'), ('DATA', b'\0' * 8)]
+        else:
+            out += [(t, b) for t, b in old if t != 'HEDR']
+        return fidmap.encode(out)
+
+    def _find_kids_after(self, parent, rec, gtype, label):
+        """The group of gtype/label just after rec in parent's kids, made if missing."""
+        kids = parent.kids
+        at = kids.index(rec)
+        for k in kids[at + 1:]:
+            if k.__class__ is plugintree.Group:
+                if k.gtype == gtype and k.label == label:
+                    return k
+                if k.gtype not in (tes4.G_CELL_CHILDREN, tes4.G_WORLD_CHILDREN, tes4.G_TOPIC_CHILDREN):
+                    break
+            else:
+                break
+        g = plugintree.Group(label, gtype)
+        kids.insert(at + 1, g)
+        return g
+
+    def _sub(self, parent, gtype, label, front=False):
+        for k in parent.kids:
+            if k.__class__ is plugintree.Group and k.gtype == gtype and k.label == label:
+                return k
+        g = plugintree.Group(label, gtype)
+        if front:
+            parent.kids.insert(0, g)
+        else:
+            parent.kids.append(g)
+        return g
+
+    def _copy_rec(self, g):
+        i, rec, fields = self._copy_fields(g, self.local)
+        head = struct.pack('<4sIII', rec.tag.encode(), 0, rec.flags & ~tes4.COMPRESSED, self.local(g)) + \
+            _flags_version(self.gd, i, rec)
+        return plugintree.Rec(rec.tag, rec.flags & ~tes4.COMPRESSED, self.local(g), head, fidmap.encode(fields))
+
+    def _place(self, g, make_parent):
+        """The tree's record for global form g (a CELL or WRLD), copied in where make_parent() says when missing;
+        returns (record, the group holding it)."""
+        lf = self.local(g)
+        hit = self.byform.get(lf)
+        if hit:
+            return hit
+        parent = make_parent()
+        rec = self._copy_rec(g)
+        parent.kids.append(rec)
+        self.byform[lf] = (rec, parent)
+        return rec, parent
+
+    def _world_children(self, w):
+        top = self.tree.top('WRLD', ORDER)
+        rec, parent = self._place(w, lambda: top)
+        return self._find_kids_after(parent, rec, tes4.G_WORLD_CHILDREN, self.local(w))
+
+    def _cell_children(self, c):
+        gd = self.gd
+        if c in gd.interiors:
+            def parent():
+                obj = self.local(c) & 0xFFFFFF
+                block = self._sub(self.tree.top('CELL', ORDER), tes4.G_INT_BLOCK, obj % 10)
+                return self._sub(block, tes4.G_INT_SUBBLOCK, (obj // 10) % 10)
+        elif c in self.persistent_of:
+            wkids = self._world_children(self.persistent_of[c])
+
+            def parent():
+                return wkids
+        else:
+            wkids = self._world_children(gd.ext_cells[c])
+            x, y = gd.cell_grid(c)
+
+            def parent():
+                lab = lambda a, b: struct.unpack('<I', struct.pack('<hh', b, a))[0]
+                block = self._sub(wkids, tes4.G_EXT_BLOCK, lab(x // 32, y // 32))
+                return self._sub(block, tes4.G_EXT_SUBBLOCK, lab(x // 8, y // 8))
+        rec, holder = self._place(c, parent)
+        if c in self.persistent_of and holder.kids.index(rec) != 0:
+            # (a world's persistent cell comes first in its children, before the blocks)
+            kids_group = self._find_kids_after(holder, rec, tes4.G_CELL_CHILDREN, self.local(c))
+            holder.kids.remove(rec)
+            holder.kids.remove(kids_group)
+            holder.kids[0:0] = [rec, kids_group]
+            return kids_group
+        return self._find_kids_after(holder, rec, tes4.G_CELL_CHILDREN, self.local(c))
+
+    def _ref_group(self, c, persistent):
+        kids = self._cell_children(c)
+        return self._sub(kids, tes4.G_CELL_PERSISTENT if persistent else tes4.G_CELL_TEMPORARY,
+                         self.local(c), front=persistent)
+
+    @staticmethod
+    def _set_place(fields, entry):
+        """DATA (position, turn) and XSCL (scale) as the entry has them; XSCL goes when the scale is 1."""
+        p = [float(v) for v in entry['p']]
+        if entry.get('removed'):
+            p[2] = SUNK_Z
+            fields = [(t, b) for t, b in fields if t != 'XESP']
+        s = float(entry.get('s', 1.0))
+        out = []
+        for t, b in fields:
+            if t in ('XSCL', 'DATA'):
+                continue
+            out.append((t, b))
+        if abs(s - 1.0) > 1e-6:
+            out.append(('XSCL', struct.pack('<f', s)))
+        out.append(('DATA', struct.pack('<6f', *p)))
+        return out
+
+    # ---------- writing ----------
+
+    def build(self):
+        gd = self.gd
+        need = self.plan()
+        if self.exists:
+            self.tree = plugintree.Plugin.read(self.path)
+            old_head = list(tes4.iter_subrecords(self.tree.header.raw))
+            self.masters = [tes4.zstr(b) for t, b in old_head if t == 'MAST']
+            have = {m.lower() for m in self.masters}
+            missing = [gd.plugins[o].path for o in need if gd.names[o] not in have]
+            if missing:
+                raise CantSave('%s would need %s as a master, and Skyforge can\'t add masters to an existing '
+                               'plugin yet. Save these edits in a new plugin instead (File > Data, No Active File).'
+                               % (self.name, ', '.join(os.path.basename(m) for m in missing)))
+            hedr = next((b for t, b in old_head if t == 'HEDR'), b'')
+            next_id = struct.unpack_from('<I', hedr, 8)[0] if len(hedr) >= 12 else 0x800
+            flags = self.tree.header.flags
+            if flags & tes4.LOCALIZED:
+                raise CantSave('%s is localized (its text is in Strings files), and Skyforge can\'t write those yet.'
+                               % self.name)
+        else:
+            old_head = None
+            self.masters = [os.path.basename(gd.plugins[o].path) for o in sorted(need)]
+            next_id = LIGHT_FIRST
+            flags = tes4.LIGHT if self.light else 0
+            self.tree = plugintree.Plugin.empty(b'', flags)
+        self.master_index = {m.lower(): n for n, m in enumerate(self.masters)}
+        self.byform = self.tree.by_form()
+        own = len(self.masters) << 24
+        ids = [f & 0xFFFFFF for f in self.byform if f >> 24 == len(self.masters)]
+        next_id = max([next_id, LIGHT_FIRST] + [x + 1 for x in ids])
+
+        # references the load order has: change, override or disable
+        for g, entry in self.changed:
+            i, rec = gd.forms[g]
+            persistent = bool(rec.flags & tes4.PERSISTENT)
+            if self._ours(g):
+                r, holder = self.byform[self.local(g)]
+                own_new = (g >> 24) == self.ai
+                if entry.get('removed') and own_new:
+                    holder.kids.remove(r)
+                    continue
+                fields = list(tes4.iter_subrecords(r.data()))
+            else:
+                _i, _rec, fields = self._copy_fields(g, self.local)
+                head = struct.pack('<4sIII', rec.tag.encode(), 0, rec.flags & ~tes4.COMPRESSED, self.local(g)) + \
+                    _flags_version(gd, i, rec)
+                r = plugintree.Rec(rec.tag, rec.flags & ~tes4.COMPRESSED, self.local(g), head, b'')
+                self._ref_group(gd.ref_cell[g], persistent).kids.append(r)
+                self.byform[self.local(g)] = (r, None)
+            rflags = r.flags | INITIALLY_DISABLED if entry.get('removed') else r.flags
+            r.set_data(fidmap.encode(self._set_place(fields, entry)), rflags)
+
+        # new references
+        made = {}
+        for key, e in sorted(self.new, key=lambda kv: kv[0]):
+            fid = own | next_id
+            next_id += 1
+            base = gd.from_key(e['base'])
+            tag = 'ACHR' if gd.forms[base][1].tag == 'NPC_' else 'REFR'
+            data = fidmap.encode(self._set_place([('NAME', struct.pack('<I', self.local(base)))], e))
+            r = plugintree.Rec.new(tag, 0, fid, data)
+            self._ref_group(gd.from_key(e['cell']), False).kids.append(r)
+            made[key] = fid
+        if self.light and next_id - 1 > LIGHT_LAST:
+            raise CantSave('A light plugin (ESL) holds at most %d new records; this one would have %d.'
+                           % (LIGHT_LAST - LIGHT_FIRST + 1, next_id - LIGHT_FIRST))
+        self.tree.header.flags = flags if self.exists else (tes4.LIGHT if self.light else 0)
+        self.tree.header.raw = self._header_data(self.tree.count(), next_id, old_head)
+        self.made = made
+        return made
+
+    def write(self):
+        self.build()
+        return self.finish()
+
+    def finish(self):
+        """Write what build() made: the old plugin backed up first, the new one swapped in whole."""
+        os.makedirs(home.BACKUPS, exist_ok=True)
+        backup = None
+        if self.exists:
+            stem, ext = os.path.splitext(self.name)
+            backup = os.path.join(home.BACKUPS, '%s %s%s' % (stem, time.strftime('%Y-%m-%d %H%M%S'), ext))
+            shutil.copy2(self.path, backup)
+        tmp = self.path + '.skyforge-tmp'
+        with open(tmp, 'wb') as f:
+            for chunk in self.tree.chunks():
+                f.write(chunk)
+        os.replace(tmp, self.path)
+        return {'path': self.path, 'backup': backup, 'masters': self.masters, 'new': len(self.made),
+                'changed': len(self.changed), 'warnings': self.warnings}

@@ -823,6 +823,68 @@ def test_scripts_compile():
         pass
 
 
+def test_attached_scripts_round_trip():
+    """Scripts attached with properties: on the Iron Sword (a script with an int, an object, a string array), on a
+    reference that has scripts (one value changed, then the reference moved: the scripts stay), on one that has none,
+    and on a thing placed since Save. Saved and read back, each is what was set."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    sword = next(f for f in g.forms if g.edid(f) == 'IronSword')
+    lydia = 'Skyrim.esm:0A2C8E'
+    shape = lambda: {'version': 5, 'objfmt': 2, 'scripts': [{'name': 'SkyforgeTestScript', 'status': 0, 'props': [
+        {'name': 'Count', 'type': 3, 'status': 1, 'value': 7},
+        {'name': 'Friend', 'type': 1, 'status': 1, 'value': [lydia, '', -1]},
+        {'name': 'Words', 'type': 12, 'status': 1, 'value': ['one', 'two']}]}]}
+    server.vmad_set({'key': g.key(sword), 'vmad': shape()})
+    room = next(c['id'] for c in server.cells(None) if c['edid'] == 'WhiterunBreezehome')
+    things = server.cell(room)['things']
+    scripted = plain = None
+    for t in things:
+        if t['key'].startswith('+') or not t['key'].startswith('Skyrim.esm'):
+            continue
+        got = server.vmad_get(t['key'])
+        if got['editable'] and got['vmad']['scripts'] and scripted is None:
+            scripted = t['key']
+        elif got['editable'] and not got['vmad']['scripts'] and plain is None:
+            plain = t['key']
+    assert scripted and plain
+    v = server.vmad_get(scripted)['vmad']
+    v['scripts'][0]['props'].append({'name': 'SkyforgeExtra', 'type': 4, 'status': 1, 'value': 2.5})
+    server.vmad_set({'key': scripted, 'vmad': v})
+    p0 = server._ref_state(scripted)['p']
+    server.edit({'changes': [{'key': scripted, 'p': [p0[0] + 10] + list(p0[1:])}]})
+    server.vmad_set({'key': plain, 'vmad': shape()})
+    newref = server.place({'cell': room, 'items': [{'base': g.key(sword), 'p': [1, 2, 3, 0, 0, 0]}]})['keys'][0]
+    server.vmad_set({'key': newref, 'vmad': shape()})
+    try:
+        server.vmad_set({'key': plain, 'vmad': {'version': 5, 'objfmt': 2, 'scripts': [{'name': 'X', 'status': 0, 'props': [
+            {'name': 'P', 'type': 1, 'status': 1, 'value': [newref, '', -1]}]}]}})
+        raise AssertionError('pointed a script at an unsaved thing')
+    except ValueError:
+        pass
+    espwrite.Writer(g, server.ED, 'Attach.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Attach.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    me = len(g2.plugins) - 1
+    simple = lambda d: [(s['name'], [(p['name'], p['type'], p['value'][:1] + p['value'][2:] if p['type'] == 1 else p['value'])
+                                     for p in s['props']]) for s in d['scripts']]
+    assert simple(server.vmad_get(g.key(sword))['vmad']) == simple(shape())
+    assert simple(server.vmad_get(plain)['vmad']) == simple(shape())
+    assert simple(server.vmad_get(scripted)['vmad']) == simple(v)
+    assert round(server._ref_state(scripted)['p'][0], 2) == round(p0[0] + 10, 2)
+    mine = [r for r in g2.refs(g2.from_key(room)) if r['ref'] >> 24 == me and r['base'] == sword]
+    assert len(mine) == 1 and simple(server.vmad_get(g2.key(mine[0]['ref']))['vmad']) == simple(shape())
+    for p in g2.plugins:
+        p.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

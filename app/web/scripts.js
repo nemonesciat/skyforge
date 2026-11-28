@@ -174,3 +174,126 @@ async function scCompile(){
   const keys = KEY_SHEET.find(g => g[0] === 'Everything else');
   if (keys) keys[1].splice(keys[1].length - 1, 0, ['Ctrl+Shift+P', 'Scripts'], ['Ctrl+S / F7', 'In a script: save / compile']);
 }
+
+// ---------- scripts attached to a record or a reference: the Scripts card in the Record panel ----------
+// Each script with its properties: the ones its source declares (Auto, not hidden) and the ones set. A value is set
+// where it stands (one Undo); clearing it leaves the script's default. Add a script by name; its name opens it.
+const SCA_PROPS = new Map();
+const scaProps = name => SCA_PROPS.get(name.toLowerCase()) || (SCA_PROPS.set(name.toLowerCase(),
+  get('/api/script/props?name=' + encodeURIComponent(name)).then(r => r.props || []).catch(() => [])), SCA_PROPS.get(name.toLowerCase()));
+const SCA_TYPE = {1: 'Object', 2: 'String', 3: 'Int', 4: 'Float', 5: 'Bool', 11: 'Object[]', 12: 'String[]', 13: 'Int[]', 14: 'Float[]', 15: 'Bool[]'};
+
+async function scriptsCard(key){
+  const body = $('rec-body');
+  if (!body || key.startsWith('+C')) return;
+  let got;
+  try { got = await get('/api/vmad?key=' + encodeURIComponent(key)); } catch (e) { return; }
+  if (!got || got.error || (!got.editable && !got.vmad.scripts.length)) return;
+  let card = body.querySelector('.sca');
+  if (!card){
+    card = document.createElement('div');
+    card.className = 'card sca';
+    const raw = body.querySelector('details.card');
+    raw ? body.insertBefore(card, raw) : body.appendChild(card);
+  }
+  const v = got.vmad, edit = got.editable;
+  const declared = await Promise.all(v.scripts.map(s => scaProps(s.name)));
+  const send = async (nv, label) => {
+    const r = await post('/api/vmad', {key, vmad: nv, label});
+    if (r.error) return fail(r.error);
+    showEdits(r.edits);
+    scriptsCard(key);
+  };
+  const copy = () => JSON.parse(JSON.stringify(v));
+  const valueHtml = (si, pr, t, val, set) => {
+    const at = `data-s="${si}" data-p="${esc(pr)}" data-t="${t}"`;
+    if (!edit) return esc(Array.isArray(val) ? (t === 1 ? (val[1] || val[0]) : val.map(x => Array.isArray(x) ? x[1] || x[0] : x).join(', ')) : val === undefined ? '' : String(val));
+    if (t === 1) return `<span class="rp-cf">${set && val && val[0] ? `<a data-go="${esc(val[0])}" title="${esc(val[0])}">${esc(val[1] || val[0])}</a>` : '<em>none</em>'}<button class="ib" ${at} data-pick="1" title="Use the record picked in the Object Window, or the thing selected in the Render Window">${icon('pin')}</button></span>`;
+    if (t === 11) return `<span class="rp-chips">${(set ? val : []).map((o, j) => `<span class="chip"><a data-go="${esc(o[0])}">${esc(o[1] || o[0])}</a><button class="ib" ${at} data-rmj="${j}">${icon('x')}</button></span>`).join('')}<button class="ib" ${at} data-pick="add" title="Add the record picked in the Object Window">${icon('plus')}</button></span>`;
+    if (t === 5) return `<input type="checkbox" ${at} ${set && val ? 'checked' : ''}>`;
+    if (t === 3 || t === 4) return `<input type="number" step="${t === 4 ? 'any' : 1}" ${at} value="${set ? (t === 4 ? +(+val).toPrecision(7) : val) : ''}">`;
+    if (t >= 12) return `<input ${at} value="${set ? esc(val.join(', ')) : ''}" placeholder="a, b, c">`;
+    return `<input ${at} value="${set ? esc(val) : ''}">`;
+  };
+  card.innerHTML = `<h5>Scripts${v.scripts.length ? ' <em>' + v.scripts.length + '</em>' : ''}</h5><div class="cb">` +
+    v.scripts.map((s, si) => {
+      const setBy = new Map(s.props.map(p => [p.name.toLowerCase(), p]));
+      const rows = declared[si].map(d => ({name: d.name, type: d.type, of: d.of, def: d.default, p: setBy.get(d.name.toLowerCase())}))
+        .concat(s.props.filter(p => !declared[si].some(d => d.name.toLowerCase() === p.name.toLowerCase())).map(p => ({name: p.name, type: p.type, of: SCA_TYPE[p.type], p})));
+      return `<div class="sca-s"><div class="sca-h"><a class="sca-n" data-open="${esc(s.name)}" title="Open the script">${esc(s.name)}</a>` +
+        (edit ? `<button class="ib" data-rms="${si}" title="Take the script off">${icon('x')}</button>` : '') + `</div>` +
+        (rows.length ? `<table class="sca-t">` + rows.map(r => `<tr class="${r.p ? '' : 'unset'}"><td title="${esc(r.of || '')}${r.def ? ' = ' + esc(r.def) : ''}">${esc(r.name)}</td>` +
+          `<td>${valueHtml(si, r.name, r.type, r.p ? r.p.value : undefined, !!r.p)}</td>` +
+          `<td>${edit && r.p ? `<button class="ib" data-s="${si}" data-clear="${esc(r.name)}" title="Clear: the script's own default">${icon('x')}</button>` : ''}</td></tr>`).join('') + '</table>' :
+          '<div class="empty-note">No properties to fill' + (declared[si].length ? '' : ' (or no source here to read them from)') + '</div>') + '</div>';
+    }).join('') +
+    (edit ? `<div class="sca-add"><input list="sca-dl" placeholder="Add a script by name…"><datalist id="sca-dl"></datalist><button data-act="add">${icon('plus')}</button></div>` :
+      `<div class="empty-note">${esc(got.why || '')}</div>`) + '</div>';
+  for (const a of card.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
+  for (const a of card.querySelectorAll('[data-open]')) a.onclick = () => { scriptsOpen(); scOpen(a.dataset.open); };
+  if (!edit) return;
+  const setProp = (si, name, t, value, label) => {
+    const nv = copy(), s = nv.scripts[si];
+    const p = s.props.find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (p){ p.value = value; p.status = 1; } else s.props.push({name, type: t, status: 1, value});
+    return send(nv, label || 'Set ' + name);
+  };
+  for (const el of card.querySelectorAll('input[data-s]')){
+    const si = +el.dataset.s, name = el.dataset.p, t = +el.dataset.t;
+    el.onkeydown = e => { if (e.key === 'Enter') el.blur(); };
+    el.onchange = () => {
+      let val;
+      if (t === 5) val = el.checked ? 1 : 0;
+      else if (t === 3) { val = parseInt(el.value); if (isNaN(val)) return; }
+      else if (t === 4) { val = parseFloat(el.value); if (isNaN(val)) return; }
+      else if (t === 2) val = el.value;
+      else { const parts = el.value.split(',').map(x => x.trim()).filter(Boolean); val = t === 12 ? parts : parts.map(x => t === 14 ? parseFloat(x) : parseInt(x)).filter(x => !isNaN(x)); }
+      setProp(si, name, t, val);
+    };
+  }
+  for (const b of card.querySelectorAll('[data-pick]')) b.onclick = () => {
+    const si = +b.dataset.s, name = b.dataset.p, t = +b.dataset.t;
+    const p = pickForm(true); if (!p) return;
+    if (t === 1) return setProp(si, name, 1, [p.key, p.name, -1]);
+    const cur = (v.scripts[si].props.find(x => x.name.toLowerCase() === name.toLowerCase()) || {}).value || [];
+    setProp(si, name, 11, cur.concat([[p.key, p.name, -1]]));
+  };
+  for (const b of card.querySelectorAll('[data-rmj]')) b.onclick = () => {
+    const si = +b.dataset.s, name = b.dataset.p;
+    const cur = v.scripts[si].props.find(x => x.name.toLowerCase() === name.toLowerCase()).value;
+    setProp(si, name, 11, cur.filter((_x, j) => j !== +b.dataset.rmj));
+  };
+  for (const b of card.querySelectorAll('[data-clear]')) b.onclick = () => {
+    const nv = copy(); const s = nv.scripts[+b.dataset.s];
+    s.props = s.props.filter(x => x.name.toLowerCase() !== b.dataset.clear.toLowerCase());
+    send(nv, 'Clear ' + b.dataset.clear);
+  };
+  for (const b of card.querySelectorAll('[data-rms]')) b.onclick = () => {
+    const nv = copy(); const gone = nv.scripts.splice(+b.dataset.rms, 1)[0];
+    send(nv, 'Take off ' + gone.name);
+  };
+  const inp = card.querySelector('.sca-add input'), dl = card.querySelector('#sca-dl');
+  let t;
+  inp.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
+    const d = await get('/api/scripts?q=' + encodeURIComponent(inp.value.trim()));
+    dl.innerHTML = d.scripts.slice(0, 40).map(s => `<option value="${esc(s.name)}">`).join('');
+  }, 200); };
+  const add = async () => {
+    const name = inp.value.trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return fail('A script name is letters, digits and _ only.');
+    if (v.scripts.some(s => s.name.toLowerCase() === name.toLowerCase())) return fail(name + ' is on it already.');
+    const have = await get('/api/script?name=' + encodeURIComponent(name)).catch(() => null);
+    const nv = copy(); nv.scripts.push({name: have && !have.error ? have.name : name, status: 0, props: []});
+    await send(nv, 'Attach ' + name);
+    if (!have || have.error) toast('There\'s no source for ' + name + ' here: attached by name only');
+  };
+  inp.onkeydown = e => { if (e.key === 'Enter') add(); };
+  card.querySelector('[data-act=add]').onclick = add;
+}
+{
+  const _show = showRecord;
+  showRecord = async (key, thing) => {
+    await _show(key, thing);
+    if (key) scriptsCard(key);
+  };
+}

@@ -30,6 +30,7 @@ import home
 import land
 import plugintree
 import schema
+import vmad
 import tes4
 
 
@@ -159,6 +160,9 @@ class Writer:
             if not e['base'].startswith('+R'):          # (a new record's masters are the record's own)
                 need.add(self._owner(gd.from_key(e['base'])))
         for _k, e in list(ed.refs.items()) + new:
+            for k in vmad.keys_in(e.get('vmad')):       # (what a reference's scripts point at)
+                if not k.startswith('+'):
+                    need.add(self._owner(gd.from_key(k)))
             tel = e.get('tel')
             if tel and not tel['door'].startswith('+'):
                 need.add(self._owner(gd.from_key(tel['door'])))
@@ -357,6 +361,18 @@ class Writer:
         r = plugintree.Rec(rec.tag, rec.flags & ~tes4.COMPRESSED, lf, head, fidmap.encode(fields))
         self.tree.top(rec.tag, ORDER).kids.append(r)
         self.byform[lf] = (r, None)
+
+    def _set_scripts(self, fields, entry):
+        """A reference's VMAD as its entry has it ('vmad': vmad.py's shape; no scripts = no VMAD), right after its
+        editor ID."""
+        if 'vmad' not in entry:
+            return fields
+        fields = [(t, b) for t, b in fields if t != 'VMAD']
+        v = entry['vmad']
+        if v and v.get('scripts'):
+            at = 1 if fields and fields[0][0] == 'EDID' else 0
+            fields.insert(at, ('VMAD', vmad.encode(v, self._rec_fid)))
+        return fields
 
     def _rec_fid(self, k):
         """A record key in a changed field as this plugin writes it: a new record's own form ID, or the load order's."""
@@ -670,7 +686,7 @@ class Writer:
             rflags = r.flags | INITIALLY_DISABLED if entry.get('removed') else r.flags
             if persistent:
                 rflags |= tes4.PERSISTENT
-            r.set_data(fidmap.encode(self._set_place(fields, entry)), rflags)
+            r.set_data(fidmap.encode(self._set_place(self._set_scripts(fields, entry), entry)), rflags)
 
         # new references
         for key, e in sorted(self.new, key=lambda kv: kv[0]):
@@ -682,7 +698,7 @@ class Writer:
                 base = gd.from_key(e['base'])
                 btype, name = gd.forms[base][1].tag, self.local(base)
             tag = 'ACHR' if btype == 'NPC_' else 'REFR'
-            data = fidmap.encode(self._set_place([('NAME', struct.pack('<I', name))], e))
+            data = fidmap.encode(self._set_place(self._set_scripts([('NAME', struct.pack('<I', name))], e), e))
             persistent = bool(e.get('tel'))
             r = plugintree.Rec.new(tag, tes4.PERSISTENT if persistent else 0, fid, data)
             cell = self._cell_of(e['cell'])

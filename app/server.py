@@ -27,6 +27,7 @@ import gamedata
 import schema
 import condfuncs
 import scripts
+import vmad
 import fidmap
 import gamesettings
 import pngio
@@ -1038,6 +1039,78 @@ def records(rtype, q='', limit=3000):
     return {'total': len(out), 'records': out[:limit]}
 
 
+# ---------- scripts attached to records and references (vmad.py) ----------
+SCRIPTABLE = {'ACTI', 'ALCH', 'AMMO', 'ARMO', 'BOOK', 'CONT', 'DOOR', 'FLOR', 'FURN', 'INGR', 'KEYM', 'LIGH', 'MGEF',
+              'MISC', 'NPC_', 'SCRL', 'SLGM', 'TREE', 'WEAP', 'MSTT', 'APPA'}
+
+
+def _vmad_of(fields):
+    b = next((b for t, b in fields if t == 'VMAD'), None)
+    if b is None:
+        return {'version': 5, 'objfmt': 2, 'scripts': []}
+    return vmad.decode(b, lambda v: _rkey(v) if v >> 24 == NEW_TOP or v in GD.forms or (v >> 24) < len(GD.plugins) else '',
+                       _rec_name)
+
+
+def vmad_get(key):
+    """The scripts on a record or a reference, with the unsaved edits laid over. editable: False (with why) for
+    what can't be changed here."""
+    out = {'key': key, 'editable': True}
+    if key.startswith('+R'):
+        e = _new_rec(key)
+        got = e.get('VMAD') or _vmad_of(_global_fields(GD.from_key(e['_from'])))
+        if e['_type'] not in SCRIPTABLE:
+            out.update(editable=False, why='%s records don\'t take scripts here.' % e['_type'])
+    elif key.startswith('+'):
+        e = ED.new.get(key)
+        if e is None:
+            raise KeyError(key)
+        got = e.get('vmad') or {'version': 5, 'objfmt': 2, 'scripts': []}
+    else:
+        fid = GD.from_key(key)
+        rec = GD.forms[fid][1]
+        if rec.tag in ('REFR', 'ACHR'):
+            st = ED.refs.get(key)
+            got = st['vmad'] if st and 'vmad' in st else _vmad_of(_global_fields(fid))
+        else:
+            ch = ED.records.get('%' + key, {})
+            got = ch['VMAD'] if 'VMAD' in ch else _vmad_of(_global_fields(fid))
+            if rec.tag not in SCRIPTABLE or not schema.editable(rec.tag):
+                out.update(editable=False, why='%s records\' scripts can\'t be changed here yet.' % rec.tag)
+    if got is None:
+        got = {'version': 5, 'objfmt': 2, 'scripts': []}
+        out.update(editable=False, why='Its scripts carry quest or dialogue fragments: they can\'t be changed here yet.')
+    out['vmad'] = got
+    return out
+
+
+def vmad_set(body):
+    """The scripts on a record or a reference ({key, vmad: vmad.py's shape}): one Undo."""
+    key, v = body['key'], body['vmad']
+    label = body.get('label') or 'Change scripts'
+    for k in vmad.keys_in(v):
+        if k.startswith('+') and not k.startswith('+R'):
+            raise ValueError('A thing placed since the last Save has no form ID yet: Save, then point a script at it.')
+    if not vmad_get(key)['editable']:
+        raise ValueError(vmad_get(key).get('why') or 'Its scripts can\'t be changed here.')
+    vmad.encode(v, lambda k: _rfid(k) if k else 0)          # (checked now, not at Save)
+    for s in v['scripts']:
+        if not scripts.NAME.match(s['name']):
+            raise ValueError('%s isn\'t a script name.' % s['name'])
+    if key.startswith('+R') or (not key.startswith('+') and GD.forms[GD.from_key(key)][1].tag not in ('REFR', 'ACHR')):
+        return record_edit({'key': key, 'set': {'VMAD': v}, 'label': label})
+    for k in vmad.keys_in(v):
+        if not k.startswith('+R'):
+            f = GD.from_key(k)
+            if not (f in GD.forms or (f & 0xFFFFFF) < 0x800):
+                raise ValueError('%s isn\'t loaded.' % k)
+    if key.startswith('+'):
+        ED.apply(label, {key: dict(ED.new[key], vmad=v)})
+    else:
+        ED.apply(label, {key: dict(_ref_state(key), vmad=v)})
+    return {'edits': ED.summary(), 'vmad': vmad_get(key)['vmad']}
+
+
 def script_post(path, body):
     """Save a script's source, compile it (saving first when the text comes with it), or unpack the game's sources."""
     if path == '/api/scripts/unpack':
@@ -1348,6 +1421,8 @@ class Handler(BaseHTTPRequestHandler):
             # scripts (scripts.py): files in Data, not the loaded game; no lock, so a compile doesn't hold up the page
             if u.path == '/api/scripts':
                 return self.send(dict(scripts.listing(q.get('q', '')), status=scripts.status()))
+            if u.path == '/api/script/props':
+                return self.send({'props': scripts.properties(q['name'])})
             if u.path == '/api/script':
                 try:
                     return self.send(scripts.read(q['name']))
@@ -1364,6 +1439,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(cell(q['id']))
                 if u.path == '/api/objects':
                     return self.send(object_tree())
+                if u.path == '/api/vmad':
+                    return self.send(vmad_get(q['key']))
                 if u.path == '/api/conditions':
                     return self.send(conditions())
                 if u.path == '/api/records':
@@ -1440,7 +1517,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:

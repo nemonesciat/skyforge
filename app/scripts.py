@@ -160,6 +160,39 @@ def save(name, text, data_dir=None):
     return {'path': p, 'changed': True}
 
 
+PROP = re.compile(r'^\s*(\w+)(\[\])?\s+property\s+(\w+)(?:\s*=\s*([^;{]+?))?\s*((?:\s+(?:auto|autoreadonly|hidden|conditional))*)\s*(?:[;{].*)?$', re.I)
+EXTENDS = re.compile(r'^\s*scriptname\s+\w+\s+extends\s+(\w+)', re.I | re.M)
+SCALAR = {'int': 3, 'float': 4, 'bool': 5, 'string': 2}
+
+
+def properties(name, data_dir=None, depth=6):
+    """The properties a script declares that can be filled in (Auto, not Hidden), its own and those of the scripts it
+    extends as far as their sources go: [{name, type (VMAD's: 1 object … 15 bool[]), of (the declared type),
+    default, script}]."""
+    out, seen = [], set()
+    while name and depth > 0:
+        try:
+            text = read(name, data_dir)['text']
+        except ScriptError:
+            break
+        for ln in text.splitlines():
+            m = PROP.match(ln)
+            flags = (m.group(5) or '').lower().split() if m else []
+            if not m or 'hidden' in flags or 'auto' not in flags:      # (only Auto ones are filled: not
+                continue                                               # read-only constants or code-backed ones)
+            pname = m.group(3)
+            if pname.lower() in seen:
+                continue
+            seen.add(pname.lower())
+            base = SCALAR.get(m.group(1).lower(), 1)
+            out.append({'name': pname, 'type': base + (10 if m.group(2) else 0), 'of': m.group(1) + (m.group(2) or ''),
+                        'default': (m.group(4) or '').strip(), 'script': name})
+        m = EXTENDS.search(text)
+        name = m.group(1) if m else None
+        depth -= 1
+    return out
+
+
 def template(name, extends):
     return 'Scriptname %s extends %s\n\n' % (name, extends)
 

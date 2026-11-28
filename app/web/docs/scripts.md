@@ -17,4 +17,11 @@ Papyrus scripts, kept where the Creation Kit keeps them. **World › Scripts** o
 - An error shows its line: click it to go there.
 - Saving over a script, or compiling over a `.pex`, keeps the old one in `backups\scripts` first.
 
-Attaching a script to a record or a reference, with its properties, comes next.
+## Attaching one
+
+- Open a record (an item, a person, an activator…) or select a thing in the Render Window: the **Record** panel
+  has a **Scripts** card.
+- **Add a script by name**; its properties are listed from its source (dimmed until set). Type a number or text,
+  tick a box, or pin a record picked in the Object Window (or the thing selected in the Render Window).
+- Each change is one Undo; clearing a value leaves the script's own default. Save writes it into your plugin.
+- Scripts with quest or dialogue fragments are shown but can't be changed yet.

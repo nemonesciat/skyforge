@@ -11,6 +11,7 @@ enum:{...} | flags:{...}; or a list type ('list') for repeated fields (LVLO, CNT
 import struct
 
 import condfuncs
+import vmad
 
 AT0 = (0,)
 
@@ -632,6 +633,12 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             continue
         if path == 'EDID':
             put('EDID', str(value).encode('ascii') + b'\0')
+            continue
+        if path == 'VMAD':                  # (scripts attached: vmad.py's shape; none left = no VMAD)
+            fields = [(t, b) for t, b in fields if t != 'VMAD']
+            if value and value.get('scripts'):
+                at = 1 if fields and fields[0][0] == 'EDID' else 0
+                fields.insert(at, ('VMAD', vmad.encode(value, fid_of)))
             continue
         tag, _, member = path.partition('.')
         spec = specs.get(tag)

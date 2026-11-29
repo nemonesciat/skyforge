@@ -343,6 +343,43 @@ html.light .dlg-back,html.light .modal{background:#3a302044}
 #gb .gb-btns{display:flex;gap:6px}
 #gb .gb-btns button{flex:1;font-size:12px;padding:3px 6px}
 #gb .gb-w{color:var(--muted);font-style:normal;font-size:11px;margin-left:auto}
+/* the Land card (landgen.js): beside the Ground card, on the Render Window's left */
+#lgen{position:absolute;left:12px;top:44px;width:308px;display:none;flex-direction:column;gap:6px;z-index:7;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;box-shadow:var(--shadow);font-size:12.5px;max-height:calc(100% - 70px);overflow:auto}
+#lgen.on{display:flex}
+#lgen>*{flex:none}
+#lgen{overflow-x:hidden}
+#lgen .gb-btns{position:sticky;bottom:-8px;margin:0 -10px -8px;padding:6px 10px 8px;background:var(--panel2);border-top:1px solid var(--line)}
+@media (max-height:820px){#lgen #lg-map{width:200px;height:200px}#lgen .lg-shapes{max-height:84px}}
+#lgen .gb-h{display:flex;align-items:center;gap:7px} #lgen .gb-h .ico{color:var(--accent)} #lgen .sp{flex:1}
+#lgen .lg-modes,#lgen .lg-tools{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+#lgen .lg-tools{grid-template-columns:repeat(4,1fr)}
+#lgen .lg-modes button,#lgen .lg-tools button{padding:3px 0;font-size:12px;white-space:nowrap}
+#lgen .lg-modes button.on,#lgen .lg-tools button.on{border-color:var(--accent);color:var(--accent);background:var(--hover)}
+#lgen .lg-row{display:flex;align-items:center;gap:6px;color:var(--muted);min-height:24px}
+#lgen .lg-row>span:first-child{width:64px;flex:none}
+#lgen .lg-row select{flex:1;min-width:0}
+#lgen .lg-row input[type=range]{flex:1;min-width:0}
+#lgen .lg-row input[type=number]{width:70px;flex:none}
+#lgen .lg-row b.gb-v{width:34px;flex:none;font-weight:500;font-variant-numeric:tabular-nums;color:var(--text)}
+#lgen .lg-row label{display:flex;align-items:center;gap:3px;white-space:nowrap;font-size:12px;margin-right:2px}
+#lgen .lg-row button{padding:2px 8px;font-size:12px}
+#lgen .lg-at{flex:1;min-width:0;color:var(--text);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px}
+#lgen .lg-learn{flex:1;color:var(--text);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lgen .lg-note{color:var(--muted);font-size:11.5px;padding-left:70px;margin-top:-4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lgen #lg-map{width:276px;height:276px;align-self:center;border:1px solid var(--line);border-radius:5px;flex:none}
+#lgen .lg-shapes{display:flex;flex-direction:column;gap:3px;max-height:132px;overflow:auto;border:1px solid var(--line);border-radius:5px;padding:3px 4px}
+#lgen .lg-shape{display:flex;align-items:center;gap:5px;font-size:12px}
+#lgen .lg-shape>b{width:58px;flex:none;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lgen .lg-shape label{display:flex;align-items:center;gap:3px;flex:1;min-width:0}
+#lgen .lg-shape em{font-style:normal;color:var(--muted);font-size:10.5px}
+#lgen .lg-row select[data-lg=n]{flex:none;width:68px}
+#lgen .lg-shape input{flex:1;width:0;min-width:0;padding:1px 4px;-moz-appearance:textfield}
+#lgen .lg-shape input::-webkit-inner-spin-button,#lgen .lg-shape input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#lgen .lg-shape .ib{margin-left:auto;flex:none}
+#lgen .lg-count{color:var(--muted);font-size:11.5px;line-height:1.45}
+#lgen .lg-count b{color:var(--text);font-weight:500}
+#lgen .gb-btns{display:flex;gap:6px;z-index:1}
+#lgen .gb-btns button{flex:1;font-size:12px;padding:4px 6px}
 /* Skyrim settings */
 .gs{display:flex;flex-direction:column;gap:8px;height:min(560px,70vh)}
 .gs-tabs{display:flex;flex-wrap:wrap;gap:3px}

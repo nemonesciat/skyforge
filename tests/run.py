@@ -20,6 +20,7 @@ import tes4         # noqa: E402
 from test_linux import *    # noqa: E402,F401,F403  (Linux path logic on made-up trees: test_linux_*)
 from localize_tests import *    # noqa: E402,F401,F403 (localized plugins and translations)
 from views_tests import *          # noqa: E402,F401,F403  (dialogue views, region objects, previews)
+from land_tests import *           # noqa: E402,F401,F403  (land generation and shaping)
 
 GD = None
 

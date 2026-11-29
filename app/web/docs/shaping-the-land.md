@@ -8,6 +8,8 @@ Open an outside cell, then the **Ground** card (toolbar, or **World › Ground b
   ground.
 - **Scatter** places records along the stroke. **What grows here** fills the list with the trees, plants and rocks
   round you, as often as they grow there.
+- **Erosion**: steep ground slumps and hollows deepen, as weather would wear it. **Terrace**: steps of the height
+  you set.
 - **[ ]** size the brush. Each stroke is one Undo; things standing on the ground move with it.
 
 ## Ground the game hides
@@ -24,3 +26,22 @@ or delete any that sit in the way.
 **World › Export height map** saves the 9 x 9 cells round you as a 16-bit greyscale PNG.
 **Import height map** puts one back: Skyforge's own go back where they came from; another tool's cover the cells
 round you between the heights you give.
+
+## Land like a region of Skyrim's
+
+**World › Land** (Shift+T, or right-click › Tools) opens the **Land** card.
+
+- **Like**: a region of the game: Reach, Pine forest, Tundra, Rift, Snow, Coast… The first time, **Learn the game's
+  land** measures the game's own ground region by region (a few minutes, in the background, once for your load
+  order): how high and steep it is, how rough at every scale, which textures lie on which slopes, and what grows
+  there.
+- **Area**: the cells round the camera, or pick the middle on the world map. Up to 12 x 12.
+- **New ground** (worldspaces of your own) makes fresh ground with the region's look round **Level**. **Fit**
+  keeps the ground's shape and gives it the region's roughness, textures and things (the game's worlds too).
+  **Shapes** does only what you draw.
+- Draw on the card's map: **Hill**, **Mountain**, **Plateau**, **Lake** (click, or drag out the size), **Valley**,
+  **River**, **Road** (click along it, double-click to end). Heights come out as you ask: a 1,000 hill stands
+  1,000 over the ground round its foot. Rivers and lakes lie under the world's water.
+- **Preview** shows it in the view first; **Make** is one Undo. The card says how many things there are before
+  and after, and that none float or are buried. Things already there stay where they stand, going up or down with
+  the ground under them.

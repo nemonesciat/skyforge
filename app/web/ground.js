@@ -7,13 +7,14 @@
 // standing on the ground moved with it. Heights are 33 x 33 points a cell, the edge points shared with the cell next
 // door: each stroke works out every point first and writes them after, so both copies of an edge always agree.
 ICONS.terrain = 'M2 20l6-9 4 5 3-4 7 8z M15 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z';
-const GB = Object.assign({on: false, tool: 'raise', size: 768, strength: 4, follow: true, tex: null, color: '#8a6b4a', density: 4,
+const GB = Object.assign({on: false, tool: 'raise', size: 768, strength: 4, follow: true, tex: null, color: '#8a6b4a', density: 4, step: 256,
                           scatter: [], q: ''}, JSON.parse(localStorage.getItem('skyforge-ground') || '{}'),
                          {on: false, stroke: null, ring: null, texes: null, ramp: null});
 const GB_TOOLS = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], ['flatten', 'Flatten'], ['ramp', 'Ramp'],
-                  ['paint', 'Paint'], ['tint', 'Tint'], ['scatter', 'Scatter']];
+                  ['erode', 'Erosion'], ['terrace', 'Terrace'], ['paint', 'Paint'], ['tint', 'Tint'], ['scatter', 'Scatter']];
+const GB_SHAPING = ['raise', 'lower', 'smooth', 'flatten', 'erode', 'terrace'];
 function gbSave(){ localStorage.setItem('skyforge-ground', JSON.stringify({tool: GB.tool, size: GB.size, strength: GB.strength, follow: GB.follow,
-  tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter})); }
+  tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step})); }
 
 // ---------- the card ----------
 function groundToggle(){ GB.on ? groundOff() : groundOn(); }
@@ -42,11 +43,12 @@ function groundOff(){
 function gbDraw(){
   const box = $('gb');
   const tex = (GB.texes || []).find(t => t.key === GB.tex);
-  const strengthy = ['raise', 'lower', 'smooth', 'flatten', 'paint', 'tint'].includes(GB.tool);
+  const strengthy = [...GB_SHAPING, 'paint', 'tint'].includes(GB.tool);
   const notes = {raise: 'Ctrl: lower instead', lower: 'Ctrl: raise instead', flatten: 'To the height where the stroke began',
     ramp: GB.ramp ? 'Now click where the slope ends' : 'Click where the slope starts, then where it ends',
     tint: 'Ctrl: back to plain · Shift+click: take the ground\'s colour', paint: 'Shift+click: take the texture under the brush',
-    smooth: '', scatter: 'Pick records in the Object Window, then + Add'};
+    smooth: '', scatter: 'Pick records in the Object Window, then + Add', erode: 'Steep ground slumps, hollows deepen',
+    terrace: 'Steps of this height'};
   box.innerHTML = `<div class="gb-h">${icon('terrain')}<b>Ground</b><span class="sp"></span><button class="ib" data-gb="close" title="Close">${icon('x')}</button></div>` +
     `<div class="gb-tools">${GB_TOOLS.map(([k, l]) => `<button class="${GB.tool === k ? 'on' : ''}" data-tool="${k}">${l}</button>`).join('')}</div>` +
     `<label class="gb-row"><span>Size</span><input type="range" min="128" max="4096" step="64" value="${GB.size}" data-gb="size"><input type="number" value="${GB.size}" data-gb="sizen"></label>` +
@@ -55,12 +57,13 @@ function gbDraw(){
       `<div class="filter">${icon('search')}<input data-gb="find" placeholder="Landscape textures…" value="${esc(GB.q)}" spellcheck="false"></div>` +
       `<div class="gb-list">${(GB.texes || []).filter(t => !GB.q || (t.edid + ' ' + t.tex).toLowerCase().includes(GB.q)).slice(0, 250).map(t =>
         `<div class="wm-row${t.key === GB.tex ? ' on' : ''}" data-tex="${esc(t.key)}" title="${esc(t.edid + ' · ' + t.tex)}"><span>${esc(t.edid)}</span></div>`).join('') || '<div class="empty-note">Loading…</div>'}</div>` : '') +
+    (GB.tool === 'terrace' ? `<label class="gb-row"><span>Step</span><input type="range" min="32" max="1024" step="16" value="${GB.step}" data-gb="step"><input type="number" value="${GB.step}" data-gb="stepn"></label>` : '') +
     (GB.tool === 'tint' ? `<label class="gb-row"><span>Colour</span><input type="color" value="${GB.color}" data-gb="color"></label>` : '') +
     (GB.tool === 'scatter' ? `<label class="gb-row"><span>How thick</span><input type="range" min="1" max="10" value="${GB.density}" data-gb="density"><b class="gb-v">${GB.density}</b></label>` +
       `<div class="gb-list">${GB.scatter.map((s, n) => `<div class="wm-row"><span>${esc(s.edid)}</span>${s.w ? `<em class="gb-w">${s.w}</em>` : ''}<button class="ib" data-scdel="${n}">${icon('x')}</button></div>`).join('') || '<div class="empty-note">Nothing to scatter yet</div>'}</div>` +
       `<div class="gb-btns"><button data-gb="scgrow" title="The trees, plants and rocks placed in the cells round you, as often as they grow there">What grows here</button>` +
       `<button data-gb="scadd" title="The record picked in the Object Window">${icon('plus')} Picked record</button></div>` : '') +
-    (['raise', 'lower', 'smooth', 'flatten', 'ramp'].includes(GB.tool) ? `<label class="gb-row"><input type="checkbox" data-gb="follow" ${GB.follow ? 'checked' : ''}> Things on the ground move with it</label>` : '') +
+    ([...GB_SHAPING, 'ramp'].includes(GB.tool) ? `<label class="gb-row"><input type="checkbox" data-gb="follow" ${GB.follow ? 'checked' : ''}> Things on the ground move with it</label>` : '') +
     `<div class="gb-row gb-hide" id="gb-hide"></div>` +
     `<div class="note">${esc(notes[GB.tool] || '')}${notes[GB.tool] ? ' · ' : ''}[ ] size · each stroke is one Undo</div>`;
   box.querySelector('[data-gb="close"]').onclick = groundOff;
@@ -80,6 +83,8 @@ function gbDraw(){
   on('size', e => { GB.size = +e.target.value; box.querySelector('[data-gb="sizen"]').value = GB.size; gbSave(); });
   on('sizen', e => { GB.size = Math.max(64, Math.min(8192, +e.target.value || 64)); box.querySelector('[data-gb="size"]').value = GB.size; gbSave(); });
   on('strength', e => { GB.strength = +e.target.value; e.target.nextElementSibling.textContent = GB.strength; gbSave(); });
+  on('step', e => { GB.step = +e.target.value; box.querySelector('[data-gb="stepn"]').value = GB.step; gbSave(); });
+  on('stepn', e => { GB.step = Math.max(16, Math.min(4096, +e.target.value || 16)); box.querySelector('[data-gb="step"]').value = GB.step; gbSave(); });
   on('density', e => { GB.density = +e.target.value; e.target.nextElementSibling.textContent = GB.density; gbSave(); });
   on('color', e => { GB.color = e.target.value; gbSave(); });
   on('find', e => { GB.q = e.target.value.toLowerCase(); const pos = e.target.selectionStart; gbDraw(); const f = box.querySelector('[data-gb="find"]'); f.focus(); f.setSelectionRange(pos, pos); });
@@ -190,6 +195,8 @@ function gbApply(at){
       return n.length ? h + (n.reduce((a, b) => a + b, 0) / n.length - h) * f * k : h;
     });
     pts.forEach(([c, i], n) => { if (!touched.has(c)){ touched.add(c); gbTouch(c); } c.data.land.h[i] = Math.round(next[n] * 100) / 100; });
+  } else if (GB.tool === 'erode' || GB.tool === 'terrace'){
+    gbShape(at, R, k, touched);
   } else if (GB.tool === 'paint'){
     const tex = GB.texes.find(t => t.key === GB.tex);
     for (const c of gbCells()) for (let q = 0; q < 4; q++){
@@ -212,6 +219,38 @@ function gbApply(at){
   }
   for (const c of touched) landRebuild(c);
 }
+// Erosion: where the ground is steeper than loose ground lies (about 33°) it slumps, half the excess to its lowest
+// neighbour; hollows (lower than the ground round them) are worn a little deeper, as running water would. Terrace:
+// the ground is drawn towards flat steps GB.step high, each riser in the top fifth of its step. Every point is worked
+// out from the heights as they were before this dab, then all are written (both copies of an edge point agree).
+function gbShape(at, R, k, touched){
+  const pts = gbPoints(at.x, at.y, R);
+  const hs = pts.map(([, , x, y]) => gbHeight(x, y));
+  const next = new Map();
+  const talus = 128 * Math.tan(33 * Math.PI / 180);
+  pts.forEach(([c, i, x, y, f], n) => {
+    const h = hs[n]; if (h === null) return;
+    let want = h;
+    if (GB.tool === 'terrace'){
+      const u = h / GB.step, fl = Math.floor(u), fr = u - fl;
+      const t = GB.step * (fl + Math.max(0, Math.min(1, (fr - 0.8) / 0.2)) ** 2 * (3 - 2 * Math.max(0, Math.min(1, (fr - 0.8) / 0.2))));
+      want = h + (t - h) * f * k * 0.6;
+    } else {
+      const nb = [[128, 0], [-128, 0], [0, 128], [0, -128]].map(([dx, dy]) => gbHeight(x + dx, y + dy));
+      const known = nb.filter(v => v !== null);
+      if (!known.length) return;
+      const low = Math.min(...known), mean = known.reduce((a, b) => a + b, 0) / known.length;
+      let d = 0;
+      if (h - low > talus) d -= (h - low - talus) * 0.5;                 // (slumps to the lowest side)
+      for (const v of known) if (v - h > talus) d += (v - h - talus) * 0.125;   // (and takes what slumps from above)
+      if (mean - h > 4) d -= Math.min(24, (mean - h) * 0.15);              // (hollows wear deeper)
+      want = h + d * f * k;
+    }
+    next.set(c.x + ',' + c.y + ',' + i, [c, i, Math.round(want * 100) / 100]);
+  });
+  for (const [c, i, v] of next.values()){ if (!touched.has(c)){ touched.add(c); gbTouch(c); } c.data.land.h[i] = v; }
+}
+
 // paint one point of a quarter: the texture shows more there, the layers over it less (six layers at most)
 function gbPaintPoint(quarter, i, tex, a){
   if (a <= 0) return;
@@ -320,7 +359,7 @@ async function gbCommit(){
   const cells = [...s.cells.keys()];
   if (!cells.length) return;
   const moves = [];
-  if (GB.follow && (s.ramp || ['raise', 'lower', 'smooth', 'flatten'].includes(GB.tool))){
+  if (GB.follow && (s.ramp || GB_SHAPING.includes(GB.tool))){
     const before = (c, x, y) => {
       const h = s.before.get(c) && s.before.get(c).h; if (!h) return null;
       const fx = (x - c.x * CELL) / 128, fy = (y - c.y * CELL) / 128, c0 = Math.min(31, Math.floor(fx)), r0 = Math.min(31, Math.floor(fy)), tx = fx - c0, ty = fy - r0;
@@ -338,7 +377,7 @@ async function gbCommit(){
     }
   }
   const label = s.ramp ? 'Ramp' : {raise: 'Raise the ground', lower: 'Lower the ground', smooth: 'Smooth the ground', flatten: 'Flatten the ground',
-                 paint: 'Paint the ground', tint: 'Tint the ground'}[s.ctrl && GB.tool === 'raise' ? 'lower' : s.ctrl && GB.tool === 'lower' ? 'raise' : GB.tool];
+                 paint: 'Paint the ground', tint: 'Tint the ground', erode: 'Erode the ground', terrace: 'Terrace the ground'}[s.ctrl && GB.tool === 'raise' ? 'lower' : s.ctrl && GB.tool === 'lower' ? 'raise' : GB.tool];
   try {
     await send('/api/land', {label, cells: cells.map(c => ({cell: c.data.cell, land: c.data.land})), moves});
   } catch (e){

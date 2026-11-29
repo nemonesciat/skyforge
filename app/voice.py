@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 
 import home
+import hostos
 
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 RATE = 44100
@@ -25,7 +26,12 @@ class VoiceError(ValueError):
 
 
 def lip_tool(game_dir):
-    """The LipGenerator folder of the Creation Kit's tools beside the game, or None."""
+    """The LipGenerator folder of the Creation Kit's tools beside the game, or None (also off Windows when there's
+    no Proton or Wine to run it)."""
+    if not hostos.windows():
+        d = hostos.ci_path(game_dir, 'Tools/LipGen/LipGenerator')
+        ok = d and hostos.ci_path(d, 'LipGenerator.exe') and hostos.ci_path(d, 'FonixData.cdf')
+        return d if ok and hostos.can_run_windows(os.path.join(game_dir, 'Data')) else None
     d = os.path.join(game_dir, 'Tools', 'LipGen', 'LipGenerator')
     if os.path.isfile(os.path.join(d, 'LipGenerator.exe')) and os.path.isfile(os.path.join(d, 'FonixData.cdf')):
         return d
@@ -38,7 +44,7 @@ def _tool_copy(game_dir):
         return None
     dst = os.path.join(home.HOME, 'cache', 'lipgen')
     for f in ('LipGenerator.exe', 'FonixData.cdf'):
-        a, b = os.path.join(src, f), os.path.join(dst, f)
+        a, b = hostos.ci_path(src, f) or os.path.join(src, f), os.path.join(dst, f)
         if not os.path.isfile(b) or os.path.getsize(b) != os.path.getsize(a):
             os.makedirs(dst, exist_ok=True)
             shutil.copy2(a, b)
@@ -55,8 +61,16 @@ def make_lip(game_dir, wav, text, timeout=120):
         src = os.path.join(work, 'line.wav')
         shutil.copy2(wav, src)
         text = ' '.join(str(text or '').replace('"', "'").split()) or '...'
-        r = subprocess.run([os.path.join(tool, 'LipGenerator.exe'), src, text], cwd=work, capture_output=True,
-                           timeout=timeout, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+        if hostos.windows():
+            r = subprocess.run([os.path.join(tool, 'LipGenerator.exe'), src, text], cwd=work, capture_output=True,
+                               timeout=timeout, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+        else:                               # (through the game's Proton or Wine; the wav as a Z:\ path)
+            try:
+                r = hostos.run_windows(os.path.join(tool, 'LipGenerator.exe'), [hostos.win_path(src), text],
+                                       data_dir=os.path.join(game_dir, 'Data'), cwd=work, capture_output=True,
+                                       timeout=timeout, stdin=subprocess.DEVNULL)
+            except hostos.NoRunner as e:
+                raise VoiceError(str(e))
         out = os.path.join(work, 'line.lip')
         if not os.path.isfile(out) or os.path.getsize(out) < 8:
             said = (r.stdout or b'').decode('cp1252', 'replace').strip().splitlines()
@@ -92,7 +106,10 @@ def check_wav(b):
 
 
 def speak(text, path, female=False):
-    """Windows' own voice saying text, written to path as a 44.1 kHz 16-bit mono wav (nothing played, no window)."""
+    """Windows' own voice saying text, written to path as a 44.1 kHz 16-bit mono wav (nothing played, no window).
+    Linux: eSpeak NG (or eSpeak) when installed, a 22.05 kHz 16-bit mono wav; else VoiceError."""
+    if not hostos.windows():
+        return _espeak(text, path, female)
     ps = ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
           "try { $s.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::%s) } catch {}; "
           "$f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(%d, "
@@ -107,6 +124,28 @@ def speak(text, path, female=False):
         raise VoiceError('Windows\' speech couldn\'t be used here (%s).' % e)
     if not os.path.isfile(path) or os.path.getsize(path) < 100:
         raise VoiceError('Windows\' speech made no sound file: %s' % (r.stderr or b'').decode('cp1252', 'replace')[-200:])
+    return path
+
+
+def espeak_command(text, path, female=False):
+    """The eSpeak command writing text to path, or None when neither espeak-ng nor espeak is installed."""
+    name = hostos.speech()
+    if name not in ('espeak-ng', 'espeak'):
+        return None
+    return [shutil.which(name) or name, '-v', 'en-us+f3' if female else 'en-us', '-s', '150', '-w', path,
+            '--', str(text or '')[:2000]]
+
+
+def _espeak(text, path, female):
+    cmd = espeak_command(text, path, female)
+    if not cmd:
+        raise VoiceError('No speech here: install espeak-ng for spoken stand-ins, or use a recording.')
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise VoiceError('eSpeak couldn\'t be used here (%s).' % e)
+    if not os.path.isfile(path) or os.path.getsize(path) < 100:
+        raise VoiceError('eSpeak made no sound file: %s' % (r.stderr or b'').decode('utf-8', 'replace')[-200:])
     return path
 
 

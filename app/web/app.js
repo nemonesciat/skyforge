@@ -840,7 +840,7 @@ function drawSource(src){
   sel.disabled = src.under_mo2;
   note.textContent = src.under_mo2 ? 'Started from Mod Organizer 2: Data shows its mods already.'
     : src.mo2 ? `${src.mo2.mods_on} of ${src.mo2.mods} mods on · ${src.mo2.plugins_on} plugins on. Load order and Play here are MO2's.`
-    : src.choices.length ? '' : 'No Mod Organizer 2 setup for Skyrim found.';
+    : src.choices.length ? '' : src.note || 'No Mod Organizer 2 setup for Skyrim found.';
   sel.title = 'Where plugins come from. Through MO2, a new plugin is saved in a mod folder of its own, switched on in the profile.';
   sel.onchange = async () => {
     const c = src.choices.find(x => key(x) === sel.value);

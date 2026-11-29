@@ -28,6 +28,7 @@ import time
 
 import fidmap
 import home
+import hostos
 import land
 import navmesh
 import plugintree
@@ -1088,7 +1089,7 @@ class Writer:
             made = set(json.load(open(made_list)))
         except (OSError, ValueError):
             made = set()
-        base = os.path.join(os.path.dirname(self.path), 'Sound', 'Voice', self.name)
+        base = hostos.ci_join(os.path.dirname(self.path), os.path.join('Sound', 'Voice', self.name))
         n_written = 0
         dial = None
         # (a line given a voice (a recording, or Windows' speech) has it copied in, and its .lip made beside it)
@@ -1199,7 +1200,7 @@ class Writer:
                     ids.append(r.formid)
         if not ids:
             return None
-        folder = os.path.join(os.path.dirname(self.path), 'SEQ')
+        folder = hostos.ci_join(os.path.dirname(self.path), 'SEQ')
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, os.path.splitext(self.name)[0] + '.seq')
         data = struct.pack('<%dI' % len(ids), *ids)

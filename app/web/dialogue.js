@@ -24,7 +24,7 @@ async function dialogueCard(key, focus, into){
     (d.topics.length ? d.topics.map((t, ti) => `<div class="dl-t" data-ti="${ti}"><div class="dl-p" title="${esc(t.edid)}${t.quest ? ' · ' + esc(t.quest) : ''}">` +
       `<a data-go="${esc(t.topic)}">${t.player ? '“' + esc(t.player) + '”' : '<em>' + esc(t.kind || 'Topic') + '</em>' + (t.edid ? ' · ' + esc(t.edid) : '')}</a></div>` +
       t.lines.map(l => l.text.map((tx, n) => `<div class="dl-l${l.new ? ' new' : ''}"><textarea rows="1" data-info="${esc(l.info)}" data-n="${n}" title="${esc(l.info)}">${esc(tx)}</textarea>` +
-        (l.own ? `<button class="ib dl-v${(l.voiced || []).includes(n + 1) ? ' on' : ''}" data-voice="${esc(l.info)}" data-vn="${n + 1}" title="${(l.voiced || []).includes(n + 1) ? 'Voiced: hear it, or change it' : 'Give it a voice: a recording, or Windows\' speech for now'}">${icon('play')}</button>` : '') +
+        (l.own ? `<button class="ib dl-v${(l.voiced || []).includes(n + 1) ? ' on' : ''}" data-voice="${esc(l.info)}" data-vn="${n + 1}" title="${(l.voiced || []).includes(n + 1) ? 'Voiced: hear it, or change it' : 'Give it a voice: a recording' + (d.speech === '' ? '' : ', or ' + esc(d.speech || 'Windows\' voice') + ' for now')}">${icon('play')}</button>` : '') +
         (n === 0 ? `<a class="ib" data-go="${esc(l.info)}" title="Everything about this response">${icon('record')}</a>` : '') + `</div>`).join('')).join('') +
       `<button class="rp-add" data-act="more" data-topic="${esc(t.topic)}">${icon('plus')} Another answer</button></div>`).join('') :
       `<div class="empty-note">No lines of their own yet (lines for their voice or faction aren't listed here).</div>`) +
@@ -32,7 +32,8 @@ async function dialogueCard(key, focus, into){
     `<div class="dl-btns"><button data-act="add">${icon('plus')} Add a line</button>` +
     `<button data-act="greet" title="What they say when you talk to them (a Hello line)">${icon('person')} Greeting</button></div></div></div>`;
   for (const a of card.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
-  // (a line's voice: Windows' speech as a stand-in, or a recording; Save puts it where the game looks, with its .lip)
+  // (a line's voice: speech as a stand-in (Windows' voice; eSpeak NG on Linux: d.speech, '' = none), or a recording;
+  // Save puts it where the game looks, with its .lip)
   for (const b of card.querySelectorAll('[data-voice]')) b.onclick = e => {
     const info = b.dataset.voice, n = +b.dataset.vn, on = b.classList.contains('on');
     const set = async (body, what) => {
@@ -55,7 +56,8 @@ async function dialogueCard(key, focus, into){
     };
     cmShow(e, [
       {label: 'Hear it', icon: 'play', quick: true, disabled: !on, run: () => new Audio('/api/voice?info=' + encodeURIComponent(info) + '&n=' + n + '&t=' + Date.now()).play().catch(() => fail('It can\'t be played here'))},
-      {label: on ? 'Speak it again (Windows\' voice)' : 'Speak it (Windows\' voice)', icon: 'person', quick: true, run: () => set({female: d.female}, 'Speaking the line')},
+      {label: (on ? 'Speak it again (' : 'Speak it (') + (d.speech || (d.speech === '' ? 'no speech here' : 'Windows\' voice')) + ')', icon: 'person', quick: true,
+       disabled: d.speech === '', title: d.speech === '' ? 'Install espeak-ng for spoken stand-ins' : '', run: () => set({female: d.female}, 'Speaking the line')},
       {label: 'Use a recording (.wav)…', icon: 'file', quick: true, run: pickWav},
       {label: 'Take the voice away', icon: 'x', danger: true, disabled: !on, run: () => set({remove: true}, 'Taking the voice away')},
     ], {plain: true});

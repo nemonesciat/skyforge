@@ -83,6 +83,8 @@ _actors = {}
 
 ACTORS = {'NPC_'}
 views.bind(sys.modules[__name__])          # (views.py: dialogue views, region objects, previews)
+import landserve  # noqa: E402
+landserve.bind(sys.modules[__name__])      # (landserve.py: land generation and shaping)
 # The Object Window's tree, as the Creation Kit groups records (a subset to start with)
 OBJECT_TREE = [
     ('Actors', [('Actor', 'NPC_'), ('Class', 'CLAS'), ('Faction', 'FACT'), ('Race', 'RACE'), ('Package', 'PACK'),
@@ -4393,6 +4395,11 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 if u.path in views.GET:
                     return self.send(views.GET[u.path](q))
+                if u.path in landserve.GET:
+                    try:
+                        return self.send(landserve.GET[u.path](q))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/worlds':
                     return self.send(worlds())
                 if u.path == '/api/cells':
@@ -4651,6 +4658,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(state())
             if GD is None or STATE['loading']:
                 return self.send({'error': 'Still loading the game.'}, code=503)
+            if u.path in landserve.FREE:            # (land generation: worked out outside the lock, laid on inside it)
+                try:
+                    return self.send(landserve.FREE[u.path](body))
+                except ValueError as e:
+                    return self.send({'error': str(e)}, code=400)
             if u.path == '/api/lod/generate':       # (World > Generate LOD: outside the lock, it takes a while)
                 try:
                     got = lodserve.run(sys.modules[__name__], body)

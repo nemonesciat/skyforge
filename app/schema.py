@@ -402,6 +402,7 @@ SHOW['NPC_'] = [
     ('CRIF', 'Crime faction', 'fid'), ('INAM', 'Death item', 'fid'), ('HCLF', 'Hair colour', 'fid'),
     ('PNAM', 'Head parts', 'fids'),
     ('NAM6', [('height', '<f', 0, 'Height', 'float')]), ('NAM7', [('weight', '<f', 0, 'Weight (0-100)', 'float')]),
+    ('FTST', 'Complexion', 'fid'), ('NAM9', 'Face', 'face'),
     ('AIDT', [('aggression', '<B', 0, 'Aggression', 'enum', {0: 'Unaggressive', 1: 'Aggressive', 2: 'Very aggressive', 3: 'Frenzied'}),
               ('confidence', '<B', 1, 'Confidence', 'enum', {0: 'Cowardly', 1: 'Cautious', 2: 'Average', 3: 'Brave', 4: 'Foolhardy'}),
               ('morality', '<B', 3, 'Morality', 'enum', {0: 'Any crime', 1: 'Violence against enemies', 2: 'Property crime only', 3: 'No crime'}),
@@ -594,6 +595,111 @@ def _perkfx_encode(row, old, fid_of):
                 new += [list(f) for f in conds_encode(t['conds'], old_c, fid_of)]
         base[t0:t1] = new
     return [tuple(f) for f in base]
+
+
+# ---------- a character's face (kind 'face', path NAM9): shape sliders, presets, skin colour, tint layers ----------
+# Measured on all 7,280 NPC_ of the game's plugins: they end ... FTST QNAM NAM9 NAMA, then the tint layers, each
+# TINI (u16: the race's layer index) TINC (r, g, b, a bytes) TINV (i32 0-100) TIAS (i16: the race layer's preset,
+# its TIRS, or -1 for a colour of its own; with a preset, TINC is that preset's colour (CLFM CNAM): 31,047 of 31,047).
+# NAM9: 19 floats, the 18 sliders (-1..1, in facegen.SLIDERS' order: negative end first) and FLT_MAX. NAMA: four i32,
+# nose, (unused: -1), eyes, mouth preset (the race's chargen morphs NoseType<n>…). QNAM: skin colour, 3 floats 0-1.
+FACE_SLIDERS = (('Nose length', 'short', 'long'), ('Nose height', 'down', 'up'), ('Jaw height', 'up', 'down'),
+                ('Jaw width', 'narrow', 'wide'), ('Jaw forward', 'back', 'forward'), ('Cheekbones height', 'down', 'up'),
+                ('Cheekbones width', 'in', 'out'), ('Eyes height', 'down', 'up'), ('Eyes apart', 'in', 'out'),
+                ('Brows height', 'down', 'up'), ('Brows width', 'in', 'out'), ('Brows forward', 'back', 'forward'),
+                ('Mouth height', 'down', 'up'), ('Mouth forward', 'in', 'out'), ('Chin width', 'thin', 'wide'),
+                ('Chin height', 'up', 'down'), ('Bite', 'overbite', 'underbite'), ('Eyes depth', 'back', 'forward'))
+FACE_PRESETS = (('nose', 0, 'Nose'), ('eyes', 2, 'Eyes'), ('lips', 3, 'Mouth'))
+_FLT_MAX = struct.pack('<f', 3.4028234663852886e+38)
+_TINT_TAGS = ('TINI', 'TINC', 'TINV', 'TIAS')
+
+
+def _face_layers(fields):
+    """(start, end, [[TINI, TINC, TINV, TIAS bytes]]) of a character's tint layers (start = end = where none)."""
+    start = next((n for n, (t, _b) in enumerate(fields) if t == 'TINI'), None)
+    if start is None:
+        return None, None, []
+    rows, n = [], start
+    while n + 3 < len(fields) + 0 and tuple(t for t, _b in fields[n:n + 4]) == _TINT_TAGS:
+        rows.append([b for _t, b in fields[n:n + 4]])
+        n += 4
+    return start, n, rows
+
+
+def _face_decode(fields):
+    f = {}
+    for t, b in fields:
+        f.setdefault(t, b)
+    nam9 = f.get('NAM9') or b''
+    sliders = [struct.unpack_from('<f', nam9, 4 * k)[0] if 4 * k + 4 <= len(nam9) else 0.0 for k in range(len(FACE_SLIDERS))]
+    nama = f.get('NAMA')
+    presets = ({name: struct.unpack_from('<i', nama, 4 * k)[0] for name, k, _l in FACE_PRESETS}
+               if nama and len(nama) >= 16 else None)
+    q = f.get('QNAM')
+    skin = ('#%02x%02x%02x' % tuple(max(0, min(255, int(round(c * 255)))) for c in struct.unpack_from('<3f', q))
+            if q and len(q) >= 12 else '')
+    layers = []
+    for n, (ti, tc, tv, ta) in enumerate(_face_layers(fields)[2]):
+        layers.append({'_n': n, 'index': struct.unpack('<H', ti[:2])[0], 'color': _hex(tc), 'value': struct.unpack('<i', tv[:4])[0],
+                       'preset': struct.unpack('<h', ta[:2])[0]})
+    return {'sliders': sliders, 'presets': presets, 'skin': skin, 'layers': layers}
+
+
+def _face_apply(fields, value, where):
+    fields = list(fields)
+
+    def put(tag, b, keep=None):
+        for n, (t, _x) in enumerate(fields):
+            if t == tag:
+                fields[n] = (tag, b)
+                return
+        fields.insert(where(tag, fields), (tag, b))
+    old = _face_decode(fields)
+    f = {}
+    for t, b in fields:
+        f.setdefault(t, b)
+    sliders = value.get('sliders', old['sliders'])
+    if [float(x) for x in sliders] != old['sliders']:
+        b = bytearray(f.get('NAM9') or (bytes(4 * len(FACE_SLIDERS)) + _FLT_MAX))
+        for k, x in enumerate(sliders[:len(FACE_SLIDERS)]):
+            struct.pack_into('<f', b, 4 * k, max(-1.0, min(1.0, float(x))))
+        put('NAM9', bytes(b))
+    presets = value.get('presets', old['presets'])
+    if presets and presets != old['presets']:
+        b = bytearray(f.get('NAMA') or struct.pack('<4i', 0, -1, 0, 0))
+        for name, k, _l in FACE_PRESETS:
+            struct.pack_into('<i', b, 4 * k, int(presets.get(name, struct.unpack_from('<i', b, 4 * k)[0])))
+        put('NAMA', bytes(b))
+    skin = value.get('skin', old['skin'])
+    if skin and skin.lower() != old['skin']:
+        put('QNAM', struct.pack('<3f', *[c / 255.0 for c in _unhex(skin)]))
+    layers = value.get('layers', old['layers'])
+    start, end, rows = _face_layers(fields)
+    block = []
+    for row in layers:
+        n = row.get('_n')
+        was = rows[n] if isinstance(n, int) and 0 <= n < len(rows) else None
+        tc = bytearray(was[1] if was and len(was[1]) == 4 else b'\0\0\0\0')
+        tc[:3] = _unhex(row.get('color') or '#000000')
+        block += [('TINI', struct.pack('<H', int(row['index']))), ('TINC', bytes(tc)),
+                  ('TINV', struct.pack('<i', max(0, min(100, int(row.get('value', 100)))))),
+                  ('TIAS', struct.pack('<h', int(row.get('preset', -1)) if row.get('preset') is not None else -1))]
+    if start is None:
+        start = end = where('TINI', fields)
+    fields[start:end] = block
+    return fields
+
+
+def _order_at(rtype, fields, tag):
+    """Where a field the record hasn't got goes in fields, by ORDER (after the last field that comes before it)."""
+    order = ORDER.get(rtype) or []
+    if tag not in order:
+        return len(fields)
+    before, at = set(order[:order.index(tag)]), 0
+    for n, (t, _b) in enumerate(fields):
+        if t in before:
+            at = n + 1
+    return at
 
 
 # ---------- a race's head data (kind 'racehead', path NAM0): for each sex, after a NAM0 and its MNAM / FNAM ----------
@@ -2589,6 +2695,9 @@ def decode(rtype, fields, name_of, key_of, text_of):
             branches, names, _b, _n = _pack_tree(fields)
             out.append({'path': tag, 'label': label, 'kind': 'pktree', 'value': _pktree_decode(branches, key_of, name_of),
                         'inputs': [{'index': i, 'name': nm, 'public': bool(fl & 1)} for i, nm, fl in names]})
+        elif kind == 'face':
+            out.append({'path': tag, 'label': label, 'kind': 'face', 'value': _face_decode(fields),
+                        'sliders': [list(x) for x in FACE_SLIDERS], 'presets': [[n, lab] for n, _k, lab in FACE_PRESETS]})
         elif kind == 'racehead':
             secs = _race_head(fields)[1]
             out.append({'path': tag, 'label': label, 'kind': 'racehead', 'tint_kinds': [[k, n] for k, n in TINT_KINDS.items()],
@@ -2810,6 +2919,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             fields = _scene_apply(fields, value, fid_of)
         elif spec[2] == 'racehead':
             fields = _race_head_apply(fields, value, fid_of)
+        elif spec[2] == 'face':
+            fields = _face_apply(fields, value, lambda t, fl: _order_at(rtype, fl, t))
         elif spec[2] == 'smquests':
             _old, (q0, q1) = _sm_quests(fields)
             if q0 == q1:

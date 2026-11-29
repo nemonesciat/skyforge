@@ -967,3 +967,33 @@ table.ver td.win{font-weight:600}
 .furn-seg button{padding:4px 12px}
 .furn-seg button.on{border-color:var(--accent);color:var(--accent)}
 .furn-note{font-size:12px;color:var(--muted);line-height:1.4}
+/* a character's face (looks.js RP_KINDS.face) and the sheet's Animations tab */
+.lk{display:flex;flex-direction:column;gap:2px;width:100%;min-width:0}
+.lk-sub{font-size:11.5px;color:var(--muted);margin:8px 0 2px}
+.lk-sub em{font-style:normal}
+.lk-sl{display:grid;grid-template-columns:minmax(70px,118px) minmax(0,62px) minmax(40px,1fr) minmax(0,62px) 36px;align-items:center;gap:4px;font-size:12px;min-width:0}
+.lk-sl span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lk-sl em{font-style:normal;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lk-sl em:first-of-type{text-align:right}
+.lk-sl input{width:100%;min-width:0;margin:0}
+.lk-sl output{font-size:11px;overflow:hidden;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.lk-pre{display:flex;gap:12px;flex-wrap:wrap;font-size:12px}
+.lk-pre input{width:52px;margin-left:4px}
+.lk-row{display:flex;align-items:center;gap:8px;font-size:12.5px;min-width:0;margin:2px 0}
+.lk-row>span:first-child{width:118px;flex:none;color:var(--muted)}
+.lk-row code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;font-size:11.5px}
+.lk-row a{cursor:pointer}
+.lk-tint{display:grid;grid-template-columns:minmax(50px,1fr) 32px minmax(50px,1.2fr) 56px 22px;align-items:center;gap:5px;font-size:12px;margin:1px 0}
+.lk-tint b{font-weight:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lk-tint select{min-width:0}
+.lk-tint input{min-width:0}
+.lk-tint input.rp-color{width:32px;height:20px;padding:0 2px}
+.lk-add{align-self:flex-start;font-size:12px;margin-top:4px;max-width:100%}
+.lk-miss{font-style:normal;color:var(--warn,#d08770);font-size:11px}
+.lk-none{font-size:12px;color:var(--muted);margin:2px 0}
+.lk-pk{margin:3px 0;font-size:12.5px}
+.lk-pk>a{cursor:pointer}
+.lk-ids{display:flex;flex-wrap:wrap;gap:3px 10px;font-size:12px;margin:2px 0 2px 0}
+.lk-ids a{cursor:pointer;white-space:nowrap}
+.lk-roots{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.lk-find{width:100%;box-sizing:border-box;margin:4px 0}

@@ -1,10 +1,10 @@
 // ---------- the character sheet: everything about a person, in a window over the view (after MWWS's person card) ----------
 // Right-click someone › Character sheet (or the Object Window's right-click on a character, or double-click one in the
-// view). Tabs: Details, Looks, Stats, Gear (outfit with what's in it, inventory), Factions, Magic, Behaviour, Talk,
+// view). Tabs: Details, Looks, Stats, Gear (outfit with what's in it, inventory), Factions, Magic, Behaviour, Animations (looks.js), Talk,
 // Keywords. Every field changes where it stands (records.js recordPlain on the character's base record: one Undo a
 // change, an override in your plugin at Save); every link (race, class, voice, outfit, items, spells…) has a search box.
 // The window drags by its title, resizes from its corner and remembers where it was.
-// The same window is a race's sheet (Details, Body, Stats, Skills, Abilities, Looks, Head, Keywords), a perk's and
+// The same window is a race's sheet (Details, Body, Stats, Skills, Abilities, Looks, Head, Animations, Keywords), a perk's and
 // an AI package's (Details, Schedule, Where, Procedure, Only when): SHEETS by
 // record type; a link to a record that has a sheet opens it in the window (Alt+← goes back).
 const CS = {el: null, key: null, ref: null, tab: {}, back: []};
@@ -20,6 +20,7 @@ SHEETS.RACE = [
   ['abilities', 'Abilities', 'star', ['SPLO']],
   ['looks', 'Voices and hair', 'person', ['VTCK', 'HCLF']],
   ['head', 'Head', 'eye', ['NAM0']],
+  ['anims', 'Animations', 'play', null],
   ['keywords', 'Keywords', 'record', ['KWDA']],
 ];
 SHEETS.PERK = [
@@ -40,13 +41,14 @@ SHEETS.AVIF = [
 ];
 const CS_TABS = SHEETS.NPC_ = [
   ['details', 'Details', 'person', ['FULL', 'SHRT', 'RNAM', 'CNAM', 'VTCK', 'ACBS.flags', 'ACBS.level', 'ACBS.minlevel', 'ACBS.maxlevel', 'TPLT', 'ACBS.uses', 'CRIF', 'ZNAM', 'INAM']],
-  ['looks', 'Looks', 'eye', ['RNAM', 'PNAM', 'HCLF', 'NAM6', 'NAM7', 'WNAM']],
+  ['looks', 'Looks', 'eye', ['RNAM', 'PNAM', 'HCLF', 'FTST', 'NAM6', 'NAM7', 'WNAM', 'NAM9']],
   ['stats', 'Stats', 'star', ['ACBS.health', 'ACBS.magicka', 'ACBS.stamina', 'ACBS.speed', 'DNAM']],
   ['gear', 'Gear', 'cube', ['DOFT', 'SOFT', 'CNTO']],
   ['factions', 'Factions', 'layers', ['SNAM', 'CRIF']],
   ['relations', 'Relationships', 'person', null],
   ['magic', 'Magic', 'star', ['SPLO', 'PRKR']],
   ['ai', 'Behaviour', 'info', ['AIDT', 'PKID']],
+  ['anims', 'Animations', 'play', null],
   ['talk', 'Talk', 'person', null],
   ['keywords', 'Keywords', 'record', ['KWDA']],
 ];
@@ -145,7 +147,7 @@ async function csTab(box){
   part.addEventListener('change', () => setTimeout(redraw, 400));
   if (tab[0] === 'looks' && CS.rec.type === 'NPC_'){
     await csHeadParts(box);       // (racehead.js)
-    box.insertAdjacentHTML('beforeend', `<p class="note">The face in the game is a baked FaceGen head made from the race, sex, head parts and hair colour: Save makes it again for every character whose looks changed.</p>`);
+    box.insertAdjacentHTML('beforeend', `<p class="note" title="Save makes the head mesh (race, sex, head parts, face shape sliders and presets, hair colour, scars' skin colour) and the face tint (skin colour and tint layers). Not remade: normals after reshaping, the race's morph presets, characters that take their looks from a template.">The face in the game is a baked FaceGen head: Save makes it again for every character whose looks changed. The Render Window shows the game's head until then, with the hair colour as it stands.</p>`);
   }
   if (tab[0] === 'gear' && CS.rec.type === 'NPC_'){
     // (what the outfit puts on them: its own list, changed where it stands too)
@@ -185,7 +187,10 @@ async function csTab(box){
   });
   // (another record opened elsewhere: the sheet stays as it is; after Undo or Redo it reads its record again)
   const _undo = undoRedo;
-  undoRedo = async which => { await _undo(which); if (CS.el && CS.key) characterSheet(CS.ref || CS.key, 'same'); };
+  undoRedo = async which => {
+    await _undo(which);
+    if (CS.el && CS.key){ if (CS.rec && CS.rec.type === 'NPC_' && typeof redrawActors === 'function') redrawActors(CS.key); characterSheet(CS.ref || CS.key, 'same'); }
+  };
 }
 {
   // the Object Window's right-click on a character record: its sheet too

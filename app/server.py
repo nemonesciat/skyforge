@@ -1986,9 +1986,126 @@ def race_head_parts(race, female, have=()):
     head = next((x['value'] for x in record_plain(race) if x['path'] == 'NAM0'), None) or {}
     mine = head.get('female' if female else 'male') or {}
     kind_of = lambda k: parts.get(_rfid(k), (None,))[0] if k else None
+
+    def colour(link):
+        # (a colour form's colour as '#rrggbb': the tint presets' and hair colours' swatches)
+        k = link[0] if isinstance(link, list) else link
+        try:
+            fid = _rfid(k) if k else None
+        except (KeyError, ValueError):
+            fid = None
+        if fid not in GD.forms or GD.forms[fid][1].tag != 'CLFM':
+            return ''
+        cn = dict(_global_fields(fid)).get('CNAM') or b''
+        return '#%02x%02x%02x' % tuple(cn[:3]) if len(cn) >= 3 else ''
+    tints = [{'index': t['index'], 'kind': schema.TINT_KINDS.get(t.get('kind'), 'Layer') if t.get('kind') is not None else 'Layer',
+              'mask': t.get('mask') or '', 'color': colour(t.get('color')),
+              'presets': [{'index': pr.get('index'), 'color': colour(pr.get('color')),
+                           'name': (pr.get('color') or ['', ''])[1] if isinstance(pr.get('color'), list) else ''}
+                          for pr in t.get('presets', [])]}
+             for t in mine.get('tints', [])]
     return {'types': {0: 'Other', 1: 'Face', 2: 'Eyes', 3: 'Hair', 4: 'Facial hair', 5: 'Scar', 6: 'Eyebrows'},
             'defaults': [dict(key=p['part'][0], name=p['part'][1], type=kind_of(p['part'][0])) for p in mine.get('parts', []) if p.get('part')],
-            'choices': choices, 'have': {k: kind_of(k) for k in have if k}}
+            'choices': choices, 'have': {k: kind_of(k) for k in have if k}, 'tints': tints}
+
+
+IDLES = None        # (GameData, [(fid, edid, file, event, parent, {characters its conditions name with GetIsID})])
+GET_IS_ID = 72
+
+
+def _idles():
+    global IDLES
+    if IDLES is None or IDLES[0] is not GD:
+        rows = []
+        for fid in _types()[0].get('IDLE', ()):
+            f = _global_fields(fid)
+            d = {}
+            for t, b in f:
+                d.setdefault(t, b)
+            who = {struct.unpack_from('<I', b, 12)[0] for t, b in f
+                   if t == 'CTDA' and len(b) >= 16 and struct.unpack_from('<H', b, 8)[0] == GET_IS_ID}
+            an = d.get('ANAM') or b''
+            rows.append((fid, GD.edid(fid), tes4.zstr(d.get('DNAM') or b''), tes4.zstr(d.get('ENAM') or b''),
+                         struct.unpack_from('<I', an)[0] if len(an) >= 4 else 0, who))
+        IDLES = (GD, rows)
+    return IDLES[1]
+
+
+def _race_anims(race):
+    """{'skeleton': {sex: path}, 'behaviour': {sex: path}, 'attacks_from': race fid or 0} of a race: the skeleton
+    is the ANAM after its first MNAM / FNAM, the behaviour graph the MODL after NAM3's MNAM / FNAM."""
+    out = {'skeleton': {}, 'behaviour': {}, 'attacks_from': 0, 'attacks': 0}
+    if race not in GD.forms or GD.forms[race][1].tag != 'RACE':
+        return out
+    section, sex = 'skeleton', None
+    for t, b in _global_fields(race):
+        if t in ('MNAM', 'FNAM'):
+            sex = 'male' if t == 'MNAM' else 'female'
+        elif t in ('NAM1', 'NAM0', 'NAM4', 'NAM5', 'NAM7', 'NAM8'):
+            section = 'other'
+        elif t == 'NAM3':
+            section = 'behaviour'
+        elif t == 'ANAM' and section == 'skeleton' and sex:
+            out['skeleton'][sex] = tes4.zstr(b)
+        elif t == 'MODL' and section == 'behaviour' and sex:
+            out['behaviour'][sex] = tes4.zstr(b)
+        elif t == 'ATKR' and len(b) >= 4:
+            out['attacks_from'] = struct.unpack('<I', b[:4])[0]
+        elif t == 'ATKE':
+            out['attacks'] += 1
+    return out
+
+
+def animations(key):
+    """What a character (or a race) moves with, for the sheet's Animations tab: its race's skeleton and behaviour
+    graph for its sex (and whether the files are there), the race whose attacks it uses, its AI packages' idles,
+    the idles whose conditions name it, and the idle tree of its behaviour graph (IDLE whose file is in the graph's
+    folder; the roots as the Creation Kit's Animations window lists them)."""
+    fid = GD.from_key(_new_rec(key)['_from']) if key.startswith('+R') else _rfid(key)
+    tag = GD.forms[fid][1].tag
+    plain = {p['path']: p for p in record_plain(key)}
+    val = lambda p, d=None: plain[p]['value'] if p in plain else d
+    link = lambda v: {'key': _rkey(v), 'name': _rec_name(v), 'edid': GD.edid(v) if v in GD.forms else ''}
+    if tag == 'NPC_':
+        race = _rfid(val('RNAM')) if val('RNAM') else 0
+        sexes = ['female' if val('ACBS.flags', 0) & 1 else 'male']
+    elif tag == 'RACE':
+        race, sexes = fid, ['male', 'female']
+    else:
+        raise ValueError('Only characters and races have animations here.')
+    ra = _race_anims(race)
+    files = lambda d: [{'sex': s, 'path': d.get(s, ''), 'found': bool(d.get(s)) and bool(GD.find_file('meshes\\' + d[s].lstrip('\\/')))}
+                       for s in sexes if d.get(s)]
+    out = {'type': tag, 'race': link(race) if race else None, 'skeleton': files(ra['skeleton']),
+           'behaviour': files(ra['behaviour']), 'attacks': ra['attacks'],
+           'attacks_from': link(ra['attacks_from']) if ra['attacks_from'] else None, 'packages': [], 'own': []}
+    idles = _idles()
+    by_fid = {r[0]: r for r in idles}
+    idle = lambda r: {'key': GD.key(r[0]), 'edid': r[1], 'event': r[3], 'file': r[2]}
+    if tag == 'NPC_':
+        own_atk = sum(1 for t, _b in (_global_fields(fid) if not key.startswith('+R') else []) if t == 'ATKE')
+        out['own_attacks'] = own_atk
+        for k, _nm in val('PKID', []):
+            try:
+                pf = _rfid(k)
+            except (KeyError, ValueError):
+                continue
+            row = {'key': k, 'name': _rec_name(pf), 'idles': []}
+            if pf in GD.forms and GD.forms[pf][1].tag == 'PACK':
+                for t, b in _global_fields(pf):
+                    if t == 'PKCU':
+                        break
+                    if t == 'IDLA':
+                        row['idles'] += [idle(by_fid[v]) for v in struct.unpack('<%dI' % (len(b) // 4), b[:len(b) // 4 * 4]) if v in by_fid]
+            out['packages'].append(row)
+        out['own'] = [idle(r) for r in idles if fid in r[5]]
+    graphs = {p.lower().rsplit('\\', 1)[0] for p in ra['behaviour'].values() if p}
+    folder = lambda p: '\\'.join(p.lower().split('\\')[:2])
+    want = {folder(g) for g in graphs}
+    tree = [r for r in idles if r[2] and folder(r[2]) in want]
+    out['graph'] = {'folder': sorted(want), 'count': len(tree),
+                    'roots': sorted((idle(r) for r in tree if not r[4]), key=lambda x: x['edid'].lower())}
+    return out
 
 
 def perk_entry_points():
@@ -4425,6 +4542,23 @@ def mesh(path):
     return _meshes[path]
 
 
+def actor_now(got):
+    """/api/actor's answer: what actors.parts found, with the hair colour as the character's unsaved HCLF has it
+    (the head mesh itself is the game's until Save makes it again) and 'looks' as a key."""
+    got = dict(got)
+    lk = got.get('looks')
+    if isinstance(lk, int):
+        key = GD.key(lk)
+        ch = ED.records.get('%' + key) or {}
+        if 'HCLF' in ch or 'RNAM' in ch:
+            try:
+                got['hair'] = actors.hair_color(GD, lk, _rfid(ch['HCLF']) if ch.get('HCLF') else (0 if 'HCLF' in ch else None))
+            except (KeyError, ValueError):
+                pass
+        got['looks'] = key
+    return got
+
+
 def texture_file(path):
     """A texture as the page's DDS loader can read it: DXT1/3/5 as they are; BC7, BC4, BC5 and the rest decoded
     and sent as a plain 32-bit DDS (at most 512 across: the view needs no more)."""
@@ -4600,6 +4734,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({'points': perk_entry_points(), 'functions': schema.PERK_FUNCTIONS})
                 if u.path == '/api/race/headparts':
                     return self.send(race_head_parts(q['race'], q.get('female') == '1', [k for k in q.get('have', '').split(',') if k]))
+                if u.path == '/api/animations':
+                    return self.send(animations(q['key']))
                 if u.path == '/api/survey':
                     return self.send(survey_status())
                 if u.path == '/api/dungeon':
@@ -4658,7 +4794,7 @@ class Handler(BaseHTTPRequestHandler):
                             _actors[q['key']] = actors.parts(GD, GD.from_key(q['key']))
                         except Exception as e:
                             _actors[q['key']] = {'parts': [], 'scale': 1.0, 'error': str(e)}
-                    return self.send(_actors[q['key']])
+                    return self.send(actor_now(_actors[q['key']]))
                 if u.path == '/api/file':
                     path = bsa.norm(q['path'])
                     if path.endswith('.dds') and not path.startswith('textures\\'):

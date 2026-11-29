@@ -7,7 +7,10 @@ A Skyrim character (NPC_) is:
   its race go on, and the skin's pieces for the body slots they cover (BOD2) come off;
 - its face: the FaceGen mesh the Creation Kit exported, meshes\\actors\\character\\facegendata\\facegeom\\
   <the plugin that made it>\\<its form ID>.nif (head, hair, eyes, brows, mouth together). A character that takes its
-  looks from a template (TPLT, a character or a levelled list) is drawn as that template.
+  looks from a template (TPLT, a character or a levelled list) is drawn as that template;
+- its hair colour: the hair, brows and beard shaders (type 6) are tinted with the character's hair colour (HCLF, a
+  CLFM's CNAM x 2 / 255), else its race's for its sex (RACE HCLF male, female), else black: what the Creation Kit
+  bakes into every FaceGen head (1,501 of the game's checked, all agree).
 Drawn as it stands at rest; the placed reference's turn and position come from the view."""
 import os
 import struct
@@ -100,8 +103,35 @@ def _facegen(gd, npc):
     return path if gd.find_file(path) else None
 
 
+def hair_color(gd, npc, own=None):
+    """[r, g, b] the game tints a character's hair with (0-2: the CK's x 2 / 255), or None when its colour form
+    can't be read. own: the character's HCLF form ID as it stands now (an unsaved change; 0 = none), else its record's."""
+    r = _R(gd, npc)
+    hclf = own if own is not None else r.fid('HCLF')
+    if not hclf:
+        race = r.fid('RNAM')
+        if race in gd.forms:
+            rr = _R(gd, race)
+            b = rr.first('HCLF')
+            female = _female(r)
+            v = struct.unpack_from('<I', b, 4 * female)[0] if b and len(b) >= 4 * female + 4 else 0
+            hclf = gd.to_global(rr.i, v) if v else None
+    if not hclf:
+        return [0.0, 0.0, 0.0]
+    if hclf not in gd.forms or gd.forms[hclf][1].tag != 'CLFM':
+        return None
+    c = _R(gd, hclf).first('CNAM')
+    return [round(2 * x / 255.0, 4) for x in c[:3]] if c and len(c) >= 3 else None
+
+
+def _female(r):
+    acbs = r.first('ACBS') or b''
+    return 1 if len(acbs) >= 4 and struct.unpack_from('<I', acbs)[0] & 0x1 else 0
+
+
 def parts(gd, npc, depth=0):
-    """{'parts': [{'model'}], 'scale'} for a character (NPC_), or a levelled character's first."""
+    """{'parts': [{'model', 'face'}], 'scale', 'looks' (the character whose face it is: a template's when it takes
+    its traits from one), 'hair' (its hair colour: hair_color)} for a character (NPC_), or a levelled one's first."""
     npc = _resolve(gd, npc, ('NPC_',))
     if npc is None:
         return {'parts': [], 'scale': 1.0}
@@ -153,5 +183,5 @@ def parts(gd, npc, depth=0):
                 out.append({'model': model})
     face = _facegen(gd, npc)
     if face:
-        out.append({'model': face})
-    return {'parts': out, 'scale': scale}
+        out.append({'model': face, 'face': True})
+    return {'parts': out, 'scale': scale, 'looks': npc, 'hair': hair_color(gd, npc)}

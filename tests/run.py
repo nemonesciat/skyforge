@@ -3698,6 +3698,7 @@ def test_sound_import():
     assert sound.free_name(out, 'sound', 'SoundTest.esp', 'Theirs', 'wav') == 'Sound\\FX\\SoundTest\\Theirs_2.wav'
     if not tool:
         print('    (no xwmaencode here: .xwm not checked)')
+from test_prefabs import *     # noqa: E402,F401,F403  (prefabs, static collections, merged meshes)
 
 
 def main():

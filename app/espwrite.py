@@ -540,12 +540,18 @@ class Writer:
         gd = self.gd
         src = gd.from_key(e['_from'])
         i, rec, fields = self._copy_fields(src, self.local)
-        fields = schema.apply(rec.tag, fields, e, self._rec_fid, lambda t: t.encode('cp1252', 'replace') + b'\0')
+        tag = rec.tag
+        if e.get('_build'):                 # (made whole, not copied: a static collection, a merged static)
+            import madeforms
+            tag, fields = madeforms.build(e, self._rec_fid)
+            flags = 0
+        else:
+            fields = schema.apply(rec.tag, fields, e, self._rec_fid, lambda t: t.encode('cp1252', 'replace') + b'\0')
+            flags = rec.flags & ~(tes4.COMPRESSED | 0x20)       # (0x20: deleted)
         fid = self.new_records[key]
-        flags = rec.flags & ~(tes4.COMPRESSED | 0x20)       # (0x20: deleted)
-        head = struct.pack('<4sIII', rec.tag.encode(), 0, flags, fid) + _flags_version(gd, i, rec)
-        r = plugintree.Rec(rec.tag, flags, fid, head, fidmap.encode(fields))
-        holder = self._info_group(self._topic_of(src, e)) if rec.tag == 'INFO' else self.tree.top(rec.tag, ORDER)
+        head = struct.pack('<4sIII', tag.encode(), 0, flags, fid) + _flags_version(gd, i, rec)
+        r = plugintree.Rec(tag, flags, fid, head, fidmap.encode(fields))
+        holder = self._info_group(self._topic_of(src, e)) if tag == 'INFO' else self.tree.top(tag, ORDER)
         holder.kids.append(r)
         self.byform[fid] = (r, holder)
 

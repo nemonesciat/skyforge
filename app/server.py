@@ -56,6 +56,8 @@ import home
 import hostos
 import land
 import localize
+import prefabs          # (prefabs, static collections, merged meshes: prefabs.py, madeforms.py)
+import madeforms
 import nif
 import lodserve
 import outside
@@ -454,6 +456,8 @@ def new_thing(key, e, cell):
         return None
     t = thing(key, GD.from_key(rec['_from']), e['p'], e['s'], 'new', bool(e.get('tel')), cell)
     t.update(bkey=b, base=rec['EDID'], name=_rec_name(_rfid(b)))
+    if rec.get('_model'):                   # (a static collection or merged static: its own made mesh)
+        t['model'] = 'meshes\\' + rec['_model']
     return t
 
 
@@ -654,13 +658,14 @@ def keep_recovery():
             os.makedirs(home.BACKUPS, exist_ok=True)
             shutil.copy2(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S.json')))
         _recovery_waiting[0] = False
-        if not ED:
+        ed = prefabs.main_edits(ED)        # (an open prefab workspace is never kept: the plugin's edits are)
+        if not ed:
             if os.path.exists(RECOVERY):
                 os.remove(RECOVERY)
             return
         tmp = RECOVERY + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump({'active': ACTIVE, 'when': time.time(), 'edits': ED.to_json()}, f)
+            json.dump({'active': ACTIVE, 'when': time.time(), 'edits': ed.to_json()}, f)
         os.replace(tmp, RECOVERY)
     except OSError as e:
         print('recovery copy not kept: %s' % e, flush=True)
@@ -767,6 +772,9 @@ def save(body):
     if new_mod:
         mo2.new_mod_folder(LOADOUT, name)
     got = w.finish()
+    got['meshes'], mesh_warn = madeforms.write_meshes(ED.records, data_dir)
+    if mesh_warn:
+        got['warnings'] = list(got.get('warnings') or []) + mesh_warn
     if new_mod:
         got['mo2'] = {'mod': os.path.basename(new_mod), 'profile': LOADOUT.title, 'lists_backup': mo2.list_mod(LOADOUT, new_mod, name)}
     NEW_NAME = None
@@ -4100,7 +4108,7 @@ def _keys_in(v):
 def mesh(path):
     if path not in _meshes:
         try:
-            _meshes[path] = {'shapes': nif.mesh_from_nif(GD.read_file(path))}
+            _meshes[path] = {'shapes': nif.mesh_from_nif(madeforms.staged(path) or GD.read_file(path))}
         except FileNotFoundError:
             _meshes[path] = {'shapes': [], 'error': 'not found'}
         except Exception as e:
@@ -4316,6 +4324,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(card(q['key']))
                 if u.path == '/api/mesh':
                     return self.send(mesh(q['path']), cache=True)
+                if u.path == '/api/prefab/picture':
+                    try:
+                        return self.send(prefabs.picture(q.get('file', '')), 'image/png')
+                    except OSError:
+                        return self.send({'error': 'no picture'}, code=404)
+                got = prefabs.get(sys.modules[__name__], u.path, q)
+                if got is not None:
+                    return self.send(got)
                 if u.path == '/api/actor':
                     if q['key'] not in _actors:
                         try:
@@ -4349,6 +4365,8 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         body = json.loads(self.rfile.read(n) or b'{}')
         try:
+            if prefabs.WS and u.path in prefabs.BLOCKED:
+                return self.send({'error': 'The prefab "%s" is open: close it first (Close on its bar).' % prefabs.WS['name']}, code=400)
             # ---- coding agents' switch, key and Claude Code (Edit > Coding agents); refused from other web pages ----
             if u.path in ('/api/mcp', '/api/mcp/newkey', '/api/mcp/claude'):
                 origin = self.headers.get('Origin')
@@ -4461,6 +4479,10 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path in ('/api/replace/preview', '/api/replace/textpreview'):     # (Search and replace: nothing changes)
                     fn = useinfo.replace_preview if u.path == '/api/replace/preview' else useinfo.text_preview
                     return self.send(fn(sys.modules[__name__], body))
+                got = prefabs.post(sys.modules[__name__], u.path, body)
+                if got is not None:
+                    keep_recovery()
+                    return self.send(got, code=400 if got.get('error') and got['error'] != 'exists' else 200)
                 if u.path == '/api/gamesettings':
                     try:
                         return self.send(gamesettings.write(body))

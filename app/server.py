@@ -4862,6 +4862,11 @@ class Server(ThreadingHTTPServer):
     # a development copy sat on an installed one's 8781, 28 Nov 2026. Without it the bind fails and the next port is
     # tried. Elsewhere it only allows a quick restart, as it should.)
     allow_reuse_address = os.name != 'nt'
+    # (the page asks for some 60 scripts at once; with Python's 5 waiting connections, while the game loads in the
+    # background and new ones are taken slowly, Windows refused the rest: a page whose ui.js never came showed its
+    # ${icon} marks and nothing worked (a tester, 29 Nov 2026, every start with a big load order))
+    request_queue_size = 256
+    daemon_threads = True
 
 
 def _running_gone():

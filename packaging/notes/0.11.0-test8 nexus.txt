@@ -1,0 +1,5 @@
+[b]0.11.0-test8[/b]
+[list]
+[*][b]Fixed:[/b] the window could open broken (the toolbar showing ${move} and the like, no menus), more often with big load orders.
+[*][b]New dungeon:[/b] World › New dungeon… (Ctrl+Shift+U) builds rooms and halls from the game's own Nordic tomb or Imperial fort pieces, with an entrance door and lights. A first version.
+[/list]

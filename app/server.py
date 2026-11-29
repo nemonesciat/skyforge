@@ -445,20 +445,40 @@ def _cell_kind(cell_key, sv):
     return best
 
 
+def _furnish_cell_owner(cell_key):
+    """The cell's owner ({key, name}) from its properties, or None."""
+    try:
+        o = cellprops.current(GD, ED, cell_key).get('owner')
+    except (KeyError, ValueError):
+        return None
+    return {'key': o, 'name': _label(o)} if o else None
+
+
 def furnish_kinds(cell_key):
-    """{ready, kinds: [{kind, label, cells}], suggested}: the kinds of place learnt, commonest first."""
+    """{ready, kinds: [{kind, label, cells, owned, rented}], suggested, owner, navmesh}: the kinds of place learnt,
+    commonest first (owned: the game's places of the kind own things; rented: an innkeeper rents a bed out); the
+    cell's owner (what Furnish offers to own things); whether the cell has a navmesh now ('game', 'yours' or None)."""
     sv = survey_data()
     if sv is None:
         return {'ready': False, 'kinds': [], 'suggested': None}
-    kinds = sorted(((k, cn['cells']) for k, cn in sv['contents'].items() if cn['cells'] >= 2),
-                   key=lambda kv: -kv[1])
-    out = [{'kind': k, 'label': furnish.kind_label(k), 'cells': n} for k, n in kinds]
-    return {'ready': True, 'kinds': out, 'suggested': _cell_kind(cell_key, sv) if cell_key else None}
+    kinds = sorted(((k, cn) for k, cn in sv['contents'].items() if cn['cells'] >= 2), key=lambda kv: -kv[1]['cells'])
+    out = [{'kind': k, 'label': furnish.kind_label(k), 'cells': cn['cells'],
+            'owned': cn.get('owner_cells', 0) >= 0.5 * cn['cells'],
+            'rented': (cn.get('rented') or {}).get('n', 0) >= max(2, 0.3 * cn['cells'])} for k, cn in kinds]
+    nav = None
+    if cell_key:
+        nav = 'yours' if ('~' + cell_key) in ED.nav else \
+            'game' if not cell_key.startswith('+C') and _nav_game(cell_key) else None
+    return {'ready': True, 'kinds': out, 'suggested': _cell_kind(cell_key, sv) if cell_key else None,
+            'owner': _furnish_cell_owner(cell_key) if cell_key else None, 'navmesh': nav}
 
 
 def furnish_room(body):
-    """{cell, point: [x, y, z], kind, fullness: sparse | normal | full, seed}: the room round the point furnished as
-    that kind of place is in the game, placed as one Undo. {keys, counts, area, covered, edits}."""
+    """{cell, point: [x, y, z], kind, fullness: sparse | normal | full, seed, owner, navmesh}: the room round the point
+    furnished as that kind of place is in the game, with its lights; what the game's places of the kind own owned by
+    owner (a faction or a person's key; none: public), an inn's rented bed too; with navmesh, the cell's navmesh made
+    again round what's placed (the game's own replaced). All one Undo. {keys, counts, area, covered, owned, rented
+    (the rented bed's key), navmesh (stats, or why not), edits}."""
     sv = survey_data()
     if sv is None:
         raise ValueError('Skyforge hasn\'t learnt from the game yet (World \u203a Learn from the game).')
@@ -485,13 +505,37 @@ def furnish_room(body):
             return GD.edid(_base_fid(b))
         except (KeyError, ValueError):
             return ''
+    owner = body.get('owner') or None
+    if owner and _rec_type(owner) not in ('FACT', 'NPC_'):
+        raise ValueError('An owner is a faction or a person.')
     got = furnish.plan(things, body['point'], body['kind'], sv, _FURN['geo'], _obnd, type_of, model_of,
                        body.get('fullness', 'normal'), int(body.get('seed', 0)), edid_of)
     if not got['items']:
         raise ValueError('Nothing fitted in that room.')
-    placed = place({'cell': ck, 'items': got['items'],
-                    'label': 'Furnish (%s, %d things)' % (furnish.kind_label(body['kind']), len(got['items']))})
-    return dict(placed, counts=got['counts'], area=got['area'], covered=got['covered'])
+    items = []
+    for it in got['items']:
+        it = dict(it)
+        if owner and it.get('owned'):
+            it['props'] = {'owner': {'owner': owner, 'rank': None}}
+        items.append(it)
+    label = 'Furnish (%s, %d things)' % (furnish.kind_label(body['kind']), len(items))
+    placed = place({'cell': ck, 'items': items, 'label': label})
+    out = dict(placed, counts=got['counts'], area=got['area'], covered=got['covered'],
+               owned=got['owned'] if owner else 0,
+               rented=placed['keys'][got['rented']] if owner and got['rented'] is not None else None)
+    if body.get('navmesh'):
+        # (the navmesh made again round what's now there, in the same Undo as the things)
+        try:
+            nav = navmesh_generate({'cell': ck, 'replace': True})
+            if nav.get('edits'):
+                ED.merge_last(2, label)
+                out['navmesh'] = nav['stats']
+                out['edits'] = ED.summary()
+            else:
+                out['navmesh'] = {'why': nav.get('why') or 'Only previewed.'}
+        except (ValueError, KeyError) as e:
+            out['navmesh'] = {'why': str(e)}
+    return out
 
 
 # ---------- New dungeon (dungeon.py): rooms and halls from a kit's own pieces, learnt from the game ----------
@@ -836,6 +880,8 @@ def place(body):
         k = ED.new_key()
         changes[k] = {'base': it['base'], 'cell': c if own else GD.key(c), 'p': [float(v) for v in it['p']],
                       's': float(it.get('s', 1.0))}
+        if it.get('props'):                 # (properties as the Reference card sets them: Furnish's owner)
+            changes[k]['props'] = {n: _check_prop(n, v, [k]) for n, v in it['props'].items()}
         keys.append(k)
     ED.apply(body.get('label', 'Place'), changes)
     return {'keys': keys, 'edits': ED.summary()}

@@ -1002,3 +1002,7 @@ table.ver td.win{font-weight:600}
 .lk-ids a{cursor:pointer;white-space:nowrap}
 .lk-roots{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px 8px}
 .lk-find{width:100%;box-sizing:border-box;margin:4px 0}
+.furn-own{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.furn-own.on{color:var(--accent)}
+.furn-x{padding:4px 6px}
+.furn-hint{font-style:normal;font-size:12px;color:var(--muted)}

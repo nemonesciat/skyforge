@@ -206,6 +206,34 @@ def plugin_path(name, lo='current'):
     return p if os.path.isfile(p) else None
 
 
+def script_place():
+    """Where a plugin's scripts go through MO2 (scripts.PLACE), or None for the Data folder: the active plugin's own
+    folder (its mod, or Data when it's there), a new plugin's mods\\<stem> (made, with its meta.ini, when a script is
+    first written), MO2's overwrite while no plugin is named, as MO2 itself keeps what a program it ran wrote. Read
+    under it: the profile's layers, highest priority first."""
+    lo = LOADOUT or current_loadout()
+    if not lo:
+        return None
+    name = (ACTIVE or NEW_NAME) if LOADOUT else None
+    layers = [(n, f) for n, f in reversed(lo.layers())]
+    place = {'data': lo.data_dir, 'layers': layers, 'make': None}
+    p = lo.plugin_path(name) if name else None
+    if p:
+        root = os.path.dirname(p)
+        label = 'Data' if os.path.normcase(root) == os.path.normcase(lo.data_dir) else 'mods\\' + os.path.basename(root)
+    elif name:
+        stem = os.path.splitext(name)[0].strip().rstrip('.')
+        root, label = os.path.join(lo.instance.mods_dir, stem), 'mods\\' + stem
+        place['make'] = lambda: mo2.new_mod_folder(lo, name, lists=False)
+    else:
+        root, label = lo.instance.overwrite_dir, 'overwrite'
+    place.update(root=root, label=label)
+    return place
+
+
+scripts.PLACE = script_place
+
+
 def source_summary():
     lo = LOADOUT or current_loadout()
     return {'mo2': lo.summary() if lo else None, 'choices': mo2.choices(), 'under_mo2': mo2.under_mo2(),
@@ -625,6 +653,7 @@ def state():
             'loaded': [fname(i) for i in range(len(GD.plugins))] if GD else [],
             'active': ACTIVE, 'new_name': None if ACTIVE else NEW_NAME, 'new_light': NEW_LIGHT, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(),
             'recovery': recovery_found() if GD and not STATE['loading'] else None,
+            'mo2': LOADOUT.title if LOADOUT else None,     # (through MO2 a plugin is saved as a mod, not into Data)
             'play': dict(playtest.STATE), **STATE}
 
 
@@ -1145,6 +1174,11 @@ def save_as(body):
         shutil.copy2(old_path, new_path)            # (the new file: the old one with the edits)
     finally:
         os.replace(keep, old_path)                  # (the old one exactly as it was)
+    # (into a folder of its own, through MO2: the scripts it names that sat beside the old one go along)
+    try:
+        got['scripts_copied'] = scripts.carry(release.summary(new_dir, new)['scripts'], os.path.dirname(old_path), new_dir)
+    except (OSError, ValueError) as e:
+        got['warnings'] = list(got.get('warnings') or []) + ['Its scripts weren\'t copied beside it: %s' % e]
     if new_mod:
         got['mo2'] = {'mod': os.path.basename(new_mod), 'profile': LOADOUT.title, 'lists_backup': mo2.list_mod(LOADOUT, new_mod, new)}
     loaded = [new if fname(i).lower() == low else fname(i) for i in range(len(GD.plugins))]
@@ -5023,8 +5057,11 @@ class Handler(BaseHTTPRequestHandler):
                 if ED:
                     return self.send({'error': 'There are unsaved changes: Save first, so the pack has them.'}, code=400)
                 where = os.path.dirname(plugin_path(ACTIVE) or os.path.join(GD.data_dir, ACTIVE))   # (its mod folder, through MO2)
-                return self.send(release.pack(where, ACTIVE, str(body.get('version') or '1.0'), archive=body.get('archive', True) is not False,
-                                              voices='fuz' if body.get('voices') == 'fuz' else 'wav', game_dir=os.path.dirname(GD.data_dir)))
+                more = [LOADOUT.instance.overwrite_dir] if LOADOUT else []      # (scripts made before it had a name)
+                return self.send(release.pack(where, ACTIVE, str(body.get('version') or '1.0'),
+                                              archive=body.get('archive', True) is not False,
+                                              voices='fuz' if body.get('voices') == 'fuz' else 'wav',
+                                              game_dir=os.path.dirname(GD.data_dir), script_dirs=more))
             if u.path == '/api/source':
                 # (File > Data's "Load from": {'mo2': {folder, profile}} or {'mo2': null} for Skyrim's Data folder)
                 try:

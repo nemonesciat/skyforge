@@ -75,9 +75,11 @@ def _words(counts):
     return ', '.join('%d %s' % (n, name(t, n)) for t, n in sorted(counts.items(), key=lambda x: -x[1]))
 
 
-def files(data_dir, name, scripts, assets=()):
+def files(data_dir, name, scripts, assets=(), script_dirs=()):
     """The files that go with the plugin, as (path on disk, path in the archive): only ones that exist loose in Data
-    (a script of the game's own, in its archives, isn't packed); meshes and textures its records name, when loose."""
+    (a script of the game's own, in its archives, isn't packed); meshes and textures its records name, when loose.
+    data_dir is the plugin's folder (its mod folder, through MO2); script_dirs: more folders its scripts may be in
+    after that one (MO2's overwrite, where scripts compiled before the plugin had a name went)."""
     stem = os.path.splitext(name)[0]
     out = [(os.path.join(data_dir, name), name)]
     for a in assets:
@@ -106,9 +108,11 @@ def files(data_dir, name, scripts, assets=()):
     for s in scripts:
         for folder, arc in (('Scripts', 'Scripts/%s.pex'), (os.path.join('Source', 'Scripts'), 'Source/Scripts/%s.psc')):
             ext = '.pex' if arc.endswith('.pex') else '.psc'
-            p = hostos.ci_path(data_dir, os.path.join(folder, s + ext))
-            if p and os.path.isfile(p):
-                out.append((p, arc % s))
+            for root in (data_dir,) + tuple(script_dirs):
+                p = hostos.ci_path(root, os.path.join(folder, s + ext))
+                if p and os.path.isfile(p):
+                    out.append((p, arc % s))
+                    break
     return out
 
 
@@ -185,7 +189,7 @@ def as_fuz(got, game_dir, work):
 LOOSE = ('.esp', '.esm', '.esl', '.seq', '.psc')
 
 
-def pack(data_dir, name, version='1.0', out_dir=None, archive=True, voices='wav', game_dir=None):
+def pack(data_dir, name, version='1.0', out_dir=None, archive=True, voices='wav', game_dir=None, script_dirs=()):
     """The zip, its readme and Nexus text, in releases/<plugin>/; returns where and what went in. archive: compiled
     scripts, voice files, meshes and textures go into '<plugin>.bsa' (the game loads an archive named after a plugin
     by itself), the plugin, SEQ and sources beside it, as mods ship. voices 'fuz': each voice .wav and its .lip go
@@ -194,19 +198,19 @@ def pack(data_dir, name, version='1.0', out_dir=None, archive=True, voices='wav'
     import tempfile
     work = tempfile.mkdtemp(prefix='skyforge-pack-')
     try:
-        return _pack(data_dir, name, version, out_dir, archive, voices, game_dir, work)
+        return _pack(data_dir, name, version, out_dir, archive, voices, game_dir, work, script_dirs)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
-def _pack(data_dir, name, version, out_dir, archive, voices, game_dir, work):
+def _pack(data_dir, name, version, out_dir, archive, voices, game_dir, work, script_dirs=()):
     info = summary(data_dir, name)
     stem = os.path.splitext(name)[0]
     folder = out_dir or os.path.join(home.HOME, 'releases', stem)
     os.makedirs(folder, exist_ok=True)
     stamp = time.strftime('%Y%m%d-%H%M')
     zpath = os.path.join(folder, '%s-%s-%s.zip' % (stem, version, stamp))
-    got = files(data_dir, name, info['scripts'], info.get('assets', ()))
+    got = files(data_dir, name, info['scripts'], info.get('assets', ()), script_dirs)
     fuzzed, voice_note = 0, None
     if voices == 'fuz' and any(a.lower().startswith('sound/voice/') and a.lower().endswith('.wav') for _s, a in got):
         got, fuzzed, voice_note = as_fuz(got, game_dir or os.path.dirname(gamedata.find_data_dir()), work)

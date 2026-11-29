@@ -8,13 +8,13 @@
 // door: each stroke works out every point first and writes them after, so both copies of an edge always agree.
 ICONS.terrain = 'M2 20l6-9 4 5 3-4 7 8z M15 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z';
 const GB = Object.assign({on: false, tool: 'raise', size: 768, strength: 4, follow: true, tex: null, color: '#8a6b4a', density: 4, step: 256,
-                          scatter: [], q: ''}, JSON.parse(localStorage.getItem('skyforge-ground') || '{}'),
-                         {on: false, stroke: null, ring: null, texes: null, ramp: null});
+                          scatter: [], q: '', like: '', rdens: 1, rarea: 'brush'}, JSON.parse(localStorage.getItem('skyforge-ground') || '{}'),
+                         {on: false, stroke: null, ring: null, texes: null, ramp: null, regions: null, filling: false, trail: null});
 const GB_TOOLS = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], ['flatten', 'Flatten'], ['ramp', 'Ramp'],
                   ['erode', 'Erosion'], ['terrace', 'Terrace'], ['paint', 'Paint'], ['tint', 'Tint'], ['scatter', 'Scatter']];
 const GB_SHAPING = ['raise', 'lower', 'smooth', 'flatten', 'erode', 'terrace'];
 function gbSave(){ localStorage.setItem('skyforge-ground', JSON.stringify({tool: GB.tool, size: GB.size, strength: GB.strength, follow: GB.follow,
-  tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step})); }
+  tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step, like: GB.like, rdens: GB.rdens, rarea: GB.rarea})); }
 
 // ---------- the card ----------
 function groundToggle(){ GB.on ? groundOff() : groundOn(); }
@@ -47,7 +47,7 @@ function gbDraw(){
   const notes = {raise: 'Ctrl: lower instead', lower: 'Ctrl: raise instead', flatten: 'To the height where the stroke began',
     ramp: GB.ramp ? 'Now click where the slope ends' : 'Click where the slope starts, then where it ends',
     tint: 'Ctrl: back to plain · Shift+click: take the ground\'s colour', paint: 'Shift+click: take the texture under the brush',
-    smooth: '', scatter: 'Pick records in the Object Window, then + Add', erode: 'Steep ground slumps, hollows deepen',
+    smooth: '', scatter: !GB.like ? 'Pick records in the Object Window, then + Add' : GB.rarea === 'brush' ? 'Drag over the ground' : 'Click the ground: the cells round it', erode: 'Steep ground slumps, hollows deepen',
     terrace: 'Steps of this height'};
   box.innerHTML = `<div class="gb-h">${icon('terrain')}<b>Ground</b><span class="sp"></span><button class="ib" data-gb="close" title="Close">${icon('x')}</button></div>` +
     `<div class="gb-tools">${GB_TOOLS.map(([k, l]) => `<button class="${GB.tool === k ? 'on' : ''}" data-tool="${k}">${l}</button>`).join('')}</div>` +
@@ -59,7 +59,12 @@ function gbDraw(){
         `<div class="wm-row${t.key === GB.tex ? ' on' : ''}" data-tex="${esc(t.key)}" title="${esc(t.edid + ' · ' + t.tex)}"><span>${esc(t.edid)}</span></div>`).join('') || '<div class="empty-note">Loading…</div>'}</div>` : '') +
     (GB.tool === 'terrace' ? `<label class="gb-row"><span>Step</span><input type="range" min="32" max="1024" step="16" value="${GB.step}" data-gb="step"><input type="number" value="${GB.step}" data-gb="stepn"></label>` : '') +
     (GB.tool === 'tint' ? `<label class="gb-row"><span>Colour</span><input type="color" value="${GB.color}" data-gb="color"></label>` : '') +
-    (GB.tool === 'scatter' ? `<label class="gb-row"><span>How thick</span><input type="range" min="1" max="10" value="${GB.density}" data-gb="density"><b class="gb-v">${GB.density}</b></label>` +
+    (GB.tool === 'scatter' ? gbLikeRow() : '') +
+    (GB.tool === 'scatter' && GB.like ? `<div class="gb-row"><span>Area</span><div class="gb-areas">${GB_AREAS.map(([k, l, t]) =>
+        `<button class="${GB.rarea === k ? 'on' : ''}" data-ra="${k}" title="${esc(t)}">${l}</button>`).join('')}</div></div>` +
+      `<label class="gb-row" title="1: as thick as the game has the region, slope by slope"><span>How thick</span><input type="range" min="0.25" max="2" step="0.05" value="${GB.rdens}" data-gb="rdens"><b class="gb-v">${GB.rdens}</b></label>` +
+      `<div class="gb-row gb-said" id="gb-said">${GB.said ? esc(GB.said) : ''}</div>` : '') +
+    (GB.tool === 'scatter' && !GB.like ? `<label class="gb-row"><span>How thick</span><input type="range" min="1" max="10" value="${GB.density}" data-gb="density"><b class="gb-v">${GB.density}</b></label>` +
       `<div class="gb-list">${GB.scatter.map((s, n) => `<div class="wm-row"><span>${esc(s.edid)}</span>${s.w ? `<em class="gb-w">${s.w}</em>` : ''}<button class="ib" data-scdel="${n}">${icon('x')}</button></div>`).join('') || '<div class="empty-note">Nothing to scatter yet</div>'}</div>` +
       `<div class="gb-btns"><button data-gb="scgrow" title="The trees, plants and rocks placed in the cells round you, as often as they grow there">What grows here</button>` +
       `<button data-gb="scadd" title="The record picked in the Object Window">${icon('plus')} Picked record</button></div>` : '') +
@@ -86,6 +91,13 @@ function gbDraw(){
   on('step', e => { GB.step = +e.target.value; box.querySelector('[data-gb="stepn"]').value = GB.step; gbSave(); });
   on('stepn', e => { GB.step = Math.max(16, Math.min(4096, +e.target.value || 16)); box.querySelector('[data-gb="step"]').value = GB.step; gbSave(); });
   on('density', e => { GB.density = +e.target.value; e.target.nextElementSibling.textContent = GB.density; gbSave(); });
+  on('rdens', e => { GB.rdens = +e.target.value; e.target.nextElementSibling.textContent = GB.rdens; gbSave(); });
+  const like = box.querySelector('[data-gb="like"]');
+  if (like) like.onchange = () => { GB.like = like.value; GB.said = ''; gbSave(); gbDraw(); };
+  const learn = box.querySelector('[data-gb="learn"]');
+  if (learn) learn.onclick = async () => { await lgLearn(); GB.regions = null; gbDraw(); };
+  for (const b of box.querySelectorAll('[data-ra]')) b.onclick = () => { GB.rarea = b.dataset.ra; gbSave(); gbDraw(); };
+  if (GB.tool === 'scatter' && !GB.regions) gbRegions();
   on('color', e => { GB.color = e.target.value; gbSave(); });
   on('find', e => { GB.q = e.target.value.toLowerCase(); const pos = e.target.selectionStart; gbDraw(); const f = box.querySelector('[data-gb="find"]'); f.focus(); f.setSelectionRange(pos, pos); });
   const fo = box.querySelector('[data-gb="follow"]'); if (fo) fo.onchange = e => { GB.follow = e.target.checked; gbSave(); };
@@ -155,6 +167,13 @@ const GROUND_TOOL = {
     const h = gbHit(e); if (!h) return false;
     if (e.shiftKey && (GB.tool === 'paint' || GB.tool === 'tint')){ gbPick(h.point); return true; }
     if (GB.tool === 'ramp'){ gbRampClick(h.point); return true; }
+    if (GB.tool === 'scatter' && GB.like){
+      if (GB.filling){ toast('Still scattering the last one'); return true; }
+      if (GB.rarea !== 'brush'){ gbRegionFill(gbCellsRound(h.point)); return true; }
+      GB.stroke = {region: true, pts: [[Math.round(h.point.x), Math.round(h.point.y)]], last: 0};
+      gbTrail();
+      return true;
+    }
     if (GB.tool === 'scatter'){
       if (!GB.scatter.length){ toast('Add something to scatter first: pick it in the Object Window, then + Add'); return true; }
       GB.stroke = {scatter: true, items: [], last: 0, lastAt: null};
@@ -171,6 +190,12 @@ const GROUND_TOOL = {
     const now = performance.now(); if (now - GB.stroke.last < 40) return;
     GB.stroke.last = now;
     const h = gbHit(e); if (!h) return;
+    if (GB.stroke.region){
+      const s = GB.stroke, l = s.pts[s.pts.length - 1];
+      if (Math.hypot(h.point.x - l[0], h.point.y - l[1]) >= GB.size / 3){ s.pts.push([Math.round(h.point.x), Math.round(h.point.y)]); gbTrail(); }
+      gbRing(e);
+      return;
+    }
     GB.stroke.scatter ? gbScatter(h.point) : gbApply(h.point);
   },
   up(){ if (GB.stroke) gbCommit(); },
@@ -349,6 +374,7 @@ function gbScatter(at){
 async function gbCommit(){
   const s = GB.stroke; GB.stroke = null;
   if (!s) return;
+  if (s.region){ gbRegionFill({kind: 'brush', pts: s.pts, r: GB.size}); return; }
   if (s.scatter){
     if (!s.items.length) return;
     const r = await send('/api/place', {label: 'Scatter ' + s.items.length, cell: S.openCell, items: s.items});
@@ -560,4 +586,76 @@ function gbScatterPick(){
   let r = Math.random() * total;
   for (const s of GB.scatter){ r -= s.w || 1; if (r <= 0) return s; }
   return GB.scatter[GB.scatter.length - 1];
+}
+
+// ---------- Scatter like a region: the game's trees, rocks and plants of a region, as thick as it has them ----------
+// Like: Picked (the list above) or a region learnt from the game's own land (landlearn.py; This region = the one the
+// ground is in). Each of the region's things comes as often a cell as the region has it on ground of that slope,
+// sized, spaced and gathered in groves as there, seated by its foot; never under water, on roads or in what stands
+// there, and what of it already grows there counts. Brush: drag; Cell, 3 x 3, 5 x 5: click. One Undo each.
+const GB_AREAS = [['brush', 'Brush', 'Drag over the ground: the brush\'s reach along the stroke'],
+                  ['1', 'Cell', 'Click: the cell'], ['3', '3 × 3', 'Click: the cells round it'], ['5', '5 × 5', 'Click: the cells round it']];
+async function gbRegions(){
+  if (GB.regionsAsked) return;
+  GB.regionsAsked = true;
+  try { GB.regions = await get('/api/landgen/regions'); } catch (e){ GB.regions = {state: 'error', regions: []}; }
+  GB.regionsAsked = false;
+  // (while the land is being learnt: asked again until its regions come)
+  if (GB.regions.state === 'running') setTimeout(() => { if (GB.on && GB.tool === 'scatter') gbRegions(); }, 4000);
+  if (GB.like && GB.like !== 'here' && !GB.regions.regions.some(r => r.key === GB.like)) GB.like = '';
+  if (GB.on && GB.tool === 'scatter') gbDraw();
+}
+function gbLikeRow(){
+  const st = GB.regions ? GB.regions.state : 'loading', regs = (GB.regions && GB.regions.regions) || [];
+  const opts = `<option value="" ${!GB.like ? 'selected' : ''}>Picked</option>` + (regs.length ? `<option value="here" ${GB.like === 'here' ? 'selected' : ''} title="The region the ground you scatter on is in">This region</option>` +
+    regs.map(r => `<option value="${esc(r.key)}" ${GB.like === r.key ? 'selected' : ''} title="${esc(r.edid)}: ${Math.round(r.trees)} trees, ${Math.round(r.rocks)} rocks, ${Math.round(r.plants)} plants a cell">${esc(r.name)}</option>`).join('') : '');
+  const learn = st === 'none' ? `<button data-gb="learn" title="Measure the game's own land, region by region (a few minutes, in the background, once a load order): then Scatter can be like its regions">Learn</button>`
+    : st === 'running' ? `<b class="gb-learning" title="Learning the game's land: regions come when it's done">learning…</b>` : '';
+  return `<label class="gb-row"><span>Like</span><select data-gb="like">${opts}</select>${learn}</label>`;
+}
+function gbLikeName(){
+  if (GB.like === 'here') return 'this region';
+  const r = ((GB.regions && GB.regions.regions) || []).find(r => r.key === GB.like);
+  return r ? r.name : 'the region';
+}
+function gbCellsRound(p){
+  const n = +GB.rarea, cx = Math.floor(p.x / CELL), cy = Math.floor(p.y / CELL), h = Math.floor((n - 1) / 2);
+  return {kind: 'cells', x0: cx - h, y0: cy - h, x1: cx - h + n - 1, y1: cy - h + n - 1};
+}
+// (the stroke so far, drawn on the ground until it's scattered)
+function gbTrail(){
+  gbTrailClear();
+  const s = GB.stroke; if (!s || !s.pts) return;
+  const pts = [];
+  for (const [x, y] of s.pts) for (let i = 0; i <= 24; i++){
+    const a = i / 24 * Math.PI * 2, px = x + Math.cos(a) * GB.size, py = y + Math.sin(a) * GB.size;
+    pts.push(px, py, (gbHeight(px, py) ?? 0) + 10);
+  }
+  const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
+  GB.trail = new T.Points(geo, new T.PointsMaterial({color: 0x8fd18a, size: 3, sizeAttenuation: false, depthTest: false}));
+  GB.trail.renderOrder = 10; W.scene.add(GB.trail);
+}
+function gbTrailClear(){ if (GB.trail){ W.scene.remove(GB.trail); GB.trail.geometry.dispose(); GB.trail = null; } }
+async function gbRegionFill(area){
+  if (GB.filling) return;
+  GB.filling = true;
+  const name = gbLikeName();
+  try {
+    await busy('Scattering ' + name, async () => {
+      const r = await send('/api/landgen/scatter', Object.assign({world: OUT.world, like: GB.like, density: GB.rdens,
+        seed: Math.floor(Math.random() * 1e6)}, area));
+      const rep = r.report;
+      if (!rep.scattered){
+        GB.said = rep.points ? 'Nothing more: it grows as thick as the region already' : 'No free ground there: water, roads or what stands there';
+        toast(GB.said);
+      } else {
+        const fam = Object.entries(rep.families).map(([f, n]) => `${n} ${f}${n === 1 ? '' : 's'}`).join(', ');
+        GB.said = `${rep.name}: ${fam}${rep.there ? ` · ${rep.there} were there` : ''}`;
+        await refresh(r.keys);
+        toast(`${r.label}: ${rep.floating} floating, ${rep.buried} buried (one Undo)`, 'ok', 6000);
+      }
+      const said = $('gb-said'); if (said) said.textContent = GB.said;
+    });
+  } catch (e){ /* (send has said why) */ }
+  finally { GB.filling = false; gbTrailClear(); }
 }

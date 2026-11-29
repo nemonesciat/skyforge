@@ -637,7 +637,6 @@ def make(req, area):
             if t.get('state') == 'removed':
                 continue
             before += 1
-            existing.append((t['p'][0], t['p'][1], 64.0 if t.get('grows') else 250.0))
             if t.get('fx') or not t.get('key'):
                 continue
             was, now = E.at(t['p'][0], t['p'][1]), G.at(t['p'][0], t['p'][1])
@@ -649,8 +648,14 @@ def make(req, area):
     report['before'] = before
     report['moved'] = len(moves)
     items = []
-    if mode in ('new', 'fit') and req.get('scatter', True) and float(req.get('things', 1.0)) > 0:
-        items = scatter(G, E, area, region, keep, road_mask, wet_mask, existing, rng, float(req.get('things', 1.0)))
+    if region and req.get('scatter', mode != 'shapes') and float(req.get('things', 1.0)) > 0 and (mode != 'shapes' or req.get('shapes')):
+        existing, blocked, _have = standing(G, area)
+        inside = None
+        if mode == 'shapes':
+            # (onto what the shapes made: the ground they changed)
+            inside = [1 if abs(G.h[n] - E.h[n]) > 16 and shape_keep[n] >= 0.5 else 0 for n in range(N)]
+        items = scatter(G, E, area, region, keep, road_mask, wet_mask, existing, rng, float(req.get('things', 1.0)),
+                        inside=inside, blocked=blocked)
     report['scattered'] = len(items)
     fams = {}
     for it in items:
@@ -667,6 +672,39 @@ def make(req, area):
     for it in items:
         it.pop('shape', None)
     return {'cells': out_cells, 'moves': moves, 'items': items, 'report': report}
+
+
+FOOT_NEAR = 300.0            # (a mesh covers the ground where it rises out of it and comes this near it)
+
+
+def standing(G, area):
+    """What already stands in the area, for a scatter to keep clear of and count: [(x, y, r)] for what grows (its
+    trunk), blocked[n] for points the rest covers (t['foot3d'], [(x, y, zlo, zhi)] placed: a square of the plan
+    covers the ground where the mesh rises out of it there and its lowest part is within FOOT_NEAR of it, so a
+    mountain's buried slab, a bridge's deck high over the ground and a tree's crown don't), else a circle of 250;
+    road meshes with a wider margin; have {base: count} of what grows there."""
+    existing, blocked, have = [], [0] * len(G.h), {}
+    for c in area['cells'].values():
+        for t in c.get('things') or []:
+            if t.get('state') == 'removed' or t.get('fx'):
+                continue
+            x, y = t['p'][0], t['p'][1]
+            if t.get('actor'):
+                existing.append((x, y, 64.0))
+            elif t.get('grows'):
+                existing.append((x, y, 64.0))
+                if t.get('base'):
+                    have[t['base']] = have.get(t['base'], 0) + 1
+            elif t.get('foot3d') is not None:
+                pts = []
+                for fx, fy, zlo, zhi in t['foot3d']:
+                    g = G.at(fx, fy)
+                    if zhi > g + 4 and zlo < g + FOOT_NEAR:
+                        pts.append((fx, fy))
+                mark_blocked(G, blocked, pts, 192.0 if t.get('road') else BLOCK)
+            else:
+                existing.append((x, y, 250.0))
+    return existing, blocked, have
 
 
 def _plateau_ring(poly, out):
@@ -777,66 +815,159 @@ def _remeasure(G, s, got):
     return {}
 
 
-def scatter(G, E, area, region, keep, road_mask, wet_mask, existing, rng, density):
-    """The region's things over the new ground, as often as they grow in the region a cell, on the slopes they grow
-    on, kept apart as far as they are there, seated by their foot."""
+def scatter(G, E, area, region, keep, road_mask, wet_mask, existing, rng, density, inside=None, blocked=None):
+    """Make's things: the region's over the rectangle (but its blended edge, or only `inside`), as region_scatter
+    places them."""
+    if inside is None:
+        inside = [1 if keep[n] >= 0.5 else 0 for n in range(len(G.h))]
+    return region_scatter(G, area, region, inside, rng, density, road_mask=road_mask, wet_mask=wet_mask,
+                          existing=existing, blocked=blocked)['items']
+
+
+# ---------- region scatter: fill an area as the game fills a region ----------
+# For each of the region's things, its density at a point of slope band b is the game's: its placements on that band
+# over the region's ground on that band, a point being 128 x 128 (per_cell / 1,024 x P(b | thing) / P(b | region)).
+# So an area steeper than the region's usual gets fewer of what grows on the flat and more of what grows on slopes,
+# as the game's own cells have them. Where each one goes: a random point of the area on a band it grows on (as often
+# as it grows there), kept apart from its kind as far as the region keeps them (half the median nearest neighbour),
+# gathered in groves by its family's clumping, never under water, on a road, inside the footprint of what already
+# stands there or on ground the game hides; seated by its foot at the learnt depth; one that would float or be
+# buried whole there is tried elsewhere.
+
+SPREAD_MAX = 6.0            # (a band the region hardly has can't make a thing more than this many times thicker)
+BLOCK = 96.0                # (how near the footprint of what stands there a new thing may come)
+PER_CELL = 1024.0           # (points a cell: 32 x 32)
+
+
+def band_rates(t, region_slopes):
+    """A thing's placements per point on each slope band (the game's density there)."""
+    n = float(t['n']) or 1.0
+    out = []
+    for b in range(len(t['slope'])):
+        sl = region_slopes[b] if b < len(region_slopes) else 0.0
+        out.append(0.0 if sl <= 0 else t['per_cell'] / PER_CELL * min(SPREAD_MAX, (t['slope'][b] / n) / sl))
+    return out
+
+
+def area_points(G, area, inside, road_mask=None, wet_mask=None, blocked=None):
+    """The points a scatter may use, by slope band: [[(n, wet band)]...]. Left out: outside the area, roads, what
+    stands there, under water, ground the game hides, cells without ground."""
+    N = len(G.h)
+    nb = len(LL.SLOPES) + 1
+    water = {xy: c.get('water') for xy, c in area['cells'].items()}
+    hidden = {xy: int((c.get('land') or {}).get('hide') or 0) for xy, c in area['cells'].items()}
+    by_band = [[] for _ in range(nb)]
+    for n in range(N):
+        if not inside[n] or (road_mask and road_mask[n] > 0.1) or (blocked and blocked[n]):
+            continue
+        i, j = n % G.nx, n // G.nx
+        px, py = (G.X0 + i) * PT, (G.Y0 + j) * PT
+        cx, cy = int(min(px, (G.X0 + G.nx - 1) * PT - 1) // 4096), int(min(py, (G.Y0 + G.ny - 1) * PT - 1) // 4096)
+        if (cx, cy) not in water:
+            continue
+        hq = hidden[(cx, cy)]
+        if hq and (hq >> ((1 if px - cx * 4096 >= 2048 else 0) + (2 if py - cy * 4096 >= 2048 else 0))) & 1:
+            continue                    # (ground the game doesn't draw: streets stand on it)
+        wb = 0 if (wet_mask and wet_mask[n]) else LL.wet_band(G.h[n], water[(cx, cy)])
+        if wb == 0:
+            continue                    # (never under the water)
+        deg, _dx, _dy = G.slope(i, j)
+        by_band[LL.slope_band(deg)].append((n, wb))
+    return by_band
+
+
+def region_scatter(G, area, region, inside, rng, density=1.0, road_mask=None, wet_mask=None, existing=None,
+                   inside_xy=None, blocked=None, have=None):
+    """The region's things over the points of G where inside[n] is set. area: {cells: {(x, y): {water, land}},
+    models, have(key)}. existing: [(x, y, r)] kept clear of (what grows there: its trunk); blocked[n]: points under
+    what stands there (footprints, road meshes). inside_xy(x, y): is a spot in the area (a brush's circles).
+    have {base: n}: as many of a base already in the area are taken off what's wanted of it.
+    Returns {items: [{base, p, s, x, y, family, shape}], want: {key: expected}, points, bands: [points a band]}."""
     T = Things(region, area['models'], area['have'])
-    if not T.list:
-        return []
-    x0, y0 = area['x0'] * 4096.0, area['y0'] * 4096.0
-    x1, y1 = (area['x1'] + 1) * 4096.0, (area['y1'] + 1) * 4096.0
-    ncell = (area['x1'] - area['x0'] + 1) * (area['y1'] - area['y0'] + 1)
-    water = {}
-    for xy, c in area['cells'].items():
-        water[xy] = c.get('water')
-    hashed = {}
+    nb = len(LL.SLOPES) + 1
+    by_band = area_points(G, area, inside, road_mask, wet_mask, blocked)
+    pts = sum(len(b) for b in by_band)
+    out = {'items': [], 'want': {}, 'points': pts, 'bands': [len(b) for b in by_band]}
+    if not T.list or not pts:
+        return out
+    sl = region.get('slopes') or [1.0 / nb] * nb
+    plan = []
+    for t in T.list:
+        rates = band_rates(t, sl)
+        weights = []
+        for b in range(nb):
+            pool = by_band[b]
+            if not pool or b >= len(rates) or not rates[b]:
+                weights.append(0.0)
+                continue
+            ok = len(pool) if all(t['wetok'][1:]) else sum(1 for _n, wb in pool if t['wetok'][wb])
+            weights.append(rates[b] * ok * density)
+        want = sum(weights)
+        if want <= 0:
+            continue
+        out['want'][t['key']] = want
+        there = (have or {}).get(t['key'], 0)
+        if there:
+            out.setdefault('there', {})[t['key']] = there
+            f = max(0.0, want - there) / want
+            weights = [x * f for x in weights]
+            want *= f
+            if want <= 0:
+                continue
+        plan.append((t, weights, want))
+    total = sum(w for _t, _w, w in plan)
+    if total > MAX_THINGS:
+        plan = [(t, [x * MAX_THINGS / total for x in ws], w * MAX_THINGS / total) for t, ws, w in plan]
     HS = 256.0
-    for px, py, r in existing:
+    hashed = {}
+    for px, py, r in existing or ():
         hashed.setdefault((int(px // HS), int(py // HS)), []).append((px, py, r))
-    total_want = sum(t['per_cell'] for t in T.list) * ncell * density
-    if total_want > MAX_THINGS:
-        density *= MAX_THINGS / total_want
     clump = {f: LL.Noise(rng.randrange(1 << 30), [1.0], 0.0) for f in ('tree', 'rock', 'plant')}
     fam = region.get('families') or {}
-    items = []
 
     def clear(px, py, r):
         cx, cy = int(px // HS), int(py // HS)
-        for i in range(cx - 2, cx + 3):
-            for j in range(cy - 2, cy + 3):
+        reach = 2 + int(r // HS)
+        for i in range(cx - reach, cx + reach + 1):
+            for j in range(cy - reach, cy + reach + 1):
                 for qx, qy, qr in hashed.get((i, j), ()):
                     if math.hypot(qx - px, qy - py) < max(r, qr):
                         return False
         return True
-    for t in T.list:
-        want = t['per_cell'] * ncell * density
-        n = int(want) + (1 if rng.random() < want - int(want) else 0)
+    items = out['items']
+    # (the commonest first: the rare fit in round them)
+    for t, weights, want in sorted(plan, key=lambda e: -e[2]):
+        n_want = int(want) + (1 if rng.random() < want - int(want) else 0)
+        if not n_want:
+            continue
         sh = t['shape']
         spacing = max(48.0, min(600.0, 0.5 * (t.get('near') or 200.0)))
         ck = fam.get(t['family'], {}).get('clump', 1.0)
         cl = min(1.0, max(0.0, (ck - 1.0) / 6.0))       # (how much they keep together: 0 evenly, 1 in groves)
-        tries = 0
-        placed = 0
-        while placed < n and tries < n * 25:
+        cum, acc = [], 0.0
+        for w in weights:
+            acc += w
+            cum.append(acc)
+        placed = tries = 0
+        while placed < n_want and tries < n_want * 30:
             tries += 1
-            px, py = rng.uniform(x0, x1), rng.uniform(y0, y1)
-            gi, gj = int(round(px / PT)) - G.X0, int(round(py / PT)) - G.Y0
-            k = max(0, min(G.ny - 1, gj)) * G.nx + max(0, min(G.nx - 1, gi))
-            if keep[k] < 0.5 or road_mask[k] > 0.1:
+            b = min(nb - 1, bisect.bisect_left(cum, rng.random() * acc))
+            pool = by_band[b]
+            if not pool:
                 continue
-            deg, dx, dy = G.slope(gi, gj)
-            sb = LL.slope_band(deg)
-            if rng.random() > (t['pref'][sb] if sb < len(t['pref']) else 0.0):
-                continue
-            z0 = G.h[k]
-            w = water.get((int(px // 4096), int(py // 4096)))
-            wb = 0 if wet_mask[k] else LL.wet_band(z0, w)
+            k, wb = pool[rng.randrange(len(pool))]
             if not t['wetok'][wb]:
+                continue
+            i, j = k % G.nx, k // G.nx
+            px = (G.X0 + i) * PT + rng.uniform(-PT / 2, PT / 2)
+            py = (G.Y0 + j) * PT + rng.uniform(-PT / 2, PT / 2)
+            if inside_xy and not inside_xy(px, py):
                 continue
             if cl and rng.random() > (1 - cl) + cl * smooth(0.5 + 0.9 * clump[t['family']].one(px / 3000.0, py / 3000.0)):
                 continue
             if not clear(px, py, spacing):
                 continue
+            deg, dx, dy = G.slope(i, j)
             rz = rng.uniform(0, 2 * math.pi)
             lean = t.get('lean') or 0.0
             rx = math.atan(dy) * lean
@@ -848,10 +979,137 @@ def scatter(G, E, area, region, keep, road_mask, wet_mask, existing, rng, densit
             depth = max(2.0, min(t.get('depth') or 2.0, height * 0.3))
             z = seat(G, sh, px, py, rx, ry, rz, s, depth)
             p = [round(px, 2), round(py, 2), round(z, 2), round(rx, 4), round(ry, 4), round(rz, 4)]
-            if feet(G.at, sh, p, s) == 'buried':
-                continue                # (too flat for this slope: its foot in the ground would bury it whole)
+            if feet(G.at, sh, p, s) is not None:
+                continue                # (it would float or be buried whole here: elsewhere)
             hashed.setdefault((int(px // HS), int(py // HS)), []).append((px, py, spacing))
             items.append({'base': t['key'], 'p': p, 's': s, 'x': int(px // 4096), 'y': int(py // 4096),
                           'family': t['family'], 'shape': sh})
             placed += 1
-    return items
+    return out
+
+
+def mark_blocked(G, blocked, foot2d, margin=BLOCK):
+    """Points of G within margin of any (x, y) of a footprint are taken."""
+    for fx, fy in foot2d:
+        i0 = int(math.floor((fx - margin) / PT)) - G.X0
+        i1 = int(math.ceil((fx + margin) / PT)) - G.X0
+        j0 = int(math.floor((fy - margin) / PT)) - G.Y0
+        j1 = int(math.ceil((fy + margin) / PT)) - G.Y0
+        for j in range(max(0, j0), min(G.ny - 1, j1) + 1):
+            for i in range(max(0, i0), min(G.nx - 1, i1) + 1):
+                if math.hypot((G.X0 + i) * PT - fx, (G.Y0 + j) * PT - fy) <= margin + PT * 0.5:
+                    blocked[j * G.nx + i] = 1
+
+
+def grid_of(area):
+    """The area's rectangle as a Grid of its cells' heights (cells without ground left at 0)."""
+    G = Grid(area['x0'], area['y0'], area['x1'], area['y1'])
+    for (x, y), c in area['cells'].items():
+        h = c['land']['h']
+        bi, bj = (x - area['x0']) * 32, (y - area['y0']) * 32
+        for r in range(SIDE):
+            row = (bj + r) * G.nx + bi
+            G.h[row:row + SIDE] = h[r * SIDE:(r + 1) * SIDE]
+    return G
+
+
+def fill(req, area):
+    """Region scatter on the ground as it is: req {kind: brush (pts: the stroke's points, r) | cells (the area's
+    rectangle), density, seed}; area as make's (cells with land, water and things; things may carry foot2d / road),
+    region, models, have(key), road_keys (the landscape textures of roads). Returns {items, report}."""
+    region = area.get('region')
+    if not region:
+        raise ValueError('Pick the region it should be like.')
+    rng = random.Random(int(req.get('seed') or 0))
+    G = grid_of(area)
+    N = len(G.h)
+    kind = req.get('kind', 'cells')
+    inside_xy = None
+    if kind == 'brush':
+        R = max(64.0, float(req.get('r') or 768))
+        pts = [tuple(p[:2]) for p in req.get('pts') or []]
+        if not pts:
+            raise ValueError('A brush stroke needs a point.')
+        inside = [0] * N
+        for n in _union_pts(G, pts, R):
+            inside[n] = 1
+        HS = R
+
+        def inside_xy(x, y, _h={}):
+            if not _h:
+                for px, py in pts:
+                    _h.setdefault((int(px // HS), int(py // HS)), []).append((px, py))
+            cx, cy = int(x // HS), int(y // HS)
+            return any(math.hypot(px - x, py - y) <= R for i in (cx - 1, cx, cx + 1) for j in (cy - 1, cy, cy + 1)
+                       for px, py in _h.get((i, j), ()))
+    else:
+        # (each cell's 32 x 32 points: the north and east edge are the next cell's)
+        inside = [0 if (n % G.nx == G.nx - 1 or n // G.nx == G.ny - 1) else 1 for n in range(N)]
+    for n in range(N):
+        if not inside[n]:
+            continue
+        px, py = G.xy(n)
+        if (int(min(px, (G.X0 + G.nx - 1) * PT - 1) // 4096), int(min(py, (G.Y0 + G.ny - 1) * PT - 1) // 4096)) not in area['cells']:
+            inside[n] = 0
+    road = [0.0] * N
+    keys = area.get('road_keys') or set()
+    if keys:
+        for (x, y), c in area['cells'].items():
+            L = c['land']
+            bi, bj = (x - area['x0']) * 32, (y - area['y0']) * 32
+            for r in range(SIDE):
+                for k in range(SIDE):
+                    if LL.top_texture(L, r, k) in keys:
+                        road[(bj + r) * G.nx + bi + k] = 1.0
+    existing, blocked, have = standing(G, area)
+    # (what of the region's already grows in the area counts towards it: a fill tops the ground up to the region's
+    # density rather than adding a whole layer over the game's own)
+    if req.get('top_up', True):
+        have = {k: v for k, v in have.items()}
+        for c in area['cells'].values():
+            for t in c.get('things') or []:
+                if t.get('grows') and t.get('base') and t.get('state') != 'removed' and not _in_area(G, inside, inside_xy, t['p']):
+                    have[t['base']] -= 1
+    else:
+        have = {}
+    got = region_scatter(G, area, region, inside, rng, float(req.get('density', 1.0)), road_mask=road,
+                         existing=existing, inside_xy=inside_xy, blocked=blocked, have=have)
+    items = got['items']
+    fams = {}
+    fl = bu = 0
+    for it in items:
+        fams[it['family']] = fams.get(it['family'], 0) + 1
+        why = feet(G.at, it['shape'], it['p'], it['s'])
+        fl += why == 'float'
+        bu += why == 'buried'
+    inside_n = sum(inside)
+    report = {'scattered': len(items), 'families': fams, 'floating': fl, 'buried': bu,
+              'expected': round(sum(max(0.0, v - got.get('there', {}).get(k, 0)) for k, v in got['want'].items()), 1),
+              'density': round(sum(got['want'].values()), 1), 'there': sum(got.get('there', {}).values()),
+              'points': got['points'],
+              'cells': round(inside_n / PER_CELL, 2), 'roads': sum(1 for n in range(N) if inside[n] and road[n]),
+              'covered': sum(1 for n in range(N) if inside[n] and blocked[n]),
+              'name': region.get('name') or LL.region_name(region.get('edid', ''))}
+    for it in items:
+        it.pop('shape', None)
+    return {'items': items, 'report': report, 'want': got['want'], 'bands': got['bands']}
+
+
+def _in_area(G, inside, inside_xy, p):
+    i, j = int(round(p[0] / PT)) - G.X0, int(round(p[1] / PT)) - G.Y0
+    if not (0 <= i < G.nx and 0 <= j < G.ny) or not inside[j * G.nx + i]:
+        return False
+    return inside_xy(p[0], p[1]) if inside_xy else True
+
+
+def _union_pts(G, pts, R):
+    """Grid points within R of any of the stroke's points."""
+    seen = set()
+    for x, y in pts:
+        for n in _near(G, x - R, y - R, x + R, y + R):
+            if n in seen:
+                continue
+            px, py = G.xy(n)
+            if math.hypot(px - x, py - y) <= R:
+                seen.add(n)
+    return seen

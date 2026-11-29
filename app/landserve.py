@@ -160,8 +160,10 @@ def _area(world, rect, like):
         for t in c.get('things') or []:
             if t.get('marker'):
                 continue
-            things.append({'key': t['key'], 'p': list(t['p']), 'state': t.get('state'), 'fx': t.get('fx'),
-                           'grows': landlearn.grows(t.get('type'), (t.get('model') or '')[7:] if (t.get('model') or '').lower().startswith('meshes') else t.get('model'))})
+            model = landlearn._norm(t.get('model'))
+            things.append({'key': t['key'], 'p': list(t['p']), 's': t.get('s') or 1.0, 'state': t.get('state'),
+                           'fx': t.get('fx'), 'actor': t.get('actor'), 'grows': landlearn.grows(t.get('type'), model),
+                           'model': model, 'road': model.startswith('landscape\\roads\\'), 'base': t.get('bkey')})
         cells[(c['x'], c['y'])] = {'cell': c['cell'], 'land': copy.deepcopy(c['land']), 'water': c.get('water'),
                                    'things': things}
         if c.get('water') is not None:
@@ -183,7 +185,110 @@ def _area(world, rect, like):
         road = next((GD.key(by[e]) for e in ('ldirtpath01', 'ldirt02', 'ldirt01') if e in by), None)
     return {'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'cells': cells, 'region': region,
             'models': got['models'] if got else {}, 'have': lambda k: GD.from_key(k) in GD.forms, 'tex_of': tex_of,
-            'road_tex': road, 'water': min(waters) if waters else None}
+            'road_tex': road, 'water': min(waters) if waters else None, 'road_keys': _road_keys()}
+
+
+_FOOT = {'gd': None, 'shapes': {}, 'roads': None}
+FOOT_SPACING = 64.0         # (a footprint's points this far apart)
+FOOT_HIGH = 300.0           # (only what is this near the model's foot: a house's walls, not its eaves)
+
+
+def _foot_cache():
+    if _FOOT['gd'] is not S.GD:
+        _FOOT.update(gd=S.GD, shapes={}, roads=None)
+    return _FOOT
+
+
+def _road_keys():
+    """The landscape textures that are roads or paths (by their editor IDs: LRoad..., LDirtPath..., cobbles)."""
+    GD = S.GD
+    F = _foot_cache()
+    if F['roads'] is None:
+        import re
+        pat = re.compile(r'road|path|cobble', re.I)
+        F['roads'] = {GD.key(f) for f, (_i, r) in GD.forms.items() if r.tag == 'LTEX' and pat.search(GD.edid(f) or '')}
+    return F['roads']
+
+
+def _plan(model):
+    """A model's plan in its own frame: its triangles laid on a grid FOOT_SPACING across, each square's lowest and
+    highest point [(x, y, zlo, zhi)], or None if it can't be read. Each model once a load."""
+    shapes = _foot_cache()['shapes']
+    if model in shapes:
+        return shapes[model]
+    got = None
+    try:
+        import nif
+        data = S.GD.read_file('meshes\\' + model)
+        lo, hi = {}, {}
+        S_ = FOOT_SPACING
+
+        def put(k, z):
+            if k in lo:
+                if z < lo[k]:
+                    lo[k] = z
+                elif z > hi[k]:
+                    hi[k] = z
+            else:
+                lo[k] = hi[k] = z
+        for sh in nif.mesh_from_nif(data, max_verts=60000):
+            if sh.get('alpha') == 'fx':
+                continue
+            P, I = sh['p'], sh.get('i') or []
+            for v in range(0, len(P) - 2, 3):
+                put((int(P[v] // S_), int(P[v + 1] // S_)), P[v + 2])
+            for t in range(0, len(I) - 2, 3):
+                ia, ib, ic = 3 * I[t], 3 * I[t + 1], 3 * I[t + 2]
+                ax, ay, az = P[ia], P[ia + 1], P[ia + 2]
+                bx, by, bz = P[ib], P[ib + 1], P[ib + 2]
+                cx, cy, cz = P[ic], P[ic + 1], P[ic + 2]
+                i0, i1 = int(min(ax, bx, cx) // S_), int(max(ax, bx, cx) // S_)
+                j0, j1 = int(min(ay, by, cy) // S_), int(max(ay, by, cy) // S_)
+                if i1 - i0 < 2 and j1 - j0 < 2:
+                    continue                # (small: its corners have it)
+                d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+                if abs(d) < 1e-6:
+                    continue                # (seen edge on: its corners have it)
+                for i in range(i0, i1 + 1):
+                    x = (i + 0.5) * S_
+                    for j in range(j0, j1 + 1):
+                        y = (j + 0.5) * S_
+                        u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d
+                        v = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d
+                        if u < -0.02 or v < -0.02 or u + v > 1.02:
+                            continue
+                        put((i, j), az * u + bz * v + cz * (1 - u - v))
+        if lo:
+            got = [((i + 0.5) * S_, (j + 0.5) * S_, lo[(i, j)], hi[(i, j)]) for (i, j) in lo]
+    except Exception:
+        got = None
+    shapes[model] = got
+    return got
+
+
+def _feet_if(body, area):
+    """Make's area with footprints when Make will scatter things (they keep clear of them)."""
+    if body.get('scatter', body.get('mode', 'new') != 'shapes') and float(body.get('things', 1.0)) > 0 and area.get('region') and \
+            (body.get('mode', 'new') != 'shapes' or body.get('shapes')):
+        return footprints(area)
+    return area
+
+
+def footprints(area):
+    """Each standing thing that doesn't grow gets foot3d: its plan placed as it stands, [(x, y, zlo, zhi)] (the
+    ground decides later which of it covers the ground). Worked out outside the lock (archives are read through
+    memory maps)."""
+    for c in area['cells'].values():
+        for t in c['things']:
+            if t.get('grows') or t.get('fx') or t.get('actor') or t.get('state') == 'removed' or not t.get('model'):
+                continue
+            plan = _plan(t['model'])
+            if not plan:
+                continue
+            lo = landlearn.place_pts([(x, y, zl) for x, y, zl, _zh in plan], t['p'], t['s'])
+            hi = landlearn.place_pts([(x, y, zh) for x, y, _zl, zh in plan], t['p'], t['s'])
+            t['foot3d'] = [(l[0], l[1], min(l[2], h[2]), max(l[2], h[2])) for l, h in zip(lo, hi)]
+    return area
 
 
 def _stamp():
@@ -203,7 +308,7 @@ def make(body):
     with S._lock:
         stamp = _stamp()
         area = _area(world, rect, body.get('like'))
-    got = landgen.make(body, area)
+    got = landgen.make(body, _feet_if(body, area))
     if body.get('preview'):
         return {'report': got['report'], 'cells': [{'x': x, 'y': y, 'cell': area['cells'][(x, y)]['cell'], 'land': L}
                                                    for (x, y), L in got['cells'].items()],
@@ -211,24 +316,15 @@ def make(body):
     with S._lock:
         if _stamp() != stamp:                   # (something changed while it was worked out: again, as it is now)
             area = _area(world, rect, body.get('like'))
-            got = landgen.make(body, area)
+            got = landgen.make(body, _feet_if(body, area))
         changes = {}
         for xy, L in got['cells'].items():
             changes['#' + area['cells'][xy]['cell']] = L
         for m in got['moves']:
             changes[m['key']] = dict(S._ref_state(m['key']), p=m['p'])
-        grid = None if world.startswith('+C') else S.GD.grid(S.GD.from_key(world))
-        added = 0
-        for it in got['items']:
-            if world.startswith('+C'):
-                cell = '%s|%d,%d' % (world, it['x'], it['y'])
-            else:
-                c = grid.get((it['x'], it['y']))
-                if c is None:
-                    continue
-                cell = S.GD.key(c)
-            changes[S.ED.new_key()] = {'base': it['base'], 'cell': cell, 'p': it['p'], 's': it['s']}
-            added += 1
+        made = _new_things(world, got['items'])
+        changes.update(made)
+        added = len(made)
         mode = body.get('mode', 'new')
         region = area.get('region')
         label = LABEL[mode] % (landlearn.region_name(region['edid']) if region else '') if mode == 'fit' else LABEL[mode]
@@ -237,6 +333,95 @@ def make(body):
         S.keep_recovery()
         got['report']['scattered'] = added
         return {'report': got['report'], 'edits': S.ED.summary(), 'label': label}
+
+
+_HERE = {}
+
+
+def region_here(world, x, y):
+    """The learnt region a cell of the game's world is in (its weather region, as learning chose it), or None."""
+    got = learnt()
+    if not got or world.startswith('+C'):
+        return None
+    GD = S.GD
+    k = (id(GD), world)
+    if k not in _HERE:
+        by_cell, _regs = landlearn.climate_regions(GD, GD.from_key(world))
+        _HERE[k] = {GD.cell_grid(c): GD.key(r) for c, r in by_cell.items()}
+    r = _HERE[k].get((x, y))
+    return r if r in got['regions'] else None
+
+
+def region_at(q):
+    """GET /api/landgen/here?world=&x=&y=: {key, name} of the region a point is in, or {}."""
+    x, y = int(float(q['x']) // 4096), int(float(q['y']) // 4096)
+    r = region_here(q['world'], x, y)
+    if not r:
+        return {}
+    return {'key': r, 'name': landlearn.region_name(learnt()['regions'][r]['edid'])}
+
+
+def _fill_rect(body):
+    if body.get('kind') == 'brush':
+        R = float(body.get('r') or 768)
+        xs = [p[0] for p in body.get('pts') or [[0, 0]]]
+        ys = [p[1] for p in body.get('pts') or [[0, 0]]]
+        return (int((min(xs) - R) // 4096), int((min(ys) - R) // 4096), int((max(xs) + R) // 4096), int((max(ys) + R) // 4096))
+    return _rect(body)
+
+
+def scatter(body):
+    """Region scatter (POST /api/landgen/scatter): the region's trees, rocks and plants over a brush stroke {kind:
+    brush, pts, r} or a rectangle of cells {kind: cells, x0, y0, x1, y1} on the ground as it is; like = a region's
+    key or 'here' (the one the area's middle cell is in). preview: only work it out. One Undo."""
+    world = body['world']
+    rect = _fill_rect(body)
+    if (rect[2] - rect[0] + 1) * (rect[3] - rect[1] + 1) > landgen.MAX_CELLS:
+        raise ValueError('At most %d cells at once.' % landgen.MAX_CELLS)
+    like = body.get('like')
+    with S._lock:
+        if like == 'here':
+            like = region_here(world, (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
+            if not like:
+                raise ValueError("This place isn't in a region learnt from the game: pick the region it should be like.")
+        stamp = _stamp()
+        area = _area(world, rect, like)
+    if not area['cells']:
+        raise ValueError("There's no ground there to scatter on.")
+    got = landgen.fill(body, footprints(area))
+    rep = got['report']
+    if body.get('preview'):
+        return {'report': rep, 'like': like,
+                'items': [{'base': it['base'], 'p': it['p'], 's': it['s']} for it in got['items'][:6000]]}
+    with S._lock:
+        if _stamp() != stamp:               # (something changed while it was worked out: again, as it is now)
+            area = _area(world, rect, like)
+            got = landgen.fill(body, footprints(area))
+            rep = got['report']
+        changes = _new_things(world, got['items'])
+        label = 'Scatter %s (%d things)' % (rep['name'], len(changes))
+        rep['scattered'] = len(changes)
+        if not changes:
+            return {'report': rep, 'label': label, 'edits': S.ED.summary(), 'like': like, 'keys': []}
+        S.ED.apply(label, changes)
+        S.keep_recovery()
+        return {'report': rep, 'label': label, 'edits': S.ED.summary(), 'like': like, 'keys': list(changes)}
+
+
+def _new_things(world, items):
+    """New references for scattered things, each in the cell it stands in: {key: state}."""
+    grid = None if world.startswith('+C') else S.GD.grid(S.GD.from_key(world))
+    changes = {}
+    for it in items:
+        if world.startswith('+C'):
+            cell = '%s|%d,%d' % (world, it['x'], it['y'])
+        else:
+            c = grid.get((it['x'], it['y']))
+            if c is None:
+                continue
+            cell = S.GD.key(c)
+        changes[S.ED.new_key()] = {'base': it['base'], 'cell': cell, 'p': it['p'], 's': it['s']}
+    return changes
 
 
 def feet_check(body):
@@ -281,5 +466,7 @@ def feet_check(body):
         return out
 
 
-GET = {'/api/landgen/learn': learn_status, '/api/landgen/regions': regions, '/api/landgen/area': area_view}
-FREE = {'/api/landgen/make': make, '/api/landgen/feet': feet_check, '/api/landgen/learn': learn_start}
+GET = {'/api/landgen/learn': learn_status, '/api/landgen/regions': regions, '/api/landgen/area': area_view,
+       '/api/landgen/here': region_at}
+FREE = {'/api/landgen/make': make, '/api/landgen/feet': feet_check, '/api/landgen/learn': learn_start,
+        '/api/landgen/scatter': scatter}

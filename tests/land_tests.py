@@ -294,3 +294,140 @@ def test_land_learn_process():
         regs = landserve.regions()
         assert regs['state'] == 'ready' and regs['regions'] and regs['regions'][0]['name']
         p.wait()
+
+
+def _road_base(g):
+    """A road piece of the game's (a STAT under landscape\\roads)."""
+    for f, (_i, r) in g.forms.items():
+        if r.tag == 'STAT' and (g.describe(f)[3] or '').lower().replace('/', '\\').startswith('landscape\\roads\\road'):
+            return g.key(f)
+    return None
+
+
+def test_region_scatter():
+    """Region scatter on ground made in a world of one's own (a lake, a road piece, a tree already standing): as many
+    things as the region has on ground of each slope (within 15% of what the learnt density says, and that density
+    worked out again here by hand); none floating or buried on the ground as it will be saved; none under the water,
+    on the road piece or crowding the tree; a brush stroke keeps to its circles; Preview changes nothing; one Undo."""
+    import landgen
+    import landlearn
+    import landserve
+    with _Home() as H:
+        server = H.server
+        g = server.GD
+        like = next(iter(_learnt()['regions']))
+        reg = _learnt()['regions'][like]
+        w = server.new_world({'name': 'Scatter Land', 'size': 8, 'height': 0, 'water': -200})['key']
+        landserve.make({'world': w, 'x0': -3, 'y0': -3, 'x1': 2, 'y1': 2, 'mode': 'new', 'like': like, 'seed': 3,
+                        'level': 400, 'scatter': False,
+                        'shapes': [{'kind': 'lake', 'at': [-2000, -2000], 'r': 1800, 'depth': 400},
+                                   {'kind': 'mountain', 'at': [3000, 3500], 'r': 3000, 'height': 2500}]})
+        assert not server.ED.new
+        road = _road_base(g)
+        tree = next(k for k, t in reg['things'].items() if t['family'] == 'tree' and g.from_key(k) in g.forms)
+        G0, _c = _grid_of(server, w, -2, -2, 1, 1)
+        road_p = [2000, -2000, round(G0.at(2000, -2000) - 10, 1), 0, 0, 0.3]
+        placed = server.place({'cell': w + '|0,-1', 'items': [{'base': road, 'p': road_p, 's': 1},
+                                                              {'base': tree, 'p': [-3000, 1500, G0.at(-3000, 1500), 0, 0, 0], 's': 1}]})
+        assert len(placed['keys']) == 2
+        rect = {'world': w, 'kind': 'cells', 'x0': -2, 'y0': -2, 'x1': 1, 'y1': 1, 'like': like, 'seed': 7}
+        n_undo = len(server.ED.undo)
+        pre = landserve.scatter(dict(rect, preview=True))
+        assert len(server.ED.undo) == n_undo and len(server.ED.new) == 2
+        t0 = time.time()
+        got = landserve.scatter(rect)
+        took = time.time() - t0
+        rep = got['report']
+        assert len(server.ED.undo) == n_undo + 1 and got['label'].startswith('Scatter ')
+        assert rep['scattered'] == pre['report']['scattered'] == len(got['keys']) > 100, rep
+        assert rep['floating'] == 0 and rep['buried'] == 0, rep
+        assert 0.85 <= rep['scattered'] / rep['expected'] <= 1.02, rep
+        # (the density worked out again from what was learnt: placements on each slope band over the region's ground
+        # on it, for the points of the area that are dry)
+        G, cells = _grid_of(server, w, -2, -2, 1, 1)
+        sl = reg['slopes']
+        models = _learnt()['models']
+        T = landgen.Things(reg, models, lambda k: g.from_key(k) in g.forms)
+        counts = [[0, 0] for _ in range(len(landlearn.SLOPES) + 1)]       # (dry, shore points a band)
+        for n in range(len(G.h)):
+            i, j = n % G.nx, n // G.nx
+            if i == G.nx - 1 or j == G.ny - 1 or G.h[n] < -200:
+                continue
+            counts[landlearn.slope_band(G.slope(i, j)[0])][G.h[n] < -200 + 150] += 1
+        hand = 0.0
+        for t in T.list:
+            nn = float(t['n'])
+            for b, (dry, shore) in enumerate(counts):
+                if sl[b] > 0:
+                    cnt = (dry if t['wet'][2] / nn >= 0.05 else 0) + (shore if t['wet'][1] / nn >= 0.05 else 0)
+                    hand += t['per_cell'] / 1024.0 * min(6.0, (t['slope'][b] / nn) / sl[b]) * cnt
+        assert 0.85 <= rep['expected'] / hand <= 1.08, (rep['expected'], hand)
+        # (each placed thing: its feet on the saved ground, dry, off the road piece, apart from the tree)
+        road_plan = landserve._plan(landlearn._norm(g.describe(g.from_key(road))[3]))
+        lo = landlearn.place_pts([(x, y, zl) for x, y, zl, _zh in road_plan], road_p, 1)
+        hi = landlearn.place_pts([(x, y, zh) for x, y, _zl, zh in road_plan], road_p, 1)
+        road_pts = [(a[0], a[1]) for a, b in zip(lo, hi) if max(a[2], b[2]) > G.at(a[0], a[1]) + 4]
+        assert len(road_pts) > 20 and rep['covered'] > 10, (len(road_pts), rep['covered'])
+        fl = bu = wet = on_road = near_tree = 0
+        for k in got['keys']:
+            e = server.ED.new[k]
+            shape = models[landlearn._norm(g.describe(g.from_key(e['base']))[3])]
+            why = landgen.feet(G.at, shape, e['p'], e['s'])
+            fl += why == 'float'
+            bu += why == 'buried'
+            x, y = e['p'][0], e['p'][1]
+            assert -2 * 4096 - 64 <= x < 2 * 4096 and -2 * 4096 - 64 <= y < 2 * 4096, e['p']
+            wet += G.at(x, y) < -200
+            on_road += any(math.hypot(x - rx, y - ry) < 64 for rx, ry in road_pts)
+            near_tree += math.hypot(x + 3000, y - 1500) < 48
+        assert fl == bu == wet == on_road == near_tree == 0, (fl, bu, wet, on_road, near_tree)
+        fams = rep['families']
+        server.undo_redo('undo')
+        assert len(server.ED.new) == 2
+        # a brush stroke: inside its circles only, as thick as the region
+        stroke = {'world': w, 'kind': 'brush', 'pts': [[-4000, 4000], [-2500, 4500], [-1000, 5000]], 'r': 1200,
+                  'like': like, 'seed': 1}
+        got = landserve.scatter(stroke)
+        assert got['report']['scattered'] > 5 and 0.8 <= got['report']['scattered'] / got['report']['expected'] <= 1.05, got['report']
+        for k in got['keys']:
+            x, y = server.ED.new[k]['p'][:2]
+            assert min(math.hypot(x - px, y - py) for px, py in stroke['pts']) <= 1200 + 1, (x, y)
+        print('    16 cells in %.1fs: %d things (%s) for %.0f expected (by hand %.0f); brush %d'
+              % (took, rep['scattered'], fams, rep['expected'], hand, got['report']['scattered']))
+
+
+def test_region_scatter_game_world():
+    """On the game's own ground, 'here' finds the region the cells are in; what's scattered keeps clear of the
+    trunks of what grows there and has its feet on the ground. Make in Shapes mode scatters the region's things onto
+    what its shapes changed only."""
+    import landlearn
+    import landserve
+    with _Home() as H:
+        server = H.server
+        g = server.GD
+        like = next(iter(_learnt()['regions']))
+        tam = next(w for w in g.worlds() if g.edid(w) == 'Tamriel')
+        _by_cell, regs = landlearn.climate_regions(g, tam)
+        cells = sorted(g.cell_grid(c) for c in regs[g.from_key(like)])
+        x, y = cells[len(cells) // 2]
+        here = landserve.region_at({'world': g.key(tam), 'x': x * 4096 + 100, 'y': y * 4096 + 100})
+        assert here['key'] == like, here
+        got = landserve.scatter({'world': g.key(tam), 'kind': 'cells', 'x0': x, 'y0': y, 'x1': x, 'y1': y,
+                                 'like': 'here', 'seed': 2, 'preview': True})
+        rep = got['report']
+        assert got['like'] == like and rep['floating'] == 0 and rep['buried'] == 0, rep
+        assert not server.ED.new
+        standing = [t for c in server.world_cells(g.key(tam), [(x, y)], things=True) for t in c['things']]
+        grown = [t['p'][:2] for t in standing if landlearn.grows(t.get('type'), landlearn._norm(t.get('model')))]
+        for it in got['items']:
+            assert all(math.hypot(it['p'][0] - a, it['p'][1] - b) >= 48 for a, b in grown), it
+        # Make, Shapes mode, a hill in a world of one's own: things only where the hill changed the ground
+        w = server.new_world({'name': 'Hill Land', 'size': 6, 'height': 0, 'water': -500})['key']
+        got = landserve.make({'world': w, 'x0': -2, 'y0': -2, 'x1': 1, 'y1': 1, 'mode': 'shapes', 'like': like,
+                              'seed': 4, 'scatter': True, 'shapes': [{'kind': 'hill', 'at': [0, 0], 'r': 3000, 'height': 1200}]})
+        made = got['report']['scattered']
+        assert made > 10 and got['report']['floating'] == 0 and got['report']['buried'] == 0, got['report']
+        for e in server.ED.new.values():
+            assert math.hypot(e['p'][0], e['p'][1]) < 3000 + 128, e['p']
+        print('    %s here: %d things in cell %d, %d (%s); Shapes hill: %d things on it'
+              % (here['name'], rep['scattered'], x, y, rep['families'], made))

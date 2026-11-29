@@ -1279,8 +1279,12 @@ def delete_place(body):
     changes = {key: None}
     for k in inside:
         changes[k] = None
-    if '~' + key in ED.nav:
-        changes['~' + key] = None           # (its generated navmesh)
+    for k in ED.nav:                        # (its generated navmeshes: a world's, every cell's)
+        if k == '~' + key or k.startswith('~' + key + '|'):
+            changes[k] = None
+    for k in ED.land:                       # (a world's shaped ground)
+        if k.startswith('#' + key + '|'):
+            changes[k] = None
     for k, e in list(ED.refs.items()) + list(ED.new.items()):
         if k not in inside and e.get('tel') and e['tel']['door'] in inside:
             # (back to where it led before: the game's own link, or none for a door of the mod's own)

@@ -320,5 +320,27 @@ function toggleBorders(){
     }
   };
   const _refresh = refresh;
-  refresh = async selectKeys => OUT.world ? outsideResync(selectKeys) : _refresh(selectKeys);
+  refresh = async selectKeys => {
+    if (await ownPlaceGone()) return;
+    return OUT.world ? outsideResync(selectKeys) : _refresh(selectKeys);
+  };
 })();
+
+// (a place of the mod's own undone or deleted while it's open: out of it, to the start card. Left standing in it, the
+// next tool asked the server for a world it no longer had: a tester's "'+C000802 is gone" on Generate navmesh.)
+async function ownPlaceGone(){
+  const id = S.openCell;
+  if (!id || !id.startsWith('+C')) return false;
+  try { await get('/api/cellinfo?id=' + encodeURIComponent(id)); return false; } catch (e) {}
+  if (S.openCell !== id) return false;
+  leaveOutside();
+  select([]);
+  if (W.group){ W.scene.remove(W.group); W.group = new T.Group(); W.scene.add(W.group); }
+  W.byKey = new Map(); W.cell = {things: []};
+  if (typeof navClear === 'function') navClear();
+  S.openCell = null;
+  if (typeof loadCells === 'function') loadCells();
+  showWelcome(true);
+  toast('That place is gone (undone or deleted): Redo brings it back', 'warn', 6000);
+  return true;
+}

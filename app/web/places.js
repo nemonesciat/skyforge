@@ -138,8 +138,8 @@ async function deletePlace(id, c){
   if (!(await ask('Delete ' + (c.name || c.edid) + '?', 'It goes with everything placed in it, and doors that led into it lose their link. Undo brings it back.', 'Delete'))) return;
   await send('/api/place/delete', {id});
   await loadCells();
-  if (S.openCell === id){ S.openCell = null; showWelcome(true); }
-  toast('Deleted (Undo brings it back)');
+  const inIt = S.openCell === id || (S.openCell || '').startsWith(id + '|');
+  if (!(inIt && await ownPlaceGone())) toast('Deleted (Undo brings it back)');
 }
 
 // after Save, a new place is opened again by its saved key

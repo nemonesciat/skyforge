@@ -1910,6 +1910,25 @@ def test_owner_path():
         p.close()
 
 
+def test_delete_world_takes_its_cells():
+    """Deleting a world of one's own takes what was placed in it, its cells' navmeshes and ground with it (left behind,
+    they named a world Save no longer had); Undo puts all of it back."""
+    import edits
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    w = server.new_world({'name': 'Gone Land', 'size': 4, 'height': 0, 'water': -100})['key']
+    rock = g.key(next(f for f, (i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f) == 'RockCliff01'))
+    server.place({'label': 'Place', 'cell': w + '|0,0', 'items': [{'base': rock, 'p': [2048, 2048, 0, 0, 0, 0], 's': 1}]})
+    server.navmesh_generate({'cell': w + '|0,0', 'around': True})
+    server.ED.apply('Ground', {'#' + w + '|0,0': {'h': [10.0] * 1089, 'c': None, 'q': None}})
+    assert len(server.ED.nav) == 9 and server.ED.new and server.ED.land
+    server.delete_place({'id': w})
+    assert not server.ED.places and not server.ED.nav and not server.ED.new and not server.ED.land
+    server.ED.do_undo()
+    assert w in server.ED.places and len(server.ED.nav) == 9 and server.ED.new and server.ED.land
+
+
 def test_navmesh_outside():
     """Outside: a new 4 x 4 world, a rock standing on it, Generate navmesh round a cell (3 x 3 cells, one Undo), Save.
     Read back: each cell's NAVM has the world and its grid square, the cells are joined across every shared edge (a

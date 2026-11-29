@@ -3880,6 +3880,76 @@ def test_survey_learns_the_interiors():
           % (len(one['contents']), len(one['placement']), len(one['surfaces']), len(one['together'])))
 
 
+def test_furnish_a_room():
+    """Furnish this room on one of the game's inns with its furnishings taken out (learnt from the first 30 interiors):
+    furniture, what goes round it, on it and hung; no two footprints overlap, each stands on the room's floor; a door's
+    way stays clear; what's on a surface rests on it; the same pick makes the same room, another pick another; through
+    the server it is one Undo, and Undo takes it all back."""
+    import math
+    import edits
+    import furnish
+    import server
+    import survey
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    sv = survey.run(g, limit=30)
+    inn = next(k for k, p in sv['places'].items() if p['kind'] == 'Dwelling+Inn')
+    things = server.cell_things(g.from_key(inn))
+
+    def keep(t):
+        m = survey._norm(t.get('model'))
+        return (t['type'] in survey.ARCH_TYPES and m.startswith(survey.ARCH_FOLDERS)) or t['type'] == 'DOOR' or \
+            t.get('marker') or not m
+    bare = [t for t in things if keep(t)]
+    tab = next(t for t in things if (t.get('base') or '').lower().startswith(('farmtable', 'commontable')))
+    point = [tab['p'][0], tab['p'][1], tab['p'][2] + 40]
+    geo = survey.Geometry(g)
+    type_of = lambda b: g.describe(server._base_fid(b))[0]
+    model_of = lambda b: g.describe(server._base_fid(b))[3]
+    P = furnish.Plan(bare, server._obnd, type_of, sv, geo, 'Dwelling+Inn', 'normal', 7)
+    P.models_of = model_of
+    got = P.make(point)
+    c = got['counts']
+    assert len(got['items']) > 30 and c.get('furniture', 0) >= 5 and c.get('on surfaces', 0) >= 5, c
+    idx = [n for n, o in enumerate(P.out) if o['what'] in ('furniture', 'round furniture')]
+    big = [P.out[n] for n in idx]
+    boxes = [furnish._box(server._obnd(o['base']), o['p'], 1.0, 4) for o in big]
+    for i in range(len(boxes)):
+        for j in range(i + 1, len(boxes)):
+            if big[j]['parent'] == idx[i] or big[i]['parent'] == idx[j] or P.flat(big[i]['base']) or P.flat(big[j]['base']):
+                continue            # (a chair at its table may touch it, as in the game; rugs lie under things)
+            assert not furnish._overlap(boxes[i], boxes[j]), (g.edid(g.from_key(big[i]['base'])), g.edid(g.from_key(big[j]['base'])))
+        for x, y in boxes[i]:
+            k = (round((x - P.origin[0]) / furnish.STEP), round((y - P.origin[1]) / furnish.STEP))
+            assert k in P.floor and abs(P.floor[k] - big[i]['p'][2]) <= 20
+    doors = [t['p'] for t in bare if t['type'] == 'DOOR']
+    for o in big:
+        assert all(math.hypot(o['p'][0] - d[0], o['p'][1] - d[1]) > furnish.DOOR_CLEAR - 40 or abs(o['p'][2] - d[2]) > 150
+                   for d in doors)
+    for n, o in enumerate(P.out):
+        if o['what'] == 'on surfaces':
+            under = P.room.below(o['p'][0], o['p'][1], o['p'][2] + 2)
+            assert under and under[1] and under[1][0] == 'new' and -8 <= o['p'][2] - under[0] <= 12, (n, o['p'][2], under)
+    again = furnish.plan(bare, point, 'Dwelling+Inn', sv, geo, server._obnd, type_of, model_of, 'normal', 7)
+    other = furnish.plan(bare, point, 'Dwelling+Inn', sv, geo, server._obnd, type_of, model_of, 'normal', 8)
+    assert again['items'] == got['items'] and other['items'] != got['items']
+    sparse = furnish.plan(bare, point, 'Dwelling+Inn', sv, geo, server._obnd, type_of, model_of, 'sparse', 7)
+    assert sparse['covered'] < got['covered']
+    # (through the server, on the inn as it is with its things marked taken away: one Undo)
+    gone = [t['key'] for t in things if not keep(t)]
+    server.ED.apply('Clear', {k: dict(server._ref_state(k), removed=True) for k in gone})
+    keep_sd = server.survey_data
+    server.survey_data = lambda: sv
+    try:
+        r = server.furnish_room({'cell': inn, 'point': point, 'kind': 'Dwelling+Inn', 'fullness': 'normal', 'seed': 3})
+    finally:
+        server.survey_data = keep_sd
+    assert r['keys'] and server.ED.summary()['undo'].startswith('Furnish (Inn, ')
+    server.ED.do_undo()
+    assert all(server.ED.get(k) is None for k in r['keys'])
+    print('    %s: %s over %s m2 (%d%% covered); one Undo' % (g.edid(g.from_key(inn)), c, got['area'], 100 * got['covered']))
+
+
 def main():
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

@@ -914,3 +914,12 @@ table.ver td.win{font-weight:600}
 .sce-k{font-style:normal;color:var(--muted);font-size:11px;flex:0 0 auto}
 .sce-w{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sce-w input{width:56px}
+/* Furnish this room (furnish.js) */
+.furn-dlg{display:flex;flex-direction:column;gap:10px}
+.furn-row{display:flex;align-items:center;gap:10px}
+.furn-row > span{width:72px;flex:0 0 72px;color:var(--muted)}
+.furn-row select{flex:1;min-width:0}
+.furn-seg{display:flex;gap:4px}
+.furn-seg button{padding:4px 12px}
+.furn-seg button.on{border-color:var(--accent);color:var(--accent)}
+.furn-note{font-size:12px;color:var(--muted);line-height:1.4}

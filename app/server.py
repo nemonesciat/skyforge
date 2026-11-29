@@ -50,6 +50,7 @@ import views
 import voice
 import sound
 import survey
+import furnish
 import usage
 import useinfo
 import pngio
@@ -374,6 +375,92 @@ def survey_data():
         _SURVEY['data'] = survey.cached(GD, folder, _survey_skip())
         _SURVEY['name'] = name if _SURVEY['data'] is not None else None
     return _SURVEY['data']
+
+
+# ---------- Furnish this room (furnish.py, from what the survey learnt) ----------
+_FURN = {'geo': None, 'kinds': None}
+
+
+def _obnd(bkey):
+    """A base's footprint box (OBND: x1 y1 z1 x2 y2 z2), or None."""
+    try:
+        f = GD.fields(_base_fid(bkey))
+    except (KeyError, ValueError):
+        return None
+    b = f.get('OBND')
+    return struct.unpack('<6h', b) if b and len(b) == 12 else None
+
+
+def _cell_kind(cell_key, sv):
+    """The kind of place a cell is (its location's LocType keywords), else the kind most built from its kit."""
+    things = cell(cell_key)['things'] if cell_key.startswith('+C') else cell_things(GD.from_key(cell_key))
+    if not cell_key.startswith('+C'):
+        own = sv['places'].get(cell_key)
+        if own and own['kind'] != 'none':
+            return own['kind']
+    kit = {}
+    for t in things:
+        m = survey._norm(t.get('model'))
+        if t.get('type') in survey.ARCH_TYPES and m.startswith(survey.ARCH_FOLDERS):
+            f = m.rsplit('\\', 1)[0]
+            kit[f] = kit.get(f, 0) + 1
+    best, score = None, 0
+    for kind, cn in sv['contents'].items():
+        if kind == 'none':
+            continue
+        sc = sum(n * cn['kits'].get(f, 0) / float(cn['cells']) for f, n in kit.items())
+        if sc > score:
+            best, score = kind, sc
+    return best
+
+
+def furnish_kinds(cell_key):
+    """{ready, kinds: [{kind, label, cells}], suggested}: the kinds of place learnt, commonest first."""
+    sv = survey_data()
+    if sv is None:
+        return {'ready': False, 'kinds': [], 'suggested': None}
+    kinds = sorted(((k, cn['cells']) for k, cn in sv['contents'].items() if cn['cells'] >= 2),
+                   key=lambda kv: -kv[1])
+    out = [{'kind': k, 'label': furnish.kind_label(k), 'cells': n} for k, n in kinds]
+    return {'ready': True, 'kinds': out, 'suggested': _cell_kind(cell_key, sv) if cell_key else None}
+
+
+def furnish_room(body):
+    """{cell, point: [x, y, z], kind, fullness: sparse | normal | full, seed}: the room round the point furnished as
+    that kind of place is in the game, placed as one Undo. {keys, counts, area, covered, edits}."""
+    sv = survey_data()
+    if sv is None:
+        raise ValueError('Skyforge hasn\'t learnt from the game yet (World \u203a Learn from the game).')
+    ck = body['cell']
+    if not ck.startswith('+C') and GD.from_key(ck) not in GD.interiors:
+        raise ValueError('Furnish works inside: open an interior.')
+    things = cell(ck)['things'] if ck.startswith('+C') else cell_things(GD.from_key(ck))
+    if _FURN['geo'] is None or _FURN['geo'].gd is not GD:
+        _FURN['geo'] = survey.Geometry(GD)
+
+    def type_of(b):
+        try:
+            return GD.describe(_base_fid(b))[0]
+        except (KeyError, ValueError):
+            return ''
+
+    def model_of(b):
+        try:
+            return GD.describe(_base_fid(b))[3]
+        except (KeyError, ValueError):
+            return ''
+    def edid_of(b):
+        try:
+            return GD.edid(_base_fid(b))
+        except (KeyError, ValueError):
+            return ''
+    got = furnish.plan(things, body['point'], body['kind'], sv, _FURN['geo'], _obnd, type_of, model_of,
+                       body.get('fullness', 'normal'), int(body.get('seed', 0)), edid_of)
+    if not got['items']:
+        raise ValueError('Nothing fitted in that room.')
+    placed = place({'cell': ck, 'items': got['items'],
+                    'label': 'Furnish (%s, %d things)' % (furnish.kind_label(body['kind']), len(got['items']))})
+    return dict(placed, counts=got['counts'], area=got['area'], covered=got['covered'])
 
 
 # ---------- File menu: Open recent, Close, Earlier versions, Show in folder (after MWWS's File menu) ----------
@@ -4393,6 +4480,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(race_head_parts(q['race'], q.get('female') == '1', [k for k in q.get('have', '').split(',') if k]))
                 if u.path == '/api/survey':
                     return self.send(survey_status())
+                if u.path == '/api/furnish/kinds':
+                    return self.send(furnish_kinds(q.get('cell', '')))
                 if u.path == '/api/file/recent':
                     return self.send(file_recent())
                 if u.path == '/api/file/versions':
@@ -4633,6 +4722,14 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/survey':
                     return self.send(survey_start())
+                if u.path == '/api/furnish':
+                    try:
+                        with _lock:
+                            got = furnish_room(body)
+                        keep_recovery()
+                        return self.send(got)
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path in ('/api/file/restore', '/api/file/show'):
                     try:
                         return self.send(file_restore(body) if u.path.endswith('restore') else file_show())

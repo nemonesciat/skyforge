@@ -5,12 +5,14 @@ out, so Skyforge never learns its own habits back.
   places    each interior's kind (its location's LocType keywords, else 'none') and kit (the folder most of its
             architecture's meshes come from)
   contents  for each kind: in how many cells each furnishing base stands, and how many in all
+  bykit     the same for each kit, whatever the kind (a Nord cottage and an Orc longhouse are both houses)
   placement for each furnishing base: what it rests on (the floor, or which base: a table, a shelf), its height over
             that, how far its origin stands from the nearest wall and which way it faces from it, in a corner or not,
             how far a hanging light hangs below the ceiling
   together  for each big furnishing (furniture, containers, activators, statics): what stands next to it (within
             NEAR), and where, in its own frame
-  surfaces  for each base things rest on: which things, and where on it, in its own frame
+  surfaces  for each base things rest on: which things, and where on it, in its own frame (height from its origin,
+            so a shelf's levels stay apart)
 
 Architecture is what walls, floors and ceilings are made of: statics (and static collections) whose meshes are under
 architecture\\, dungeons\\ or landscape\\. A furnishing is any other drawn thing that isn't a marker, a door, a person
@@ -26,7 +28,7 @@ if __name__ == '__main__':          # (run by the server as its own process: the
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nif  # noqa: E402
 
-VERSION = 2
+VERSION = 6
 ARCH_TYPES = ('STAT', 'MSTT', 'SCOL')
 ARCH_FOLDERS = ('architecture\\', 'dungeons\\', 'landscape\\')
 FURNISH = {'FURN', 'CONT', 'LIGH', 'MISC', 'BOOK', 'WEAP', 'ARMO', 'ALCH', 'INGR', 'KEYM', 'SLGM', 'AMMO', 'SCRL',
@@ -93,9 +95,10 @@ class Geometry:
                     if ln / 2 < self.MIN_UP:
                         continue
                     nz /= ln
-                    if nz > 0.7:
+                    if abs(nz) > 0.7:
+                        # (level: a floor seen from above and a ceiling from below; the game's meshes don't all wind
+                        # their faces the same way, so which way it 'faces' says nothing)
                         up.append((a, b, c))
-                    elif nz < -0.7:
                         down.append((a, b, c))
                     elif abs(nz) < 0.35 and ln / 2 >= self.MIN_SIDE:
                         side.append((a, b, c))
@@ -172,11 +175,22 @@ class Room:
             return None
         return l1 * az + l2 * bz + l3 * cz
 
-    def below(self, x, y, z, skip=None):
-        """(height, what) of the highest upward face under (x, y) at most a little above z, or None."""
+    def below(self, x, y, z, skip=False, arch=False):
+        """(height, what) of the highest upward face under (x, y) at most a little above z, or None. arch: the
+        architecture's only (the floor under a table, not its top). A point on the seam between two pieces (their
+        faces a hair apart) is looked for again a step to each side."""
+        got = self._below(x, y, z, skip, arch)
+        if got is None:
+            for dx, dy in ((1.5, 0), (-1.5, 0), (0, 1.5), (0, -1.5)):
+                got = self._below(x + dx, y + dy, z, skip, arch)
+                if got is not None:
+                    break
+        return got
+
+    def _below(self, x, y, z, skip, arch):
         best = None
         for tri, tag in self.up.get((int(math.floor(x / CELL)), int(math.floor(y / CELL))), ()):
-            if tag == skip:
+            if (skip is not False and tag == skip) or (arch and tag is not None):
                 continue
             h = self._z_at(tri, x, y)
             if h is not None and h <= z + 6 and (best is None or h > best[0]):
@@ -200,14 +214,21 @@ class Room:
         for gx in range(g0, g1 + 1):
             for gy in range(h0, h1 + 1):
                 for ax, ay, bx, by, lo, hi, nx, ny, cx, cy in self.side.get((gx, gy), ()):
-                    if hi < z0 or lo > z1 or (x - cx) * nx + (y - cy) * ny < 0:
-                        continue        # (out of the height asked, or the point is behind it)
+                    if hi < z0 or lo > z1:
+                        continue        # (out of the height asked)
                     dx, dy = bx - ax, by - ay
                     ln = dx * dx + dy * dy
                     t = 0.0 if ln < 1e-9 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / ln))
-                    d = math.hypot(ax + t * dx - x, ay + t * dy - y)
+                    qx, qy = ax + t * dx, ay + t * dy
+                    d = math.hypot(qx - x, qy - y)
                     if d <= reach:
-                        out.append((d, math.atan2(ny, nx)))
+                        # (square out of the wall line, on the point's side: from where the point is, not the face's
+                        # winding, and not slanting off towards a wall's end)
+                        ln = math.sqrt(ln) or 1.0
+                        ux, uy = -dy / ln, dx / ln
+                        if (x - qx) * ux + (y - qy) * uy < 0 or (d < 1e-3 and (x - cx) * nx + (y - cy) * ny < 0):
+                            ux, uy = -ux, -uy
+                        out.append((d, math.atan2(uy, ux)))
         out.sort()
         kept = []
         for d, a in out:
@@ -287,7 +308,7 @@ def run(gd, skip_plugin=None, progress=None, part=(0, 1), limit=None):
     cells = sorted(c for c in gd.interiors if skip is None or gd.forms.get(c, (None,))[0] != skip)[:limit]
     total = len(cells)
     cells = cells[part[0]::part[1]]
-    places, contents, placement, together, surfaces = {}, {}, {}, {}, {}
+    places, contents, placement, together, surfaces, bykit = {}, {}, {}, {}, {}, {}
     for n, c in enumerate(cells):
         if progress and n % 5 == 0:
             progress(n, len(cells), gd.edid(c) or '')
@@ -330,10 +351,12 @@ def run(gd, skip_plugin=None, progress=None, part=(0, 1), limit=None):
         here = {}
         for r in furn:
             _bump(here, r['base'])
+        ck = bykit.setdefault(kit, {'cells': 0, 'bases': {}})
+        ck['cells'] += 1
         for b, k in here.items():
-            e = cn['bases'].setdefault(gd.key(b), [0, 0])
-            e[0] += 1
-            e[1] += k
+            for e in (cn['bases'].setdefault(gd.key(b), [0, 0]), ck['bases'].setdefault(gd.key(b), [0, 0])):
+                e[0] += 1
+                e[1] += k
         for r in furn:
             b = gd.key(r['base'])
             x, y, z = r['pos']
@@ -355,7 +378,7 @@ def run(gd, skip_plugin=None, progress=None, part=(0, 1), limit=None):
                     sf = surfaces.setdefault(on, {'n': 0, 'items': {}, 'at': []})
                     sf['n'] += 1
                     _bump(sf['items'], b)
-                    _sample(sf['at'], [b, round(lx, 1), round(ly, 1), round(z - under[0], 1),
+                    _sample(sf['at'], [b, round(lx, 1), round(ly, 1), round(z - s['pos'][2], 1),
                                        round(math.degrees(_wrap(rz - s['rot'][2])))], sf['n'])
             else:
                 _bump(p['on'], 'none')
@@ -397,7 +420,8 @@ def run(gd, skip_plugin=None, progress=None, part=(0, 1), limit=None):
     if progress:
         progress(len(cells), len(cells), 'done')
     got = {'version': VERSION, 'cells': len(cells), 'seconds': round(time.time() - t0, 1), 'models': len(geo.models),
-           'places': places, 'contents': contents, 'placement': placement, 'together': together, 'surfaces': surfaces}
+           'places': places, 'contents': contents, 'placement': placement, 'together': together, 'surfaces': surfaces,
+           'bykit': bykit}
     return finish(got) if part[1] == 1 else got
 
 
@@ -419,7 +443,7 @@ def _spread(lst):
 def merge(parts):
     """The shares of several processes as one survey (counts added, samples spread over all of them)."""
     out = {'version': VERSION, 'cells': 0, 'seconds': 0, 'models': 0, 'places': {}, 'contents': {}, 'placement': {},
-           'together': {}, 'surfaces': {}}
+           'together': {}, 'surfaces': {}, 'bykit': {}}
 
     def add(dst, src):
         for k, v in src.items():
@@ -434,6 +458,13 @@ def merge(parts):
             o['cells'] += cn['cells']
             add(o['kits'], cn['kits'])
             for b, (c, n) in cn['bases'].items():
+                e = o['bases'].setdefault(b, [0, 0])
+                e[0] += c
+                e[1] += n
+        for kit, ck in got['bykit'].items():
+            o = out['bykit'].setdefault(kit, {'cells': 0, 'bases': {}})
+            o['cells'] += ck['cells']
+            for b, (c, n) in ck['bases'].items():
                 e = o['bases'].setdefault(b, [0, 0])
                 e[0] += c
                 e[1] += n

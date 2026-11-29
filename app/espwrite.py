@@ -26,11 +26,13 @@ import re
 import struct
 import time
 
+import cellprops
 import fidmap
 import home
 import land
 import navmesh
 import plugintree
+import rooms
 import schema
 import vmad
 import voice as _voice
@@ -136,6 +138,7 @@ class Writer:
         self.warnings = []
         self.rename_cells = {}      # {global CELL: editor ID} given to cells copied in (Play here names one for coc)
         self.retitle = {}           # {global CELL: name} likewise
+        self.cell_props = {}        # {global CELL: cellprops changes} (the Cell properties card)
 
     # ---------- which files this plugin needs ----------
 
@@ -220,7 +223,7 @@ class Writer:
             if not e['base'].startswith('+R'):          # (a new record's masters are the record's own)
                 need.add(self._owner(gd.from_key(e['base'])))
         for _k, e in list(ed.refs.items()) + new:
-            for k in vmad.keys_in(e.get('vmad')):       # (what a reference's scripts point at)
+            for k in vmad.keys_in(e.get('vmad')) + rooms.keys_in(e):    # (what its scripts and room links point at)
                 if not k.startswith('+'):
                     need.add(self._owner(gd.from_key(k)))
             tel = e.get('tel')
@@ -236,6 +239,9 @@ class Writer:
                 need.add(self._owner(self._land_fid(c)))
             elif c not in gd.land and c not in gd.ext_cells:
                 raise CantSave('%s has no ground to change.' % gd.key(c))
+        for _k, pl in places + renamed:          # (what a cell's properties point at: the Cell properties card)
+            for k in cellprops.keys_in(pl.get('props') or {}):
+                need.add(self._owner(gd.from_key(k)))
         for _k, pl in places:
             if pl.get('ltex'):
                 need.add(self._owner(gd.from_key(pl['ltex'])))
@@ -539,7 +545,9 @@ class Writer:
             fields = [('EDID', self.rename_cells[g].encode('ascii') + b'\0')] + [(t, b) for t, b in fields if t != 'EDID']
         if g in self.retitle:
             fields = [(t, b) for t, b in fields if t != 'FULL']
-            fields.insert(1, ('FULL', self.retitle[g].encode('cp1252', 'replace') + b'\0'))
+            fields.insert(1 if fields and fields[0][0] == 'EDID' else 0, ('FULL', self.retitle[g].encode('cp1252', 'replace') + b'\0'))
+        if g in self.cell_props:                # (the Cell properties card's changes)
+            fields = cellprops.apply(fields, self.cell_props[g], self._rec_fid)
         head = struct.pack('<4sIII', rec.tag.encode(), 0, rec.flags & ~tes4.COMPRESSED, self.local(g)) + \
             _flags_version(self.gd, i, rec)
         return plugintree.Rec(rec.tag, rec.flags & ~tes4.COMPRESSED, self.local(g), head, fidmap.encode(fields))
@@ -607,6 +615,8 @@ class Writer:
         if not any(t == 'DATA' for t, _b in fields):
             fields.insert(0, ('DATA', struct.pack('<H', 0x1)))
         fields = [('EDID', pl['edid'].encode('ascii') + b'\0'), ('FULL', (pl.get('name') or '').encode('cp1252', 'replace') + b'\0')] + fields
+        if pl.get('props'):                     # (the Cell properties card's changes)
+            fields = cellprops.apply(fields, pl['props'], self._rec_fid)
         rec = plugintree.Rec.new('CELL', 0, fid, fidmap.encode(fields))
         obj = fid & 0xFFFFFF
         block = self._sub(self.tree.top('CELL', ORDER), tes4.G_INT_BLOCK, obj % 10)
@@ -712,7 +722,9 @@ class Writer:
         if abs(s - 1.0) > 1e-6:
             out.append(('XSCL', struct.pack('<f', s)))
         out.append(('DATA', struct.pack('<6f', *p)))
-        return out
+        b = entry.get('base')           # (rooms, portals and occlusion planes: rooms.py)
+        kind = rooms.kind_of_base(self.gd.edid(self.gd.from_key(b))) if b and not b.startswith('+R') else None
+        return rooms.apply(out, entry, self._door_fid, kind, new=bool(b))
 
     # ---------- writing ----------
 
@@ -782,14 +794,27 @@ class Writer:
 
         # renamed places of the load order: their record with the new editor ID and name
         for g, v in self.renamed:
+            # (renamed, and/or its properties changed in the Cell properties card ('props'); a wilderness cell
+            # keeps having no editor ID)
             if self._ours(g):
                 r, _holder = self.byform[self.local(g)]
-                fields = [(t, b) for t, b in tes4.iter_subrecords(r.data()) if t not in ('EDID', 'FULL')]
-                r.set_data(fidmap.encode([('EDID', v['edid'].encode('ascii') + b'\0'),
-                                          ('FULL', v.get('name', '').encode('cp1252', 'replace') + b'\0')] + fields))
+                fields = list(tes4.iter_subrecords(r.data()))
+                if v.get('edid'):
+                    fields = [('EDID', v['edid'].encode('ascii') + b'\0')] + [(t, b) for t, b in fields if t != 'EDID']
+                if 'name' in v:
+                    fields = [(t, b) for t, b in fields if t != 'FULL']
+                    fields.insert(1 if fields and fields[0][0] == 'EDID' else 0,
+                                  ('FULL', v['name'].encode('cp1252', 'replace') + b'\0'))
+                if v.get('props'):
+                    fields = cellprops.apply(fields, v['props'], self._rec_fid)
+                r.set_data(fidmap.encode(fields))
             else:
-                self.rename_cells[g] = v['edid']
-                self.retitle[g] = v.get('name', '')
+                if v.get('edid'):
+                    self.rename_cells[g] = v['edid']
+                if 'name' in v:
+                    self.retitle[g] = v['name']
+                if v.get('props'):
+                    self.cell_props[g] = v['props']
                 self._cell_children(g)
         for key, pl in self.places:
             if pl['kind'] == 'world':

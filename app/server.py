@@ -49,6 +49,8 @@ import nif
 import outside
 import playtest
 import refinfo
+import cellprops
+import rooms
 import tes4
 from version import VERSION
 
@@ -337,6 +339,8 @@ def thing(key, base, p, s, state='', leads=False, cell=None):
             t['marker'] = True              # (a light with no lamp: its bulb shows with the markers, as in the Creation Kit)
     if leads:
         t['door'] = True
+    if edid in rooms.BASES:
+        rooms.annotate(t, GD, ED)       # (room bounds, portals, occlusion planes: drawn as see-through boxes)
     return t
 
 
@@ -361,7 +365,7 @@ def _base_fid(key):
 
 def drawable(base):
     btype, _e, _n, model = GD.describe(base)
-    return bool(model) or btype in ACTORS or btype == 'LIGH'
+    return bool(model) or btype in ACTORS or btype == 'LIGH' or _e in rooms.BASES
 
 
 def cell_things(fid):
@@ -488,6 +492,48 @@ def revert(body):
     if changes:
         ED.apply(body.get('label', 'Revert'), changes)
     return {'edits': ED.summary(), 'reverted': len(changes)}
+
+
+# ---------- the Cell properties card (cellprops.py) and room bounds / portals / occlusion planes (rooms.py) ----------
+
+def _label(k):
+    try:
+        return _rec_name(_rfid(k))
+    except (KeyError, ValueError):
+        return k
+
+
+def cell_props(key):
+    return cellprops.view(GD, ED, key, _label)
+
+
+def cell_props_set(body):
+    def edid_ok(edid, key):
+        if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', edid):
+            raise ValueError('An editor ID is letters, digits and _ only, starting with a letter.')
+        low = edid.lower()
+        if not key.startswith('+C') and GD.edid(GD.from_key(key)).lower() == low:
+            return                          # (its own editor ID back)
+        if _edid_taken(edid) or any(pl.get('edid', '').lower() == low for k, pl in ED.places.items() if k != key) or \
+                any((ci.get('edid') or '').lower() == low for k, ci in ED.cellinfo.items() if k != '@' + key):
+            raise ValueError('%s is taken.' % edid)
+    cellprops.set_props(GD, ED, body, edid_ok)
+    return {'edits': ED.summary(), 'cell': cell_props(body['id'])}
+
+
+def _prim_kind(key):
+    e = ED.get(key)
+    if key.startswith('+'):
+        return rooms.kind_of_base(GD.edid(_base_fid(e['base']))) if e else None
+    g = GD.from_key(key)
+    if g not in GD.ref_cell:
+        return None
+    return rooms.kind_of_base(GD.edid(_base_of(key)))
+
+
+def room_set(body):
+    rooms.room_set(GD, ED, body, _game_state, _prim_kind)
+    return {'edits': ED.summary()}
 
 
 # ---------- the recovery copy: unsaved edits kept on disk after every change ----------
@@ -859,7 +905,7 @@ def rename_place(body):
         ED.apply('Rename ' + pl['edid'], {key: pl})
     else:
         info = place_info(key)
-        ED.apply('Rename ' + (edid or info['edid']), {'@' + key: {'edid': edid or info['edid'], 'name': name}})
+        ED.apply('Rename ' + (edid or info['edid']), {'@' + key: dict(ED.cellinfo.get('@' + key) or {}, edid=edid or info['edid'], name=name)})
     return {'edits': ED.summary()}
 
 
@@ -1309,7 +1355,7 @@ def cells(world=None):
         for c in GD.interiors:
             ci = ED.cellinfo.get('@' + GD.key(c), {})
             out.append({'id': GD.key(c), 'edid': ci.get('edid', GD.edid(c)), 'name': ci.get('name', GD.name(c)),
-                        'plugin': fname(GD.forms[c][0]), 'renamed': bool(ci)})
+                        'plugin': fname(GD.forms[c][0]), 'renamed': 'edid' in ci})
         out.sort(key=lambda c: c['edid'].lower())
         own = [{'id': k, 'edid': pl['edid'], 'name': pl.get('name', ''), 'plugin': 'yours, not saved yet', 'own': True}
                for k, pl in ED.places.items() if pl['kind'] == 'interior']
@@ -2155,7 +2201,8 @@ def changes_list():
         add('New places', {'key': k, 'label': pl.get('name') or pl.get('edid') or k, 'sub': pl.get('kind', ''),
                            'go': {'kind': 'place', 'key': k}})
     for k, e in ED.cellinfo.items():
-        add('Places renamed', {'key': k, 'label': e.get('name') or e.get('edid'), 'sub': _cell_label(k[1:]),
+        add('Places renamed', {'key': k, 'label': e.get('name') or e.get('edid') or _cell_label(k[1:]),
+                               'sub': 'cell properties' if e.get('props') and 'edid' not in e else _cell_label(k[1:]),
                                'go': {'kind': 'place', 'key': k[1:]}})
     for k in ED.land:
         add('Ground', {'key': k, 'label': _cell_label(k[1:]) or k[1:], 'sub': 'ground shaped or painted',
@@ -2939,6 +2986,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(records(q['type'], q.get('q', '')))
                 if u.path == '/api/record':
                     return self.send(record(q['key']))
+                if u.path == '/api/cell/props':
+                    return self.send(cell_props(q['id']))
                 if u.path == '/api/cellinfo':
                     return self.send(place_info(q['id']))
                 if u.path == '/api/landtex':
@@ -3090,6 +3139,7 @@ class Handler(BaseHTTPRequestHandler):
                             '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/doors/pair': door_pair, '/api/voice': voice_set,
+                            '/api/cell/props': cell_props_set, '/api/room': room_set,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:
                     got = changing[u.path](body)

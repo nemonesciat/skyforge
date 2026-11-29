@@ -50,6 +50,7 @@ import views
 import voice
 import sound
 import survey
+import dungeon
 import furnish
 import usage
 import useinfo
@@ -463,6 +464,78 @@ def furnish_room(body):
     placed = place({'cell': ck, 'items': got['items'],
                     'label': 'Furnish (%s, %d things)' % (furnish.kind_label(body['kind']), len(got['items']))})
     return dict(placed, counts=got['counts'], area=got['area'], covered=got['covered'])
+
+
+# ---------- New dungeon (dungeon.py): rooms and halls from a kit's own pieces, learnt from the game ----------
+_DUN = {'gd': None, 'data': None, 'state': 'none', 'done': 0, 'total': 0, 'what': '', 'error': ''}
+
+
+def dungeon_status():
+    """{state: none | learning | ready | error, done, total, what, kits}: what New dungeon can build from."""
+    if _DUN['gd'] is not GD:
+        _DUN.update(gd=GD, data=None, state='none', done=0, total=0, what='', error='')
+        got = dungeon.cached(GD, os.path.join(home.HOME, 'cache'), _survey_skip())
+        if got is not None:
+            _DUN.update(data=got, state='ready')
+    out = {k: _DUN[k] for k in ('state', 'done', 'total', 'what', 'error')}
+    if _DUN['state'] == 'ready':
+        out['kits'] = dungeon.kits(_DUN['data'])
+        out['sizes'] = list(dungeon.SIZES)
+    return out
+
+
+def dungeon_learn():
+    """Learn the load order's dungeon kits in a thread of its own (about 10 s; once a load order)."""
+    st = dungeon_status()
+    if st['state'] in ('ready', 'learning'):
+        return st
+    gd, skip = GD, _survey_skip()
+    _DUN.update(state='learning', done=0, total=len(gd.interiors), what='Starting', error='')
+
+    def progress(done, total, what):
+        _DUN.update(done=done, total=total, what=what)
+
+    def run():
+        try:
+            got = dungeon.learn(gd, progress, skip_plugin=skip)
+            dungeon.save(gd, os.path.join(home.HOME, 'cache'), got, skip)
+            if _DUN['gd'] is gd:
+                _DUN.update(data=got, state='ready')
+        except Exception as e:          # (a file closed under it by Save: the reload learns again)
+            if _DUN['gd'] is gd:
+                _DUN.update(state='error', error=str(e) or type(e).__name__)
+    threading.Thread(target=run, name='dungeon-learn', daemon=True).start()
+    return dungeon_status()
+
+
+def dungeon_make(body):
+    """A new interior with a dungeon in it, from a kit's pieces: the place, every piece, the entrance door and the
+    lights as one Undo. {key, entrance, rooms, counts}."""
+    if dungeon_status()['state'] != 'ready':
+        raise ValueError("Skyforge hasn't learnt the game's dungeons yet.")
+    data = _DUN['data']
+    kit = body.get('kit') or 'nordic'
+    got = dungeon.plan(data, kit, body.get('size', 'medium'), int(body.get('seed', 0)), body.get('rooms'))
+    K = data['kits'][kit]
+    like = next((c for c in K.get('style_cells', []) if _known_cell(c)), None)
+    name = (body.get('name') or '').strip() or dungeon.LABELS.get(kit, 'Dungeon')
+    key = ED.new_place_key()
+    changes = {key: {'kind': 'interior', 'edid': edid_from(body.get('edid') or name), 'name': name, 'like': like}}
+    for it in got['items']:
+        b = _base_fid(it['base'])
+        if b not in GD.forms:
+            continue
+        changes[ED.new_key()] = {'base': it['base'], 'cell': key, 'p': [float(v) for v in it['p']], 's': 1.0}
+    ED.apply('New dungeon: %s (%d rooms)' % (name, len(got['rooms'])), changes)
+    return {'key': key, 'entrance': got['entrance'], 'rooms': got['rooms'], 'counts': got['counts'],
+            'edits': ED.summary()}
+
+
+def _known_cell(k):
+    try:
+        return GD.from_key(k) in GD.interiors
+    except (KeyError, ValueError):
+        return False
 
 
 # ---------- File menu: Open recent, Close, Earlier versions, Show in folder (after MWWS's File menu) ----------
@@ -4491,6 +4564,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(race_head_parts(q['race'], q.get('female') == '1', [k for k in q.get('have', '').split(',') if k]))
                 if u.path == '/api/survey':
                     return self.send(survey_status())
+                if u.path == '/api/dungeon':
+                    return self.send(dungeon_status())
                 if u.path == '/api/furnish/kinds':
                     return self.send(furnish_kinds(q.get('cell', '')))
                 if u.path == '/api/file/recent':
@@ -4742,6 +4817,17 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         with _lock:
                             got = furnish_room(body)
+                        keep_recovery()
+                        return self.send(got)
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
+                if u.path == '/api/dungeon/learn':
+                    with _lock:
+                        return self.send(dungeon_learn())
+                if u.path == '/api/dungeon':
+                    try:
+                        with _lock:
+                            got = dungeon_make(body)
                         keep_recovery()
                         return self.send(got)
                     except ValueError as e:

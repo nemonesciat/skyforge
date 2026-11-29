@@ -3900,6 +3900,68 @@ def test_survey_learns_the_interiors():
           % (len(one['contents']), len(one['placement']), len(one['surfaces']), len(one['together'])))
 
 
+def test_new_dungeon():
+    """New dungeon: the game's dungeon kits learnt (Nordic tomb and Imperial fort can be built); a plan puts one piece
+    a tile, every tile's signature (who is on each side) is one the game has for that piece turned so, the hall meets
+    its rooms, the entrance has a load door and the rooms have lights; through the server it is one Undo (the place and
+    everything in it) and Save writes the cell with every piece in it."""
+    import math
+    import random
+    import tempfile
+    import dungeon
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    data = dungeon.learn(g)
+    ids = [k['id'] for k in dungeon.kits(data)]
+    assert 'nordic' in ids and 'imperial' in ids, ids
+    for kit in ('nordic', 'imperial'):
+        for seed in range(4):
+            got = dungeon.plan(data, kit, 'medium', seed)
+            pieces = [i for i in got['items'] if i['what'] == 'piece']
+            spots = [(round(i['p'][0] / 256), round(i['p'][1] / 256)) for i in pieces]
+            assert len(spots) == len(set(spots)) == got['tiles'], 'one piece a tile'
+            assert got['counts'].get('door') == 1 and got['counts'].get('light', 0) >= len(got['rooms']), got['counts']
+            assert len(got['rooms']) >= 4, got['rooms']
+            # (every piece stands as the game has it: its signature turned by its quarter turn is one it was seen with)
+            K = data['kits'][kit]
+            at = {s: i for s, i in zip(spots, pieces)}
+            fam = {s: K['pieces'][i['base']]['fam'] for s, i in at.items()}
+            for s, i in at.items():
+                q = int(round(i['p'][5] / (math.pi / 2))) % 4
+                W = [fam.get((s[0] + dx, s[1] + dy), '-') for dx, dy in dungeon.SIDES]
+                local = '|'.join(W[(k - q) % 4] for k in range(4))
+                assert K['pieces'][i['base']]['sigs'].get(local, 0) >= dungeon.MIN_SEEN, (i['base'], local)
+            # (the rooms are joined: from the entrance every tile can be walked to)
+            todo, seen = [spots[0]], {spots[0]}
+            while todo:
+                x, y = todo.pop()
+                for dx, dy in dungeon.SIDES:
+                    n = (x + dx, y + dy)
+                    if n in fam and n not in seen:
+                        seen.add(n)
+                        todo.append(n)
+            assert len(seen) == len(spots), 'every tile reached'
+    # (through the server: one Undo, then Save)
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED = g, edits.Edits()
+    server._DUN.update(gd=g, data=data, state='ready')
+    r = server.dungeon_make({'kit': 'nordic', 'size': 'small', 'seed': 5, 'name': 'Test Tomb'})
+    assert len(server.ED.undo) == 1 and server.ED.undo[0][0].startswith('New dungeon: Test Tomb')
+    n = sum(r['counts'].values())
+    assert len(server.ED.new) == n and r['key'] in server.ED.places
+    espwrite.Writer(g, server.ED, 'TestTomb.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'TestTomb.esp')])
+    cell = next(c for c in g2.interiors if g2.edid(c) == 'TestTomb')
+    assert len(g2.refs(cell)) == n, (len(g2.refs(cell)), n)
+    server.ED.do_undo()
+    assert not server.ED.new and not server.ED.places
+
+
 def test_furnish_a_room():
     """Furnish this room on one of the game's inns with its furnishings taken out (learnt from the first 30 interiors):
     furniture, what goes round it, on it and hung; no two footprints overlap, each stands on the room's floor; a door's

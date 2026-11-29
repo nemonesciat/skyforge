@@ -12,3 +12,9 @@
   pelts and candles on the walls. Pick the kind and how full; it's one Undo. **Furnish again** tries another.
   The first time, Skyforge learns from the game's own interiors (**World › Learn from the game**, a few minutes,
   in the background).
+- **New dungeon…** (World menu, right-click › Tools, or Ctrl+Shift+U): a new interior with rooms joined by halls,
+  built from a kit's own pieces the way the game puts them together, with an entrance door and lights. Pick the
+  kit (**Nordic tomb**, **Imperial fort**), small or big rooms where the kit has both, and the size. It opens at
+  the entrance; it's one Undo, and **Make another dungeon** tries another layout. The first time, Skyforge learns
+  the game's dungeon kits (about ten seconds). Then link the entrance door to the world with **Door to…** or
+  **Lead to…**, furnish rooms with **Furnish this room…**, and **Generate navmesh**.

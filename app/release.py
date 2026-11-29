@@ -6,10 +6,15 @@ import os
 import time
 import zipfile
 
+import bsawrite
 import gamedata
 import home
 import tes4
 import vmad
+
+# record fields that name a mesh or a texture (a loose one in Data that a record of the plugin names is packed too)
+ASSET_FIELDS = {'MODL', 'MOD2', 'MOD3', 'MOD4', 'MOD5', 'DMDL', 'ICON', 'ICO2', 'MICO', 'MIC2', 'TX00', 'TX01', 'TX02',
+                'TX03', 'TX04', 'TX05', 'TX06', 'TX07', 'NAM1', 'ANAM'}
 
 KIND = {'WEAP': 'weapons', 'ARMO': 'armour', 'BOOK': 'books', 'MISC': 'misc items', 'NPC_': 'people', 'QUST': 'quests',
         'DIAL': 'topics', 'INFO': 'lines of dialogue', 'CELL': 'cells', 'REFR': 'placed things', 'ACHR': 'placed people',
@@ -24,9 +29,15 @@ def summary(data_dir, name):
     try:
         own = len(p.header['masters'])
         new, changed = collections.Counter(), collections.Counter()
-        scripts = set()
+        scripts, assets = set(), set()
         for rec, _path in p.walk():
             (new if (rec.formid >> 24) >= own else changed)[rec.tag] += 1
+            for t, b in tes4.iter_subrecords(p.data(rec)):
+                if t in ASSET_FIELDS and 4 < len(b) < 300 and b.endswith(b'\0'):
+                    v = b[:-1].decode('cp1252', 'replace').replace('/', '\\').lower()
+                    if v.endswith(('.nif', '.dds')) and v.isprintable():
+                        assets.add(('meshes\\' if v.endswith('.nif') else 'textures\\') + v
+                                   if not v.startswith(('meshes\\', 'textures\\')) else v)
             b = p.fields(rec).get('VMAD')
             if b:
                 d = vmad.decode(b, lambda v: v, lambda v: '', rec.tag)
@@ -38,7 +49,7 @@ def summary(data_dir, name):
                             scripts.add(part['file'])
         return {'name': name, 'author': p.header.get('author', ''), 'description': p.header.get('description', ''),
                 'masters': p.header['masters'], 'light': p.light, 'version': p.header.get('version', 0),
-                'new': dict(new), 'changed': dict(changed), 'scripts': sorted(scripts)}
+                'new': dict(new), 'changed': dict(changed), 'scripts': sorted(scripts), 'assets': sorted(assets)}
     finally:
         p.close()
 
@@ -54,11 +65,15 @@ def _words(counts):
     return ', '.join('%d %s' % (n, name(t, n)) for t, n in sorted(counts.items(), key=lambda x: -x[1]))
 
 
-def files(data_dir, name, scripts):
+def files(data_dir, name, scripts, assets=()):
     """The files that go with the plugin, as (path on disk, path in the archive): only ones that exist loose in Data
-    (a script of the game's own, in its archives, isn't packed)."""
+    (a script of the game's own, in its archives, isn't packed); meshes and textures its records name, when loose."""
     stem = os.path.splitext(name)[0]
     out = [(os.path.join(data_dir, name), name)]
+    for a in assets:
+        p = os.path.join(data_dir, *a.split('\\'))
+        if os.path.isfile(p):
+            out.append((p, a.replace('\\', '/')))
     seq = os.path.join(data_dir, 'SEQ', stem + '.seq')
     if os.path.isfile(seq):
         out.append((seq, 'SEQ/' + stem + '.seq'))
@@ -106,21 +121,37 @@ def nexus(info, version='1.0'):
     return '\n'.join(out) + '\n'
 
 
-def pack(data_dir, name, version='1.0', out_dir=None):
-    """The zip, its readme and Nexus text, in releases/<plugin>/; returns where and what went in."""
+# loose beside the archive: the plugin, its SEQ (read from Data only) and script sources (for other modders)
+LOOSE = ('.esp', '.esm', '.esl', '.seq', '.psc')
+
+
+def pack(data_dir, name, version='1.0', out_dir=None, archive=True):
+    """The zip, its readme and Nexus text, in releases/<plugin>/; returns where and what went in. archive: compiled
+    scripts, voice files, meshes and textures go into '<plugin>.bsa' (the game loads an archive named after a plugin
+    by itself), the plugin, SEQ and sources beside it, as mods ship."""
     info = summary(data_dir, name)
     stem = os.path.splitext(name)[0]
     folder = out_dir or os.path.join(home.HOME, 'releases', stem)
     os.makedirs(folder, exist_ok=True)
     stamp = time.strftime('%Y%m%d-%H%M')
     zpath = os.path.join(folder, '%s-%s-%s.zip' % (stem, version, stamp))
-    got = files(data_dir, name, info['scripts'])
+    got = files(data_dir, name, info['scripts'], info.get('assets', ()))
     text = readme(info, version)
+    packed, bsa_info = [], None
+    inner = [(s, a) for s, a in got if not a.lower().endswith(LOOSE)]
+    if archive and inner:
+        bsa_path = os.path.join(folder, stem + '.bsa')
+        bsa_info = bsawrite.write(bsa_path, {a: s for s, a in inner})
+        packed = [a for _s, a in inner]
+        got = [(s, a) for s, a in got if a.lower().endswith(LOOSE)] + [(bsa_path, stem + '.bsa')]
     with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED) as z:
         for src, arc in got:
             z.write(src, arc)
         z.writestr('%s - readme.txt' % stem, text)
+    if bsa_info:
+        os.remove(bsa_path)                 # (it's in the zip; the folder keeps the zip and its texts)
     open(os.path.join(folder, 'readme.txt'), 'w', encoding='utf-8').write(text)
     open(os.path.join(folder, 'nexus.txt'), 'w', encoding='utf-8').write(nexus(info, version))
-    return {'zip': zpath, 'folder': folder, 'files': [a for _s, a in got], 'missing_scripts':
-            [s for s in info['scripts'] if not any(a.endswith('/%s.pex' % s) for _s, a in got)]}
+    every = [a for _s, a in got] + packed
+    return {'zip': zpath, 'folder': folder, 'files': [a for _s, a in got], 'archived': packed, 'archive': bsa_info,
+            'missing_scripts': [s for s in info['scripts'] if not any(a.endswith('/%s.pex' % s) for a in every)]}

@@ -1360,6 +1360,45 @@ def test_health_check():
         p.close()
 
 
+def test_bsa_write():
+    """bsawrite's name hash and table layout match the game's own archives (every folder and file of Skyrim -
+    Meshes0.bsa), and an archive written from Footprints.bsa's files, compressed and not, reads back exactly."""
+    import mmap
+    import tempfile
+    import bsa
+    import bsawrite
+    data = game().data_dir
+    with open(os.path.join(data, 'Skyrim - Meshes0.bsa'), 'rb') as fh:
+        mm = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+        _m, _v, off, _fl, nf, _nfi, _dl, fl, _t = struct.unpack_from('<4sIIIIIIII', mm, 0)
+        pos, hashes = off + 24 * nf, []
+        for i in range(nf):
+            h, cnt, _z, foff = struct.unpack_from('<QIIQ', mm, off + 24 * i)
+            assert foff - fl == pos
+            ln = mm[pos]
+            assert bsawrite.tes_hash(mm[pos + 1:pos + ln].decode('cp1252'), True) == h
+            pos += 1 + ln
+            for _ in range(cnt):
+                hashes.append(struct.unpack_from('<Q', mm, pos)[0])
+                pos += 16
+        for h in hashes:
+            j = mm.find(b'\0', pos)
+            assert bsawrite.tes_hash(mm[pos:j].decode('cp1252')) == h
+            pos = j + 1
+        mm.close()
+    src = bsa.Archive(os.path.join(data, 'Footprints.bsa'))
+    files = {k: src.read(k) for k in src.files}
+    src.close()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    for comp in (True, False):
+        path = os.path.join(out, 'x%d.bsa' % comp)
+        bsawrite.write(path, files, compress=comp)
+        a = bsa.Archive(path)
+        assert set(a.files) == set(files) and all(a.read(k) == files[k] for k in files)
+        a.close()
+    print('    %d names hashed as the game does' % len(hashes))
+
+
 def test_plugin_details_and_pack():
     """Plugin details go into the header at Save; Get ready to share packs the plugin with its SEQ and voice files
     (laid out as in Data), a readme saying what it adds, and Nexus text; nothing is written into Data."""
@@ -1381,9 +1420,22 @@ def test_plugin_details_and_pack():
     assert info['author'] == 'Test Author' and info['description'] == 'A line for Lydia.'
     assert info['new'].get('INFO') == 1 and info['masters'] == ['Skyrim.esm']
     rel = os.path.join(out, 'rel')
-    got = release.pack(out, 'Share.esp', '1.2', out_dir=rel)
-    names = zipfile.ZipFile(got['zip']).namelist()
+    loose = release.pack(out, 'Share.esp', '1.2', out_dir=rel, archive=False)
+    names = zipfile.ZipFile(loose['zip']).namelist()
     assert 'Share.esp' in names and 'SEQ/Share.seq' in names and any(n.startswith('Sound/Voice/Share.esp/') for n in names), names
+    # (as mods ship: the voice files in Share.bsa, which the game loads by its name; the plugin and SEQ beside it)
+    import bsa
+    got = release.pack(out, 'Share.esp', '1.2', out_dir=rel)
+    z = zipfile.ZipFile(got['zip'])
+    names = z.namelist()
+    assert 'Share.esp' in names and 'SEQ/Share.seq' in names and 'Share.bsa' in names, names
+    assert not any(n.startswith('Sound/') for n in names) and got['archived'] and not os.path.exists(os.path.join(rel, 'Share.bsa'))
+    arc = os.path.join(out, 'Share-read.bsa')
+    open(arc, 'wb').write(z.read('Share.bsa'))
+    a = bsa.Archive(arc)
+    voice = [p for p in a.files if p.startswith(r'sound\voice\share.esp' + '\\')]
+    assert voice and all(a.read(p)[:4] == b'RIFF' for p in voice), list(a.files)[:4]
+    a.close()
     readme = open(os.path.join(rel, 'readme.txt'), encoding='utf-8').read()
     assert 'Version 1.2 by Test Author' in readme and '1 line of dialogue' in readme and 'Skyrim.esm' in readme
     assert '[b]Requirements[/b]' in open(os.path.join(rel, 'nexus.txt'), encoding='utf-8').read()

@@ -2960,7 +2960,7 @@ class Handler(BaseHTTPRequestHandler):
                 if ED:
                     return self.send({'error': 'There are unsaved changes: Save first, so the pack has them.'}, code=400)
                 where = os.path.dirname(plugin_path(ACTIVE) or os.path.join(GD.data_dir, ACTIVE))   # (its mod folder, through MO2)
-                return self.send(release.pack(where, ACTIVE, str(body.get('version') or '1.0')))
+                return self.send(release.pack(where, ACTIVE, str(body.get('version') or '1.0'), archive=body.get('archive', True) is not False))
             if u.path == '/api/source':
                 # (File > Data's "Load from": {'mo2': {folder, profile}} or {'mo2': null} for Skyrim's Data folder)
                 try:

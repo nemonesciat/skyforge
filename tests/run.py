@@ -1568,6 +1568,17 @@ def test_bc7_reserved_mode():
 def main():
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0
+    # (every folder a test makes in Temp is taken away at the end: they once added up to gigabytes)
+    import shutil
+    import tempfile
+    made = []
+    _mkdtemp = tempfile.mkdtemp
+
+    def mkdtemp(*a, **k):
+        d = _mkdtemp(*a, **k)
+        made.append(d)
+        return d
+    tempfile.mkdtemp = mkdtemp
     for name, fn in tests:
         t = time.time()
         try:
@@ -1578,6 +1589,13 @@ def main():
             print('FAIL  %s' % name)
             traceback.print_exc()
     print('%d of %d passed' % (len(tests) - failed, len(tests)))
+    import gc
+    gc.collect()                        # (files a test's GameData still holds open)
+    for d in made:
+        shutil.rmtree(d, ignore_errors=True)
+    left = [d for d in made if os.path.exists(d)]
+    if left:
+        print('%d temporary folders left (in use): %s' % (len(left), ', '.join(left[:3])))
     return 1 if failed else 0
 
 

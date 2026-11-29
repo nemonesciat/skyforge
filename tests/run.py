@@ -1595,6 +1595,48 @@ def test_navmesh_outside():
         p.close()
 
 
+def test_mcp_agent():
+    """A coding agent through the MCP handler: initialize, the tool list, a new interior, things placed in it (one
+    Undo, marked with the agent's name), a refusal said as an error result, and undo_last_change taking back only the
+    agent's own step."""
+    import json
+    import math
+    import tempfile
+    import edits
+    import home
+    import mcpserver
+    import server
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED = g, edits.Edits()
+    r, sid = mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+                                       'params': {'protocolVersion': '2025-06-18', 'clientInfo': {'name': 'tester'}}}, None)
+    assert r['result']['serverInfo']['name'] == 'skyforge'
+    names = {t['name'] for t in mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}, sid)['result']['tools']}
+    assert {'place_objects', 'generate_navmesh', 'write_script', 'undo_last_change'} <= names
+
+    def call(tool, **a):
+        res = mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': tool, 'arguments': a}}, sid)['result']
+        return res['isError'], res['content'][0]['text']
+    err, text = call('new_interior', name='Agent Room')
+    assert not err, text
+    err, text = call('place_objects', items=[{'base': 'Skyrim.esm:0132FD', 'x': 0, 'y': 0, 'z': 0, 'rz': 90}])
+    assert not err and json.loads(text)['placed'], text
+    assert server.ED.undo[-1][0] == mcpserver.MARK + 'tester: Place'
+    k = json.loads(text)['placed'][0]
+    assert abs(server.ED.new[k]['p'][5] - math.pi / 2) < 1e-4
+    err, text = call('place_objects', items=[{'base': 'Skyrim.esm:FFFFFF', 'x': 0, 'y': 0, 'z': 0}])
+    assert err                                           # (a refusal: an error result, nothing changed)
+    server.ED.apply('The user\'s own', {'@Skyrim.esm:0165A8': {'edid': 'X', 'name': 'X'}})
+    err, text = call('undo_last_change')
+    assert err and 'user' in text
+    server.ED.do_undo()
+    err, text = call('undo_last_change')
+    assert not err and k not in server.ED.new
+
+
 def test_play_here_start_settings():
     """Play here always names where to start (a new character: sStartingCell; a saved one: coc), whatever else the
     play plugin holds: once only a plugin with dialogue (a voice folder) got its start lines."""

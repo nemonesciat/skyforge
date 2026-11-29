@@ -20,6 +20,7 @@ static class Launcher
     static int Main(string[] args)
     {
         Common.EnableLongPaths();
+        Common.UseAppId();
         Application.EnableVisualStyles();
         if (args.Length > 0 && args[0].Equals("/uninstall", StringComparison.OrdinalIgnoreCase))
             return Uninstaller.Run(args.Contains("/quiet"));
@@ -157,6 +158,7 @@ class Tray : ApplicationContext
         {
             Thread.Sleep(1500);
             if (inBrowser) return;                   // (no Edge: a browser tab we can't watch)
+            try { AppWindow.Brand(Application.ExecutablePath); } catch { }      // (its own taskbar button)
             bool showing = AppWindow.Windows(true).Count > 0;      // (a second window keeps it running too)
             if (showing) { seen = true; gone = 0; }
             else if (seen && ++gone >= 2) { ui.Post(_ => Quit(true), null); return; }

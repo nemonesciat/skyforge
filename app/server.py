@@ -39,6 +39,7 @@ import loadorder
 import mo2
 import navmesh
 import navgen
+import mcpserver
 import pngio
 import home
 import land
@@ -2504,6 +2505,8 @@ def record_new(body):
         label = 'New %s' % edid
     for k, v in (body.get('set') or {}).items():        # (changes made with it, in the same Undo)
         e[k] = v
+    if (body.get('set') or {}).get('EDID'):
+        label = 'New %s' % e['EDID']
     key = ED.new_record_key()
     ED.apply(label, {'%' + key: e})
     return {'edits': ED.summary(), 'key': key}
@@ -2638,7 +2641,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         q = dict(urllib.parse.parse_qsl(u.query))
+        if u.path == '/mcp':                       # (coding agents: mcpserver.py, off until Edit > Coding agents)
+            return mcpserver.http(self, sys.modules[__name__], 'GET')
         try:
+            if u.path == '/api/mcp':
+                return self.send(mcpserver.status(self.server.server_address[1]))
+            if u.path == '/api/agents':             # (what agents did since n: the window follows, web/agents.js)
+                return self.send(mcpserver.activity(int(q.get('since') or 0)))
             if u.path in ('/', '/index.html'):
                 return self.file(os.path.join(WEB, 'index.html'))
             if u.path.startswith('/web/'):
@@ -2763,11 +2772,34 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc()
             return self.send({'error': str(e)}, code=500)
 
+    def do_DELETE(self):
+        if urllib.parse.urlparse(self.path).path == '/mcp':
+            return mcpserver.http(self, sys.modules[__name__], 'DELETE')
+        self.send({'error': 'not found'}, code=404)
+
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
+        if u.path == '/mcp':
+            return mcpserver.http(self, sys.modules[__name__], 'POST')
         n = int(self.headers.get('Content-Length') or 0)
         body = json.loads(self.rfile.read(n) or b'{}')
         try:
+            # ---- coding agents' switch, key and Claude Code (Edit > Coding agents); refused from other web pages ----
+            if u.path in ('/api/mcp', '/api/mcp/newkey', '/api/mcp/claude'):
+                origin = self.headers.get('Origin')
+                if origin and not re.match(r'^https?://(127\.0\.0\.1|localhost)(:\d+)?$', origin):
+                    return self.send({'error': 'Refused.'}, code=403)
+                port = self.server.server_address[1]
+                if u.path == '/api/mcp':
+                    mcpserver.turn(bool(body.get('on')))
+                elif u.path == '/api/mcp/newkey':
+                    mcpserver.new_key()
+                else:
+                    try:
+                        mcpserver.connect_claude_code(mcpserver.address(port))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
+                return self.send(mcpserver.status(port))
             # ---- the launcher's (packaging/launcher.cs) and the first start's ----
             if u.path == '/api/quit' and self.headers.get('X-Workshop-Quit') == '1':
                 # (the launcher's Quit: unsaved edits stay in the recovery copy, unless "Don't save" threw them away)

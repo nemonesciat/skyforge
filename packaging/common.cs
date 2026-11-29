@@ -259,4 +259,85 @@ static class Common
         }
         catch { }
     }
+
+    // ---- Skyforge's own taskbar button (not Edge's, not another app's) ----
+    // Windows groups taskbar buttons by app ID. Skyforge's window is an Edge app window, so on its own it sits in
+    // Edge's group (with every other Edge app window, Morrowind Workshop's too). The window, the tray program and the
+    // Start menu shortcut all carry Skyforge's own ID, so they share one button of their own, with Skyforge's icon,
+    // and pinning it starts Skyforge.exe.
+    public const string AppId = "Nemo.Skyforge";
+
+    [DllImport("shell32.dll")] static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string id);
+    [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid riid, [Out, MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
+    [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVariant pv);
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    public struct PropertyKey { public Guid fmtid; public uint pid; public PropertyKey(Guid g, uint p) { fmtid = g; pid = p; } }
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    public struct PropVariant
+    {
+        [FieldOffset(0)] public ushort vt;
+        [FieldOffset(8)] public IntPtr p;
+        public static PropVariant Text(string s) { var v = new PropVariant(); v.vt = 31; v.p = Marshal.StringToCoTaskMemUni(s); return v; }   // VT_LPWSTR
+    }
+
+    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
+    public interface IPropertyStore
+    {
+        void GetCount(out uint n);
+        void GetAt(uint i, out PropertyKey key);
+        void GetValue(ref PropertyKey key, out PropVariant v);
+        void SetValue(ref PropertyKey key, ref PropVariant v);
+        void Commit();
+    }
+
+    static readonly Guid AumFmt = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");
+    static PropertyKey KeyId = new PropertyKey(AumFmt, 5), KeyRelaunchCommand = new PropertyKey(AumFmt, 2),
+                       KeyRelaunchIcon = new PropertyKey(AumFmt, 3), KeyRelaunchName = new PropertyKey(AumFmt, 4);
+
+    static void Put(IPropertyStore s, PropertyKey key, string value)
+    {
+        var v = PropVariant.Text(value);
+        try { s.SetValue(ref key, ref v); } finally { PropVariantClear(ref v); }
+    }
+
+    // The tray program's own ID (call first thing in Main)
+    public static void UseAppId() { try { SetCurrentProcessExplicitAppUserModelID(AppId); } catch { } }
+
+    // An Edge window showing Skyforge: Skyforge's button, icon and relaunch command (exe: Skyforge.exe)
+    public static bool BrandWindow(IntPtr hwnd, string exe)
+    {
+        try
+        {
+            var iid = typeof(IPropertyStore).GUID;
+            IPropertyStore s;
+            if (SHGetPropertyStoreForWindow(hwnd, ref iid, out s) != 0 || s == null) return false;
+            try
+            {
+                Put(s, KeyRelaunchCommand, "\"" + exe + "\"");
+                Put(s, KeyRelaunchIcon, exe + ",0");
+                Put(s, KeyRelaunchName, Name);
+                Put(s, KeyId, AppId);                    // (the ID last, once the relaunch details are there)
+            }
+            finally { Marshal.ReleaseComObject(s); }
+            return true;
+        }
+        catch { return false; }
+    }
+
+    // A shortcut that opens in Skyforge's own taskbar group
+    public static void ShortcutAppId(string lnk)
+    {
+        try
+        {
+            var link = new ShellLink();
+            ((IPersistFile)link).Load(lnk, 2);           // (STGM_READWRITE)
+            var s = (IPropertyStore)link;
+            Put(s, KeyId, AppId);
+            s.Commit();
+            ((IPersistFile)link).Save(lnk, true);
+        }
+        catch { }
+    }
 }

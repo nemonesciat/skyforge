@@ -661,3 +661,12 @@ table.ver td.win{font-weight:600}
 .dto-row:hover{background:var(--hover)}
 .dto-row.sel{background:var(--accent-dim)}
 .dto .dto-q{width:100%;box-sizing:border-box}
+/* coding agents (agents.js) */
+#st-agent{color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:360px}
+#st-agent:empty{display:none}
+.ag .ag-row{display:flex;gap:6px;align-items:center;margin:4px 0 10px}
+.ag .ag-row input{flex:1;min-width:0;font-family:var(--mono, monospace);font-size:11.5px}
+.ag .ag-lab{font-size:11.5px;color:var(--muted);margin-top:6px}
+.ag .ag-on{display:flex;gap:8px;align-items:center;font-weight:500;margin-bottom:8px}
+.ag .ag-seen{font-size:12px;color:var(--muted);margin:2px 0}
+.ag .ag-seen b{color:var(--text);font-weight:500}

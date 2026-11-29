@@ -611,7 +611,7 @@ def dungeon_learn():
     return {'state': 'learning', 'done': 0, 'total': 0, 'what': 'Starting'}
 
 
-PROVERS = 3                 # (background processes walking the learnt joints, at most: each about 0.5 GB)
+PROVERS = 3                 # (background processes walking the learnt joints, at most: each about 1.5 GB)
 
 
 def _dun_prover():
@@ -620,7 +620,9 @@ def _dun_prover():
     next time; each stops when this Skyforge does). {state, done, total} over them all."""
     folder = _dun_files()[0]
     name = dunprove.prove_name(GD, _survey_skip())
-    n = max(1, min(PROVERS, (os.cpu_count() or 2) // 4))
+    # (as many as there's room for: a core each to spare, and 2 GB free each; never fewer than one)
+    free = survey._free_mb()
+    n = max(1, min(PROVERS, (os.cpu_count() or 2) // 4, (free // 2048) if free else 1))
     status = [os.path.join(folder, 'dunprove-status-%d.json' % i) for i in range(n)]
     procs = _DUN['prover'] or []
     if _DUN['prover_name'] != name and all(p.poll() is not None for p in procs):

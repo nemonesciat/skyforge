@@ -5,12 +5,15 @@ there (a dead end, a cap), or the branch is taken back. Nothing placed may cut i
 
 Settings (plan()):
   size        how many rooms (passages aside): small 4, medium 8, large 14, huge 22
-  sprawl      0 one long way through â€¦ 1 branching everywhere (which opening grows next)
-  complexity  0 rooms with one way on â€¦ 1 rooms with many (more side branches and dead ends)
-  climb       0 level â€¦ 1 up and down a lot (sections that rise or fall, shafts)
-  loot        0 none â€¦ 1 as the game has it â€¦ 2 more treasure rooms
-  danger      0 none â€¦ 1 as the game has it â€¦ 2 more traps and a boss chamber at the far end
-  water       0 none â€¦ 1 the deepest parts flooded â€¦ 2 most of it
+  sprawl      0 one long way through … 1 branching everywhere (sections with three ways on or more, and which
+              opening grows next)
+  complexity  0 a few big halls … 1 many small rooms and passages
+  climb       0 mostly level … 1 up and down a lot (how far the way climbs through a section)
+  loot        0 no containers … 1 as the game has it … 2 more treasure rooms
+  danger      0 nobody … 1 as the game has it, a boss chamber at the far end … 2 more traps and people
+  (measured 29 Nov 2026 over 10 Nordic layouts each end: branches 0.9 -> 2.4, section 62 -> 47 pieces, height
+  2,083 -> 3,459, containers 0 -> 45, people 0 -> 6 and a boss chamber in every layout)
+  water       0 none … 1 the deepest parts flooded … 2 most of it
   contents    'game' (each section's own: furniture, containers, people), 'furnish' (left for Furnish this room,
               by the room's kind), 'empty' (the architecture, doors and lights only)
 The result: items to place, rooms (each section that isn't a passage: its kind, outline and middle), the entrance,
@@ -231,18 +234,27 @@ class Build:
         self.placed[idx] = None
 
     # ---- choosing ----
-    def weight(self, si):
+    def weight(self, si, k=None):
         sec = self.st.sections[si]
         o = self.o
         n = len(sec['sockets'])
         w = 1.0
-        w *= 1.0 + o['complexity'] * max(0, n - 2) * 0.8
-        if n == 1:
-            w *= 0.25 + 0.6 * o['complexity']
-        span = sec['box'][5] - sec['box'][2]
-        rise = max(abs(s[4]) for s in sec['sockets'])
-        tall = min(1.0, (span - 300) / 900.0) if span > 300 else 0.0
-        w *= (1.0 + 4.0 * o['climb'] * max(tall, min(1.0, rise / 256.0))) if o['climb'] > 0.05 else (1.0 - 0.8 * max(tall, min(1.0, rise / 256.0)))
+        # (sprawl: sections that branch (three ways on or more) or plain ones (two): one long way at 0)
+        if n >= 3:
+            w *= (0.1 + 1.9 * o['sprawl']) ** (n - 2)
+        # (complexity: how intricate: many small rooms and passages at 1, a few big halls at 0)
+        w *= (40.0 / (40.0 + sec['n'])) ** (2.0 * o['complexity'] - 1.0)
+        if sec['kind'] in ('passage', 'dead end'):
+            w *= 0.3 + 1.4 * o['complexity']
+        # (climb: how far the way goes up or down through it, from the opening it's joined by to its others (a
+        # dead end: its own height): nearly never at 0, strongly at 1)
+        zs = [sec['parts'][s[0]][3] + s[4] / 2.0 for s in sec['sockets']]
+        if k is not None and len(zs) > 1:
+            rise = max(abs(z - zs[k]) for j, z in enumerate(zs) if j != k)
+        else:
+            rise = (sec['box'][5] - sec['box'][2]) / 3.0
+        r = min(1.0, rise / 384.0)
+        w *= max(0.02, 1.0 - r + r * 6.0 * o['climb'])
         kinds = sec['kinds']
         if 'treasure' in kinds:
             w *= 0.3 + 0.7 * o['loot']
@@ -265,7 +277,9 @@ class Build:
         self.place(rng.choice(starts), 0.0, (0.0, 0.0, 0.0))
         self.entrance = 0
         tries = 0
-        while self.rooms() < target and tries < target * 40 and self.budget > 0:
+        # (passages don't count as rooms: without a cap a style short of rooms could run one corridor on and on)
+        while self.rooms() < target and tries < target * 40 and self.budget > 0 and \
+                sum(1 for P in self.placed if P) < target * 4:
             tries += 1
             opens = [(i, k) for i, P in enumerate(self.placed) if P for k in P.open]
             if not opens:
@@ -285,7 +299,7 @@ class Build:
                 cands = [c for c in cands if len(st.sections[c[0]]['sockets']) > 1] or cands
             ws = []
             for si, k in cands:
-                w = self.weight(si)
+                w = self.weight(si, k)
                 if st.proven and st.proven(pair_key(st, self.placed[pidx].si, pk, si, k)):
                     w *= PROVEN                         # (a pair walked before and found sealed: no wait for it)
                 if last and self.o['danger'] >= 1 and 'boss' in st.sections[si]['kinds']:
@@ -295,6 +309,36 @@ class Build:
                 si, k = cands[self._pick(ws)]
                 if self.attach(pidx, pk, si, k) is not None:
                     break
+        if self.o['danger'] >= 1 and not any(P and 'boss' in st.sections[P.si]['kinds'] for P in self.placed):
+            self.add_boss()
+
+    def add_boss(self):
+        """A boss chamber at the opening farthest from the entrance that takes one (Danger 1 and up)."""
+        st = self.st
+        far = {0: 0}
+        todo = [0]
+        while todo:
+            i = todo.pop(0)
+            for j, _jk in self.placed[i].joined.values():
+                if j not in far and self.placed[j]:
+                    far[j] = far[i] + 1
+                    todo.append(j)
+        opens = sorted(((far.get(i, 0), i, k) for i, P in enumerate(self.placed) if P for k in P.open), reverse=True)
+        # (the end of the line first, as the game's are: a boss chamber with no other way on, then with few)
+        for most in (1, 2, 99):
+            for _d, pidx, pk in opens:
+                if not self.placed[pidx] or pk not in self.placed[pidx].open:
+                    continue
+                bosses = [c for c in st.fits(self.placed[pidx].si, pk) if 'boss' in st.sections[c[0]]['kinds'] and
+                          len(st.sections[c[0]]['sockets']) <= most]
+                self.rng.shuffle(bosses)
+                for si, k in bosses[:8]:
+                    if self.attach(pidx, pk, si, k) is not None:
+                        return True
+        return False
+
+    def has_boss(self):
+        return any(P and 'boss' in self.st.sections[P.si]['kinds'] for P in self.placed)
 
     def _pick(self, ws):
         r = self.rng.random() * sum(ws)
@@ -378,9 +422,12 @@ def plan(data, style, size='medium', seed=0, sprawl=0.5, complexity=0.5, climb=0
         B = Build(st, random.Random(seed * 1000 + k), opts)
         B.grow(target)
         if B.close_all():
-            if best is None or abs(B.rooms() - target) < abs(best.rooms() - target):
+            # (closest to the size asked; with Danger 1 and up, one with its boss chamber first)
+            want_boss = opts['danger'] >= 1
+            score = lambda b: (want_boss and not b.has_boss(), abs(b.rooms() - target))
+            if best is None or score(B) < score(best):
                 best = B
-            if B.rooms() >= target * 0.75:
+            if B.rooms() >= target * 0.75 and (not want_boss or B.has_boss()):
                 break
     if best is None:
         raise ValueError('No layout closed up from that style\'s pieces: try another seed or fewer rooms.')
@@ -415,8 +462,8 @@ def _result(B, st, opts, water, contents, seed):
             role = part[8]
             if role in ('f', 'c', 'a') and contents != 'game':
                 continue
-            if role == 'c' and rng.random() >= keep_c and 'boss' not in sec['kinds']:
-                continue
+            if role == 'c' and (opts['loot'] <= 0 or (rng.random() >= keep_c and 'boss' not in sec['kinds'])):
+                continue                                # (Loot 0: no containers at all, the boss's neither)
             if role == 'a' and rng.random() >= keep_a and not ('boss' in sec['kinds'] and opts['danger'] > 0):
                 continue
             pos, rot = B.world(P, part)
@@ -584,7 +631,13 @@ def prove(gd, data, path, progress=None, styles=None, stop=None, share=0, shares
         st = Style(data['styles'][style])
         order += [(style, st) + p for p in prove_order(st)]
     order = order[share::shares]                # (one of several processes: every shares-th pair, from share)
-    todo = [o for o in order if o[2] not in pairs]
+    # (what any prover walked before, when there were more or fewer of them, isn't walked again)
+    stem, ext = os.path.splitext(path)
+    others = set()
+    for p in prove_paths(stem.rsplit('-', 1)[0] + ext):
+        if os.path.normcase(p) != os.path.normcase(path):
+            others.update(read_verdicts(p)[0])
+    todo = [o for o in order if o[2] not in pairs and o[2] not in others]
     walked = ok = 0
     last = time.time()
     for n, (style, st, key, si, k, sj, kj) in enumerate(todo):

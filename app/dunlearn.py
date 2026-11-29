@@ -1,9 +1,9 @@
 """Learn the game's dungeons as sections that New dungeon puts together (owner, 29 Nov 2026: "use the features, rooms,
-patterns etc that are seen in the gameâ€¦ make sure they for sure fit together and don't leave holesâ€¦ all dungeon
+patterns etc that are seen in the game… make sure they for sure fit together and don't leave holes… all dungeon
 styles").
 
 For each style (the folder under meshes\\dungeons\\: nordic, imperial, dwemer, caves\\green, caves\\ice, mines,
-riftenâ€¦) and each of the game's cells built mostly from it:
+riften…) and each of the game's cells built mostly from it:
   structure  its main pieces (rubble, clutter, rocks and the like aside), a graph of which touch which (boxes from
              OBND, turned as placed, within PAD);
   joints     a touching pair (a, b, where b stands from a) is a standard joint when it is seen in JOINT_CELLS cells or
@@ -32,14 +32,15 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import survey  # noqa: E402
 
-VERSION = 4
+VERSION = 5
 PAD = 8.0
 JOINT_CELLS = 3
 NOT_STRUCTURE = ('rubble', 'clutter', 'clutterkits', 'rocks', 'dirtmound', 'pipes', 'chandelier', 'roots', 'fx',
                  'trap', 'traps', 'puzzle', 'webs', 'exterior')
 LABELS = {'nordic': 'Nordic tomb', 'imperial': 'Imperial fort', 'dwemer': 'Dwemer ruin', 'caves\\green': 'Cave',
           'caves\\ice': 'Ice cave', 'mines': 'Mine', 'riften': 'Ratway', 'ship': 'Ship', 'dlc01': 'Dawnguard',
-          'dlc02': 'Solstheim', 'caves\\blackreach': 'Blackreach'}
+          'dlc02': 'Solstheim', 'caves\\blackreach': 'Blackreach', 'dlc01\\castle': 'Vampire castle',
+          'dlc02\\apocrypha': 'Apocrypha', 'dlc02\\dwemer': 'Dwemer ruin (Solstheim)'}
 KIND_ORDER = ('entrance', 'boss', 'treasure', 'burial', 'trap', 'flooded', 'shaft', 'passage', 'dead end', 'chamber')
 KIND_LABEL = {'entrance': 'Entrance', 'boss': 'Boss chamber', 'treasure': 'Treasure room', 'burial': 'Burial chamber',
               'trap': 'Trap hall', 'flooded': 'Flooded', 'shaft': 'Shaft', 'passage': 'Passage', 'dead end': 'Dead end',
@@ -58,9 +59,17 @@ def is_floor(family):
     return ('hall' in f or 'room' in f or f in ('shafts', 'caveshaft')) and 'wall' not in f
 
 
+# (architecture as the survey has it, and the DLC's own: Dawnguard's and Dragonborn's pieces are one folder deeper)
+ARCH = survey.ARCH_FOLDERS + ('dlc01\\dungeons\\', 'dlc02\\dungeons\\', 'dlc01\\architecture\\',
+                              'dlc02\\architecture\\', 'dlc01\\landscape\\', 'dlc02\\landscape\\')
+
+
 def style_of(m):
-    """(style, family) of a model under dungeons\\ (caves and the DLC folders are two deep), else (None, None)."""
+    """(style, family) of a model under dungeons\\ (caves are two deep), or the DLC's dlc01\\dungeons\\<style>\\ and
+    dlc02\\dungeons\\<style>\\ (style 'dlc01\\castle', …), else (None, None)."""
     parts = m.split('\\')
+    if len(parts) >= 5 and parts[0] in ('dlc01', 'dlc02') and parts[1] == 'dungeons':
+        return parts[0] + '\\' + parts[2], parts[3]
     if len(parts) < 4 or parts[0] != 'dungeons':
         return None, None
     if parts[1] in ('caves', 'dlc01', 'dlc02') and len(parts) >= 5:
@@ -283,6 +292,8 @@ def learn(gd, progress=None, skip_plugin=None, limit=None):
                 joints[style][(a['base'], b['base'], T)].add(c)
                 joints[style][(b['base'], a['base'], inverse(T))].add(c)
         per[c] = (style, struct_refs, bx, edges, rest)
+    # (tried, 29 Nov 2026: twice for styles of under 30 cells gave the DLC's more sections but fewer rooms built
+    # (ice caves 9 -> 3, vampire castle 2 -> 1): three it stays)
     std = {st: {k for k, v in js.items() if len(v) >= JOINT_CELLS} for st, js in joints.items()}
     # ---- sections: cut at standard joints that are bridges ----
     out = {}
@@ -379,7 +390,7 @@ def learn(gd, progress=None, skip_plugin=None, limit=None):
                 continue
             role = ('e' if door and 'XTEL' in rf else 'door' if door else 'l' if t == 'LIGH' else
                     'c' if t == 'CONT' else 'a' if t in ('NPC_', 'LVLN') else
-                    'd' if t in survey.ARCH_TYPES and mdl.startswith(survey.ARCH_FOLDERS) else 'f')
+                    'd' if t in survey.ARCH_TYPES and mdl.startswith(ARCH) else 'f')
             contents[comp[best]].append((r, role, e, t))
         # (a seam that a third section's piece also touches leans on it: in the game that piece helps close it, and
         # a build without that section could leave a gap there. Sections with such a seam aren't used.)

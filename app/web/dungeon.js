@@ -9,10 +9,10 @@ const DUN = {last: null, set: JSON.parse(localStorage.getItem('skyforge-dungeon'
 const DUN_SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['huge', 'Huge']];
 const DUN_SLIDERS = [
   ['sprawl', 'Sprawl', 0, 1, 0.5, 'Low: one long way through. High: branching everywhere'],
-  ['complexity', 'Complexity', 0, 1, 0.5, 'Low: rooms with one way on. High: more side branches and dead ends'],
-  ['climb', 'Climb', 0, 1, 0.3, 'Low: level. High: up and down a lot (stairs, shafts)'],
-  ['loot', 'Loot', 0, 2, 1, '0: none. 1: as the game has it. 2: more treasure rooms'],
-  ['danger', 'Danger', 0, 2, 1, '0: nobody. 1: as the game has it. 2: more traps, and a boss chamber at the far end'],
+  ['complexity', 'Complexity', 0, 1, 0.5, 'Low: a few big halls. High: many small rooms and passages'],
+  ['climb', 'Climb', 0, 1, 0.3, 'Low: mostly level. High: up and down a lot (stairs, shafts)'],
+  ['loot', 'Loot', 0, 2, 1, '0: no containers. 1: as the game has it. 2: more treasure rooms'],
+  ['danger', 'Danger', 0, 2, 1, '0: nobody. 1: as the game has it, with a boss chamber at the far end. 2: more traps and people'],
   ['water', 'Water', 0, 2, 0, '0: dry. 1: the deepest parts flooded. 2: most of it']];
 const DUN_CONTENTS = [['game', 'As the game had it', 'Each section keeps what stood in it in the game: furniture, containers, people'],
   ['furnish', 'Furnish each room', 'Each room furnished as the kind of place it came from (needs World › Learn from the game)'],

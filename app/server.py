@@ -1411,6 +1411,43 @@ def find_records(q, types=None, limit=60):
 PERK_POINTS = None
 
 
+_TAB_BY_FUNCTION = {
+    'EPMagic_SpellHasKeyword': 'Spell', 'SpellHasCastingPerk': 'Spell', 'EPMagic_SpellHasSkill': 'Spell',
+    'IsWeaponSkillType': 'Weapon', 'GetLockLevel': 'Lock', 'IsPoison': 'Item', 'GetIsReference': 'Target',
+    'IsUnlockedDoor': 'Target', 'IsUndead': 'Target', 'GetIsRace': 'Target', 'GetInFaction': 'Target',
+    'GetDead': 'Target', 'HasBeenEaten': 'Target', 'GetPlayerTeammate': 'Target', 'IsEssential': 'Target',
+    'IsBleedingOut': 'Target', 'GetIsSex': 'Target', 'GetLevel': 'Target', 'GetSleeping': 'Target',
+    'IsPowerAttacking': 'Target', 'IsSneaking': 'Target', 'HasMagicEffect': 'Target'}
+_TAB_BY_TYPE = {'WEAP': 'Weapon', 'AMMO': 'Weapon', 'ARMO': 'Armor', 'SPEL': 'Spell', 'SCRL': 'Spell', 'ENCH': 'Spell',
+                'MGEF': 'Spell', 'ALCH': 'Item', 'INGR': 'Item', 'MISC': 'Item', 'NPC_': 'Target', 'RACE': 'Target',
+                'FACT': 'Target', 'ACTI': 'Target', 'CONT': 'Target', 'FLOR': 'Target', 'DOOR': 'Target',
+                'FURN': 'Target', 'REFR': 'Target', 'ACHR': 'Target'}
+_TAB_BY_KEYWORD = (('weaptype', 'Weapon'), ('weapmaterial', 'Weapon'), ('weap', 'Weapon'), ('armor', 'Armor'),
+                   ('clothing', 'Armor'), ('magic', 'Spell'), ('actortype', 'Target'), ('creature', 'Target'),
+                   ('vampire', 'Target'), ('vendoritem', 'Item'))
+
+
+def _tab_kind(i, b):
+    """What a condition in a perk effect's tab (other than the first) tests, in a word: Weapon, Armor, Spell, Item,
+    Lock, Target; None when it says nothing (the game's files don't name the tabs: this is how they're learned)."""
+    fn = struct.unpack_from('<H', b, 8)[0]
+    info = condfuncs.functions().get(fn) or {}
+    name = info.get('name', '')
+    if name in _TAB_BY_FUNCTION:
+        return _TAB_BY_FUNCTION[name]
+    if name not in ('HasKeyword', 'GetIsID'):
+        return None
+    v = struct.unpack_from('<I', b, 12)[0]
+    g = GD.to_global(i, v) if v else 0
+    if g not in GD.forms:
+        return None
+    tag = GD.forms[g][1].tag
+    if tag == 'KYWD':
+        e = (GD.edid(g) or '').lower()
+        return next((k for p, k in _TAB_BY_KEYWORD if e.startswith(p)), None)
+    return _TAB_BY_TYPE.get(tag)
+
+
 def perk_entry_points():
     """The perk entry points the game's perks use, learned from them (their names aren't in the game's files):
     [{entry, tabs (condition tabs it has), epft (the kind of value it takes, most often), functions, like: [perks]}]."""
@@ -1435,8 +1472,17 @@ def perk_entry_points():
                 sec.update(entry=b[0], function=b[1], tabs=b[2])
             elif sec is not None and t == 'EPFT' and b:
                 sec['epft'] = b[0]
+            elif sec is not None and t == 'PRKC' and b:
+                sec['tab'] = b[0]
+            elif sec is not None and t == 'CTDA' and len(b) >= 16 and 'tab' in sec:
+                sec.setdefault('tested', []).append((sec['tab'], _tab_kind(i, b)))
             elif t == 'PRKF' and sec and 'entry' in sec:
-                e = seen.setdefault(sec['entry'], {'entry': sec['entry'], 'tabs': {}, 'epft': {}, 'functions': set(), 'like': []})
+                e = seen.setdefault(sec['entry'], {'entry': sec['entry'], 'tabs': {}, 'epft': {}, 'functions': set(), 'like': [],
+                                                   'tested': {}})
+                for tab, kind in sec.get('tested', ()):
+                    if kind:
+                        votes = e['tested'].setdefault(tab, {})
+                        votes[kind] = votes.get(kind, 0) + 1
                 e['tabs'][sec['tabs']] = e['tabs'].get(sec['tabs'], 0) + 1
                 e['epft'][sec.get('epft', 0)] = e['epft'].get(sec.get('epft', 0), 0) + 1
                 e['functions'].add(sec['function'])
@@ -1446,8 +1492,13 @@ def perk_entry_points():
                 if name not in [x for _p, x in e['like']]:
                     e['like'].append((fid in tree, name))
                 sec = None
+    def names(e):
+        # (the first tab is always the perk's owner; the others by what the game's conditions in them test)
+        n = max(max(e['tabs']), max(e['tested'], default=-1) + 1)
+        return ['Perk owner' if t == 0 else max(e['tested'][t], key=e['tested'][t].get) if e['tested'].get(t)
+                else 'Tab %d' % (t + 1) for t in range(n)]
     out = [{'entry': e['entry'], 'tabs': max(e['tabs'], key=e['tabs'].get), 'epft': max(e['epft'], key=e['epft'].get),
-            'functions': sorted(e['functions']),
+            'functions': sorted(e['functions']), 'tab_names': names(e),
             # (named after the skill trees' perks first, then names in words without numbers)
             'like': [n for _p, n in sorted(e['like'], key=lambda x: (not x[0], (' ' not in x[1]) + any(c.isdigit() for c in x[1])))][:4]}
            for e in sorted(seen.values(), key=lambda e: e['entry'])]
@@ -1722,6 +1773,116 @@ def quest_fragment_set(body, folder=None, extra_imports=(), out_dir=None):
         else:
             p['value'] = val
     out = record_edit({'key': key, 'set': {'VMAD': shape}, 'label': 'Stage %d fragment' % stage})
+    return dict(out, ok=True, errors=got['errors'], script=name)
+
+
+# ---------- perk fragments (fragments.build_perk): an Activate entry point's script, the CK's PRKF_ one ----------
+ACTIVATE_CHOICE = 9                         # (schema.PERK_FUNCTIONS: the entry point function that runs a fragment)
+
+
+def _perk_shape(key):
+    """(the perk's scripts as they are now, with its fragments; its effects as rows to send back; its editor ID; its
+    form ID's low part or None)."""
+    if key.startswith('+R'):
+        e = _new_rec(key)
+        if e['_type'] != 'PERK':
+            raise ValueError('That isn\'t a perk.')
+        shape, edid, low = e.get('VMAD') or _vmad_of(_global_fields(GD.from_key(e['_from'])), 'PERK'), e['EDID'], None
+    else:
+        fid = GD.from_key(key)
+        if GD.forms[fid][1].tag != 'PERK':
+            raise ValueError('That isn\'t a perk.')
+        ch = ED.records.get('%' + key, {})
+        shape = ch['VMAD'] if 'VMAD' in ch else _vmad_of(_global_fields(fid), 'PERK')
+        edid, low = GD.edid(fid), fid & 0xFFFFFF
+    if shape is None:
+        raise ValueError('This perk\'s script data can\'t be read.')
+    k = lambda v: v[0] if isinstance(v, list) else v
+    rows = [dict(r, **{w: k(r[w]) for w in ('quest', 'ability', 'form') if w in r})
+            for p in record_plain(key) if p['kind'] == 'perkfx' for r in p['value']]
+    return shape, rows, edid, low
+
+
+def perk_fragments(key):
+    """A perk's Activate fragments: {script, missing (no source here), effects: [{n (the effect's place), fragment,
+    function, code}]} for each effect that adds an activate choice."""
+    shape, rows, edid, low = _perk_shape(key)
+    k = shape.get('perk') or {}
+    name = k.get('file') or fragments.perk_script_name(edid, low)
+    try:
+        parsed, missing = fragments.parse(scripts.read(name)['text']), False
+    except scripts.ScriptError:
+        parsed, missing = {'fragments': {}}, bool(k.get('fragments'))
+    by = {f['index']: f for f in k.get('fragments', [])}
+    out = []
+    for n, r in enumerate(rows):
+        if r.get('type') == 2 and r.get('function') == ACTIVATE_CHOICE:
+            f = by.get(r.get('fragment')) if 'fragment' in r else None
+            out.append({'n': n, 'fragment': r.get('fragment'), 'function': f['function'] if f else None,
+                        'code': (parsed['fragments'].get(f['function']) or {}).get('code', '') if f else ''})
+    return {'script': name, 'missing': missing, 'effects': out}
+
+
+def perk_fragment_set(body, folder=None, extra_imports=(), out_dir=None):
+    """An Activate effect's fragment ({key, n: the effect's place, code}; no code takes it away): the perk's PRKF_
+    script written the CK's way, saved and compiled; only when it compiles do the perk's VMAD and the effect's
+    fragment index (EPF3) change (one Undo). folder / extra_imports / out_dir: elsewhere, for tests."""
+    key, n, code = body['key'], int(body['n']), body.get('code', '')
+    try:
+        scripts.ready(extra_imports=([folder] if folder else []) + list(extra_imports))
+    except scripts.ScriptError as e:
+        raise ValueError(str(e))
+    shape, rows, edid, low = _perk_shape(key)
+    shape = copy.deepcopy(shape)
+    if not (0 <= n < len(rows)) or rows[n].get('type') != 2 or rows[n].get('function') != ACTIVATE_CHOICE:
+        raise ValueError('Only an entry point that adds an activate choice runs a fragment.')
+    k = shape.setdefault('perk', {'extra': 2, 'file': '', 'fragments': []})
+    name = k.get('file') or fragments.perk_script_name(edid, low)
+    read_from = name
+    if key.startswith('+R') and name.lower() != fragments.perk_script_name(edid).lower():
+        name = fragments.perk_script_name(edid)     # (a copy gets a script of its own, so the other perk's stays)
+        for s in shape['scripts']:
+            if s['name'].lower() == read_from.lower():
+                s['name'] = name
+        for f in k['fragments']:
+            f['script'] = name
+    try:
+        old = fragments.parse(scripts.read(read_from)['text'])
+    except scripts.ScriptError:
+        if k['fragments']:
+            raise ValueError('%s\'s source isn\'t here, so its other fragments would be lost: unpack the game\'s '
+                             'sources first (Scripts panel).' % name)
+        old = {'fragments': {}, 'next': 0, 'tail': ''}
+    nxt = old.get('next', 0)
+    frags = [dict(f) for f in k['fragments']]
+    row = rows[n]
+    mine = next((f for f in frags if 'fragment' in row and f['index'] == row['fragment']), None)
+    if code.strip():
+        if mine is None:
+            used = {f['index'] for f in frags} | {r['fragment'] for r in rows if 'fragment' in r and r is not row}
+            idx = row['fragment'] if 'fragment' in row and row['fragment'] not in used else max(used, default=-1) + 1
+            mine = {'index': idx, 'unknown': 0, 'unknown2': 1, 'script': name, 'function': 'Fragment_%d' % nxt}
+            nxt += 1
+            frags.append(mine)
+            row['fragment'] = idx
+            row.setdefault('flags', 0)
+    elif mine is not None:
+        frags.remove(mine)
+        mine = None
+    codes = {f['function']: code if f is mine else (old['fragments'].get(f['function']) or {}).get('code', '')
+             for f in frags}
+    text = fragments.build_perk(name, codes, nxt, old.get('tail', ''), old)
+    scripts.save(name, text, folder=folder)
+    got = scripts.compile(name, extra_imports=([folder] if folder else []) + list(extra_imports), out_dir=out_dir)
+    if not got['ok']:
+        return {'ok': False, 'errors': got['errors'], 'log': got['log'], 'script': name}
+    k['file'], k['fragments'] = name, frags
+    if not any(s['name'].lower() == name.lower() for s in shape['scripts']):
+        shape['scripts'].insert(0, {'name': name, 'status': 0, 'props': []})
+    if not frags:
+        shape.pop('perk', None)
+        shape['scripts'] = [s for s in shape['scripts'] if s['name'].lower() != name.lower()]
+    out = record_edit({'key': key, 'set': {'VMAD': shape, 'PRKE': rows}, 'label': 'Perk fragment'})
     return dict(out, ok=True, errors=got['errors'], script=name)
 
 
@@ -2922,6 +3083,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(info_fragments(q['key']))
                 if u.path == '/api/quest/fragments':
                     return self.send(quest_fragments(q['key']))
+                if u.path == '/api/perk/fragments':
+                    return self.send(perk_fragments(q['key']))
                 if u.path == '/api/conditions':
                     return self.send(conditions())
                 if u.path == '/api/voice':
@@ -3087,7 +3250,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/doors/pair': door_pair, '/api/voice': voice_set,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}

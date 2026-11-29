@@ -10,8 +10,10 @@
 
 Shape: {'version', 'objfmt', 'scripts': [{'name', 'status', 'props': [{'name', 'type', 'status', 'value'}]}],
 'quest'?: {'extra', 'file', 'fragments': [...], 'aliases': [{'alias', 'version', 'objfmt', 'scripts'}]}}; an
-object value is [key, name, alias(, unused)]. Other records' fragments (dialogue, packages, scenes, perks) aren't
-read yet: decode returns None for them. Text is latin-1 both ways, so every byte comes back as it was."""
+object value is [key, name, alias(, unused)]. A response's / package's go on as 'info', a scene's as 'scene', a
+perk's as 'perk' (extra i8, its fragment script's name, fragment count u16; each fragment: index u16 (the one in its
+entry point's EPF3), unknown i16, unknown u8 (1), script name, function name: all 18 perks with fragments in the
+game lay back). Text is latin-1 both ways, so every byte comes back as it was."""
 import struct
 
 TYPES = {1: 'Object', 2: 'String', 3: 'Int', 4: 'Float', 5: 'Bool', 11: 'Object[]', 12: 'String[]', 13: 'Int[]',
@@ -114,6 +116,12 @@ def decode(b, key_of, name_of, rtype=None):
                 i['phases'].append({'flags': pf, 'phase': ph, 'unknown': u1, 'unknown2': u2, 'unknown3': u3,
                                     'script': r.wstr(), 'function': r.wstr()})
             d['scene'] = i
+        elif r.p != len(b) and rtype == 'PERK':
+            k = {'extra': r.take('<b'), 'file': r.wstr(), 'fragments': []}
+            for _ in range(r.take('<H')):
+                idx, u1, u2 = r.take('<HhB')
+                k['fragments'].append({'index': idx, 'unknown': u1, 'unknown2': u2, 'script': r.wstr(), 'function': r.wstr()})
+            d['perk'] = k
         elif r.p != len(b) and rtype in ('INFO', 'PACK'):
             # (a response's: extra i8, flags u8 (1 begin, 2 end), its fragment script's name, then each fragment:
             # unknown i8, script name, function name; a package's the same with 4 for on change)
@@ -196,6 +204,12 @@ def encode(d, fid_of):
         for ph in sc['phases']:
             out.append(struct.pack('<BBhBb', int(ph['flags']), int(ph['phase']), int(ph.get('unknown', 0)),
                                    int(ph.get('unknown2', 0)), int(ph.get('unknown3', 1))) + _wstr(ph['script']) + _wstr(ph['function']))
+    k = d.get('perk')
+    if k is not None:
+        out.append(struct.pack('<b', int(k.get('extra', 2))) + _wstr(k.get('file', '')) + struct.pack('<H', len(k['fragments'])))
+        for f in k['fragments']:
+            out.append(struct.pack('<HhB', int(f['index']), int(f.get('unknown', 0)), int(f.get('unknown2', 1))) +
+                       _wstr(f['script']) + _wstr(f['function']))
     i = d.get('info')
     if i is not None:
         flags = (1 if i.get('begin') else 0) | (2 if i.get('end') else 0) | (4 if i.get('change') else 0) | \

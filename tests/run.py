@@ -124,11 +124,7 @@ def test_fidmap_knows_every_field():
     for rec, _ in p.walk():
         if rec.tag in fidmap.LAYOUTS:
             for tag, b in tes4.iter_subrecords(p.data(rec)):
-                try:
-                    assert fidmap.field(rec.tag, tag, b, lambda v: v) is not None
-                except fidmap.Unknown as e:
-                    # (a perk's script fragments aren't read yet: such a perk is refused at Save, said in words)
-                    assert rec.tag == 'PERK' and tag == 'VMAD' and 'fragments' in str(e), (rec.tag, tag, e)
+                assert fidmap.field(rec.tag, tag, b, lambda v: v) is not None, (rec.tag, tag)
 
 
 def test_save_round_trip():
@@ -1182,6 +1178,82 @@ def test_response_fragments():
         p.close()
 
 
+def test_perk_conditions_and_fragments():
+    """A perk effect's conditions changed tab by tab (Cannibalism: its target tab gets one more condition, its perk
+    owner tab's value changed), saved into a temporary folder and read back, its script fragments copied as they were.
+    With the Creation Kit: Cannibalism's Activate fragment rewritten and Armsman given a new Activate effect with a
+    fragment of its own (PRKF_Armsman00_…), compiled in temporary folders; after Save each perk's VMAD names them and
+    the effect's EPF3 holds its fragment's index."""
+    import tempfile
+    import zipfile
+    import edits
+    import espwrite
+    import home
+    import scripts
+    import server
+    import fragments
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    tmp = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(tmp, 'backups')
+    by = lambda e: next(f for f in g.forms if g.edid(f) == e)
+    can, arms = by('DA11Cannibalism'), by('Armsman00')
+    plain = lambda f: {i['path']: i for i in server.record_plain(f)}['PRKE']['value']
+    back = lambda rows: [{k: (v[0] if k in ('quest', 'ability', 'form') else v) for k, v in r.items()} for r in rows]
+    rows = back(plain(can))
+    assert [t['tab'] for t in rows[0]['conds']] == [0, 1] and 'fragment' in rows[0]
+    owner, target = rows[0]['conds']
+    n0 = len(target['conds'])
+    target['conds'].append({'fn': 46, 'op': 0, 'value': 1.0, 'p1': 0, 'p2': 0, 'run': 0})    # (GetDead == 1)
+    owner['conds'][0]['value'] = 7.0
+    server.record_edit({'key': g.key(can), 'set': {'PRKE': rows}})
+    before_vmad = server.vmad_get(g.key(can))['vmad']
+    assert before_vmad['perk']['fragments'] and not server.vmad_get(g.key(can))['editable']
+    has_ck = scripts.status()['compiler'] and scripts.status()['zip']
+    if has_ck:
+        src, mine, out = (os.path.join(tmp, d) for d in ('src', 'mine', 'out'))
+        for d in (mine, out):
+            os.makedirs(d)
+        with zipfile.ZipFile(scripts.where()['zip']) as z:
+            z.extractall(src, [n for n in z.namelist() if n.startswith(scripts.ZIP_DIR)])
+        vanilla = os.path.join(src, 'Source', 'Scripts')
+        fr = server.perk_fragments(g.key(can))
+        assert fr['script'] == 'PRKF_DA11Cannibalism_000EE5C3' and fr['effects'][0]['function'] == 'Fragment_0'
+        assert 'StartCannibal' in fr['effects'][0]['code']
+        got = server.perk_fragment_set({'key': g.key(can), 'n': 0, 'code': 'Game.GetPlayer().StartCannibal(akTargetRef as Actor)'},
+                                       folder=mine, extra_imports=[vanilla], out_dir=out)
+        assert got['ok'], got.get('log')
+        text = open(os.path.join(mine, got['script'] + '.psc')).read()
+        assert 'DA11CannibalismAbility02.Cast' not in text and 'Spell Property DA11CannibalismAbility' in text
+        ar = back(plain(arms)) + [{'type': 2, 'rank': 0, 'priority': 0, 'entry': 14, 'function': 9, 'tabs': 2, 'epft': 1,
+                                   'conds': [{'tab': 1, 'conds': [{'fn': 46, 'op': 0, 'value': 1.0, 'run': 0}]}]}]
+        server.record_edit({'key': g.key(arms), 'set': {'PRKE': ar}})
+        got2 = server.perk_fragment_set({'key': g.key(arms), 'n': len(ar) - 1, 'code': 'Debug.Notification("searched")'},
+                                        folder=mine, extra_imports=[vanilla], out_dir=out)
+        assert got2['ok'], got2.get('log')
+        assert got2['script'] == fragments.perk_script_name('Armsman00', arms & 0xFFFFFF)
+        assert os.path.isfile(os.path.join(out, got2['script'] + '.pex'))
+    else:
+        print('      (no Creation Kit: fragments not compiled)')
+    espwrite.Writer(g, server.ED, 'PerkCond.esp', tmp).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(tmp, 'PerkCond.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    r2 = plain(can)
+    assert len(r2[0]['conds'][1]['conds']) == n0 + 1 and r2[0]['conds'][1]['conds'][-1]['fn'] == 46
+    assert r2[0]['conds'][0]['conds'][0]['value'] == 7.0
+    v2 = server.vmad_get(g2.key(can))['vmad']
+    assert v2['perk']['file'] == before_vmad['perk']['file']
+    assert [f['index'] for f in v2['perk']['fragments']] == [f['index'] for f in before_vmad['perk']['fragments']]
+    if has_ck:
+        a2 = plain(arms)[-1]
+        va = server.vmad_get(g2.key(arms))['vmad']
+        assert a2['entry'] == 14 and a2['function'] == 9 and a2['epft'] == 4 and a2['conds'][0]['tab'] == 1
+        assert va['perk']['fragments'][0]['index'] == a2['fragment'] and va['perk']['file'] == got2['script']
+        assert any(s['name'] == got2['script'] for s in va['scripts'])
+    for p in g2.plugins:
+        p.close()
+
+
 def test_package_changes_round_trip():
     """An AI package's schedule and flags changed, saved and read back; its procedure (locations, targets, data
     inputs) and scripts unchanged."""
@@ -1775,11 +1847,13 @@ def test_mcp_agent():
 
 def test_races_and_perks_lay_back():
     """Every race and perk of the game's own plugins lays back byte for byte (their shown values laid over them give
-    the same fields), and copies into a plugin (only the perks with script fragments refused)."""
+    the same fields), and copies into a plugin, none refused; the 18 perks' script fragments (VMAD) read and lay back
+    byte for byte."""
     import fidmap
     import schema
+    import vmad
     data = game().data_dir
-    seen, refused = {}, 0
+    seen, refused, frags = {}, 0, 0
 
     def back(x):
         if x['kind'] == 'fids':
@@ -1799,6 +1873,11 @@ def test_races_and_perks_lay_back():
                 got = schema.apply(rec.tag, fields, {x['path']: back(x) for x in shown}, lambda k: int(k, 16) if k else 0,
                                    lambda t: struct.pack('<I', int(t[1:])) if t.startswith('L') else t.encode('cp1252') + b'\0')
                 assert got == fields, (name, rec.tag, hex(rec.formid))
+                vm = next((b for t, b in fields if t == 'VMAD'), None)
+                if rec.tag == 'PERK' and vm is not None:
+                    d = vmad.decode(vm, lambda v: '%08X' % v, lambda v: '', 'PERK')
+                    assert d is not None and vmad.encode(d, lambda k: int(k, 16) if k else 0) == vm, (name, hex(rec.formid))
+                    frags += 1 if d.get('perk', {}).get('fragments') else 0
                 try:
                     for t, b in fields:
                         fidmap.field(rec.tag, t, b, lambda v: v, None)
@@ -1807,8 +1886,8 @@ def test_races_and_perks_lay_back():
                 seen[rec.tag] = seen.get(rec.tag, 0) + 1
         finally:
             p.close()
-    assert seen.get('RACE', 0) > 200 and seen.get('PERK', 0) > 500 and refused <= 20, (seen, refused)
-    print('    %s; %d perks with script fragments not copied' % (', '.join('%d %s' % (n, t) for t, n in sorted(seen.items())), refused))
+    assert seen.get('RACE', 0) > 200 and seen.get('PERK', 0) > 500 and refused == 0 and frags >= 18, (seen, refused, frags)
+    print('    %s; %d perks with script fragments, all copied' % (', '.join('%d %s' % (n, t) for t, n in sorted(seen.items())), frags))
 
 
 def test_race_and_perk_round_trip():

@@ -2200,6 +2200,9 @@ def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 
 
+from test_prefabs import *     # noqa: E402,F401,F403  (prefabs, static collections, merged meshes)
+
+
 def main():
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

@@ -612,6 +612,7 @@ async function save(){
     S.lastSave = r;
     toast('Saved ' + r.active + ': ' + r.changed + ' changed, ' + r.new + ' new' + (r.backup ? '. The previous copy is in backups' : '') +
       (r.mo2 ? `. In MO2 it's the mod "${r.mo2.mod}", switched on in ${r.mo2.profile}` : ''), 'ok', r.mo2 ? 9000 : 4000);
+    for (const w of r.warnings || []) toast(w, 'err');      // (things Save left alone, a made mesh over a file not ours)
     S.reopenAfterLoad = S.openCell;
   });
 }

@@ -159,6 +159,15 @@ def field(rtype, tag, b, fn, lstring=None):
         return _schema._ctda(b, fn)
     if spec in ('pldt', 'ptda'):            # (a package's location / target: a form only for some of their kinds)
         return _schema._typed_fid(b, fn, spec)
+    # (a package: CNAM before PKCU is its combat style, after it a bool / number data value)
+    if spec == 'pkdt':
+        _PACK['data'] = False
+        return b
+    if spec == 'pkcu':
+        _PACK['data'] = True
+        return _fids_at(b, (4,), fn)
+    if spec == 'pkcnam':
+        return _fids_at(b, AT0, fn) if not _PACK['data'] and len(b) == 4 else b
     # (a perk's effects, field by field in order: EPFT says whether the EPFD after it holds a form)
     if spec == 'prke':
         _PERK['epft'] = None
@@ -180,6 +189,7 @@ def field(rtype, tag, b, fn, lstring=None):
 
 
 _PERK = {'epft': None}
+_PACK = {'data': True}
 
 
 def encode(fields):

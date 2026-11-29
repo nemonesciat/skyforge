@@ -2201,6 +2201,125 @@ def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 
 
+def test_packages_lay_back():
+    """Every AI package of the game's own plugins lays back byte for byte (its shown values, data and tree laid over
+    it give the same fields) and copies; its own conditions are the run before PKCU (none has a CITC), every branch's
+    follow their CITC; a tree with a branch taken out and one copied reads back as that tree."""
+    import fidmap
+    import schema
+    data = game().data_dir
+    n = trees = edited = 0
+
+    def back(x):
+        if x['kind'] == 'pkdata':
+            return [{k: (v[0] if isinstance(v, list) else v) for k, v in r.items()} for r in x['value']]
+        return x['value']
+    fid_of = lambda k: int(k, 16) if k else 0
+    text_bytes = lambda t: t.encode('cp1252') + b'\0'
+    for name in gamedata.official_plugins(data):
+        p = tes4.PluginFile(os.path.join(data, name))
+        try:
+            for rec, _grp in p.walk():
+                if rec.tag != 'PACK' or rec.flags & tes4.DELETED:
+                    continue
+                fields = list(tes4.iter_subrecords(p.data(rec)))
+                shown = schema.decode('PACK', fields, lambda v: '', lambda v: '%08X' % v, tes4.zstr)
+                got = schema.apply('PACK', fields, {x['path']: back(x) for x in shown}, fid_of, text_bytes)
+                assert got == fields, (name, hex(rec.formid))
+                for t, b in fields:
+                    fidmap.field('PACK', t, b, lambda v: v, None)
+                tags = [t for t, _b in fields]
+                own = sum(1 for t in tags[:tags.index('PKCU')] if t == 'CTDA')
+                by = {x['path']: x for x in shown}
+                assert len(by['CTDA']['value']) == own and 'CITC' not in tags[:tags.index('PKCU')]
+                rows = by['PRCB']['value']
+                n += 1
+                if not rows:
+                    continue
+                trees += 1
+                # (its own conditions changed: no branch's CITC moves)
+                more = schema.apply('PACK', fields, {'CTDA': by['CTDA']['value'] + [dict(by['CTDA']['value'][0], _n=None)]}
+                                    if own else {}, fid_of, text_bytes)
+                assert [b for t, b in more if t == 'CITC'] == [b for t, b in fields if t == 'CITC']
+                # (a branch under the top taken out with what's under it, the first one under the top copied after it)
+                kids = [k for k, r in enumerate(rows) if r['depth'] == 1]
+                if len(kids) < 2:
+                    continue
+                end = lambda j: next((k for k in range(j + 1, len(rows)) if rows[k]['depth'] <= rows[j]['depth']), len(rows))
+                cut, cp = kids[-1], kids[0]
+                new = [r for k, r in enumerate(rows) if not cut <= k < end(cut)]
+                new += [dict(r, _copy=r['_n'], _n=None) for r in rows[cp:end(cp)]]
+                for r in new:
+                    if r.get('_n') is None:
+                        r.pop('_n', None)
+                again = schema.decode('PACK', schema.apply('PACK', fields, {'PRCB': new}, fid_of, text_bytes),
+                                      lambda v: '', lambda v: '%08X' % v, tes4.zstr)
+                tree2 = next(x for x in again if x['path'] == 'PRCB')['value']
+                assert [(r['depth'], r['type'], r.get('proc'), len(r['conds'])) for r in tree2] == \
+                    [(r['depth'], r['type'], r.get('proc'), len(r['conds'])) for r in new], (name, hex(rec.formid))
+                edited += 1
+        finally:
+            p.close()
+    assert n > 7900 and trees > 240 and edited > 100, (n, trees, edited)
+    print('    %d packages, %d with a tree of their own (%d edited and read back)' % (n, trees, edited))
+
+
+def test_package_round_trip():
+    """A package made from the Travel template sent somewhere else (into the Bannered Mare), a condition added and a
+    setting changed; a package with a tree of its own given a copied branch: saved into a temporary folder, read back
+    as changed, the rest as it was."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    by = lambda e: next(f for f in g.forms if g.edid(f) == e)
+    plain = lambda f: {i['path']: i for i in server.record_plain(f)}
+    trav, mare = by('DB07AstridCiceroSceneStandPackage'), by('WhiterunBanneredMare')
+    p = plain(trav)
+    assert p['PRCB']['template'] and p['PRCB']['line'].startswith('Sequence › Travel (near '), p['PRCB']['line']
+    rows = [{k: (v[0] if isinstance(v, list) else v) for k, v in r.items() if k not in ('words', 'name')} for r in p['ANAM']['value']]
+    loc = next(r for r in rows if r['type'] == 'Location')
+    loc.update(how=1, form=g.key(mare), radius=0)
+    flag = next(r for r in rows if r['type'] == 'Bool')
+    flag['value'] = not flag['value']
+    cond = {'fn': 72, 'op': 0, 'value': 1.0, 'run': 0, 'p1': 'Skyrim.esm:0A2C8E', 'p2': 0, 'ref': 0, 'p3': -1}
+    server.record_edit({'key': g.key(trav), 'set': {'ANAM': rows, 'CTDA': p['CTDA']['value'] + [cond]}})
+    assert 'in The Bannered Mare' in plain(trav)['PRCB']['line']
+    # (a tree of a composite over procedures: its first procedure copied after it; then, from the tree as read back
+    # (as the page does), the last one taken out: each row keeps the branch it came from)
+    flat = lambda t: len(t) >= 3 and t[0]['depth'] == 0 and all(r['depth'] == 1 and 'proc' in r for r in t[1:])
+    root = next(f for f in sorted(g.forms) if g.forms[f][1].tag == 'PACK' and flat(plain(f)['PRCB']['value']))
+    q = plain(root)
+    tree = q['PRCB']['value']
+    copy = dict(tree[1], _copy=tree[1]['_n'])
+    del copy['_n']
+    server.record_edit({'key': g.key(root), 'set': {'PRCB': tree[:2] + [copy] + tree[2:]}})
+    again = plain(root)['PRCB']['value']
+    assert [r.get('proc') for r in again] == [r.get('proc') for r in tree[:2] + [tree[1]] + tree[2:]]
+    server.record_edit({'key': g.key(root), 'set': {'PRCB': again[:-1]}})
+    want = [(r.get('proc'), r.get('inputs'), len(r['conds'])) for r in tree[:2] + [tree[1]] + tree[2:-1]]
+    assert [(r.get('proc'), r.get('inputs'), len(r['conds'])) for r in plain(root)['PRCB']['value']] == want
+    espwrite.Writer(g, server.ED, 'Packages.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Packages.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    p2, q2 = plain(trav), plain(root)
+    loc2 = next(r for r in p2['ANAM']['value'] if r['type'] == 'Location')
+    assert loc2['how'] == 1 and loc2['form'][0] == g.key(mare) and loc2['words'] == 'in The Bannered Mare', loc2
+    assert next(r for r in p2['ANAM']['value'] if r['type'] == 'Bool')['value'] == flag['value']
+    assert len(p2['CTDA']['value']) == len(p['CTDA']['value']) + 1 and p2['CTDA']['value'][-1]['fn'] == 72
+    assert p2['PSDT.hour']['value'] == p['PSDT.hour']['value'] and p2['QNAM']['value'] == p['QNAM']['value']
+    t2 = q2['PRCB']['value']
+    assert [(r.get('proc'), r.get('inputs'), len(r['conds'])) for r in t2] == want and t2[0]['children'] == len(want) - 1
+    assert q2['PRCB']['inputs'] == q['PRCB']['inputs'] and q2['ANAM']['value'] == q['ANAM']['value']
+    for x in g2.plugins:
+        x.close()
+
+
 def main():
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

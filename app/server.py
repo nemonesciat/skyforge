@@ -2490,8 +2490,12 @@ def _plain_text(f):
                          for r in v)
     if k == 'conds':
         return '; '.join(c['name'] for c in v)
-    if k in ('stages', 'objectives', 'aliases'):
+    if k in ('stages', 'objectives', 'aliases', 'pktree'):
         return '%d' % len(v)
+    if k == 'pkdata':                       # (a package's data values, the same however they were read)
+        one = lambda x: (x[1] or x[0]) if isinstance(x, list) else str(x)
+        return '; '.join(' '.join(one(r[x]) for x in ('value', 'how', 'form', 'num', 'radius', 'count', 'topic', 'subtype')
+                                  if x in r) for r in v)
     return str(v)
 
 
@@ -2726,9 +2730,110 @@ def record_plain(fid):
                 for st in p['value']:
                     for k, lg in enumerate(st['logs']):
                         lg['fragment'] = runs.get((st['index'], k), '')
+    if rec.tag == 'PACK':
+        # (an edit is laid over the record as the game has it, so a branch or value keeps the place it had THERE
+        # (_n, or _copy for a copy): read back from the edited record, row k is the change's row k)
+        for p in out:
+            was = changes.get(p['path'])
+            if p['kind'] in ('pktree', 'pkdata') and isinstance(was, list) and len(was) == len(p['value']):
+                for row, w in zip(p['value'], was):
+                    row.pop('_n', None)
+                    row.update({k: w[k] for k in ('_n', '_copy') if k in w and w[k] is not None})
+        _pack_words(out, key_of)
     if key.startswith('+R'):
         out.insert(0, {'path': 'EDID', 'label': 'Editor ID', 'kind': 'text', 'value': changes.get('EDID', '')})
     return out
+
+
+# ---------- AI packages: the procedure tree and its data in words ----------
+def _record_fields(key):
+    """A record's fields (form IDs global) with the unsaved changes laid over; None if it isn't there."""
+    changes = ED.records.get('%' + key, {})
+    try:
+        src = GD.from_key(changes['_from']) if key.startswith('+R') else _rfid(key)
+    except (KeyError, ValueError):
+        return None
+    if src not in GD.forms:
+        return None
+    fields = _global_fields(src)
+    if changes:
+        fields = schema.apply(GD.forms[src][1].tag, fields, changes, lambda k: _rfid(k) if k else 0,
+                              lambda t: t.encode('utf-8') + b'\0')
+    return fields
+
+
+def _pack_value_words(row, aliases):
+    """A package data value in a few words: 'near Whiterun Bannered Mare (within 300)', 'yes', '2.5'."""
+    nm = lambda v: (v[1] or v[0]) if isinstance(v, list) and v and v[0] else 'none'
+    alias = lambda i: aliases.get(i) or 'alias %d' % i
+    t = row['type']
+    if t == 'ObjectList':
+        return ''
+    if 'value' in row:
+        return ('yes' if row['value'] else 'no') if t == 'Bool' else ('%g' % row['value'] if t == 'Float' else str(row['value']))
+    if 'how' in row and t == 'Location':
+        how, num = row['how'], row.get('num', 0)
+        s = {0: lambda: 'near ' + nm(row.get('form')), 1: lambda: 'in ' + nm(row.get('form')),
+             4: lambda: 'near ' + nm(row.get('form')), 5: lambda: 'near ' + schema.PACK_OBJECT_TYPES.get(num, 'type %d' % num).lower(),
+             6: lambda: 'near the linked reference' + (' (%s)' % nm(row['form']) if row.get('form') else ''),
+             8: lambda: alias(num), 9: lambda: alias(num)}.get(how, lambda: schema.PACK_LOCATION.get(how, 'kind %d' % how).lower())()
+        return s + (' (within %d)' % row['radius'] if row.get('radius') else '')
+    if 'how' in row:
+        how, num = row['how'], row.get('num', 0)
+        s = {0: lambda: nm(row.get('form')), 1: lambda: nm(row.get('form')),
+             2: lambda: schema.PACK_OBJECT_TYPES.get(num, 'type %d' % num).lower(),
+             3: lambda: 'the linked reference' + (' (%s)' % nm(row['form']) if row.get('form') else ''),
+             4: lambda: alias(num), 6: lambda: 'itself'}.get(how, lambda: schema.PACK_TARGET.get(how, 'kind %d' % how).lower())()
+        return s + (' ×%d' % row['count'] if row.get('count') else '')
+    if 'topic' in row:
+        return nm(row['topic'])
+    if 'subtype' in row:
+        return row['subtype'].rstrip('\0')
+    return ''
+
+
+def _pack_words(out, key_of):
+    """A package's data values named (by its own data inputs, else its template's) and in words; its tree's branches
+    in words, or its template's tree (read only here: it's the template's) when it has none of its own."""
+    by = {p['path']: p for p in out}
+    data, tree = by.get('ANAM'), by.get('PRCB')
+    if not data or not tree:
+        return
+    rows, inputs, tpl = tree['value'], tree.get('inputs') or [], (by.get('PKCU.template') or {}).get('value')
+    if not rows and tpl:
+        f = _record_fields(tpl)
+        if f is not None:
+            branches, names, _b, _n = schema._pack_tree(f)
+            rows = schema._pktree_decode(branches, key_of, _rec_name)
+            inputs = [{'index': i, 'name': n, 'public': bool(fl & 1)} for i, n, fl in names]
+            tree['template'] = [tpl, by['PKCU.template'].get('name', '')]
+            tree['shown'] = rows
+    names = {x['index']: x['name'] for x in inputs}
+    aliases = {}
+    q = (by.get('QNAM') or {}).get('value')
+    if q:
+        qf = _record_fields(q)
+        aliases = {a['id']: a['name'] for a in schema._aliases(qf or [], key_of, _rec_name)}
+    words = {}
+    for r in data['value']:
+        r['name'] = names.get(r['index'], '')
+        r['words'] = words[r['index']] = _pack_value_words(r, aliases)
+    tree['outline'] = schema.pack_outline(rows, words, names)
+    tree['inputs'] = inputs
+    # (the tree on one line: 'Sequence › Travel (in Four Shields Tavern) › UnlockDoors › Sandbox (…)', each procedure
+    # with the first place or target it's given)
+    types = {r['index']: r['type'] for r in data['value']}
+    short = []
+    for r in rows:
+        if 'proc' not in r:
+            short.append(r['type'])
+            continue
+        w = next((words[i] for i in r.get('inputs', []) if types.get(i) in ('Location', 'SingleRef', 'TargetSelector', 'Topic')
+                  and words.get(i)), '')
+        short.append(r['proc'] + (' (%s)' % w if w else ''))
+    tree['line'] = ' › '.join(short)
+    data['kinds'] = {'location': list(schema.PACK_LOCATION.items()), 'target': list(schema.PACK_TARGET.items()),
+                     'objects': list(schema.PACK_OBJECT_TYPES.items())}
 
 
 _edids = {}         # (the load order's editor IDs, lowercased, gathered once a load: {id(GD): set})

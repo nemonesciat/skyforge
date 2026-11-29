@@ -231,6 +231,90 @@ ORDER.update({
     'ASPC': 'EDID OBND SNAM RDAT BNAM'.split(),
     'IDLE': 'EDID CTDA CIS1 CIS2 DNAM ENAM ANAM DATA'.split(),
 })
+# ---- the second batch: loading screens, combat styles, voice types, colours, landscape textures, grass, art objects,
+# effect shaders, image space modifiers, location ref types, eyes, talking activators, idle markers and the smaller
+# kinds (every field the load order's records use). Form IDs measured value by value: only values of 0x800 and up that
+# name a form counted, since counts and flags (1, 2, 5…) name the game's engine forms below 0x800 (CSTY / CLFM / LTEX
+# flags, IMAD's key counts, EFSH's blend modes, SPGD's subtexture counts); then checked against xEdit's layouts.
+# EFSH DATA: debris at 244, ambient sound at 308; BPTD BPND: debris / explosions (12 16 32 36, zero in the game's)
+# and impact data sets (68 72); DUAL DATA: five forms then flags.
+IMAD_MULT = tuple(chr(k) + 'IAD' for k in range(21))          # (an image space value's ×: 00IAD … 14IAD)
+IMAD_ADD = tuple(chr(0x40 + k) + 'IAD' for k in range(21))    # (…and its +: @IAD … TIAD)
+IMAD_KEYS = ('BNAM VNAM TNAM NAM3 RNAM SNAM UNAM NAM1 NAM2 WNAM XNAM YNAM NAM4'.split() +
+             [t for k in range(21) for t in (IMAD_MULT[k], IMAD_ADD[k])])
+VOLI_TAGS = 'CNAM DNAM ENAM FNAM GNAM HNAM INAM JNAM KNAM LNAM MNAM NNAM'.split()
+FIDS.update({
+    'LSCR': dict(_COMMON, CTDA='ctda', CIS1=None, CIS2=None, NNAM=AT0, SNAM=None, RNAM=None, ONAM=None, XNAM=None),
+    'CSTY': dict(_COMMON, CSGD=None, CSMD=None, CSME=None, CSCR=None, CSLR=None, CSFL=None),
+    'VTYP': dict(_COMMON, DNAM=None),
+    'CLFM': dict(_COMMON, CNAM=None, FNAM=None),
+    'LTEX': dict(_COMMON, TNAM=AT0, MNAM=AT0, HNAM=None, SNAM=None, GNAM=AT0, INAM=None),
+    'GRAS': dict(_COMMON),
+    'ARTO': dict(_COMMON, DNAM=None),
+    'EFSH': dict(_COMMON, NAM7=None, NAM8=None, NAM9=None, DATA=(244, 308)),
+    'IMAD': dict(_COMMON, DNAM=None, **dict.fromkeys(IMAD_KEYS)),
+    'LCRT': dict(_COMMON, CNAM=None),
+    'EYES': dict(_COMMON),
+    'TACT': dict(_COMMON, DEST=None, DSTD=(8, 12), DSTF=None, DMDL=None, DMDT=None, DMDS='mods', PNAM=None, FNAM=None,
+                 SNAM=AT0, VNAM=AT0),
+    'IDLM': dict(_COMMON, IDLF=None, IDLC=None, IDLT=None, IDLA='array'),
+    'DEBR': dict(_COMMON),
+    'DUAL': dict(_COMMON, DATA=(0, 4, 8, 12, 16)),
+    'MOVT': dict(_COMMON, MNAM=None, SPED=None, INAM=None),
+    'ADDN': dict(_COMMON, DNAM=None, SNAM=AT0),
+    'ANIO': dict(_COMMON, BNAM=None),
+    'MATO': dict(_COMMON, DNAM=None),
+    'VOLI': dict(_COMMON, **dict.fromkeys(VOLI_TAGS)),
+    'ASTP': dict(_COMMON, MPRT=None, FPRT=None, MCHT=None, FCHT=None),
+    'SPGD': dict(_COMMON),
+    'COLL': dict(_COMMON, BNAM=None, FNAM=None, GNAM=None, MNAM=None, INTV=None, CNAM='array'),
+    'BPTD': dict(_COMMON, BPTN='lstring', BPNN=None, BPNT=None, BPNI=None, BPND=(12, 16, 32, 36, 68, 72), NAM1=None,
+                 NAM4=None, NAM5=None),
+    'FSTP': dict(_COMMON, DATA=AT0, ANAM=None),
+    'FSTS': dict(_COMMON, XCNT=None, DATA='array'),
+    'IPCT': dict(_COMMON, DODT=None, DNAM=AT0, ENAM=AT0, SNAM=AT0, NAM1=AT0, NAM2=AT0),
+    'IPDS': dict(_COMMON, PNAM=(0, 4)),
+    'CAMS': dict(_COMMON, MNAM=AT0),
+    'CPTH': dict(_COMMON, CTDA='ctda', CIS1=None, CIS2=None, ANAM=(0, 4), SNAM=AT0),
+    'RFCT': dict(_COMMON, DATA=(0, 4)),
+    'MATT': dict(_COMMON, PNAM=AT0, MNAM=None, CNAM=None, BNAM=None, FNAM=None, HNAM=AT0),
+    'AACT': dict(_COMMON, CNAM=None),
+    'REVB': dict(_COMMON),
+    'DOBJ': dict(_COMMON, DNAM='pairs8at4'),         # (pairs: a four-letter use, then the form)
+})
+ORDER.update({
+    'LSCR': 'EDID DESC CTDA CIS1 CIS2 NNAM SNAM RNAM ONAM XNAM MOD2'.split(),
+    'CSTY': 'EDID CSGD CSMD CSME CSCR CSLR CSFL DATA'.split(),
+    'VTYP': 'EDID DNAM'.split(),
+    'CLFM': 'EDID FULL CNAM FNAM'.split(),
+    'LTEX': 'EDID TNAM MNAM HNAM SNAM GNAM INAM'.split(),
+    'GRAS': 'EDID OBND MODL MODT DATA'.split(),
+    'ARTO': 'EDID OBND MODL MODT DNAM'.split(),
+    'EFSH': 'EDID ICON ICO2 NAM7 NAM8 NAM9 DATA'.split(),
+    'IMAD': ['EDID', 'DNAM'] + IMAD_KEYS,
+    'LCRT': 'EDID CNAM'.split(),
+    'EYES': 'EDID FULL ICON DATA'.split(),
+    'TACT': 'EDID VMAD OBND FULL MODL MODT MODS DEST DSTD DMDL DMDT DMDS DSTF KSIZ KWDA PNAM SNAM FNAM VNAM'.split(),
+    'IDLM': 'EDID OBND IDLF IDLC IDLT IDLA'.split(),
+    'DUAL': 'EDID OBND DATA'.split(),
+    'MOVT': 'EDID MNAM SPED INAM'.split(),
+    'ADDN': 'EDID OBND MODL MODT DATA SNAM DNAM'.split(),
+    'ANIO': 'EDID MODL MODT BNAM'.split(),
+    'MATO': 'EDID MODL MODT DNAM DATA'.split(),
+    'VOLI': ['EDID'] + VOLI_TAGS,
+    'ASTP': 'EDID MPRT FPRT MCHT FCHT DATA'.split(),
+    'SPGD': 'EDID DATA ICON'.split(),
+    'COLL': 'EDID DESC BNAM FNAM GNAM MNAM INTV CNAM'.split(),
+    'FSTP': 'EDID DATA ANAM'.split(),
+    'IPCT': 'EDID MODL MODT DATA DODT DNAM ENAM SNAM NAM1 NAM2'.split(),
+    'IPDS': 'EDID PNAM'.split(),
+    'CAMS': 'EDID MODL MODT DATA MNAM'.split(),
+    'CPTH': 'EDID CTDA CIS1 CIS2 ANAM DATA SNAM'.split(),
+    'RFCT': 'EDID DATA'.split(),
+    'MATT': 'EDID PNAM MNAM CNAM BNAM FNAM HNAM'.split(),
+    'AACT': 'EDID CNAM'.split(),
+    'REVB': 'EDID DATA'.split(),
+})
 TYPES = tuple(FIDS)
 
 # ---------- the plain fields ----------
@@ -653,7 +737,8 @@ SHOW['SMEN'] = [('ENAM', [('event', '<I', 0, 'Event', 'enum', SM_EVENT_CODES)]),
                 ('DNAM', [('flags', '<I', 0, 'Flags', 'flags', SM_NODE_FLAGS)])] + SM_NODE
 SM_QUEST_TAGS = ('QNAM', 'NNAM', 'FNAM', 'RNAM')
 # (form fields every record of the type has, 0 = none: cleared, they stay as 0)
-KEEP_ZERO = {(t, f) for t in ('SMBN', 'SMQN', 'SMEN') for f in ('PNAM', 'SNAM')} | {('WTHR', 'MNAM'), ('WTHR', 'NNAM'), ('REGN', 'WNAM')}
+KEEP_ZERO = {(t, f) for t in ('SMBN', 'SMQN', 'SMEN') for f in ('PNAM', 'SNAM')} | {('WTHR', 'MNAM'), ('WTHR', 'NNAM'), ('REGN', 'WNAM'),
+                                                                                    ('TACT', 'VNAM'), ('LTEX', 'MNAM'), ('LSCR', 'NNAM'), ('FSTP', 'DATA')}
 
 
 def _sm_quests(fields):
@@ -881,9 +966,241 @@ def _regn_insert(fields, tag, b):
     fields += [('RDAT', struct.pack('<IBBxx', typ, 0, 50)), (tag, b)]
 
 
-LIST_COUNT = {'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SPLO': 'SPCT'}
-LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8, 'XNAM': 12, ('SHOU', 'SNAM'): 12}   # (by type where it differs)
+# ---------- the second batch ----------
+def _floats(spec):
+    """[(name, offset, label)] -> members, all floats."""
+    return [(n, '<f', o, lab, 'float') for n, o, lab in spec]
+
+
+COLOUR = lambda tag, label='Colour': (tag, [('color', '3s', 0, label, 'color')])
+SHOW['LSCR'] = [
+    ('DESC', 'Loading text', 'lstring'), ('NNAM', 'Model (static)', 'fid'),
+    ('SNAM', [('scale', '<f', 0, 'Scale', 'float')]),
+    ('RNAM', [('x', '<h', 0, 'Turn X', 'int'), ('y', '<h', 2, 'Turn Y', 'int'), ('z', '<h', 4, 'Turn Z', 'int')]),
+    ('ONAM', [('min', '<h', 0, 'Turns from', 'int'), ('max', '<h', 2, 'Turns to', 'int')]),
+    ('XNAM', _floats([('x', 0, 'Offset X'), ('y', 4, 'Offset Y'), ('z', 8, 'Offset Z')])),
+    ('MOD2', 'Camera path', 'str'), ('CTDA', 'Only when', 'conds'),
+]
+SHOW['CSTY'] = [
+    ('CSGD', _floats([('offense', 0, 'Offensive ×'), ('defense', 4, 'Defensive ×'), ('group', 8, 'Group offensive ×'),
+                      ('melee', 12, 'Melee ×'), ('magic', 16, 'Magic ×'), ('ranged', 20, 'Ranged ×'),
+                      ('shout', 24, 'Shout ×'), ('unarmed', 28, 'Unarmed ×'), ('staff', 32, 'Staff ×'),
+                      ('avoid', 36, 'Avoids threats (chance)')])),
+    ('CSME', _floats([('staggered', 0, 'Attacks the staggered ×'), ('pstaggered', 4, 'Power attacks the staggered ×'),
+                      ('pblocking', 8, 'Power attacks a blocker ×'), ('bash', 12, 'Bash ×'), ('recoil', 16, 'Bash recoil ×'),
+                      ('bashattack', 20, 'Bash attack ×'), ('bashpower', 24, 'Bash power attack ×'),
+                      ('special', 28, 'Special attack ×')])),
+    ('CSCR', _floats([('circle', 0, 'Circling ×'), ('fallback', 4, 'Falling back ×'), ('flank', 8, 'Flank distance'),
+                      ('stalk', 12, 'Stalk time')])),
+    ('CSLR', _floats([('strafe', 0, 'Strafing ×')])),
+    ('CSFL', _floats([('hover', 0, 'Hover chance'), ('dive', 4, 'Dive bomb chance'), ('ground', 8, 'Ground attack chance'),
+                      ('hovertime', 12, 'Hover time'), ('groundtime', 16, 'Ground attack time'),
+                      ('perch', 20, 'Perch attack chance'), ('perchtime', 24, 'Perch attack time'),
+                      ('flying', 28, 'Flying attack chance')])),
+    ('DATA', [('flags', '<I', 0, 'Flags', 'flags', {1: 'Dueling', 2: 'Flanking', 4: 'Dual wields'})]),
+]
+SHOW['VTYP'] = [('DNAM', [('flags', '<B', 0, 'Flags', 'flags', {1: 'Default dialogue allowed', 2: 'Female'})])]
+SHOW['CLFM'] = [NAME, COLOUR('CNAM'), ('FNAM', [('flags', '<I', 0, 'Flags', 'flags', {1: 'Playable'})])]
+SHOW['LTEX'] = [
+    ('TNAM', 'Texture set', 'fid'), ('MNAM', 'Material', 'fid'),
+    ('HNAM', [('friction', '<B', 0, 'Friction', 'int'), ('bounce', '<B', 1, 'Bounce', 'int')]),
+    ('SNAM', [('specular', '<B', 0, 'Specular exponent', 'int')]),
+    ('INAM', [('flags', '<I', 0, 'Flags', 'flags', {1: 'Snow'})]), ('GNAM', 'Grasses', 'fids'),
+]
+SHOW['GRAS'] = [
+    ('DATA', [('density', '<B', 0, 'Density', 'int'), ('minslope', '<B', 1, 'Least slope', 'int'),
+              ('maxslope', '<B', 2, 'Most slope', 'int'), ('water', '<H', 4, 'Distance from water', 'int'),
+              ('waterrule', '<I', 8, 'Water rule', 'enum', {0: 'Above, at least', 1: 'Above, at most', 2: 'Below, at least',
+                                                          3: 'Below, at most', 4: 'Either, at least', 5: 'Either, at most',
+                                                          6: 'Either, at most above', 7: 'Either, at most below'}),
+              ('posrange', '<f', 12, 'Position range', 'float'), ('heightrange', '<f', 16, 'Height range', 'float'),
+              ('colorrange', '<f', 20, 'Colour range', 'float'), ('wave', '<f', 24, 'Wave period', 'float'),
+              ('flags', '<B', 28, 'Flags', 'flags', {1: 'Vertex lighting', 2: 'Uniform scaling', 4: 'Fits to slope'})]),
+    ('MODL', 'Model', 'str'),
+]
+SHOW['ARTO'] = [('MODL', 'Model', 'str'),
+                ('DNAM', [('type', '<I', 0, 'Type', 'enum', {0: 'Magic casting', 1: 'Magic hit effect', 2: 'Enchantment effect'})])]
+# (an effect shader: fill / texture, edge, then particles; blend modes, frames and what the game hasn't named left out)
+SHOW['EFSH'] = [
+    ('ICON', 'Fill texture', 'str'), ('ICO2', 'Particle texture', 'str'), ('NAM7', 'Holes texture', 'str'),
+    ('NAM8', 'Membrane palette', 'str'), ('NAM9', 'Particle palette', 'str'),
+    ('DATA', [('fillcolor', '3s', 16, 'Fill colour', 'color')] +
+     _floats([('fillin', 20, 'Fill fades in (s)'), ('fillfull', 24, 'Fill full (s)'), ('fillout', 28, 'Fill fades out (s)'),
+              ('fillalpha', 84, 'Fill alpha'), ('fillpersist', 32, 'Fill lasting alpha'),
+              ('fillpulse', 36, 'Fill pulse size'), ('fillfreq', 40, 'Fill pulse frequency'),
+              ('fillu', 44, 'Fill scrolls (U)'), ('fillv', 48, 'Fill scrolls (V)'), ('falloff', 52, 'Edge falloff')]) +
+     [('edgecolor', '3s', 56, 'Edge colour', 'color')] +
+     _floats([('edgein', 60, 'Edge fades in (s)'), ('edgefull', 64, 'Edge full (s)'), ('edgeout', 68, 'Edge fades out (s)'),
+              ('edgealpha', 88, 'Edge alpha'), ('edgepersist', 72, 'Edge lasting alpha'),
+              ('edgepulse', 76, 'Edge pulse size'), ('edgefreq', 80, 'Edge pulse frequency'),
+              ('birthup', 112, 'Particles ramp up (s)'), ('birthfull', 116, 'Particles full (s)'),
+              ('birthdown', 120, 'Particles ramp down (s)'), ('birthratio', 124, 'Particle birth ratio'),
+              ('persist', 128, 'Lasting particles'), ('life', 132, 'Particle life (s)'), ('lifevar', 136, 'Particle life ±'),
+              ('speed', 140, 'Particle speed'), ('accel', 144, 'Particle acceleration'),
+              ('scale1', 172, 'Particle scale (start)'), ('scale2', 176, 'Particle scale (end)')]) +
+     [('pcolor1', '3s', 188, 'Particle colour 1', 'color'), ('pcolor2', '3s', 192, 'Particle colour 2', 'color'),
+      ('pcolor3', '3s', 196, 'Particle colour 3', 'color')] +
+     _floats([('palpha1', 200, 'Particle alpha 1'), ('palpha2', 204, 'Particle alpha 2'), ('palpha3', 208, 'Particle alpha 3'),
+              ('ptime1', 212, 'Colour 1 at (0-1)'), ('ptime2', 216, 'Colour 2 at (0-1)'), ('ptime3', 220, 'Colour 3 at (0-1)')]) +
+     [('addon', '<I', 244, 'Addon models (debris)', 'fid'), ('sound', '<I', 308, 'Ambient sound', 'fid'),
+      ('flags', '<I', 384, 'Flags', 'flags', {0x1: 'No membrane shader', 0x8: 'No particle shader', 0x10: 'Edge inverse',
+                                              0x20: 'Skin only', 0x200: 'Lit', 0x8000: 'Animated particles'})]),
+]
+# (an image space modifier: its length, then keyed curves (time, value); the curves' key counts live in DNAM, kept in
+# step by apply (IMAD_COUNT). Curves 08–10 and 14 aren't named anywhere and stay as they are.)
+KEYS = [('time', '<f', 0, 'Time', 'float'), ('value', '<f', 4, 'Value', 'float')]
+KEYS_RGBA = [('time', '<f', 0, 'Time', 'float'), ('r', '<f', 4, 'Red', 'float'), ('g', '<f', 8, 'Green', 'float'),
+             ('b', '<f', 12, 'Blue', 'float'), ('a', '<f', 16, 'Amount', 'float')]
+IMAD_LOOK = {0x11: 'Saturation', 0x12: 'Brightness', 0x13: 'Contrast'}
+IMAD_HDR = {0: 'Eye adapt speed', 1: 'Bloom blur', 2: 'Bloom threshold', 3: 'Bloom scale', 4: 'Target brightness (least)',
+            5: 'Target brightness (most)', 6: 'Sunlight', 7: 'Sky'}
+# (what a modifier is mostly for first: tint, fade, saturation / brightness / contrast, blurs; the HDR curves last)
+SHOW['IMAD'] = [
+    ('DNAM', [('flags', '<I', 0, 'Flags', 'flags', {1: 'Animatable'}), ('duration', '<f', 4, 'Lasts (s)', 'float')]),
+    ('TNAM', 'Tint', 'entries', 20, KEYS_RGBA), ('NAM3', 'Fade colour', 'entries', 20, KEYS_RGBA),
+] + [(t, n + s, 'entries', 8, KEYS) for k, n in IMAD_LOOK.items() for t, s in ((IMAD_MULT[k], ' ×'), (IMAD_ADD[k], ' +'))] + [
+    (t, n, 'entries', 8, KEYS) for t, n in (('BNAM', 'Blur'), ('VNAM', 'Double vision'), ('RNAM', 'Radial blur'),
+                                             ('SNAM', 'Radial blur ramp up'), ('UNAM', 'Radial blur start'),
+                                             ('NAM1', 'Radial blur ramp down'), ('NAM2', 'Radial blur down start'),
+                                             ('WNAM', 'Depth of field'), ('XNAM', 'Focus distance'),
+                                             ('YNAM', 'Focus range'), ('NAM4', 'Motion blur'))] + \
+    [(t, n + s, 'entries', 8, KEYS) for k, n in IMAD_HDR.items() for t, s in ((IMAD_MULT[k], ' ×'), (IMAD_ADD[k], ' +'))]
+# (where DNAM keeps each curve's key count: found record by record over the game's 311)
+IMAD_COUNT = dict([(IMAD_MULT[k], 8 + 8 * k) for k in range(21)] + [(IMAD_ADD[k], 12 + 8 * k) for k in range(21)] +
+                  [('TNAM', 176), ('BNAM', 180), ('VNAM', 184), ('RNAM', 188), ('SNAM', 192), ('UNAM', 196),
+                   ('WNAM', 212), ('XNAM', 216), ('YNAM', 220), ('NAM1', 228), ('NAM2', 232), ('NAM3', 236),
+                   ('NAM4', 240)])
+SHOW['LCRT'] = [COLOUR('CNAM')]
+SHOW['AACT'] = [COLOUR('CNAM')]
+SHOW['EYES'] = [NAME, ('ICON', 'Texture', 'str'),
+                ('DATA', [('flags', '<B', 0, 'Flags', 'flags', {1: 'Playable', 2: 'Not male', 4: 'Not female'})])]
+SHOW['TACT'] = [NAME, ('MODL', 'Model', 'str'), ('VNAM', 'Voice type', 'fid'), ('SNAM', 'Looping sound', 'fid'),
+                ('KWDA', 'Keywords', 'fids')]
+SHOW['IDLM'] = [('IDLF', [('flags', '<B', 0, 'Flags', 'flags', {1: 'Runs in order', 4: 'Once', 0x10: 'Sandbox ignores it'})]),
+                ('IDLT', [('timer', '<f', 0, 'Idle timer (s)', 'float')]), ('IDLA', 'Animations', 'fids')]
+SHOW['DUAL'] = [('DATA', [('projectile', '<I', 0, 'Projectile', 'fid'), ('explosion', '<I', 4, 'Explosion', 'fid'),
+                          ('shader', '<I', 8, 'Effect shader', 'fid'), ('art', '<I', 12, 'Hit effect art', 'fid'),
+                          ('impact', '<I', 16, 'Impact data set', 'fid'),
+                          ('scale', '<I', 20, 'Inherits scale', 'flags', {1: 'Hit effect art', 2: 'Projectile', 4: 'Explosion'})])]
+SHOW['MOVT'] = [('MNAM', 'Name', 'str'),
+                ('SPED', _floats([('lwalk', 0, 'Left, walk'), ('lrun', 4, 'Left, run'), ('rwalk', 8, 'Right, walk'),
+                                  ('rrun', 12, 'Right, run'), ('fwalk', 16, 'Forward, walk'), ('frun', 20, 'Forward, run'),
+                                  ('bwalk', 24, 'Back, walk'), ('brun', 28, 'Back, run'),
+                                  ('turnwalk', 32, 'Turn in place, walk'), ('turnrun', 36, 'Turn in place, run'),
+                                  ('turnmove', 40, 'Turn while moving')])),
+                ('INAM', _floats([('direction', 0, 'Changes at (direction)'), ('speed', 4, 'Changes at (speed)'),
+                                  ('turn', 8, 'Changes at (turn speed)')]))]
+SHOW['ADDN'] = [('MODL', 'Model', 'str'), ('DATA', [('index', '<i', 0, 'Node index', 'int')]),
+                ('DNAM', [('cap', '<H', 0, 'Most particle systems', 'int')]), ('SNAM', 'Sound', 'fid')]
+SHOW['ANIO'] = [('MODL', 'Model', 'str'), ('BNAM', 'Unload event', 'str')]
+SHOW['MATO'] = [('MODL', 'Model', 'str'),
+                ('DATA', _floats([('falloff', 0, 'Falloff scale'), ('bias', 4, 'Falloff bias'), ('noise', 8, 'Noise UV scale'),
+                                  ('uv', 12, 'Material UV scale'), ('px', 16, 'Projection X'), ('py', 20, 'Projection Y'),
+                                  ('pz', 24, 'Projection Z'), ('damp', 28, 'Normal dampener'), ('r', 32, 'Single pass red (0-1)'),
+                                  ('g', 36, 'Single pass green (0-1)'), ('b', 40, 'Single pass blue (0-1)')]) +
+                 [('flags', '<I', 44, 'Flags', 'flags', {1: 'Single pass'})])]
+SHOW['VOLI'] = [(t, [('v', '<f', 0, lab, 'float')]) for t, lab in zip(VOLI_TAGS, (
+    'Intensity', 'Own colour share', 'Red (0-1)', 'Green (0-1)', 'Blue (0-1)', 'Density share', 'Density size',
+    'Density wind speed', 'Density falling speed', 'Phase share', 'Phase scattering', 'Sampling range'))]
+SHOW['ASTP'] = [('MPRT', 'Male parent', 'str'), ('FPRT', 'Female parent', 'str'), ('MCHT', 'Male child', 'str'),
+                ('FCHT', 'Female child', 'str'), ('DATA', [('flags', '<I', 0, 'Flags', 'flags', {1: 'Family'})])]
+SHOW['SPGD'] = [('DATA', _floats([('gravity', 0, 'Falling speed'), ('turn', 4, 'Turning speed'), ('sizex', 8, 'Particle width'),
+                                  ('sizey', 12, 'Particle height'), ('cmin', 16, 'Centre offset (least)'),
+                                  ('cmax', 20, 'Centre offset (most)'), ('rot', 24, 'Starting turn range')]) +
+                 [('subx', '<I', 28, 'Subtextures across', 'int'), ('suby', '<I', 32, 'Subtextures down', 'int'),
+                  ('type', '<I', 36, 'Type', 'enum', {0: 'Rain', 1: 'Snow'}), ('box', '<I', 40, 'Box size', 'int'),
+                  ('density', '<f', 44, 'Particle density', 'float')]),
+                ('ICON', 'Particle texture', 'str')]
+SHOW['COLL'] = [('DESC', 'Description', 'lstring'), ('MNAM', 'Name', 'str'), COLOUR('FNAM', 'Debug colour'),
+                ('GNAM', [('flags', '<I', 0, 'Flags', 'flags', {1: 'Trigger volume', 2: 'Sensor', 4: 'Navmesh obstacle'})]),
+                ('CNAM', 'Collides with', 'fids')]
+SHOW['FSTP'] = [('DATA', 'Impact data set', 'fid'), ('ANAM', 'Tag', 'str')]
+SHOW['IPCT'] = [
+    ('MODL', 'Model', 'str'),
+    ('DATA', [('lasts', '<f', 0, 'Effect lasts (s)', 'float'),
+              ('orient', '<I', 4, 'Faces', 'enum', {0: 'Surface normal', 1: 'Projectile vector', 2: 'Projectile reflection'}),
+              ('angle', '<f', 8, 'Angle threshold', 'float'), ('radius', '<f', 12, 'Placement radius', 'float'),
+              ('sound', '<I', 16, 'Sound level', 'enum', {0: 'Loud', 1: 'Normal', 2: 'Silent', 3: 'Very loud'}),
+              ('flags', '<B', 20, 'Flags', 'flags', {1: 'No decal data'}),
+              ('result', '<B', 21, 'Result', 'enum', {0: 'Default', 1: 'Destroy', 2: 'Bounce', 3: 'Impale', 4: 'Stick'})]),
+    ('DODT', _floats([('minw', 0, 'Decal width (least)'), ('maxw', 4, 'Decal width (most)'), ('minh', 8, 'Decal height (least)'),
+                      ('maxh', 12, 'Decal height (most)'), ('depth', 16, 'Decal depth'), ('shine', 20, 'Decal shininess'),
+                      ('parallax', 24, 'Parallax scale')]) + [('color', '3s', 32, 'Decal colour', 'color')]),
+    ('DNAM', 'Texture set', 'fid'), ('ENAM', 'Second texture set', 'fid'), ('SNAM', 'Sound', 'fid'),
+    ('NAM1', 'Second sound', 'fid'), ('NAM2', 'Hazard', 'fid'),
+]
+SHOW['IPDS'] = [('PNAM', 'Impacts', 'list', [('material', '<I', 0, 'Material', 'fid'), ('impact', '<I', 4, 'Impact', 'fid')])]
+CAM_AT = {0: 'Attacker', 1: 'Projectile', 2: 'Target', 3: 'Lead actor'}
+SHOW['CAMS'] = [
+    ('MODL', 'Model', 'str'),
+    ('DATA', [('action', '<I', 0, 'Action', 'enum', {0: 'Shoot', 1: 'Fly', 2: 'Hit', 3: 'Zoom'}),
+              ('location', '<I', 4, 'From', 'enum', CAM_AT), ('target', '<I', 8, 'Looking at', 'enum', CAM_AT),
+              ('flags', '<I', 12, 'Flags', 'flags', {1: 'Follows its location', 2: 'Turns with its target',
+                                                    4: 'Doesn\'t follow the bone', 8: 'First person', 0x10: 'No tracer',
+                                                    0x20: 'Starts at time zero'})] +
+     _floats([('player', 16, 'Player time ×'), ('targettime', 20, 'Target time ×'), ('global', 24, 'Global time ×'),
+              ('max', 28, 'Lasts at most (s)'), ('min', 32, 'Lasts at least (s)'),
+              ('between', 36, 'Target % between actors'), ('near', 40, 'Near target distance')])),
+    ('MNAM', 'Image space modifier', 'fid'),
+]
+SHOW['CPTH'] = [('ANAM', [('parent', '<I', 0, 'Parent', 'fid'), ('previous', '<I', 4, 'After (sibling)', 'fid')]),
+                ('DATA', [('zoom', '<B', 0, 'Zoom (0 default 1 off 2 shot list; +128 needs shots)', 'int')]),
+                ('SNAM', 'Shots', 'fids'), ('CTDA', 'Only when', 'conds')]
+SHOW['RFCT'] = [('DATA', [('art', '<I', 0, 'Effect art', 'fid'), ('shader', '<I', 4, 'Effect shader', 'fid'),
+                          ('flags', '<I', 8, 'Flags', 'flags', {1: 'Turns to face the target', 2: 'On the camera',
+                                                                4: 'Inherits rotation'})])]
+SHOW['MATT'] = [('PNAM', 'Parent', 'fid'), ('MNAM', 'Name', 'str'),
+                ('CNAM', _floats([('r', 0, 'Havok red (0-1)'), ('g', 4, 'Havok green (0-1)'), ('b', 8, 'Havok blue (0-1)')])),
+                ('BNAM', [('buoyancy', '<f', 0, 'Buoyancy', 'float')]),
+                ('FNAM', [('flags', '<I', 0, 'Flags', 'flags', {1: 'Stairs', 2: 'Arrows stick'})]), ('HNAM', 'Impact data set', 'fid')]
+SHOW['REVB'] = [('DATA', [('decay', '<H', 0, 'Decay (ms)', 'int'), ('hf', '<H', 2, 'High frequency (Hz)', 'int'),
+                          ('room', '<b', 4, 'Room filter', 'int'), ('roomhf', '<b', 5, 'Room high filter', 'int'),
+                          ('reflections', '<b', 6, 'Reflections', 'int'), ('reverb', '<b', 7, 'Reverb amplitude', 'int'),
+                          ('hfratio', '<B', 8, 'Decay high ratio (×100)', 'int'), ('rdelay', '<B', 9, 'Reflection delay', 'int'),
+                          ('vdelay', '<B', 10, 'Reverb delay (ms)', 'int'), ('diffusion', '<B', 11, 'Diffusion (%)', 'int'),
+                          ('density', '<B', 12, 'Density (%)', 'int')])]
+# (left out of the Record panel: BPTD and DEBR (repeating sections no kind reads yet), FSTS (one list split by counts
+# per kind of step), DOBJ (several hundred named uses): their form IDs are known, so they still copy)
+# (an empty text field kept as an empty field, not taken away: the game's effect shaders have them)
+KEEP_EMPTY = {('EFSH', t) for t in ('ICON', 'ICO2', 'NAM7', 'NAM8', 'NAM9')}
+# (a list field that keeps its count in another field of the record: (count field, its format))
+COUNTED = {('IDLM', 'IDLA'): ('IDLC', '<B'), ('COLL', 'CNAM'): ('INTV', '<I')}
+
+
+def _keep_counts(rtype, fields, changes):
+    """After a change: a list's count field (IDLM IDLC, COLL INTV) and an image space modifier's key counts (DNAM) say
+    what the fields now hold. A count field a record lacked is added where it goes."""
+    out = list(fields)
+    for (t, tag), (ctag, fmt) in COUNTED.items():
+        if t != rtype or tag not in changes:
+            continue
+        b = next((b for x, b in out if x == tag), None)
+        if b is None:
+            continue
+        v = struct.pack(fmt, len(b) // 4)
+        at = next((n for n, (x, _b) in enumerate(out) if x == ctag), None)
+        if at is not None:
+            out[at] = (ctag, v)
+        else:
+            order = ORDER[rtype]
+            before = set(order[:order.index(ctag)])
+            out.insert(max([n + 1 for n, (x, _b) in enumerate(out) if x in before] or [0]), (ctag, v))
+    if rtype == 'IMAD':
+        d = next((n for n, (x, _b) in enumerate(out) if x == 'DNAM'), None)
+        if d is not None:
+            b = bytearray(out[d][1])
+            for tag, off in IMAD_COUNT.items():
+                if tag in changes and off + 4 <= len(b):
+                    got = next((x for t, x in out if t == tag), b'')
+                    struct.pack_into('<I', b, off, len(got) // (20 if tag in ('TNAM', 'NAM3') else 8))
+            out[d] = ('DNAM', bytes(b))
+    return out
+
+
+LIST_COUNT ={'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SPLO': 'SPCT'}
+LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8, 'XNAM': 12, ('SHOU', 'SNAM'): 12, ('IPDS', 'PNAM'): 8}   # (by type where it differs)
 ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL', 'TCLT', 'TNAM')
+ONE_EACH_IN = {('LTEX', 'GNAM'), ('CPTH', 'SNAM')}     # (one form ID a field in these types only)
 PACKED = {('EQUP', 'PNAM'), ('MUSC', 'TNAM')}     # (…but packed into one field in these types)     # (fids lists held one form ID a field, not packed into one)
 
 
@@ -1545,6 +1862,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
         elif spec[2] == 'str':
             if value:
                 put(tag, str(value).encode('cp1252', 'replace') + b'\0')
+            elif (rtype, tag) in KEEP_EMPTY and any(t == tag for t, _b in fields):
+                put(tag, b'\0')
             else:
                 fields = [(t, b) for t, b in fields if t != tag]
         elif spec[2] == 'fid':
@@ -1611,7 +1930,7 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
                 ids = [struct.pack('<I', fid_of(k)) for k in rows]
                 # (a packed list with no count field keeps an empty field if it had one: an empty outfit)
                 keep_empty = tag not in LIST_COUNT and any(t == tag for t, _b in fields)
-                new = [(tag, x) for x in ids] if tag in ONE_EACH and (rtype, tag) not in PACKED else ([(tag, b''.join(ids))] if rows or keep_empty else [])
+                new = [(tag, x) for x in ids] if (tag in ONE_EACH and (rtype, tag) not in PACKED) or (rtype, tag) in ONE_EACH_IN else ([(tag, b''.join(ids))] if rows or keep_empty else [])
             else:
                 size = LIST_SIZE.get((rtype, tag)) or LIST_SIZE[tag]
                 old = [b for t, b in fields if t == tag]
@@ -1639,4 +1958,6 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             fields.insert(where('MNAM'), ('MNAM', struct.pack('<I', int(changes.get('MNAM.run', 1)))))
         elif has and not some:
             fields = [(t, b) for t, b in fields if t != 'MNAM']
+    if rtype == 'IMAD' or any((rtype, t) in COUNTED for t in changes):
+        fields = _keep_counts(rtype, fields, changes)
     return fields

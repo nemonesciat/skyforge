@@ -34,7 +34,9 @@ SUNK_Z = -30000.0
 COVER_EDGE = (0x003F, 0x0FC0)      # (edge 0-1, edge 1-2)
 COVER_MARK = 0x4000
 ON_LINE = 4.0                      # (the game's border points stand up to ~3 units off the cell's edge)
-WATER_DEPTH = 20.0                 # a triangle whose middle is this far under the water's surface is water
+WATER_DEPTH = 0.0                  # a triangle whose highest point is this far under the water's surface is water
+                                   # (the game's, 400 Tamriel cells: 68% at 0-10 under, 91% past 10; by the middle
+                                   # only 9% at 0-10, 48% at 20)
 
 
 def decode_global(gd, i, rec):
@@ -308,10 +310,10 @@ def mark_cover(nm, tris, on):
 
 
 def water(nm, level):
-    """Triangles whose middle lies under the water's surface flagged as water, the rest not. Returns how many."""
+    """Triangles lying wholly under the water's surface flagged as water, the rest not. Returns how many."""
     n = 0
     for i, t in enumerate(nm['tris']):
-        wet = level is not None and tri_centre(nm, i)[2] < level - WATER_DEPTH
+        wet = level is not None and max(nm['verts'][v][2] for v in t[:3]) < level - WATER_DEPTH
         t[6] = (t[6] | navmesh.TRI_WATER) if wet else (t[6] & ~navmesh.TRI_WATER)
         n += wet
     return n
@@ -423,16 +425,15 @@ def release(nm, gone):
 
 
 def compact(nm):
-    links, lmap = [], {}
+    """Link entries no edge uses taken out, the rest kept in their order (the game's own order is the CK's: mostly
+    grouped by the navmesh they name, not by first use), the edges renumbered."""
+    used = sorted(set(t[3 + k] for t in nm['tris'] for k in range(3) if t[6] & (1 << k)))
+    lmap = {e: n for n, e in enumerate(used)}
     for t in nm['tris']:
         for k in range(3):
             if t[6] & (1 << k):
-                e = t[3 + k]
-                if e not in lmap:
-                    lmap[e] = len(links)
-                    links.append(nm['links'][e])
-                t[3 + k] = lmap[e]
-    nm['links'] = links
+                t[3 + k] = lmap[t[3 + k]]
+    nm['links'] = [nm['links'][e] for e in used]
 
 
 def seam_edges(nm, x0, y0, size, side, usable=None):

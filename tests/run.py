@@ -2036,6 +2036,115 @@ def test_navmesh_outside():
         p.close()
 
 
+def test_navmesh_beside_game():
+    """New navmeshes beside the game's own: Tamriel 40,30 and 41,30 have none, every cell round them has the game's.
+    Generate navmesh round 40,30 asks about the game's cells (previews) and keeps the two new ones (one Undo), each
+    laid on the game's border points; Save, read back: every link is mutual, the two new ones are joined to each
+    other, and every one of the game's open border edges facing them that the new navmesh reaches (both ends within
+    48 of its border) is linked to it; the game's neighbours are overridden with nothing changed but those edges
+    (their points, triangles and old links as the game's), and NAVI lists each side in the other's merged list."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import navgame
+    import server
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED = g, edits.Edits()
+    grid = g.grid(0x3C)
+    new = [(40, 30), (41, 30)]
+    assert all(not navgame.cell_navmeshes(g, grid[xy]) for xy in new)
+    r = server.navmesh_generate({'cell': g.key(grid[(40, 30)]), 'around': True})
+    assert r.get('ask') and r['ask']['cells'] == 7, r.get('ask')
+    assert sorted(server.ED.nav) == sorted('~' + g.key(grid[xy]) for xy in new) and len(server.ED.undo) == 1
+    espwrite.Writer(g, server.ED, 'NavBeside.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'NavBeside.esp')])
+    me = len(g2.plugins) - 1
+    grid2 = g2.grid(0x3C)
+    nav = lambda f: navgame.decode_global(g2, *g2.cell_refs[g2.ref_cell[f]][f])
+    mine = {}
+    for xy in new:
+        fs = [f for f, i, _r in navgame.cell_navmeshes(g2, grid2[xy]) if i == me]
+        assert len(fs) == 1, fs
+        mine[xy] = fs[0]
+    written = set(mine.values())
+
+    def mutual(f, d):
+        n = 0
+        for ti, t in enumerate(d['tris']):
+            for k in range(3):
+                if t[6] & (1 << k):
+                    typ, of, otri = d['links'][t[3 + k]]
+                    if of == f:
+                        continue
+                    od = nav(of)
+                    ot = od['tris'][otri]
+                    assert any(ot[6] & (1 << kk) and od['links'][ot[3 + kk]][1:] == [f, ti] for kk in range(3)), (hex(f), hex(of))
+                    n += 1
+        return n
+    links = {f: mutual(f, nav(f)) for f in written}
+    assert all(links.values()), links
+    a, b = nav(mine[new[0]]), nav(mine[new[1]])
+    assert any(l[1] == mine[new[1]] for l in a['links']) and any(l[1] == mine[new[0]] for l in b['links'])
+    covered = linked = 0
+    for xy, f in mine.items():
+        d = nav(f)
+        x, y = xy
+        ours = {side: navgame.border(d, x * 4096, y * 4096, 4096, side, lambda t, k: True) for side in range(4)}
+        for side, (dx, dy) in enumerate(navgame.SIDES):
+            if (x + dx, y + dy) in mine:
+                continue
+            for of, i, rec in navgame.cell_navmeshes(g2, grid2[(x + dx, y + dy)]):
+                od = nav(of)
+                gi, grec = g.cell_refs[g.ref_cell[of]][of]
+                old = navgame.decode_global(g, gi, grec)
+                if i == me:          # (overridden: the same points and triangles, the game's links kept as they were)
+                    written.add(of)
+                    assert od['verts'] == old['verts'] and len(od['tris']) == len(old['tris'])
+                    assert od['links'][:len(old['links'])] == old['links'] and all(l[1] == f for l in od['links'][len(old['links']):])
+                    assert all(t[:3] == o[:3] for t, o in zip(od['tris'], old['tris']))
+                    assert all(od[x] == old[x] for x in od if x not in ('tris', 'links')), hex(of)
+                    for t, o in zip(od['tris'], old['tris']):     # (only open edges became links)
+                        for k in range(3):
+                            if t[6] & (1 << k) != o[6] & (1 << k):
+                                assert o[3 + k] == -1 and not o[6] & (1 << k) and od['links'][t[3 + k]][1] == f
+                            else:
+                                assert t[3 + k] == o[3 + k]
+                        assert t[6] & ~7 == o[6] & ~7 and t[7] == o[7]
+                    mutual(of, od)
+                for lo, hi, za, zb, ti, k in navgame.border(old, (x + dx) * 4096, (y + dy) * 4096, 4096, side ^ 1):
+                    def z_at(p):
+                        for l2, h2, z1, z2, _t, _k in ours[side]:
+                            if l2 - 0.5 <= p <= h2 + 0.5:
+                                return z1 + (z2 - z1) * (p - l2) / max(h2 - l2, 1e-6)
+                    za2, zb2 = z_at(lo), z_at(hi)
+                    if za2 is None or zb2 is None or abs(za2 - za) > 48 or abs(zb2 - zb) > 48:
+                        continue
+                    covered += 1
+                    t = od['tris'][ti]
+                    assert i == me and t[6] & (1 << k) and od['links'][t[3 + k]][1] == f, (xy, side, hex(of), lo, hi)
+                    linked += 1
+    assert covered >= 10, covered
+    i, rec = g2.forms[espwrite.NAVI_FORM]
+    entries = {}
+    for t, bb in tes4.iter_subrecords(g2.plugins[i].data(rec)):
+        if t == 'NVMI':
+            o = navgame.nvmi_decode(bb)
+            entries[g2.to_global(i, o['fid'])] = o
+    assert sorted(entries) == sorted(written), (len(entries), len(written))
+    for f in written:
+        listed = set(g2.to_global(i, x) for x in entries[f]['merged'] + entries[f]['pref'])
+        assert listed == set(l[1] for l in nav(f)['links']) - {f}, hex(f)
+    for p in g2.plugins:
+        p.close()
+    # (Replace after all: the yes reuses the seven previews, lays the two new ones against them again, one Undo)
+    r = server.navmesh_generate({'cell': g.key(grid[(40, 30)]), 'around': True, 'replace': True})
+    assert len(server.ED.nav) == 9 and len(server.ED.undo) == 1 and not server.ED.redo, (len(server.ED.nav), len(server.ED.undo))
+
+
 def test_nvmi_lay_back():
     """Every NVMI in Skyrim.esm's NAVI decodes (navgame.nvmi_decode, island sections kept as bytes) and encodes back
     to the same bytes."""
@@ -2168,8 +2277,8 @@ def test_navmesh_replace_game():
 
 
 def test_navmesh_water_cover():
-    """Water and cover: a floor running down a ramp into water and a wall along one side (navgen) gives water triangles only under
-    the surface and cover only on open edges at the wall's foot; in a world of the mod's own with water over its
+    """Water and cover: a floor running down a ramp into water and a wall along one side (navgen) gives water triangles: those
+    wholly under the surface and cover only on open edges at the wall's foot; in a world of the mod's own with water over its
     ground, Generate navmesh flags it as water and the Water level edit (one Undo) agrees."""
     import tempfile
     import edits
@@ -2183,8 +2292,8 @@ def test_navmesh_water_cover():
     nm, st = navgen.generate(floor + wall, water=-50)
     assert nm and st['water'] and st['cover'], st
     for i, t in enumerate(nm['tris']):
-        z = sum(nm['verts'][v][2] for v in t[:3]) / 3
-        assert bool(t[6] & navmesh.TRI_WATER) == (z < -70), (i, z)
+        z = max(nm['verts'][v][2] for v in t[:3])      # (water = wholly under the surface, as the game's)
+        assert bool(t[6] & navmesh.TRI_WATER) == (z < -50), (i, z)
         if t[7] & 0x0FFF:
             ks = [k for k in range(2) if t[7] >> (6 * k) & 0x3F]
             assert all(t[3 + k] == -1 for k in ks) and t[7] & 0x4000

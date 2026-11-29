@@ -735,3 +735,17 @@ table.ver td.win{font-weight:600}
 .dl-l .dl-v{flex:none;opacity:.45}
 .dl-l .dl-v:hover{opacity:1}
 .dl-l .dl-v.on{opacity:1;color:var(--gold)}
+/* Clean plugin (clean.js) */
+.hlt-fix{float:right;padding:1px 9px;font-size:12px;margin-left:6px}
+.cln .kv select{max-width:100%}
+.cln-ok{display:flex;align-items:center;gap:6px;color:var(--ok)}
+.cln-k{border:1px solid var(--line);border-radius:6px;padding:4px 8px;margin-top:8px}
+.cln-k summary{cursor:pointer}
+.cln-k summary label{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.cln-k summary em{font-style:normal;color:var(--muted);font-weight:400}
+.cln-k .note{margin:4px 0}
+.cln-list{max-height:180px;overflow:auto}
+.cln-r{display:grid;grid-template-columns:150px 44px minmax(0,1fr);gap:8px;font-size:12px;padding:1px 0;align-items:baseline}
+.cln-r a{cursor:pointer;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cln-r>span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cln-r em{font-style:normal;color:var(--muted)}

@@ -1360,6 +1360,86 @@ def test_health_check():
         p.close()
 
 
+def test_clean_plugin():
+    """Cleaning (clean.py) a dirty plugin written into a temp folder: the record identical to its master goes, the
+    references deleted outright come back initially disabled at z -30000 (one stripped of its data gets its base and
+    place from the master), the old file is in backups/ and the new one reads back clean; the game's files refuse."""
+    import tempfile
+    import clean
+    import edits
+    import espwrite
+    import health
+    import home
+    import plugintree
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    backups = os.path.join(out, 'backups')
+    sword = g.key(next(f for f in g.forms if g.edid(f) == 'IronSword'))
+    server.record_edit({'key': sword, 'set': {'DATA.value': 25}})          # (the value it has: an ITM)
+    room = next(c['id'] for c in server.cells(None) if c['edid'] == 'WhiterunBreezehome')
+    things = [t for t in server.cell(room)['things'] if not t['key'].startswith('+')][:2]
+    server.edit({'changes': [{'key': t['key'], 'p': [t['p'][0] + 1] + t['p'][1:]} for t in things]})
+    espwrite.Writer(g, server.ED, 'Dirty.esp', out).write()
+    server.ED = edits.Edits()
+    path = os.path.join(out, 'Dirty.esp')
+    tree = plugintree.Plugin.read(path)
+    refs = [r for r, _h, _p in tree.records() if r.tag in ('REFR', 'ACHR')]
+    assert len(refs) == 2
+    refs[0].set_data(refs[0].data(), refs[0].flags | 0x20)      # (deleted outright, as dirty mods do)
+    refs[1].set_data(b'', refs[1].flags | 0x20)                 # (deleted and stripped, as some tools leave them)
+    with open(path + '.tmp', 'wb') as f:
+        for c in tree.chunks():
+            f.write(c)
+    os.replace(path + '.tmp', path)
+    original = open(path, 'rb').read()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [path])
+    i = len(g2.plugins) - 1
+    try:
+        pre = clean.preview(g2, i, path)
+        assert [r['key'] for r in pre['itm']] == [sword] and pre['itm'][0]['label'] == 'IronSword', pre['itm']
+        assert len(pre['udr']) == 2 and not pre['skipped'] and all(' in ' in r['label'] for r in pre['udr']), pre
+        assert pre['records'] - pre['after'] == 1 and open(path, 'rb').read() == original      # (nothing written)
+        try:
+            clean.fix(g2, 0, g2.plugins[0].path, backups)
+            raise AssertionError('Skyrim.esm was cleaned')
+        except clean.CantClean:
+            pass
+        got = clean.fix(g2, i, path, backups, release=g2.plugins[i].close)
+        assert len(got['itm']) == 1 and len(got['udr']) == 2
+        assert open(got['backup'], 'rb').read() == original and got['backup'].startswith(backups)
+    finally:
+        for p in g2.plugins:
+            p.close()
+    # read back: no ITM, no deleted reference, both references disabled and sunk with their base
+    fresh = tes4.PluginFile(path)
+    try:
+        recs = [(r, fresh.fields(r)) for r, _path in fresh.walk()]
+    finally:
+        fresh.close()
+    assert not [r for r, _f in recs if r.tag == 'WEAP']
+    placed = [(r, f) for r, f in recs if r.tag in ('REFR', 'ACHR')]
+    assert len(placed) == 2
+    for r, f in placed:
+        assert not r.flags & 0x20 and r.flags & 0x800 and 'XESP' not in f and 'NAME' in f
+        assert struct.unpack_from('<6f', f['DATA'])[2] == -30000.0
+    back = plugintree.Plugin.read(path)
+    assert struct.unpack_from('<fiI', tes4.subrecord_dict(back.header.raw)['HEDR'])[1] == back.count()
+    g3 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [path])
+    try:
+        titles = {f['title'] for f in health.check(g3)}
+        assert not titles & {'Identical to master', 'Deleted references'}, titles
+        try:
+            clean.fix(g3, len(g3.plugins) - 1, path, backups)
+            raise AssertionError('cleaned twice')
+        except clean.CantClean as e:
+            assert 'nothing to clean' in str(e)
+    finally:
+        for p in g3.plugins:
+            p.close()
+
+
 def test_bsa_write():
     """bsawrite's name hash and table layout match the game's own archives (every folder and file of Skyrim -
     Meshes0.bsa), and an archive written from Footprints.bsa's files, compressed and not, reads back exactly."""

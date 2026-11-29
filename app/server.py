@@ -30,6 +30,7 @@ import condfuncs
 import scripts
 import release
 import health
+import clean
 import fragments
 import copy
 import vmad
@@ -724,6 +725,56 @@ def save_as(body):
     threading.Thread(target=load, args=(loaded, new), daemon=True).start()
     got.update(active=new, path=new_path, backup=None,
                places={k: '%s:%06X' % (new, f & 0xFFFFFF) for k, f in w.place_fid.items()})
+    return got
+
+
+# ---------- cleaning (clean.py): a plugin's ITMs and deleted references fixed, as xEdit's Quick Auto Clean ----------
+def _clean_target(name):
+    """(load-order index, file path) of a loaded plugin that may be cleaned (the active one when none is named)."""
+    name = (name or ACTIVE or '').strip()
+    if not name:
+        raise clean.CantClean('Choose a plugin to clean: there is no active file.')
+    clean.refuse_official(GD, name)
+    low = name.lower()
+    if low not in GD.names:
+        raise clean.CantClean("%s isn't loaded: tick it in File > Data first (cleaning compares it with its masters)." % name)
+    path = plugin_path(fname(GD.names.index(low)))
+    if not path:
+        raise clean.CantClean("%s isn't saved yet: there is no file to clean." % name)
+    return GD.names.index(low), path
+
+
+def clean_choices():
+    """Loaded plugins that may be cleaned (not the game's own files), the active one first."""
+    official = {n.lower() for n in gamedata.official_plugins(GD.data_dir)} | {n.lower() for n in gamedata.OFFICIAL}
+    names = [fname(i) for i in range(len(GD.plugins)) if GD.names[i] not in official]
+    return sorted(names, key=lambda n: (n.lower() != (ACTIVE or '').lower(), 0))
+
+
+def clean_preview(q):
+    i, path = _clean_target(q.get('plugin'))
+    got = clean.preview(GD, i, path)
+    got.update(choices=clean_choices(), unsaved=bool(ED))
+    return got
+
+
+def clean_fix(body):
+    """Clean a plugin (a file step, not an Undo: the old file is in backups/), then load the game again as it was."""
+    i, path = _clean_target(body.get('plugin'))
+    if ED:
+        raise clean.CantClean('There are unsaved changes: Save first, then clean (loading again afterwards would '
+                              'lose them).')
+    what = [k for k in ('itm', 'udr', 'navm') if body.get(k, k != 'navm')]
+    if not what:
+        raise clean.CantClean('Tick at least one thing to clean.')
+    let_go = []
+    try:
+        got = clean.fix(GD, i, path, home.BACKUPS, what, release=lambda: (GD.plugins[i].close(), let_go.append(1)))
+    finally:
+        if let_go:                      # (the file was let go of: load again, with it cleaned or as it was)
+            loaded = [fname(k) for k in range(len(GD.plugins))]
+            STATE['loading'] = True
+            threading.Thread(target=load, args=(loaded, ACTIVE), daemon=True).start()
     return got
 
 
@@ -2904,6 +2955,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(info)
                 if u.path == '/api/health':
                     return self.send({'findings': health.check(GD)})
+                if u.path == '/api/clean':
+                    try:
+                        return self.send(clean_preview(q))
+                    except clean.CantClean as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/changes' and 'since' in q:      # (the launcher's "anything unsaved?")
                     return self.send({'unsaved': bool(ED)})
                 if u.path == '/api/changes':
@@ -3118,6 +3174,11 @@ class Handler(BaseHTTPRequestHandler):
                         got = new_plugin(body)
                         return self.send(got, code=409 if got.get('error') == 'unsaved' else 200)
                     except espwrite.CantSave as e:
+                        return self.send({'error': str(e)}, code=400)
+                if u.path == '/api/clean':
+                    try:
+                        return self.send(clean_fix(body))
+                    except clean.CantClean as e:
                         return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/save':
                     try:

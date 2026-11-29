@@ -661,3 +661,21 @@ table.ver td.win{font-weight:600}
 .dto-row:hover{background:var(--hover)}
 .dto-row.sel{background:var(--accent-dim)}
 .dto .dto-q{width:100%;box-sizing:border-box}
+/* the Story Manager panel (storymanager.js): one row a node, indented by depth; quests under their quest node */
+.sm{overflow:auto;height:100%;padding:4px 0}
+.sm-r{display:flex;align-items:center;gap:6px;min-height:24px;padding-right:6px;font-size:12.5px;white-space:nowrap}
+.sm-r:hover{background:var(--hover)}
+.sm-r>.ico{flex:none;width:14px;height:14px;color:var(--muted)}
+.sm-r a{cursor:pointer;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.sm-r a:hover{color:var(--accent2)}
+.sm-r em{font-style:normal;color:var(--muted);font-size:11px;flex:none}
+.sm-r .ib{margin-left:auto;flex:none;opacity:.5} .sm-r:hover .ib{opacity:1}
+.sm-h{cursor:default}
+.sm-h .sm-n{color:var(--gold)}
+.sm-h>.ico{color:var(--gold)}
+.sm-fold{display:inline-flex;cursor:pointer;color:var(--muted);flex:none}
+.sm-fold .ico{width:12px;height:12px;transition:transform .15s}
+.sm-ev.folded .sm-fold .ico{transform:rotate(-90deg)}
+.sm-h .sm-c{margin-left:auto}
+.sm-q{font-size:12px}
+.sm-q a{color:var(--muted)}

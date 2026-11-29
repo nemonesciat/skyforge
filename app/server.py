@@ -36,6 +36,7 @@ import vmad
 import fidmap
 import gamesettings
 import loadorder
+import storymanager
 import mo2
 import navmesh
 import navgen
@@ -67,7 +68,8 @@ OBJECT_TREE = [
                 ('Perk', 'PERK'), ('Body Part Data', 'BPTD'), ('Leveled Character', 'LVLN')]),
     ('Audio', [('Sound Descriptor', 'SNDR'), ('Sound Marker', 'SOUN'), ('Music Type', 'MUSC')]),
     ('Character', [('Quest', 'QUST'), ('Dialogue Branch', 'DLBR'), ('Scene', 'SCEN'), ('Topic', 'DIAL'),
-                   ('Relationship', 'RELA'), ('Association Type', 'ASTP'), ('Voice Type', 'VTYP')]),
+                   ('Relationship', 'RELA'), ('Association Type', 'ASTP'), ('Voice Type', 'VTYP'),
+                   ('SM Event Node', 'SMEN'), ('SM Branch Node', 'SMBN'), ('SM Quest Node', 'SMQN')]),
     ('Items', [('Ammo', 'AMMO'), ('Armor', 'ARMO'), ('Armor Addon', 'ARMA'), ('Book', 'BOOK'),
                ('Constructible Object', 'COBJ'), ('Ingredient', 'INGR'), ('Key', 'KEYM'),
                ('Leveled Item', 'LVLI'), ('Misc. Item', 'MISC'), ('Potion', 'ALCH'), ('Scroll', 'SCRL'),
@@ -1822,6 +1824,37 @@ def _where_ref(ref):
     return {'world': GD.key(world), 'p': st['p'][:2]}
 
 
+def story_tree():
+    """The Story Manager (storymanager.py) as the load order has it with the unsaved changes laid over, new nodes
+    too; and the plugin's own quests (made in it, or new), which a quest node can be given."""
+    key_of = lambda v: _rkey(v) if v >> 24 == NEW_TOP or v in GD.forms else ''
+    nodes = []
+    for f, (_i, rec) in GD.forms.items():
+        if rec.tag in storymanager.TYPES:
+            k = GD.key(f)
+            ch = ED.records.get('%' + k)
+            fields = _global_fields(f)
+            if ch:
+                fields = schema.apply(rec.tag, fields, ch, lambda x: _rfid(x) if x else 0, lambda t: t.encode('utf-8') + b'\0')
+            nodes.append(storymanager.node(k, rec.tag, GD.edid(f), fields, key_of, _rec_name))
+    for k, e in ED.records.items():
+        if '_from' in e and e.get('_type') in storymanager.TYPES:
+            fields = schema.apply(e['_type'], _global_fields(GD.from_key(e['_from'])), e, lambda x: _rfid(x) if x else 0,
+                                  lambda t: t.encode('utf-8') + b'\0')
+            nodes.append(storymanager.node(k[1:], e['_type'], e.get('EDID', ''), fields, key_of, _rec_name))
+    return dict(storymanager.tree(nodes), quests=story_quests())
+
+
+def story_quests():
+    """The plugin's own quests (made in it, then new ones): what a quest node can be given from the tree."""
+    quests = [[k[1:], e.get('EDID', '')] for k, e in ED.records.items() if '_from' in e and e.get('_type') == 'QUST']
+    if ACTIVE:
+        own = ACTIVE.lower() + ':'
+        quests = sorted([GD.key(f), GD.edid(f) or _rec_name(f)] for f, (_i, rec) in GD.forms.items()
+                        if rec.tag == 'QUST' and GD.key(f).lower().startswith(own)) + quests
+    return quests
+
+
 def quest_map(key):
     """Pins for a quest's aliases: a forced reference where it stands, a unique actor where they're placed, a
     location at its map marker; each objective's map markers name the objective. {'pins': [{label, alias, world, p}
@@ -2681,6 +2714,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(object_tree())
                 if u.path == '/api/vmad':
                     return self.send(vmad_get(q['key']))
+                if u.path == '/api/storymanager':
+                    return self.send(story_tree())
+                if u.path == '/api/storymanager/quests':
+                    return self.send({'quests': story_quests()})
                 if u.path == '/api/quest/map':
                     return self.send(quest_map(q['key']))
                 if u.path == '/api/scene':

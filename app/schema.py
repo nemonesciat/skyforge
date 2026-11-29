@@ -123,6 +123,13 @@ FIDS = {
                  ANAM=None, INAM=None, SNAM=None, ENAM=None, DATA=AT0, HTID=None, DMAX=None, DMIN=None, DEMO=None,
                  DEVA=None, PNAM=AT0, VNAM=None, CTDA='ctda', CIS1=None, CIS2=None, SCHR=None, QNAM=AT0, SCDA=None,
                  SCTX=None, SCRO=AT0),
+    # the Story Manager: branch, quest and event nodes (every field the game's 696 have; a node's parent and the
+    # sibling before it are nodes, a quest node's NNAM its quests)
+    'SMBN': dict(_COMMON, PNAM=AT0, SNAM=AT0, CITC=None, CTDA='ctda', CIS1=None, CIS2=None, DNAM=None, XNAM=None),
+    'SMQN': dict(_COMMON, PNAM=AT0, SNAM=AT0, CITC=None, CTDA='ctda', CIS1=None, CIS2=None, DNAM=None, XNAM=None,
+                 MNAM=None, QNAM=None, NNAM=AT0, FNAM=None, RNAM=None),
+    'SMEN': dict(_COMMON, PNAM=AT0, SNAM=AT0, CITC=None, CTDA='ctda', CIS1=None, CIS2=None, DNAM=None, XNAM=None,
+                 ENAM=None),
 }
 # the order a type's fields go in (xEdit's), so a field a record didn't have goes where the game expects it
 ORDER = {
@@ -165,6 +172,11 @@ ORDER = {
              'MNAM RNAM NAM0 CNAM').split(),
     'LVLN': 'EDID OBND LVLD LVLF LLCT LVLO MODL MODT'.split(),
     'LVSP': 'EDID OBND LVLD LVLF LLCT LVLO'.split(),
+    # (Story Manager nodes, as all 696 of the game's have them: a quest node's quests last, QNAM their count, each
+    # NNAM then its FNAM and RNAM when it has them)
+    'SMBN': 'EDID PNAM SNAM CITC CTDA CIS1 CIS2 DNAM XNAM'.split(),
+    'SMQN': 'EDID PNAM SNAM CITC CTDA CIS1 CIS2 DNAM XNAM MNAM QNAM NNAM FNAM RNAM'.split(),
+    'SMEN': 'EDID PNAM SNAM CITC CTDA CIS1 CIS2 DNAM XNAM ENAM'.split(),
 }
 TYPES = tuple(FIDS)
 
@@ -441,6 +453,63 @@ SHOW['PACK'] = [('QNAM', 'Quest', 'fid'), ('PKCU', [('template', '<I', 4, 'Templ
 # package's own needs placing for certain first)
 SHOW['SCEN'] = [('FNAM', [('flags', '<I', 0, 'Flags', 'flags', {0x1: 'Begins when the quest starts', 0x2: 'Stops when the quest stops',
                                                        0x8: 'Repeats while its conditions hold', 0x10: 'Can be interrupted'})])]
+# Story Manager nodes: a node's place in the tree is its parent (PNAM) and the sibling before it (SNAM, none = first)
+SM_EVENTS = {'ADCR': 'Crime gold', 'ADIA': 'Actor dialogue', 'AFAV': 'Player activates actor', 'AHEL': 'Actor hello',
+             'AIPL': 'Player adds item', 'ARRT': 'Arrest', 'ASSU': 'Assault actor', 'BRIB': 'Bribe',
+             'CAST': 'Cast magic', 'CHRR': 'Change relationship rank', 'CLOC': 'Change location', 'CLRL': 'Clear location',
+             'CRFT': 'Craft item', 'DEAD': 'Dead body', 'ESJA': 'Escape jail', 'FLAT': 'Flatter', 'INTM': 'Intimidate',
+             'JAIL': 'Jail', 'KILL': 'Kill actor', 'LEVL': 'Increase level', 'LOCK': 'Lock pick',
+             'NVPE': 'New voice power', 'PFIN': 'Pay fine', 'PRFV': 'Player receives favour', 'REMP': 'Player removes item',
+             'SCPT': 'Script event', 'SKIL': 'Skill increase', 'STIJ': 'Served time', 'TRES': 'Trespass'}
+SM_EVENT_CODES = {struct.unpack('<I', c.encode('ascii'))[0]: '%s (%s)' % (n, c) for c, n in SM_EVENTS.items()}
+SM_NODE_FLAGS = {0x1: 'Random', 0x2: 'Warn if no child quest starts'}
+SM_QUEST_FLAGS = {0x1: 'Do all before repeating', 0x2: 'Shares event', 0x4: 'Runs only some'}
+SM_NODE = [('PNAM', 'Parent', 'fid'), ('SNAM', 'After (sibling)', 'fid'), ('CTDA', 'Only when', 'conds')]
+SHOW['SMBN'] = [('DNAM', [('flags', '<I', 0, 'Flags', 'flags', SM_NODE_FLAGS)])] + SM_NODE
+SHOW['SMQN'] = [('DNAM', [('flags', '<H', 0, 'Flags', 'flags', SM_NODE_FLAGS),
+                          ('qflags', '<H', 2, 'Quest flags', 'flags', SM_QUEST_FLAGS)]),
+                ('XNAM', [('max', '<I', 0, 'Most at once', 'int')]),
+                ('MNAM', [('run', '<I', 0, 'Quests to run', 'int')]),
+                ('NNAM', 'Quests', 'smquests')] + SM_NODE
+SHOW['SMEN'] = [('ENAM', [('event', '<I', 0, 'Event', 'enum', SM_EVENT_CODES)]),
+                ('DNAM', [('flags', '<I', 0, 'Flags', 'flags', SM_NODE_FLAGS)])] + SM_NODE
+SM_QUEST_TAGS = ('QNAM', 'NNAM', 'FNAM', 'RNAM')
+# (form fields every record of the type has, 0 = none: cleared, they stay as 0)
+KEEP_ZERO = {(t, f) for t in ('SMBN', 'SMQN', 'SMEN') for f in ('PNAM', 'SNAM')}
+
+
+def _sm_quests(fields):
+    """A quest node's quests [{quest fid, flags (FNAM) or None, hours (RNAM) or None}] and where the run lies (QNAM
+    the count, then each NNAM with its FNAM / RNAM: the game's 540 all have it so, last in the record)."""
+    start = next((n for n, (t, _b) in enumerate(fields) if t in SM_QUEST_TAGS), None)
+    if start is None:
+        return [], (len(fields), len(fields))
+    out, n = [], start
+    while n < len(fields) and fields[n][0] in SM_QUEST_TAGS:
+        t, b = fields[n]
+        if t == 'NNAM' and len(b) == 4:
+            out.append({'quest': struct.unpack('<I', b)[0], 'flags': None, 'hours': None})
+        elif t == 'FNAM' and out and len(b) == 4:
+            out[-1]['flags'] = struct.unpack('<I', b)[0]
+        elif t == 'RNAM' and out and len(b) == 4:
+            out[-1]['hours'] = struct.unpack('<f', b)[0]
+        n += 1
+    return out, (start, n)
+
+
+def _sm_quests_encode(rows, fid_of):
+    key = lambda v: (v[0] if isinstance(v, list) else v) or ''
+    rows = [r for r in rows if key(r.get('quest'))]
+    out = [('QNAM', struct.pack('<I', len(rows)))]
+    for r in rows:
+        out.append(('NNAM', struct.pack('<I', fid_of(key(r['quest'])))))
+        if r.get('flags'):
+            out.append(('FNAM', struct.pack('<I', int(r['flags']))))
+        if r.get('hours'):                  # (none of the game's says 0: no RNAM)
+            out.append(('RNAM', struct.pack('<f', float(r['hours']))))
+    return out
+
+
 LIST_COUNT = {'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SPLO': 'SPCT'}
 LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8, 'XNAM': 12, ('SHOU', 'SNAM'): 12}   # (by type where it differs)
 ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL', 'TCLT')
@@ -977,6 +1046,9 @@ def decode(rtype, fields, name_of, key_of, text_of):
         elif kind == 'aliases':
             out.append({'path': tag, 'label': label, 'kind': 'aliases',
                         'value': [_alias_decode(a, n, key_of, name_of) for n, a in enumerate(_alias_blocks(fields)[0])]})
+        elif kind == 'smquests':
+            out.append({'path': tag, 'label': label, 'kind': 'smquests',
+                        'value': [dict(r, quest=[key_of(r['quest']), name_of(r['quest'])]) for r in _sm_quests(fields)[0]]})
         elif kind == 'conds':
             block = _cond_block(fields)
             got = _cond_groups(fields[block[0]:block[1]]) if block else []
@@ -1065,6 +1137,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             m = next(m for m in spec[1] if m[0] == member)
             _n, fmt, off, _l, kind = m[:5]
             cur = next((b for t, b in fields if t == tag), None)
+            if cur is None and (rtype, tag) == ('SMQN', 'MNAM'):
+                cur = bytes(4)              # (made with its flag: see the end)
             if cur is None:
                 raise ValueError('%s has no %s to change.' % (rtype, tag))
             b = bytearray(cur)
@@ -1079,8 +1153,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             else:
                 fields = [(t, b) for t, b in fields if t != tag]
         elif spec[2] == 'fid':
-            if value:
-                put(tag, struct.pack('<I', fid_of(value)))
+            if value or (rtype, tag) in KEEP_ZERO:
+                put(tag, struct.pack('<I', fid_of(value) if value else 0))
             else:
                 fields = [(t, b) for t, b in fields if t != tag]
         elif spec[2] == 'effects':
@@ -1115,6 +1189,11 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
                 fields[s0:s1] = [f for n, row in enumerate(value) for f in _stage_encode(row, stages, fid_of, text_bytes)]
             else:
                 fields[o0:o1] = [f for row in value for f in _objective_encode(row, objectives, fid_of, text_bytes)]
+        elif spec[2] == 'smquests':
+            _old, (q0, q1) = _sm_quests(fields)
+            if q0 == q1:
+                q0 = q1 = where('QNAM')
+            fields[q0:q1] = _sm_quests_encode(value, fid_of)
         elif spec[2] == 'conds':
             block = _cond_block(fields)
             start, end = block if block else (where('CTDA'),) * 2
@@ -1149,4 +1228,11 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             n = len(rows)
             block = ([(count_tag, struct.pack('<B' if count_tag == 'LLCT' else '<I', n))] if n and count_tag else []) + new
             fields[at:at] = block
+    if rtype == 'SMQN' and 'DNAM.qflags' in changes:     # (quests to run: MNAM there exactly when its flag is on)
+        some = int(changes['DNAM.qflags']) & 0x4
+        has = any(t == 'MNAM' for t, _b in fields)
+        if some and not has:
+            fields.insert(where('MNAM'), ('MNAM', struct.pack('<I', int(changes.get('MNAM.run', 1)))))
+        elif has and not some:
+            fields = [(t, b) for t, b in fields if t != 'MNAM']
     return fields

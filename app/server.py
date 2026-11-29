@@ -67,8 +67,10 @@ ACTORS = {'NPC_'}
 # The Object Window's tree, as the Creation Kit groups records (a subset to start with)
 OBJECT_TREE = [
     ('Actors', [('Actor', 'NPC_'), ('Class', 'CLAS'), ('Faction', 'FACT'), ('Race', 'RACE'), ('Package', 'PACK'),
-                ('Perk', 'PERK'), ('Body Part Data', 'BPTD'), ('Leveled Character', 'LVLN')]),
-    ('Audio', [('Sound Descriptor', 'SNDR'), ('Sound Marker', 'SOUN'), ('Music Type', 'MUSC')]),
+                ('Perk', 'PERK'), ('Body Part Data', 'BPTD'), ('Leveled Character', 'LVLN'),
+                ('Idle Animation', 'IDLE')]),
+    ('Audio', [('Sound Descriptor', 'SNDR'), ('Sound Marker', 'SOUN'), ('Music Type', 'MUSC'),
+               ('Acoustic Space', 'ASPC')]),
     ('Character', [('Quest', 'QUST'), ('Dialogue Branch', 'DLBR'), ('Scene', 'SCEN'), ('Topic', 'DIAL'),
                    ('Relationship', 'RELA'), ('Association Type', 'ASTP'), ('Voice Type', 'VTYP'),
                    ('SM Event Node', 'SMEN'), ('SM Branch Node', 'SMBN'), ('SM Quest Node', 'SMQN')]),

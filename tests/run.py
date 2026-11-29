@@ -1847,6 +1847,113 @@ def test_race_and_perk_round_trip():
         x.close()
 
 
+WORLD_TYPES = ('WTHR', 'CLMT', 'IMGS', 'LGTM', 'REGN', 'WATR', 'MUSC', 'ASPC', 'IDLE')
+
+
+def test_world_records_lay_back():
+    """Every weather, climate, image space, lighting template, region, water, music type, acoustic space and idle of
+    the game's own plugins lays back byte for byte (its shown values laid over it give the same fields) and copies."""
+    import fidmap
+    import schema
+    data = game().data_dir
+    seen = {}
+
+    def back(x):
+        if x['kind'] == 'fids':
+            return [k for k, _n in x['value']]
+        if x['kind'] == 'list':
+            return [{k: (v[0] if isinstance(v, list) else v) for k, v in r.items()} for r in x['value']]
+        return x['value']
+    for name in gamedata.official_plugins(data):
+        p = tes4.PluginFile(os.path.join(data, name))
+        try:
+            for rec, _grp in p.walk():
+                if rec.tag not in WORLD_TYPES or rec.flags & tes4.DELETED:
+                    continue
+                fields = list(tes4.iter_subrecords(p.data(rec)))
+                text = lambda t, b: ('L%d' % struct.unpack('<I', b)[0]) if p.localized and len(b) == 4 else tes4.zstr(b)
+                shown = schema.decode(rec.tag, fields, lambda v: '', lambda v: '%08X' % v, text)
+                got = schema.apply(rec.tag, fields, {x['path']: back(x) for x in shown}, lambda k: int(k, 16) if k else 0,
+                                   lambda t: struct.pack('<I', int(t[1:])) if t.startswith('L') else t.encode('cp1252') + b'\0')
+                assert got == fields, (name, rec.tag, hex(rec.formid), [(a, b) for a, b in zip(got, fields) if a != b][:2] or (len(got), len(fields)))
+                for t, b in fields:
+                    fidmap.field(rec.tag, t, b, lambda v: v, None)
+                seen[rec.tag] = seen.get(rec.tag, 0) + 1
+        finally:
+            p.close()
+    assert all(seen.get(t) for t in WORLD_TYPES), seen
+    print('    %s' % ', '.join('%d %s' % (seen[t], t) for t in WORLD_TYPES))
+
+
+def test_world_records_round_trip():
+    """One field of each world type changed (a weather's fog and a colour, a climate's weathers, a region's weather
+    and a new sound section, ...): saved into a temporary folder, read back changed."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    edid = {g.edid(f): f for f in g.forms if g.forms[f][1].tag in WORLD_TYPES}
+    plain = lambda f: {i['path']: i for i in server.record_plain(f)}
+    key = lambda e: g.key(edid[e])
+    pick = lambda t, ok: next(f for _e, f in sorted(edid.items()) if g.forms[f][1].tag == t and ok(plain(f)))
+    wthr = edid['SkyrimClear']
+    clmt = pick('CLMT', lambda p: p['WLST']['value'])
+    imgs = pick('IMGS', lambda p: 'CNAM.saturation' in p)
+    lgtm = pick('LGTM', lambda p: 'DATA.fadeend' in p)
+    music = pick('MUSC', lambda p: p['TNAM']['value'])
+    regn = pick('REGN', lambda p: p['RDWT']['value'] and not p['RDSA']['value'] and not p['RDMO']['value'])
+    watr = pick('WATR', lambda p: 'DNAM.deep' in p)
+    aspc = pick('ASPC', lambda p: p['SNAM']['value'] and p['BNAM']['value'])
+    idle = pick('IDLE', lambda p: p['CTDA']['value'] and p['ANAM.parent']['value'])
+    w = plain(wthr)
+    colours = [list(r) for r in w['NAM0']['value']]
+    colours[0][1] = '#102030'
+    statics = [k for k, _n in w['TNAM']['value']][:-1]
+    sets = {
+        wthr: {'FNAM.dayfar': 12345.0, 'NAM0': colours, 'DATA.lightning': '#ff8000', 'TNAM': statics},
+        clmt: {'WLST': [dict(_n=0, weather=key('SkyrimClear'), chance=40), dict(weather=g.key(wthr), chance=60)], 'TNAM.sunrise0': 30},
+        imgs: {'CNAM.saturation': 0.5},
+        lgtm: {'DATA.fogfar': 9999.0, 'DATA.ambient': '#405060'},
+        regn: {'RDWT': [dict(weather=g.key(wthr), chance=77)], 'RDSA': [dict(sound=plain(aspc)['SNAM']['value'], when=15, chance=0.25)]},
+        watr: {'DNAM.deep': '#0a1b2c', 'ANAM.opacity': 42},
+        music: {'WNAM.fade': 3.5, 'PNAM.priority': 9},
+        aspc: {'BNAM': ''},
+        idle: {'DNAM': 'Actors\\Character\\Test.hkx', 'DATA.max': 7},
+    }
+    for f, s in sets.items():
+        server.record_edit({'key': g.key(f), 'set': s})
+    espwrite.Writer(g, server.ED, 'WorldData.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'WorldData.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    try:
+        for f, s in sets.items():
+            got = plain(f)
+            for path, v in s.items():
+                have = got[path]['value'] if path in got else None
+                if got.get(path, {}).get('kind') == 'fids':
+                    have = [k for k, _n in have]
+                elif got.get(path, {}).get('kind') == 'list':
+                    have = [{c: (x[0] if isinstance(x, list) else x) for c, x in r.items() if c != '_n'} for r in have]
+                    v = [{c: x for c, x in r.items() if c != '_n'} for r in v]
+                if isinstance(v, float):
+                    assert abs(have - v) < 1e-3, (g.key(f), path, have, v)
+                else:
+                    assert have == v, (g.key(f), path, have, v)
+        assert plain(wthr)['FNAM.daynear']['value'] == w['FNAM.daynear']['value'] and plain(wthr)['NAM0']['value'][1] == w['NAM0']['value'][1]
+        i, rec = g2.forms[regn]             # (the region's new sounds are in a sound section of their own)
+        fs = list(tes4.iter_subrecords(g2.plugins[i].data(rec)))
+        k = [t for t, _b in fs].index('RDSA')
+        assert i == len(g2.plugins) - 1 and fs[k - 1][0] == 'RDAT' and struct.unpack_from('<I', fs[k - 1][1])[0] == 7
+    finally:
+        for x in g2.plugins:
+            x.close()
+
+
 def test_voiced_line_and_lip():
     """A new line for Lydia voiced with Windows' speech (one Undo, kept in the cache until Save); saved into a temporary
     folder: its .wav is that speech, and with the Creation Kit's LipGenerator installed its .lip is made beside it.

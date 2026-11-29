@@ -144,6 +144,29 @@ FIDS = {
     'SMEN': dict(_COMMON, PNAM=AT0, SNAM=AT0, CITC=None, CTDA='ctda', CIS1=None, CIS2=None, DNAM=None, XNAM=None,
                  ENAM=None),
 }
+# ---- world data and sound: weather, climate, image space, lighting template, region, water, music, acoustic space,
+# idles (every field the load order's records use; form IDs measured value by value, then checked against xEdit's
+# layouts: WTHR LNAM is the cloud layer count, SNAM's second half a sound type, RDAT / RDSA's flags and chances,
+# CLMT / RDWT chances, LGTM DATA's rotations and DALC's colours only look like form IDs)
+CLOUD_TAGS = tuple('%s0TX' % chr(48 + k) for k in range(32))      # (cloud layers 0-31: 00TX … 90TX, :0TX … O0TX)
+FIDS.update({
+    'WTHR': dict(_COMMON, **dict.fromkeys(CLOUD_TAGS), DNAM=None, CNAM=None, ANAM=None, BNAM=None, LNAM=None,
+                 MNAM=AT0, NNAM=AT0, ONAM=None, RNAM=None, QNAM=None, PNAM=None, JNAM=None, NAM0=None, FNAM=None,
+                 DATA=None, NAM1=None, SNAM=AT0, TNAM=AT0, IMSP=(0, 4, 8, 12), HNAM=(0, 4, 8, 12), DALC=None,
+                 NAM2=None, NAM3=None, GNAM=AT0),
+    'CLMT': dict(_COMMON, WLST=('every', 12, (0, 8)), FNAM=None, GNAM=None, TNAM=None),
+    'IMGS': dict(_COMMON, ENAM=None, HNAM=None, CNAM=None, TNAM=None, DNAM=None),
+    'LGTM': dict(_COMMON, DALC=None),
+    # (a region is its area, then sections: RDAT (type, flags, priority) and that section's data)
+    'REGN': dict(_COMMON, RCLR=None, WNAM=AT0, RPLI=None, RPLD=None, RDAT=None, RDOT=('every', 52, (0,)),
+                 RDWT=('every', 12, (0, 8)), RDMP='lstring', RDGS=('every', 8, (0,)), RDMO=AT0,
+                 RDSA=('every', 12, (0,)), RDID='array'),
+    'WATR': dict(_COMMON, NNAM=None, ANAM=None, FNAM=None, MNAM=None, SNAM=AT0, TNAM=AT0, XNAM=AT0, INAM=AT0,
+                 DNAM=None, GNAM=None, NAM0=None, NAM1=None, NAM2=None, NAM3=None, NAM4=None, NAM5=None),
+    'MUSC': dict(_COMMON, FNAM=None, PNAM=None, WNAM=None, TNAM='array', CITC=None, CTDA='ctda', CIS1=None, CIS2=None),
+    'ASPC': dict(_COMMON, SNAM=AT0, RDAT=AT0, BNAM=AT0),
+    'IDLE': dict(_COMMON, CTDA='ctda', CIS1=None, CIS2=None, DNAM=None, ENAM=None, ANAM=(0, 4)),
+})
 # the order a type's fields go in (xEdit's), so a field a record didn't have goes where the game expects it
 ORDER = {
     'NPC_': ('EDID VMAD OBND ACBS SNAM INAM VTCK TPLT RNAM DEST DSTD DSTF SPCT SPLO WNAM ANAM ATKR ATKD ATKE SPOR '
@@ -195,6 +218,19 @@ ORDER = {
     'SMQN': 'EDID PNAM SNAM CITC CTDA CIS1 CIS2 DNAM XNAM MNAM QNAM NNAM FNAM RNAM'.split(),
     'SMEN': 'EDID PNAM SNAM CITC CTDA CIS1 CIS2 DNAM XNAM ENAM'.split(),
 }
+# (world data and sound: as the load order's records have them; a region's sections are placed by _regn_insert)
+ORDER.update({
+    'WTHR': ['EDID'] + list(CLOUD_TAGS) + ('DNAM CNAM ANAM BNAM LNAM MNAM NNAM RNAM QNAM ONAM PNAM JNAM NAM0 FNAM DATA '
+                                           'NAM1 SNAM TNAM IMSP HNAM DALC MODL MODT NAM2 NAM3 GNAM').split(),
+    'CLMT': 'EDID WLST FNAM GNAM MODL MODT TNAM'.split(),
+    'IMGS': 'EDID ENAM HNAM CNAM TNAM DNAM'.split(),
+    'LGTM': 'EDID DATA DALC'.split(),
+    'REGN': 'EDID RCLR WNAM RPLI RPLD RDAT'.split(),
+    'WATR': 'EDID NNAM FULL ANAM FNAM MNAM SNAM TNAM XNAM INAM DATA DNAM GNAM NAM0 NAM1 NAM2 NAM3 NAM4 NAM5'.split(),
+    'MUSC': 'EDID FNAM PNAM WNAM TNAM CITC CTDA CIS1 CIS2'.split(),
+    'ASPC': 'EDID OBND SNAM RDAT BNAM'.split(),
+    'IDLE': 'EDID CTDA CIS1 CIS2 DNAM ENAM ANAM DATA'.split(),
+})
 TYPES = tuple(FIDS)
 
 # ---------- the plain fields ----------
@@ -617,7 +653,7 @@ SHOW['SMEN'] = [('ENAM', [('event', '<I', 0, 'Event', 'enum', SM_EVENT_CODES)]),
                 ('DNAM', [('flags', '<I', 0, 'Flags', 'flags', SM_NODE_FLAGS)])] + SM_NODE
 SM_QUEST_TAGS = ('QNAM', 'NNAM', 'FNAM', 'RNAM')
 # (form fields every record of the type has, 0 = none: cleared, they stay as 0)
-KEEP_ZERO = {(t, f) for t in ('SMBN', 'SMQN', 'SMEN') for f in ('PNAM', 'SNAM')}
+KEEP_ZERO = {(t, f) for t in ('SMBN', 'SMQN', 'SMEN') for f in ('PNAM', 'SNAM')} | {('WTHR', 'MNAM'), ('WTHR', 'NNAM'), ('REGN', 'WNAM')}
 
 
 def _sm_quests(fields):
@@ -652,10 +688,203 @@ def _sm_quests_encode(rows, fid_of):
     return out
 
 
+# ---------- world data and sound ----------
+# Kinds: a member 'color' ('3s': red, green, blue bytes; '#rrggbb' on the page); 'colors' (a table of byte colours,
+# each 4 bytes with the fourth kept: 'grid' = one field, row by row, a column a time of day; 'copies' = the field
+# repeats, one copy a column); 'entries' (one field of fixed-size entries; a row's _n keeps the bytes no column shows)
+TIMES = ('Sunrise', 'Day', 'Sunset', 'Night')
+TIME_COLS = ('Dawn', 'Day', 'Dusk', 'Night')     # (a colour table's column heads: short enough for a 300px dock)
+SKY_COLOURS = ('Upper sky', 'Near fog', 'Unknown', 'Ambient', 'Sunlight', 'Sun', 'Stars', 'Lower sky', 'Horizon',
+               'Effects', 'Far clouds', 'Far cloud shade', 'Far fog', 'Sky statics', 'Water',
+               'Sun glare', 'Moon glare')
+AMBIENT = ('From +X', 'From -X', 'From +Y', 'From -Y', 'From above', 'From below', 'Specular')
+SHOW['WTHR'] = [
+    ('MNAM', 'Precipitation', 'fid'), ('NNAM', 'Visual effect', 'fid'),
+    ('DATA', [('flags', '<B', 11, 'Kind', 'flags', {0x1: 'Pleasant', 0x2: 'Cloudy', 0x4: 'Rainy', 0x8: 'Snowy',
+                                                   0x10: 'Sky statics always seen', 0x20: 'Sky statics follow the sun'}),
+              ('wind', '<B', 0, 'Wind speed', 'int'), ('winddir', '<B', 17, 'Wind direction', 'int'),
+              ('windrange', '<B', 18, 'Wind spread', 'int'), ('trans', '<B', 3, 'Change speed', 'int'),
+              ('glare', '<B', 4, 'Sun glare', 'int'), ('sundamage', '<B', 5, 'Sun damage', 'int'),
+              ('precipin', '<B', 6, 'Rain fades in', 'int'), ('precipout', '<B', 7, 'Rain fades out', 'int'),
+              ('thunderin', '<B', 8, 'Thunder fades in', 'int'), ('thunderout', '<B', 9, 'Thunder fades out', 'int'),
+              ('thunderfreq', '<B', 10, 'Thunder often', 'int'), ('lightning', '3s', 12, 'Lightning colour', 'color'),
+              ('vfxin', '<B', 15, 'Effect begins', 'int'), ('vfxout', '<B', 16, 'Effect ends', 'int')]),
+    ('FNAM', [('daynear', '<f', 0, 'Fog near (day)', 'float'), ('dayfar', '<f', 4, 'Fog far (day)', 'float'),
+              ('nightnear', '<f', 8, 'Fog near (night)', 'float'), ('nightfar', '<f', 12, 'Fog far (night)', 'float'),
+              ('daypower', '<f', 16, 'Fog power (day)', 'float'), ('nightpower', '<f', 20, 'Fog power (night)', 'float'),
+              ('daymax', '<f', 24, 'Fog most (day)', 'float'), ('nightmax', '<f', 28, 'Fog most (night)', 'float')]),
+    ('IMSP', [(t.lower(), '<I', 4 * k, 'Image space (%s)' % t.lower(), 'fid') for k, t in enumerate(TIMES)]),
+    ('HNAM', [(t.lower(), '<I', 4 * k, 'God rays (%s)' % t.lower(), 'fid') for k, t in enumerate(TIMES)]),
+    ('NAM0', 'Colours', 'colors', SKY_COLOURS, TIME_COLS, 'grid'),
+    ('DALC', 'Ambient light', 'colors', AMBIENT, TIME_COLS, 'copies'),
+    ('SNAM', 'Sounds', 'list', [('sound', '<I', 0, 'Sound', 'fid'), ('type', '<I', 4, 'Type (0 default 1 rain 2 wind 3 thunder)', 'int')]),
+    ('TNAM', 'Sky statics', 'fids'), ('MODL', 'Aurora model', 'str'),
+] + [(t, 'Cloud layer %d' % k, 'str') for k, t in enumerate(CLOUD_TAGS)]
+SHOW['CLMT'] = [
+    ('WLST', 'Weathers', 'entries', 12, [('weather', '<I', 0, 'Weather', 'fid'), ('chance', '<i', 4, 'Chance (%)', 'int')]),
+    ('TNAM', [('sunrise0', '<B', 0, 'Dawn from (×10m)', 'int'), ('sunrise1', '<B', 1, 'Dawn to (×10m)', 'int'),
+              ('sunset0', '<B', 2, 'Dusk from (×10m)', 'int'), ('sunset1', '<B', 3, 'Dusk to (×10m)', 'int'),
+              ('volatility', '<B', 4, 'Volatility', 'int'), ('moons', '<B', 5, 'Moons', 'flags', {0x40: 'Masser', 0x80: 'Secunda'})]),
+    ('FNAM', 'Sun texture', 'str'), ('GNAM', 'Sun glare texture', 'str'), ('MODL', 'Sky model', 'str'),
+]
+SHOW['IMGS'] = [
+    ('HNAM', [('adaptspeed', '<f', 0, 'Eye adapt speed', 'float'), ('adaptstrength', '<f', 32, 'Eye adapt strength', 'float'),
+              ('blur', '<f', 4, 'Bloom blur radius', 'float'), ('threshold', '<f', 8, 'Bloom threshold', 'float'),
+              ('bloom', '<f', 12, 'Bloom scale', 'float'), ('receive', '<f', 16, 'Takes bloom at', 'float'),
+              ('white', '<f', 20, 'White', 'float'), ('sunlight', '<f', 24, 'Sunlight scale', 'float'),
+              ('sky', '<f', 28, 'Sky scale', 'float')]),
+    ('CNAM', [('saturation', '<f', 0, 'Saturation', 'float'), ('brightness', '<f', 4, 'Brightness', 'float'),
+              ('contrast', '<f', 8, 'Contrast', 'float')]),
+    ('TNAM', [('amount', '<f', 0, 'Tint amount', 'float'), ('r', '<f', 4, 'Tint red (0-1)', 'float'),
+              ('g', '<f', 8, 'Tint green (0-1)', 'float'), ('b', '<f', 12, 'Tint blue (0-1)', 'float')]),
+    ('DNAM', [('strength', '<f', 0, 'Focus blur', 'float'), ('distance', '<f', 4, 'Focus distance', 'float'),
+              ('range', '<f', 8, 'Focus range', 'float')]),
+]
+SHOW['LGTM'] = [
+    ('DATA', [('ambient', '3s', 0, 'Ambient colour', 'color'), ('directional', '3s', 4, 'Directional colour', 'color'),
+              ('fade', '<f', 28, 'Directional fade', 'float'), ('rotxy', '<i', 20, 'Light turn (XY)', 'int'),
+              ('rotz', '<i', 24, 'Light turn (Z)', 'int'), ('fognearc', '3s', 8, 'Fog colour (near)', 'color'),
+              ('fogfarc', '3s', 72, 'Fog colour (far)', 'color'), ('fognear', '<f', 12, 'Fog near', 'float'),
+              ('fogfar', '<f', 16, 'Fog far', 'float'), ('fogpower', '<f', 36, 'Fog power', 'float'),
+              ('fogmax', '<f', 76, 'Fog most', 'float'), ('fogclip', '<f', 32, 'Fog clip distance', 'float'),
+              ('fadebegin', '<f', 80, 'Light fade begins', 'float'), ('fadeend', '<f', 84, 'Light fade ends', 'float')]),
+    ('DALC', 'Ambient light', 'colors', AMBIENT, ('Colour',), 'copies'),
+]
+SHOW['REGN'] = [
+    ('RCLR', [('colour', '3s', 0, 'Map colour', 'color')]), ('WNAM', 'Worldspace', 'fid'),
+    ('RDWT', 'Weathers', 'entries', 12, [('weather', '<I', 0, 'Weather', 'fid'), ('chance', '<i', 4, 'Chance (%)', 'int')]),
+    ('RDMO', 'Music', 'fid'),
+    ('RDSA', 'Sounds', 'entries', 12, [('sound', '<I', 0, 'Sound', 'fid'),
+                                       ('when', '<I', 4, 'When (1 fair 2 cloudy 4 rain 8 snow)', 'int'),
+                                       ('chance', '<f', 8, 'Chance', 'float')]),
+    ('RDMP', 'Map name', 'lstring'),
+]
+REGN_SECTION = {'RDWT': 3, 'RDMP': 4, 'RDMO': 7, 'RDSA': 7}    # (the section a field belongs in: RDAT's type)
+SHOW['WATR'] = [
+    NAME, ('ANAM', [('opacity', '<B', 0, 'Opacity', 'int')]),
+    ('FNAM', [('flags', '<B', 0, 'Flags', 'flags', {1: 'Causes damage'})]),
+    ('DATA', [('damage', '<H', 0, 'Damage per second', 'int')]),
+    ('DNAM', [('shallow', '3s', 40, 'Shallow colour', 'color'), ('deep', '3s', 44, 'Deep colour', 'color'),
+              ('reflection', '3s', 48, 'Reflection colour', 'color'), ('reflectivity', '<f', 20, 'Reflectivity', 'float'),
+              ('reflmag', '<f', 196, 'Reflection ×', 'float'), ('fresnel', '<f', 24, 'Fresnel', 'float'),
+              ('refraction', '<f', 152, 'Refraction', 'float'), ('sunspec', '<f', 16, 'Sun specular power', 'float'),
+              ('fognear', '<f', 32, 'Fog near (above)', 'float'), ('fogfar', '<f', 36, 'Fog far (above)', 'float'),
+              ('fogamount', '<f', 132, 'Fog amount (above)', 'float'), ('ufognear', '<f', 144, 'Fog near (under)', 'float'),
+              ('ufogfar', '<f', 148, 'Fog far (under)', 'float'), ('ufogamount', '<f', 140, 'Fog amount (under)', 'float')]),
+    ('SNAM', 'Open sound', 'fid'), ('INAM', 'Image space', 'fid'), ('TNAM', 'Material', 'fid'),
+]
+SHOW['MUSC'] = [
+    ('FNAM', [('flags', '<I', 0, 'Flags', 'flags', {0x1: 'Plays one selection', 0x2: 'Abrupt change', 0x4: 'Cycles tracks',
+                                                    0x8: 'Keeps track order', 0x20: 'Ducks the current track',
+                                                    0x40: 'Doesn\'t queue'})]),
+    ('PNAM', [('priority', '<H', 0, 'Priority', 'int'), ('ducking', '<H', 2, 'Ducking (dB×100)', 'int')]),
+    ('WNAM', [('fade', '<f', 0, 'Fade (s)', 'float')]), ('TNAM', 'Tracks', 'fids'),
+]
+SHOW['ASPC'] = [('SNAM', 'Ambient sound', 'fid'), ('RDAT', 'Region sound', 'fid'), ('BNAM', 'Reverb', 'fid')]
+SHOW['IDLE'] = [
+    ('DNAM', 'Animation file', 'str'), ('ENAM', 'Animation event', 'str'),
+    ('ANAM', [('parent', '<I', 0, 'Parent', 'fid'), ('previous', '<I', 4, 'Previous', 'fid')]),
+    ('DATA', [('flags', '<B', 2, 'Flags', 'flags', {1: 'Parent', 2: 'Sequence', 4: 'No attacking', 8: 'Blocking'}),
+              ('min', '<B', 0, 'Loops at least', 'int'), ('max', '<B', 1, 'Loops at most', 'int'),
+              ('group', '<B', 3, 'Group section', 'int'), ('delay', '<H', 4, 'Replay delay', 'int')]),
+    ('CTDA', 'Only when', 'conds'),
+]
+
+
+def _hex(b):
+    return '#%02x%02x%02x' % tuple(b[:3])
+
+
+def _unhex(v):
+    v = str(v).lstrip('#')
+    return bytes.fromhex(v[:6].ljust(6, '0'))
+
+
+def _colors_decode(spec, fields):
+    """A colour table: (row names, column names, [[hex] a row]) for the rows and columns the record's bytes hold."""
+    tag, _l, _k, rows, cols, how = spec
+    got = [b for t, b in fields if t == tag]
+    if not got:
+        return None
+    if how == 'grid':
+        b = got[0]
+        n = min(len(rows), len(b) // (4 * len(cols)))
+        return rows[:n], cols, [[_hex(b[(r * len(cols) + c) * 4:]) for c in range(len(cols))] for r in range(n)]
+    got = got[:len(cols)]
+    n = min(len(rows), min(len(b) for b in got) // 4)
+    return rows[:n], cols[:len(got)], [[_hex(b[r * 4:]) for b in got] for r in range(n)]
+
+
+def _colors_apply(spec, fields, value):
+    tag, _l, _k, _rows, cols, how = spec
+    at = [n for n, (t, _b) in enumerate(fields) if t == tag]
+    if not at:
+        return
+    if how == 'grid':
+        b = bytearray(fields[at[0]][1])
+        for r, row in enumerate(value):
+            for c, v in enumerate(row[:len(cols)]):
+                o = (r * len(cols) + c) * 4
+                if o + 3 <= len(b):
+                    b[o:o + 3] = _unhex(v)
+        fields[at[0]] = (tag, bytes(b))
+        return
+    for c, n in enumerate(at[:len(cols)]):
+        b = bytearray(fields[n][1])
+        for r, row in enumerate(value):
+            if c < len(row) and r * 4 + 3 <= len(b):
+                b[r * 4:r * 4 + 3] = _unhex(row[c])
+        fields[n] = (tag, bytes(b))
+
+
+def _entries_decode(spec, fields, key_of, name_of):
+    tag, _l, _k, size, members = spec
+    b = next((b for t, b in fields if t == tag), b'')
+    rows = []
+    for k in range(len(b) // size):
+        row = {'_n': k}
+        for name, fmt, off, _lab, mk in members:
+            v = struct.unpack_from(fmt, b, k * size + off)[0]
+            row[name] = ([key_of(v), name_of(v)] if v else ['', '']) if mk == 'fid' else v
+        rows.append(row)
+    return rows
+
+
+def _entries_encode(spec, old, rows, fid_of):
+    """The field's bytes: each row from the entry it came from (_n), so what no column shows stays."""
+    _t, _l, _k, size, members = spec
+    out = []
+    for row in rows:
+        n = row.get('_n')
+        b = bytearray(old[n * size:(n + 1) * size] if isinstance(n, int) and 0 <= n and (n + 1) * size <= len(old) else bytes(size))
+        for name, fmt, off, _lab, mk in members:
+            v = row.get(name, 0)
+            if mk == 'fid':
+                v = v[0] if isinstance(v, list) else v
+                v = fid_of(v) if v else 0
+            struct.pack_into(fmt, b, off, float(v) if mk == 'float' else int(v))
+        out.append(bytes(b))
+    return b''.join(out)
+
+
+def _regn_insert(fields, tag, b):
+    """A region field that wasn't there goes into its section (RDAT of its type), the section made at the end if the
+    region has none; music before sounds, as the game's have them."""
+    typ = REGN_SECTION[tag]
+    for n, (t, x) in enumerate(fields):
+        if t == 'RDAT' and len(x) >= 4 and struct.unpack_from('<I', x)[0] == typ:
+            m = n + 1
+            while m < len(fields) and fields[m][0] != 'RDAT' and not (tag == 'RDMO' and fields[m][0] == 'RDSA'):
+                m += 1
+            fields.insert(m, (tag, b))
+            return
+    fields += [('RDAT', struct.pack('<IBBxx', typ, 0, 50)), (tag, b)]
+
+
 LIST_COUNT = {'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SPLO': 'SPCT'}
 LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8, 'XNAM': 12, ('SHOU', 'SNAM'): 12}   # (by type where it differs)
-ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL', 'TCLT')
-PACKED = {('EQUP', 'PNAM')}     # (…but packed into one field in these types)     # (fids lists held one form ID a field, not packed into one)
+ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL', 'TCLT', 'TNAM')
+PACKED = {('EQUP', 'PNAM'), ('MUSC', 'TNAM')}     # (…but packed into one field in these types)     # (fids lists held one form ID a field, not packed into one)
 
 
 def editable(rtype):
@@ -1145,6 +1374,8 @@ def decode(rtype, fields, name_of, key_of, text_of):
                 if off + struct.calcsize(fmt) > len(b):
                     continue
                 v = struct.unpack_from(fmt, b, off)[0]
+                if kind == 'color':
+                    v = _hex(v)
                 item = {'path': tag + '.' + name, 'label': label, 'kind': kind, 'value': v}
                 if kind in ('enum', 'flags'):
                     item['choices'] = [[k, n] for k, n in m[5].items()]
@@ -1193,6 +1424,14 @@ def decode(rtype, fields, name_of, key_of, text_of):
         elif kind == 'perkfx':
             out.append({'path': tag, 'label': label, 'kind': 'perkfx',
                         'value': [_perkfx_decode(sec, n, key_of, name_of) for n, sec in enumerate(_perk_sections(fields)[1])]})
+        elif kind == 'colors':
+            got = _colors_decode(spec, fields)
+            if got:
+                out.append({'path': tag, 'label': label, 'kind': 'colors', 'rows': list(got[0]), 'cols': list(got[1]),
+                            'value': got[2]})
+        elif kind == 'entries':
+            out.append({'path': tag, 'label': label, 'kind': 'list', 'value': _entries_decode(spec, fields, key_of, name_of),
+                        'columns': [[n, lab, mk] for n, _f, _o, lab, mk in spec[4]]})
         elif kind == 'smquests':
             out.append({'path': tag, 'label': label, 'kind': 'smquests',
                         'value': [dict(r, quest=[key_of(r['quest']), name_of(r['quest'])]) for r in _sm_quests(fields)[0]]})
@@ -1260,6 +1499,9 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             if t == tag:
                 fields[n] = (tag, b)
                 return
+        if rtype == 'REGN' and tag in REGN_SECTION:
+            _regn_insert(fields, tag, b)
+            return
         fields.insert(where(tag), (tag, b))
     if changes.get('_only'):
         keep = set(changes['_only'])
@@ -1292,7 +1534,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             if cur is None:
                 raise ValueError('%s has no %s to change.' % (rtype, tag))
             b = bytearray(cur)
-            v = fid_of(value) if kind == 'fid' else (float(value) if fmt.endswith('f') else int(value))
+            v = (fid_of(value) if kind == 'fid' else _unhex(value) if kind == 'color'
+                 else float(value) if fmt.endswith('f') else int(value))
             struct.pack_into(fmt, b, off, v)
             put(tag, bytes(b))
         elif spec[2] == 'lstring':
@@ -1305,7 +1548,7 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             else:
                 fields = [(t, b) for t, b in fields if t != tag]
         elif spec[2] == 'fid':
-            if value or (rtype, tag) in KEEP_ZERO:
+            if value or ((rtype, tag) in KEEP_ZERO and any(t == tag for t, _b in fields)):
                 put(tag, struct.pack('<I', fid_of(value) if value else 0))
             else:
                 fields = [(t, b) for t, b in fields if t != tag]
@@ -1341,6 +1584,12 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
                 fields[s0:s1] = [f for n, row in enumerate(value) for f in _stage_encode(row, stages, fid_of, text_bytes)]
             else:
                 fields[o0:o1] = [f for row in value for f in _objective_encode(row, objectives, fid_of, text_bytes)]
+        elif spec[2] == 'colors':
+            _colors_apply(spec, fields, value)
+        elif spec[2] == 'entries':
+            old = next((b for t, b in fields if t == tag), None)
+            if old is not None or value:    # (none there and none given: nothing added)
+                put(tag, _entries_encode(spec, old or b'', value, fid_of))
         elif spec[2] == 'perkfx':
             start, secs, end = _perk_sections(fields)
             fields[start:end] = [f for row in value for f in _perkfx_encode(row, secs, fid_of)]

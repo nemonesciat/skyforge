@@ -1,459 +1,247 @@
-"""New dungeon: rooms and halls laid out on the game's 256-unit tile grid and built from a kit's own pieces, learnt from
-the game's dungeons (owner, 29 Nov 2026: generators — surveys first, then furnishing, dungeons, towns).
+"""New dungeon: put together from sections of the game's own dungeons (dunlearn.py learns them: rooms and passages
+of every style, with their openings and what stood across each one), joined only where both sides are what the game
+had there, so every joint is one of the game's own; every opening left at the end is closed with a section that ends
+there (a dead end, a cap), or the branch is taken back. Nothing placed may cut into what's placed already.
 
-Learning (learn(), cached per load order in cache/dungeon-<hash>.json): every interior of the load order is read for
-the modular pieces under meshes\\dungeons\\<kit>\\<family>\\ (Nordic: smrooms, bgrooms, smhalls…) whose footprint is one
-tile (OBND rounded to 64 = -128..128 both ways), standing level, unscaled. For each piece placed:
-  sigs    its signature: for each of its own sides (east, north, west, south in its own frame) the family of the piece
-          standing one tile away at a quarter turn from it, or '-' — a wall is three of its room's family and '-', a
-          straight hall '-', hall, '-', hall; counted over every placement (measured: 92% of a big room's middle pieces
-          have all four neighbours, walls three, inner corners two, hall end caps one)
-  pairs   which piece stands on which of its sides, turned how far from it (the game's own combinations: wall styles that
-          go together)
-  dz      floor heights between families (a big room's pieces stand 384 below a small hall's)
-  doors   load doors at a dead end (one neighbour): where, in the dead end's frame, and which door
-  lights  the kit's lights (LIGH) and how many a tile, how high over the floor
-Making (plan()): rooms (rectangles of tiles of a room family) joined by straight halls (a hall family), every tile
-apart from the others but where they join; each tile's signature is matched to a piece that the game has with that
-signature (turned to fit), preferring pieces the game puts next to the ones chosen already; an entrance hall ending
-in a dead end with the kit's load door; lights in the rooms at the game's height and density.
-Not yet: kits whose modules aren't one tile (Dwemer, caves, Imperial halls), halls that turn, stairs, more levels."""
+Settings (plan()):
+  size        how many rooms (passages aside): small 4, medium 8, large 14, huge 22
+  sprawl      0 one long way through … 1 branching everywhere (which opening grows next)
+  complexity  0 rooms with one way on … 1 rooms with many (more side branches and dead ends)
+  climb       0 level … 1 up and down a lot (sections that rise or fall, shafts)
+  loot        0 none … 1 as the game has it … 2 more treasure rooms
+  danger      0 none … 1 as the game has it … 2 more traps and a boss chamber at the far end
+  water       0 none … 1 the deepest parts flooded … 2 most of it
+  contents    'game' (each section's own: furniture, containers, people), 'furnish' (left for Furnish this room,
+              by the room's kind), 'empty' (the architecture, doors and lights only)
+The result: items to place, rooms (each section that isn't a passage: its kind, outline and middle), the entrance,
+the water height, joints (for the leak check), counts."""
 import collections
-import hashlib
 import json
 import math
 import os
 import random
-import struct
-import time
 
-import survey
+import dunlearn
 
-VERSION = 1
-TILE = 256.0
-SIDES = ((1, 0), (0, 1), (-1, 0), (0, -1))     # (east, north, west, south: a piece's own frame, in tiles)
-MIN_SEEN = 2                                    # (a signature seen fewer times than this isn't trusted)
-LABELS = {'nordic': 'Nordic tomb', 'imperial': 'Imperial fort', 'dwemer': 'Dwemer ruin', 'riften': 'Ratway',
-          'mines': 'Mine', 'caves\\green': 'Cave', 'caves\\ice': 'Ice cave', 'ship': 'Ship', 'falmer': 'Falmer hive'}
-SIZES = {'small': 3, 'medium': 5, 'large': 8}   # (rooms)
+SIZES = {'small': 4, 'medium': 8, 'large': 14, 'huge': 22}
+OVERLAP = -40.0             # (two sections' pieces may touch, or meet by up to this much, never more)
+KIND_LABEL = dunlearn.KIND_LABEL
 
 
-def _kit_of(m):
-    """(kit, family) of a model path under dungeons\\ (caves are two folders deep), else (None, None)."""
-    parts = m.split('\\')
-    if len(parts) < 4 or parts[0] != 'dungeons':
-        return None, None
-    if parts[1] == 'caves':
-        return (('caves\\' + parts[2], parts[3]) if len(parts) >= 5 else (None, None))
-    return parts[1], parts[2]
+def _yaw(theta, v):
+    """A vector turned theta the game's way (clockwise seen from above)."""
+    c, s = math.cos(theta), math.sin(theta)
+    return (c * v[0] + s * v[1], -s * v[0] + c * v[1], v[2])
 
 
-def _world(lx, ly, rz):
-    """A point in a thing's own frame, turned rz (the game turns clockwise), as a world offset."""
-    return lx * math.cos(rz) + ly * math.sin(rz), -lx * math.sin(rz) + ly * math.cos(rz)
+def _turn(theta, rot):
+    """A thing's turn (rx, ry, rz) after turning it theta more about the upright."""
+    if abs(rot[0]) < 1e-6 and abs(rot[1]) < 1e-6:
+        return (0.0, 0.0, rot[2] + theta)
+    Z = dunlearn.rotm(0, 0, theta)
+    R = dunlearn.rotm(*rot)
+    M = tuple(tuple(sum(Z[i][k] * R[k][j] for k in range(3)) for j in range(3)) for i in range(3))
+    return dunlearn.euler(M)
 
 
-def _quarter(a):
-    """A turn as whole quarters (0..3), or None when it isn't one."""
-    q = a / (math.pi / 2)
-    return int(round(q)) % 4 if abs(q - round(q)) < 0.01 else None
+class Style:
+    """A style's sections, with their openings filed by what they need across them."""
+
+    def __init__(self, S):
+        self.S = S
+        self.sections = S['sections']
+        self.boxes = S['pieces']
+        self.local = {}                                 # (section: its piece boxes in its own frame)
+        self.need = collections.defaultdict(list)       # (my base, base across, T): [(section, socket)]
+        for si, sec in enumerate(self.sections):
+            for k, (pi, other, lx, ly, dz, t, _w) in enumerate(sec['sockets']):
+                self.need[(sec['parts'][pi][0], other, (lx, ly, dz, t))].append((si, k))
+
+    def fits(self, si, k):
+        """[(section, socket)] that can stand across a section's opening: their piece is what the game had across
+        it, they had this one across theirs, at exactly the place."""
+        sec = self.sections[si]
+        pi, other, lx, ly, dz, t, _w = sec['sockets'][k]
+        mine = sec['parts'][pi][0]
+        return self.need.get((other, mine, dunlearn.inverse((lx, ly, dz, t))), [])
 
 
-# ---------- learning ----------
+class Placed:
+    __slots__ = ('si', 'theta', 't', 'open', 'joined', 'boxes', 'parent', 'kind', 'lo', 'hi')
 
-def learn(gd, progress=None, limit=None, skip_plugin=None):
-    """Every interior of the load order (but what skip_plugin, the plugin being made, has) read for its kits."""
-    t0 = time.time()
-    skip = gd.names.index(skip_plugin.lower()) if skip_plugin and skip_plugin.lower() in gd.names else None
-    desc, tiles = {}, {}
+    def __init__(self, si, theta, t):
+        self.si, self.theta, self.t = si, theta, t
+        self.open, self.joined, self.boxes, self.parent, self.kind = set(), {}, None, None, None
+        self.lo = self.hi = None
 
-    def d(b):
-        if b not in desc:
-            try:
-                t, _e, _n, m = gd.describe(b)
-            except Exception:
-                t, m = '', ''
-            desc[b] = (t, survey._norm(m))
-        return desc[b]
 
-    def tile(b):
-        """(z1, z2) when the base is one tile across, else None."""
-        if b not in tiles:
-            tiles[b] = None
-            f = gd.fields(b).get('OBND')
-            if f and len(f) == 12:
-                x1, y1, z1, x2, y2, z2 = struct.unpack('<6h', f)
-                r = lambda v: int(round(v / 64.0)) * 64
-                if (r(x1), r(y1), r(x2), r(y2)) == (-128, -128, 128, 128):
-                    tiles[b] = (z1, z2)
-        return tiles[b]
+class Build:
+    def __init__(self, style, rng, opts):
+        self.st, self.rng, self.o = style, rng, opts
+        self.placed = []
+        self.budget = 900                               # (joins tried, at most: then this build gives up)
 
-    loc_kinds = survey.kinds_of(gd)
-    kits = {}
+    # ---- where things go ----
+    def world(self, P, part):
+        sec = self.st.sections[P.si]
+        p = _yaw(P.theta, part[1:4])
+        return ((p[0] + P.t[0], p[1] + P.t[1], p[2] + P.t[2]), _turn(P.theta, part[4:7]))
 
-    def kit_entry(k):
-        return kits.setdefault(k, {'cells': 0, 'tiles': 0, 'pieces': {}, 'pairs': collections.Counter(),
-                                   'dz': collections.defaultdict(collections.Counter), 'doors': collections.Counter(),
-                                   'lights': collections.Counter(), 'light_n': 0, 'light_h': [],
-                                   'kinds': collections.Counter(), 'cell_tiles': collections.Counter()})
-    cells = sorted(c for c in gd.interiors if skip is None or gd.forms[c][0] != skip)[:limit]
-    for n, c in enumerate(cells):
-        if progress and n % 20 == 0:
-            progress(n, len(cells), gd.edid(c) or '')
-        refs = [r for r in gd.refs(c) if r['base'] in gd.forms and r['pos'] and r['rot']
-                and (skip is None or gd.cell_refs[c][r['ref']][0] != skip)]
-        pieces, lights, doors = [], [], []
-        count = collections.Counter()
-        for r in refs:
-            t, m = d(r['base'])
-            if t == 'LIGH':
-                lights.append(r)
+    def _boxes(self, si, theta, t):
+        """The section's piece boxes, placed so (made once a section in its own frame, then turned and moved)."""
+        local = self.st.local.get(si)
+        if local is None:
+            local = self.st.local[si] = [dunlearn.Box(self.st.boxes[p[0]], p[1:4], p[4:7], p[7])
+                                         for p in self.st.sections[si]['parts']
+                                         if p[8] in ('s', 'd') and p[0] in self.st.boxes]
+        return [dunlearn.moved(b, theta, t) for b in local]
+
+    def _bounds(self, si, theta, t):
+        """The box round a section placed so (from its own box's corners)."""
+        b = self.st.sections[si]['box']
+        xs, ys = [], []
+        for x in (b[0], b[3]):
+            for y in (b[1], b[4]):
+                p = _yaw(theta, (x, y, 0))
+                xs.append(p[0] + t[0])
+                ys.append(p[1] + t[1])
+        return (min(xs), min(ys), b[2] + t[2]), (max(xs), max(ys), b[5] + t[2])
+
+    def _boxes_of(self, idx):
+        P = self.placed[idx]
+        if P.boxes is None:
+            P.boxes = self._boxes(P.si, P.theta, P.t)
+        return P.boxes
+
+    def _clear(self, si, theta, t, lo, hi, skip):
+        """Does a section placed so cut into nothing placed (but skip)? Pieces are only looked at where the boxes
+        round two sections meet."""
+        mine = None
+        for idx, Q in enumerate(self.placed):
+            if Q is None or idx == skip:
                 continue
-            if t == 'DOOR':
-                doors.append(r)
+            if any(lo[k] + 40 > Q.hi[k] or Q.lo[k] + 40 > hi[k] for k in range(3)):
                 continue
-            if t not in survey.ARCH_TYPES:
-                continue
-            kit, fam = _kit_of(m)
-            if not kit or abs(r['rot'][0]) > 1e-3 or abs(r['rot'][1]) > 1e-3 or abs(r['scale'] - 1) > 1e-3:
-                continue
-            if not tile(r['base']):
-                continue
-            pieces.append((r, kit, fam))
-            count[kit] += 1
-        if not pieces:
-            continue
-        main = count.most_common(1)[0][0]
-        K = kit_entry(main)
-        K['cells'] += 1
-        K['cell_tiles'][gd.key(c)] = count[main]
-        loc = gd.fields(c).get('XLCN')
-        lf = gd.to_global(gd.forms[c][0], struct.unpack('<I', loc)[0]) if loc and len(loc) == 4 else None
-        K['kinds']['+'.join(loc_kinds.get(lf) or []) or 'none'] += 1
-        at = collections.defaultdict(list)
-        for p in pieces:
-            r = p[0]
-            at[(round(r['pos'][0] / 32), round(r['pos'][1] / 32))].append(p)
-        dead = []
-        for r, kit, fam in pieces:
-            E = kit_entry(kit)
-            E['tiles'] += 1
-            rz = r['rot'][2]
-            sig, nb = [], []
-            for i, (sx, sy) in enumerate(SIDES):
-                wx, wy = _world(sx * TILE, sy * TILE, rz)
-                got = None
-                for o in at.get((round((r['pos'][0] + wx) / 32), round((r['pos'][1] + wy) / 32)), ()):
-                    q = _quarter(o[0]['rot'][2] - rz)
-                    if q is not None and o[1] == kit and abs(o[0]['pos'][2] - r['pos'][2]) < 400:
-                        got = o
-                        E['pairs'][(gd.key(r['base']), i, gd.key(o[0]['base']), q)] += 1
-                        E['dz'][(fam, o[2])][int(round(o[0]['pos'][2] - r['pos'][2]))] += 1
-                        break
-                sig.append(got[2] if got else '-')
-                nb.append(got)
-            pe = E['pieces'].setdefault(gd.key(r['base']), {'fam': fam, 'n': 0, 'sigs': collections.Counter(),
-                                                            'model': d(r['base'])[1], 'z': tile(r['base'])})
-            pe['n'] += 1
-            pe['sigs']['|'.join(sig)] += 1
-            if kit == main and sum(1 for s in sig if s != '-') == 1:
-                dead.append(r)
-        # (load doors at a dead end: where, in its frame)
-        for dr in doors:
-            f = gd.plugins[gd.cell_refs[c][dr['ref']][0]].fields(gd.cell_refs[c][dr['ref']][1])
-            if 'XTEL' not in f:
-                continue
-            best = min(dead, key=lambda r: math.hypot(r['pos'][0] - dr['pos'][0], r['pos'][1] - dr['pos'][1]),
-                       default=None)
-            if best is None or math.hypot(best['pos'][0] - dr['pos'][0], best['pos'][1] - dr['pos'][1]) > 200:
-                continue
-            dx, dy = dr['pos'][0] - best['pos'][0], dr['pos'][1] - best['pos'][1]
-            lx, ly = survey._local(dx, dy, best['rot'][2])
-            dz = dr['pos'][2] - best['pos'][2]
-            turn = int(round(math.degrees(survey._wrap(dr['rot'][2] - best['rot'][2])) / 5.0)) * 5
-            K['doors'][(gd.key(best['base']), gd.key(dr['base']), int(round(lx / 4)) * 4, int(round(ly / 4)) * 4,
-                        int(round(dz / 4)) * 4, turn)] += 1
-        # (lights: which, how many a tile, how high over the floor of the piece under them)
-        for lr in lights:
-            K['lights'][gd.key(lr['base'])] += 1
-            K['light_n'] += 1
-            near = min((p for p in pieces if p[1] == main),
-                       key=lambda p: math.hypot(p[0]['pos'][0] - lr['pos'][0], p[0]['pos'][1] - lr['pos'][1]))
-            if math.hypot(near[0]['pos'][0] - lr['pos'][0], near[0]['pos'][1] - lr['pos'][1]) < 182 and \
-                    len(K['light_h']) < 4000:
-                K['light_h'].append(lr['pos'][2] - near[0]['pos'][2])
-    out = {'version': VERSION, 'seconds': round(time.time() - t0, 1), 'cells': len(cells), 'kits': {}}
-    for k, K in kits.items():
-        if K['tiles'] < 200:
-            continue
-        hs = sorted(K['light_h'])
-        out['kits'][k] = {
-            'cells': K['cells'], 'tiles': K['tiles'],
-            'pieces': {b: {'fam': p['fam'], 'n': p['n'], 'model': p['model'], 'z': p['z'],
-                           'sigs': {s: v for s, v in p['sigs'].items() if v >= MIN_SEEN}}
-                       for b, p in K['pieces'].items() if p['n'] >= MIN_SEEN},
-            'pairs': ['%s|%d|%s|%d|%d' % (a, i, b, q, v) for (a, i, b, q), v in K['pairs'].items() if v >= MIN_SEEN],
-            'dz': {'%s|%s' % fa: v.most_common(1)[0][0] for fa, v in K['dz'].items() if sum(v.values()) >= 10},
-            'doors': [list(key) + [v] for key, v in K['doors'].most_common(40)],
-            'lights': dict(K['lights'].most_common(12)),
-            'light_per_tile': round(K['light_n'] / max(1, sum(K['cell_tiles'].values())), 4),
-            'light_h': hs[len(hs) // 2] if hs else 200,
-            'kinds': dict(K['kinds'].most_common(6)),
-            'style_cells': [c for c, _n in K['cell_tiles'].most_common(5)]}
-    return out
-
-
-def cache_name(gd, skip_plugin=None):
-    h = hashlib.sha1()
-    for p in gd.plugins:
-        name = os.path.basename(p.path)
-        if skip_plugin and name.lower() == skip_plugin.lower():
-            continue
-        try:
-            st = os.stat(p.path)
-            h.update(('%s|%d|%d;' % (name.lower(), st.st_size, int(st.st_mtime))).encode('utf-8'))
-        except OSError:
-            h.update(name.lower().encode('utf-8'))
-    h.update(b'v%d' % VERSION)
-    return 'dungeon-%s.json' % h.hexdigest()[:16]
-
-
-def cached(gd, folder, skip_plugin=None):
-    try:
-        with open(os.path.join(folder, cache_name(gd, skip_plugin)), encoding='utf-8') as fh:
-            got = json.load(fh)
-        return got if got.get('version') == VERSION else None
-    except (OSError, ValueError):
-        return None
-
-
-def save(gd, folder, got, skip_plugin=None):
-    os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, cache_name(gd, skip_plugin))
-    with open(path + '.part', 'w', encoding='utf-8') as fh:
-        json.dump(got, fh, separators=(',', ':'))
-    os.replace(path + '.part', path)
-
-
-# ---------- what a kit can build ----------
-
-def families(K):
-    """(room families, hall families) a kit has enough pieces for: a room family has a middle (four of its own), a
-    wall (three and '-') and a corner (two side by side and '-' '-'); a hall family a straight piece ('-' it '-' it)
-    and a dead end (one of its own)."""
-    # (by how its placements are shaped, and how tall its pieces stand: rooms and halls have ceilings; platforms,
-    # rubble and clutter (under 210 high) and pits (mostly odd shapes) are parts of rooms, not rooms)
-    shapes = collections.defaultdict(collections.Counter)
-    heights = collections.defaultdict(list)
-    for p in K['pieces'].values():
-        for s, n in p['sigs'].items():
-            shapes[p['fam']][_shape(s, p['fam'])] += n
-        heights[p['fam']] += [p['z'][1] - p['z'][0]] * p['n']
-    rooms, halls = [], []
-    for fam, c in shapes.items():
-        tot = float(sum(c.values()))
-        hs = sorted(heights[fam])
-        if not hs or hs[len(hs) // 2] < 240 or tot < 50:
-            continue
-        if (c['mid'] + c['wall'] + c['corner']) / tot >= 0.5 and c['mid'] / tot >= 0.1 and c['wall'] and c['corner']:
-            rooms.append(fam)
-        elif (c['straight'] + c['end']) / tot >= 0.35 and c['mid'] / tot < 0.1 and c['straight'] and c['end']:
-            halls.append(fam)
-    return sorted(rooms), sorted(halls)
-
-
-def _shape(sig, fam):
-    s = sig.split('|')
-    own = [x == fam for x in s]
-    none = [x == '-' for x in s]
-    if all(own):
-        return 'mid'
-    if sum(own) == 3 and sum(none) == 1:
-        return 'wall'
-    if sum(own) == 2 and sum(none) == 2 and any(own[i] and own[(i + 1) % 4] for i in range(4)):
-        return 'corner'
-    if sum(own) == 2 and sum(none) == 2:
-        return 'straight'
-    if sum(own) == 1 and sum(none) == 3:
-        return 'end'
-    return 'other'
-
-
-_KITS = {}
-
-
-def kits(data):
-    """[{id, label, rooms, halls, cells}] of the kits a dungeon can be made from: rooms and halls, and a few layouts
-    tried that every tile found a piece for (the Ice cave's halls are two tiles long: not yet)."""
-    if id(data) in _KITS:
-        return _KITS[id(data)][1]
-    out = []
-    for k, K in sorted(data.get('kits', {}).items(), key=lambda kv: -kv[1]['tiles']):
-        rooms, halls = families(K)
-        if not (rooms and halls):
-            continue
-        ok = 0
-        for seed in range(6):
-            P = Plan(K, random.Random(seed))
-            P.layout(3, rooms)
-            ok += P.choose() is None
-        if ok >= 3:
-            out.append({'id': k, 'label': LABELS.get(k, k.split('\\')[-1].title()), 'rooms': rooms, 'halls': halls,
-                        'cells': K['cells']})
-    _KITS.clear()
-    _KITS[id(data)] = (data, out)
-    return out
-
-
-# ---------- making ----------
-
-class Plan:
-    def __init__(self, K, rng):
-        self.K, self.rng = K, rng
-        self.rooms_f, self.halls_f = families(K)
-        self.tiles = {}             # (x, y): family
-        self.rects = []             # (x0, y0, w, h, family)
-        self.halls = []             # [(x, y) …] a hall's tiles, from its room outwards
-        self.entrance = None        # (the entrance hall's dead end tile, and the direction out)
-        self.pairs = collections.Counter()
-        for s in K['pairs']:
-            a, i, b, q, v = s.rsplit('|', 4)
-            self.pairs[(a, int(i), b, int(q))] = int(v)
-        self._roles()
-
-    # (rooms and halls)
-    def _free(self, cells, allow=()):
-        """None of these tiles taken, nor next to a taken one (but the tiles in allow)."""
-        for x, y in cells:
-            for dx in (-1, 0, 1):
-                for dy in (-1, 0, 1):
-                    t = (x + dx, y + dy)
-                    if t in self.tiles and t not in allow:
+            if mine is None:
+                mine = self._boxes(si, theta, t)
+            for b in mine:
+                for o in self._boxes_of(idx):
+                    if dunlearn.touch(b, o, OVERLAP):
                         return False
         return True
 
-    def _room(self, x0, y0, w, h, fam):
-        self.rects.append((x0, y0, w, h, fam))
-        for x in range(x0, x0 + w):
-            for y in range(y0, y0 + h):
-                self.tiles[(x, y)] = fam
+    def place(self, si, theta, t, parent=None):
+        """Put a section down if it cuts into nothing placed (but the one it joins); its index, or None."""
+        if self.budget <= 0:
+            return None
+        self.budget -= 1
+        lo, hi = self._bounds(si, theta, t)
+        if not self._clear(si, theta, t, lo, hi, parent[0] if parent else None):
+            return None
+        P = Placed(si, theta, t)
+        P.lo, P.hi = lo, hi
+        P.open = set(range(len(self.st.sections[si]['sockets'])))
+        P.kind = self.st.sections[si]['kind']
+        idx = len(self.placed)
+        self.placed.append(P)
+        if parent:
+            pidx, pk, k = parent
+            P.parent = (pidx, pk)
+            P.open.discard(k)
+            P.joined[k] = (pidx, pk)
+            self.placed[pidx].open.discard(pk)
+            self.placed[pidx].joined[pk] = (idx, k)
+        return idx
 
-    def layout(self, n_rooms, room_fams):
-        rng = self.rng
-        hall = self.halls_f[0]
-        w, h = rng.randint(3, 5), rng.randint(3, 5)
-        self._room(0, 0, w, h, rng.choice(room_fams))
-        # (the way in: a hall out of the first room's south wall, ending where the door stands)
-        ex = rng.randint(1, w - 2)
-        ln = rng.randint(2, 3)
-        cells = [(ex, -1 - k) for k in range(ln)]
-        self.halls.append(cells)
-        for c in cells:
-            self.tiles[c] = hall
-        self.entrance = (cells[-1], (0, -1))
+    def attach(self, pidx, pk, si, k):
+        """Section si joined by its opening k to placed pidx's opening pk, where the game had them (or None)."""
+        A = self.placed[pidx]
+        sa = self.st.sections[A.si]
+        pi, _other, lx, ly, dz, turn, _w = sa['sockets'][pk]
+        part = sa['parts'][pi]
+        (wx, wy, wz), (_rx, _ry, wrz) = self.world(A, part)
+        # (where the piece across stood: in the frame of this one)
+        ox, oy, _ = _yaw(wrz, (lx, ly, 0))
+        pos = (wx + ox, wy + oy, wz + dz)
+        yaw = wrz + math.radians(turn)
+        sb = self.st.sections[si]
+        q = sb['parts'][sb['sockets'][k][0]]
+        theta = yaw - q[6]
+        qp = _yaw(theta, q[1:4])
+        t = (pos[0] - qp[0], pos[1] - qp[1], pos[2] - qp[2])
+        return self.place(si, theta, t, (pidx, pk, k))
+
+    def remove(self, idx):
+        """Take a placed section back (a leaf: joined to its parent only); its parent's opening opens again."""
+        P = self.placed[idx]
+        for k, (j, jk) in P.joined.items():
+            self.placed[j].joined.pop(jk, None)
+            self.placed[j].open.add(jk)
+        self.placed[idx] = None
+
+    # ---- choosing ----
+    def weight(self, si):
+        sec = self.st.sections[si]
+        o = self.o
+        n = len(sec['sockets'])
+        w = 1.0
+        w *= 1.0 + o['complexity'] * max(0, n - 2) * 0.8
+        if n == 1:
+            w *= 0.25 + 0.6 * o['complexity']
+        span = sec['box'][5] - sec['box'][2]
+        rise = max(abs(s[4]) for s in sec['sockets'])
+        tall = min(1.0, (span - 300) / 900.0) if span > 300 else 0.0
+        w *= (1.0 + 4.0 * o['climb'] * max(tall, min(1.0, rise / 256.0))) if o['climb'] > 0.05 else (1.0 - 0.8 * max(tall, min(1.0, rise / 256.0)))
+        kinds = sec['kinds']
+        if 'treasure' in kinds:
+            w *= 0.3 + 0.7 * o['loot']
+        if 'trap' in kinds:
+            w *= 0.3 + 0.7 * o['danger']
+        if 'boss' in kinds:
+            w *= 0.05                                   # (one, at the end: placed by its own step)
+        if 'entrance' in kinds:
+            w *= 0.15                                   # (doors further in lead to other cells: few)
+        return max(w, 1e-4)
+
+    def rooms(self):
+        return sum(1 for P in self.placed if P and P.kind not in ('passage', 'dead end'))
+
+    def grow(self, target):
+        st, rng = self.st, self.rng
+        starts = [i for i, s in enumerate(st.sections) if 'entrance' in s['kinds'] and 1 <= len(s['sockets']) <= 2]
+        if not starts:
+            starts = [i for i, s in enumerate(st.sections) if len(s['sockets']) <= 2]
+        self.place(rng.choice(starts), 0.0, (0.0, 0.0, 0.0))
+        self.entrance = 0
         tries = 0
-        while len(self.rects) < n_rooms and tries < 400:
+        while self.rooms() < target and tries < target * 40 and self.budget > 0:
             tries += 1
-            x0, y0, rw, rh, _f = rng.choice(self.rects)
-            side = rng.randrange(4)
-            dx, dy = SIDES[side]
-            ln = rng.randint(2, 5)
-            nw, nh = rng.randint(3, 6), rng.randint(3, 6)
-            fam = rng.choice(room_fams)
-            if side in (0, 2):              # (east or west: the hall runs along x from a non-corner wall tile)
-                y = rng.randint(y0 + 1, y0 + rh - 2)
-                x = x0 + rw if side == 0 else x0 - 1
-                hall_cells = [(x + dx * k, y) for k in range(ln)]
-                ny0 = rng.randint(y - nh + 2, y - 1)
-                nx0 = hall_cells[-1][0] + 1 if side == 0 else hall_cells[-1][0] - nw
+            opens = [(i, k) for i, P in enumerate(self.placed) if P for k in P.open]
+            if not opens:
+                break
+            # (sprawl: a random opening, else the newest: one long way)
+            if rng.random() < self.o['sprawl']:
+                pidx, pk = rng.choice(opens)
             else:
-                x = rng.randint(x0 + 1, x0 + rw - 2)
-                y = y0 + rh if side == 1 else y0 - 1
-                hall_cells = [(x, y + dy * k) for k in range(ln)]
-                nx0 = rng.randint(x - nw + 2, x - 1)
-                ny0 = hall_cells[-1][1] + 1 if side == 1 else hall_cells[-1][1] - nh
-            room_cells = [(a, b) for a in range(nx0, nx0 + nw) for b in range(ny0, ny0 + nh)]
-            # (the hall touches its two rooms only at its ends; the new room touches nothing else)
-            start = (hall_cells[0][0] - dx, hall_cells[0][1] - dy)
-            if not self._free(hall_cells, allow={start} | {t for t in self.tiles if self._in_rect(t, x0, y0, rw, rh)}):
+                pidx, pk = max(opens)
+            last = self.rooms() == target - 1
+            cands = st.fits(self.placed[pidx].si, pk)
+            if not cands:
+                self._close(pidx, pk)
                 continue
-            if not self._free(room_cells, allow=set()):
-                continue
-            self._room(nx0, ny0, nw, nh, fam)
-            for c in hall_cells:
-                self.tiles[c] = hall
-            self.halls.append(hall_cells)
-        return len(self.rects)
-
-    @staticmethod
-    def _in_rect(t, x0, y0, w, h):
-        return x0 <= t[0] < x0 + w and y0 <= t[1] < y0 + h
-
-    # (pieces)
-    def sig(self, t):
-        return [self.tiles.get((t[0] + sx, t[1] + sy), '-') for sx, sy in SIDES]
-
-    def candidates(self, t, only=None):
-        """[(base, q, how often the game has it so)] for a tile: pieces of its family whose signature, turned q
-        quarters (clockwise), is the tile's."""
-        fam, W = self.tiles[t], self.sig(t)
-        want = _shape('|'.join(W), fam)
-        out = []
-        for b, p in self.K['pieces'].items():
-            if p['fam'] != fam or (only and b not in only) or b not in self.whole:
-                continue
-            # (a piece for its own part only: the big room's middle piece also stands at an edge beside pits and
-            # pillars in the game, but it is no wall)
-            if want != 'other' and self.role.get(b) != want:
-                continue
-            for q in range(4):
-                local = '|'.join(W[(i - q) % 4] for i in range(4))
-                n = p['sigs'].get(local, 0)
-                if n >= MIN_SEEN and n / float(p['n']) >= 0.04:
-                    out.append((b, q, n * n / float(p['n'])))
-        return out
-
-    def _roles(self):
-        """Each piece's usual part (its commonest shape, odd ones aside), and the pieces that are whole: as tall as
-        their family's (a floor-only or ceiling-only layer is laid with others, not alone)."""
-        self.role, self.whole = {}, set()
-        heights = collections.defaultdict(list)
-        for b, p in self.K['pieces'].items():
-            heights[p['fam']] += [p['z'][1] - p['z'][0]] * p['n']
-        for b, p in self.K['pieces'].items():
-            c = collections.Counter()
-            for s, n in p['sigs'].items():
-                sh = _shape(s, p['fam'])
-                if sh != 'other':
-                    c[sh] += n
-            if c:
-                self.role[b] = c.most_common(1)[0][0]
-            hs = sorted(heights[p['fam']])
-            if p['z'][1] - p['z'][0] >= 0.7 * hs[len(hs) // 2]:
-                self.whole.add(b)
-
-    def choose(self):
-        """A piece for every tile (None when a tile has none: the layout can't be built)."""
-        order = sorted(self.tiles, key=lambda t: (abs(t[0]) + abs(t[1]), t))
-        doors = {d[0] for d in self.K['doors']}
-        self.chosen = {}
-        for t in order:
-            only = doors if self.entrance and t == self.entrance[0] else None
-            cs = self.candidates(t, only) or (self.candidates(t) if only else [])
-            if not cs:
-                return t
+            if len(opens) <= 1:
+                # (the only way on: never closed off before the dungeon is as big as asked)
+                cands = [c for c in cands if len(st.sections[c[0]]['sockets']) > 1] or cands
             ws = []
-            for b, q, n in cs:
-                w = n ** 0.7
-                fit = 0
-                for i, (sx, sy) in enumerate(SIDES):
-                    o = self.chosen.get((t[0] + sx, t[1] + sy))
-                    if o:
-                        li = (i + q) % 4       # (world side i is the piece's own side i + q)
-                        fit += self.pairs.get((b, li, o[0], (o[1] - q) % 4), 0)
-                ws.append(w * (1 + fit))
-            self.chosen[t] = cs[self._pick(ws)][:2]
-        return None
+            for si, k in cands:
+                w = self.weight(si)
+                if last and self.o['danger'] >= 1 and 'boss' in st.sections[si]['kinds']:
+                    w *= 4000.0
+                ws.append(w)
+            for _ in range(6):
+                si, k = cands[self._pick(ws)]
+                if self.attach(pidx, pk, si, k) is not None:
+                    break
 
     def _pick(self, ws):
         r = self.rng.random() * sum(ws)
@@ -463,73 +251,241 @@ class Plan:
                 return i
         return len(ws) - 1
 
-    def z_of(self, fam):
-        """A family's floor height, the first hall family's at 0."""
-        if fam == self.halls_f[0]:
-            return 0.0
-        dz = self.K['dz']
-        if '%s|%s' % (self.halls_f[0], fam) in dz:
-            return float(dz['%s|%s' % (self.halls_f[0], fam)])
-        if '%s|%s' % (fam, self.halls_f[0]) in dz:
-            return -float(dz['%s|%s' % (fam, self.halls_f[0])])
-        return 0.0
+    def _close(self, pidx, pk, depth=2):
+        """Close an opening with a section that ends there, or one more step and its end (depth); True when done."""
+        st = self.st
+        cands = st.fits(self.placed[pidx].si, pk)
+        ends = [c for c in cands if len(st.sections[c[0]]['sockets']) == 1]
+        self.rng.shuffle(ends)
+        ends.sort(key=lambda c: st.sections[c[0]]['n'])
+        for si, k in ends[:12]:
+            if self.attach(pidx, pk, si, k) is not None:
+                return True
+        if depth <= 0:
+            return False
+        twos = [c for c in cands if len(st.sections[c[0]]['sockets']) == 2]
+        self.rng.shuffle(twos)
+        for si, k in twos[:6]:
+            idx = self.attach(pidx, pk, si, k)
+            if idx is None:
+                continue
+            other = next(iter(self.placed[idx].open))
+            if self._close(idx, other, depth - 1):
+                return True
+            self.remove(idx)
+        return False
 
-    def items(self):
-        out = []
-        for (x, y), (b, q) in sorted(self.chosen.items()):
-            fam = self.tiles[(x, y)]
-            out.append({'base': b, 'p': [x * TILE, y * TILE, self.z_of(fam), 0.0, 0.0, q * math.pi / 2], 's': 1.0,
-                        'what': 'piece'})
-        # (the door at the entrance's dead end, where the game puts one at that piece)
-        t, _out = self.entrance
-        b, q = self.chosen[t]
-        rows = [d for d in self.K['doors'] if d[0] == b] or self.K['doors']
-        if rows:
-            _p, door, lx, ly, dz, turn, _n = max(rows, key=lambda d: d[6])
-            rz = q * math.pi / 2
-            wx, wy = _world(lx, ly, rz)
-            fam = self.tiles[t]
-            out.append({'base': door, 'p': [t[0] * TILE + wx, t[1] * TILE + wy, self.z_of(fam) + dz, 0.0, 0.0,
-                                            rz + math.radians(turn)], 's': 1.0, 'what': 'door'})
-        # (lights in the rooms, at the game's height and about its number a tile)
-        lights = self.K['lights']
-        if lights:
-            names = list(lights)
-            for x0, y0, w, h, fam in self.rects:
-                n = max(1, int(round(w * h * self.K['light_per_tile'])))
-                spots = [(a, b) for a in range(x0 + 1, x0 + w - 1) for b in range(y0 + 1, y0 + h - 1)] or \
-                    [(x0 + w // 2, y0 + h // 2)]
-                self.rng.shuffle(spots)
-                for a, b in spots[:n]:
-                    base = names[self._pick([lights[k] for k in names])]
-                    out.append({'base': base, 'p': [a * TILE, b * TILE, self.z_of(fam) + self.K['light_h'], 0.0, 0.0, 0.0],
-                                's': 1.0, 'what': 'light'})
-        return out
+    def close_all(self):
+        """Every opening closed, pruning back a branch that can't be: True when nothing is left open."""
+        for _ in range(400):
+            if self.budget <= 0:
+                return False
+            opens = [(i, k) for i, P in enumerate(self.placed) if P for k in P.open]
+            if not opens:
+                return True
+            pidx, pk = opens[0]
+            if self._close(pidx, pk):
+                continue
+            P = self.placed[pidx]
+            if pidx == self.entrance or len(P.joined) > 1:
+                # (it leads on elsewhere: try its other way of closing, then give up on this build)
+                return False
+            self.remove(pidx)
+        return False
 
 
-def plan(data, kit, size='medium', seed=0, rooms=None):
-    """{items: [{base, p, s, what}], rooms: [[x0, y0, x1, y1, z]] in world units, entrance: [x, y, z], counts} for a
-    new dungeon of a kit; tries other layouts (the seed's next ones) when a tile finds no piece."""
-    K = data['kits'].get(kit)
-    if not K:
-        raise ValueError('Skyforge has not learnt that kit.')
-    rf, hf = families(K)
-    if not rf or not hf:
-        raise ValueError('That kit has no rooms and halls Skyforge can put together yet.')
-    fams = [f for f in (rooms or rf) if f in rf] or rf
-    n = SIZES.get(size, 5)
-    for k in range(40):
-        P = Plan(K, random.Random(seed * 1000 + k))
-        P.layout(n, fams)
-        if P.choose() is None:
-            break
+def plan(data, style, size='medium', seed=0, sprawl=0.5, complexity=0.5, climb=0.3, loot=1.0, danger=1.0,
+         water=0.0, contents='game'):
+    S = data['styles'].get(style)
+    if not S:
+        raise ValueError('Skyforge has not learnt that style of dungeon.')
+    st = _style(S)
+    opts = {'sprawl': float(sprawl), 'complexity': float(complexity), 'climb': float(climb), 'loot': float(loot),
+            'danger': float(danger)}
+    target = SIZES.get(size, 8)
+    best = None
+    for k in range(30):
+        B = Build(st, random.Random(seed * 1000 + k), opts)
+        B.grow(target)
+        if B.close_all():
+            if best is None or abs(B.rooms() - target) < abs(best.rooms() - target):
+                best = B
+            if B.rooms() >= target * 0.75:
+                break
+    if best is None:
+        raise ValueError('No layout closed up from that style\'s pieces: try another seed or fewer rooms.')
+    return _result(best, st, opts, float(water), contents, seed)
+
+
+_STYLE = {}
+
+
+def _style(S):
+    if _STYLE.get('S') is not S:
+        _STYLE.clear()
+        _STYLE.update(S=S, st=Style(S))
+    return _STYLE['st']
+
+
+def _result(B, st, opts, water, contents, seed):
+    rng = random.Random(seed + 7)
+    items, rooms, joints = [], [], []
+    keep_c = min(1.0, opts['loot'])
+    keep_a = min(1.0, opts['danger'])
+    zs = []
+    seam_seen = set()
+    for idx, P in enumerate(B.placed):
+        if P is None:
+            continue
+        sec = st.sections[P.si]
+        B._boxes_of(idx)
+        polys = []
+        for part in sec['parts']:
+            role = part[8]
+            if role in ('f', 'c', 'a') and contents != 'game':
+                continue
+            if role == 'c' and rng.random() >= keep_c and 'boss' not in sec['kinds']:
+                continue
+            if role == 'a' and rng.random() >= keep_a and not ('boss' in sec['kinds'] and opts['danger'] > 0):
+                continue
+            pos, rot = B.world(P, part)
+            what = {'s': 'piece', 'd': 'piece', 'e': 'door', 'door': 'door', 'l': 'light', 'c': 'container',
+                    'a': 'actor', 'f': 'thing'}[role]
+            if role == 'e' and idx != B.entrance:
+                what = 'door'
+            items.append({'base': part[0], 'p': [round(v, 3) for v in pos] + [round(v, 6) for v in rot],
+                          's': part[7], 'what': what, 'entrance': role == 'e' and idx == B.entrance})
+            if role == 's' and part[0] in st.boxes:
+                bx = st.boxes[part[0]]
+                b = dunlearn.Box(bx, pos, rot, part[7])
+                polys.append([round(b.lo[0]), round(b.lo[1]), round(b.hi[0]), round(b.hi[1])])
+                zs.append(b.lo[2])
+        lo = [min(b.lo[q] for b in P.boxes) for q in range(3)] if P.boxes else list(P.t)
+        hi = [max(b.hi[q] for b in P.boxes) for q in range(3)] if P.boxes else list(P.t)
+        rooms.append({'id': 'r%d' % idx, 'kind': P.kind, 'label': KIND_LABEL.get(P.kind, P.kind), 'kinds': sec['kinds'],
+                      'rects': polys, 'bounds': [round(v) for v in lo[:2] + hi[:2]], 'z': round(lo[2]),
+                      'mid': [round((lo[0] + hi[0]) / 2), round((lo[1] + hi[1]) / 2), round(lo[2])],
+                      'from': sec['id'], 'passage': P.kind in ('passage', 'dead end')})
+        for k, (j, jk) in P.joined.items():
+            # (what closed this seam in the game, from this side: a door in the opening, a rock over the join)
+            for part in sec['sockets'][k][6]:
+                pos, rot = B.world(P, part)
+                key = (part[0], round(pos[0] / 8), round(pos[1] / 8), round(pos[2] / 8))
+                if key in seam_seen:
+                    continue
+                seam_seen.add(key)
+                items.append({'base': part[0], 'p': [round(v, 3) for v in pos] + [round(v, 6) for v in rot],
+                              's': part[7], 'what': 'door' if part[8] in ('door', 'e') else 'piece', 'entrance': False})
+            if idx < j:
+                sk = sec['sockets'][k]
+                part = sec['parts'][sk[0]]
+                (wx, wy, wz), (_a, _b, wrz) = B.world(P, part)
+                ox, oy, _ = _yaw(wrz, (sk[2], sk[3], 0))
+                joints.append({'a': idx, 'b': j, 'at': [round(wx + ox / 2, 1), round(wy + oy / 2, 1), round(wz + sk[4] / 2, 1)],
+                               'from': sec['id'], 'socket': k})
+    ent = next((i for i in items if i.get('entrance')), None)
+    e = B.placed[B.entrance]
+    B._boxes_of(B.entrance)
+    if ent:
+        x, y, z = ent['p'][:3]
+        # (a step in from the door, towards the middle of its section)
+        sec = st.sections[e.si]
+        cx = sum(b.c[0] for b in e.boxes) / max(1, len(e.boxes))
+        cy = sum(b.c[1] for b in e.boxes) / max(1, len(e.boxes))
+        d = math.hypot(cx - x, cy - y) or 1.0
+        entrance = [x + (cx - x) / d * 160, y + (cy - y) / d * 160, z]
     else:
-        raise ValueError('No layout could be built from that kit\'s pieces.')
-    items = P.items()
-    (ex, ey), (ox, oy) = P.entrance
-    z0 = P.z_of(P.tiles[(ex, ey)])
-    return {'items': items,
-            'rooms': [[x0 * TILE - 128, y0 * TILE - 128, (x0 + w) * TILE - 128, (y0 + h) * TILE - 128, P.z_of(f)]
-                      for x0, y0, w, h, f in P.rects],
-            'entrance': [ex * TILE - ox * 64, ey * TILE - oy * 64, z0],
-            'counts': dict(collections.Counter(i['what'] for i in items)), 'tiles': len(P.tiles), 'tries': k + 1}
+        entrance = list(e.t)
+    wz = None
+    if water > 0 and zs:
+        z0, z1 = min(zs), max(zs)
+        wz = round(z0 + min(1.0, water / 2.0) * (z1 - z0 + 1) + 60, 1)
+    counts = collections.Counter(i['what'] for i in items)
+    placed = {i: {'from': st.sections[P.si]['id'], 'theta': P.theta, 't': list(P.t)} for i, P in enumerate(B.placed) if P}
+    return {'items': items, 'rooms': rooms, 'entrance': entrance, 'water': wz, 'joints': joints, 'placed': placed,
+            'counts': dict(counts), 'sections': sum(1 for P in B.placed if P),
+            'rooms_n': sum(1 for r in rooms if not r['passage'])}
+
+
+def kits(data):
+    """[{id, label, sections, cells, kinds}] of the styles a dungeon can be made from."""
+    out = []
+    for k, S in sorted(data.get('styles', {}).items(), key=lambda kv: -len(kv[1]['sections'])):
+        kinds = collections.Counter(s['kind'] for s in S['sections'])
+        out.append({'id': k, 'label': S.get('label', k), 'sections': len(S['sections']), 'cells': S['cells'],
+                    'kinds': dict(kinds)})
+    return out
+
+
+def style_cell(data, style):
+    """A game cell of the style to take the look from (lighting, sound): the one most of its sections came from."""
+    S = data['styles'].get(style) or {}
+    c = collections.Counter(s['cell'] for s in S.get('sections', []))
+    return [k for k, _n in c.most_common(5)]
+
+
+# ---------- the leak check at every joint (dunshell.py): nothing the game doesn't have ----------
+def check_joints(gd, data, style, got, shapes=None, radius=420.0, reach=1100.0):
+    """For each joint of a built dungeon: the walk round its seam (edges into nothing, nothing overhead), and the same
+    walk in the game cells both its sections came from. A leak of the build is the game's own when the same spot (in
+    that section's frame) leaks in its cell; any other is new. [{at, leaks, new: [(x, y, z, why)]}]."""
+    import dunshell
+    import survey
+    shapes = shapes or dunshell.Shapes(gd)
+    model = {}
+    kinds = ('STAT', 'MSTT', 'SCOL', 'DOOR')
+
+    def mdl(bkey):
+        if bkey not in model:
+            try:
+                model[bkey] = survey._norm(gd.describe(gd.from_key(bkey))[3])
+            except Exception:
+                model[bkey] = ''
+        return model[bkey]
+
+    def walk(things, at):
+        sh = dunshell.Shell()
+        for b, pos, rot, s in things:
+            if math.hypot(pos[0] - at[0], pos[1] - at[1]) < reach and mdl(b):
+                sh.add(shapes.get(mdl(b)), pos, rot, s)
+        start = dunshell.start_near(sh, at[0], at[1], at[2], 96)
+        return dunshell.check(sh, start, radius=radius)['leaks'] if start else None
+    S = data['styles'][style]
+    secs = {s['id']: s for s in S['sections']}
+    cells = {}
+
+    def game_things(cell_key):
+        if cell_key not in cells:
+            cell = gd.from_key(cell_key)
+            # (as the game starts: what's initially disabled isn't there yet, as it isn't in a build)
+            cells[cell_key] = [(gd.key(r['base']), r['pos'], r['rot'], r['scale']) for r in gd.refs(cell)
+                               if r['base'] in gd.forms and r['pos'] and r['rot'] and gd.describe(r['base'])[0] in kinds
+                               and not gd.cell_refs[cell][r['ref']][1].flags & 0x800]
+        return cells[cell_key]
+    built = [(i['base'], i['p'][:3], i['p'][3:6], i['s']) for i in got['items']
+             if gd.describe(gd.from_key(i['base']))[0] in kinds]
+    out = []
+    for j in got['joints']:
+        leaks = walk(built, j['at'])
+        if leaks is None:
+            out.append({'at': j['at'], 'leaks': 0, 'new': []})
+            continue
+        # (each side's game cell, with the build's leak points brought into it)
+        game = []
+        for side in (j['a'], j['b']):
+            P = got['placed'][side]
+            sec = secs[P['from']]
+
+            def to_game(p, P=P, sec=sec):
+                q = _yaw(-P['theta'], (p[0] - P['t'][0], p[1] - P['t'][1], p[2] - P['t'][2]))
+                return (q[0] + sec['o'][0], q[1] + sec['o'][1], q[2] + sec['o'][2])
+            g_at = to_game(j['at'])
+            g_leaks = walk(game_things(sec['cell']), g_at) or []
+            game.append((to_game, g_leaks))
+        new = []
+        for x, y, z, why in leaks:
+            if not any(any(math.hypot(gx - q[0], gy - q[1]) < 60 and abs(gz - q[2]) < 80 for gx, gy, gz, _w in gl)
+                       for to_game, gl in game for q in (to_game((x, y, z)),)):
+                new.append((x, y, z, why))
+        out.append({'at': j['at'], 'leaks': len(leaks), 'new': new})
+    return out

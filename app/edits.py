@@ -14,6 +14,9 @@
     land:   {'#' + cell key: {'h': [33*33 heights], 'c': colours or None, 'q': [4 quarters]}}  a cell's ground as it
             should be now (land.decode's shape, textures by key), for the game's cells and the mod's own worlds'
 
+    'props': {name: value} a reference's properties changed in its Reference card (owner, lock, enable parent, linked
+    refs…: refprops.py's names and shapes), on refs and new alike; a name missing keeps what the record has.
+
     link 'tel': {'door': door key (a game ref or a '+' one), 'p': [x, y, z, rx, ry, rz]} where it leads and where you
     arrive; None takes a link away.
 

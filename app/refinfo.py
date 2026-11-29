@@ -7,7 +7,7 @@ import struct
 
 import tes4
 
-LOCK_LEVELS = {0: 'Novice', 1: 'Apprentice', 25: 'Apprentice', 2: 'Adept', 50: 'Adept', 3: 'Expert', 75: 'Expert',
+LOCK_LEVELS = {0: 'Novice', 1: 'Novice', 25: 'Apprentice', 2: 'Adept', 50: 'Adept', 3: 'Expert', 75: 'Expert',
                4: 'Master', 100: 'Master', 5: 'Requires key', 255: 'Requires key'}
 BENCHES = {0: 'None', 1: 'Create object', 2: 'Smithing weapon', 3: 'Enchanting', 4: 'Enchanting experiment',
            5: 'Alchemy', 6: 'Alchemy experiment', 7: 'Smithing armour'}

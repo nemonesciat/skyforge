@@ -76,7 +76,8 @@ function refCards(c){
     c.count ? ['Count', c.count] : null,
     c.disabled ? ['Starts', 'disabled'] : null,
   ];
-  if (links.some(Boolean) || (c.linked && c.linked.length)){
+  // (refprops.js draws an editable one in its place)
+  if (typeof rfpDraw !== 'function' && (links.some(Boolean) || (c.linked && c.linked.length))){
     h += card('Reference', kv(links.filter(Boolean)) +
       (c.linked && c.linked.length ? '<div class="sub">Linked</div>' + formList(c.linked, f => f.keyword ? `<span class="cnt">${esc(f.keyword)}</span>` : '') : ''), 'hash');
   }

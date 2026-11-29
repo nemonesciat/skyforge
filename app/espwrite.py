@@ -31,6 +31,7 @@ import fidmap
 import home
 import hostos
 import land
+import localize
 import navmesh
 import plugintree
 import rooms
@@ -140,6 +141,7 @@ class Writer:
         self.rename_cells = {}      # {global CELL: editor ID} given to cells copied in (Play here names one for coc)
         self.retitle = {}           # {global CELL: name} likewise
         self.cell_props = {}        # {global CELL: cellprops changes} (the Cell properties card)
+        self.loc = None             # (a localized active file: localize.Saving)
 
     # ---------- which files this plugin needs ----------
 
@@ -746,8 +748,9 @@ class Writer:
             next_id = struct.unpack_from('<I', hedr, 8)[0] if len(hedr) >= 12 else 0x800
             flags = self.tree.header.flags
             if flags & tes4.LOCALIZED:
-                raise CantSave('%s is localized (its text is in Strings files), and Skyforge can\'t write those yet.'
-                               % self.name)
+                # (its text comes back from its strings files into the tree, and goes out again at the end with its
+                # string IDs kept: localize.Saving)
+                self.loc = localize.Saving(self, gd.lang)
         else:
             old_head = None
             self.masters = [os.path.basename(gd.plugins[o].path) for o in sorted(need)]
@@ -872,6 +875,8 @@ class Writer:
         if self.light and next_id - 1 > LIGHT_LAST:
             raise CantSave('A light plugin (ESL) holds at most %d new records; this one would have %d.'
                            % (LIGHT_LAST - LIGHT_FIRST + 1, next_id - LIGHT_FIRST))
+        if self.loc:
+            self.loc.close()
         self._cell_tables()
         self._topic_counts()
         self.tree.header.flags = flags if self.exists else (tes4.LIGHT if self.light else 0)
@@ -1055,13 +1060,22 @@ class Writer:
             for chunk in self.tree.chunks():
                 f.write(chunk)
         self._check_written(tmp)
+        if self.loc:
+            try:
+                self.loc.prepare(os.path.join(home.BACKUPS, 'strings'))
+            except Exception as e:
+                if self.loc.pending:
+                    self.loc.pending.drop()
+                os.remove(tmp)
+                raise CantSave('The strings files of %s could not be written (%s): nothing was changed.' % (self.name, e))
         os.replace(tmp, self.path)
+        strings_got = self.loc.commit() if self.loc else None
         seq = self._write_seq()
         voices = self._write_voices()
         faces = self._write_facegen()
         return {'path': self.path, 'backup': backup, 'masters': self.masters, 'new': len(self.made),
                 'changed': len(self.changed), 'warnings': self.warnings, 'seq': seq, 'voices': voices,
-                'facegen': faces}
+                'facegen': faces, 'strings': strings_got}
 
     # ---------- FaceGen: the head the game draws for a character whose looks changed (the CK's Ctrl+F4) ----------
     facegen_play = False        # (Play here's plugin: what it writes over is kept to put back, nothing goes on the list)

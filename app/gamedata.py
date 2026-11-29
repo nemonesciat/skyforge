@@ -295,7 +295,7 @@ class GameData:
 
     def strings_of(self, i):
         if i not in self._strings:
-            self._strings[i] = strings.Strings(self.names[i], self.read_file, self.lang)
+            self._strings[i] = strings.Strings(self.names[i], strings.beside(self.plugins[i].path, self.read_file), self.lang)
         return self._strings[i]
 
     def text(self, i, record_type, field, raw, fid=None):

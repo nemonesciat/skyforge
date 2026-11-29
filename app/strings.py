@@ -18,10 +18,11 @@ TABLES = ('strings', 'dlstrings', 'ilstrings')
 
 # Fields whose ID lives in DLSTRINGS: descriptions, book text and the like. Dialogue's NAM1 in ILSTRINGS.
 _DL = {'DESC', 'CNAM'}          # (CNAM is a book's / quest log's text in the records that localize it)
-_DL_RECORDS = {('BOOK', 'DESC'), ('BOOK', 'CNAM'), ('QUST', 'CNAM'), ('MGEF', 'DNAM'), ('LSCR', 'DESC'),
+# (MGEF DNAM and LSCR DESC are in STRINGS: measured over the game's masters, see localize.py, which writes them)
+_DL_RECORDS = {('BOOK', 'DESC'), ('BOOK', 'CNAM'), ('QUST', 'CNAM'), ('RACE', 'DESC'), ('CLAS', 'DESC'),
                ('AVIF', 'DESC'), ('PERK', 'DESC'), ('SPEL', 'DESC'), ('SHOU', 'DESC'), ('ARMO', 'DESC'),
                ('WEAP', 'DESC'), ('SCRL', 'DESC'), ('ALCH', 'DESC'), ('BOOK', 'DNAM'), ('COLL', 'DESC'),
-               ('MESG', 'DESC'), ('NOTE', 'TNAM')}
+               ('MESG', 'DESC'), ('NOTE', 'TNAM'), ('AMMO', 'DESC')}
 _IL_RECORDS = {('INFO', 'NAM1')}
 
 
@@ -109,3 +110,17 @@ class Strings:
                     if t is not None:
                         break
         return t
+
+
+def beside(plugin_path, read_file):
+    """read_file looking first in the Strings folder beside the plugin itself (a plugin loaded from outside Data, or
+    one just written there), then wherever read_file looks."""
+    folder = os.path.dirname(plugin_path)
+
+    def read(rel):
+        p = os.path.join(folder, rel)
+        if os.path.isfile(p):
+            with open(p, 'rb') as f:
+                return f.read()
+        return read_file(rel)
+    return read

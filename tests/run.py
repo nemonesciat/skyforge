@@ -21,6 +21,7 @@ from test_linux import *    # noqa: E402,F401,F403  (Linux path logic on made-up
 from localize_tests import *    # noqa: E402,F401,F403 (localized plugins and translations)
 from views_tests import *          # noqa: E402,F401,F403  (dialogue views, region objects, previews)
 from land_tests import *           # noqa: E402,F401,F403  (land generation and shaping)
+from people_tests import *         # noqa: E402,F401,F403  (hair tint, faces in plain words, animations)
 
 GD = None
 

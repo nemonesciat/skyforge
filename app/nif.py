@@ -34,6 +34,7 @@ SLSF2_DOUBLE_SIDED = 1 << 4
 SLSF2_VERTEX_COLORS = 1 << 5
 SLSF1_EXTERNAL_EMITTANCE = 1 << 6       # glow from the world's lighting
 SLSF2_GLOW_MAP = 1 << 6
+SKIN_TINT, HAIR_TINT = 5, 6               # BSLightingShaderProperty shader types with a tint colour
 
 
 class NifError(ValueError):
@@ -349,6 +350,9 @@ def _lighting_shader(nif, r, t):
     b['emissive_mult'] = r.f32()
     r.u32()                                     # texture clamp mode
     b['alpha'] = r.f32()
+    if nif.bsver < 130 and b['shader_type'] in (HAIR_TINT, SKIN_TINT):
+        r.many('f', 8)                          # refraction, glossiness, specular colour (3), strength, lighting 1, 2
+        b['tint'] = r.many('f', 3)              # (the hair tint colour, or a scar's skin colour: the game multiplies by it)
     return b
 
 
@@ -579,6 +583,8 @@ def mesh_from_nif(data, max_verts=200000, placed=True):
                'alpha': 'fx' if fx else 'blend' if blend else 'test' if test else '', 'double': double}
         if glow:
             got['glow'] = glow
+        if sh and sh.get('shader_type') == HAIR_TINT and sh.get('tint'):
+            got['hair'] = [round(x, 3) for x in sh['tint']]     # (hair, brows, beard: the colour baked in; a person's own over it)
         c = d['colors']
         if vcol and c and len(c) == 4 * (len(v) // 3) and any(x < 0.98 for k, x in enumerate(c) if k % 4 != 3):
             got['c'] = [round(min(1.0, max(0.0, x)), 2) for k, x in enumerate(c) if k % 4 != 3]

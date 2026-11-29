@@ -30,8 +30,9 @@ function texture(path){
   return W.tex[path];
 }
 
-function material(tex, alpha, double, shaded, glow){
-  const k = tex + '|' + alpha + '|' + double + (shaded ? '|c' : '') + (glow ? '|g' + glow : '');
+// (tint: [r, g, b] the texture is multiplied by, as the game's hair shader does with a person's hair colour)
+function material(tex, alpha, double, shaded, glow, tint){
+  const k = tex + '|' + alpha + '|' + double + (shaded ? '|c' : '') + (glow ? '|g' + glow : '') + (tint ? '|t' + tint.join(',') : '');
   if (!tex && alpha === 'skin') return W.mats[k] = W.mats[k] || new T.MeshLambertMaterial({color: 0xc8a888});
   if (W.mats[k]) return W.mats[k];
   if (alpha === 'fx'){                        // (an effect: light rays, glows, mist: drawn as a soft added light, as the game does)
@@ -46,7 +47,7 @@ function material(tex, alpha, double, shaded, glow){
   if (shaded) m.vertexColors = true;          // (the shade baked into a model's corners: the game multiplies by it)
   if (alpha === 'test') m.alphaTest = 0.5;
   if (alpha === 'blend'){ m.transparent = true; m.depthWrite = false; if (!tex) m.opacity = 0.25; }
-  if (tex) texture(tex).then(t => { if (t){ m.map = t; m.color.set(0xffffff); m.needsUpdate = true; } });
+  if (tex) texture(tex).then(t => { if (t){ m.map = t; if (tint) m.color.setRGB(tint[0], tint[1], tint[2]); else m.color.set(0xffffff); m.needsUpdate = true; } });
   if (glow){                                  // (lit by its glow picture as the game lights it: brighter at night, nightview.js)
     m.emissiveIntensity = W.glowLevel || 0.35; (W.glowMats = W.glowMats || []).push(m);
     texture(glow).then(t => { if (t){ m.emissiveMap = t; m.emissive.set(0xffffff); m.needsUpdate = true; } });
@@ -64,8 +65,9 @@ function askMesh(path, tries){
   });
 }
 
-function model(path, tex){
-  const key = path + (tex ? '|' + tex : '');
+// (hair: a person's hair colour, for the shapes the mesh marks as hair (s.hair: the colour baked into it))
+function model(path, tex, hair){
+  const key = path + (tex ? '|' + tex : '') + (hair ? '|h' + hair.join(',') : '');
   if (!W.models[key]) W.models[key] = askMesh(path, 4).then(d => {
     const parts = [];
     for (const s of d.shapes || []){
@@ -78,7 +80,7 @@ function model(path, tex){
       g.setIndex(s.i);
       g.computeVertexNormals();
       g.computeBoundingBox();
-      parts.push([g, material(s.tex, s.alpha, s.double, shaded, s.glow), s.alpha === 'blend' || s.alpha === 'fx']);
+      parts.push([g, material(s.tex, s.alpha, s.double, shaded, s.glow, s.hair ? hair || s.hair : null), s.alpha === 'blend' || s.alpha === 'fx']);
     }
     return parts;
   }).catch(() => { delete W.models[key]; return []; });
@@ -86,13 +88,28 @@ function model(path, tex){
 }
 
 // a character or creature: every part of it (body, head, hair, apparel...), and how much bigger or smaller it is
-const ACTOR_Q = {};
+// (the face's hair, brows and beard tinted with their hair colour; ACTOR_LOOKS: whose face each one wears)
+const ACTOR_Q = {}, ACTOR_LOOKS = {};
 async function actorModel(bkey){
   if (!ACTOR_Q[bkey]) ACTOR_Q[bkey] = api('/api/actor?key=' + encodeURIComponent(bkey)).then(async d => {
-    const lists = await Promise.all((d.parts || []).map(p => model(p.model, p.tex)));
+    ACTOR_LOOKS[bkey] = d.looks || bkey;
+    const lists = await Promise.all((d.parts || []).map(p => model(p.model, p.tex, p.face ? d.hair : null)));
     return {parts: lists.flat(), scale: d.scale || 1};
   }).catch(() => ({parts: [], scale: 1}));
   return ACTOR_Q[bkey];
+}
+// a character's looks changed (its hair colour): everyone drawn with that face is drawn again
+function redrawActors(key){
+  const hit = Object.keys(ACTOR_Q).filter(k => k === key || ACTOR_LOOKS[k] === key);
+  for (const k of hit) delete ACTOR_Q[k];
+  if (!hit.length) return;
+  const keys = W.sel.map(x => x.userData.thing.key);
+  for (const g of [...W.byKey.values()]){
+    const t = g.userData.thing;
+    if (!(t.actor || A_ACTORS.has(t.type)) || !hit.includes(t.bkey || t.key)) continue;
+    W.group.remove(g); W.byKey.delete(t.key);
+    addThing(t, W.token).then(() => { if (keys.includes(t.key)) select(keys); });
+  }
 }
 // what stands in for a thing with nothing to draw: a post as tall as a person, so it can still be found and moved
 const STANDIN = new T.CylinderGeometry(14, 14, 128, 10).rotateX(Math.PI / 2).translate(0, 0, 64);

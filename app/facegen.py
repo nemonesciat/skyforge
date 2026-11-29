@@ -20,8 +20,9 @@ Measured from the game's own files (28 Nov 2026; nifwrite.py says how the mesh i
   differs; slot 6 names the tint: 'data\\Textures\\...\\FaceTint\\<plugin>\\<id>.dds'. Paths go in as the TXST has them.
 - Each shape keeps its part's bounding sphere, morphed or not (so do the game's: Lydia's eyes carry it exactly).
 - Hair colour: every hair-tint shader (type 6: hair, hairline, brows) gets HCLF's colour (CLFM CNAM) x 2 / 255; every
-  skin-tint shader (type 5: scars) the skin colour (QNAM). With no HCLF the mesh's own colour stays (the CK baked some
-  such characters with a colour their record doesn't name: Hathrasil 01339C has HairColor09DarkBrown).
+  skin-tint shader (type 5: scars) the skin colour (QNAM). With no HCLF the race's for the sex (RACE HCLF male,
+  female: Hathrasil 01339C's HairColor09DarkBrown), with neither black (the Dremora): 1,501 of the game's heads, all
+  agree (hair_color).
 - The tint: the character's tint layers (TINI = the race's layer index, TINC colour, TINV 0-100) laid in order over
   its skin colour (QNAM), each where the race's mask for it shows (mask x TINV / 100). Lydia's baked tint agrees within a
   few levels; written 256 across (the game's are 512), DXT1 with mipmaps.
@@ -251,6 +252,20 @@ def _morphs_for(src, subs, fn, race_names, nam9, nama, skinny, cache):
     return out
 
 
+def hair_color(src, hclf, race, female):
+    """The hair tint (0-2) the CK bakes: the character's colour form (CLFM CNAM x 2 / 255), else its race's for the
+    sex, else black; None when the colour form can't be read (the mesh's own colour stays)."""
+    if not hclf:
+        _tag, rsubs, rfn = src.get(race)
+        b = _first(rsubs, 'HCLF')
+        hclf = rfn(_u32(b, 4 if female else 0)) if rfn and b else 0
+    if not hclf:
+        return [0.0, 0.0, 0.0]
+    tag, csubs, _cfn = src.get(hclf)
+    cnam = _first(csubs, 'CNAM') if tag == 'CLFM' else None
+    return [2 * c / 255.0 for c in cnam[:3]] if cnam and len(cnam) >= 3 else None
+
+
 # ---------- the mesh ----------
 
 def _txst(src, fid):
@@ -324,12 +339,8 @@ def build(src, npc, fields, fn, plugin, report=None):
     skinny = 1.0 - min(100.0, max(0.0, weight)) / 100.0
     q = f.get('QNAM')
     skin_col = list(struct.unpack_from('<3f', q)) if q and len(q) >= 12 else None
-    hair = None
-    if f.get('HCLF'):
-        _tag, csubs, _cfn = src.get(fn(_u32(f['HCLF'])))
-        cnam = _first(csubs, 'CNAM')
-        if cnam and len(cnam) >= 3:
-            hair = [2 * c / 255.0 for c in cnam[:3]]
+    own_hair = _u32(f.get('HCLF'))
+    hair = hair_color(src, fn(own_hair) if own_hair else 0, race, female)
     face_sets = [_txst(src, race_face)]             # (the race's default complexion, then the character's own over it)
     if f.get('FTST'):
         face_sets.append(_txst(src, fn(_u32(f['FTST']))))

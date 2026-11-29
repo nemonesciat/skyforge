@@ -49,6 +49,7 @@ import mcpserver
 import views
 import voice
 import sound
+import survey
 import usage
 import useinfo
 import pngio
@@ -311,6 +312,68 @@ def load(names, active=None):
         _types()                            # (records by type, for lists and search boxes)
         perk_entry_points()                 # (the perk sheet's entry points, learned from the game's perks)
         usage.start(GD)                     # (Use info: who points at what, gathered in a thread of its own)
+
+
+# ---------- Learn from the game: the interiors' survey (survey.py) as its own low-priority process ----------
+_SURVEY = {'proc': None, 'data': None, 'name': None}
+
+
+def _survey_skip():
+    """The plugin being made: left out of what's learnt."""
+    return ACTIVE or NEW_NAME
+
+
+def _survey_files():
+    folder = os.path.join(home.HOME, 'cache')
+    return folder, os.path.join(folder, 'survey-job.json'), os.path.join(folder, 'survey-status.json')
+
+
+def survey_status():
+    """{state: none | running | ready | error, done, total, what}: learnt already for this load order, or how far."""
+    folder, _job, status = _survey_files()
+    if os.path.isfile(os.path.join(folder, survey.cache_name(GD, _survey_skip()))):
+        return {'state': 'ready'}
+    p = _SURVEY['proc']
+    if p is None:
+        return {'state': 'none'}
+    try:
+        with open(status, encoding='utf-8') as fh:
+            st = json.load(fh)
+    except (OSError, ValueError):
+        st = {'state': 'running', 'done': 0, 'total': 0, 'what': 'Starting'}
+    if p.poll() is not None and st.get('state') == 'running':
+        st = {'state': 'error', 'error': 'The survey stopped (code %s).' % p.returncode}
+    return st
+
+
+def survey_start():
+    """Start learning (once a load order; nothing happens if it's learnt or learning already)."""
+    st = survey_status()
+    if st['state'] == 'ready' or (st['state'] == 'running' and _SURVEY['proc'] is not None and _SURVEY['proc'].poll() is None):
+        return st
+    folder, job, status = _survey_files()
+    os.makedirs(folder, exist_ok=True)
+    lo = LOADOUT
+    with open(job, 'w', encoding='utf-8') as fh:
+        json.dump({'data': GD.data_dir, 'plugins': [x.path for x in GD.plugins], 'skip': _survey_skip(),
+                   'mo2': [lo.instance.folder, lo.profile] if lo else None, 'out': folder, 'status': status}, fh)
+    if os.path.isfile(status):
+        os.remove(status)
+    flags = 0x00004000 | 0x08000000 if os.name == 'nt' else 0      # (below normal priority, no window)
+    _SURVEY['proc'] = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'survey.py'), job],
+                                       creationflags=flags, stdout=subprocess.DEVNULL,
+                                       stderr=open(os.path.join(folder, 'survey-log.txt'), 'w'))
+    return {'state': 'running', 'done': 0, 'total': 0, 'what': 'Starting'}
+
+
+def survey_data():
+    """What was learnt, for the generators (read once, kept), or None while it isn't learnt yet."""
+    folder = _survey_files()[0]
+    name = survey.cache_name(GD, _survey_skip())
+    if _SURVEY['name'] != name:
+        _SURVEY['data'] = survey.cached(GD, folder, _survey_skip())
+        _SURVEY['name'] = name if _SURVEY['data'] is not None else None
+    return _SURVEY['data']
 
 
 # ---------- File menu: Open recent, Close, Earlier versions, Show in folder (after MWWS's File menu) ----------
@@ -4328,6 +4391,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({'points': perk_entry_points(), 'functions': schema.PERK_FUNCTIONS})
                 if u.path == '/api/race/headparts':
                     return self.send(race_head_parts(q['race'], q.get('female') == '1', [k for k in q.get('have', '').split(',') if k]))
+                if u.path == '/api/survey':
+                    return self.send(survey_status())
                 if u.path == '/api/file/recent':
                     return self.send(file_recent())
                 if u.path == '/api/file/versions':
@@ -4566,6 +4631,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(clean_fix(body))
                     except clean.CantClean as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path == '/api/survey':
+                    return self.send(survey_start())
                 if u.path in ('/api/file/restore', '/api/file/show'):
                     try:
                         return self.send(file_restore(body) if u.path.endswith('restore') else file_show())

@@ -3837,6 +3837,49 @@ def test_scene_round_trip():
         server.GD = g
 
 
+def test_survey_learns_the_interiors():
+    """Learn from the game (survey.py) on the first 30 of the game's interiors: places get their kind from their
+    location and their kit from their architecture; a tankard and bread rest on tables and shelves more than on the
+    floor, a wall candle is against a wall, a shelf holds food and drink, a table has things round it; two shares
+    of the work put together count the same as one process; the cache is named by the load order and what's left
+    out."""
+    import survey
+    g = game()
+    keep = g.interiors
+    try:
+        one = survey.run(g, limit=30)
+        parts = survey.merge([survey.run(g, part=(0, 2), limit=30), survey.run(g, part=(1, 2), limit=30)])
+    finally:
+        g.interiors = keep
+    edid = lambda k: g.edid(g.from_key(k))
+    by = {edid(k): v for k, v in one['placement'].items()}
+    kinds = {p['kind'] for p in one['places'].values()}
+    assert one['cells'] == 30 and any('Inn' in k for k in kinds) and any('House' in k for k in kinds), kinds
+    assert any(p['kit'].startswith('architecture\\') for p in one['places'].values())
+    for name in ('BasicTankard01', 'FoodBread01A'):
+        p = by[name]
+        assert sum(v for k, v in p['on'].items() if k not in ('floor', 'none')) > p['on'].get('floor', 0), (name, p['on'])
+    wc = by['CandleHornWall01']
+    assert wc['wall'] >= 0.8 * wc['n'], wc
+    shelves = {edid(k): v for k, v in one['surfaces'].items()}
+    shelf = shelves['CommonShelf01']
+    assert any(edid(k).startswith('Food') for k in shelf['items']) and all(len(x) == 5 for x in shelf['at'])
+    tables = {edid(k): v for k, v in one['together'].items()}
+    assert any(v['near'] for k, v in tables.items() if 'Table' in k)
+    # (shares: the same counts)
+    assert parts['cells'] == one['cells'] and parts['places'] == one['places']
+    for k, p in one['placement'].items():
+        q = parts['placement'][k]
+        assert (p['n'], p['on'], p['wall'], p['corner'], p['face'], p['kinds']) == \
+            (q['n'], q['on'], q['wall'], q['corner'], q['face'], q['kinds']), edid(k)
+    assert {k: v['bases'] for k, v in one['contents'].items()} == {k: v['bases'] for k, v in parts['contents'].items()}
+    assert {k: {q: e['n'] for q, e in v['near'].items()} for k, v in one['together'].items()} == \
+        {k: {q: e['n'] for q, e in v['near'].items()} for k, v in parts['together'].items()}
+    assert survey.cache_name(g) != survey.cache_name(g, 'Update.esm')
+    print('    30 interiors: %d kinds, %d things placed, %d surfaces, %d things with neighbours; shares agree'
+          % (len(one['contents']), len(one['placement']), len(one['surfaces']), len(one['together'])))
+
+
 def main():
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

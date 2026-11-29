@@ -3633,8 +3633,9 @@ def _nav_view(key, nm, entry=None):
             'links': len(nm.get('links', [])), 'cover': len(nm.get('cover', [])), 'replaces': len(entry.get('replace', []))}
 
 
-NAV_PREVIEW = {}            # {'token', 'keys', 'made'}: the last preview of cells with the game's navmesh, kept for
-                            # the yes that replaces them (made again when anything changed since)
+NAV_PREVIEW = {}            # {'token', 'keys', 'made', 'after'}: the last preview of cells with the game's navmesh,
+                            # kept for the yes that replaces them (made again when anything changed since); token
+                            # before, after once the cells without the game's were kept (the yes takes that step back)
 
 
 def _ed_token():
@@ -3665,16 +3666,26 @@ def navmesh_generate(body):
     t0 = time.time()
     views, keep, previews, why = [], {}, 0, ''
     total = {'triangles': 0, 'doors': 0, 'doors_wanted': 0, 'water': 0, 'cover': 0}
-    if body.get('replace') and NAV_PREVIEW.get('token') == _ed_token() and NAV_PREVIEW.get('keys') == keys:
-        made = NAV_PREVIEW['made']          # (the preview just shown: the same cells, nothing changed since)
-    else:
-        made = []
-        for k in keys:
-            nm, stats, order, replace = _nav_one(k, keys)
-            if nm is None:
-                why = why or stats.get('why', '')
-                continue
-            made.append((k, nm, stats, order, replace))
+    # (the cells getting a new navmesh now: their borders with each other are laid on the shared grid, those with a
+    # cell that keeps the game's navmesh on the game's points; a cell only previewed is laid as if replaced)
+    fresh = set(keys) if body.get('replace') else set(k for k in keys if not _nav_game(k))
+    reuse = {}
+    if body.get('replace') and NAV_PREVIEW.get('keys') == keys and NAV_PREVIEW.get('after') == _ed_token():
+        # (the preview just shown, nothing changed since but the cells it kept without asking: that step is taken
+        # back, this one has them all, laid against the replaced ones now)
+        if NAV_PREVIEW['after'] != NAV_PREVIEW['token']:
+            ED.do_undo()
+        reuse = {m[0]: m for m in NAV_PREVIEW['made'] if m[4]}
+    made = []
+    for k in keys:
+        if k in reuse:
+            made.append(reuse[k])
+            continue
+        nm, stats, order, replace = _nav_one(k, fresh if k in fresh else keys)
+        if nm is None:
+            why = why or stats.get('why', '')
+            continue
+        made.append((k, nm, stats, order, replace))
     asks = 0
     for k, nm, stats, order, replace in made:
         views.append(_nav_view(k, nm))
@@ -3701,6 +3712,8 @@ def navmesh_generate(body):
     if keep:
         ED.apply('Generate navmesh' + (' (%d cells)' % len(keep) if len(keep) > 1 else ''), keep)
         out['edits'] = ED.summary()
+    if asks and not body.get('preview'):
+        NAV_PREVIEW['after'] = _ed_token()
     return out
 
 

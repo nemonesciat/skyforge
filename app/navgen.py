@@ -29,10 +29,12 @@ MIN_REGION = 40      # walkable points: smaller islands are dropped
 DOOR_REACH = 200.0   # how far from a door its triangle may be
 DOOR_CRC = 0xE48B73F3
 FLAG_FOUND, FLAG_DOOR, FLAG_WATER = 0x0800, 0x0400, 0x0200
-WATER_DEPTH = 20.0   # a triangle whose middle is this far under the water's surface is water
-COVER_MIN = 64.0     # a wall at least this high beside an open edge gives cover (heights 2..15 in steps of 16)
+WATER_DEPTH = 0.0    # a triangle whose highest point is this far under the water's surface is water (as the game's)
+COVER_MIN = 64.0     # a wall at least this high beside an open edge gives cover (heights 4..15 in steps of 16)
+COVER_LOW = 40.0     # one from this high up to COVER_MIN low cover, height 2 (the game's exteriors: 2, never 3)
 CS_OUT = 32.0        # outside: 4096 / 32 = 128 steps a cell, its border on grid points
 MIN_REGION_OUT = 150 # outside: smaller walkable patches (a roof, a rock top, a tree) are left out
+MIN_REGION_SEAM = 12 # outside: a patch at least this big is kept when it runs on into a neighbour's navmesh
 TOL_OUT = 8.0        # outside: how far a point may stand off the plane of the face it is merged into
 
 
@@ -213,7 +215,9 @@ def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=Tr
     walk = _erode(walk, ERODE, grid.solid)
     regs = [r for r in _regions(walk) if len(r) >= MIN_REGION]
     if area:
-        kept = [r for r in regs if len(r) >= MIN_REGION_OUT] or regs[:1]
+        # (a smaller patch is kept too where it runs on into a neighbour's navmesh across a seamed side)
+        onward = _onward(seams, grid) if seams else (lambda r: False)
+        kept = [r for r in regs if len(r) >= MIN_REGION_OUT or (len(r) >= MIN_REGION_SEAM and onward(r))] or regs[:1]
     elif doors:
         def reached(r):
             for dx, dy, dz, _ref in doors:
@@ -272,7 +276,7 @@ def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=Tr
         return tuple(s for s, hit in ((0, i == 0), (1, i == last_q), (2, j == 0), (3, j == last_q)) if hit and s in seams)
 
     def wet(q):
-        return water is not None and sum(q) / 4 < water - WATER_DEPTH
+        return water is not None and max(q) < water - WATER_DEPTH
     by_col = {}
     for (i, j, zk) in quads:
         by_col.setdefault((i, j), []).append(zk)
@@ -390,7 +394,7 @@ def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=Tr
         out_tris.append([a, b, c, e[0], e[1], e[2], FLAG_FOUND, 0])
     if water is not None:
         for t in out_tris:
-            if sum(verts[v][2] for v in t[:3]) / 3 < water - WATER_DEPTH:
+            if max(verts[v][2] for v in t[:3]) < water - WATER_DEPTH:
                 t[6] |= FLAG_WATER
     if cover:
         _cover(verts, out_tris, grid, area)
@@ -417,6 +421,29 @@ def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=Tr
     stats.update(triangles=len(out_tris), vertices=len(verts), doors=len(door_list), doors_wanted=len(doors),
                  water=sum(1 for t in out_tris if t[6] & FLAG_WATER), cover=len(nm['cover']))
     return nm, stats
+
+
+def _onward(seams, grid):
+    """r -> whether a walkable patch has a point on a seamed side within a neighbour's border edge there (at its
+    height: SEAM_Z): the patch carries on in the neighbour's navmesh."""
+    last = grid.nx - 1
+
+    def onward(r):
+        for i, j, z in r:
+            for side, hit, t in ((0, i == 0, j), (1, i == last, j), (2, j == 0, i), (3, j == last, i)):
+                if not hit or side not in seams:
+                    continue
+                t = (grid.y0 if side < 2 else grid.x0) + t * grid.cs
+                for lo, zl, hi, zh in seams[side]:
+                    if lo - grid.cs <= t <= hi + grid.cs:
+                        f = min(max((t - lo) / max(hi - lo, 1e-6), 0.0), 1.0)
+                        if abs(zl + (zh - zl) * f - z) < SEAM_Z:
+                            return True
+        return False
+    return onward
+
+
+SEAM_Z = 48.0        # outside: a neighbour's border edge this near in height is the same ground
 
 
 def _seam(verts, tris_out, strip, seams, x0, y0, CS, last):
@@ -455,8 +482,15 @@ def _seam(verts, tris_out, strip, seams, x0, y0, CS, last):
                         f = (t - t_of(a)) / max(t_of(b) - t_of(a), 1e-6)
                         return verts[a][2] + (verts[b][2] - verts[a][2]) * f
                 return verts[L[-1]][2]
-            near = [(lo, zl, hi, zh) for lo, zl, hi, zh in edges
-                    if hi > ta + 0.5 and lo < tb - 0.5 and abs((zl + zh) / 2 - our_z(min(max((lo + hi) / 2, ta), tb))) < 48]
+            def same(lo, zl, hi, zh):
+                # (heights compared at the neighbour's ends that fall in this run: a long edge down a slope is a chord,
+                # its middle well off the ground between; the middle only when neither end does)
+                at = [(t, z) for t, z in ((lo, zl), (hi, zh)) if ta - 0.5 <= t <= tb + 0.5]
+                if not at:
+                    m = min(max((lo + hi) / 2, ta), tb)
+                    at = [(m, zl + (zh - zl) * (m - lo) / max(hi - lo, 1e-6))]
+                return all(abs(z - our_z(t)) < SEAM_Z for t, z in at)
+            near = [(lo, zl, hi, zh) for lo, zl, hi, zh in edges if hi > ta + 0.5 and lo < tb - 0.5 and same(lo, zl, hi, zh)]
             if not near:
                 continue
             pts = []
@@ -499,7 +533,7 @@ def _seam(verts, tris_out, strip, seams, x0, y0, CS, last):
 
 def _cover(verts, tris, grid, area):
     """Cover on open edges at the foot of a wall: just outside the edge something solid rises at least COVER_MIN
-    over the floor all along it (sampled at a quarter, half and three quarters, one and two grid steps out). Never
+    over the floor all along it (COVER_LOW: low cover, height 2) (sampled at a quarter, half and three quarters, one and two grid steps out). Never
     along a cell's own edge outside (the next cell's navmesh carries on there)."""
     import navgame
     cs = grid.cs
@@ -528,9 +562,9 @@ def _cover(verts, tris, grid, area):
                        if pz + CLIMB < z <= pz + 400]
                 hs.append(max(sol) if sol else 0)
             h = min(hs)
-            if h >= COVER_MIN:
+            if h >= COVER_LOW:
                 edges.append(k)
-                height = min(height, h)
+                height = min(height, h if h >= COVER_MIN else 32.0)
         if edges:
             navgame.set_cover(t, edges, height / 16.0)
 

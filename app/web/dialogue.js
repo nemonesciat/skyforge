@@ -255,7 +255,7 @@ async function sceneCard(key){
     Object.keys(byPhase).sort((a, b) => a - b).map(ph => `<div class="scn-p"><b>Phase ${+ph + 1}</b>` +
       byPhase[ph].map(a => `<div class="scn-a"><em>${esc(a.actor || '')}</em> ${a.kind === 'says' ? 'says' : esc(a.kind)}` +
         (a.what ? ` <a ${a.topic ? `data-go="${esc(a.topic)}"` : a.package ? `data-go="${esc(a.package)}"` : ''}>${esc(a.what)}</a>` : '') + `</div>`).join('') + `</div>`).join('') +
-    `<div class="empty-note">Read only for now: changing a scene's phases comes later.</div></div>`;
+    `<div class="empty-note">Change it in the Scene field below.</div></div>`;
   for (const a of card.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
 }
 {

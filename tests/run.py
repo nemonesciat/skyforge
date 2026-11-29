@@ -3701,6 +3701,142 @@ def test_sound_import():
 from test_prefabs import *     # noqa: E402,F401,F403  (prefabs, static collections, merged meshes)
 
 
+def test_scenes_lay_back():
+    """Every scene of the game's own plugins lays back byte for byte (phases, actors, actions and its own conditions
+    laid over it give the same fields) and copies; a scene edited (a phase, an actor, a line, a package and a timer
+    added, an action taken out, conditions on a phase) reads back as edited, the rest as it was; a scene with scripts
+    refuses phases added."""
+    import fidmap
+    import schema
+    data = game().data_dir
+    fid_of = lambda k: int(k, 16) if k else 0
+    text_bytes = lambda t: t.encode('cp1252') + b'\0'
+    n = edited = refused = 0
+    shapes = set()
+    for name in gamedata.official_plugins(data):
+        p = tes4.PluginFile(os.path.join(data, name))
+        try:
+            for rec, _grp in p.walk():
+                if rec.tag != 'SCEN' or rec.flags & tes4.DELETED:
+                    continue
+                fields = list(tes4.iter_subrecords(p.data(rec)))
+                shown = schema.decode('SCEN', fields, lambda v: '', lambda v: '%08X' % v, tes4.zstr)
+                by = {x['path']: x for x in shown}
+                sc = by['HNAM']['value']
+                got = schema.apply('SCEN', fields, {x['path']: x['value'] for x in shown}, fid_of, text_bytes)
+                assert got == fields, (name, hex(rec.formid))
+                for t, b in fields:
+                    fidmap.field('SCEN', t, b, lambda v: v, None)
+                n += 1
+                acts = sc['actions']
+                kinds = {a['type'] for a in acts}
+                if sc['fragments']:
+                    if refused < 20:
+                        try:
+                            schema.apply('SCEN', fields, {'HNAM': dict(sc, phases=sc['phases'] + [{'name': 'x', 'start': [], 'done': []}])},
+                                         fid_of, text_bytes)
+                            raise AssertionError('phases added to a scene with scripts')
+                        except ValueError:
+                            refused += 1
+                    continue
+                if edited >= 300 or not acts or not sc['actors']:
+                    continue
+                # (an edit: a phase added, a line, a package and a timer added at the end, the first action taken
+                # out, a condition copied onto the first phase, an actor added)
+                a0 = sc['actors'][0]['alias']
+                np = len(sc['phases'])
+                new = dict(sc)
+                cond = sc['conds'][:1] or [c for ph in sc['phases'] for c in ph['start'] + ph['done']][:1]
+                new['phases'] = [dict(sc['phases'][0], start=sc['phases'][0]['start'] + [dict(c, _n=None) for c in cond])] + \
+                    sc['phases'][1:] + [{'name': 'Added', 'start': [], 'done': []}]
+                new['actors'] = sc['actors'] + [{'alias': 99}]
+                top = max(a['index'] for a in acts)
+                new['actions'] = acts[1:] + [
+                    {'type': 0, 'name': '', 'actor': a0, 'index': top + 1, 'start': np, 'end': np, 'topic': ['00013EB3', ''],
+                     'emotion': 5, 'strength': 50},
+                    {'type': 1, 'name': '', 'actor': a0, 'index': top + 2, 'start': np, 'end': np, 'packages': [['000E8D6F', '']]},
+                    {'type': 2, 'name': 'Wait', 'actor': -1, 'index': top + 3, 'start': np, 'end': np, 'seconds': 2.5}]
+                out = schema.apply('SCEN', fields, {'HNAM': new}, fid_of, text_bytes)
+                back = next(x for x in schema.decode('SCEN', out, lambda v: '', lambda v: '%08X' % v, tes4.zstr)
+                            if x['path'] == 'HNAM')['value']
+                strip = lambda rows: [{k: v for k, v in r.items() if k != '_n'} for r in rows]
+                assert len(back['phases']) == np + 1 and back['phases'][-1]['name'] == 'Added'
+                assert len(back['phases'][0]['start']) == len(sc['phases'][0]['start']) + len(cond)
+                assert strip(back['phases'][1:np]) == strip(sc['phases'][1:np])
+                assert [a['alias'] for a in back['actors']] == [a['alias'] for a in sc['actors']] + [99]
+                assert back['actors'][-1]['behaviour'] == 0x1A and back['actors'][-1]['flags'] == 0
+                assert strip(back['actions'][:len(acts) - 1]) == strip(acts[1:]), (name, hex(rec.formid))
+                t, pk, tm = back['actions'][-3:]
+                assert t['topic'][0] == '00013EB3' and t['emotion'] == 5 and t['strength'] == 50 and t['loop_max'] == 10.0
+                assert pk['packages'][0][0] == '000E8D6F' and tm['seconds'] == 2.5 and tm['name'] == 'Wait'
+                assert back['conds'] == sc['conds']
+                # (the tail: quest, INAM, VNAM untouched)
+                tail = lambda fs: [f for f in fs if f[0] in ('PNAM', 'INAM', 'VNAM')][-3:]
+                assert tail(out) == tail(fields)
+                shapes.add(tuple(sorted(kinds)))
+                edited += 1
+        finally:
+            p.close()
+    assert n == 2161 and edited >= 300 and refused >= 20, (n, edited, refused)
+    print('    %d scenes lay back; %d edited and read back; %d with scripts refused new phases' % (n, edited, refused))
+
+
+def test_scene_round_trip():
+    """A scene edited through the server as the page does it (from the plain fields read back after each edit): a
+    line taken out, then the line now first renamed and given a mood, a phase added with a timer in it, an actor
+    added: each row keeps the action it came from; saved into a temporary folder and read back as edited."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    plain = lambda f: {i['path']: i for i in server.record_plain(f)}['HNAM']
+    # (a scene with no scripts, three or more lines, in a quest with named aliases)
+    sc = next(f for f in sorted(g.forms) if g.forms[f][1].tag == 'SCEN' and g.forms[f][0] == 0
+              and (lambda p: not p['value']['fragments'] and sum(a['type'] == 0 for a in p['value']['actions']) >= 3
+                   and p['aliases'] and p['value']['actors'])(plain(f)))
+    p = plain(sc)
+    v = p['value']
+    assert p['quest'] and any(a.get('says') for a in v['actions']), p['quest']
+    names = dict((a, n) for a, n in p['aliases'])
+    assert all(a['alias'] in names for a in v['actors'])
+    acts = v['actions']
+    server.record_edit({'key': g.key(sc), 'set': {'HNAM': _keys(dict(v, actions=acts[1:]))}})
+    v2 = plain(sc)['value']
+    assert [a['_n'] for a in v2['actions']] == [a['_n'] for a in acts[1:]]
+    first = dict(v2['actions'][0], name='Hello there', emotion=5, strength=60)
+    np = len(v2['phases'])
+    top = max(a['index'] for a in acts)
+    timer = {'type': 2, 'name': 'Pause', 'actor': -1, 'index': top + 1, 'start': np, 'end': np, 'seconds': 3.0}
+    edit = dict(v2, actions=[first] + v2['actions'][1:] + [timer], phases=v2['phases'] + [{'name': 'Last', 'start': [], 'done': []}],
+                actors=v2['actors'] + [{'alias': v['actors'][0]['alias']}])
+    server.record_edit({'key': g.key(sc), 'set': {'HNAM': _keys(edit)}})
+    v3 = plain(sc)['value']
+    strip = lambda r: {k: x for k, x in r.items() if k not in ('_n', 'says')}
+    assert strip(v3['actions'][0]) == strip(dict(acts[1], name='Hello there', emotion=5, strength=60)), v3['actions'][0]
+    assert [strip(a) for a in v3['actions'][1:-1]] == [strip(a) for a in acts[2:]]
+    assert v3['actions'][-1]['seconds'] == 3.0 and '_n' not in v3['actions'][-1]
+    assert len(v3['phases']) == np + 1 and len(v3['actors']) == len(v['actors']) + 1
+    espwrite.Writer(g, server.ED, 'Scenes.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Scenes.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    try:
+        v4 = plain(sc)['value']
+        assert [strip(a) for a in v4['actions']] == [strip(a) for a in v3['actions']]
+        assert [ph['name'] for ph in v4['phases']] == [ph['name'] for ph in v3['phases']]
+        assert [a['alias'] for a in v4['actors']] == [a['alias'] for a in v3['actors']]
+        print('    %s: a line out, one renamed with a mood, a phase, a timer and an actor added; saved and read back'
+              % g.edid(sc))
+    finally:
+        for x in g2.plugins:
+            x.close()
+        server.GD = g
+
+
 def main():
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

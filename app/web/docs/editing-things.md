@@ -23,4 +23,9 @@
 - **Duplicate** (right-click in the Object Window, or the Record panel's button) makes a new record of your own, a
   copy: give it an editor ID and change it. Lists can use it, and you can place it or Give it to me, straight away.
 - **Back to the game's own** takes a record's changes away.
-- Changing a character's race or sex makes their face look dark in the game: Skyforge can't remake faces yet.
+- Changing a character's race or sex: Save makes their face again for the game, as the Creation Kit's Export
+  FaceGen does.
+- **Scenes**: open one (a SCEN) and its **Scene** field lists the actors (the quest's aliases), then each phase
+  with what happens in it: who **says** which line, who **does** a package, a **timer**. **+ Line** searches for
+  the topic, **+ Package** for the package; the arrow opens the rest (phases it runs over, mood, who they look at,
+  looping). **+ if** / **+ ends** on a phase: when it starts, when it ends. A scene with scripts keeps its phases.

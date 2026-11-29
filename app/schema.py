@@ -1187,7 +1187,8 @@ def pack_outline(rows, values, names):
         out.append(r['proc'] + (' (%s)' % '; '.join(bits) if bits else ''))
     return out
 SHOW['SCEN'] = [('FNAM', [('flags', '<I', 0, 'Flags', 'flags', {0x1: 'Begins when the quest starts', 0x2: 'Stops when the quest stops',
-                                                       0x8: 'Repeats while its conditions hold', 0x10: 'Can be interrupted'})])]
+                                                       0x8: 'Repeats while its conditions hold', 0x10: 'Can be interrupted'})]),
+                ('HNAM', 'Scene', 'scene')]
 # Story Manager nodes: a node's place in the tree is its parent (PNAM) and the sibling before it (SNAM, none = first)
 SM_EVENTS = {'ADCR': 'Crime gold', 'ADIA': 'Actor dialogue', 'AFAV': 'Player activates actor', 'AHEL': 'Actor hello',
              'AIPL': 'Player adds item', 'ARRT': 'Arrest', 'ASSU': 'Assault actor', 'BRIB': 'Bribe',
@@ -2280,6 +2281,189 @@ def _aliases(fields, key_of, name_of):
     return out
 
 
+# ---------- scenes: phases (HNAM … HNAM), actors (ALID LNAM DNAM), actions (ANAM type … ANAM), then the tail (old
+# script data, PNAM the quest, INAM, VNAM) and the scene's own conditions after it. Measured over the game's 2,161. ----
+SCENE_HEAD = ('EDID', 'VMAD', 'FNAM')
+SCENE_ACTION_KINDS = {0: 'Dialogue', 1: 'Package', 2: 'Timer'}
+SCENE_ACTOR_FLAGS = {0x1: 'No player activation', 0x2: 'Optional'}
+SCENE_BEHAVIOUR = {0x1: 'Pauses on death', 0x2: 'Ends on death', 0x4: 'Pauses in combat', 0x8: 'Ends in combat',
+                   0x10: 'Pauses in dialogue', 0x20: 'Ends in dialogue', 0x40: 'Pauses when hit or seen',
+                   0x80: 'Ends when hit or seen'}
+SCENE_ACTION_FLAGS = {0x8000: 'Faces the target', 0x10000: 'Loops', 0x20000: 'Looks at the player'}
+SCENE_EMOTIONS = ['Neutral', 'Anger', 'Disgust', 'Fear', 'Sad', 'Happy', 'Surprise', 'Puzzled']
+SCRIPT_TAGS = ('SCHR', 'SCDA', 'SCTX', 'QNAM', 'SCRO')
+# (a dialogue action's optional fields, in the order the game writes them, with the CK's defaults)
+SCENE_TALK = [('HTID', '<i', 'headtrack', -1), ('DMAX', '<f', 'loop_max', 10.0), ('DMIN', '<f', 'loop_min', 1.0),
+              ('DEMO', '<I', 'emotion', 0), ('DEVA', '<I', 'strength', 0)]
+
+
+def _scene_parts(fields):
+    """{phases: [[fields between the HNAMs]], actors: [[ALID …]], actions: [(type, [fields between the ANAMs])],
+    body: (start, end), tail: [fields], conds: (start, end)}: the scene's own conditions are the run at the very end."""
+    n = 0
+    while n < len(fields) and fields[n][0] in SCENE_HEAD:
+        n += 1
+    start = n
+    phases, actors, actions = [], [], []
+    while n < len(fields) and fields[n][0] == 'HNAM':
+        m = n + 1
+        while m < len(fields) and fields[m][0] != 'HNAM':
+            m += 1
+        phases.append(fields[n + 1:m])
+        n = m + 1
+    while n < len(fields) and fields[n][0] == 'ALID':
+        m = n + 1
+        while m < len(fields) and fields[m][0] in ('LNAM', 'DNAM'):
+            m += 1
+        actors.append(fields[n:m])
+        n = m
+    while n < len(fields) and fields[n][0] == 'ANAM' and len(fields[n][1]) == 2:
+        kind = struct.unpack('<H', fields[n][1])[0]
+        m = n + 1
+        while m < len(fields) and not (fields[m][0] == 'ANAM' and not fields[m][1]):
+            m += 1
+        actions.append((kind, fields[n + 1:m]))
+        n = m + 1
+    end = n
+    c0 = len(fields)
+    while c0 > end and fields[c0 - 1][0] in COND_TAGS:
+        c0 -= 1
+    return {'phases': phases, 'actors': actors, 'actions': actions, 'body': (start, end), 'tail': fields[end:c0],
+            'conds': (c0, len(fields))}
+
+
+def _u32(fs, tag, default=0, fmt='<I', which=0):
+    got = [b for t, b in fs if t == tag and len(b) == 4]
+    return struct.unpack(fmt, got[which])[0] if len(got) > which else default
+
+
+def _phase_cuts(ph):
+    nexts = [k for k, (t, _b) in enumerate(ph) if t == 'NEXT']
+    return (nexts[0] if nexts else len(ph)), (nexts[1] if len(nexts) > 1 else len(ph))
+
+
+def _scene_phase_decode(ph, n, key_of, name_of):
+    a, b = _phase_cuts(ph)
+
+    def conds(fs):
+        return [cond_decode(x, e, j, key_of, name_of) for j, (x, e) in enumerate(_cond_groups(fs))]
+    return {'name': tes4z(next((x for t, x in ph if t == 'NAM0'), b'')), '_n': n,
+            'start': conds([f for f in ph[:a] if f[0] in COND_TAGS]),
+            'done': conds([f for f in ph[a:b] if f[0] in COND_TAGS]),
+            'width': _u32(ph, 'WNAM', None)}
+
+
+def _scene_phase_encode(row, old, fid_of):
+    n = row.get('_n')
+    ph = old[n] if isinstance(n, int) and 0 <= n < len(old) else []
+    a, b = _phase_cuts(ph)
+    start = [f for f in ph[:a] if f[0] in COND_TAGS]
+    done = [f for f in ph[a:b] if f[0] in COND_TAGS]
+    out = [('HNAM', b''), ('NAM0', str(row.get('name') or '').encode('cp1252', 'replace') + b'\0')]
+    out += conds_encode(row['start'], start, fid_of) if 'start' in row else start
+    out.append(('NEXT', b''))
+    out += conds_encode(row['done'], done, fid_of) if 'done' in row else done
+    out += [f for f in ph[a:b] if f[0] in SCRIPT_TAGS]         # (old script data, kept where it was)
+    out.append(('NEXT', b''))
+    out += [f for f in ph[b:] if f[0] in SCRIPT_TAGS]
+    w = row.get('width', None if ph else 200)
+    if w is not None:
+        out.append(('WNAM', struct.pack('<I', int(w))))
+    out.append(('HNAM', b''))
+    return out
+
+
+def _scene_action_decode(kind, fs, n, key_of, name_of):
+    def form(v):
+        return [key_of(v), name_of(v)] if v else ''
+    d = {'type': kind, '_n': n, 'name': tes4z(next((b for t, b in fs if t == 'NAM0'), b'')),
+         'actor': _u32(fs, 'ALID', -1, '<i'), 'index': _u32(fs, 'INAM'), 'flags': _u32(fs, 'FNAM'),
+         'start': _u32(fs, 'SNAM'), 'end': _u32(fs, 'ENAM')}
+    if kind == 0:
+        d['topic'] = form(_u32(fs, 'DATA'))
+        for tag, fmt, k, dflt in SCENE_TALK:
+            d[k] = _u32(fs, tag, dflt, fmt)
+    elif kind == 1:
+        d['packages'] = [form(struct.unpack('<I', b)[0]) for t, b in fs if t == 'PNAM' and len(b) == 4]
+    elif kind == 2:
+        d['seconds'] = _u32(fs, 'SNAM', 0.0, '<f', 1)
+    return d
+
+
+def _scene_action_encode(row, old, fid_of):
+    n = row.get('_n')
+    kind = int(row.get('type', 0))
+    ok, fs = old[n] if isinstance(n, int) and 0 <= n < len(old) else (None, [])
+    fs = fs if ok == kind else []
+    has = {t for t, _b in fs}
+
+    def fk(v):
+        return fid_of(v[0] if isinstance(v, list) else v) if v else 0
+    out = [('ANAM', struct.pack('<H', kind)), ('NAM0', str(row.get('name') or '').encode('cp1252', 'replace') + b'\0'),
+           ('ALID', struct.pack('<i', int(row.get('actor', -1)))), ('INAM', struct.pack('<I', int(row.get('index', 0))))]
+    if int(row.get('flags', 0)) or 'FNAM' in has:
+        out.append(('FNAM', struct.pack('<I', int(row.get('flags', 0)))))
+    out += [('SNAM', struct.pack('<I', int(row.get('start', 0)))), ('ENAM', struct.pack('<I', int(row.get('end', 0))))]
+    if kind == 0:
+        out.append(('DATA', struct.pack('<I', fk(row.get('topic')))))
+        # (the optional ones the action had, a changed one, and every one before the last written: the game's order)
+        want = [not fs or tag in has or row.get(k, dflt) != dflt for tag, _f, k, dflt in SCENE_TALK]
+        last = max((k for k, w in enumerate(want) if w), default=-1)
+        for tag, fmt, k, dflt in SCENE_TALK[:last + 1]:
+            v = row.get(k, dflt)
+            out.append((tag, struct.pack(fmt, float(v) if fmt == '<f' else int(v))))
+    elif kind == 1:
+        out += [('PNAM', struct.pack('<I', fk(p))) for p in row.get('packages', []) if p]
+    elif kind == 2:
+        out.append(('SNAM', struct.pack('<f', float(row.get('seconds', 0)))))
+        out += [f for f in fs if f[0] in SCRIPT_TAGS]
+    out.append(('ANAM', b''))
+    return out
+
+
+def _scene_decode(fields, key_of, name_of):
+    p = _scene_parts(fields)
+    c0, c1 = p['conds']
+    return {'phases': [_scene_phase_decode(ph, n, key_of, name_of) for n, ph in enumerate(p['phases'])],
+            'actors': [{'alias': _u32(a, 'ALID', -1, '<i'), 'flags': _u32(a, 'LNAM', None),
+                        'behaviour': _u32(a, 'DNAM', None), '_n': n} for n, a in enumerate(p['actors'])],
+            'actions': [_scene_action_decode(k, fs, n, key_of, name_of) for n, (k, fs) in enumerate(p['actions'])],
+            'conds': [cond_decode(b, x, n, key_of, name_of) for n, (b, x) in enumerate(_cond_groups(fields[c0:c1]))],
+            'fragments': any(t == 'VMAD' for t, _b in fields)}
+
+
+def _scene_apply(fields, v, fid_of):
+    p = _scene_parts(fields)
+    if 'phases' in v and any(t == 'VMAD' for t, _b in fields) and \
+            [r.get('_n') for r in v['phases']] != list(range(len(p['phases']))):
+        # (a scene's script fragments are kept by phase number)
+        raise ValueError('This scene has scripts tied to its phases by number: its phases can be changed here, '
+                         'not added, taken out or moved.')
+    if 'phases' in v:
+        phases = [f for r in v['phases'] for f in _scene_phase_encode(r, p['phases'], fid_of)]
+    else:
+        phases = [f for ph in p['phases'] for f in [('HNAM', b'')] + ph + [('HNAM', b'')]]
+    if 'actors' in v:
+        actors = []
+        for r in v['actors']:
+            n = r.get('_n')
+            new = not (isinstance(n, int) and 0 <= n < len(p['actors']))
+            actors.append(('ALID', struct.pack('<i', int(r['alias']))))
+            for tag, k, dflt in (('LNAM', 'flags', 0), ('DNAM', 'behaviour', 0x1A)):
+                x = r.get(k, dflt if new else None)
+                if x is not None:
+                    actors.append((tag, struct.pack('<I', int(x))))
+    else:
+        actors = [f for a in p['actors'] for f in a]
+    if 'actions' in v:
+        actions = [f for r in v['actions'] for f in _scene_action_encode(r, p['actions'], fid_of)]
+    else:
+        actions = [f for k, fs in p['actions'] for f in [('ANAM', struct.pack('<H', k))] + fs + [('ANAM', b'')]]
+    c0, c1 = p['conds']
+    conds = conds_encode(v['conds'], fields[c0:c1], fid_of) if 'conds' in v else fields[c0:c1]
+    return fields[:p['body'][0]] + phases + actors + actions + p['tail'] + conds
+
+
 def _cond_block(fields):
     """(start, end) of the record's own run of conditions (outside any effect), or None."""
     eff_start, _e, eff_end = _effects(fields)
@@ -2413,6 +2597,12 @@ def decode(rtype, fields, name_of, key_of, text_of):
         elif kind == 'smquests':
             out.append({'path': tag, 'label': label, 'kind': 'smquests',
                         'value': [dict(r, quest=[key_of(r['quest']), name_of(r['quest'])]) for r in _sm_quests(fields)[0]]})
+        elif kind == 'scene':
+            out.append(dict(value=_scene_decode(fields, key_of, name_of), path=tag, label=label, kind='scene',
+                            kinds=[[k, n] for k, n in SCENE_ACTION_KINDS.items()], emotions=SCENE_EMOTIONS,
+                            actor_flags=[[k, n] for k, n in SCENE_ACTOR_FLAGS.items()],
+                            behaviour=[[k, n] for k, n in SCENE_BEHAVIOUR.items()],
+                            action_flags=[[k, n] for k, n in SCENE_ACTION_FLAGS.items()]))
         elif kind == 'conds':
             block = _cond_block(fields)
             got = _cond_groups(fields[block[0]:block[1]]) if block else []
@@ -2616,6 +2806,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             if not branches and value:
                 raise ValueError('This package takes its procedure from its template.')
             fields[b0:b1] = _pktree_encode(value, branches, fid_of)
+        elif spec[2] == 'scene':
+            fields = _scene_apply(fields, value, fid_of)
         elif spec[2] == 'racehead':
             fields = _race_head_apply(fields, value, fid_of)
         elif spec[2] == 'smquests':

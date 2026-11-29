@@ -3886,9 +3886,51 @@ def record_plain(fid):
                     row.pop('_n', None)
                     row.update({k: w[k] for k in ('_n', '_copy') if k in w and w[k] is not None})
         _pack_words(out, key_of)
+    if rec.tag == 'SCEN':
+        _scene_plain(out, changes.get('HNAM'), fields)
     if key.startswith('+R'):
         out.insert(0, {'path': 'EDID', 'label': 'Editor ID', 'kind': 'text', 'value': changes.get('EDID', '')})
     return out
+
+
+def _scene_plain(out, was, fields):
+    """A scene in the Record panel: rows keep the place they had in the record as the game has it (_n, as an edit is
+    laid over that), actors are named by their quest's aliases, a line says what it says."""
+    p = next((x for x in out if x['kind'] == 'scene'), None)
+    if p is None:
+        return
+    sc = p['value']
+
+    def same(rows, olds):
+        if isinstance(olds, list) and len(olds) == len(rows):
+            for row, w in zip(rows, olds):
+                row.pop('_n', None)
+                if isinstance(w, dict) and w.get('_n') is not None:
+                    row['_n'] = w['_n']
+    if isinstance(was, dict):
+        for k in ('phases', 'actors', 'actions', 'conds'):
+            same(sc[k], was.get(k))
+        for ph, w in zip(sc['phases'], was.get('phases') or []):
+            for k in ('start', 'done'):
+                same(ph[k], w.get(k) if isinstance(w, dict) else None)
+    quest = 0
+    for t, b in schema._scene_parts(fields)['tail']:
+        if t == 'PNAM' and len(b) == 4:
+            quest = struct.unpack('<I', b)[0]
+    p['quest'] = [GD.key(quest), _rec_name(quest)] if quest in GD.forms else ''
+    p['aliases'] = []
+    if quest in GD.forms and GD.forms[quest][1].tag == 'QUST':
+        p['aliases'] = [[a['id'], a['name']] for a in
+                        next((x['value'] for x in record_plain(quest) if x['kind'] == 'aliases'), [])]
+    for a in sc['actions']:
+        if a['type'] == 0 and a.get('topic'):
+            try:
+                topic = _rfid(a['topic'][0])
+            except (KeyError, ValueError):
+                continue
+            for info in list(GD.topic_infos.get(topic, {}))[:1]:
+                rows = next((x['value'] for x in record_plain(GD.key(info)) if x['kind'] == 'responses'), [])
+                a['says'] = next((r['text'] for r in rows if r.get('text')), '')
 
 
 # ---------- AI packages: the procedure tree and its data in words ----------

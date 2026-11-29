@@ -903,3 +903,14 @@ table.ver td.win{font-weight:600}
 .stree-perk.none{color:var(--gold);border-color:var(--gold)}
 .stree-perk .ico{width:14px;height:14px;flex:none}
 .stree-perk a{cursor:pointer;color:var(--text)}
+/* scenes (scenes.js): section heads, an action's row (who, what kind, what) */
+.sce-h{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:6px 0 2px}
+.sce-a .qs-h{flex-wrap:nowrap}
+.sce-a select{flex:0 0 auto;width:auto;max-width:170px}
+.rp-x .sce-addk{width:auto;flex:0 0 auto}
+.rp-x .sce-a input[type=number]{width:62px;flex:0 0 62px}
+.sce-sp{flex:1}
+.sce-say{padding-left:2px;line-height:1.35}
+.sce-k{font-style:normal;color:var(--muted);font-size:11px;flex:0 0 auto}
+.sce-w{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sce-w input{width:56px}

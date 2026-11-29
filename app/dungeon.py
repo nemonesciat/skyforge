@@ -5,12 +5,12 @@ there (a dead end, a cap), or the branch is taken back. Nothing placed may cut i
 
 Settings (plan()):
   size        how many rooms (passages aside): small 4, medium 8, large 14, huge 22
-  sprawl      0 one long way through … 1 branching everywhere (which opening grows next)
-  complexity  0 rooms with one way on … 1 rooms with many (more side branches and dead ends)
-  climb       0 level … 1 up and down a lot (sections that rise or fall, shafts)
-  loot        0 none … 1 as the game has it … 2 more treasure rooms
-  danger      0 none … 1 as the game has it … 2 more traps and a boss chamber at the far end
-  water       0 none … 1 the deepest parts flooded … 2 most of it
+  sprawl      0 one long way through â€¦ 1 branching everywhere (which opening grows next)
+  complexity  0 rooms with one way on â€¦ 1 rooms with many (more side branches and dead ends)
+  climb       0 level â€¦ 1 up and down a lot (sections that rise or fall, shafts)
+  loot        0 none â€¦ 1 as the game has it â€¦ 2 more treasure rooms
+  danger      0 none â€¦ 1 as the game has it â€¦ 2 more traps and a boss chamber at the far end
+  water       0 none â€¦ 1 the deepest parts flooded â€¦ 2 most of it
   contents    'game' (each section's own: furniture, containers, people), 'furnish' (left for Furnish this room,
               by the room's kind), 'empty' (the architecture, doors and lights only)
 The result: items to place, rooms (each section that isn't a passage: its kind, outline and middle), the entrance,
@@ -20,11 +20,16 @@ import json
 import math
 import os
 import random
+import time
 
 import dunlearn
 
 SIZES = {'small': 4, 'medium': 8, 'large': 14, 'huge': 22}
 OVERLAP = -40.0             # (two sections' pieces may touch, or meet by up to this much, never more)
+GRID = 512.0
+PROVEN = 3.0                # (a pair of sections already walked and sealed is this much likelier to be picked)
+NEW_WALKS = 40              # (pairs walked for gaps at most while one layout is made; then only proven ones join)
+CLIP = 1200.0               # (the leak walk round a joint sees faces this far from it: its spots and a vault overhead)
 KIND_LABEL = dunlearn.KIND_LABEL
 
 
@@ -53,17 +58,32 @@ class Style:
         self.boxes = S['pieces']
         self.local = {}                                 # (section: its piece boxes in its own frame)
         self.need = collections.defaultdict(list)       # (my base, base across, T): [(section, socket)]
+        self.avoid = set()                              # (pair_key()s found to leak)
+        self.judge = None                               # (sealed(): walks a pair not seen before; True when it holds)
+        self.rooms_now, self.target = 0, 0              # (how far the layout being made has got, for its bar)
+        self.proven = None                              # (sealed(): pair_key -> True when walked and sealed)
+        self.spent = 0.0                                # (seconds the judge took, not counted against a layout)
         for si, sec in enumerate(self.sections):
             for k, (pi, other, lx, ly, dz, t, _w) in enumerate(sec['sockets']):
                 self.need[(sec['parts'][pi][0], other, (lx, ly, dz, t))].append((si, k))
 
     def fits(self, si, k):
         """[(section, socket)] that can stand across a section's opening: their piece is what the game had across
-        it, they had this one across theirs, at exactly the place."""
+        it, they had this one across theirs, at exactly the place; a pair found to leak (avoid) is never offered."""
         sec = self.sections[si]
         pi, other, lx, ly, dz, t, _w = sec['sockets'][k]
         mine = sec['parts'][pi][0]
-        return self.need.get((other, mine, dunlearn.inverse((lx, ly, dz, t))), [])
+        got = self.need.get((other, mine, dunlearn.inverse((lx, ly, dz, t))), [])
+        if self.avoid:
+            got = [c for c in got if pair_key(self, si, k, c[0], c[1]) not in self.avoid]
+        return got
+
+
+def pair_key(st, si, k, sj, kj):
+    """The same for a joint either way round: 'section id/socket|section id/socket', the smaller first."""
+    a = '%s/%d' % (st.sections[si]['id'], k)
+    b = '%s/%d' % (st.sections[sj]['id'], kj)
+    return a + '|' + b if a <= b else b + '|' + a
 
 
 class Placed:
@@ -79,7 +99,9 @@ class Build:
     def __init__(self, style, rng, opts):
         self.st, self.rng, self.o = style, rng, opts
         self.placed = []
+        self.grid = {}                                  # (grid square: [(placed index, piece box)])
         self.budget = 900                               # (joins tried, at most: then this build gives up)
+        self.deadline = time.time() + opts.get('seconds', 4.0)
 
     # ---- where things go ----
     def world(self, P, part):
@@ -114,36 +136,60 @@ class Build:
         return P.boxes
 
     def _clear(self, si, theta, t, lo, hi, skip):
-        """Does a section placed so cut into nothing placed (but skip)? Pieces are only looked at where the boxes
-        round two sections meet."""
-        mine = None
-        for idx, Q in enumerate(self.placed):
-            if Q is None or idx == skip:
-                continue
-            if any(lo[k] + 40 > Q.hi[k] or Q.lo[k] + 40 > hi[k] for k in range(3)):
-                continue
-            if mine is None:
-                mine = self._boxes(si, theta, t)
-            for b in mine:
-                for o in self._boxes_of(idx):
-                    if dunlearn.touch(b, o, OVERLAP):
-                        return False
+        """Does a section placed so cut into nothing placed (but skip)? Placed pieces are filed by grid square
+        (GRID), so each of mine is only tried against the pieces in its own squares."""
+        near = [idx for idx, Q in enumerate(self.placed) if Q is not None and idx != skip and
+                not any(lo[k] + 40 > Q.hi[k] or Q.lo[k] + 40 > hi[k] for k in range(3))]
+        if not near:
+            return True
+        near = set(near)
+        for b in self._boxes(si, theta, t):
+            seen = set()
+            for gx in range(int(b.lo[0] // GRID), int(b.hi[0] // GRID) + 1):
+                for gy in range(int(b.lo[1] // GRID), int(b.hi[1] // GRID) + 1):
+                    for idx, o in self.grid.get((gx, gy), ()):
+                        if idx in near and id(o) not in seen:
+                            seen.add(id(o))
+                            if dunlearn.touch(b, o, OVERLAP):
+                                return False
         return True
+
+    def _file(self, idx):
+        for o in self._boxes_of(idx):
+            for gx in range(int(o.lo[0] // GRID), int(o.hi[0] // GRID) + 1):
+                for gy in range(int(o.lo[1] // GRID), int(o.hi[1] // GRID) + 1):
+                    self.grid.setdefault((gx, gy), []).append((idx, o))
+
+    def _unfile(self, idx):
+        for k in list(self.grid):
+            self.grid[k] = [e for e in self.grid[k] if e[0] != idx]
 
     def place(self, si, theta, t, parent=None):
         """Put a section down if it cuts into nothing placed (but the one it joins); its index, or None."""
-        if self.budget <= 0:
+        if self.budget <= 0 or time.time() > self.deadline:
+            self.budget = 0
             return None
         self.budget -= 1
         lo, hi = self._bounds(si, theta, t)
         if not self._clear(si, theta, t, lo, hi, parent[0] if parent else None):
             return None
+        if parent and self.st.judge:
+            # (a pair of sections not walked before is walked now, the two on their own; the time it takes doesn't
+            # count against this build's)
+            pidx, pk, k = parent
+            A = self.placed[pidx]
+            t0 = time.time()
+            ok = self.st.judge(A, pk, Placed(si, theta, t), k)
+            self.deadline += time.time() - t0
+            if not ok:
+                return None
         P = Placed(si, theta, t)
         P.lo, P.hi = lo, hi
         P.open = set(range(len(self.st.sections[si]['sockets'])))
         P.kind = self.st.sections[si]['kind']
         idx = len(self.placed)
         self.placed.append(P)
+        self._file(idx)
         if parent:
             pidx, pk, k = parent
             P.parent = (pidx, pk)
@@ -151,6 +197,7 @@ class Build:
             P.joined[k] = (pidx, pk)
             self.placed[pidx].open.discard(pk)
             self.placed[pidx].joined[pk] = (idx, k)
+        self.st.rooms_now = max(self.st.rooms_now, self.rooms())
         return idx
 
     def attach(self, pidx, pk, si, k):
@@ -177,6 +224,7 @@ class Build:
         for k, (j, jk) in P.joined.items():
             self.placed[j].joined.pop(jk, None)
             self.placed[j].open.add(jk)
+        self._unfile(idx)
         self.placed[idx] = None
 
     # ---- choosing ----
@@ -235,6 +283,8 @@ class Build:
             ws = []
             for si, k in cands:
                 w = self.weight(si)
+                if st.proven and st.proven(pair_key(st, self.placed[pidx].si, pk, si, k)):
+                    w *= PROVEN                         # (a pair walked before and found sealed: no wait for it)
                 if last and self.o['danger'] >= 1 and 'boss' in st.sections[si]['kinds']:
                     w *= 4000.0
                 ws.append(w)
@@ -257,7 +307,8 @@ class Build:
         cands = st.fits(self.placed[pidx].si, pk)
         ends = [c for c in cands if len(st.sections[c[0]]['sockets']) == 1]
         self.rng.shuffle(ends)
-        ends.sort(key=lambda c: st.sections[c[0]]['n'])
+        si0 = self.placed[pidx].si
+        ends.sort(key=lambda c: (not (st.proven and st.proven(pair_key(st, si0, pk, c[0], c[1]))), st.sections[c[0]]['n']))
         for si, k in ends[:12]:
             if self.attach(pidx, pk, si, k) is not None:
                 return True
@@ -295,16 +346,32 @@ class Build:
 
 
 def plan(data, style, size='medium', seed=0, sprawl=0.5, complexity=0.5, climb=0.3, loot=1.0, danger=1.0,
-         water=0.0, contents='game'):
+         water=0.0, contents='game', avoid=(), seconds=12.0, judge=None, proven=None):
     S = data['styles'].get(style)
     if not S:
         raise ValueError('Skyforge has not learnt that style of dungeon.')
     st = _style(S)
+    st.avoid = set(avoid)
+    st.spent = 0.0
+    st.judge = None
+    st.proven = proven
+    if judge:
+        def timed(*a):
+            t0 = time.time()
+            try:
+                return judge(st, *a)
+            finally:
+                st.spent += time.time() - t0
+        st.judge = timed
     opts = {'sprawl': float(sprawl), 'complexity': float(complexity), 'climb': float(climb), 'loot': float(loot),
             'danger': float(danger)}
     target = SIZES.get(size, 8)
+    st.rooms_now, st.target = 0, target
     best = None
+    end = time.time() + seconds
     for k in range(30):
+        if best is not None and time.time() - st.spent > end:
+            break
         B = Build(st, random.Random(seed * 1000 + k), opts)
         B.grow(target)
         if B.close_all():
@@ -340,6 +407,7 @@ def _result(B, st, opts, water, contents, seed):
         sec = st.sections[P.si]
         B._boxes_of(idx)
         polys = []
+        big = (-1.0, None)
         for part in sec['parts']:
             role = part[8]
             if role in ('f', 'c', 'a') and contents != 'game':
@@ -360,12 +428,20 @@ def _result(B, st, opts, water, contents, seed):
                 b = dunlearn.Box(bx, pos, rot, part[7])
                 polys.append([round(b.lo[0]), round(b.lo[1]), round(b.hi[0]), round(b.hi[1])])
                 zs.append(b.lo[2])
+                area = (b.hi[0] - b.lo[0]) * (b.hi[1] - b.lo[1])
+                if area > big[0]:
+                    big = (area, [round(b.c[0]), round(b.c[1]), round(b.lo[2] + 16)])
         lo = [min(b.lo[q] for b in P.boxes) for q in range(3)] if P.boxes else list(P.t)
         hi = [max(b.hi[q] for b in P.boxes) for q in range(3)] if P.boxes else list(P.t)
-        rooms.append({'id': 'r%d' % idx, 'kind': P.kind, 'label': KIND_LABEL.get(P.kind, P.kind), 'kinds': sec['kinds'],
+        kind = P.kind
+        if kind == 'entrance' and idx != B.entrance:
+            # (a room further in that was a way in in the game: named by what else it is; its door leads nowhere now)
+            kind = next((k for k in sec['kinds'] if k != 'entrance'), 'chamber')
+        rooms.append({'id': 'r%d' % idx, 'kind': kind, 'label': KIND_LABEL.get(kind, kind), 'kinds': sec['kinds'],
                       'rects': polys, 'bounds': [round(v) for v in lo[:2] + hi[:2]], 'z': round(lo[2]),
                       'mid': [round((lo[0] + hi[0]) / 2), round((lo[1] + hi[1]) / 2), round(lo[2])],
-                      'from': sec['id'], 'passage': P.kind in ('passage', 'dead end')})
+                      'from': sec['id'], 'cell': sec['cell'], 'passage': kind in ('passage', 'dead end'),
+                      'floor': big[1] or [round((lo[0] + hi[0]) / 2), round((lo[1] + hi[1]) / 2), round(lo[2] + 16)]})
         for k, (j, jk) in P.joined.items():
             # (what closed this seam in the game, from this side: a door in the opening, a rock over the join)
             for part in sec['sockets'][k][6]:
@@ -382,7 +458,8 @@ def _result(B, st, opts, water, contents, seed):
                 (wx, wy, wz), (_a, _b, wrz) = B.world(P, part)
                 ox, oy, _ = _yaw(wrz, (sk[2], sk[3], 0))
                 joints.append({'a': idx, 'b': j, 'at': [round(wx + ox / 2, 1), round(wy + oy / 2, 1), round(wz + sk[4] / 2, 1)],
-                               'from': sec['id'], 'socket': k})
+                               'from': sec['id'], 'socket': k, 'bsocket': jk,
+                               'pair': pair_key(st, P.si, k, B.placed[j].si, jk)})
     ent = next((i for i in items if i.get('entrance')), None)
     e = B.placed[B.entrance]
     B._boxes_of(B.entrance)
@@ -394,15 +471,16 @@ def _result(B, st, opts, water, contents, seed):
         cy = sum(b.c[1] for b in e.boxes) / max(1, len(e.boxes))
         d = math.hypot(cx - x, cy - y) or 1.0
         entrance = [x + (cx - x) / d * 160, y + (cy - y) / d * 160, z]
+        look = math.atan2(cy - y, cx - x)
     else:
-        entrance = list(e.t)
+        entrance, look = list(e.t), 0.0
     wz = None
     if water > 0 and zs:
         z0, z1 = min(zs), max(zs)
         wz = round(z0 + min(1.0, water / 2.0) * (z1 - z0 + 1) + 60, 1)
     counts = collections.Counter(i['what'] for i in items)
     placed = {i: {'from': st.sections[P.si]['id'], 'theta': P.theta, 't': list(P.t)} for i, P in enumerate(B.placed) if P}
-    return {'items': items, 'rooms': rooms, 'entrance': entrance, 'water': wz, 'joints': joints, 'placed': placed,
+    return {'items': items, 'rooms': rooms, 'entrance': entrance, 'look': round(look, 4), 'water': wz, 'joints': joints, 'placed': placed,
             'counts': dict(counts), 'sections': sum(1 for P in B.placed if P),
             'rooms_n': sum(1 for r in rooms if not r['passage'])}
 
@@ -425,7 +503,78 @@ def style_cell(data, style):
 
 
 # ---------- the leak check at every joint (dunshell.py): nothing the game doesn't have ----------
-def check_joints(gd, data, style, got, shapes=None, radius=420.0, reach=1100.0):
+def sealed(gd, data, style, verdict_path, progress=None, shapes=None, **opts):
+    """plan() with every joint walked for gaps as it's made: a pair of sections not seen before is walked the moment
+    it would be joined, the two on their own (check_joints: their seam against both game cells); a pair that leaks
+    where the game doesn't is refused there and another tried. What two sections do at their seam doesn't change with
+    what else is built (more pieces can't open a gap), so each verdict is kept (verdict_path: {pairs: {pair: bool},
+    game: {opening: the game's own leaks}}) and later layouts walk little or nothing. The result as plan()'s, with
+    'checked' (pairs walked this time) and 'sealed' True."""
+    try:
+        with open(verdict_path, encoding='utf-8') as fh:
+            kept = json.load(fh)
+        verdict, game = kept['pairs'], kept['game']
+        if kept.get('version') != VERDICTS:
+            verdict = {}                        # (walked by an older rule: walked again)
+    except (OSError, ValueError, KeyError, TypeError):
+        verdict, game = {}, {}
+    walked = [0]
+
+    def judge(st, A, pk, Bp, k):
+        key = pair_key(st, A.si, pk, Bp.si, k)
+        if key not in verdict:
+            if walked[0] >= NEW_WALKS:
+                return False                    # (enough waiting for this layout: only what's proven from here on)
+            if progress:
+                n = min(st.rooms_now, st.target)
+                progress(n, st.target, 'Building: %d of %d rooms; checking new joints for gaps (%d so far)' % (
+                    n, st.target, walked[0] + 1))
+            two = Build(st, None, {'seconds': 1e9})
+            P0, P1 = Placed(A.si, A.theta, A.t), Placed(Bp.si, Bp.theta, Bp.t)
+            P0.kind, P1.kind = st.sections[A.si]['kind'], st.sections[Bp.si]['kind']
+            P0.joined, P1.joined = {pk: (1, k)}, {k: (0, pk)}
+            two.placed, two.entrance = [P0, P1], 0
+            got = _result(two, st, {'loot': 0.0, 'danger': 0.0}, 0.0, 'empty', 0)
+            # (the two sections' other openings are open here, as they won't be in a dungeon: what the walk finds at
+            # them is their own pairs' business, walked when they're joined)
+            others = [socket_at(two, P, kk) for P, j in ((P0, pk), (P1, k))
+                      for kk in range(len(st.sections[P.si]['sockets'])) if kk != j]
+            r = check_joints(gd, data, style, got, shapes, only=[0], game_leaks=game, ignore=others)[0]
+            verdict[key] = not r['new']
+            walked[0] += 1
+        return verdict[key]
+    avoid = {p for p, ok in verdict.items() if not ok}
+    try:
+        got = plan(data, style, avoid=avoid, judge=judge, proven=lambda key: verdict.get(key) is True, **opts)
+    finally:
+        if walked[0]:
+            os.makedirs(os.path.dirname(verdict_path) or '.', exist_ok=True)
+            with open(verdict_path + '.part', 'w', encoding='utf-8') as fh:
+                json.dump({'version': VERDICTS, 'pairs': verdict, 'game': game}, fh, separators=(',', ':'))
+            os.replace(verdict_path + '.part', verdict_path)
+    assert all(verdict.get(j['pair']) for j in got['joints']), 'a joint not walked'
+    got['checked'] = walked[0]
+    got['sealed'] = True
+    return got
+
+VERDICTS = 2                # (the rule pairs are walked by: kept verdicts of another are walked again)
+IGNORE_XY, IGNORE_Z = 240.0, 320.0
+
+
+def socket_at(B, P, k):
+    """Where a placed section's opening k is: half way from its piece to where the piece across stood."""
+    sec = B.st.sections[P.si]
+    sk = sec['sockets'][k]
+    (wx, wy, wz), (_a, _b, wrz) = B.world(P, sec['parts'][sk[0]])
+    ox, oy, _ = _yaw(wrz, (sk[2], sk[3], 0))
+    return (wx + ox / 2, wy + oy / 2, wz + sk[4] / 2)
+
+
+_GAME_THINGS = {}
+
+
+def check_joints(gd, data, style, got, shapes=None, radius=420.0, reach=1100.0, only=None, game_leaks=None,
+                 ignore=()):
     """For each joint of a built dungeon: the walk round its seam (edges into nothing, nothing overhead), and the same
     walk in the game cells both its sections came from. A leak of the build is the game's own when the same spot (in
     that section's frame) leaks in its cell; any other is new. [{at, leaks, new: [(x, y, z, why)]}]."""
@@ -443,49 +592,69 @@ def check_joints(gd, data, style, got, shapes=None, radius=420.0, reach=1100.0):
                 model[bkey] = ''
         return model[bkey]
 
-    def walk(things, at):
+    def shell(things, ats):
+        """One shell of the things within reach of any of the points (made once, walked at each)."""
         sh = dunshell.Shell()
         for b, pos, rot, s in things:
-            if math.hypot(pos[0] - at[0], pos[1] - at[1]) < reach and mdl(b):
-                sh.add(shapes.get(mdl(b)), pos, rot, s)
+            if mdl(b) and (ats is None or any(math.hypot(pos[0] - a[0], pos[1] - a[1]) < reach for a in ats)):
+                if ats is not None and len(ats) == 1:
+                    # (round one joint: only the faces within CLIP of it, from the model's filed cubes)
+                    sh.place(shapes, mdl(b), pos, rot, s, ats[0], CLIP)
+                else:
+                    sh.add(shapes.get(mdl(b)), pos, rot, s)
+        return sh
+
+    def walk(sh, at):
         start = dunshell.start_near(sh, at[0], at[1], at[2], 96)
         return dunshell.check(sh, start, radius=radius)['leaks'] if start else None
     S = data['styles'][style]
     secs = {s['id']: s for s in S['sections']}
-    cells = {}
+    game_leaks = {} if game_leaks is None else game_leaks
 
     def game_things(cell_key):
-        if cell_key not in cells:
+        key = (id(gd), cell_key)
+        if key not in _GAME_THINGS:
             cell = gd.from_key(cell_key)
             # (as the game starts: what's initially disabled isn't there yet, as it isn't in a build)
-            cells[cell_key] = [(gd.key(r['base']), r['pos'], r['rot'], r['scale']) for r in gd.refs(cell)
-                               if r['base'] in gd.forms and r['pos'] and r['rot'] and gd.describe(r['base'])[0] in kinds
-                               and not gd.cell_refs[cell][r['ref']][1].flags & 0x800]
-        return cells[cell_key]
-    built = [(i['base'], i['p'][:3], i['p'][3:6], i['s']) for i in got['items']
-             if gd.describe(gd.from_key(i['base']))[0] in kinds]
+            while len(_GAME_THINGS) >= 64:
+                _GAME_THINGS.pop(next(iter(_GAME_THINGS)))
+            _GAME_THINGS[key] = [(gd.key(r['base']), r['pos'], r['rot'], r['scale']) for r in gd.refs(cell)
+                                 if r['base'] in gd.forms and r['pos'] and r['rot'] and gd.describe(r['base'])[0] in kinds
+                                 and not gd.cell_refs[cell][r['ref']][1].flags & 0x800]
+        return _GAME_THINGS[key]
+
+    def game_walk(sec, socket, g_at):
+        """The game's own leaks round one of a section's openings, in its cell (walked once: game_leaks)."""
+        k = '%s/%d' % (sec['id'], socket)
+        if k not in game_leaks:
+            game_leaks[k] = [list(p[:3]) for p in walk(shell(game_things(sec['cell']), [g_at]), g_at) or []]
+        return game_leaks[k]
+    joints = got['joints'] if only is None else [got['joints'][i] for i in only]
+    built = shell([(i['base'], i['p'][:3], i['p'][3:6], i['s']) for i in got['items']
+                   if gd.describe(gd.from_key(i['base']))[0] in kinds], [j['at'] for j in joints])
     out = []
-    for j in got['joints']:
+    for j in joints:
         leaks = walk(built, j['at'])
         if leaks is None:
             out.append({'at': j['at'], 'leaks': 0, 'new': []})
             continue
         # (each side's game cell, with the build's leak points brought into it)
         game = []
-        for side in (j['a'], j['b']):
+        for side, socket in ((j['a'], j['socket']), (j['b'], j['bsocket'])):
             P = got['placed'][side]
             sec = secs[P['from']]
 
             def to_game(p, P=P, sec=sec):
                 q = _yaw(-P['theta'], (p[0] - P['t'][0], p[1] - P['t'][1], p[2] - P['t'][2]))
                 return (q[0] + sec['o'][0], q[1] + sec['o'][1], q[2] + sec['o'][2])
-            g_at = to_game(j['at'])
-            g_leaks = walk(game_things(sec['cell']), g_at) or []
-            game.append((to_game, g_leaks))
+            game.append((to_game, game_walk(sec, socket, to_game(j['at']))))
         new = []
         for x, y, z, why in leaks:
-            if not any(any(math.hypot(gx - q[0], gy - q[1]) < 60 and abs(gz - q[2]) < 80 for gx, gy, gz, _w in gl)
+            if not any(any(math.hypot(gx - q[0], gy - q[1]) < 60 and abs(gz - q[2]) < 80 for gx, gy, gz in gl)
                        for to_game, gl in game for q in (to_game((x, y, z)),)):
                 new.append((x, y, z, why))
+        if ignore:
+            new = [q for q in new if not any(math.hypot(q[0] - p[0], q[1] - p[1]) < IGNORE_XY and
+                                             abs(q[2] - p[2]) < IGNORE_Z for p in ignore)]
         out.append({'at': j['at'], 'leaks': len(leaks), 'new': new})
     return out

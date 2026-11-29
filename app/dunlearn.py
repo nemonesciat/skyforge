@@ -1,9 +1,9 @@
 """Learn the game's dungeons as sections that New dungeon puts together (owner, 29 Nov 2026: "use the features, rooms,
-patterns etc that are seen in the game… make sure they for sure fit together and don't leave holes… all dungeon
+patterns etc that are seen in the gameâ€¦ make sure they for sure fit together and don't leave holesâ€¦ all dungeon
 styles").
 
 For each style (the folder under meshes\\dungeons\\: nordic, imperial, dwemer, caves\\green, caves\\ice, mines,
-riften…) and each of the game's cells built mostly from it:
+riftenâ€¦) and each of the game's cells built mostly from it:
   structure  its main pieces (rubble, clutter, rocks and the like aside), a graph of which touch which (boxes from
              OBND, turned as placed, within PAD);
   joints     a touching pair (a, b, where b stands from a) is a standard joint when it is seen in JOINT_CELLS cells or
@@ -32,7 +32,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import survey  # noqa: E402
 
-VERSION = 2
+VERSION = 3
 PAD = 8.0
 JOINT_CELLS = 3
 NOT_STRUCTURE = ('rubble', 'clutter', 'clutterkits', 'rocks', 'dirtmound', 'pipes', 'chandelier', 'roots', 'fx',
@@ -47,6 +47,15 @@ KIND_LABEL = {'entrance': 'Entrance', 'boss': 'Boss chamber', 'treasure': 'Treas
 BURIAL = re.compile(r'coffin|sarcoph|urn|burial|ossuar|crypt|casket|tomb', re.I)
 BOSS = re.compile(r'boss|wordwall', re.I)
 TRAP = re.compile(r'trap', re.I)
+
+
+FLOOR_CUT = ('caves\\', 'mines')       # (the Ratway's hall pieces join one to one: cut the usual way, 6 rooms vs 2)
+
+
+def is_floor(family):
+    """A family of pieces that's walked on (a cave's halls, rooms and shafts), not a wall or a pillar round them."""
+    f = family or ''
+    return ('hall' in f or 'room' in f or f in ('shafts', 'caveshaft')) and 'wall' not in f
 
 
 def style_of(m):
@@ -287,15 +296,22 @@ def learn(gd, progress=None, skip_plugin=None, limit=None):
         for i, j in edges:
             adj[i].append(j)
             adj[j].append(i)
+        # (caves are rock pieces overlapping all round, so a passage is never one piece wide there: they're cut along
+        # their floor pieces (halls, rooms, shafts) only, and the walls, pillars and balconies go with the floor
+        # piece they touch most)
+        floor = None
+        if style.startswith(FLOOR_CUT):
+            floor = [is_floor(style_of(d(r['base'])[2])[1]) for r in rs]
+        cadj = adj if floor is None else [[w for w in adj[v] if floor[w]] if floor[v] else [] for v in range(m)]
         cut = set()
-        for i, j in bridges(m, adj):
+        for i, j in bridges(m, cadj):
             T = rel(rs[i]['pos'], rs[i]['rot'], rs[j]['pos'], rs[j]['rot'])
             if T and (rs[i]['base'], rs[j]['base'], T) in std.get(style, ()):
                 cut.add((i, j))
         comp = [-1] * m
         groups = []
         for s0 in range(m):
-            if comp[s0] >= 0:
+            if comp[s0] >= 0 or (floor is not None and not floor[s0]):
                 continue
             g = [s0]
             comp[s0] = len(groups)
@@ -303,11 +319,27 @@ def learn(gd, progress=None, skip_plugin=None, limit=None):
             while k < len(g):
                 v = g[k]
                 k += 1
-                for w in adj[v]:
+                for w in cadj[v]:
                     if comp[w] < 0 and (min(v, w), max(v, w)) not in cut:
                         comp[w] = len(groups)
                         g.append(w)
             groups.append(g)
+        if floor is not None:
+            for v in range(m):
+                if floor[v]:
+                    continue
+                near = collections.Counter(comp[w] for w in adj[v] if floor[w])
+                if near:
+                    comp[v] = near.most_common(1)[0][0]
+                elif groups:
+                    comp[v] = min(range(len(groups)), key=lambda q: min(
+                        sum((bx[v].c[k] - bx[w].c[k]) ** 2 for k in range(3)) for w in groups[q]))
+                else:
+                    comp[v] = 0
+                    groups.append([])
+                groups[comp[v]].append(v)
+            # (a section's first piece is its frame: a floor piece)
+            groups = [g for g in groups if g]
         # (what else stands in the cell goes with the section whose piece it is inside, else the nearest)
         contents = [[] for _ in groups]
         cell_water = None

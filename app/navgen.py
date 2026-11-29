@@ -499,8 +499,8 @@ def _seam(verts, tris_out, strip, seams, x0, y0, CS, last):
 
 def _cover(verts, tris, grid, area):
     """Cover on open edges at the foot of a wall: just outside the edge something solid rises at least COVER_MIN
-    over the floor all along it (sampled at a quarter, half and three quarters). Never along a cell's own edge
-    outside (the next cell's navmesh carries on there)."""
+    over the floor all along it (sampled at a quarter, half and three quarters, one and two grid steps out). Never
+    along a cell's own edge outside (the next cell's navmesh carries on there)."""
     import navgame
     cs = grid.cs
     for t in tris:
@@ -521,8 +521,11 @@ def _cover(verts, tris, grid, area):
             nx, ny = dy / ln, -dx / ln              # (outwards: the triangle lies to the left, wound counter-clockwise)
             hs = []
             for f in (0.25, 0.5, 0.75):
-                px, py, pz = a[0] + dx * f + nx * cs, a[1] + dy * f + ny * cs, a[2] + (b[2] - a[2]) * f
-                sol = [s - pz for s in grid.solid.get(grid.col(px, py), ()) if pz + CLIMB < s <= pz + 400]
+                # (one and two grid steps out: the edge stands back from the wall by the erosion)
+                pz = a[2] + (b[2] - a[2]) * f
+                sol = [z - pz for step in (1, 2) for z in grid.solid.get(grid.col(a[0] + dx * f + nx * cs * step,
+                                                                                    a[1] + dy * f + ny * cs * step), ())
+                       if pz + CLIMB < z <= pz + 400]
                 hs.append(max(sol) if sol else 0)
             h = min(hs)
             if h >= COVER_MIN:

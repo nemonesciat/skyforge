@@ -2208,7 +2208,7 @@ def navmesh_view(cell_key):
         return []
     cell = GD.from_key(cell_key)
     out = []
-    for fid, (i, rec) in GD.cell_refs.get(cell, {}).items():
+    for fid, (i, rec) in sorted(GD.cell_refs.get(cell, {}).items()):     # (form ID order: as navgame.merge numbers them)
         if rec.tag != 'NAVM' or rec.flags & tes4.DELETED:
             continue
         data = GD.plugins[i].data(rec)
@@ -2505,7 +2505,9 @@ def navmesh_generate(body):
                              'how': 'generated'}
     if not views:
         raise ValueError(why or 'Nothing walkable was found.')
-    total.update(seconds=round(time.time() - t0, 1), cells=len(views), previews=previews)
+    # (the time it took to make them, also when the yes reuses the preview)
+    total.update(seconds=round(max(time.time() - t0, sum(m[2].get('seconds', 0) for m in made)), 1), cells=len(views),
+                 previews=previews)
     out = {'navmeshes': views, 'navmesh': next((v for v in views if v['cell'] == key), views[0]), 'stats': total,
            'preview': not keep}
     if asks and not body.get('preview'):

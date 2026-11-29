@@ -1771,9 +1771,12 @@ def test_navmesh_replace_game():
     for c in (breeze, river):
         r = server.navmesh_generate({'cell': g.key(c)})
         assert r['preview'] and r['ask'] and '~' + g.key(c) not in server.ED.nav, r.get('why')
-        r = server.navmesh_generate({'cell': g.key(c), 'replace': True})
+        made_again, server._nav_one = server._nav_one, None      # (the yes reuses the preview: nothing made again)
+        try:
+            r = server.navmesh_generate({'cell': g.key(c), 'replace': True})
+        finally:
+            server._nav_one = made_again
         assert not r['preview'] and server.ED.nav['~' + g.key(c)]['replace'] == [g.key(f) for f in old[c]]
-    assert r['stats']['seconds'] < 1, 'the yes should reuse the preview'
     steps = len(server.ED.undo)
     nb = len(server.ED.nav['~' + g.key(breeze)]['nvnm']['tris'])
     r = server.navmesh_edit({'cell': g.key(breeze), 'op': 'flag', 'flag': 'preferred', 'on': True, 'tris': [0, 1]})
@@ -1857,6 +1860,42 @@ def test_navmesh_replace_game():
         assert listed == set(l[1] for l in dd['links']) - {f}, hex(f)
     for p in g2.plugins:
         p.close()
+
+
+def test_navmesh_water_cover():
+    """Water and cover: a floor running down a ramp into water and a wall along one side (navgen) gives water triangles only under
+    the surface and cover only on open edges at the wall's foot; in a world of the mod's own with water over its
+    ground, Generate navmesh flags it as water and the Water level edit (one Undo) agrees."""
+    import tempfile
+    import edits
+    import home
+    import navgen
+    import navmesh
+    import server
+    floor = [((0, 0, 0), (1200, 0, 0), (1200, 600, 0)), ((0, 0, 0), (1200, 600, 0), (0, 600, 0)),
+             ((1200, 0, 0), (2400, 0, -200), (2400, 600, -200)), ((1200, 0, 0), (2400, 600, -200), (1200, 600, 0))]
+    wall = [((0, 600, 0), (2400, 600, 0), (2400, 600, 300)), ((0, 600, 0), (2400, 600, 300), (0, 600, 300))]
+    nm, st = navgen.generate(floor + wall, water=-50)
+    assert nm and st['water'] and st['cover'], st
+    for i, t in enumerate(nm['tris']):
+        z = sum(nm['verts'][v][2] for v in t[:3]) / 3
+        assert bool(t[6] & navmesh.TRI_WATER) == (z < -70), (i, z)
+        if t[7] & 0x0FFF:
+            ks = [k for k in range(2) if t[7] >> (6 * k) & 0x3F]
+            assert all(t[3 + k] == -1 for k in ks) and t[7] & 0x4000
+            assert any(abs(nm['verts'][t[k]][1] - 600) < 40 and abs(nm['verts'][t[k + 1]][1] - 600) < 40 for k in ks)
+    assert nm['cover'] == [i for i, t in enumerate(nm['tris']) if t[7] & 0x0FFF]
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED = g, edits.Edits()
+    w = server.new_world({'name': 'Wet Land', 'size': 1, 'height': 0, 'water': 100})['key']
+    r = server.navmesh_generate({'cell': w + '|0,0'})
+    assert r['stats']['water'] == r['stats']['triangles'] > 0, r['stats']
+    steps = len(server.ED.undo)
+    r = server.navmesh_edit({'cell': w + '|0,0', 'op': 'water'})
+    assert len(server.ED.undo) == steps + 1 and all(t[3] & navmesh.TRI_WATER for t in r['navmesh']['tris'])
 
 
 def test_mcp_agent():

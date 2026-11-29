@@ -1731,6 +1731,134 @@ def test_navmesh_outside():
         p.close()
 
 
+def test_nvmi_lay_back():
+    """Every NVMI in Skyrim.esm's NAVI decodes (navgame.nvmi_decode, island sections kept as bytes) and encodes back
+    to the same bytes."""
+    import navgame
+    g = game()
+    i, rec = g.versions[0x12FB4][0] if 0x12FB4 in g.versions else g.forms[0x12FB4]
+    n = 0
+    for t, b in tes4.iter_subrecords(g.plugins[i].data(rec)):
+        if t == 'NVMI':
+            assert navgame.nvmi_encode(navgame.nvmi_decode(b)) == b
+            n += 1
+    assert n > 15000, n
+
+
+def test_navmesh_replace_game():
+    """The game's own navmeshes replaced, the way the page does it: Breezehome (two navmeshes) and Riverwood's
+    cell 5,-12 (two, and five load doors kept in the world's persistent cell) generated (asked first: a preview), then replaced; a hand edit on top (one
+    Undo each). Saved into a temp folder and read back: the new mesh keeps the first navmesh's form ID, the cell's
+    others are sunk (one triangle, 30,000 down), the doors' XNDP name the new mesh and a door triangle of their own,
+    the neighbouring cells' navmeshes are overridden with links into Riverwood that are mutual and name no sunk
+    navmesh, and NAVI has an entry for each navmesh written whose lists are exactly what its links name."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import navgame
+    import navmesh
+    import server
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED = g, edits.Edits()
+    breeze = next(c for c in g.interiors if g.edid(c) == 'WhiterunBreezehome')
+    river = g.grid(0x3C)[(5, -12)]
+    old = {c: [f for f, _i, _r in navgame.cell_navmeshes(g, c)] for c in (breeze, river)}
+    assert len(old[breeze]) == 2 and len(old[river]) == 2, old
+    for c in (breeze, river):
+        r = server.navmesh_generate({'cell': g.key(c)})
+        assert r['preview'] and r['ask'] and '~' + g.key(c) not in server.ED.nav, r.get('why')
+        r = server.navmesh_generate({'cell': g.key(c), 'replace': True})
+        assert not r['preview'] and server.ED.nav['~' + g.key(c)]['replace'] == [g.key(f) for f in old[c]]
+    assert r['stats']['seconds'] < 1, 'the yes should reuse the preview'
+    steps = len(server.ED.undo)
+    nb = len(server.ED.nav['~' + g.key(breeze)]['nvnm']['tris'])
+    r = server.navmesh_edit({'cell': g.key(breeze), 'op': 'flag', 'flag': 'preferred', 'on': True, 'tris': [0, 1]})
+    assert len(server.ED.undo) == steps + 1 and r['navmesh']['tris'][0][3] & navmesh.TRI_PREFERRED
+    server.navmesh_edit({'cell': g.key(breeze), 'op': 'cover', 'on': True, 'tris': list(range(nb))})
+    server.navmesh_edit({'cell': g.key(breeze), 'op': 'delete', 'tris': [nb - 1]})
+    assert len(server.ED.nav['~' + g.key(breeze)]['nvnm']['tris']) == nb - 1 and len(server.ED.undo) == steps + 3
+    espwrite.Writer(g, server.ED, 'NavGame.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'NavGame.esp')])
+    me = len(g2.plugins) - 1
+    nav = lambda f: navgame.decode_global(g2, *g2.cell_refs[g2.ref_cell[f]][f])
+    for c in (breeze, river):
+        first, rest = old[c][0], old[c][1:]
+        assert g2.cell_refs[c][first][0] == me
+        d = nav(first)
+        assert len(d['tris']) > 20 and all(-9000 < z < 9000 for _x, _y, z in d['verts'])
+        for f in rest:
+            i, rec = g2.cell_refs[c][f]
+            s = nav(f)
+            assert i == me and len(s['tris']) == 1 and s['verts'][0][2] == navgame.SUNK_Z and not s['links']
+        # (doors: their XNDP names the new mesh and one of its door triangles for that door)
+        doors = {x[2]: x[0] for x in d['doors']}
+        refs = list(g2.cell_refs[c].items())
+        if c == river:
+            refs += list(g2.cell_refs[g2.world_persistent[0x3C]].items())
+        seen = 0
+        for g_, (i, rec) in refs:
+            b = g2.plugins[i].fields(rec).get('XNDP') if rec.tag == 'REFR' else None
+            if b and g2.to_global(i, struct.unpack_from('<I', b)[0]) in old[c]:
+                nf, tri = struct.unpack_from('<IH', b)
+                assert i == me and g2.to_global(i, nf) == first and tri < len(d['tris'])
+                assert doors.get(g_, tri) == tri
+                seen += 1
+        assert seen >= (5 if c == river else 1), seen
+        assert len(doors) >= (4 if c == river else 1), doors
+    bd = nav(old[breeze][0])
+    assert bd['doors'] and any(t[7] & 0x0FFF for t in bd['tris']) and bd['cover']
+    assert any(t[6] & navmesh.TRI_PREFERRED for t in bd['tris'])
+    # (across Riverwood's edges: every link out of the new mesh is mutual, and so is every link of the neighbours)
+    rf = old[river][0]
+    sunk = set(old[river][1:])
+    d = nav(rf)
+    out_links = 0
+    for ti, t in enumerate(d['tris']):
+        for k in range(3):
+            if t[6] & (1 << k):
+                typ, of, otri = d['links'][t[3 + k]]
+                if of == rf:
+                    continue
+                od = nav(of)
+                ot = od['tris'][otri]
+                assert any(ot[6] & (1 << kk) and od['links'][ot[3 + kk]][1:] == [rf, ti] for kk in range(3)), (hex(of), otri)
+                out_links += 1
+    assert out_links > 20, out_links
+    near = [f for (x, y) in ((4, -12), (6, -12), (5, -13), (5, -11))
+            for f, i, r in navgame.cell_navmeshes(g2, g2.grid(0x3C)[(x, y)])]
+    overridden = [f for f in near if g2.cell_refs[g2.ref_cell[f]][f][0] == me]
+    assert overridden, 'no neighbour re-linked'
+    for f in overridden:
+        od = nav(f)
+        for ti, t in enumerate(od['tris']):
+            for k in range(3):
+                if t[6] & (1 << k):
+                    typ, of, otri = od['links'][t[3 + k]]
+                    assert of not in sunk
+                    if of == rf:
+                        rt = d['tris'][otri]
+                        assert any(rt[6] & (1 << kk) and d['links'][rt[3 + kk]][1:] == [f, ti] for kk in range(3))
+    i, rec = g2.forms[espwrite.NAVI_FORM]
+    assert i == me
+    entries = {}
+    for t, b in tes4.iter_subrecords(g2.plugins[i].data(rec)):
+        if t == 'NVMI':
+            o = navgame.nvmi_decode(b)
+            entries[g2.to_global(i, o['fid'])] = o
+    written = [f for c in (breeze, river) for f in old[c]] + overridden
+    assert sorted(entries) == sorted(written), (len(entries), len(written))
+    for f in written:
+        o, dd = entries[f], nav(f)
+        listed = set(g2.to_global(i, x) for x in o['merged'] + o['pref'])
+        assert listed == set(l[1] for l in dd['links']) - {f}, hex(f)
+    for p in g2.plugins:
+        p.close()
+
+
 def test_mcp_agent():
     """A coding agent through the MCP handler: initialize, the tool list, a new interior, things placed in it (one
     Undo, marked with the agent's name), a refusal said as an error result, and undo_last_change taking back only the

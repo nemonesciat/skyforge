@@ -1905,6 +1905,95 @@ def test_play_here_start_settings():
         raise AssertionError('start_settings not called from start()')
 
 
+def test_cli():
+    """app/cli.py in a home of its own (never Data): a job script (a record edited, things placed in a new interior,
+    the guide's iron weapons example) saves a plugin into the output folder that reads back; a later one-shot `set`
+    adds to that same plugin; --dry-run writes nothing; a missing record is said, not a traceback; and it refuses to
+    run while a Skyforge answers on the same home."""
+    import json
+    import subprocess
+    import tempfile
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    g = game()
+    work = tempfile.mkdtemp(prefix='skyforge-test-')
+    env = dict(os.environ, SKYFORGE_HOME=work, SKYFORGE_DATA=g.data_dir)
+    cli = os.path.join(APP, 'cli.py')
+    data_before = set(os.listdir(g.data_dir))
+
+    def run(*a):
+        r = subprocess.run([sys.executable, cli, '--only', '--load', 'Update.esm', '--quiet'] + list(a), env=env,
+                           capture_output=True, text=True, encoding='utf-8', timeout=600)
+        return r.returncode, r.stdout, r.stderr
+    by = lambda e: next(f for f in g.forms if g.edid(f) == e)
+    sword, dagger = by('IronSword'), by('IronDagger')
+    job = os.path.join(work, 'job.py')
+    with open(job, 'w', encoding='utf-8') as f:
+        f.write('''
+sf.set('IronSword', {'FULL': 'Old Iron Sword', 'DATA.value': 61})
+for r in sf.find('Iron', type='WEAP'):            # (the guide's example: iron weapons 10% stronger)
+    d = sf.get(r['key']).get('DATA.damage')
+    if d and r['edid'] == 'IronDagger':
+        sf.set(r['key'], {'DATA.damage': round(d * 1.1) + 1})
+kw = sf.get('IronSword')['KWDA']
+sf.set('IronSword', KWDA=kw + [sf.key('VendorItemWeapon')])
+room = sf.new_interior('Cli Hall', style=sf.args['style'])
+sf.place_many(room, [dict(base='BarrelEmpty01', x=i * 90, y=0, z=0, rz=90) for i in range(4)])
+assert len(sf.things(room)) == 4
+''')
+    code, out, err = run('--plugin', 'CliJob.esp', '--run', job, '--arg', 'style=house')
+    assert code == 0, err
+    saved = os.path.join(work, 'output', 'CliJob.esp')
+    assert os.path.isfile(saved), os.listdir(work)
+    code, out, err = run('--plugin', 'CliJob.esp', 'set', 'IronDagger', 'FULL=Cli Dagger', '--json')
+    assert code == 0, err
+    assert json.loads(out)['FULL'] == 'Cli Dagger'
+    code, out, err = run('--plugin', 'CliJob.esp', '--dry-run', 'set', 'IronSword', 'DATA.value=1')
+    assert code == 0, err
+    code, out, err = run('get', 'NoSuchEditorIdHere')
+    assert code == 1 and 'NoSuchEditorIdHere' in err and 'Traceback' not in err, err
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [saved])
+    try:
+        me = len(g2.plugins) - 1
+        assert g2.forms[sword][0] == me and g2.forms[dagger][0] == me
+        import edits
+        import server
+        server.GD, server.ED = g2, edits.Edits()
+        s = {i['path']: i['value'] for i in server.record_plain(sword)}
+        d0 = {i['path']: i['value'] for i in server.record_plain(dagger)}
+        server.GD = g
+        d1 = {i['path']: i['value'] for i in server.record_plain(dagger)}
+        assert s['FULL'] == 'Old Iron Sword' and s['DATA.value'] == 61, s      # (61, not the dry run's 1)
+        assert g.key(by('VendorItemWeapon')) in [k for k, _n in s['KWDA']]
+        assert d0['FULL'] == 'Cli Dagger' and d0['DATA.damage'] == round(d1['DATA.damage'] * 1.1) + 1, (d0, d1)
+        hall = next(c for c in g2.interiors if g2.name(c) == 'Cli Hall')
+        assert len(list(g2.refs(hall))) == 4
+    finally:
+        for p in g2.plugins:
+            p.close()
+    assert set(os.listdir(g.data_dir)) == data_before          # (nothing written into Data)
+
+    # (a Skyforge open on the same home: refused, nothing loaded)
+    class Answer(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{}')
+
+        def log_message(self, *a):
+            pass
+    srv = ThreadingHTTPServer(('127.0.0.1', 0), Answer)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with open(os.path.join(work, 'skyforge_running.json'), 'w') as f:
+            json.dump({'url': 'http://127.0.0.1:%d/' % srv.server_address[1]}, f)
+        code, out, err = run('find', 'iron')
+        assert code == 1 and 'open' in err, (code, err)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

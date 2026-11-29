@@ -31,6 +31,20 @@ signed: **More info › Run anyway**.
 - **Play here:** Skyrim starts where you're looking, with your unsaved edits; everything is put back after.
 - **Beyond the CK:** Changes panel, Health check, conflicts side by side, load order, Get ready to share.
 
+## Scripting
+
+Tedious jobs can be scripted. `app\cli.py` loads the game with no window and runs one-off commands or a Python job
+file, then saves the result into a plugin, in an output folder unless you say `--to-data`:
+
+```
+"python\python.exe" "app\cli.py" --plugin StrongerIron.esp --run iron.py
+"python\python.exe" "app\cli.py" --plugin MyMod.esp set IronSword DATA.damage=9 "FULL=Old Iron Sword"
+```
+
+(`py -3 app\cli.py ...` from source.) It won't run while Skyforge is open on the same folder. To drive the open
+window instead, use its HTTP JSON API, or let a coding agent in through Edit › Coding agents (MCP). All three are
+explained, with example jobs, in **Help › Guides › Scripting and automation** ([app/web/docs/scripting.md](app/web/docs/scripting.md)).
+
 ## Your game is safe
 
 Skyforge never changes the game's own files (Skyrim.esm, the DLC, Creation Club content, the game's archives). It

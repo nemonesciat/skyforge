@@ -638,14 +638,25 @@ async function showRecord(key, thing){
 // where a new plugin goes at its first Save: Skyrim's Data folder, or through MO2 a mod folder of its own (server
 // _save_dir), switched on in the profile
 function viaMO2(){ return !!(S.state && S.state.mo2); }
-function newGoes(){ return viaMO2() ? 'into a mod of its own in MO2, switched on in ' + S.state.mo2 : 'into Skyrim\'s Data folder'; }
+// (with extra data folders, File › Data › Folders…: the folder marked for new plugins, or none yet)
+function viaFolders(){ return S.state && S.state.folders; }
+function newGoes(){
+  const f = viaFolders();
+  if (f) return f.write ? 'into ' + (f.write === 'Data folder' ? 'Skyrim\'s Data folder' : 'the folder ' + f.write + ' (one of your extra data folders)') : 'nowhere yet: mark a folder for new plugins in File › Data › Folders…';
+  return viaMO2() ? 'into a mod of its own in MO2, switched on in ' + S.state.mo2 : 'into Skyrim\'s Data folder';
+}
+function saveGoes(){
+  const f = viaFolders();
+  if (f) return f.write ? 'into ' + f.write : 'once a folder is marked for new plugins (File › Data › Folders…)';
+  return viaMO2() ? 'as a mod of its own in MO2' : 'into Data';
+}
 async function save(){
   // (a new plugin can be saved empty: it's then in Data, or its MO2 mod, ready to tick, as MWWS's new mod is)
   if ((!S.edits || !S.edits.dirty) && !(S.state && S.state.new_name)){ toast('Nothing to save'); return; }
   let body = {};
   if (!S.state.active && !S.state.new_name){
-    const name = await askText('Save into a new plugin', viaMO2() ? 'Name (a mod of its own in MO2)' : 'Name (in the game\'s Data folder)', 'MyMod.esp',
-      'End it in .esl for a light plugin. ' + (viaMO2() ? 'MO2\'s profile ' + S.state.mo2 + ' gets it switched on.' : 'Tick it in your mod manager to play with it.'));
+    const name = await askText('Save into a new plugin', viaFolders() ? 'Name (saved ' + saveGoes() + ')' : viaMO2() ? 'Name (a mod of its own in MO2)' : 'Name (in the game\'s Data folder)', 'MyMod.esp',
+      'End it in .esl for a light plugin. ' + (viaFolders() ? 'Skyrim sees it only through a mod manager unless it\'s in Data.' : viaMO2() ? 'MO2\'s profile ' + S.state.mo2 + ' gets it switched on.' : 'Tick it in your mod manager to play with it.'));
     if (!name) return;
     body = {name};
   }
@@ -693,12 +704,12 @@ async function newPlugin(){
   S.state.new_name = r.name;
   S.state.active = null;
   $('active').innerHTML = activeHtml(S.state);
-  toast(`New plugin ${r.name}: Save (Ctrl+S) writes it ${viaMO2() ? 'as a mod of its own in MO2' : 'into Data'}`, 'ok', 6000);
+  toast(`New plugin ${r.name}: Save (Ctrl+S) writes it ${saveGoes()}`, 'ok', 6000);
 }
 function activeHtml(s){
   return s.active ? 'Active file: <b>' + esc(s.active) + '</b>'
     : s.new_name ? 'Active file: <b>' + esc(s.new_name) + '</b> <em class="act-new" title="' +
-      (s.mo2 ? 'Not saved yet: Save makes it a mod of its own in MO2' : 'Not in Data yet: Save writes it there') + '">new</em>'
+      (s.folders ? 'Not saved yet: Save writes it ' + saveGoes() : s.mo2 ? 'Not saved yet: Save makes it a mod of its own in MO2' : 'Not in Data yet: Save writes it there') + '">new</em>'
     : 'Active file: <b>none</b>';
 }
 async function saveAs(){
@@ -883,25 +894,106 @@ function drawSource(src){
   const sel = $('data-src'), note = $('data-src-note');
   const ch = src.chosen;
   const key = c => c.folder + '|' + c.profile;
+  const FOLD = '~folders';
   sel.innerHTML = `<option value="">Skyrim's Data folder</option>` +
+    `<option value="${FOLD}">Data and extra folders</option>` +
     src.choices.map(c => `<option value="${esc(key(c))}">MO2: ${esc(c.title)}${c.selected ? ' (MO2\'s current profile)' : ''}</option>`).join('');
-  sel.value = ch ? key(ch) : '';
+  const now = () => ch ? (ch.folders ? FOLD : key(ch)) : '';
+  sel.value = now();
   sel.disabled = src.under_mo2;
+  const fo = src.folders;
   note.textContent = src.under_mo2 ? 'Started from Mod Organizer 2: Data shows its mods already.'
     : src.mo2 ? `${src.mo2.mods_on} of ${src.mo2.mods} mods on · ${src.mo2.plugins_on} plugins on. Load order and Play here are MO2's.`
+    : fo ? foldersNote(fo)
     : src.choices.length ? '' : src.note || 'No Mod Organizer 2 setup for Skyrim found.';
-  sel.title = 'Where plugins come from. Through MO2, a new plugin is saved in a mod folder of its own, switched on in the profile.';
+  note.title = fo ? 'Skyrim sees only its Data folder: the others reach the game only through a mod manager, so Play here and Load order are off here.' : '';
+  $('data-folders').classList.toggle('off', !fo);
+  $('data-folders').onclick = () => fo && editFolders(src);
+  sel.title = 'Where plugins come from. Through MO2, a new plugin is saved in a mod folder of its own, switched on in the profile. ' +
+    'Data and extra folders: folders you list, laid over Data, a later one winning (as OpenMW\'s data= lines); a plugin is saved in the folder it came from, a new one in the folder you mark.';
   sel.onchange = async () => {
     const c = src.choices.find(x => key(x) === sel.value);
-    const r = await post('/api/source', {mo2: c ? {folder: c.folder, profile: c.profile} : null});
-    if (r.error){ fail(r.error); sel.value = ch ? key(ch) : ''; return; }
-    S.data = r.files;
-    for (const f of S.data) f.tick = f.official || (f.on && !f.cc);      // (a new source: what it has on)
-    S.dataActive = null;
-    drawSource(r.source);
-    drawData();
-    $('data-src-note').textContent = (c ? 'Now from MO2. ' : "Now from Skyrim's Data folder. ") + 'OK loads it.';     // (in the dialog: a toast would cover its OK)
+    const body = sel.value === FOLD ? {folders: src.saved_folders || {list: [], write: null}} : {mo2: c ? {folder: c.folder, profile: c.profile} : null};
+    const r = await post('/api/source', body);
+    if (r.error){ fail(r.error); sel.value = now(); return; }
+    sourceChanged(r);
+    $('data-src-note').textContent = (sel.value === FOLD ? foldersNote(r.source.folders) + ' ' : c ? 'Now from MO2. ' : "Now from Skyrim's Data folder. ") + 'OK loads it.';     // (in the dialog: a toast would cover its OK)
+    if (sel.value === FOLD && !(r.source.folders && r.source.folders.folders.length)) editFolders(r.source);
   };
+}
+function sourceChanged(r){
+  S.data = r.files;
+  for (const f of S.data) f.tick = f.official || (f.on && !f.cc);      // (a new source: what it has on)
+  S.dataActive = null;
+  drawSource(r.source);
+  drawData();
+}
+function foldersNote(fo){
+  const gone = fo.folders.filter(f => f.missing).length;
+  return `${fo.folders.length} folder${fo.folders.length === 1 ? '' : 's'} over Data · new plugins: ${fo.write_label || 'none marked'}` +
+    (gone ? ` · ${gone} not found` : '') + '.';
+}
+// File › Data › Folders…: the extra data folders in order (Data first, a later one winning, as OpenMW's data= lines),
+// added by typing or pasting a path (each checked: laid out as Data, else the folder inside it that is, offered),
+// taken out, moved, and one marked for new plugins. Only the folders typed here are read.
+async function editFolders(src){
+  const fo = src.folders || {folders: [], write: null};
+  const rows = fo.folders.map(f => ({path: f.path, label: f.label, missing: f.missing}));
+  let write = fo.write || null;
+  const data = src.data || fo.data || '';
+  const same = (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
+  const box = document.createElement('div');
+  box.innerHTML = `<p class="note">Read as if they were part of Data, after it in this order: a file in a later folder wins. ` +
+    `A plugin is saved in the folder it came from; a new one in the folder marked under New plugins.</p>` +
+    `<div class="dfo-list"></div>` +
+    `<div class="dfo-add"><input class="dlg-in" placeholder="Paste a folder laid out like Data (plugins, meshes, textures… at its top)" spellcheck="false" data-noenter>` +
+    `<button class="dfo-addb">${icon('plus')} Add</button></div><p class="note dfo-msg"></p>` +
+    `<p class="note">Skyforge reads them once, when File › Data loads (files added later show at the next load): nothing watches them ` +
+    `and nothing is added to the game. Skyrim sees only its own Data folder, so these reach the game only if a mod manager runs it: ` +
+    `Play here and Load order are off while they're used, and compiled scripts go beside the plugin.</p>`;
+  const list = box.querySelector('.dfo-list'), inp = box.querySelector('.dfo-add input'), msg = box.querySelector('.dfo-msg');
+  const say = (t, bad) => { msg.innerHTML = t; msg.classList.toggle('bad', !!bad); };
+  const radio = path => `<label class="dfo-w" title="New plugins are saved here"><input type="radio" name="dfo-w" ${same(write, path) ? 'checked' : ''}></label>`;
+  const draw = () => {
+    list.innerHTML = `<div class="dfo-row head"><span></span><span>Folder</span><span style="text-align:center">New plugins</span><span></span></div>` +
+      `<div class="dfo-row" data-i="-1"><span class="dfo-n">0</span><span class="dfo-what" title="${esc(data)}"><b>Skyrim's Data folder</b><span class="note">${esc(data)}</span></span>${radio(data)}<span class="dfo-acts"></span></div>` +
+      rows.map((r, i) => `<div class="dfo-row" data-i="${i}"><span class="dfo-n">${i + 1}</span>` +
+        `<span class="dfo-what" title="${esc(r.path)}"><b>${esc(r.label || r.path)}</b><span class="note${r.missing ? ' bad' : ''}">${r.missing ? 'Not found: ' : ''}${esc(r.path)}</span></span>${radio(r.path)}` +
+        `<span class="dfo-acts"><button class="ib dfo-up" title="Earlier (the ones after it win over it)" ${i ? '' : 'disabled'}>${icon('down')}</button>` +
+        `<button class="ib dfo-dn" title="Later (wins over the ones before it)" ${i < rows.length - 1 ? '' : 'disabled'}>${icon('down')}</button>` +
+        `<button class="ib dfo-x" title="Take it out of the list (nothing is deleted)">${icon('x')}</button></span></div>`).join('');
+    for (const row of list.querySelectorAll('.dfo-row[data-i]')){
+      const i = +row.dataset.i;
+      row.querySelector('[name=dfo-w]').onchange = () => { write = i < 0 ? data : rows[i].path; };
+      const b = c => row.querySelector(c);
+      if (b('.dfo-up')) b('.dfo-up').onclick = () => { [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; draw(); };
+      if (b('.dfo-dn')) b('.dfo-dn').onclick = () => { [rows[i + 1], rows[i]] = [rows[i], rows[i + 1]]; draw(); };
+      if (b('.dfo-x')) b('.dfo-x').onclick = () => { if (same(write, rows[i].path)) write = null; rows.splice(i, 1); draw(); say(''); };
+    }
+  };
+  const add = async path => {
+    const r = await post('/api/folders/check', {path, others: rows.map(x => x.path)});
+    if (r.error) return say(esc(r.error), true);
+    if (!r.ok){
+      say(icon('warn') + ' ' + esc(r.why) + (r.inside ? ` <button class="dfo-use">Use that one</button>` : ''), true);
+      const use = msg.querySelector('.dfo-use');
+      if (use) use.onclick = () => add(r.inside);
+      return;
+    }
+    rows.push({path: r.path, label: r.path.split(/[\\/]/).filter(Boolean).pop()});
+    inp.value = '';
+    say(r.empty ? 'Added. It\'s empty: mark it under New plugins to save new ones there.' : 'Added last, so its files win over the others.');
+    draw();
+  };
+  box.querySelector('.dfo-addb').onclick = () => inp.value.trim() ? add(inp.value.trim()) : say('Type or paste a folder first.', true);
+  inp.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); e.stopPropagation(); box.querySelector('.dfo-addb').click(); } };
+  draw();
+  const got = await dialog({title: 'Data folders', body: box, width: 720, buttons: [['Cancel', null], ['Use these folders', true, true]]});
+  if (!got) return;
+  const r = await post('/api/source', {folders: {list: rows.map(x => x.path), write}});
+  if (r.error) return fail(r.error);
+  sourceChanged(r);
+  $('data-src-note').textContent = foldersNote(r.source.folders) + ' OK loads it.';
 }
 function drawData(){
   $('data-list').innerHTML = '<table><colgroup><col style="width:34px"><col><col style="width:110px"></colgroup><tr><th></th><th>Filename</th><th>Status</th></tr>' + S.data.map((f, i) =>
@@ -920,7 +1012,7 @@ function dataSide(f){
     `<div class="k">Author</div>${esc(f.author || '—')}<div class="k">Description</div>${esc(f.description || '—')}` +
     `<div class="k">Masters</div>${f.masters.length ? f.masters.map(esc).join('<br>') : '—'}` +
     `<div class="k">Kind</div>${f.master ? 'Master' : 'Plugin'}${f.light ? ', light (ESL)' : ''}${f.localized ? ', localized' : ''}` +
-    (f.mod ? `<div class="k">From</div>${f.mod === 'Data folder' ? 'Skyrim\'s Data folder' : 'the mod ' + esc(f.mod)}` : '') +
+    (f.mod ? `<div class="k">From</div>${f.mod === 'Data folder' ? 'Skyrim\'s Data folder' : (S.source && S.source.folders ? 'the folder ' : 'the mod ') + esc(f.mod)}` : '') +
     `<div class="k">Size</div>${(f.size / 1048576).toFixed(1)} MB`);
 }
 $('data-activate').onclick = () => {
@@ -943,7 +1035,7 @@ $('data-new').onclick = async () => {
     r = await post('/api/load', Object.assign(body, {discard: true}));
   }
   if (r.error) return fail(r.error);
-  toast(`New plugin ${got.name}: loading, then ready to edit. Save (Ctrl+S) writes it${(S.source && S.source.mo2) || viaMO2() ? ' as a mod of its own in MO2' : ' into Data'}`, 'ok', 7000);
+  toast(`New plugin ${got.name}: loading, then ready to edit. Save (Ctrl+S) writes it ${S.source && S.source.folders ? (S.source.folders.write_label ? 'into ' + S.source.folders.write_label : 'once a folder is marked for new plugins (Folders…)') : (S.source && S.source.mo2) || viaMO2() ? 'as a mod of its own in MO2' : 'into Data'}`, 'ok', 7000);
 };
 $('data-cancel').onclick = () => $('data-modal').classList.remove('open');
 addEventListener('keydown', e => {                 // (Esc closes it like every other dialog; Enter is OK)

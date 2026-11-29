@@ -22,6 +22,10 @@ signed: **More info › Run anyway**.
 - **Mod Organizer 2:** File › Data can load from an MO2 profile instead of the Data folder: its mods laid over Data
   as MO2 does (plugins, meshes, textures, archives), without MO2 running. A new plugin is saved as a mod of its own,
   switched on in the profile.
+- **Extra data folders:** or from Data with folders of your own laid over it in order, as OpenMW's `data=` lines
+  (File › Data › Folders…): plugins, loose files and archives read from them, a later folder winning. A plugin is
+  saved in the folder it came from, a new one in the folder you mark. Skyrim itself sees them only through a mod
+  manager, so Play here and Load order are off while they're used.
 - **Render Window:** interiors and the open world, people with outfits and faces, snapping, grab, nudge, groups.
 - **Cards:** doors, locks, owners, containers, people, lights, scripts and their properties.
 - **Records in plain fields** for 50 record types, from weapons to quests, dialogue, AI packages and scenes.

@@ -55,8 +55,13 @@ def _folder(srv):
     p = srv.plugin_path(name)
     if p:
         return os.path.dirname(p), None
+    if srv.LOADOUT and srv.LOADOUT.kind == 'folders':     # (extra folders: the one marked for new plugins)
+        try:
+            return srv.LOADOUT.new_home(), None
+        except ValueError as e:
+            return None, str(e)
     if srv.LOADOUT:
-        return None, 'Save the plugin once first: through Mod Organizer 2 its files go in its own mod folder, made at the first Save.'
+        return None,'Save the plugin once first: through Mod Organizer 2 its files go in its own mod folder, made at the first Save.'
     return srv.GD.data_dir, None
 
 

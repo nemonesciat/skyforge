@@ -190,29 +190,26 @@ def read_plugins(path):
     return [(l.strip().lstrip('*'), l.strip().startswith('*')) for l in _read_text(path) if l.strip() and not l.lstrip().startswith('#')]
 
 
-class Loadout:
-    """A profile as MO2's virtual folder would show it. GameData reads through it (`view`): path, under, archives_like."""
-
-    def __init__(self, instance, profile):
-        self.instance, self.profile = instance, profile
-        self.folder = os.path.join(instance.profiles_dir, profile)
-        if not os.path.isfile(os.path.join(self.folder, 'modlist.txt')):
-            raise FileNotFoundError('The profile "%s" isn\'t in %s.' % (profile, instance.profiles_dir))
-        self.title = '%s › %s' % (instance.name, profile)
-        self.data_dir = instance.data_dir
-        self.modlist = read_modlist(os.path.join(self.folder, 'modlist.txt'))
-        self.plugin_list = read_plugins(os.path.join(self.folder, 'plugins.txt'))
-        self.order_list = [n for n, _on in read_plugins(os.path.join(self.folder, 'loadorder.txt'))]
-        self._index = self._plugins = None
+class Layers:
+    """Folders laid over one another as if they were one Data folder, lowest priority first, a later one winning: what
+    GameData reads through (`view`: path, under, archives_like) and where plugins are found, from their real paths. A
+    Loadout (an MO2 profile) and datafolders.Folders (extra folders, as OpenMW's data= lines) are both one; layers()
+    says which folders, kind which it is."""
+    kind = ''
+    title = ''
+    data_dir = ''
+    _index = _plugins = None
 
     def layers(self):
-        """(name, folder), lowest priority first: the real Data, the mods that are on, overwrite."""
-        out = [('Data folder', self.data_dir)] if self.data_dir else []
-        for m in reversed(self.modlist):
-            if m['on'] and not m['unmanaged'] and not m['name'].endswith('_separator'):
-                out.append((m['name'], os.path.join(self.instance.mods_dir, m['name'])))
-        out.append(('Overwrite', self.instance.overwrite_dir))
-        return out
+        raise NotImplementedError
+
+    def spec(self):
+        """What a job in another process opens this again from (JSON; datafolders.reopen)."""
+        raise NotImplementedError
+
+    def extra_script_dirs(self):
+        """Folders where scripts made before a plugin had a name were put (Get ready to share looks there too)."""
+        return []
 
     def index(self):
         """{lower path under Data, backslashes: (real file, the layer that wins)}. Walked once."""
@@ -261,22 +258,56 @@ class Loadout:
         on = self.plugin_files()
         return [on[n.lower()] for n in gamedata.official_plugins(self.data_dir) if n.lower() in on]
 
-    def listed(self):
-        """[(name, on)] in the profile's order: the always-loaded ones first, then loadorder.txt, then plugins.txt, then
-        any plugin a mod has that neither lists (off)."""
-        on = {n.lower(): o for n, o in self.plugin_list}
+    def _listed(self, order, on):
+        """[(name, on)]: the always-loaded ones first, then the names in order (those present), then any plugin no
+        list mentions (off). on: {lower name: on}."""
         out, seen = [], set()
-        official = self.official()
-        for n in official:
+        for n in self.official():
             seen.add(n.lower())
             out.append((n, True))
-        for n in self.order_list + [n for n, _o in self.plugin_list] + sorted(self.plugin_files().values()):
+        for n in list(order) + sorted(self.plugin_files().values()):
             low = n.lower()
             if low in seen or low not in self.plugin_files():
                 continue
             seen.add(low)
             out.append((self.plugin_files()[low], on.get(low, False)))
         return out
+
+
+class Loadout(Layers):
+    """A profile as MO2's virtual folder would show it."""
+    kind = 'mo2'
+
+    def __init__(self, instance, profile):
+        self.instance, self.profile = instance, profile
+        self.folder = os.path.join(instance.profiles_dir, profile)
+        if not os.path.isfile(os.path.join(self.folder, 'modlist.txt')):
+            raise FileNotFoundError('The profile "%s" isn\'t in %s.' % (profile, instance.profiles_dir))
+        self.title = '%s › %s' % (instance.name, profile)
+        self.data_dir = instance.data_dir
+        self.modlist = read_modlist(os.path.join(self.folder, 'modlist.txt'))
+        self.plugin_list = read_plugins(os.path.join(self.folder, 'plugins.txt'))
+        self.order_list = [n for n, _on in read_plugins(os.path.join(self.folder, 'loadorder.txt'))]
+
+    def layers(self):
+        """(name, folder), lowest priority first: the real Data, the mods that are on, overwrite."""
+        out = [('Data folder', self.data_dir)] if self.data_dir else []
+        for m in reversed(self.modlist):
+            if m['on'] and not m['unmanaged'] and not m['name'].endswith('_separator'):
+                out.append((m['name'], os.path.join(self.instance.mods_dir, m['name'])))
+        out.append(('Overwrite', self.instance.overwrite_dir))
+        return out
+
+    def spec(self):
+        return [self.instance.folder, self.profile]
+
+    def extra_script_dirs(self):
+        return [self.instance.overwrite_dir]
+
+    def listed(self):
+        """[(name, on)] in the profile's order: the always-loaded ones first, then loadorder.txt, then plugins.txt, then
+        any plugin a mod has that neither lists (off)."""
+        return self._listed(self.order_list + [n for n, _o in self.plugin_list], {n.lower(): o for n, o in self.plugin_list})
 
     def summary(self):
         mods = [m for m in self.modlist if not m['unmanaged'] and not m['name'].endswith('_separator')]

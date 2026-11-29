@@ -47,6 +47,8 @@ async function loadOrder(again){
   let data;
   try { data = await busy('Reading the load order', () => get('/api/loadorder')); } catch (e){ return fail(e); }
   if (data.error) return fail(data.error);
+  if (data.folders) return dialog({title: 'Load order', body: `<p>${esc(data.folders)}</p>` +
+    `<p class="note">File › Data's "Load from" can switch back to Skyrim's Data folder, whose load order this page edits.</p>`});
   if (data.mo2) return dialog({title: 'Load order', body: `<p>You're working through Mod Organizer 2 (${esc(data.mo2)}), which keeps the load order: change it in MO2's right-hand list.</p>` +
     `<p class="note">File › Data's "Load from" can switch back to Skyrim's Data folder, whose load order this page edits.</p>`});
   const start = JSON.stringify(data.plugins.map(r => [r.name, r.on]));

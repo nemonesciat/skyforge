@@ -22,6 +22,7 @@ from localize_tests import *    # noqa: E402,F401,F403 (localized plugins and tr
 from views_tests import *          # noqa: E402,F401,F403  (dialogue views, region objects, previews)
 from land_tests import *           # noqa: E402,F401,F403  (land generation and shaping)
 from people_tests import *         # noqa: E402,F401,F403  (hair tint, faces in plain words, animations)
+from folders_tests import *        # noqa: E402,F401,F403  (extra data folders, as OpenMW's data= lines)
 
 GD = None
 

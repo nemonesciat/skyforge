@@ -709,6 +709,24 @@ table.ver td.win{font-weight:600}
 .data-from > span:first-child{color:var(--muted)}
 .data-from select{min-width:280px;max-width:420px}
 .data-from .note{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.data-from .dfo-open{flex:none}
+.data-from .dfo-open.off{visibility:hidden}
+/* File > Data > Folders… (extra data folders, as OpenMW's data= lines): Data first, then the folders, later ones winning */
+.dfo-list{border:1px solid var(--line);border-radius:6px;max-height:300px;overflow:auto;margin-bottom:10px}
+.dfo-row{display:grid;grid-template-columns:26px 1fr 88px 84px;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid var(--line)}
+.dfo-row:last-child{border-bottom:0}
+.dfo-row.head{color:var(--muted);font-size:11.5px;padding-top:4px;padding-bottom:4px;position:sticky;top:0;background:var(--panel)}
+.dfo-n{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.dfo-what{min-width:0}
+.dfo-what b,.dfo-what .note{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dfo-what .bad{color:var(--red)}
+.dfo-w{display:flex;align-items:center;justify-content:center}
+.dfo-acts{display:flex;justify-content:flex-end;gap:2px}
+.dfo-up svg{transform:rotate(180deg)}
+.dfo-add{display:flex;gap:8px;align-items:center}
+.dfo-add input{flex:1;min-width:0}
+.dfo-msg{min-height:36px;margin:6px 0 0}
+.dfo-msg.bad{color:var(--red)}
 /* Door to… (doorto.js) */
 .dto-lab{font-size:11.5px;color:var(--muted);margin:2px 0 4px}
 .dto-doors{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px}

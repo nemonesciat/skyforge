@@ -159,7 +159,7 @@ class Job:
         chosen = [f for f in files if 'error' not in f and (f['name'].lower() in want or (f.get('official') and not self.only))]
         order = [f['path'] for f in chosen] + ([extra] if extra else [])
         t = time.time()
-        self.say('Loading %d files%s...' % (len(order), ' from MO2 (%s)' % lo.title if lo else ''))
+        self.say('Loading %d files%s...' % (len(order), ' from MO2 (%s)' % lo.title if lo and lo.kind == 'mo2' else ' with extra folders' if lo else ''))
         gd = gamedata.GameData(data_dir, order)
         gd.view = lo
         s.GD, s.ED, s.ACTIVE, s.LOADOUT = gd, edits.Edits(), active, lo

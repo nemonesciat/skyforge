@@ -46,6 +46,7 @@ import pngio
 import home
 import land
 import nif
+import lodserve
 import outside
 import playtest
 import refinfo
@@ -2855,6 +2856,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(p)
             if u.path == '/api/state':
                 return self.send(state())
+            if u.path == '/api/lod/progress':       # (World > Generate LOD: how far it is; lodserve.py)
+                return self.send(lodserve.PROGRESS)
             if u.path == '/api/saves':
                 return self.send(playtest.saves())
             if u.path == '/api/data':
@@ -3085,6 +3088,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(state())
             if GD is None or STATE['loading']:
                 return self.send({'error': 'Still loading the game.'}, code=503)
+            if u.path == '/api/lod/generate':       # (World > Generate LOD: outside the lock, it takes a while)
+                try:
+                    got = lodserve.run(sys.modules[__name__], body)
+                except (ValueError, OSError) as e:
+                    return self.send({'error': str(e)}, code=400)
+                return self.send(got, code=400 if got.get('error') else 200)
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
                             '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,

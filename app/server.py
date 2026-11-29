@@ -73,7 +73,8 @@ OBJECT_TREE = [
     ('Audio', [('Sound Descriptor', 'SNDR'), ('Sound Marker', 'SOUN'), ('Music Type', 'MUSC'),
                ('Acoustic Space', 'ASPC')]),
     ('Character', [('Quest', 'QUST'), ('Dialogue Branch', 'DLBR'), ('Scene', 'SCEN'), ('Topic', 'DIAL'),
-                   ('Relationship', 'RELA'), ('Association Type', 'ASTP'), ('Voice Type', 'VTYP'),
+                   ('Relationship', 'RELA'), ('Association Type', 'ASTP'), ('Actor Value', 'AVIF'),
+                   ('Voice Type', 'VTYP'),
                    ('SM Event Node', 'SMEN'), ('SM Branch Node', 'SMBN'), ('SM Quest Node', 'SMQN')]),
     ('Items', [('Ammo', 'AMMO'), ('Armor', 'ARMO'), ('Armor Addon', 'ARMA'), ('Book', 'BOOK'),
                ('Constructible Object', 'COBJ'), ('Ingredient', 'INGR'), ('Key', 'KEYM'),
@@ -1456,6 +1457,181 @@ def perk_entry_points():
            for e in sorted(seen.values(), key=lambda e: e['entry'])]
     PERK_POINTS = (GD, out)
     return out
+
+
+# ---------- game settings, relationships, skill trees (schema GMST, RELA, AVIF) ----------
+_official = {}      # {id(GD): the game's own plugins, lower case}
+
+
+def _official_set():
+    if id(GD) not in _official:
+        _official.clear()
+        _official[id(GD)] = {n.lower() for n in gamedata.official_plugins(GD.data_dir)}
+    return _official[id(GD)]
+
+
+def _gmst_value(i, rec, fid):
+    fields = list(tes4.iter_subrecords(GD.plugins[i].data(rec)))
+    kind = schema.gmst_kind(fields)
+    b = next((b for t, b in fields if t == 'DATA'), b'')
+    if kind == 'text':
+        return kind, GD.text(i, 'GMST', 'DATA', b, fid)
+    if len(b) != 4:
+        return kind, None
+    return kind, struct.unpack('<f' if kind == 'float' else '<I' if kind == 'bool' else '<i', b)[0]
+
+
+def _same_value(kind, a, b):
+    if kind == 'float' and a is not None and b is not None:     # (as the file holds it: 32-bit)
+        return struct.pack('<f', float(a)) == struct.pack('<f', float(b))
+    return a == b
+
+
+def game_settings():
+    """Every game setting of the load order (the CK's Gameplay > Settings): [{key, edid, kind (text, float, int,
+    bool: the editor ID's first letter), value (unsaved changes laid in), game (the game's own files' value), plugin
+    (the file it comes from), edited (changed since Save), changed (differs from the game's)}]."""
+    off = _official_set()
+    out = []
+    for fid in _types()[0].get('GMST', ()):
+        i, rec = GD.forms[fid]
+        if rec.tag != 'GMST' or rec.flags & tes4.DELETED:
+            continue
+        key = GD.key(fid)
+        kind, value = _gmst_value(i, rec, fid)
+        ch = ED.records.get('%' + key)
+        if ch and 'DATA' in ch:
+            value = ch['DATA']
+        game = next(((j, r) for j, r in reversed(GD.versions.get(fid) or [(i, rec)]) if GD.names[j] in off), None)
+        default = _gmst_value(game[0], game[1], fid)[1] if game else None
+        out.append({'key': key, 'edid': GD.edid(fid), 'kind': kind, 'value': value, 'game': default,
+                    'plugin': fname(i), 'edited': bool(ch),
+                    'changed': game is None or not _same_value(kind, value, default)})
+    out.sort(key=lambda r: r['edid'].lower())
+    return {'settings': out}
+
+
+def _npc_key(key):
+    """A character record's key ('+R…' for a new one), or ValueError."""
+    if key.startswith('+R'):
+        if _new_rec(key)['_type'] != 'NPC_':
+            raise ValueError('Relationships are between characters.')
+        return key
+    fid = GD.from_key(key)
+    if fid not in GD.forms or GD.forms[fid][1].tag != 'NPC_':
+        raise ValueError('Relationships are between characters.')
+    return key
+
+
+def _rela_all():
+    """Every relationship as it stands with these edits: [{key, edid, parent, child, rank, flags, assoc, new}],
+    forms as keys; ones taken away left out."""
+    rows = []
+    for fid in _types()[0].get('RELA', ()):
+        i, rec = GD.forms[fid]
+        key = GD.key(fid)
+        ch = ED.records.get('%' + key)
+        if rec.tag != 'RELA' or rec.flags & tes4.DELETED or (ch and ch.get('_deleted')):
+            continue
+        if ch:
+            d = {p['path'].split('.')[1]: p['value'] for p in record_plain(fid) if p['path'].startswith('DATA.')}
+        else:
+            b = GD.plugins[i].fields(rec).get('DATA', b'')
+            if len(b) != 16:
+                continue
+            par, chd, rank, _u, fl, ast = struct.unpack('<IIHBBI', b)
+            k = lambda v: _rkey(GD.to_global(i, v)) if v else ''
+            d = {'parent': k(par), 'child': k(chd), 'rank': rank, 'flags': fl, 'assoc': k(ast)}
+        rows.append(dict(d, key=key, edid=GD.edid(fid), new=False))
+    for k, e in ED.records.items():
+        if e.get('_type') == 'RELA' and '_from' in e:
+            d = {p['path'].split('.')[1]: p['value'] for p in record_plain(k[1:]) if p['path'].startswith('DATA.')}
+            rows.append(dict(d, key=k[1:], edid=e.get('EDID', ''), new=True))
+    return rows
+
+
+def relationships(npc):
+    """Everyone a character is related to, from either side: [{key, edid, new, is ('parent' | 'child': which side
+    this character is), other: [key, name], rank, rank_name, assoc: [key, name], secret}]."""
+    npc = _npc_key(npc)
+    named = lambda k: [k, _rec_name(_rfid(k)) if k else '']
+    out = []
+    for r in _rela_all():
+        if npc not in (r.get('parent'), r.get('child')):
+            continue
+        side = 'parent' if r.get('parent') == npc else 'child'
+        other = r.get('child') if side == 'parent' else r.get('parent')
+        out.append({'key': r['key'], 'edid': r['edid'], 'new': r['new'], 'is': side, 'other': named(other or ''),
+                    'rank': r.get('rank', 0), 'rank_name': schema.RELA_RANKS.get(r.get('rank'), str(r.get('rank'))),
+                    'assoc': named(r.get('assoc') or ''), 'secret': bool((r.get('flags') or 0) & 0x80)})
+    out.sort(key=lambda r: (r['rank'], r['other'][1].lower()))
+    return {'relationships': out, 'ranks': [[k, v] for k, v in schema.RELA_RANKS.items()]}
+
+
+def _edid_of(key):
+    return (_new_rec(key).get('EDID') or '') if key.startswith('+R') else GD.edid(GD.from_key(key))
+
+
+def relationship_add(body):
+    """A new relationship ({npc, other, is: 'parent' (default) | 'child', rank, assoc, secret}): a new RELA record,
+    made as the CK makes one (a game relationship's fields replaced), one Undo."""
+    npc, other = _npc_key(body['npc']), _npc_key(body['other'])
+    if npc == other:
+        raise ValueError('Someone can\'t be related to themselves.')
+    parent, child = (other, npc) if body.get('is') == 'child' else (npc, other)
+    rank = int(body.get('rank', 3))
+    if rank not in schema.RELA_RANKS:
+        raise ValueError('No such rank.')
+    assoc = body.get('assoc') or ''
+    if assoc:
+        f = _rfid(assoc)
+        if f not in GD.forms or GD.forms[f][1].tag != 'ASTP':
+            raise ValueError('An association is an Association Type record.')
+    tpl = _template('RELA', lambda f, i, rec: set(GD.plugins[i].fields(rec)) == {'EDID', 'DATA'})
+    stem = lambda k: re.sub(r'\W', '', _edid_of(k))[:24] or 'Someone'
+    base = stem(parent) + stem(child)
+    edid, n = base, 1
+    while _edid_taken(edid):
+        n += 1
+        edid = '%s%d' % (base, n)
+    key = ED.new_record_key()
+    e = {'_from': tpl, '_type': 'RELA', 'EDID': edid, '_only': ['EDID', 'DATA'], 'DATA.parent': parent,
+         'DATA.child': child, 'DATA.rank': rank, 'DATA.flags': 0x80 if body.get('secret') else 0, 'DATA.assoc': assoc}
+    ED.apply('Relationship: %s and %s' % (_rec_name(_rfid(parent)), _rec_name(_rfid(child))), {'%' + key: e})
+    return {'edits': ED.summary(), 'key': key}
+
+
+def relationship_remove(body):
+    """A relationship taken away ({key}), one Undo: a new one is deleted; one of the load order's is written into
+    the plugin marked deleted (as the CK deletes a record)."""
+    key = body['key']
+    if key.startswith('+R'):
+        return record_delete(body)
+    fid = GD.from_key(key)
+    if fid not in GD.forms or GD.forms[fid][1].tag != 'RELA':
+        raise ValueError('That isn\'t a relationship.')
+    ED.apply('Remove relationship %s' % (GD.edid(fid) or key), {'%' + key: {'_deleted': True}})
+    return {'edits': ED.summary()}
+
+
+def skill_trees_of(key):
+    """The skill trees (AVIF) a perk is in, with these edits: [{key, name}]. The game's perk menus show only those."""
+    v = _rfid(key)
+    out = []
+    avifs = [(GD.key(f), f) for f in _types()[0].get('AVIF', ())]
+    avifs += [(k[1:], None) for k, e in ED.records.items() if e.get('_type') == 'AVIF' and '_from' in e]
+    for k, fid in avifs:
+        if fid is None or '%' + k in ED.records:
+            tree = next((p['value'] for p in record_plain(k if fid is None else fid) if p['path'] == 'PNAM'), [])
+            hit = any((n.get('perk') or [''])[0] == key for n in tree)
+        else:
+            i, rec = GD.forms[fid]
+            perks = (struct.unpack('<I', b)[0] for t, b in tes4.iter_subrecords(GD.plugins[i].data(rec))
+                     if t == 'PNAM' and len(b) == 4)
+            hit = any(p and GD.to_global(i, p) == v for p in perks)
+        if hit:
+            out.append({'key': k, 'name': _rec_name(_rfid(k))})
+    return {'trees': out}
 
 
 # ---------- scripts attached to records and references (vmad.py) ----------
@@ -3002,6 +3178,12 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send({'error': 'No voice for that line yet.'}, code=404)
                     with open(v, 'rb') as f:
                         return self.send(f.read(), 'audio/wav')
+                if u.path == '/api/gmst':
+                    return self.send(game_settings())
+                if u.path == '/api/relationships':
+                    return self.send(relationships(q['npc']))
+                if u.path == '/api/perk/trees':
+                    return self.send(skill_trees_of(q['key']))
                 if u.path == '/api/perk/entrypoints':
                     return self.send({'points': perk_entry_points(), 'functions': schema.PERK_FUNCTIONS})
                 if u.path == '/api/find':
@@ -3162,6 +3344,7 @@ class Handler(BaseHTTPRequestHandler):
                             '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/doors/pair': door_pair, '/api/voice': voice_set,
+                            '/api/relationship/add': relationship_add, '/api/relationship/remove': relationship_remove,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:
                     got = changing[u.path](body)

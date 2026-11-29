@@ -791,6 +791,98 @@ SHOW['IDLE'] = [
 ]
 
 
+# ---------- game settings, relationships, actor values and skill trees (GMST RELA AVIF) ----------
+FIDS.update({
+    # (a game setting: its value's kind is its editor ID's first letter; only s-settings hold text, localized)
+    'GMST': {'EDID': 'gmstedid', 'DATA': 'gmstdata'},
+    'RELA': dict(_COMMON, DATA=(0, 4, 12)),
+    'AVIF': dict(_COMMON, ANAM=None, CNAM=None, AVSK=None, PNAM=AT0, FNAM=None, XNAM=None, YNAM=None, HNAM=None,
+                 VNAM=None, SNAM=AT0, INAM=None),
+})
+ORDER.update({
+    'GMST': 'EDID DATA'.split(),
+    'RELA': 'EDID DATA'.split(),
+    'AVIF': 'EDID FULL DESC ANAM CNAM AVSK PNAM'.split(),     # (then the skill tree's nodes, to the end)
+})
+GMST_KINDS = {'s': 'text', 'f': 'float', 'i': 'int', 'b': 'bool', 'u': 'int'}
+RELA_RANKS = {0: 'Lover', 1: 'Ally', 2: 'Confidant', 3: 'Friend', 4: 'Acquaintance', 5: 'Rival', 6: 'Foe', 7: 'Enemy',
+              8: 'Archnemesis'}
+SHOW['GMST'] = [('DATA', 'Value', 'gmst')]
+SHOW['RELA'] = [('DATA', [('parent', '<I', 0, 'Parent', 'fid'), ('child', '<I', 4, 'Child', 'fid'),
+                          ('rank', '<H', 8, 'Rank', 'enum', RELA_RANKS), ('assoc', '<I', 12, 'Association', 'fid'),
+                          ('flags', '<B', 11, 'Flags', 'flags', {0x80: 'Secret'})])]
+SHOW['AVIF'] = [
+    NAME, ('DESC', 'Description', 'lstring'), ('ANAM', 'Abbreviation', 'str'),
+    ('AVSK', [('usemult', '<f', 0, 'Skill use \u00d7', 'float'), ('useoffset', '<f', 4, 'Skill use +', 'float'),
+              ('improvemult', '<f', 8, 'Level up \u00d7', 'float'),
+              ('improveoffset', '<f', 12, 'Level up +', 'float')]),
+    ('PNAM', 'Skill tree', 'perktree'),
+]
+NODE_TAGS = ('PNAM', 'FNAM', 'XNAM', 'YNAM', 'HNAM', 'VNAM', 'SNAM', 'CNAM', 'INAM')
+NODE_FMT = {'FNAM': ('flags', '<I'), 'XNAM': ('x', '<i'), 'YNAM': ('y', '<i'), 'HNAM': ('h', '<f'), 'VNAM': ('v', '<f'),
+            'INAM': ('id', '<I')}
+
+
+def gmst_kind(fields):
+    """A game setting's kind (text, float, int, bool) by its editor ID's first letter, as the game reads it."""
+    e = next((b for t, b in fields if t == 'EDID'), b'')
+    return GMST_KINDS.get(e[:1].decode('ascii', 'replace').lower(), 'int')
+
+
+def _tree_nodes(fields):
+    """(where the skill tree starts: its first PNAM, [[fields of one node: PNAM .. INAM]]). A node is PNAM (the
+    perk), FNAM, XNAM/YNAM (grid place), HNAM/VNAM (offsets), SNAM (the skill), CNAM (the nodes it leads to, by
+    INAM), INAM (its own ID): the game's are all in that order."""
+    start = next((n for n, (t, _b) in enumerate(fields) if t == 'PNAM'), len(fields))
+    nodes = []
+    for t, b in fields[start:]:
+        if t == 'PNAM' or not nodes:
+            nodes.append([])
+        nodes[-1].append((t, b))
+    return start, nodes
+
+
+def _node_decode(node, n, key_of, name_of):
+    fid = lambda v: [key_of(v), name_of(v)] if v else ['', '']
+    row = {'_n': n, 'links': []}
+    for t, b in node:
+        if t in ('PNAM', 'SNAM') and len(b) == 4:
+            row['perk' if t == 'PNAM' else 'skill'] = fid(struct.unpack('<I', b)[0])
+        elif t == 'CNAM' and len(b) == 4:
+            row['links'].append(struct.unpack('<I', b)[0])
+        elif t in NODE_FMT and len(b) == 4:
+            name, fmt = NODE_FMT[t]
+            row[name] = struct.unpack(fmt, b)[0]
+    return row
+
+
+def _node_encode(row, old, fid_of):
+    """One node back: the one it came from (_n) with its values laid in (a field it lacked stays lacking), or a new
+    one in the game's order."""
+    n = row.get('_n')
+    fresh = [(t, bytes(4)) for t in NODE_TAGS if t != 'CNAM']
+    base = list(old[n]) if isinstance(n, int) and 0 <= n < len(old) else fresh
+    k = lambda v: v[0] if isinstance(v, list) else v
+    out = []
+    for t, b in base:
+        if t == 'CNAM':
+            continue
+        if t in ('PNAM', 'SNAM'):
+            v = k(row.get('perk' if t == 'PNAM' else 'skill'))
+            b = struct.pack('<I', fid_of(v) if v else 0)
+        elif t in NODE_FMT and NODE_FMT[t][0] in row:
+            name, fmt = NODE_FMT[t]
+            b = struct.pack(fmt, float(row[name]) if fmt == '<f' else int(row[name]))
+        out.append((t, b))
+    links = [('CNAM', struct.pack('<I', int(x))) for x in row.get('links', [])]
+    at = next((j for j, (t, _b) in enumerate(base) if t == 'CNAM'), None)
+    if at is not None:                      # (where its links stood)
+        at = sum(1 for t, _b in base[:at] if t != 'CNAM')
+    else:
+        at = next((j for j, (t, _b) in enumerate(out) if t == 'INAM'), len(out))
+    return out[:at] + links + out[at:]
+
+
 def _hex(b):
     return '#%02x%02x%02x' % tuple(b[:3])
 
@@ -1421,6 +1513,20 @@ def decode(rtype, fields, name_of, key_of, text_of):
         elif kind == 'aliases':
             out.append({'path': tag, 'label': label, 'kind': 'aliases',
                         'value': [_alias_decode(a, n, key_of, name_of) for n, a in enumerate(_alias_blocks(fields)[0])]})
+        elif kind == 'gmst':
+            b = (by.get(tag) or [b''])[0]
+            gk = gmst_kind(fields)
+            if gk == 'text':
+                out.append({'path': tag, 'label': label, 'kind': 'text', 'value': text_of(tag, b)})
+            elif len(b) == 4:
+                v = struct.unpack('<f' if gk == 'float' else '<I' if gk == 'bool' else '<i', b)[0]
+                item = {'path': tag, 'label': label, 'kind': 'enum' if gk == 'bool' else gk, 'value': v}
+                if gk == 'bool':
+                    item['choices'] = [[0, 'False'], [1, 'True']]
+                out.append(item)
+        elif kind == 'perktree':
+            out.append({'path': tag, 'label': label, 'kind': 'perktree',
+                        'value': [_node_decode(nd, n, key_of, name_of) for n, nd in enumerate(_tree_nodes(fields)[1])]})
         elif kind == 'perkfx':
             out.append({'path': tag, 'label': label, 'kind': 'perkfx',
                         'value': [_perkfx_decode(sec, n, key_of, name_of) for n, sec in enumerate(_perk_sections(fields)[1])]})
@@ -1590,6 +1696,16 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             old = next((b for t, b in fields if t == tag), None)
             if old is not None or value:    # (none there and none given: nothing added)
                 put(tag, _entries_encode(spec, old or b'', value, fid_of))
+        elif spec[2] == 'gmst':
+            gk = gmst_kind(fields)
+            if gk == 'text':
+                put(tag, text_bytes(str(value)))
+            else:
+                put(tag, struct.pack('<f' if gk == 'float' else '<I' if gk == 'bool' else '<i',
+                                     float(value) if gk == 'float' else int(value)))
+        elif spec[2] == 'perktree':
+            start, old = _tree_nodes(fields)
+            fields[start:] = [f for row in value for f in _node_encode(row, old, fid_of)]
         elif spec[2] == 'perkfx':
             start, secs, end = _perk_sections(fields)
             fields[start:end] = [f for row in value for f in _perkfx_encode(row, secs, fid_of)]

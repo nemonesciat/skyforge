@@ -2196,6 +2196,121 @@ def test_esl_check_and_compact():
     assert esl.check(path)['light'] and esl.check(path)['flagged']
 
 
+SETTING_TYPES = ('GMST', 'RELA', 'AVIF')
+
+
+def test_settings_relationships_skills_lay_back():
+    """Every game setting, relationship and actor value (skill trees too) of the game's own plugins lays back byte for
+    byte (its shown values laid over it give the same fields) and copies: 1,650-odd, 674 and 150-odd."""
+    import fidmap
+    import schema
+    data = game().data_dir
+    seen = {}
+
+    def back(x):
+        if x['kind'] == 'perktree':
+            return [{k: (v[0] if k in ('perk', 'skill') else v) for k, v in r.items()} for r in x['value']]
+        return x['value']
+    for name in gamedata.official_plugins(data):
+        p = tes4.PluginFile(os.path.join(data, name))
+        try:
+            for rec, _grp in p.walk():
+                if rec.tag not in SETTING_TYPES or rec.flags & tes4.DELETED:
+                    continue
+                fields = list(tes4.iter_subrecords(p.data(rec)))
+                text = lambda t, b: ('L%d' % struct.unpack('<I', b)[0]) if p.localized and len(b) == 4 else tes4.zstr(b)
+                shown = schema.decode(rec.tag, fields, lambda v: '', lambda v: '%08X' % v, text)
+                got = schema.apply(rec.tag, fields, {x['path']: back(x) for x in shown}, lambda k: int(k, 16) if k else 0,
+                                   lambda t: struct.pack('<I', int(t[1:])) if t.startswith('L') else t.encode('cp1252') + b'\0')
+                assert got == fields, (name, rec.tag, hex(rec.formid), [(a, b) for a, b in zip(got, fields) if a != b][:2] or (len(got), len(fields)))
+                for t, b in fields:
+                    fidmap.field(rec.tag, t, b, lambda v: v, None)
+                seen[rec.tag] = seen.get(rec.tag, 0) + 1
+        finally:
+            p.close()
+    assert seen.get('GMST', 0) > 1600 and seen.get('RELA', 0) > 600 and seen.get('AVIF', 0) > 140, seen
+    print('    %s' % ', '.join('%d %s' % (n, t) for t, n in sorted(seen.items())))
+
+
+def test_settings_relationships_skills_round_trip():
+    """Game settings (a float, an int, a text) changed; a relationship added, one's rank changed, one taken away; the
+    Enchanting tree given a perk that was in no tree (linked from a node, then moved), a node taken out, its name and
+    abbreviation changed: saved into a temp folder, read back as changed, the rest as it was."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    by = lambda e: next(f for f in g.forms if g.edid(f) == e)
+    gs = {s['edid']: s for s in server.game_settings()['settings']}
+    assert len(gs) > 1600 and gs['fJumpHeightMin']['kind'] == 'float' and gs['sHealth']['kind'] == 'text'
+    assert gs['sHealth']['value'] == 'Health' and not gs['fJumpHeightMin']['changed']
+    iname = next(e for e, s in sorted(gs.items()) if s['kind'] == 'int' and s['value'] > 0)
+    for e, v in (('fJumpHeightMin', 150.5), (iname, gs[iname]['value'] + 7), ('sHealth', 'Vigour')):
+        server.record_edit({'key': gs[e]['key'], 'set': {'DATA': v}})
+    gs2 = {s['edid']: s for s in server.game_settings()['settings']}
+    assert gs2['fJumpHeightMin']['changed'] and gs2['fJumpHeightMin']['game'] == gs['fJumpHeightMin']['value']
+    # (relationships: from either side)
+    inge = g.key(by('IngeAtAfAlan'))
+    p = {i['path']: i['value'] for i in server.record_plain(by('IngeAtAfAlan'))}
+    a, b = p['DATA.parent'], p['DATA.child']
+    assert any(r['key'] == inge and r['is'] == 'child' for r in server.relationships(b)['relationships'])
+    other = next((r for r in server.relationships(a)['relationships'] if r['key'] != inge), None)
+    lydia, balgruuf = g.key(by('HousecarlWhiterun')), g.key(by('BalgruuftheGreater'))
+    made = server.relationship_add({'npc': lydia, 'other': balgruuf, 'is': 'child', 'rank': 1})['key']
+    server.record_edit({'key': inge, 'set': {'DATA.rank': 8}})
+    gone = other['key'] if other else None
+    if gone:
+        server.relationship_remove({'key': gone})
+    rl = server.relationships(lydia)['relationships']
+    assert any(r['key'] == made and r['is'] == 'child' and r['other'][0] == balgruuf and r['rank_name'] == 'Ally' for r in rl)
+    # (the Enchanting tree)
+    ench = by('AVEnchanting')
+    tree = {i['path']: i for i in server.record_plain(ench)}
+    nodes = [{k: (v[0] if k in ('perk', 'skill') else v) for k, v in n.items()} for n in tree['PNAM']['value']]
+    loose = next(f for f in g.forms if g.forms[f][1].tag == 'PERK' and not server.skill_trees_of(g.key(f))['trees'])
+    assert not server.skill_trees_of(g.key(loose))['trees']
+    nid = max(n['id'] for n in nodes) + 1
+    nodes[1]['links'].append(nid)
+    nodes.append({'perk': g.key(loose), 'skill': g.key(ench), 'flags': 1, 'x': 5, 'y': 3, 'h': 0.25, 'v': 0.0, 'id': nid, 'links': []})
+    cut = nodes[-2]['id']
+    nodes = [n for n in nodes if n['id'] != cut]
+    for n in nodes:
+        n['links'] = [x for x in n['links'] if x != cut]
+    server.record_edit({'key': g.key(ench), 'set': {'PNAM': nodes, 'FULL': 'Runecraft', 'ANAM': 'RC'}})
+    assert [t['key'] for t in server.skill_trees_of(g.key(loose))['trees']] == [g.key(ench)]
+    espwrite.Writer(g, server.ED, 'Settings.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Settings.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    try:
+        gs3 = {s['edid']: s for s in server.game_settings()['settings']}
+        assert abs(gs3['fJumpHeightMin']['value'] - 150.5) < 1e-6 and gs3['fJumpHeightMin']['plugin'] == 'Settings.esp'
+        assert gs3[iname]['value'] == gs[iname]['value'] + 7 and gs3['sHealth']['value'] == 'Vigour'
+        assert gs3['sHealth']['game'] == 'Health' and gs3['sHealth']['changed']
+        same = next(e for e, x in sorted(gs.items()) if x['kind'] == 'float' and e != 'fJumpHeightMin' and not x['changed'])
+        assert gs3[same]['value'] == gs[same]['value'] and not gs3[same]['changed']
+        rl = server.relationships(lydia)['relationships']
+        assert any(r['is'] == 'child' and r['other'][0] == balgruuf and r['rank'] == 1 and not r['new'] for r in rl)
+        assert next(r for r in server.relationships(b)['relationships'] if r['key'] == inge)['rank_name'] == 'Archnemesis'
+        if gone:
+            assert gone not in [r['key'] for r in server.relationships(a)['relationships']]
+            assert g2.forms[g2.from_key(gone)][1].flags & tes4.DELETED
+        t2 = {i['path']: i for i in server.record_plain(g2.from_key(g.key(ench)))}
+        n2 = t2['PNAM']['value']
+        assert t2['FULL']['value'] == 'Runecraft' and t2['ANAM']['value'] == 'RC'
+        assert len(n2) == len(nodes) and cut not in [n['id'] for n in n2] and all(cut not in n['links'] for n in n2)
+        assert n2[-1]['perk'][0] == g.key(loose) and n2[-1]['x'] == 5 and abs(n2[-1]['h'] - 0.25) < 1e-6
+        assert nid in n2[1]['links'] and [t['key'] for t in server.skill_trees_of(g.key(loose))['trees']] == [g.key(ench)]
+        assert t2['AVSK.usemult']['value'] == tree['AVSK.usemult']['value']
+    finally:
+        for x in g2.plugins:
+            x.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

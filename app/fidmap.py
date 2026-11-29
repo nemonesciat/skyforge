@@ -176,10 +176,17 @@ def field(rtype, tag, b, fn, lstring=None):
         return _fids_at(b, AT0, fn) if len(b) in (4, 8) else b
     if spec == 'lstring':
         return lstring(b, tag) if lstring else b
+    # (a game setting: its DATA is text, localized, only when its editor ID starts with s)
+    if spec == 'gmstedid':
+        _GMST['text'] = b[:1] in (b's', b'S')
+        return b
+    if spec == 'gmstdata':
+        return lstring(b, tag) if lstring and _GMST['text'] else b
     raise Unknown(spec)
 
 
 _PERK = {'epft': None}
+_GMST = {'text': False}
 
 
 def encode(fields):

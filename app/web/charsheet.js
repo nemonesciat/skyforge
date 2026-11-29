@@ -10,6 +10,7 @@ const CS = {el: null, key: null, ref: null, tab: {}, back: []};
 try { CS.tab = JSON.parse(localStorage.getItem('skyforge-cs-tabs') || '{}'); } catch (e) {}
 const SKILL_PATHS = [0, 1, 2, 3, 4, 5, 6].flatMap(k => ['DATA.skill' + k, 'DATA.boost' + k]);
 const SHEETS = {};
+const CS_DRAW = {};      // (tabs drawn by other files (paths null): relations.js, skilltree.js: fn(box))
 SHEETS.RACE = [
   ['details', 'Details', 'person', ['FULL', 'DESC', 'DATA.flags', 'DATA.size']],
   ['body', 'Body', 'eye', ['DATA.mheight', 'DATA.fheight', 'DATA.mweight', 'DATA.fweight', 'DATA.mass', 'WNAM']],
@@ -24,12 +25,17 @@ SHEETS.PERK = [
   ['effects', 'Effects', 'layers', ['PRKE']],
   ['conds', 'Only when', 'info', ['CTDA']],
 ];
+SHEETS.AVIF = [
+  ['details', 'Details', 'star', ['FULL', 'DESC', 'ANAM', 'AVSK']],
+  ['tree', 'Skill tree', 'layers', null],
+];
 const CS_TABS = SHEETS.NPC_ = [
   ['details', 'Details', 'person', ['FULL', 'SHRT', 'RNAM', 'CNAM', 'VTCK', 'ACBS.flags', 'ACBS.level', 'ACBS.minlevel', 'ACBS.maxlevel', 'TPLT', 'ACBS.uses', 'CRIF', 'ZNAM', 'INAM']],
   ['looks', 'Looks', 'eye', ['RNAM', 'HCLF', 'NAM6', 'NAM7', 'WNAM']],
   ['stats', 'Stats', 'star', ['ACBS.health', 'ACBS.magicka', 'ACBS.stamina', 'ACBS.speed', 'DNAM']],
   ['gear', 'Gear', 'cube', ['DOFT', 'SOFT', 'CNTO']],
   ['factions', 'Factions', 'layers', ['SNAM', 'CRIF']],
+  ['relations', 'Relationships', 'person', null],
   ['magic', 'Magic', 'star', ['SPLO', 'PRKR']],
   ['ai', 'Behaviour', 'info', ['AIDT', 'PKID']],
   ['talk', 'Talk', 'person', null],
@@ -115,6 +121,7 @@ async function csTab(box){
     const k = a.dataset.go, t = await get('/api/record?key=' + encodeURIComponent(k)).catch(() => null);
     if (t && SHEETS[t.type] && t.plain) characterSheet(k, 'link'); else { openPanel('record'); showRecord(k); }
   }, true);
+  if (!tab[3] && CS_DRAW[tab[0]]){ box.innerHTML = ''; return CS_DRAW[tab[0]](box); }
   if (tab[0] === 'talk'){
     if (!CS.ref){ box.innerHTML = '<div class="empty-note">Open the sheet from someone placed in the world to see what they say.</div>'; return; }
     box.innerHTML = '';

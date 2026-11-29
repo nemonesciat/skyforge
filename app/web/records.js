@@ -23,6 +23,7 @@ const FIELD_TYPES = {
   COBJ: {CNAM: ITEM_TYPES, BNAM: ['KYWD'], CNTO: ITEM_TYPES}, CONT: {CNTO: ITEM_TYPES},
   ARMO: {RNAM: ['RACE'], EITM: ['ENCH']}, WEAP: {EITM: ['ENCH']},
   PERK: {NNAM: ['PERK']},
+  RELA: {'DATA.parent': ['NPC_'], 'DATA.child': ['NPC_'], 'DATA.assoc': ['ASTP']},     // (by the whole path where one field holds several forms)
   RACE: {WNAM: ['ARMO'], VTCK: ['VTYP'], HCLF: ['CLFM'], DNAM: ['ARMO'], RNAM: ['RACE'], NAM8: ['RACE']},
   // (world data and sound)
   WTHR: {MNAM: ['SPGD'], NNAM: ['RFCT'], IMSP: ['IMGS'], HNAM: ['VOLI'], SNAM: ['SNDR'], TNAM: ['STAT']},
@@ -32,7 +33,7 @@ const FIELD_TYPES = {
 };
 function fieldTypes(rtype, path){
   const top = path.split('.')[0];
-  const t = (FIELD_TYPES[rtype] || {})[top] || FIELD_TYPES['*'][top];
+  const t = (FIELD_TYPES[rtype] || {})[path] || (FIELD_TYPES[rtype] || {})[top] || FIELD_TYPES['*'][top];
   return t && t.length ? t : null;
 }
 // pickRecord(anchor element, [types] or null, title) -> a record key, or null

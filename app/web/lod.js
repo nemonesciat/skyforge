@@ -1,0 +1,42 @@
+// World › Generate LOD (lodserve.py): the distant land of the world you're in, beside the plugin. A world of your own
+// gets all of it; one of the game's only the tiles over ground you changed. Asks first, saying what and where.
+async function lodGenerate(){
+  const world = typeof OUT !== 'undefined' && OUT.world;
+  if (!world) return toast('Go outside into a worldspace first: distant land is made for the world you\'re in');
+  const s = await post('/api/lod/generate', {world, check: true});
+  if (s.error) return fail(s.error);
+  if (!s.cells) return toast('You haven\'t changed any ground in ' + s.edid + ': its distant land is the game\'s own', 'info', 7000);
+  const where = s.folder ? esc(s.folder) : '<i>' + esc(s.why) + '</i>';
+  const n = (k, word) => k + ' ' + word + (k === 1 ? '' : 's');
+  const lv = (s.levels.length === 1 ? 'level ' : 'levels ') + s.levels.join(', ');
+  const what = s.own ? `All of ${esc(s.name)}: ${n(s.cells, 'cell')}, ${n(s.tiles, 'tile')} at ${lv}.`
+    : `${n(s.tiles, 'tile')} of ${esc(s.name)} over the ${n(s.cells, 'cell')} whose ground you changed (${lv}).`;
+  const ok = await dialog({title: 'Distant land', width: 460, body:
+    `<p>${what}</p><p class="note">Terrain meshes and textures, written as loose files beside the plugin in ${where}. ` +
+    `Files Skyforge didn't make are never written over; its own earlier ones are backed up first. ${esc(s.objects)}</p>`,
+    buttons: [['Cancel', false], ['Generate', true, true]]});
+  if (!ok) return;
+  if (!s.folder) return fail(s.why);
+  const label = document.querySelector('#busy > span');
+  const timer = setInterval(async () => {
+    try {
+      const p = await get('/api/lod/progress');
+      if (p.busy && p.total && label) label.textContent = `Making distant land: tile ${Math.min(p.done + 1, p.total)} of ${p.total}`;
+    } catch (e){ /* (the next tick tries again) */ }
+  }, 700);
+  let r;
+  try { r = await busy('Making distant land', () => post('/api/lod/generate', {world})); }
+  finally { clearInterval(timer); }
+  if (r.error) return fail(r.error);
+  toast(`Distant land made: ${r.tiles} tile${r.tiles === 1 ? '' : 's'}, ${r.written} files in ${r.seconds} s` + (r.backup ? ' (the old ones backed up)' : ''), 'ok', 8000);
+}
+{
+  const world = MENUS.find(m => m[0] === 'World')[1];
+  world.push({label: 'Generate LOD', run: lodGenerate});
+  const _entries = viewEntries;
+  viewEntries = (key, point) => {
+    const E = _entries(key, point);
+    if (typeof OUT !== 'undefined' && OUT.world) E.push({label: 'Generate LOD', icon: 'layers', group: 'Tools', run: lodGenerate});
+    return E;
+  };
+}

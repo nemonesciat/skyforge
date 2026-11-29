@@ -2382,6 +2382,7 @@ def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 
 
+
 def test_packages_lay_back():
     """Every AI package of the game's own plugins lays back byte for byte (its shown values, data and tree laid over
     it give the same fields) and copies; its own conditions are the run before PKCU (none has a CITC), every branch's
@@ -2626,6 +2627,154 @@ def test_facegen_written_at_save():
     finally:
         home.HOME, home.BACKUPS = old_home, old_backups
         server.ED = edits.Edits()
+
+
+def _lod_srv(g, ed, folder):
+    import threading
+    import types
+    return types.SimpleNamespace(GD=g, ED=ed, ACTIVE='LodTest.esp', NEW_NAME=None, LOADOUT=None, _lock=threading.RLock(),
+                                 plugin_path=lambda name: os.path.join(folder, name))
+
+
+def test_lod_btr_lay_back():
+    """The game's terrain LOD meshes (those made of BSTriShapes) rebuild byte for byte from what they hold."""
+    import lodgen
+    g = game()
+    arc = next(a for a in g.archives() if 'meshes\\terrain\\tamriel\\tamriel.4.0.0.btr' in a.files)
+    names = [f for f in arc.files if f.startswith('meshes\\terrain\\') and f.endswith('.btr')]
+    same = tried = 0
+    for f in names[::25] + [f for f in names if 'japhetsfollyworld' in f]:
+        d = bytes(arc.read(f))
+        n = nif.Nif(d)
+        if set(n.types) - {'BSMultiBoundNode', 'BSTriShape', 'BSLightingShaderProperty', 'BSShaderTextureSet',
+                           'BSMultiBound', 'BSMultiBoundAABB'}:
+            continue
+        shapes = [i for i, t in enumerate(n.types) if t == 'BSTriShape']
+
+        def grab(i):
+            o = n.offsets[i]
+            st = (struct.unpack_from('<Q', d, o + 100)[0] & 15) * 4
+            cnt = struct.unpack_from('<H', d, o + 110)[0]
+            return n.block(i), [struct.unpack_from('<I', d, o + 116 + k * st + 12)[0] for k in range(cnt)]
+        lb, lbt = grab(shapes[0])
+        water, wbt = None, None
+        if len(shapes) > 1:
+            wb, wbt = grab(shapes[1])
+            water = (list(wb['verts']), list(wb['tris']))
+        lv = int(f.rsplit('\\', 1)[1].split('.')[1])
+        out = lodgen.btr(lv, (list(lb['verts']), list(lb['uv']), list(lb['tris'])), water,
+                         [t for t in n.block(3)['textures'] if t], {'land': lbt, 'water': wbt}, n.strings[1])
+        tried += 1
+        same += out == d
+    assert tried > 100 and same >= tried - 2, '%d of %d the same' % (same, tried)
+
+
+def test_lod_own_world():
+    """World > Generate LOD for a 4 x 4 world of the plugin's own with a raised cell: every tile at level 4, the
+    lodsettings, read back; a file Skyforge didn't make stops it; its own earlier files are backed up."""
+    import tempfile
+    import edits
+    import home
+    import lodgen
+    import lodserve
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.HOME, home.BACKUPS = out, os.path.join(out, 'backups')
+    data = os.path.join(out, 'Data')
+    os.makedirs(data)
+    tam = next(w for w in g.worlds() if g.edid(w) == 'Tamriel')
+    ed = edits.Edits()
+    wk = ed.new_place_key()
+    ed.apply('World', {wk: {'kind': 'world', 'edid': 'SkyforgeLodLand', 'name': 'Lod Land', 'size': 4, 'height': 512.0,
+                            'water': 0.0, 'like': g.key(tam), 'ltex': None}})
+    hill = [512.0 + (900.0 if (r - 16) ** 2 + (c - 16) ** 2 < 100 else 0.0) for r in range(33) for c in range(33)]
+    ed.apply('Hill', {'#%s|0,0' % wk: {'h': hill, 'c': None, 'q': [{'base': None, 'bkey': None, 'layers': []} for _ in range(4)]}})
+    srv = _lod_srv(g, ed, data)
+    s = lodserve.run(srv, {'world': wk, 'check': True})
+    assert s['cells'] == 16 and s['levels'] == [4] and s['tiles'] == 1, s
+    got = lodserve.run(srv, {'world': wk})
+    assert got['tiles'] == 1 and got['written'] == 4 and not got['backup'], got
+    st = lodgen.read_settings(open(os.path.join(data, 'lodsettings', 'skyforgelodland.lod'), 'rb').read())
+    assert st == {'sw': (-2, -2), 'stride': 4, 'levels': [4]}, st
+    p = os.path.join(data, 'meshes', 'terrain', 'skyforgelodland', 'skyforgelodland.4.-2.-2.btr')
+    n = nif.Nif(open(p, 'rb').read())
+    b = n.block(1)
+    assert b['s'] == 4.0 and n.block(3)['textures'][0] == 'Data\\Textures\\Terrain\\SkyforgeLodLand\\SkyforgeLodLand.4.-2.-2.DDS'
+    # the hill in cell 0, 0 (the tile's north-east quarter), flat 512 elsewhere, water at 0
+    top = max(b['verts'][2::3]) * 4
+    assert abs(top - 1412.0) < 1 and n.strings == ['chunk', 'land', 'WATER'], (top, n.strings)
+    corner = [b['verts'][3 * k + 2] * 4 for k in range(len(b['verts']) // 3) if b['verts'][3 * k] == 0 and b['verts'][3 * k + 1] == 0]
+    assert corner[0] == 512.0 and min(corner) == 512.0 - lodgen.SKIRT[4], corner
+    for kind in ('', '_n'):
+        t = open(os.path.join(data, 'textures', 'terrain', 'skyforgelodland', 'skyforgelodland.4.-2.-2%s.dds' % kind), 'rb').read()
+        i = dds.info(t)
+        assert (i['w'], i['h'], i['mips'], i['format']) == (256, 256, 8, 'DXT5' if kind else '32-bit'), i
+    # saved, Get ready to share takes them with the plugin
+    import espwrite
+    import release
+    espwrite.Writer(g, ed, 'LodTest.esp', data).write()
+    packed = sorted(arc for _p, arc in release.files(data, 'LodTest.esp', []))
+    assert packed == sorted(['LodTest.esp', 'lodsettings/skyforgelodland.lod'] + ['%s/terrain/skyforgelodland/skyforgelodland.4.-2.-2%s' % x for x in
+                            (('meshes', '.btr'), ('textures', '.dds'), ('textures', '_n.dds'))]), packed
+    # again: its own files are backed up first; a file it didn't make refuses the whole job
+    got = lodserve.run(srv, {'world': wk})
+    assert got['backup'] and os.path.exists(os.path.join(got['backup'], 'lodsettings', 'skyforgelodland.lod'))
+    stranger = os.path.join(data, 'textures', 'terrain', 'skyforgelodland', 'skyforgelodland.4.-2.-2.dds')
+    os.remove(stranger)
+    open(stranger, 'wb').write(b'not ours')
+    made = lodserve._made()
+    made.pop(lodserve._norm(stranger))
+    lodserve._save_made(made)
+    try:
+        lodserve.run(srv, {'world': wk})
+        raise AssertionError('wrote over a file it didn\'t make')
+    except ValueError as e:
+        assert 'weren\'t made by Skyforge' in str(e)
+    assert open(stranger, 'rb').read() == b'not ours'
+
+
+def test_lod_changed_game_cell():
+    """Raising a Tamriel cell remakes the four tiles over it (levels 4-32); their pictures stay the game's own outside
+    that cell (the normal map's blocks there byte for byte) and lodsettings is left to the game."""
+    import tempfile
+    import edits
+    import home
+    import lodgen
+    import lodserve
+    import outside
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.HOME, home.BACKUPS = out, os.path.join(out, 'backups')
+    data = os.path.join(out, 'Data')
+    os.makedirs(data)
+    tam = next(w for w in g.worlds() if g.edid(w) == 'Tamriel')
+    cx, cy = 10, 10
+    cell = g.grid(tam)[(cx, cy)]
+    orig = outside.land_of(g, tam, cx, cy)
+    raised = dict(orig, h=[v + 2000.0 for v in orig['h']])
+    ed = edits.Edits()
+    ed.apply('Raise', {'#' + g.key(cell): raised})
+    srv = _lod_srv(g, ed, data)
+    s = lodserve.run(srv, {'world': g.key(tam), 'check': True})
+    assert s['cells'] == 1 and s['tiles'] == 4 and s['levels'] == [4, 8, 16, 32], s
+    got = lodserve.run(srv, {'world': g.key(tam)})
+    assert got['tiles'] == 4 and got['written'] == 12, got
+    assert not os.path.exists(os.path.join(data, 'lodsettings'))
+    tx, ty = lodgen.tile_of(cx, cy, (-96, -96), 4)
+    rel = lodgen.tex_path('Tamriel', 4, tx, ty)
+    mine = dds.decode(open(os.path.join(data, rel), 'rb').read(), 256)[2]
+    theirs = dds.decode(g.read_file(rel), 256)[2]
+    assert mine == theirs, 'heights alone left the colours as they were'
+    nrel = lodgen.tex_path('Tamriel', 4, tx, ty, True)
+    mn, tn = open(os.path.join(data, nrel), 'rb').read(), g.read_file(nrel)
+    assert len(mn) == len(tn) and mn != tn
+    # (the slope changed in the cell and the ring round it: 3 x 3 cells of the tile's 4 x 4 at most; the rest kept)
+    same = sum(mn[o:o + 16] == tn[o:o + 16] for o in range(128, 128 + 4096 * 16, 16))
+    assert same >= 4096 * 7 // 16 - 64, same
+    b = nif.Nif(open(os.path.join(data, lodgen.mesh_path('Tamriel', 4, tx, ty)), 'rb').read()).block(1)
+    i, j = (cx - tx) * 8 + 4, (cy - ty) * 8 + 4            # (a vertex in the middle of the raised cell)
+    z = b['verts'][3 * (j * 33 + i) + 2] * 4
+    assert abs(z - raised['h'][16 * 33 + 16]) < 1, z
 
 
 def main():

@@ -98,5 +98,26 @@ def build_info(name, fragments, nxt, tail='', old=None):
     return text + (tail if tail.strip() else '\n')
 
 
+def perk_script_name(edid, fid_low=None):
+    """The CK's name for a perk's fragment script: PRKF_ + the editor ID (cut to 23) + _ + its form ID."""
+    base = 'PRKF_' + re.sub(r'\W', '_', edid)[:23]
+    return base + ('_%08X' % fid_low if fid_low is not None else '')
+
+
+def build_perk(name, fragments, nxt, tail='', old=None):
+    """A perk's fragment script, the CK's way: extends Perk, each fragment (an Activate entry point's) given what
+    was activated and who did it (akTargetRef, akActor)."""
+    old = old or {'fragments': {}}
+    out = [BEGIN, ';NEXT FRAGMENT INDEX %d' % nxt, 'Scriptname %s Extends Perk Hidden' % name, '']
+    for fn, code in fragments.items():
+        block = (old['fragments'].get(fn) or {}).get('block')
+        if not (block and CODE.search(block)):
+            block = 'Function %s(ObjectReference akTargetRef, Actor akActor)\n;BEGIN CODE\n\n;END CODE\nEndFunction' % fn
+        out.append(_fragment(fn, code, block))
+    out.append(END)
+    text = '\n'.join(out)
+    return text + (tail if tail.strip() else '\n')
+
+
 def alias_property(alias_name):
     return 'Alias_' + re.sub(r'\W', '_', alias_name)

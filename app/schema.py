@@ -368,11 +368,37 @@ def _perk_sections(fields):
     return start, secs, n
 
 
+def _perk_tabs(sec):
+    """An effect's condition tabs in order: [(run-on index (PRKC), [its condition fields])], and where they lie in sec
+    (from the first PRKC to the EPFT / PRKF after them; empty: right after DATA)."""
+    tabs, start, end = [], None, None
+    for k, (t, b) in enumerate(sec):
+        if t == 'PRKC':
+            start = k if start is None else start
+            tabs.append((b[0] if b else 0, []))
+            end = k + 1
+        elif t in COND_TAGS and tabs:
+            tabs[-1][1].append((t, b))
+            end = k + 1
+    if start is None:
+        at = next((k + 1 for k, (t, _b) in enumerate(sec) if t == 'DATA'), 1)
+        return tabs, at, at
+    return tabs, start, end
+
+
 def _perkfx_decode(sec, n, key_of, name_of):
     """One perk effect: {_n, type (0 quest stage, 1 ability, 2 entry point), rank, priority, quest, stage, ability,
-    entry, function, tabs, conds, epft, value, value2, form, text}."""
+    entry, function, tabs, conds: [{tab, conds}] (its condition tabs; a condition's _n counts across the effect),
+    epft, value, value2, form, fragment (EPF3's fragment index), flags (EPF3's script flags)}."""
     kind, rank, prio = struct.unpack_from('<3B', sec[0][1])
-    row = {'_n': n, 'type': kind, 'rank': rank, 'priority': prio, 'conds': sum(1 for t, _b in sec if t == 'CTDA')}
+    tabs, j, ctabs = _perk_tabs(sec)[0], 0, []
+    for tab, fl in tabs:
+        got = []
+        for b, x in _cond_groups(fl):
+            got.append(cond_decode(b, x, j, key_of, name_of))
+            j += 1
+        ctabs.append({'tab': tab, 'conds': got})
+    row = {'_n': n, 'type': kind, 'rank': rank, 'priority': prio, 'conds': ctabs}
     data = next((b for t, b in sec[1:] if t == 'DATA'), b'')
     fid = lambda v: [key_of(v), name_of(v)] if v else ['', '']
     if kind == 0 and len(data) >= 5:
@@ -391,6 +417,9 @@ def _perkfx_decode(sec, n, key_of, name_of):
             row['value'], row['value2'] = struct.unpack('<2f', epfd)
         elif epft in (4, 5) and len(epfd) == 4:
             row['form'] = fid(struct.unpack('<I', epfd)[0])
+        e3 = next((b for t, b in sec if t == 'EPF3'), None)
+        if e3 is not None and len(e3) == 4:
+            row['flags'], row['fragment'] = struct.unpack('<HH', e3)
     return row
 
 
@@ -433,6 +462,32 @@ def _perkfx_encode(row, old, fid_of):
             elif epft in (4, 5) and row.get('form'):
                 f = row['form'][0] if isinstance(row['form'], list) else row['form']
                 base[ei][1] = struct.pack('<I', fid_of(f) if f else 0)
+        if d[1] == 9 and epft != 4:
+            # (an activate choice: EPFT 4, an optional spell in EPFD, as all the game's are)
+            base = [f for f in base if f[0] != 'EPFD']
+            et = next((k for k, f in enumerate(base) if f[0] == 'EPFT'), None)
+            if et is None:
+                base.insert(len(base) - 1, ['EPFT', bytes([4])])
+            else:
+                base[et][1] = bytes([4])
+        e3 = next((k for k, f in enumerate(base) if f[0] == 'EPF3'), None)
+        if e3 is None and 'fragment' in row:    # (its fragment index, before EPFD / PRKF)
+            e3 = next((k for k, f in enumerate(base) if f[0] in ('EPFD', 'PRKF')), len(base))
+            base.insert(e3, ['EPF3', bytes(4)])
+        if e3 is not None and len(base[e3][1]) == 4 and ('flags' in row or 'fragment' in row):
+            fl, fr = struct.unpack('<HH', base[e3][1])
+            base[e3][1] = struct.pack('<HH', int(row.get('flags', fl)) & 0xFFFF, int(row.get('fragment', fr)) & 0xFFFF)
+    if isinstance(row.get('conds'), list):
+        # (its condition tabs as the page has them: a condition with _n keeps the bytes it came with; a tab left
+        # without conditions is left out, as the game's never have one)
+        tabs, t0, t1 = _perk_tabs(base)
+        old_c = [f for _tab, fl in tabs for f in fl]
+        new = []
+        for t in row['conds']:
+            if t.get('conds'):
+                new.append(['PRKC', bytes([int(t.get('tab', 0)) & 0xFF])])
+                new += [list(f) for f in conds_encode(t['conds'], old_c, fid_of)]
+        base[t0:t1] = new
     return [tuple(f) for f in base]
 
 EFFECTS = ('EFID', 'Effects', 'effects', [('effect', '<I', 0, 'Effect', 'fid'), ('magnitude', '<f', 0, 'Magnitude', 'float'),

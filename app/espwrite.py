@@ -47,6 +47,11 @@ import tes4
 _RECORD_KEY = re.compile(r'^(\+R[0-9A-F]{6}|[^:/\\]+\.es[mpl]:[0-9A-F]{6})$', re.I)    # (a record key, not text)
 
 
+def voice_only(e):
+    """A change that only gives a response a voice ('_voice', '_voice_text'): nothing of the record is written."""
+    return isinstance(e, dict) and bool(e) and all(k.startswith('_voice') for k in e)
+
+
 def _keys_in(v):
     """Record keys inside a changed value (a form field, a keyword list, a list's item column)."""
     if isinstance(v, str):
@@ -215,7 +220,8 @@ class Writer:
                 self._copy_fields(gd.from_key(like), record)
         # records changed in plain fields (items, leveled lists, recipes…): their masters, and those of what they
         # now point at
-        records = [(gd.from_key(k[1:]), v) for k, v in ed.records.items() if not k.startswith('%+R')]
+        # (a response given only a voice isn't copied in: its voice file goes where the game looks, that's all)
+        records = [(gd.from_key(k[1:]), v) for k, v in ed.records.items() if not k.startswith('%+R') and not voice_only(v)]
         fresh = sorted(((k[1:], v) for k, v in ed.records.items() if k.startswith('%+R')),
                        key=lambda kv: (kv[1].get('_type') == 'INFO', kv[0]))       # (topics before responses)
         for _k, e in fresh:                 # (new records: their source's masters, and what they point at)
@@ -1260,7 +1266,7 @@ class Writer:
         os.replace(tmp, self.path)
         strings_got = self.loc.commit() if self.loc else None
         seq = self._write_seq()
-        voices = self._write_voices()
+        voices = self._write_voices() + self._write_game_voices()
         faces = self._write_facegen()
         # (sounds and music brought in from files: copied from the cache where their records name them)
         sounds = _sound.write_files(os.path.dirname(self.path), [e['_sound'] for e in self.edits.records.values()
@@ -1416,8 +1422,8 @@ class Writer:
 
     def _write_voices(self):
         """For every response of this plugin whose speaker is known (GetIsID <someone>, or its speaker), a silent
-        .wav for each line where the game looks for it: Sound\\Voice\\<plugin>\\<voice type>\\<quest editor ID,
-        10>_<topic editor ID, 15>_<form ID, mod byte 00>_<line>.wav, a little longer the more it says. A file
+        .wav for each line where the game looks for it: Sound\\Voice\\<plugin>\\<voice type>\\<voice.line_name>.wav
+        (quest and topic editor IDs cut as the CK cuts them), a little longer the more it says. A file
         Skyforge didn't make (its list: cache/voice-made.json) is never written over."""
         import json
         top = next((t for t in self.tree.tops if t.label == plugintree.type_label('DIAL')), None)
@@ -1448,9 +1454,9 @@ class Writer:
             if k.gtype != tes4.G_TOPIC_CHILDREN or dial is None:
                 continue
             df = dict(tes4.iter_subrecords(dial.data()))
-            topic = tes4.zstr(df.get('EDID', b''))[:15]
+            topic = tes4.zstr(df.get('EDID', b''))
             qn = struct.unpack('<I', df['QNAM'])[0] if len(df.get('QNAM', b'')) == 4 else 0
-            quest = tes4.zstr(self._rec_of(qn)[1].get('EDID', b''))[:10] if qn else ''
+            quest = tes4.zstr(self._rec_of(qn)[1].get('EDID', b'')) if qn else ''
             for info in k.kids:
                 if info.__class__ is plugintree.Group or info.formid & 0xFF000000 != own:
                     continue                    # (only this plugin's own responses get files)
@@ -1472,7 +1478,7 @@ class Writer:
                 for voice in voices:
                     folder = os.path.join(base, voice)
                     for num, text in lines:
-                        path = os.path.join(folder, '%s_%s_%08X_%d.wav' % (quest, topic, info.formid & 0xFFFFFF, num or 1))
+                        path = os.path.join(folder, _voice.line_name(quest, topic, info.formid, num) + '.wav')
                         lip = path[:-4] + '.lip'
                         if os.path.exists(path) and path.lower() not in made:
                             continue
@@ -1504,6 +1510,106 @@ class Writer:
         if n_written:
             os.makedirs(os.path.dirname(made_list), exist_ok=True)
             json.dump(sorted(made), open(made_list, 'w'))
+        return n_written
+
+    def _write_game_voices(self):
+        """Voices given to responses of the game's (or another plugin's): the record isn't touched, the voice file
+        goes where the game looks for that line, for each voice type it's said in (voice.game_line_files), beside this
+        plugin: Sound\\Voice\\<the plugin that made it>\\<voice type>\\<the game's own file name>. A .fuz (its lip
+        inside) when the CK's xWMAEncode is there, as the game's own are; else .wav + .lip, with a warning. '_voice'
+        {'n' or 'n|<voice type>': path, or '' to take the file Skyforge made away}. Never over a file Skyforge didn't
+        make; what it made for this plugin is listed in cache/voice-game.json (Get ready to share packs those).
+        Not for Play here's plugin: they'd sit in the game's own folders with nothing to take them away after."""
+        if self.facegen_play:
+            return 0
+        jobs = [(k[1:], e) for k, e in self.edits.records.items()
+                if not k.startswith('%+R') and isinstance(e, dict) and e.get('_voice')]
+        jobs = [(k, e) for k, e in jobs if self.ai is None or (self.gd.from_key(k) >> 24) != self.ai]
+        if not jobs:
+            return 0
+        made_list = os.path.join(home.HOME, 'cache', 'voice-made.json')
+        man_path = os.path.join(home.HOME, 'cache', 'voice-game.json')
+        try:
+            made = set(json.load(open(made_list)))
+        except (OSError, ValueError):
+            made = set()
+        try:
+            manifest = json.load(open(man_path))
+        except (OSError, ValueError):
+            manifest = {}
+        base = os.path.dirname(self.path)
+        mine = set(manifest.get(self.name.lower(), []))
+        game_dir = os.path.dirname(self.gd.data_dir)
+        fuz = bool(_voice.xwma_tool(game_dir))
+        if not fuz:
+            self.warnings.append('The Creation Kit\'s xWMAEncode isn\'t installed (Tools\\Audio): the game\'s lines '
+                                 'you voiced are saved as .wav + .lip, and the game\'s own .fuz may still be heard.')
+        n_written = 0
+
+        def drop(p):
+            if os.path.exists(p) and p.lower() in made:
+                os.remove(p)
+                made.discard(p.lower())
+            mine.discard(os.path.relpath(p, base).replace('\\', '/'))
+        for key, e in jobs:
+            voices = {str(k).lower(): v for k, v in e['_voice'].items()}
+            texts = e.get('_voice_text') or {}
+            try:
+                files = _voice.game_line_files(self.gd, self.gd.from_key(key))
+            except (KeyError, ValueError):
+                files = {}
+            if not files:
+                self.warnings.append('No voice type says %s: its voice wasn\'t saved.' % key)
+                continue
+            lips = {}
+            for n, vts in sorted(files.items()):
+                for vt, stem in sorted(vts.items()):
+                    src = voices.get('%d|%s' % (n, vt.lower()), voices.get(str(n)))
+                    if src is None:
+                        continue
+                    at = hostos.ci_join(base, stem)
+                    if not src:                              # (taken away: the game's own line is heard again)
+                        for ext in ('.fuz', '.wav', '.lip', '.xwm'):
+                            drop(at + ext)
+                        continue
+                    if not os.path.isfile(src):
+                        continue
+                    target = at + ('.fuz' if fuz else '.wav')
+                    if os.path.exists(target) and target.lower() not in made:
+                        self.warnings.append('%s is someone else\'s: left as it was.' % os.path.basename(target))
+                        continue
+                    if (n, src) not in lips:
+                        try:
+                            lips[(n, src)] = _voice.make_lip(game_dir, src, texts.get(str(n), ''))
+                        except _voice.VoiceError as err:
+                            lips[(n, src)] = b''
+                            self.warnings.append('No lip file for %s: %s' % (os.path.basename(target), err))
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    try:
+                        if fuz:
+                            data = _voice.make_fuz(game_dir, src, lips[(n, src)])
+                            with open(target, 'wb') as f:
+                                f.write(data)
+                            for ext in ('.wav', '.lip'):
+                                drop(at + ext)
+                        else:
+                            shutil.copyfile(src, target)
+                            drop(at + '.fuz')
+                            if lips[(n, src)] and (not os.path.exists(at + '.lip') or (at + '.lip').lower() in made):
+                                with open(at + '.lip', 'wb') as f:
+                                    f.write(lips[(n, src)])
+                                made.add((at + '.lip').lower())
+                                mine.add(os.path.relpath(at + '.lip', base).replace('\\', '/'))
+                    except _voice.VoiceError as err:
+                        self.warnings.append('%s wasn\'t saved: %s' % (os.path.basename(target), err))
+                        continue
+                    made.add(target.lower())
+                    mine.add(os.path.relpath(target, base).replace('\\', '/'))
+                    n_written += 1
+        os.makedirs(os.path.dirname(made_list), exist_ok=True)
+        json.dump(sorted(made), open(made_list, 'w'))
+        manifest[self.name.lower()] = sorted(mine)
+        json.dump(manifest, open(man_path, 'w'), indent=0)
         return n_written
 
     def _check_written(self, tmp):

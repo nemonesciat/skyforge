@@ -24,7 +24,8 @@ async function dialogueCard(key, focus, into){
     (d.topics.length ? d.topics.map((t, ti) => `<div class="dl-t" data-ti="${ti}"><div class="dl-p" title="${esc(t.edid)}${t.quest ? ' · ' + esc(t.quest) : ''}">` +
       `<a data-go="${esc(t.topic)}">${t.player ? '“' + esc(t.player) + '”' : '<em>' + esc(t.kind || 'Topic') + '</em>' + (t.edid ? ' · ' + esc(t.edid) : '')}</a></div>` +
       t.lines.map(l => l.text.map((tx, n) => `<div class="dl-l${l.new ? ' new' : ''}"><textarea rows="1" data-info="${esc(l.info)}" data-n="${n}" title="${esc(l.info)}">${esc(tx)}</textarea>` +
-        (l.own ? `<button class="ib dl-v${(l.voiced || []).includes(n + 1) ? ' on' : ''}" data-voice="${esc(l.info)}" data-vn="${n + 1}" title="${(l.voiced || []).includes(n + 1) ? 'Voiced: hear it, or change it' : 'Give it a voice: a recording' + (d.speech === '' ? '' : ', or ' + esc(d.speech || 'Windows\' voice') + ' for now')}">${icon('play')}</button>` : '') +
+        (l.own ? `<button class="ib dl-v${(l.voiced || []).includes(n + 1) ? ' on' : ''}" data-voice="${esc(l.info)}" data-vn="${n + 1}" title="${(l.voiced || []).includes(n + 1) ? 'Voiced: hear it, or change it' : 'Give it a voice: a recording' + (d.speech === '' ? '' : ', or ' + esc(d.speech || 'Windows\' voice') + ' for now')}">${icon('play')}</button>` :
+          gameVoiceButton(l, n, d.vt)) +
         (n === 0 ? `<a class="ib" data-go="${esc(l.info)}" title="Everything about this response">${icon('record')}</a>` : '') + `</div>`).join('')).join('') +
       `<button class="rp-add" data-act="more" data-topic="${esc(t.topic)}">${icon('plus')} Another answer</button></div>`).join('') :
       `<div class="empty-note">No lines of their own yet (lines for their voice or faction aren't listed here).</div>`) +
@@ -33,35 +34,11 @@ async function dialogueCard(key, focus, into){
     `<button data-act="greet" title="What they say when you talk to them (a Hello line)">${icon('person')} Greeting</button></div></div></div>`;
   for (const a of card.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
   // (a line's voice: speech as a stand-in (Windows' voice; eSpeak NG on Linux: d.speech, '' = none), or a recording;
-  // Save puts it where the game looks, with its .lip)
-  for (const b of card.querySelectorAll('[data-voice]')) b.onclick = e => {
-    const info = b.dataset.voice, n = +b.dataset.vn, on = b.classList.contains('on');
-    const set = async (body, what) => {
-      const got = await busy(what, () => post('/api/voice', Object.assign({info, n}, body)));
-      if (got.error) return fail(got.error);
-      showEdits(got.edits);
-      if (!body.remove) new Audio('/api/voice?info=' + encodeURIComponent(info) + '&n=' + n + '&t=' + Date.now()).play().catch(() => {});
-      dialogueCard(key, false, into);
-    };
-    const pickWav = () => {
-      const f = document.createElement('input');
-      f.type = 'file'; f.accept = '.wav,audio/wav';
-      f.onchange = () => {
-        const file = f.files[0]; if (!file) return;
-        const rd = new FileReader();
-        rd.onload = () => set({wav: String(rd.result).split(',')[1]}, 'Reading ' + file.name);
-        rd.readAsDataURL(file);
-      };
-      f.click();
-    };
-    cmShow(e, [
-      {label: 'Hear it', icon: 'play', quick: true, disabled: !on, run: () => new Audio('/api/voice?info=' + encodeURIComponent(info) + '&n=' + n + '&t=' + Date.now()).play().catch(() => fail('It can\'t be played here'))},
-      {label: (on ? 'Speak it again (' : 'Speak it (') + (d.speech || (d.speech === '' ? 'no speech here' : 'Windows\' voice')) + ')', icon: 'person', quick: true,
-       disabled: d.speech === '', title: d.speech === '' ? 'Install espeak-ng for spoken stand-ins' : '', run: () => set({female: d.female}, 'Speaking the line')},
-      {label: 'Use a recording (.wav)…', icon: 'file', quick: true, run: pickWav},
-      {label: 'Take the voice away', icon: 'x', danger: true, disabled: !on, run: () => set({remove: true}, 'Taking the voice away')},
-    ], {plain: true});
-  };
+  // Save puts it where the game looks, with its .lip. A line of the game's: its own voice can be heard, and one given
+  // here is saved at the game's path for this person's voice type (d.vt), the record untouched)
+  for (const b of card.querySelectorAll('[data-voice]')) b.onclick = e => voiceMenu(e, {info: b.dataset.voice, n: +b.dataset.vn,
+    vt: b.dataset.vt || '', game: b.dataset.game === '1', on: b.classList.contains('on'), speech: d.speech, female: d.female,
+    fuz: d.fuz, after: () => dialogueCard(key, false, into)});
   if (d.lips === false && card.querySelector('[data-voice]') && !card.querySelector('.dl-nolip'))
     card.querySelector('.cb').insertAdjacentHTML('afterbegin', `<p class="note dl-nolip">${icon('info')} Lip files need the Creation Kit's LipGenerator (Tools\\LipGen): voices are saved without them.</p>`);
   const grow = ta => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
@@ -100,6 +77,62 @@ async function dialogueCard(key, focus, into){
     dialogueCard(key, false, into);
   };
   if (focus){ card.scrollIntoView({block: 'nearest'}); pl.focus(); }
+}
+
+// ---------- a line's voice: hear it, speak it, a recording, take it away (server voice_set, GET /api/voice) ----------
+// o: {info, n, vt ('' = every voice type the game says it in), game (a line of the game's: its own voice can be
+// heard; one given here goes at the game's own path when you Save), on (voiced here), speech, female, fuz (the CK's
+// xWMAEncode is there: the game's .fuz can be played), after}
+function voiceUrl(o, game){
+  return '/api/voice?info=' + encodeURIComponent(o.info) + '&n=' + o.n + (o.vt ? '&vt=' + encodeURIComponent(o.vt) : '') + (game ? '&game=1' : '') + '&t=' + Date.now();
+}
+function hearVoice(o, game){
+  const url = voiceUrl(o, game);
+  new Audio(url).play().catch(async () => {
+    const r = await fetch(url).then(x => x.json()).catch(() => null);
+    fail((r && r.error) || 'It can\'t be played here');
+  });
+}
+function voiceMenu(e, o){
+  const set = async (body, what) => {
+    const got = await busy(what, () => post('/api/voice', Object.assign({info: o.info, n: o.n}, o.vt ? {vt: o.vt} : {}, body)));
+    if (got.error) return fail(got.error);
+    showEdits(got.edits);
+    if (!body.remove) hearVoice(o, false);
+    if (o.game) toast(body.remove ? 'Save takes your voice away: the game\'s own is heard again' : 'Save puts it at the game\'s own path for ' + (o.vt || 'each voice type'), 'ok');
+    if (o.after) o.after();
+  };
+  const pickWav = () => {
+    const f = document.createElement('input');
+    f.type = 'file'; f.accept = '.wav,audio/wav';
+    f.onchange = () => {
+      const file = f.files[0]; if (!file) return;
+      const rd = new FileReader();
+      rd.onload = () => set({wav: String(rd.result).split(',')[1]}, 'Reading ' + file.name);
+      rd.readAsDataURL(file);
+    };
+    f.click();
+  };
+  const sp = o.speech || (o.speech === '' ? 'no speech here' : 'Windows\' voice');
+  cmShow(e, [
+    o.game ? {label: 'Hear the game\'s', icon: 'play', quick: true, disabled: !o.fuz, title: o.fuz ? '' : 'Needs the Creation Kit\'s xWMAEncode (Tools\\Audio)', run: () => hearVoice(o, true)} : null,
+    {label: o.game ? 'Hear yours' : 'Hear it', icon: 'play', quick: true, disabled: !o.on, run: () => hearVoice(o, false)},
+    {label: (o.on ? 'Speak it again (' : 'Speak it (') + sp + ')', icon: 'person', quick: true,
+     disabled: o.speech === '', title: o.speech === '' ? 'Install espeak-ng for spoken stand-ins' : '', run: () => set({female: o.female}, 'Speaking the line')},
+    {label: 'Use a recording (.wav)…', icon: 'file', quick: true, run: pickWav},
+    {label: o.game ? 'Take your voice away' : 'Take the voice away', icon: 'x', danger: true, disabled: !o.on, run: () => set({remove: true}, 'Taking the voice away')},
+  ].filter(Boolean), {plain: true});
+}
+// (a game line's button: l.types {n: [voice types]} from the server; for a person, only their own voice type)
+function gameVoiceButton(l, n, vt){
+  const types = (l.types || {})[n + 1] || [];
+  if (!types.length) return '';
+  const mine = vt ? types.find(t => t.toLowerCase() === vt.toLowerCase()) || '' : '';
+  if (vt && !mine) return '';
+  const on = (l.voiced || []).includes(n + 1);
+  const who = mine || (types.length === 1 ? types[0] : types.length + ' voice types: ' + types.join(', '));
+  return `<button class="ib dl-v dl-game${on ? ' on' : ''}" data-voice="${esc(l.info)}" data-vn="${n + 1}" data-vt="${esc(mine)}" data-game="1" ` +
+    `title="${on ? 'Your voice for the game\'s line (' + esc(who) + '): hear it, or change it' : 'The game\'s line (' + esc(who) + '): hear it, or give it your own voice'}">${icon('play')}</button>`;
 }
 
 {
@@ -163,10 +196,19 @@ async function topicCard(key){
   }
   card.innerHTML = `<h5>${icon('person')}Responses <em>${t.responses.length}</em></h5><div class="cb">` +
     t.responses.map(rs => `<div class="tpc-r${rs.new ? ' new' : ''}" data-go="${esc(rs.info)}" title="${esc(rs.info)}">` +
-      `<div>${rs.lines.length ? rs.lines.map(l => esc(l || '(no text)')).join('<br>') : '<em>no lines</em>'}</div>` +
+      `<div>${rs.lines.length ? rs.lines.map((l, n) => `<div class="tpc-l">` + (rs.own ?
+        `<button class="ib dl-v${(rs.voiced || []).includes(n + 1) ? ' on' : ''}" data-voice="${esc(rs.info)}" data-vn="${n + 1}" title="${(rs.voiced || []).includes(n + 1) ? 'Voiced: hear it, or change it' : 'Give it a voice'}">${icon('play')}</button>` :
+        gameVoiceButton(rs, n, '')) + `<span>${esc(l || '(no text)')}</span></div>`).join('') : '<em>no lines</em>'}</div>` +
       (rs.conds.length ? `<small>if ${esc(rs.conds.join(', '))}</small>` : '') + `</div>`).join('') +
     `<button class="rp-add" data-act="add">${icon('plus')} Response</button></div>`;
   for (const a of card.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
+  for (const b of card.querySelectorAll('[data-voice]')) b.onclick = e => {
+    e.stopPropagation();
+    const rs = t.responses.find(r => r.info === b.dataset.voice) || {};
+    const types = (rs.types || {})[b.dataset.vn] || [];
+    voiceMenu(e, {info: b.dataset.voice, n: +b.dataset.vn, vt: '', game: b.dataset.game === '1', on: b.classList.contains('on'),
+      speech: t.speech, female: types.length > 0 && types.every(x => /^female/i.test(x)), fuz: t.fuz, after: () => topicCard(key)});
+  };
   card.querySelector('[data-act=add]').onclick = async () => {
     const says = await askText('New response', 'What is said');
     if (!says) return;

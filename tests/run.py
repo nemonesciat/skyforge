@@ -1207,6 +1207,86 @@ def test_package_changes_round_trip():
         p_.close()
 
 
+def test_story_manager_lay_back():
+    """Every Story Manager node of the game's own plugins (SMBN, SMQN, SMEN) lays back byte for byte: its shown
+    values laid over it give the same fields."""
+    import schema
+    data = game().data_dir
+    seen = {}
+    for name in gamedata.official_plugins(data):
+        p = tes4.PluginFile(os.path.join(data, name))
+        try:
+            for rec, _grp in p.walk():
+                if rec.tag not in ('SMBN', 'SMQN', 'SMEN'):
+                    continue
+                fields = list(tes4.iter_subrecords(p.data(rec)))
+                shown = schema.decode(rec.tag, fields, lambda v: '', lambda v: '%08X' % v, lambda t, b: tes4.zstr(b))
+                back = schema.apply(rec.tag, fields, {s['path']: s['value'] for s in shown},
+                                    lambda k: int(k, 16) if k else 0, lambda t: t.encode() + b'\0')
+                assert back == fields, (name, rec.tag, hex(rec.formid))
+                seen[rec.tag] = seen.get(rec.tag, 0) + 1
+        finally:
+            p.close()
+    assert seen.get('SMBN') and seen.get('SMQN') and seen.get('SMEN'), seen
+    # (quests to run: MNAM comes with its flag and goes with it)
+    f = [('EDID', b'X\0'), ('PNAM', bytes(4)), ('SNAM', bytes(4)), ('CITC', bytes(4)), ('DNAM', bytes(4)),
+         ('XNAM', bytes(4)), ('QNAM', bytes(4))]
+    on = schema.apply('SMQN', f, {'DNAM.qflags': 4, 'MNAM.run': 3}, int, str.encode)
+    assert [t for t, _b in on] == ['EDID', 'PNAM', 'SNAM', 'CITC', 'DNAM', 'XNAM', 'MNAM', 'QNAM'] and on[6][1] == struct.pack('<I', 3)
+    assert schema.apply('SMQN', on, {'DNAM.qflags': 0}, int, str.encode) == f
+    print('    %s' % ', '.join('%d %s' % (n, t) for t, n in sorted(seen.items())))
+
+
+def test_story_manager_round_trip():
+    """A quest node given a quest, made random and its first quest's hours changed: the Story Manager tree shows it
+    before Save; saved and read back, the node has them and its place in the tree and conditions are as they were."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    edid_of = {}
+    for f in g.forms:
+        edid_of.setdefault(g.edid(f), f)
+    node, quest = edid_of['WICraftItemNode'], edid_of['MS13']
+    plain = lambda f: {i['path']: i for i in server.record_plain(f)}
+    p = plain(node)
+    rows = [{'quest': r['quest'][0], 'flags': r['flags'], 'hours': r['hours']} for r in p['NNAM']['value']]
+    assert rows and g.key(quest) not in [r['quest'] for r in rows]
+    before = [(t, b) for t, b in server._global_fields(node) if t not in ('DNAM', 'QNAM', 'NNAM', 'FNAM', 'RNAM')]
+    rows[0]['hours'] = 36.5
+    rows.append({'quest': g.key(quest), 'flags': None, 'hours': None})
+    server.record_edit({'key': g.key(node), 'set': {'NNAM': rows, 'DNAM.flags': p['DNAM.flags']['value'] | 1}})
+    assert len(server.ED.undo) == 1                          # (one Undo)
+
+    def find(ns, k):
+        for n in ns:
+            if n['key'] == k:
+                return n
+            got = find(n['children'], k)
+            if got:
+                return got
+    t = server.story_tree()
+    shown = find(t['top'], g.key(node))
+    assert shown and shown['quests'][-1][0] == g.key(quest) and shown['flags'] & 1
+    assert any(n['type'] == 'SMEN' for n in t['top'])
+    espwrite.Writer(g, server.ED, 'Story.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p_.path for p_ in g.plugins] + [os.path.join(out, 'Story.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    assert g2.forms[node][0] == len(g2.plugins) - 1
+    p2 = plain(node)
+    got = [(r['quest'][0], r['hours']) for r in p2['NNAM']['value']]
+    assert got[-1] == (g.key(quest), None) and got[0][1] == 36.5 and len(got) == len(rows)
+    assert p2['DNAM.flags']['value'] & 1
+    assert [(t, b) for t, b in server._global_fields(node) if t not in ('DNAM', 'QNAM', 'NNAM', 'FNAM', 'RNAM')] == before
+    for p_ in g2.plugins:
+        p_.close()
+
+
 def test_changes_list():
     """The Changes panel: a moved thing, a placed one, a changed record, a new record and a line of dialogue are each
     listed in their group; taking one back is one Undo and it leaves the list."""

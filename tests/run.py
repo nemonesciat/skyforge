@@ -903,6 +903,83 @@ def test_attached_scripts_round_trip():
         p.close()
 
 
+def test_ref_props_round_trip():
+    """Every Reference card property (owner, lock, enable parent, linked refs, activate parents, location ref type,
+    encounter zone, persistent, initially disabled, count, health, charge, level modifier, light radius and fade, map
+    marker, ignored by sandbox) set on a game reference and on a thing placed since Save, pointing at game things and
+    at new ones; a property taken away; two things changed in one Undo. Saved, read back, each is what was set."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    first = lambda t, edid=None: next(g.key(f) for f, (_i, r) in g.forms.items() if r.tag == t and (edid is None or g.edid(f) == edid))
+    room = next(c['id'] for c in server.cells(None) if c['edid'] == 'WhiterunBreezehome')
+    things = [t for t in server.cell(room)['things'] if t['key'].startswith('Skyrim.esm')]
+    door = next(t['key'] for t in things if t['type'] == 'DOOR')
+    lamp = next(t['key'] for t in things if t['type'] == 'LIGH')
+    others = [t['key'] for t in things if t['key'] not in (door, lamp)][:4]
+    with_parent = next((t['key'] for t in things if server._props_of(t['key'])['parent']), None)
+    sword = first('WEAP', 'IronSword')
+    new1, new2 = server.place({'cell': room, 'items': [{'base': sword, 'p': [1, 2, 3, 0, 0, 0]},
+                                                         {'base': sword, 'p': [4, 5, 6, 0, 0, 0]}]})['keys']
+    fac, npc, key_, kw, lcrt, zone = first('FACT', 'CrimeFactionWhiterun'), first('NPC_'), first('KEYM'), first('KYWD'), first('LCRT'), first('ECZN')
+    every = lambda parent, linked, act: {
+        'owner': {'owner': fac, 'rank': 2}, 'lock': {'level': 75, 'key': key_, 'leveled': True},
+        'parent': {'ref': parent, 'opposite': True, 'popin': True},
+        'linked': [{'keyword': kw, 'ref': linked}, {'keyword': None, 'ref': others[1]}],
+        'activate': {'parent_only': True, 'refs': [{'ref': act, 'delay': 0.5}]}, 'loctypes': [lcrt], 'zone': zone,
+        'persistent': True, 'disabled': True, 'count': 12, 'health': 0.75, 'charge': 250.0, 'levelmod': 2,
+        'radius': 512.0, 'light': {'fov': 1.0, 'fade': 2.5, 'cap': 0.0, 'bias': 1.0},
+        'marker': {'name': 'Skyforge Spot', 'flags': 3, 'type': 4}, 'sandbox': True}
+    want_game = every(new1, others[0], new2)             # (a game reference pointing at things placed since Save)
+    want_new = every(others[2], new2, others[3])         # (a new one pointing at game things and a new one)
+    want_new['owner'] = {'owner': npc, 'rank': None}
+    undo0 = len(server.ED.undo)
+    for k, v in want_game.items():
+        server.ref_props_set({'key': door, 'set': {k: v}})
+    for k, v in want_new.items():
+        server.ref_props_set({'key': new1, 'set': {k: v}})
+    assert len(server.ED.undo) == undo0 + len(want_game) + len(want_new)       # (one Undo a change)
+    server.ref_props_set({'keys': [lamp, others[0]], 'set': {'radius': 300.0}})   # (two things, one Undo)
+    assert len(server.ED.undo) == undo0 + len(want_game) + len(want_new) + 1
+    assert server.ED.undo[-1][0] == 'Light radius (2 things)'
+    if with_parent:
+        server.ref_props_set({'key': with_parent, 'set': {'parent': None}})
+    for bad in ({'key': door, 'set': {'owner': {'owner': key_}}}, {'key': door, 'set': {'parent': {'ref': door}}},
+                {'key': door, 'set': {'lock': {'level': 7}}}, {'key': door, 'set': {'linked': [{'keyword': fac, 'ref': lamp}]}}):
+        try:
+            server.ref_props_set(bad)
+            raise AssertionError('took %r' % bad)
+        except ValueError:
+            pass
+    assert server.ref_props(door)['props']['owner'] == want_game['owner']
+    assert server.card(door)['lock']['level'] == 'Expert' and server.card(new1)['owner']['key'] == npc
+    espwrite.Writer(g, server.ED, 'Props.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Props.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    me = len(g2.plugins) - 1
+    mine = sorted([r['ref'] for r in g2.refs(g2.from_key(room)) if r['ref'] >> 24 == me and r['base'] == g2.from_key(sword)])
+    assert len(mine) == 2
+    saved = {new1: g2.key(mine[0]), new2: g2.key(mine[1])}
+    fix = lambda v: saved.get(v, v) if isinstance(v, str) else [fix(x) for x in v] if isinstance(v, list) else \
+        {k: fix(x) for k, x in v.items()} if isinstance(v, dict) else v
+    for k, want in ((door, want_game), (saved[new1], want_new)):
+        got = server.ref_props(k)['props']
+        for name, v in fix(want).items():
+            assert got[name] == v, (k, name, got[name], v)
+    assert server.ref_props(lamp)['props']['radius'] == 300.0 and server.ref_props(others[0])['props']['radius'] == 300.0
+    if with_parent:
+        assert server.ref_props(with_parent)['props']['parent'] is None
+    assert g2.forms[g2.from_key(door)][1].flags & 0xC00 == 0xC00
+    for p in g2.plugins:
+        p.close()
+
+
 def test_quest_changes_round_trip():
     """A quest's stages and objectives: one stage's journal text changed, a new last stage that completes the quest,
     an objective's text changed and a new one with a map marker on the quest's first alias. Saved and read back,

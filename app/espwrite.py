@@ -35,6 +35,7 @@ import localize
 import navmesh
 import navgame
 import plugintree
+import refprops
 import rooms
 import schema
 import vmad
@@ -189,6 +190,9 @@ class Writer:
             tel = e.get('tel')
             if tel and not tel['door'].startswith('+'):
                 need.add(self._owner(gd.from_key(tel['door'])))
+            for k in refprops.keys_in(e.get('props')):  # (owner, lock key, enable parent, linked refs…)
+                if not k.startswith('+'):
+                    need.add(self._owner(gd.from_key(k)))
         for _k, entry in list(ed.land.items()):
             for q in entry['q']:
                 for k in [q.get('bkey')] + [l.get('key') for l in q.get('layers', [])]:
@@ -392,10 +396,22 @@ class Writer:
         """Where a reference is written: a linked door outside goes in its world's always-loaded cell, as the
         game keeps every persistent reference of a worldspace."""
         gd = self.gd
-        persistent = bool(flags & tes4.PERSISTENT) or bool(entry.get('tel'))
+        persistent = self._persistent(flags, entry)
         if persistent and cell in gd.ext_cells:
             return gd.world_persistent.get(gd.ext_cells[cell], cell)
+        if not persistent:              # (made not persistent: from the world's always-loaded cell to its grid cell)
+            world = next((w for w, c in gd.world_persistent.items() if c == cell), None)
+            if world is not None:
+                p = entry.get('p') or [0, 0]
+                return gd.grid(world).get((int(p[0] // gd.CELL_SIZE), int(p[1] // gd.CELL_SIZE)), cell)
         return cell
+
+    def _persistent(self, flags, entry):
+        """Whether a reference is written persistent: as its record was, or as its properties now say; a linked
+        door always is."""
+        props = entry.get('props') or {}
+        was = bool(flags & tes4.PERSISTENT)
+        return bool(entry.get('tel')) or (bool(props['persistent']) if 'persistent' in props else was)
 
     def _ours(self, g):
         """Whether the record that wins for form g is the active file's own copy (it's in the tree already)."""
@@ -493,6 +509,22 @@ class Writer:
             at = 1 if fields and fields[0][0] == 'EDID' else 0
             fields.insert(at, ('VMAD', vmad.encode(v, self._rec_fid)))
         return fields
+
+    def _ref_fid(self, k):
+        """A key a reference's properties hold, as this plugin writes it: a thing placed in these edits, a new
+        record, or the load order's form."""
+        if k.startswith('+R'):
+            return self._rec_fid(k)
+        if k.startswith('+'):
+            if k not in self.made:
+                raise CantSave('A reference points at %s, which is gone (undone or deleted).' % k)
+            return self.made[k]
+        return self.local(self.gd.from_key(k))
+
+    def _set_props(self, fields, entry):
+        """The reference's changed properties (owner, lock, enable parent, linked refs…: refprops.py) laid over."""
+        return refprops.apply(fields, entry.get('props'), self._ref_fid,
+                              lambda t: t.encode('cp1252', 'replace') + b'\0')
 
     def _rec_fid(self, k):
         """A record key in a changed field as this plugin writes it: a new record's own form ID, or the load order's."""
@@ -864,7 +896,7 @@ class Writer:
         # references the load order has: change, override or disable
         for g, entry in self.changed:
             i, rec = gd.forms[g]
-            persistent = bool(rec.flags & tes4.PERSISTENT) or bool(entry.get('tel'))
+            persistent = self._persistent(rec.flags, entry)
             if self._ours(g):
                 r, holder = self.byform[self.local(g)]
                 own_new = (g >> 24) == self.ai
@@ -881,10 +913,11 @@ class Writer:
                 self.byform[self.local(g)] = (r, None)
             if entry.get('base'):           # (another base put in its place: Search and replace)
                 fields = [(t, struct.pack('<I', self._rec_fid(entry['base'])) if t == 'NAME' else b) for t, b in fields]
-            rflags = r.flags | INITIALLY_DISABLED if entry.get('removed') else r.flags
-            if persistent:
-                rflags |= tes4.PERSISTENT
-            r.set_data(fidmap.encode(self._set_place(self._set_scripts(fields, entry), entry)), rflags)
+            rflags = refprops.record_flags(r.flags, entry.get('props'))
+            if entry.get('removed'):
+                rflags |= INITIALLY_DISABLED
+            rflags = (rflags | tes4.PERSISTENT) if persistent else (rflags & ~tes4.PERSISTENT)
+            r.set_data(fidmap.encode(self._set_place(self._set_props(self._set_scripts(fields, entry), entry), entry)), rflags)
 
         # new references
         for key, e in sorted(self.new, key=lambda kv: kv[0]):
@@ -896,9 +929,11 @@ class Writer:
                 base = gd.from_key(e['base'])
                 btype, name = gd.forms[base][1].tag, self.local(base)
             tag = 'ACHR' if btype == 'NPC_' else 'REFR'
-            data = fidmap.encode(self._set_place(self._set_scripts([('NAME', struct.pack('<I', name))], e), e))
-            persistent = bool(e.get('tel'))
-            r = plugintree.Rec.new(tag, tes4.PERSISTENT if persistent else 0, fid, data)
+            data = fidmap.encode(self._set_place(self._set_props(self._set_scripts([('NAME', struct.pack('<I', name))], e), e), e))
+            persistent = self._persistent(0, e)
+            rflags = refprops.record_flags(0, e.get('props'))
+            rflags = (rflags | tes4.PERSISTENT) if persistent else (rflags & ~tes4.PERSISTENT)
+            r = plugintree.Rec.new(tag, rflags, fid, data)
             cell = self._cell_of(e['cell'])
             self._ref_group(cell if isinstance(cell, str) else self._home_cell(cell, e, 0), persistent).kids.append(r)
         self._write_navmeshes()

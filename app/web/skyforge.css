@@ -838,3 +838,14 @@ table.ver td.win{font-weight:600}
 /* sounds.js: New sound / music track from a file */
 .snd-new .snd-ck{display:flex;align-items:center;gap:6px;margin:6px 0 0 104px}
 .snd-new .rp-row input{flex:1}
+/* the Reference card (refprops.js) */
+.rfp-list{display:flex;flex-direction:column;gap:3px;align-items:flex-start}
+.rfp-li{display:flex;align-items:center;gap:6px;width:100%;min-width:0}
+.rfp-li a{color:var(--accent);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.rfp-li a[data-go]{flex:1}
+.rfp-li input{width:64px;flex:none}
+.rfp-li a.rfp-kw{flex:none;max-width:45%;font-size:11px;padding:0 7px;border-radius:10px;background:var(--panel);border:1px solid var(--line2);color:var(--muted)}
+.rfp-list>button{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;font-size:12px}
+.rfp-four{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:4px;align-items:end}
+.rfp-four label{display:flex;flex-direction:column;gap:1px;font-size:11px;color:var(--muted);min-width:0}
+.rfp-four input{width:100%;min-width:0}

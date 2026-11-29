@@ -1,0 +1,7 @@
+[b]0.11.0-test4[/b]
+[list]
+[*][b]Navmesh:[/b] View › Navmesh (N) shows where people can walk. World › Generate navmesh makes one for an interior of your own, saved into your plugin.
+[*][b]Door to…:[/b] right-click › Door to…, pick a door and where it leads (a place, a new interior, or outside on the world map). The door stands against the wall you point at; the other side is placed with a door that suits it, and both are linked.
+[*][b]Fixed:[/b] Play here starts in the place again (broken since test2 unless the plugin had dialogue).
+[*][b]Fixed:[/b] unsaved edits brought back after a restart kept everything placed in your own interiors; the recovery copy is always kept in backups.
+[/list]

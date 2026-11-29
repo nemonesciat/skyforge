@@ -512,6 +512,14 @@ def keep_recovery():
         print('recovery copy not kept: %s' % e, flush=True)
 
 
+def drop_recovery(why='thrown'):
+    """The recovery copy taken away (edits thrown away on purpose): moved into backups/, never deleted, since a click
+    can be a mistake."""
+    if os.path.exists(RECOVERY):
+        os.makedirs(home.BACKUPS, exist_ok=True)
+        os.replace(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-' + why + '.json')))
+
+
 def recovery_found():
     """Unsaved edits left from last time, while nothing's been changed since: what the page offers to bring back."""
     if ED or not os.path.exists(RECOVERY):
@@ -635,8 +643,8 @@ def new_plugin(body):
         raise espwrite.CantSave('%s is one of the game\'s own files.' % name)
     if ED and not body.get('discard'):
         return {'error': 'unsaved', 'edits': ED.summary()}
-    if body.get('discard') and os.path.exists(RECOVERY):
-        os.remove(RECOVERY)
+    if body.get('discard'):
+        drop_recovery()
     NEW_NAME, NEW_LIGHT = name, bool(body.get('light')) or name.lower().endswith('.esl')
     if ACTIVE:
         # (the old active file stays loaded, as a file the new one can build on)
@@ -2664,8 +2672,7 @@ class Handler(BaseHTTPRequestHandler):
                 # (the launcher's Quit: unsaved edits stay in the recovery copy, unless "Don't save" threw them away)
                 if self.headers.get('X-Workshop-Discard') == '1':
                     with _lock:
-                        if os.path.exists(RECOVERY):
-                            os.remove(RECOVERY)
+                        drop_recovery()
                 self.send({'ok': True})
                 threading.Thread(target=lambda: (time.sleep(0.3), _running_gone(), os._exit(0)), daemon=True).start()
                 return
@@ -2713,8 +2720,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({'error': 'Already loading.'}, code=409)
                 if ED and not body.get('discard'):
                     return self.send({'error': 'unsaved', 'edits': ED.summary()}, code=409)
-                if body.get('discard') and os.path.exists(RECOVERY):
-                    os.remove(RECOVERY)
+                if body.get('discard'):
+                    drop_recovery()
                 # (File > Data's New Plugin: the ticked files load with a new blank plugin as the active file; any
                 # other choice there forgets a pending new one)
                 new = None

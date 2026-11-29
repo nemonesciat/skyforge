@@ -37,6 +37,7 @@ import fidmap
 import gamesettings
 import loadorder
 import storymanager
+import esl
 import mo2
 import navmesh
 import navgen
@@ -2196,6 +2197,70 @@ def plugin_details(body):
     return {'edits': ED.summary()}
 
 
+# ---------- File › Light plugin (ESL): the check, compacting form IDs, the light flag (esl.py) ----------
+def _esl_path():
+    if not ACTIVE:
+        raise esl.CantCompact('Save your work into a plugin first (File › Save).')
+    path = plugin_path(ACTIVE)
+    if not path:
+        raise esl.CantCompact("%s isn't saved yet: Save first." % ACTIVE)
+    return path
+
+
+def esl_info():
+    """esl.check for the active plugin, with the plugins in Data (or the MO2 profile) that master on it."""
+    path = _esl_path()
+    mastered = [f['name'] for f in data_files(GD.data_dir)
+                if any(m.lower() == ACTIVE.lower() for m in f.get('masters', []))]
+    got = esl.check(path, mastered)
+    stem = os.path.splitext(ACTIVE)[0].lower()
+    got['archives'] = [n for n in os.listdir(os.path.dirname(path))
+                       if n.lower().endswith('.bsa') and n.lower().startswith(stem)]
+    got['unsaved'] = bool(ED)
+    return got
+
+
+def _esl_reload():
+    loaded = [fname(i) for i in range(len(GD.plugins))]
+    STATE['loading'] = True
+    threading.Thread(target=load, args=(loaded, ACTIVE), daemon=True).start()
+
+
+def esl_compact(body):
+    """Compact the active plugin's form IDs (one file step, not an Undo; the old file in backups/), then flag it
+    light when body['light'], then load again."""
+    path = _esl_path()
+    if ED:
+        raise esl.CantCompact('There are unsaved changes: Save first, then compact.')
+    info = esl_info()
+    if not info['can_compact']:
+        raise esl.CantCompact(' '.join(info['reasons']) or '%s needs no compacting.' % ACTIVE)
+    GD.plugins[GD.names.index(ACTIVE.lower())].close()      # (Windows won't replace a file that's open)
+    try:
+        got = esl.compact_file(path, home.BACKUPS, os.path.join(home.HOME, 'cache'))
+        if body.get('light'):
+            got['light'] = esl.set_light(path, True, home.BACKUPS)['changed']
+    finally:
+        _esl_reload()
+    return got
+
+
+def esl_light(body):
+    """Set or clear the active plugin's light flag (header 0x200); only set when its own form IDs fit."""
+    path = _esl_path()
+    if ED:
+        raise esl.CantCompact('There are unsaved changes: Save first.')
+    on = bool(body.get('on', True))
+    if on and not esl.check(path)['fits']:
+        raise esl.CantCompact("Its own form IDs don't fit a light plugin yet: compact them first.")
+    GD.plugins[GD.names.index(ACTIVE.lower())].close()
+    try:
+        got = esl.set_light(path, on, home.BACKUPS)
+    finally:
+        _esl_reload()
+    return got
+
+
 # ---------- navmesh: where people can walk (navmesh.py), drawn over the Render Window ----------
 def navmesh_view(cell_key):
     """[{key, plugin, verts: [x, y, z, ...], tris: [[a, b, c, flags, cover], ...], doors, links}] for each navmesh
@@ -2892,6 +2957,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(vmad_get(q['key']))
                 if u.path == '/api/storymanager':
                     return self.send(story_tree())
+                if u.path == '/api/esl':
+                    try:
+                        return self.send(esl_info())
+                    except esl.CantCompact as e:
+                        return self.send({'error': str(e)})
                 if u.path == '/api/storymanager/quests':
                     return self.send({'quests': story_quests()})
                 if u.path == '/api/quest/map':
@@ -3120,6 +3190,11 @@ class Handler(BaseHTTPRequestHandler):
                         got = new_plugin(body)
                         return self.send(got, code=409 if got.get('error') == 'unsaved' else 200)
                     except espwrite.CantSave as e:
+                        return self.send({'error': str(e)}, code=400)
+                if u.path in ('/api/esl/compact', '/api/esl/light'):
+                    try:
+                        return self.send((esl_compact if u.path.endswith('compact') else esl_light)(body))
+                    except esl.CantCompact as e:
                         return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/save':
                     try:

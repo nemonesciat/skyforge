@@ -6,8 +6,8 @@ function isPerson(key, thing){
   return (thing && (thing.actor || thing.type === 'NPC_')) || false;
 }
 
-async function dialogueCard(key, focus){
-  const body = $('rec-body');
+async function dialogueCard(key, focus, into){
+  const body = into || $('rec-body');           // (the character sheet's Talk tab draws it in its own box)
   if (!body) return;
   let d;
   try { d = await get('/api/dialogue?key=' + encodeURIComponent(key)); } catch (e) { return; }
@@ -51,7 +51,7 @@ async function dialogueCard(key, focus){
     if (got.error) return fail(got.error);
     showEdits(got.edits);
     toast('Added: it\'s in your plugin when you Save', 'ok');
-    dialogueCard(key, !topic);
+    dialogueCard(key, !topic, into);
   };
   add.onclick = () => pressing(add, () => doAdd());
   np.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); pressing(add, () => doAdd()); } };
@@ -64,7 +64,7 @@ async function dialogueCard(key, focus){
     if (got.error) return fail(got.error);
     showEdits(got.edits);
     toast('Greeting added: it\'s in your plugin when you Save', 'ok');
-    dialogueCard(key);
+    dialogueCard(key, false, into);
   };
   if (focus){ card.scrollIntoView({block: 'nearest'}); pl.focus(); }
 }

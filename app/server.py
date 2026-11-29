@@ -276,6 +276,7 @@ def load(names, active=None):
         _said_index()                       # (who says what: the Dialogue card's lines)
         globals()['DOOR_DATA'] = None
         _door_data()                        # (which doors suit which rooms, for Door to…)
+        _types()                            # (records by type, for lists and search boxes)
 
 
 # ---------- what the page asks for ----------
@@ -1342,10 +1343,32 @@ def object_tree():
             for g, kinds in OBJECT_TREE]
 
 
+TYPE_INDEX = None
+_TYPE_LOCK = threading.Lock()
+_NOT_RECORDS = {'REFR', 'ACHR', 'NAVM', 'LAND', 'CELL', 'PGRE', 'PHZD', 'INFO', 'NAVI', 'WRLD', 'DIAL', 'PARW', 'PBAR',
+                'PBEA', 'PCON', 'PFLA', 'PMIS', 'PHZD'}
+
+
+def _types():
+    """{type: [form IDs]} and [(editor ID lower case, form ID, type)] of every record but placed things: made once a
+    load (a second or two), for the Object Window's lists and record search boxes."""
+    global TYPE_INDEX
+    with _TYPE_LOCK:
+        if TYPE_INDEX is None or TYPE_INDEX[0] is not GD:
+            by, words = {}, []
+            for fid, (i, rec) in GD.forms.items():
+                by.setdefault(rec.tag, []).append(fid)
+                if rec.tag not in _NOT_RECORDS:
+                    words.append((GD.edid(fid).lower(), fid, rec.tag))
+            TYPE_INDEX = (GD, by, words)
+        return TYPE_INDEX[1], TYPE_INDEX[2]
+
+
 def records(rtype, q='', limit=3000):
     q = q.lower()
     out = []
-    for fid, (i, rec) in GD.forms.items():
+    for fid in _types()[0].get(rtype, ()):
+        i, rec = GD.forms[fid]
         if rec.tag != rtype:
             continue
         edid = GD.edid(fid)
@@ -1359,6 +1382,28 @@ def records(rtype, q='', limit=3000):
     mine = [r for r in mine if not q or q in r['edid'].lower() or q in (r['name'] or '').lower()]
     out = sorted(mine, key=lambda r: r['edid'].lower()) + out
     return {'total': len(out), 'records': out[:limit]}
+
+
+def find_records(q, types=None, limit=60):
+    """Records by words in their editor ID or name, of these types (all but placed things when none): the search
+    box of a record field (records.js pickRecord). New records of the edits first, then those starting with the words."""
+    q = (q or '').strip().lower()
+    out = []
+    if types:
+        for t in types:
+            out += [dict(r, type=t) for r in records(t, q, limit=limit * 3)['records']]
+    else:
+        for k, e in ED.records.items():
+            if '_from' in e and (not q or q in (e.get('EDID') or '').lower()):
+                out.append({'key': k[1:], 'edid': e.get('EDID'), 'name': _rec_name(_rfid(k[1:])), 'type': e['_type'], 'plugin': 'new'})
+        # (by editor ID only here, best first; names are read for the ones kept)
+        hits = sorted((h for h in _types()[1] if q in h[0]), key=lambda h: (h[0] != q, not h[0].startswith(q), len(h[0])))
+        for e, fid, tag in hits[:limit]:
+            out.append({'key': GD.key(fid), 'edid': GD.edid(fid), 'name': GD.name(fid), 'type': tag,
+                        'plugin': fname(GD.forms[fid][0])})
+    out.sort(key=lambda r: (r.get('plugin') != 'new', not (r['edid'] or '').lower().startswith(q),
+                            not (r['name'] or '').lower().startswith(q), len(r['edid'] or '')))
+    return out[:limit]
 
 
 # ---------- scripts attached to records and references (vmad.py) ----------
@@ -2759,6 +2804,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(quest_fragments(q['key']))
                 if u.path == '/api/conditions':
                     return self.send(conditions())
+                if u.path == '/api/find':
+                    return self.send(find_records(q.get('q', ''), [t for t in q.get('types', '').split(',') if t] or None,
+                                                  int(q.get('limit') or 60)))
                 if u.path == '/api/records':
                     return self.send(records(q['type'], q.get('q', '')))
                 if u.path == '/api/record':

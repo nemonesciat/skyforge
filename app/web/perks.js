@@ -53,7 +53,7 @@ RP_KINDS.perkfx = async (el, f, r, send1, redraw) => {
         ifLink(x, j) + fragLink(x, j) + `</div>`;
     }
     body += condBox(x, j) + fragBox(x, j);
-    return `<div class="pf-r"><div class="pf-h"><b>${kind}</b><span>rank</span><input type="number" data-v="rank" data-j="${j}" value="${x.rank}">` +
+    return `<div class="pfx-row"><div class="pf-h"><b>${kind}</b><span>rank</span><input type="number" data-v="rank" data-j="${j}" value="${x.rank}">` +
       `<span>priority</span><input type="number" data-v="priority" data-j="${j}" value="${x.priority}">` +
       `<button class="ib" data-rm="${j}" title="Take it out">${icon('x')}</button></div>${body}</div>`;
   }).join('') +

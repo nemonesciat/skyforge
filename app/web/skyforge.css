@@ -779,7 +779,7 @@ table.ver td.win{font-weight:600}
 .csheet .cs-sub .ico{width:13px;height:13px}
 .csheet .cs-sub a{cursor:pointer;color:var(--text)}
 /* a perk's effects (perks.js) */
-.pf-r{display:block;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin:0 0 6px}
+.pfx-row{display:block;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin:0 0 6px}
 .pf-h{display:flex;align-items:center;gap:6px;font-size:12px}
 .pf-h b{font-weight:500;margin-right:auto;white-space:nowrap}
 .pf-h span{color:var(--muted);font-size:11px}

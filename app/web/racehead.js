@@ -36,7 +36,7 @@ RP_KINDS.racehead = (el, f, r, send1) => {
       sub('Face texture sets', h.faces.length) + chips(h.faces, 'faces') +
       `<div class="pf-l">Default face: ${link(h.face, 'face')}${h.face && h.face[0] ? `<button class="ib" data-clear="face" title="Clear">${icon('x')}</button>` : ''}</div>` +
       sub('Tint layers', h.tints.length) +
-      h.tints.map((t, j) => `<div class="pf-r"><div class="pf-h"><b>Layer ${t.index}</b>` +
+      h.tints.map((t, j) => `<div class="pfx-row"><div class="pf-h"><b>Layer ${t.index}</b>` +
         `<select data-kind="${j}">${t.kind === null ? '<option value="" selected>(no kind)</option>' : ''}${Object.entries(kinds).map(([k, l]) => `<option value="${k}" ${+k === t.kind ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` +
         `<button class="ib" data-rmt="${j}" title="Take the layer out">${icon('x')}</button></div>` +
         `<div class="pf-l">Mask <input class="rh-mask" data-mask="${j}" value="${esc(t.mask)}" spellcheck="false"></div>` +

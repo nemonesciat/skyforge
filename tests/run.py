@@ -1869,6 +1869,59 @@ def test_generated_navmesh_saved():
         p.close()
 
 
+def test_page_loads_while_the_game_loads():
+    """The real server, started in a folder of its own: while it is still reading the game, every script the page
+    loads is asked for at once (as the window does) and every one comes back whole. With Python's default of 5
+    waiting connections Windows refused some, and a page without ui.js was dead (a tester, test7, 29 Nov 2026)."""
+    import re
+    import socket
+    import subprocess
+    import tempfile
+    import threading
+    import urllib.request
+    work = tempfile.mkdtemp(prefix='skyforge-test-')
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        port = s.getsockname()[1]
+    app = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app')
+    env = dict(os.environ, SKYFORGE_HOME=work)
+    p = subprocess.Popen([sys.executable, os.path.join(app, 'server.py'), '--no-browser', '--port', str(port)], env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        base = 'http://127.0.0.1:%d' % port
+        for _ in range(100):
+            try:
+                html = urllib.request.urlopen(base + '/', timeout=5).read().decode('utf-8')
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            raise AssertionError('the server never answered')
+        loading = json.loads(urllib.request.urlopen(base + '/api/state', timeout=10).read()).get('loading')
+        urls = re.findall(r'<script src="([^"]+)"', html) + re.findall(r'href="(/web/[^"]+\.css)"', html)
+        assert len(urls) > 40, len(urls)
+        got, bad = {}, []
+
+        def fetch(u):
+            try:
+                r = urllib.request.urlopen(base + u, timeout=30)
+                got[u] = (r.status, len(r.read()))
+            except Exception as e:
+                bad.append((u, repr(e)))
+        for _round in range(3):
+            ts = [threading.Thread(target=fetch, args=(u,)) for u in urls]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join()
+        assert not bad, bad[:5]
+        assert all(st == 200 and n > 0 for st, n in got.values())
+        assert loading, 'asked while the game was still loading'
+    finally:
+        p.terminate()
+        p.wait()
+
+
 def test_owner_path():
     """The owner's path, the way the page takes it (server calls, in a folder of its own): a new interior, pieces and
     a door placed in it, its navmesh generated, Skyforge restarted and the edits brought back (all of them: once,

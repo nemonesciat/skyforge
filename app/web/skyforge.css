@@ -110,7 +110,7 @@ td.mono,.mono{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
 .tgrp:last-of-type{border-right:none}
 .tb{background:none;border:1px solid transparent;padding:0;width:28px;height:28px;justify-content:center;align-items:center;border-radius:5px;color:var(--muted);display:inline-flex;flex:none}
 .tb.tb-more{margin-left:4px}
-.tb-pop{position:absolute;left:6px;top:40px;z-index:9;display:none;flex-direction:column;align-items:stretch;padding:4px;
+.tb-pop{position:absolute;left:6px;top:40px;z-index:30;display:none;flex-direction:column;align-items:stretch;padding:4px;
   background:var(--panel2);border:1px solid var(--line2);border-radius:8px;box-shadow:var(--shadow)}
 .tb-pop.on{display:flex}
 .tb-pop .tgrp{border:none;margin:0;padding:3px 4px;height:auto}
@@ -509,7 +509,7 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 .ot-pick .ico{width:13px;height:13px}
 .ot-chip{padding:2px 6px;font-size:11.5px;border-radius:5px;color:var(--muted)}
 .ot-chip:hover{color:var(--text)}
-.ot-pop{display:none;position:absolute;left:6px;right:6px;top:36px;bottom:6px;z-index:6;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;box-shadow:var(--shadow);
+.ot-pop{display:none;position:absolute;left:6px;right:6px;top:36px;bottom:6px;z-index:30;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;box-shadow:var(--shadow);
   column-width:140px;column-gap:6px;overflow:auto;border-right:1px solid var(--line2)}
 .ot-pop.open{display:block}
 .ot-pop .grp{break-after:avoid}
@@ -795,3 +795,9 @@ table.ver td.win{font-weight:600}
 .cln-r a{cursor:pointer;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cln-r>span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cln-r em{font-style:normal;color:var(--muted)}
+/* File › Earlier versions (filemenu.js) */
+.fm-v{max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:6px}
+.fm-r{display:flex;align-items:center;gap:8px;padding:5px 8px;font-size:12.5px;cursor:default}
+.fm-r:hover{background:var(--hover)}
+.fm-r b{font-weight:500;flex:1}
+.fm-r span{color:var(--muted);font-size:11.5px}

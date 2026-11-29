@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import shutil
 import struct
 import sys
@@ -267,6 +268,9 @@ def load(names, active=None):
         try:
             s = _settings()
             s['last'] = {'plugins': [f['name'] for f in chosen if not f.get('official')], 'active': active}
+            if active:                  # (File › Open recent: the last ten active files, each with what was loaded)
+                rec = [r for r in s.get('recent', []) if isinstance(r, dict) and (r.get('active') or '').lower() != active.lower()]
+                s['recent'] = ([dict(s['last'], when=time.time())] + rec)[:10]
             with open(home.SETTINGS, 'w', encoding='utf-8') as fh:
                 json.dump(s, fh, indent=1)
         except OSError:
@@ -285,6 +289,77 @@ def load(names, active=None):
         _door_data()                        # (which doors suit which rooms, for Door to…)
         _types()                            # (records by type, for lists and search boxes)
         perk_entry_points()                 # (the perk sheet's entry points, learned from the game's perks)
+
+
+# ---------- File menu: Open recent, Close, Earlier versions, Show in folder (after MWWS's File menu) ----------
+def file_recent():
+    """The active files loaded lately, newest first, that are still there: [{active, plugins, when}]."""
+    out = []
+    for r in _settings().get('recent', []):
+        if isinstance(r, dict) and r.get('active') and plugin_path(r['active']):
+            out.append({'active': r['active'], 'plugins': [x for x in r.get('plugins', []) if isinstance(x, str)],
+                        'when': r.get('when')})
+    return out
+
+
+_BACKUP = re.compile(r'^(?P<stem>.+) (?P<when>\d{4}-\d\d-\d\d \d{6})(?P<ext>\.es[plm])$', re.I)
+
+
+def file_versions():
+    """The active file's earlier copies kept in backups/ (by Save, Clean, Light, Put back…): [{name, when, size}]."""
+    if not ACTIVE:
+        return []
+    stem, ext = os.path.splitext(ACTIVE)
+    out = []
+    for folder, _dirs, names in os.walk(home.BACKUPS):
+        for n in names:
+            m = _BACKUP.match(n)
+            if m and m.group('stem').lower() == stem.lower() and m.group('ext').lower() == ext.lower():
+                path = os.path.join(folder, n)
+                out.append({'name': os.path.relpath(path, home.BACKUPS), 'when': m.group('when'),
+                            'size': os.path.getsize(path)})
+    out.sort(key=lambda v: v['when'], reverse=True)
+    return out
+
+
+def file_restore(body):
+    """Put the active file back to an earlier copy: the file as it is now is kept in backups/ first, then the game
+    loads again with it. Refused with unsaved edits (they'd be thrown away) or while Skyrim runs."""
+    if not ACTIVE:
+        raise ValueError('No active file.')
+    if ED:
+        raise ValueError('There are unsaved changes: Save or throw them away first.')
+    if playtest.game_running():
+        raise ValueError('Skyrim is running and holds the plugin open: close it first.')
+    want = os.path.normpath(os.path.join(home.BACKUPS, body['name']))
+    if not want.startswith(os.path.normpath(home.BACKUPS) + os.sep) or not os.path.isfile(want) \
+            or not any(v['name'] == body['name'] for v in file_versions()):
+        raise ValueError('That copy isn\'t one of this plugin\'s backups.')
+    path = plugin_path(ACTIVE) or os.path.join(GD.data_dir, ACTIVE)
+    stem, ext = os.path.splitext(ACTIVE)
+    keep = os.path.join(home.BACKUPS, '%s %s%s' % (stem, time.strftime('%Y-%m-%d %H%M%S'), ext))
+    low = ACTIVE.lower()
+    if low in GD.names:                 # (Windows won't replace a file that's open: let go of it first)
+        GD.plugins[GD.names.index(low)].close()
+    if os.path.isfile(path):
+        shutil.copy2(path, keep)
+    shutil.copy2(want, path + '.skyforge-new')
+    os.replace(path + '.skyforge-new', path)
+    STATE['loading'] = True
+    threading.Thread(target=load, args=_last(), daemon=True).start()
+    return {'restored': body['name'], 'kept': os.path.basename(keep)}
+
+
+def file_show():
+    """The active file in its folder, in Windows' File Explorer (the user's click)."""
+    path = plugin_path(ACTIVE) if ACTIVE else None
+    if not path or not os.path.isfile(path):
+        raise ValueError('The plugin isn\'t saved yet.')
+    if os.name == 'nt':
+        subprocess.Popen(['explorer', '/select,', os.path.normpath(path)])
+    else:
+        hostos.detached(['xdg-open', os.path.dirname(path)])
+    return {'shown': path}
 
 
 # ---------- what the page asks for ----------
@@ -3374,6 +3449,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({'points': perk_entry_points(), 'functions': schema.PERK_FUNCTIONS})
                 if u.path == '/api/race/headparts':
                     return self.send(race_head_parts(q['race'], q.get('female') == '1', [k for k in q.get('have', '').split(',') if k]))
+                if u.path == '/api/file/recent':
+                    return self.send(file_recent())
+                if u.path == '/api/file/versions':
+                    return self.send(file_versions())
                 if u.path == '/api/find':
                     return self.send(find_records(q.get('q', ''), [t for t in q.get('types', '').split(',') if t] or None,
                                                   int(q.get('limit') or 60)))
@@ -3576,6 +3655,11 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         return self.send(clean_fix(body))
                     except clean.CantClean as e:
+                        return self.send({'error': str(e)}, code=400)
+                if u.path in ('/api/file/restore', '/api/file/show'):
+                    try:
+                        return self.send(file_restore(body) if u.path.endswith('restore') else file_show())
+                    except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/save':
                     try:

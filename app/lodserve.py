@@ -265,7 +265,7 @@ def plugin_files(data_dir, name):
     import tes4
     try:
         p = tes4.PluginFile(os.path.join(data_dir, name))
-    except OSError:
+    except (OSError, ValueError):            # (missing, empty or not a plugin: it has no distant land of ours)
         return []
     try:
         worlds = {tes4.zstr(p.fields(r).get('EDID', b'')) for r, _g in p.walk() if r.tag == 'WRLD'}

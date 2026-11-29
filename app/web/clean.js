@@ -84,7 +84,10 @@ async function cleanDialog(plugin, focus){
     });
   };
   hltDraw();
-  const file = MENUS.find(m => m[0] === 'File')[1];
-  const at = file.findIndex(x => x.label === 'Get ready to share…');
-  file.splice(at + 1, 0, {label: 'Clean plugin…', run: () => cleanDialog(), off: () => !S.state || !S.state.forms});
+  // (beside the other plugin tools: placed once every script has added its own, whatever order they load in)
+  addEventListener('load', () => {
+    const file = MENUS.find(m => m[0] === 'File')[1];
+    const at = Math.max(file.findIndex(x => x.label === 'Light plugin (ESL)…'), file.findIndex(x => x.label === 'Get ready to share…'));
+    file.splice(at >= 0 ? at + 1 : file.length, 0, {label: 'Clean plugin…', run: () => cleanDialog(), off: () => !S.state || !S.state.forms});
+  });
 }

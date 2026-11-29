@@ -648,3 +648,16 @@ table.ver td.win{font-weight:600}
 .data-from > span:first-child{color:var(--muted)}
 .data-from select{min-width:280px;max-width:420px}
 .data-from .note{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Door to… (doorto.js) */
+.dto-lab{font-size:11.5px;color:var(--muted);margin:2px 0 4px}
+.dto-doors{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px}
+.dto-doors .ot-chip{border:1px solid var(--line)}
+.dto-doors .ot-chip.on{color:var(--text);border-color:var(--accent);background:var(--accent-dim)}
+.dto-list{height:260px;overflow:auto;margin-top:6px;border:1px solid var(--line);border-radius:6px}
+.dto-row{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;font-size:12.5px;cursor:default;white-space:nowrap}
+.dto-row b{font-weight:500;overflow:hidden;text-overflow:ellipsis}
+.dto-row span{color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis}
+.dto-row svg{flex:none;width:14px;height:14px;color:var(--muted)}
+.dto-row:hover{background:var(--hover)}
+.dto-row.sel{background:var(--accent-dim)}
+.dto .dto-q{width:100%;box-sizing:border-box}

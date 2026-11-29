@@ -1500,6 +1500,47 @@ def test_generated_navmesh_saved():
         p.close()
 
 
+def test_owner_path():
+    """The owner's path, the way the page takes it (server calls, in a folder of its own): a new interior, pieces and
+    a door placed in it, its navmesh generated, Skyforge restarted and the edits brought back (all of them: once,
+    things in a new interior were dropped here), saved and read back with every piece in it."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED = g, edits.Edits()
+    by = lambda e: g.key(next(f for f in g.forms if g.edid(f) == e))
+    floor, wall, door = by('NorHallSm1way01'), by('NorHallSm1wayEndCap01'), by('NorDoorSmLoad01')
+    place = server.new_place({'name': 'Owner Hall'})['key']
+    server.keep_recovery()
+    pieces = [{'base': floor, 'p': [0, 0, 0, 0, 0, 0], 's': 1}, {'base': wall, 'p': [0, 256, 0, 0, 0, 0], 's': 1},
+              {'base': door, 'p': [0, -200, 0, 0, 0, 0], 's': 1}]
+    keys = server.place({'label': 'Place', 'cell': place, 'items': pieces})['keys']
+    server.keep_recovery()
+    assert len(keys) == 3
+    nav = server.navmesh_generate({'cell': place})
+    assert not nav.get('preview') and nav['stats']['triangles'] > 0, nav.get('stats')
+    server.keep_recovery()
+    # (a restart: the edits come back from the recovery copy, every piece in the new place among them)
+    server.ED, server._recovery_waiting[0] = edits.Edits(), True
+    assert server.recovery_found()['new'] == 4 + 1          # (the place, its 3 things and its navmesh)
+    r = server.recover({'keep': True})
+    assert r['lost'] == 0 and set(keys) <= set(server.ED.new), r
+    assert any(f.endswith('-found.json') for f in os.listdir(home.BACKUPS))
+    espwrite.Writer(g, server.ED, 'Owner.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Owner.esp')])
+    hall = next(c for c in g2.interiors if g2.name(c) == 'Owner Hall')
+    assert len([x for x in g2.refs(hall)]) == 3
+    assert [e for e in g2.navmeshes(hall)]
+    for p in g2.plugins:
+        p.close()
+
+
 def test_play_here_start_settings():
     """Play here always names where to start (a new character: sStartingCell; a saved one: coc), whatever else the
     play plugin holds: once only a plugin with dialogue (a voice folder) got its start lines."""

@@ -271,6 +271,8 @@ def load(names, active=None):
         _edid_taken('')
         object_tree()
         _said_index()                       # (who says what: the Dialogue card's lines)
+        globals()['DOOR_DATA'] = None
+        _door_data()                        # (which doors suit which rooms, for Door to…)
 
 
 # ---------- what the page asks for ----------
@@ -521,7 +523,7 @@ def recovery_found():
         return {'active': d.get('active'), 'when': d.get('when'),
                 'changed': len(e.get('refs', {})) + len(e.get('cellinfo', {})) + len(e.get('land', {})) +
                 len(e.get('records', {})),
-                'new': len(e.get('new', {})) + len(e.get('places', {}))}
+                'new': len(e.get('new', {})) + len(e.get('places', {})) + len(e.get('nav', {}))}
     except (OSError, ValueError, KeyError):
         return None
 
@@ -533,6 +535,10 @@ def recover(body):
     _recovery_waiting[0] = False
     with open(RECOVERY, encoding='utf-8') as f:
         d = json.load(f)
+    # (the copy as it was, kept before anything can write over it: once, things placed in a new interior were left
+    # out here and the copy written over, and they were gone; 28 Nov 2026)
+    os.makedirs(home.BACKUPS, exist_ok=True)
+    shutil.copy2(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-found.json')))
     if not body.get('keep'):
         # (thrown away, but kept in backups/ all the same: a click can be a mistake)
         os.makedirs(home.BACKUPS, exist_ok=True)
@@ -549,7 +555,12 @@ def recover(body):
             lost += 1
     for k, e in list(got.new.items()):
         try:
-            GD.from_key(e['cell'])
+            c = e['cell']
+            if c.startswith('+C'):          # (a place of the edits' own: there when it came back with them)
+                if c.split('|')[0] not in got.places:
+                    raise KeyError(c)
+            else:
+                GD.from_key(c)
             if not (e['base'].startswith('+R') and '%' + e['base'] in got.records):
                 GD.from_key(e['base'])
         except (KeyError, ValueError):
@@ -868,6 +879,136 @@ def link_doors(body):
                b['key']: dict(sb, tel={'door': a['key'], 'p': [float(x) for x in a['arrive']]})}
     ED.apply('Link doors', changes)
     return {'edits': ED.summary()}
+
+
+# ---------- Door to…: a door that suits the room, and its other side placed and linked in one go ----------
+DOOR_DATA = None
+_DOOR_LOCK = threading.Lock()
+_FRONT = {'+y': 0.0, '+x': math.pi / 2, '-y': math.pi, '-x': -math.pi / 2}
+
+
+def _door_data():
+    """Learnt once from the game's interiors (a few seconds): which load doors each kit's cells use (the folders of
+    their statics' meshes), and which way each door's mesh faces (where you arrive through it, in its own frame:
+    -y for most)."""
+    global DOOR_DATA
+    with _DOOR_LOCK:
+        if DOOR_DATA is not None:
+            return DOOR_DATA
+        model = {}
+
+        def folder(b):
+            if b not in model:
+                try:
+                    m = (GD.fields(b).get('MODL', b'') or b'').rstrip(b'\0').decode('cp1252', 'replace')
+                except Exception:
+                    m = ''
+                model[b] = m.lower().replace('/', '\\').rsplit('\\', 1)[0] if m else ''
+            return model[b]
+        kit, cells_with, doors, front = {}, {}, {}, {}
+        n = 0
+        for c in GD.interiors:
+            rs = GD.refs(c)
+            loads = [r for r in rs if r['leads'] and r['base'] in GD.forms and GD.forms[r['base']][1].tag == 'DOOR']
+            if not loads:
+                continue
+            n += 1
+            fs = {}
+            for r in rs:
+                if r['base'] in GD.forms and GD.forms[r['base']][1].tag == 'STAT':
+                    f = folder(r['base'])
+                    if f:
+                        fs[f] = fs.get(f, 0) + 1
+            for f in fs:
+                cells_with[f] = cells_with.get(f, 0) + 1
+            for r in loads:
+                d = r['base']
+                doors[d] = doors.get(d, 0) + 1
+                for f in fs:
+                    kit.setdefault(f, {})
+                    kit[f][d] = kit[f].get(d, 0) + 1
+                # which way it faces: where you arrive coming through it (the other door's XTEL), in its own frame
+                try:
+                    other = _door_partner_arrival(r['ref'])
+                except Exception:
+                    other = None
+                if other and r['pos'] and r['rot']:
+                    dx, dy, rz = other[0] - r['pos'][0], other[1] - r['pos'][1], r['rot'][2]
+                    lx, ly = dx * math.cos(rz) - dy * math.sin(rz), dx * math.sin(rz) + dy * math.cos(rz)
+                    k = max((('+x', lx), ('-x', -lx), ('+y', ly), ('-y', -ly)), key=lambda t: t[1])[0]
+                    front.setdefault(d, {})
+                    front[d][k] = front[d].get(k, 0) + 1
+        DOOR_DATA = {'kit': kit, 'cells_with': cells_with, 'cells': n, 'doors': doors,
+                     'front': {d: _FRONT[max(v, key=v.get)] for d, v in front.items()}}
+        return DOOR_DATA
+
+
+def _door_partner_arrival(ref):
+    """Where you arrive at this door coming from its partner: the partner's XTEL position (x, y), or None."""
+    i, f = GD.ref_fields(GD.cell_refs[GD.ref_cell[ref]][ref])
+    other = GD.to_global(i, struct.unpack_from('<I', f['XTEL'])[0])
+    if other not in GD.ref_cell:
+        return None
+    j, g = GD.ref_fields(GD.cell_refs[GD.ref_cell[other]][other])
+    if 'XTEL' not in g:
+        return None
+    x, y = struct.unpack_from('<I2f', g['XTEL'])[1:]
+    return x, y
+
+
+def door_front(base_key):
+    """Which way a door's mesh faces, as a turn from its own north (radians; the game's: clockwise)."""
+    if base_key.startswith('+R'):
+        base_key = ED.records['%' + base_key]['_from']
+    return _door_data()['front'].get(GD.from_key(base_key), math.pi)
+
+
+def door_suggest(cell_key):
+    """Load doors that suit a place: the game's own choices in cells built from the same kits (scored by how much of
+    the place is each kit, rarer kits counting more), then the most used ones. [{key, edid, name, front}]"""
+    dd = _door_data()
+    things = cell(cell_key)['things'] if cell_key and cell_key.startswith('+C') else \
+        (cell_things(GD.from_key(cell_key)) if cell_key else [])
+    fs = {}
+    for t in things:
+        if t.get('type') == 'STAT' and t.get('model'):
+            f = t['model'].lower().replace('/', '\\').rsplit('\\', 1)[0]
+            if f.startswith('meshes\\'):
+                f = f[7:]
+            fs[f] = fs.get(f, 0) + 1
+    score = {}
+    for f, k in fs.items():
+        doors = dd['kit'].get(f)
+        if not doors:
+            continue
+        idf = math.log(dd['cells'] / dd['cells_with'][f]) + 0.1
+        tot = sum(doors.values())
+        for d, m in doors.items():
+            score[d] = score.get(d, 0) + k * idf * m / tot
+    ranked = sorted(score, key=lambda d: -score[d])
+    for d in sorted(dd['doors'], key=lambda d: -dd['doors'][d]):
+        if d not in ranked:
+            ranked.append(d)
+    out = []
+    for d in ranked[:8]:
+        out.append({'key': GD.key(d), 'edid': GD.edid(d), 'name': GD.name(d), 'front': dd['front'].get(d, math.pi)})
+    return out
+
+
+def door_pair(body):
+    """The other side of a door: a door of `base` placed in `cell` at `p`, the two leading to each other (you arrive
+    a step in front of each). One Undo."""
+    a, cell_key, p = body['a'], body['cell'], [float(x) for x in body['p']]
+    base = body.get('base') or (ED.new.get(a) or {}).get('base') or GD.key(_base_of(a))
+    f = door_front(base)
+    h = p[5] + f                                    # (the way the new door faces, clockwise from north)
+    arrive = [p[0] + 100 * math.sin(h), p[1] + 100 * math.cos(h), p[2], 0.0, 0.0, round(h % (2 * math.pi), 4)]
+    b = ED.new_key()
+    sa = _ref_state(a)
+    changes = {b: {'base': base, 'cell': cell_key, 'p': p, 's': 1.0, 'tel': {'door': a, 'p': [float(x) for x in body['arrive']]}},
+               a: dict(sa, tel={'door': b, 'p': arrive})}
+    ED.apply('Door to ' + (_cell_label(cell_key) or cell_key), changes)
+    return {'key': b, 'edits': ED.summary()}
 
 
 def unlink_door(body):
@@ -2451,6 +2592,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(record_versions(q['key']))
                 if u.path == '/api/navmesh':
                     return self.send(navmesh_view(q['cell']))
+                if u.path == '/api/doors/suggest':
+                    return self.send(door_suggest(q.get('cell', '')))
                 if u.path == '/api/topic':
                     return self.send(topic_view(q['key']))
                 if u.path == '/api/dialogue':
@@ -2593,6 +2736,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
                             '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
+                            '/api/doors/pair': door_pair,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:
                     got = changing[u.path](body)

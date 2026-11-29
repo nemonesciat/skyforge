@@ -488,12 +488,14 @@ class Writer:
         if hit:
             r = hit[0]
             fields = schema.apply(r.tag, list(tes4.iter_subrecords(r.data())), changes, fid_of, text)
-            r.set_data(fidmap.encode(fields))
+            r.set_data(fidmap.encode(fields), (r.flags | 0x20) if changes.get('_deleted') else None)
             return
         i, rec, fields = self._copy_fields(g, self.local)
         fields = schema.apply(rec.tag, fields, changes, fid_of, text)
-        head = struct.pack('<4sIII', rec.tag.encode(), 0, rec.flags & ~tes4.COMPRESSED, lf) + _flags_version(gd, i, rec)
-        r = plugintree.Rec(rec.tag, rec.flags & ~tes4.COMPRESSED, lf, head, fidmap.encode(fields))
+        # (taken away: '_deleted' marks it deleted, as the CK deletes a record of a master; its fields kept)
+        flags = (rec.flags & ~tes4.COMPRESSED) | (0x20 if changes.get('_deleted') else 0)
+        head = struct.pack('<4sIII', rec.tag.encode(), 0, flags, lf) + _flags_version(gd, i, rec)
+        r = plugintree.Rec(rec.tag, flags, lf, head, fidmap.encode(fields))
         holder = self._info_group(gd.info_topic[g]) if rec.tag == 'INFO' else self.tree.top(rec.tag, ORDER)
         holder.kids.append(r)
         self.byform[lf] = (r, holder)

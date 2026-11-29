@@ -24,6 +24,7 @@ const FIELD_TYPES = {
   ARMO: {RNAM: ['RACE'], EITM: ['ENCH']}, WEAP: {EITM: ['ENCH']},
   PERK: {NNAM: ['PERK']},
   PACK: {QNAM: ['QUST'], PKCU: ['PACK'], CNAM: ['CSTY']},
+  RELA: {'DATA.parent': ['NPC_'], 'DATA.child': ['NPC_'], 'DATA.assoc': ['ASTP']},     // (by the whole path where one field holds several forms)
   RACE: {WNAM: ['ARMO'], VTCK: ['VTYP'], HCLF: ['CLFM'], DNAM: ['ARMO'], RNAM: ['RACE'], NAM8: ['RACE']},
   // (world data and sound)
   WTHR: {MNAM: ['SPGD'], NNAM: ['RFCT'], IMSP: ['IMGS'], HNAM: ['VOLI'], SNAM: ['SNDR'], TNAM: ['STAT']},

@@ -1,0 +1,15 @@
+[b]0.11.0-test6[/b]
+[list]
+[*][b]FaceGen at Save:[/b] change someone's race, head parts or looks and their face is remade. Race head data (head parts, presets, tints) on the race sheet.
+[*][b]Voices and lip sync:[/b] give your own lines a voice from a recording or Windows' speech; the .lip is made with the Creation Kit's LipGenerator.
+[*][b]Sharing:[/b] BSA packing in Get ready to share; File › Light plugin (ESL); File › Clean plugin (ITMs, deleted references and navmeshes); localized plugins and translations.
+[*][b]Prefabs:[/b] save a group of pieces and place it again; static collections; merge statics into one mesh.
+[*][b]Distant land:[/b] World › Generate LOD for your own worlds and changed cells.
+[*][b]Navmesh:[/b] replace the game's own in its cells, Edit navmesh hand tools, water and cover.
+[*]Cell properties, room bounds, portals and occlusion planes; the Reference card; region objects.
+[*][b]Over a hundred record types[/b] in plain fields: weather, climate, water, lighting, music, sounds (and your own sound files), game settings, relationships, skill trees, AI packages, perk fragments and more.
+[*]Use info and Search and replace; dialogue views; mesh preview.
+[*]File menu: Open recent, Close, Earlier versions, Show in folder.
+[*]Command line and scripting; a Linux build (untried).
+[/list]
+Not yet tried in game: FaceGen, voices, prefabs, outdoor navmesh. Reports welcome.

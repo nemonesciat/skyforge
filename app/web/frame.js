@@ -52,7 +52,7 @@ setTimeout(tbFit, 500);
 
 // ---------- the Object Window: a type picker and recent types above the list ----------
 const OT_KEY = 'skyforge-recent-types';
-const OT_START = ['NPC_', 'WEAP', 'ARMO', 'MISC', 'CONT', 'STAT', 'FURN', 'LIGH'];
+const OT_START = ['NPC_', 'WEAP', 'ARMO', 'MISC', 'CONT', 'STAT', 'DOOR', 'FURN', 'LIGH'];
 function otRecent(){ try { return JSON.parse(localStorage.getItem(OT_KEY)) || OT_START; } catch (e) { return OT_START; } }
 function otLabel(type){
   const el = $('obj-tree').querySelector(`.kind[data-type="${type}"]`);

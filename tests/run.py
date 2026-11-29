@@ -1500,6 +1500,26 @@ def test_generated_navmesh_saved():
         p.close()
 
 
+def test_play_here_start_settings():
+    """Play here always names where to start (a new character: sStartingCell; a saved one: coc), whatever else the
+    play plugin holds: once only a plugin with dialogue (a voice folder) got its start lines."""
+    import ast
+    import inspect
+    import playtest
+    assert playtest.start_settings('NewShart', {}) == ({'sStartingCell': 'NewShart'}, [])
+    keys, lines = playtest.start_settings('NewShart', {'save': 'x', 'god': True})
+    assert keys == {} and lines[-1] == 'coc NewShart' and 'tgm' in lines
+    # (in start(), the call sits right in the Play here branch, not under some other condition)
+    tree = ast.parse(inspect.getsource(playtest.start).lstrip())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If) and any(isinstance(c, ast.Call) and getattr(c.func, 'id', '') == 'start_settings'
+                                            for b in node.body for c in ast.walk(b)):
+            assert "mode == 'here'" in ast.unparse(node.test) or 'mode' in ast.unparse(node.test), ast.unparse(node.test)
+            break
+    else:
+        raise AssertionError('start_settings not called from start()')
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

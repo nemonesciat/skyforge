@@ -323,6 +323,22 @@ def _watch():
     restore()
 
 
+def start_settings(edid, options):
+    """What Play here tells the game: (Skyrim.ini [General] keys, start-up command lines). A new character: the game's
+    own developer setting starts a new game in that cell, past the title screen and the opening (sStartingCell, at the
+    cell's arrival marker the play plugin put at the spot). A saved one: you load it from the menu; the start-up
+    command then takes you there."""
+    lines = [TOGGLES[k] for k in ('god', 'unseen', 'noclip', 'noai', 'map') if options.get(k)]
+    keys = {}
+    if options.get('save'):
+        lines.append('coc ' + edid)
+    else:
+        keys['sStartingCell'] = edid
+    if options.get('hour') not in (None, ''):
+        lines.append('set gamehour to %s' % float(options['hour']))
+    return keys, lines
+
+
 def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None, unsaved=None):
     """mode: 'here' (Play here, maybe giving), or 'open' (Open in game). unsaved: the edits not saved yet, played from
     the play plugin. Returns {via, saved, unsaved}."""
@@ -346,22 +362,7 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
             edid = play_plugin(gd, data_dir, cell, p, give, unsaved)
             made.append(os.path.join(data_dir, PLAY_PLUGIN))
             on.append(PLAY_PLUGIN)
-        if os.path.exists(seq):
-            made.append(seq)                        # (its quests' SEQ file: taken away with it)
-        voice = os.path.join(data_dir, 'Sound', 'Voice', PLAY_PLUGIN)
-        if os.path.isdir(voice):
-            made.append(voice)                      # (its lines' silent voice files: a folder of its own)
-            # A new character: the game's own developer setting starts a new game in that cell, past the title
-            # screen and the opening (sStartingCell, at the cell's arrival marker the play plugin put at the spot).
-            # A saved one: you load it from the menu; the start-up command then takes you there.
-            lines = [TOGGLES[k] for k in ('god', 'unseen', 'noclip', 'noai', 'map') if options.get(k)]
-            keys = {}
-            if options.get('save'):
-                lines.append('coc ' + edid)
-            else:
-                keys['sStartingCell'] = edid
-            if options.get('hour') not in (None, ''):
-                lines.append('set gamehour to %s' % float(options['hour']))
+            keys, lines = start_settings(edid, options)
             if lines:
                 text = '\r\n'.join(lines) + '\r\n'
                 for folder in (gdir, data_dir):          # (Skyrim looks for it in one or the other)
@@ -371,6 +372,13 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
                     made.append(path)
                 keys['sStartingConsoleCommand'] = 'bat ' + os.path.splitext(BAT)[0]
             command = keys
+        # (made with the play plugin, taken away with it: its quests' SEQ file, its lines' silent voice files. These
+        # checks once sat above the start lines and swallowed them: no voice folder, no start cell; 28 Nov 2026)
+        if os.path.exists(seq):
+            made.append(seq)
+        voice = os.path.join(data_dir, 'Sound', 'Voice', PLAY_PLUGIN)
+        if os.path.isdir(voice):
+            made.append(voice)
         with open(RESTORE, encoding='utf-8') as f:
             keep = json.load(f)
         keep['made'] = made

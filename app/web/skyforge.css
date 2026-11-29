@@ -802,3 +802,36 @@ table.ver td.win{font-weight:600}
 .fm-r b{font-weight:500;flex:1}
 .fm-r span{color:var(--muted);font-size:11.5px}
 .cln-keep{color:var(--gold)}
+
+/* Use info card and Search and replace (web/useinfo.js) */
+.uinf-g{display:flex;align-items:center;gap:6px;margin:6px 0 2px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--gold)}
+.uinf-g:first-child{margin-top:0}
+.uinf-g em{font-style:normal;color:var(--muted);margin-left:auto}
+.uinf-r{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto;align-items:center;gap:6px;padding:2px 4px;font-size:12.5px;cursor:pointer;border-radius:3px}
+.uinf-r:hover{background:var(--hover)}
+.uinf-l,.uinf-s{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.uinf-s{color:var(--muted);font-size:11.5px}
+.uinf-e{font-style:normal;font-size:10.5px;color:var(--warn)}
+.uinf-card h5 em{font-style:normal;color:var(--muted);font-weight:400;margin-left:4px}
+.uinf-wait{display:flex;align-items:center;gap:8px;color:var(--muted);padding:4px 0}
+.sr-lnk{background:none;border:0;padding:0 4px;color:var(--gold);cursor:pointer;font:inherit;height:auto;min-width:0}
+.sr-lnk:hover{text-decoration:underline}
+.sr-tabs{display:flex;gap:4px;margin-bottom:10px}
+.sr-tabs button.on{border-color:var(--gold);color:var(--gold)}
+.sr-row{display:grid;grid-template-columns:110px minmax(0,1fr);align-items:center;gap:8px;margin:6px 0}
+.sr-row > span{color:var(--muted)}
+.sr-pick{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sr-chk{display:inline-flex;align-items:center;gap:6px;margin:4px 14px 4px 0;cursor:pointer}
+.sr-opts{margin:6px 0 0 118px}
+.sr-pane > .sr-chk{margin-left:118px}
+.sr-bar{display:flex;align-items:center;gap:8px;margin:12px 0 6px}
+.sr-bar .grow{flex:1}
+.sr-sum{color:var(--muted)}
+.sr-list{height:300px;overflow:auto;border:1px solid var(--line);border-radius:4px;padding:4px}
+.sr-r{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1.3fr);align-items:center;gap:6px;padding:2px 4px;font-size:12.5px;cursor:pointer}
+.sr-r:hover{background:var(--hover)}
+.sr-r.off{opacity:.55;cursor:default}
+.sr-l,.sr-s{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sr-s{color:var(--muted);font-size:11.5px}
+.sr-t{grid-column:2 / 4;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sr-t s{color:var(--muted);margin-right:8px}

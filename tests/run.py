@@ -2936,6 +2936,125 @@ def test_cell_props_and_rooms_round_trip():
         p.close()
 
 
+def _usage_ready(g):
+    """usage.py's index for this GameData, built (once a run)."""
+    import usage
+    idx = usage.current(g)
+    if idx is None:
+        idx = usage.Index(g)
+        idx.build()
+        usage._current['index'] = idx
+    while not idx.done:
+        time.sleep(0.2)
+    assert not idx.error, idx.error
+    return idx
+
+
+def test_use_info():
+    """Use info finds IronSword's known users: leveled lists, its recipe and temper, a container, placed copies (each
+    with the cell to open), and a reference's own users (a door's link from the other side); the unsaved edits count:
+    a leveled list given the sword appears, and one that loses it doesn't."""
+    import edits
+    import server
+    import useinfo
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    idx = _usage_ready(g)
+    assert idx.seconds < 60 and idx.bytes < 200 * 1048576, (idx.seconds, idx.bytes)
+    by = {}
+    for f in g.forms:
+        by.setdefault(g.edid(f), f)
+    sword = g.key(by['IronSword'])
+    got = useinfo.usage_info(server, sword)
+    assert got['status']['state'] == 'ready'
+    rows = {u['edid']: u for u in got['users'] if not u.get('placed')}
+    assert rows['RecipeWeaponIronSword']['type'] == 'COBJ' and 'made item' in rows['RecipeWeaponIronSword']['how']
+    assert 'TemperWeaponIronSword' in rows
+    assert rows['LItemWeaponSwordTown']['type'] == 'LVLI' and 'leveled list' in rows['LItemWeaponSwordTown']['how']
+    assert any(u['type'] == 'CONT' for u in got['users'])
+    placed = [u for u in got['users'] if u.get('placed')]
+    assert len(placed) > 50 and all(u['cell'] and u['type'] == 'REFR' for u in placed[:20])
+    # a reference's users: the Bannered Mare's front door is the other side's link
+    mare = next(c for c in g.interiors if g.edid(c) == 'WhiterunBanneredMare')
+    door = next(r for r in g.refs(mare) if r['leads'])
+    users = useinfo.usage_info(server, g.key(door['ref']))['users']
+    assert any('door link' in u['how'] and u.get('placed') for u in users), users[:3]
+    # the unsaved edits: a list losing the sword, another gaining it
+    town = g.key(by['LItemWeaponSwordTown'])
+    plain = {p['path']: p for p in server.record_plain(by['LItemWeaponSwordTown'])}
+    keep = [dict(r, item=r['item'][0]) for r in plain['LVLO']['value'] if r['item'][0] != sword]
+    server.record_edit({'key': town, 'set': {'LVLO': keep}})
+    other = next(f for e, f in sorted(by.items()) if e.startswith('LItemWeaponDagger') and g.forms[f][1].tag == 'LVLI'
+                 and sword not in str(server.record_plain(f)))
+    rows = {p['path']: p for p in server.record_plain(other)}
+    server.record_edit({'key': g.key(other), 'set': {'LVLO': [dict(r, item=r['item'][0]) for r in rows['LVLO']['value']] +
+                                                     [{'level': 1, 'item': sword, 'count': 1}]}})
+    keys = {u['key']: u for u in useinfo.usage_info(server, sword)['users']}
+    assert town not in keys and keys[g.key(other)]['edit'] == 'changed'
+
+
+def test_search_and_replace_saved():
+    """Replace IronSword with SteelSword everywhere (placed copies' bases as overrides, leveled lists, recipes,
+    containers): previewed, applied as one Undo, saved into a temporary folder and read back changed; a text replace
+    over names gives overrides too. Undo puts it all back."""
+    import struct
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    import usage
+    import useinfo
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    _usage_ready(g)
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    by = {}
+    for f in g.forms:
+        by.setdefault(g.edid(f), f)
+    sword, steel = g.key(by['IronSword']), g.key(by['SteelSword'])
+    body = {'old': sword, 'new': steel, 'refs': 'all', 'records': True}
+    pv = useinfo.replace_preview(server, body)
+    refs = [r for r in pv['rows'] if r['kind'] == 'ref' and r['ok']]
+    recs = {r['label']: r for r in pv['rows'] if r['kind'] == 'record'}
+    assert len(refs) > 50 and recs['LItemWeaponSwordTown']['ok'] and recs['RecipeWeaponIronSword']['ok']
+    assert not recs['EnchIronSwordFire01']['ok']            # (a template: not a field Skyforge changes)
+    skip = refs[0]['id']
+    got = useinfo.replace_apply(server, dict(body, only=[r['id'] for r in pv['rows'] if r['ok'] and r['id'] != skip]))
+    assert server.ED.undo[-1][0].startswith('Replace IronSword with SteelSword') and len(server.ED.undo) == 1
+    assert got['changed'] == sum(1 for r in pv['rows'] if r['ok']) - 1
+    # drawn as the new base before Save
+    k = refs[1]['key']
+    t = next(t for t in server.cell(refs[1]['cell'])['things'] if t['key'] == k)
+    assert t['bkey'] == steel
+    # names: "Iron Dagger" -> "Rusty Dagger", as an override
+    tb = {'find': 'Iron Dagger', 'replace': 'Rusty Dagger', 'case': True, 'fields': ['FULL']}
+    tp = useinfo.text_preview(server, tb)
+    dagger = g.key(by['IronDagger'])
+    assert any(r['key'] == dagger and r['after'] == 'Rusty Dagger' for r in tp['rows'])
+    useinfo.text_apply(server, dict(tb, only=['%s|FULL' % dagger]))
+    espwrite.Writer(g, server.ED, 'Replace.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Replace.esp')])
+    me = len(g2.plugins) - 1
+    i, r = g2.forms[g2.from_key(k)]
+    assert i == me and g2.to_global(i, struct.unpack('<I', g2.plugins[i].fields(r)['NAME'])[0]) == g2.from_key(steel)
+    i, r = g2.forms[g2.from_key(skip[4:])]
+    assert i != me                                          # (the unticked one stays the game's)
+    for e in ('LItemWeaponSwordTown', 'RecipeWeaponIronSword'):
+        f = next(x for x in g2.forms if g2.edid(x) == e)
+        i, r = g2.forms[f]
+        ids = set()
+        usage.naming(r.tag, tes4.iter_subrecords(g2.plugins[i].data(r)), lambda v: ids.add(g2.to_global(i, v)))
+        assert i == me and g2.from_key(steel) in ids and g2.from_key(sword) not in ids, e
+    assert g2.name(g2.from_key(dagger)) == 'Rusty Dagger'
+    for p in g2.plugins:
+        p.close()
+    server.ED.do_undo()
+    server.ED.do_undo()
+    assert not server.ED
+
+
 def main():
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

@@ -4790,6 +4790,9 @@ def texture_file(path):
 
 # ---------- HTTP ----------
 
+GONE = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)    # (the page dropped a request)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *a):
         pass
@@ -4804,7 +4807,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'max-age=600' if cache else 'no-store')   # (a load order changes: not a day)
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except GONE:
+            pass                # (the page moved on and dropped the request: nothing to tell it)
 
     def file(self, path):
         types = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
@@ -5026,6 +5032,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send({'error': 'not found'}, code=404)
                     return self.send(body, 'application/octet-stream', cache=True)
             return self.send({'error': 'unknown ' + u.path}, code=404)
+        except GONE:
+            return              # (the page dropped the request: no answer, nothing to log)
         except Exception as e:
             traceback.print_exc()
             code, msg = _error_answer(e)
@@ -5266,6 +5274,8 @@ class Handler(BaseHTTPRequestHandler):
                     except espwrite.CantSave as e:
                         return self.send({'error': str(e)}, code=400)
             return self.send({'error': 'unknown ' + u.path}, code=404)
+        except GONE:
+            return              # (the page dropped the request: no answer, nothing to log)
         except Exception as e:
             traceback.print_exc()
             code, msg = _error_answer(e)
@@ -5296,6 +5306,25 @@ class Server(ThreadingHTTPServer):
     # ${icon} marks and nothing worked (a tester, 29 Nov 2026, every start with a big load order))
     request_queue_size = 256
     daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], GONE):
+            return              # (a dropped request: not a fault worth a traceback in the log)
+        super().handle_error(request, client_address)
+
+
+def _running_other():
+    """Does the running file name another Skyforge that still answers?"""
+    try:
+        with open(RUNNING, encoding='utf-8') as f:
+            got = json.load(f)
+        if got.get('pid') == os.getpid() or not got.get('url'):
+            return False
+        import urllib.request as _u
+        _u.urlopen(got['url'].rstrip('/') + '/api/changes?since=0', timeout=1.5).read()
+        return True
+    except Exception:
+        return False
 
 
 def _running_gone():
@@ -5333,14 +5362,16 @@ def main():
             port += 1
     url = 'http://127.0.0.1:%d/' % port
     print('Skyforge %s at %s' % (VERSION, url), flush=True)
-    # (the launcher finds a running Skyforge, and its address, through this file; gone again when it stops)
-    try:
-        with open(RUNNING, 'w', encoding='utf-8') as f:
-            json.dump({'url': url, 'pid': os.getpid(), 'port': port, 'version': VERSION}, f)
-        import atexit
-        atexit.register(_running_gone)
-    except OSError:
-        pass
+    # (the launcher finds a running Skyforge, and its address, through this file; gone again when it stops. A second
+    # Skyforge started on the same folder leaves a live first one's file alone: taking it, then removing it at its
+    # own end, left the launcher unable to find the first)
+    if not _running_other():
+        try:
+            home.write_json(RUNNING, {'url': url, 'pid': os.getpid(), 'port': port, 'version': VERSION}, None)
+            import atexit
+            atexit.register(_running_gone)
+        except OSError:
+            pass
     if '--no-browser' not in sys.argv:
         open_window(url)
     srv.serve_forever()

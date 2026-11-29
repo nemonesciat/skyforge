@@ -442,7 +442,11 @@ def test_region_scatter():
         road = _road_base(g)
         tree = next(k for k, t in reg['things'].items() if t['family'] == 'tree' and g.from_key(k) in g.forms)
         G0, _c = _grid_of(server, w, -2, -2, 1, 1)
-        road_p = [2000, -2000, round(G0.at(2000, -2000) - 10, 1), 0, 0, 0.3]
+        # (the road piece seated on the highest ground under it, its deck showing: made ground can slope there)
+        plan0 = landserve._plan(landlearn._norm(g.describe(g.from_key(road))[3]))
+        foot = landlearn.place_pts([(x, y, zh) for x, y, _zl, zh in plan0], [2000, -2000, 0, 0, 0, 0.3], 1)
+        top = max(z for _x, _y, z in foot)
+        road_p = [2000, -2000, round(max(G0.at(x, y) for x, y, _z in foot) - top + 12, 1), 0, 0, 0.3]
         placed = server.place({'cell': w + '|0,-1', 'items': [{'base': road, 'p': road_p, 's': 1},
                                                               {'base': tree, 'p': [-3000, 1500, G0.at(-3000, 1500), 0, 0, 0], 's': 1}]})
         assert len(placed['keys']) == 2
@@ -504,7 +508,9 @@ def test_region_scatter():
         stroke = {'world': w, 'kind': 'brush', 'pts': [[-4000, 4000], [-2500, 4500], [-1000, 5000]], 'r': 1200,
                   'like': like, 'seed': 1}
         got = landserve.scatter(stroke)
-        assert got['report']['scattered'] > 5 and 0.8 <= got['report']['scattered'] / got['report']['expected'] <= 1.05, got['report']
+        # (a stroke holds a couple of dozen things: within 5%, or 3 things, of what the region's density says)
+        sc, ex = got['report']['scattered'], got['report']['expected']
+        assert sc > 5 and abs(sc - ex) <= max(0.05 * ex, 3) and sc >= 0.8 * ex, got['report']
         for k in got['keys']:
             x, y = server.ED.new[k]['p'][:2]
             assert min(math.hypot(x - px, y - py) for px, py in stroke['pts']) <= 1200 + 1, (x, y)

@@ -758,8 +758,20 @@ SHOW['REGN'] = [
                                        ('when', '<I', 4, 'When (1 fair 2 cloudy 4 rain 8 snow)', 'int'),
                                        ('chance', '<f', 8, 'Chance', 'float')]),
     ('RDMP', 'Map name', 'lstring'),
+    # (what the Region Editor scatters: objects (52 bytes an entry, after xEdit's layout) and grass; the game's own
+    # 70 object and 1 grass sections are all empty, so the meaning of the numbers is the CK's, not measured)
+    ('RDOT', 'Objects', 'entries', 52, [('object', '<I', 0, 'Object', 'fid'), ('density', '<f', 8, 'Density (a cell)', 'float'),
+                                        ('cluster', '<B', 12, 'Clustering', 'int'), ('minslope', '<B', 13, 'Slope from', 'int'),
+                                        ('maxslope', '<B', 14, 'Slope to', 'int'),
+                                        ('flags', '<B', 15, 'Flags (1 conform, 4 size ±, 8/16/32 turn ±, 64 tree, 128 huge rock)', 'int'),
+                                        ('radius', '<H', 18, 'Cluster radius', 'int'), ('minz', '<f', 20, 'Height from', 'float'),
+                                        ('maxz', '<f', 24, 'Height to', 'float'), ('sink', '<f', 28, 'Sink', 'float'),
+                                        ('sinkvar', '<f', 32, 'Sink ±', 'float'), ('sizevar', '<f', 36, 'Size ± (%)', 'float'),
+                                        ('turnx', '<H', 40, 'Turn ± X', 'int'), ('turny', '<H', 42, 'Turn ± Y', 'int'),
+                                        ('turnz', '<H', 44, 'Turn ± Z', 'int')]),
+    ('RDGS', 'Grass', 'entries', 8, [('grass', '<I', 0, 'Grass', 'fid')]),
 ]
-REGN_SECTION = {'RDWT': 3, 'RDMP': 4, 'RDMO': 7, 'RDSA': 7}    # (the section a field belongs in: RDAT's type)
+REGN_SECTION = {'RDWT': 3, 'RDMP': 4, 'RDMO': 7, 'RDSA': 7, 'RDOT': 2, 'RDGS': 6}    # (the section a field belongs in: RDAT's type)
 SHOW['WATR'] = [
     NAME, ('ANAM', [('opacity', '<B', 0, 'Opacity', 'int')]),
     ('FNAM', [('flags', '<B', 0, 'Flags', 'flags', {1: 'Causes damage'})]),

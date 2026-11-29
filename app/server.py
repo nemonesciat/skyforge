@@ -36,9 +36,12 @@ import vmad
 import fidmap
 import gamesettings
 import loadorder
+import storymanager
 import mo2
 import navmesh
 import navgen
+import mcpserver
+import voice
 import pngio
 import home
 import land
@@ -67,7 +70,8 @@ OBJECT_TREE = [
                 ('Perk', 'PERK'), ('Body Part Data', 'BPTD'), ('Leveled Character', 'LVLN')]),
     ('Audio', [('Sound Descriptor', 'SNDR'), ('Sound Marker', 'SOUN'), ('Music Type', 'MUSC')]),
     ('Character', [('Quest', 'QUST'), ('Dialogue Branch', 'DLBR'), ('Scene', 'SCEN'), ('Topic', 'DIAL'),
-                   ('Relationship', 'RELA'), ('Association Type', 'ASTP'), ('Voice Type', 'VTYP')]),
+                   ('Relationship', 'RELA'), ('Association Type', 'ASTP'), ('Voice Type', 'VTYP'),
+                   ('SM Event Node', 'SMEN'), ('SM Branch Node', 'SMBN'), ('SM Quest Node', 'SMQN')]),
     ('Items', [('Ammo', 'AMMO'), ('Armor', 'ARMO'), ('Armor Addon', 'ARMA'), ('Book', 'BOOK'),
                ('Constructible Object', 'COBJ'), ('Ingredient', 'INGR'), ('Key', 'KEYM'),
                ('Leveled Item', 'LVLI'), ('Misc. Item', 'MISC'), ('Potion', 'ALCH'), ('Scroll', 'SCRL'),
@@ -273,6 +277,8 @@ def load(names, active=None):
         _said_index()                       # (who says what: the Dialogue card's lines)
         globals()['DOOR_DATA'] = None
         _door_data()                        # (which doors suit which rooms, for Door to…)
+        _types()                            # (records by type, for lists and search boxes)
+        perk_entry_points()                 # (the perk sheet's entry points, learned from the game's perks)
 
 
 # ---------- what the page asks for ----------
@@ -286,7 +292,7 @@ def state():
     d = gamedata.find_data_dir()
     return {'version': VERSION, 'python': '%d.%d.%d' % sys.version_info[:3],
             'no_game': None if d else {'looked': gamedata.looked_in()},
-            'licensed': os.path.exists(os.path.join(os.path.dirname(os.path.dirname(WEB)), 'LICENSE')),
+            'licensed': any(os.path.exists(os.path.join(os.path.dirname(os.path.dirname(WEB)), n)) for n in ('LICENSE', 'LICENSE.txt')),
             'data': d, 'editable': list(schema.SHOW),
             'loaded': [fname(i) for i in range(len(GD.plugins))] if GD else [],
             'active': ACTIVE, 'new_name': None if ACTIVE else NEW_NAME, 'new_light': NEW_LIGHT, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(),
@@ -1339,10 +1345,32 @@ def object_tree():
             for g, kinds in OBJECT_TREE]
 
 
+TYPE_INDEX = None
+_TYPE_LOCK = threading.Lock()
+_NOT_RECORDS = {'REFR', 'ACHR', 'NAVM', 'LAND', 'CELL', 'PGRE', 'PHZD', 'INFO', 'NAVI', 'WRLD', 'DIAL', 'PARW', 'PBAR',
+                'PBEA', 'PCON', 'PFLA', 'PMIS', 'PHZD'}
+
+
+def _types():
+    """{type: [form IDs]} and [(editor ID lower case, form ID, type)] of every record but placed things: made once a
+    load (a second or two), for the Object Window's lists and record search boxes."""
+    global TYPE_INDEX
+    with _TYPE_LOCK:
+        if TYPE_INDEX is None or TYPE_INDEX[0] is not GD:
+            by, words = {}, []
+            for fid, (i, rec) in GD.forms.items():
+                by.setdefault(rec.tag, []).append(fid)
+                if rec.tag not in _NOT_RECORDS:
+                    words.append((GD.edid(fid).lower(), fid, rec.tag))
+            TYPE_INDEX = (GD, by, words)
+        return TYPE_INDEX[1], TYPE_INDEX[2]
+
+
 def records(rtype, q='', limit=3000):
     q = q.lower()
     out = []
-    for fid, (i, rec) in GD.forms.items():
+    for fid in _types()[0].get(rtype, ()):
+        i, rec = GD.forms[fid]
         if rec.tag != rtype:
             continue
         edid = GD.edid(fid)
@@ -1356,6 +1384,75 @@ def records(rtype, q='', limit=3000):
     mine = [r for r in mine if not q or q in r['edid'].lower() or q in (r['name'] or '').lower()]
     out = sorted(mine, key=lambda r: r['edid'].lower()) + out
     return {'total': len(out), 'records': out[:limit]}
+
+
+def find_records(q, types=None, limit=60):
+    """Records by words in their editor ID or name, of these types (all but placed things when none): the search
+    box of a record field (records.js pickRecord). New records of the edits first, then those starting with the words."""
+    q = (q or '').strip().lower()
+    out = []
+    if types:
+        for t in types:
+            out += [dict(r, type=t) for r in records(t, q, limit=limit * 3)['records']]
+    else:
+        for k, e in ED.records.items():
+            if '_from' in e and (not q or q in (e.get('EDID') or '').lower()):
+                out.append({'key': k[1:], 'edid': e.get('EDID'), 'name': _rec_name(_rfid(k[1:])), 'type': e['_type'], 'plugin': 'new'})
+        # (by editor ID only here, best first; names are read for the ones kept)
+        hits = sorted((h for h in _types()[1] if q in h[0]), key=lambda h: (h[0] != q, not h[0].startswith(q), len(h[0])))
+        for e, fid, tag in hits[:limit]:
+            out.append({'key': GD.key(fid), 'edid': GD.edid(fid), 'name': GD.name(fid), 'type': tag,
+                        'plugin': fname(GD.forms[fid][0])})
+    out.sort(key=lambda r: (r.get('plugin') != 'new', not (r['edid'] or '').lower().startswith(q),
+                            not (r['name'] or '').lower().startswith(q), len(r['edid'] or '')))
+    return out[:limit]
+
+
+PERK_POINTS = None
+
+
+def perk_entry_points():
+    """The perk entry points the game's perks use, learned from them (their names aren't in the game's files):
+    [{entry, tabs (condition tabs it has), epft (the kind of value it takes, most often), functions, like: [perks]}]."""
+    global PERK_POINTS
+    if PERK_POINTS is not None and PERK_POINTS[0] is GD:
+        return PERK_POINTS[1]
+    seen, tree = {}, set()
+    for fid in _types()[0].get('AVIF', ()):       # (the skill trees: the player's own perks name it best)
+        i, rec = GD.forms[fid]
+        for t, b in tes4.iter_subrecords(GD.plugins[i].data(rec)):
+            if t == 'PNAM' and len(b) == 4:
+                tree.add(GD.to_global(i, struct.unpack('<I', b)[0]))
+    for fid in _types()[0].get('PERK', ()):
+        i, rec = GD.forms[fid]
+        sec, playable = None, False
+        for t, b in tes4.iter_subrecords(GD.plugins[i].data(rec)):
+            if t == 'DATA' and len(b) == 5:
+                playable = b[3] == 1 and b[4] == 0
+            if t == 'PRKE':
+                sec = {'type': b[0] if b else -1}
+            elif sec is not None and t == 'DATA' and sec['type'] == 2 and len(b) == 3:
+                sec.update(entry=b[0], function=b[1], tabs=b[2])
+            elif sec is not None and t == 'EPFT' and b:
+                sec['epft'] = b[0]
+            elif t == 'PRKF' and sec and 'entry' in sec:
+                e = seen.setdefault(sec['entry'], {'entry': sec['entry'], 'tabs': {}, 'epft': {}, 'functions': set(), 'like': []})
+                e['tabs'][sec['tabs']] = e['tabs'].get(sec['tabs'], 0) + 1
+                e['epft'][sec.get('epft', 0)] = e['epft'].get(sec.get('epft', 0), 0) + 1
+                e['functions'].add(sec['function'])
+                name = GD.name(fid) or GD.edid(fid)
+                # (the player's own perks name it best: Armsman, Haggling; a later rank shares the first's name)
+                e['like'] = [(p or (x == name and fid in tree), x) for p, x in e['like']]
+                if name not in [x for _p, x in e['like']]:
+                    e['like'].append((fid in tree, name))
+                sec = None
+    out = [{'entry': e['entry'], 'tabs': max(e['tabs'], key=e['tabs'].get), 'epft': max(e['epft'], key=e['epft'].get),
+            'functions': sorted(e['functions']),
+            # (named after the skill trees' perks first, then names in words without numbers)
+            'like': [n for _p, n in sorted(e['like'], key=lambda x: (not x[0], (' ' not in x[1]) + any(c.isdigit() for c in x[1])))][:4]}
+           for e in sorted(seen.values(), key=lambda e: e['entry'])]
+    PERK_POINTS = (GD, out)
+    return out
 
 
 # ---------- scripts attached to records and references (vmad.py) ----------
@@ -1713,10 +1810,81 @@ def npc_dialogue(key):
             topics[tk] = {'topic': tk, 'player': tp['FULL']['value'], 'edid': edid,
                           'kind': SUBTYPES.get(sub, sub.decode('latin-1', 'replace').strip('\0_')) if sub else 'Topic',
                           'quest': _rec_name(_rfid(quest)) if quest else '', 'lines': []}
+        voiced = (ED.records.get('%' + ik) or {}).get('_voice') or {}
         topics[tk]['lines'].append({'info': ik, 'text': _first_line(record_plain(ik)), 'new': ik.startswith('+R'),
-                                    'changed': '%' + ik in ED.records})
+                                    'changed': '%' + ik in ED.records, 'own': _own_line(ik),
+                                    'voiced': sorted(int(n) for n in voiced)})
     name = _rec_name(_rfid(npc))
-    return {'npc': npc, 'name': name, 'topics': list(topics.values())}
+    return {'npc': npc, 'name': name, 'topics': list(topics.values()), 'female': _is_female(npc),
+            'lips': bool(voice.lip_tool(os.path.dirname(GD.data_dir)))}
+
+
+def _is_female(npc):
+    try:
+        e = ED.records.get('%' + npc) or {}
+        if 'ACBS.flags' in e:
+            return bool(int(e['ACBS.flags']) & 1)
+        fid = GD.from_key(_new_rec(npc)['_from']) if npc.startswith('+R') else GD.from_key(npc)
+        b = GD.fields(fid).get('ACBS', b'')
+        return bool(len(b) >= 4 and struct.unpack_from('<I', b)[0] & 1)
+    except Exception:
+        return False
+
+
+def _own_line(ik):
+    """A response of the plugin's own (a new one, or one the active file made): only those get voice files."""
+    if ik.startswith('+R'):
+        return True
+    if not ACTIVE:
+        return False
+    try:
+        return GD.names[GD.from_key(ik) >> 24] == ACTIVE.lower()
+    except (ValueError, IndexError):
+        return False
+
+
+def voice_set(body):
+    """A line's voice ({info, n: its response number, from 1; speak: Windows' voice saying its text, female; or wav:
+    a recording, base64; or remove}): kept in cache/voice-src until Save, which puts it where the game looks and makes
+    its .lip. One Undo."""
+    import base64
+    import uuid
+    ik, n = body['info'], int(body.get('n') or 1)
+    if not _own_line(ik):
+        raise ValueError('Only your plugin\'s own lines get voice files (the game\'s are in its archives).')
+    entry = dict(ED.records.get('%' + ik) or {})
+    voices = dict(entry.get('_voice') or {})
+    if body.get('remove'):
+        voices.pop(str(n), None)
+        label = 'Take a line\'s voice away'
+    else:
+        path = os.path.join(voice.source_dir(), uuid.uuid4().hex + '.wav')
+        if body.get('wav'):
+            b = base64.b64decode(body['wav'])
+            voice.check_wav(b)
+            with open(path, 'wb') as f:
+                f.write(b)
+            label = 'Voice a line (recording)'
+        else:
+            rows = next((p['value'] for p in record_plain(ik) if p['kind'] == 'responses'), [])
+            text = rows[n - 1]['text'] if 0 < n <= len(rows) else ''
+            if not text.strip():
+                raise ValueError('That line has no words to speak yet.')
+            voice.speak(text, path, female=bool(body.get('female')))
+            label = 'Voice a line (Windows\' voice)'
+        voices[str(n)] = path
+    if voices:
+        entry['_voice'] = voices
+    else:
+        entry.pop('_voice', None)
+    ED.apply(label, {'%' + ik: entry or None})
+    return {'edits': ED.summary(), 'voiced': sorted(int(k) for k in voices)}
+
+
+def voice_file(ik, n):
+    """The wav kept for a line (to hear it before Save), or None."""
+    path = ((ED.records.get('%' + ik) or {}).get('_voice') or {}).get(str(int(n or 1)))
+    return path if path and os.path.isfile(path) else None
 
 
 _templates = {}
@@ -1820,6 +1988,37 @@ def _where_ref(ref):
     if world is None:
         return {'inside': GD.name(cell) or GD.edid(cell), 'cell': GD.key(cell)}
     return {'world': GD.key(world), 'p': st['p'][:2]}
+
+
+def story_tree():
+    """The Story Manager (storymanager.py) as the load order has it with the unsaved changes laid over, new nodes
+    too; and the plugin's own quests (made in it, or new), which a quest node can be given."""
+    key_of = lambda v: _rkey(v) if v >> 24 == NEW_TOP or v in GD.forms else ''
+    nodes = []
+    for f, (_i, rec) in GD.forms.items():
+        if rec.tag in storymanager.TYPES:
+            k = GD.key(f)
+            ch = ED.records.get('%' + k)
+            fields = _global_fields(f)
+            if ch:
+                fields = schema.apply(rec.tag, fields, ch, lambda x: _rfid(x) if x else 0, lambda t: t.encode('utf-8') + b'\0')
+            nodes.append(storymanager.node(k, rec.tag, GD.edid(f), fields, key_of, _rec_name))
+    for k, e in ED.records.items():
+        if '_from' in e and e.get('_type') in storymanager.TYPES:
+            fields = schema.apply(e['_type'], _global_fields(GD.from_key(e['_from'])), e, lambda x: _rfid(x) if x else 0,
+                                  lambda t: t.encode('utf-8') + b'\0')
+            nodes.append(storymanager.node(k[1:], e['_type'], e.get('EDID', ''), fields, key_of, _rec_name))
+    return dict(storymanager.tree(nodes), quests=story_quests())
+
+
+def story_quests():
+    """The plugin's own quests (made in it, then new ones): what a quest node can be given from the tree."""
+    quests = [[k[1:], e.get('EDID', '')] for k, e in ED.records.items() if '_from' in e and e.get('_type') == 'QUST']
+    if ACTIVE:
+        own = ACTIVE.lower() + ':'
+        quests = sorted([GD.key(f), GD.edid(f) or _rec_name(f)] for f, (_i, rec) in GD.forms.items()
+                        if rec.tag == 'QUST' and GD.key(f).lower().startswith(own)) + quests
+    return quests
 
 
 def quest_map(key):
@@ -2504,6 +2703,8 @@ def record_new(body):
         label = 'New %s' % edid
     for k, v in (body.get('set') or {}).items():        # (changes made with it, in the same Undo)
         e[k] = v
+    if (body.get('set') or {}).get('EDID'):
+        label = 'New %s' % e['EDID']
     key = ED.new_record_key()
     ED.apply(label, {'%' + key: e})
     return {'edits': ED.summary(), 'key': key}
@@ -2638,7 +2839,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         q = dict(urllib.parse.parse_qsl(u.query))
+        if u.path == '/mcp':                       # (coding agents: mcpserver.py, off until Edit > Coding agents)
+            return mcpserver.http(self, sys.modules[__name__], 'GET')
         try:
+            if u.path == '/api/mcp':
+                return self.send(mcpserver.status(self.server.server_address[1]))
+            if u.path == '/api/agents':             # (what agents did since n: the window follows, web/agents.js)
+                return self.send(mcpserver.activity(int(q.get('since') or 0)))
             if u.path in ('/', '/index.html'):
                 return self.file(os.path.join(WEB, 'index.html'))
             if u.path.startswith('/web/'):
@@ -2681,6 +2888,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(object_tree())
                 if u.path == '/api/vmad':
                     return self.send(vmad_get(q['key']))
+                if u.path == '/api/storymanager':
+                    return self.send(story_tree())
+                if u.path == '/api/storymanager/quests':
+                    return self.send({'quests': story_quests()})
                 if u.path == '/api/quest/map':
                     return self.send(quest_map(q['key']))
                 if u.path == '/api/scene':
@@ -2713,6 +2924,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(quest_fragments(q['key']))
                 if u.path == '/api/conditions':
                     return self.send(conditions())
+                if u.path == '/api/voice':
+                    v = voice_file(q.get('info', ''), q.get('n'))
+                    if not v:
+                        return self.send({'error': 'No voice for that line yet.'}, code=404)
+                    with open(v, 'rb') as f:
+                        return self.send(f.read(), 'audio/wav')
+                if u.path == '/api/perk/entrypoints':
+                    return self.send({'points': perk_entry_points(), 'functions': schema.PERK_FUNCTIONS})
+                if u.path == '/api/find':
+                    return self.send(find_records(q.get('q', ''), [t for t in q.get('types', '').split(',') if t] or None,
+                                                  int(q.get('limit') or 60)))
                 if u.path == '/api/records':
                     return self.send(records(q['type'], q.get('q', '')))
                 if u.path == '/api/record':
@@ -2763,11 +2985,34 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc()
             return self.send({'error': str(e)}, code=500)
 
+    def do_DELETE(self):
+        if urllib.parse.urlparse(self.path).path == '/mcp':
+            return mcpserver.http(self, sys.modules[__name__], 'DELETE')
+        self.send({'error': 'not found'}, code=404)
+
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
+        if u.path == '/mcp':
+            return mcpserver.http(self, sys.modules[__name__], 'POST')
         n = int(self.headers.get('Content-Length') or 0)
         body = json.loads(self.rfile.read(n) or b'{}')
         try:
+            # ---- coding agents' switch, key and Claude Code (Edit > Coding agents); refused from other web pages ----
+            if u.path in ('/api/mcp', '/api/mcp/newkey', '/api/mcp/claude'):
+                origin = self.headers.get('Origin')
+                if origin and not re.match(r'^https?://(127\.0\.0\.1|localhost)(:\d+)?$', origin):
+                    return self.send({'error': 'Refused.'}, code=403)
+                port = self.server.server_address[1]
+                if u.path == '/api/mcp':
+                    mcpserver.turn(bool(body.get('on')))
+                elif u.path == '/api/mcp/newkey':
+                    mcpserver.new_key()
+                else:
+                    try:
+                        mcpserver.connect_claude_code(mcpserver.address(port))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
+                return self.send(mcpserver.status(port))
             # ---- the launcher's (packaging/launcher.cs) and the first start's ----
             if u.path == '/api/quit' and self.headers.get('X-Workshop-Quit') == '1':
                 # (the launcher's Quit: unsaved edits stay in the recovery copy, unless "Don't save" threw them away)
@@ -2793,7 +3038,7 @@ class Handler(BaseHTTPRequestHandler):
                 if ED:
                     return self.send({'error': 'There are unsaved changes: Save first, so the pack has them.'}, code=400)
                 where = os.path.dirname(plugin_path(ACTIVE) or os.path.join(GD.data_dir, ACTIVE))   # (its mod folder, through MO2)
-                return self.send(release.pack(where, ACTIVE, str(body.get('version') or '1.0')))
+                return self.send(release.pack(where, ACTIVE, str(body.get('version') or '1.0'), archive=body.get('archive', True) is not False))
             if u.path == '/api/source':
                 # (File > Data's "Load from": {'mo2': {folder, profile}} or {'mo2': null} for Skyrim's Data folder)
                 try:
@@ -2844,7 +3089,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
                             '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
-                            '/api/doors/pair': door_pair,
+                            '/api/doors/pair': door_pair, '/api/voice': voice_set,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:
                     got = changing[u.path](body)

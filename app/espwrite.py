@@ -33,6 +33,7 @@ import navmesh
 import plugintree
 import schema
 import vmad
+import voice as _voice
 import tes4
 
 
@@ -1199,6 +1200,15 @@ class Writer:
         base = os.path.join(os.path.dirname(self.path), 'Sound', 'Voice', self.name)
         n_written = 0
         dial = None
+        # (a line given a voice (a recording, or Windows' speech) has it copied in, and its .lip made beside it)
+        key_of = {fid: k for k, fid in self.new_records.items()}
+        game_dir = os.path.dirname(self.gd.data_dir)
+
+        def voiced(fid):
+            k = key_of.get(fid)
+            if k is None and self.ai is not None:
+                k = self.gd.key((self.ai << 24) | (fid & 0xFFFFFF))
+            return ((self.edits.records.get('%' + k) or {}).get('_voice') or {}) if k else {}
         for k in top.kids:
             if k.__class__ is not plugintree.Group:
                 dial = k
@@ -1226,13 +1236,31 @@ class Writer:
                         lines.append([b[12], ''])
                     elif t == 'NAM1' and lines:
                         lines[-1][1] = tes4.zstr(b)
+                sources = voiced(info.formid)
                 for voice in voices:
                     folder = os.path.join(base, voice)
                     for num, text in lines:
                         path = os.path.join(folder, '%s_%s_%08X_%d.wav' % (quest, topic, info.formid & 0xFFFFFF, num or 1))
+                        lip = path[:-4] + '.lip'
                         if os.path.exists(path) and path.lower() not in made:
                             continue
                         os.makedirs(folder, exist_ok=True)
+                        src = sources.get(str(num or 1))
+                        if src and os.path.isfile(src):
+                            shutil.copyfile(src, path)
+                            made.add(path.lower())
+                            n_written += 1
+                            if os.path.exists(lip) and lip.lower() not in made:
+                                continue
+                            try:
+                                with open(lip, 'wb') as f:
+                                    f.write(_voice.make_lip(game_dir, path, text))
+                                made.add(lip.lower())
+                            except _voice.VoiceError as e:
+                                self.warnings.append('No lip file for %s: %s' % (os.path.basename(path), e))
+                            continue
+                        if os.path.exists(lip) and lip.lower() in made:
+                            os.remove(lip)                  # (back to silence: its old lip file goes too)
                         secs = min(20.0, 1.2 + len(text) / 14.0)
                         frames = int(self.VOICE_RATE * secs)
                         with open(path, 'wb') as f:

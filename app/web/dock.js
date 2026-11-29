@@ -93,7 +93,12 @@ function dockPlace(){
     d.style.display = shown ? '' : 'none';
     document.getElementById('split-' + side).style.display = shown && !empty ? '' : 'none';
     d.style.width = L[side].w + 'px';
-    document.getElementById('edge-' + side).classList.toggle('on', !shown && !empty);
+    // (a tab halfway down each side of the Render Window, always there while the dock has panels: folds the dock
+    // away for more view, and brings it back; the arrow points the way it goes)
+    const edge = document.getElementById('edge-' + side);
+    edge.classList.toggle('on', !empty);
+    edge.classList.toggle('open', shown);
+    edge.title = (shown ? 'Fold away the ' : 'Show the ') + side + ' dock';
   }
   const fl = document.getElementById('floats');
   for (const [id, f] of Object.entries(L.float)){
@@ -141,7 +146,7 @@ function dockSplitters(){
       const up = () => { document.body.classList.remove('resizing'); removeEventListener('pointermove', mv); removeEventListener('pointerup', up); dockSave(); };
       addEventListener('pointermove', mv); addEventListener('pointerup', up);
     });
-    document.getElementById('edge-' + side).onclick = () => showDock(side, true);
+    document.getElementById('edge-' + side).onclick = () => showDock(side, DOCK.layout[side].hidden);
   }
 }
 

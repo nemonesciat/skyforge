@@ -33,6 +33,7 @@ const ICONS = {
   door: 'M5 21V3h11v18 M3 21h18 M13 12h.01',
   person: 'M12 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8z M4 21a8 8 0 0 1 16 0',
   chev: 'M9 6l6 6-6 6',
+  left: 'M15 6l-6 6 6 6',
   down: 'M6 9l6 6 6-6',
   x: 'M6 6l12 12 M18 6L6 18',
   dots: 'M5 12h.01 M12 12h.01 M19 12h.01',

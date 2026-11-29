@@ -42,6 +42,19 @@ FIDS = {
                  GNAM=AT0, NAM5=None, NAM6=None, NAM7=None, NAM8=None, CSDT=None, CSDI=AT0, CSDC=None, CSCR=AT0,
                  DOFT=AT0, SOFT=AT0, DPLT=AT0, CRIF=AT0, FTST=AT0, QNAM=None, NAM9=None, NAMA=None, TINI=None,
                  TINC=None, TINV=None, TIAS=None),
+    # races: every field the load order's 240 RACE records use (measured value by value; INDX, MPAI, TINI, TINP, TIRS
+    # are indexes, TINV values, BOD2 / VNAM / DATA flags and sizes: none are form IDs)
+    'RACE': dict(_COMMON, SPCT=None, SPLO=AT0, WNAM=AT0, BOD2=None, DATA=None, MNAM=None, ANAM=None, FNAM=None,
+                 MTNM=None, VTCK=(0, 4), DNAM=(0, 4), HCLF=(0, 4), TINL=None, PNAM=None, UNAM=None, ATKR=AT0,
+                 ATKD=(8, 28), ATKE=None, NAM1=None, INDX=None, GNAM=AT0, NAM3=None, NAM4=AT0, NAM5=AT0, NAM7=AT0,
+                 ONAM=AT0, LNAM=AT0, NAME=None, MTYP=AT0, SPED=None, VNAM=None, QNAM=AT0, UNES=AT0, PHTN=None,
+                 PHWT=None, WKMV=AT0, RNMV=AT0, SWMV=AT0, FLMV=AT0, SNMV=AT0, SPMV=AT0, NAM0=None, HEAD=AT0, MPAI=None,
+                 MPAV=None, RPRM=AT0, RPRF=AT0, AHCM=AT0, AHCF=AT0, FTSM=AT0, FTSF=AT0, DFTM=AT0, DFTF=AT0, TINI=None,
+                 TINT=None, TINP=None, TIND=AT0, TINC=AT0, TINV=None, TIRS=None, NAM8=AT0, RNAM=AT0),
+    # perks (588 in the load order): an effect's DATA holds a form when it's a quest stage (8 bytes) or an ability (4);
+    # EPFD holds one after EPFT 4 or 5 (fidmap follows the EPFT before it); EPF2 is a button's text
+    'PERK': dict(_COMMON, CTDA='ctda', CIS1=None, CIS2=None, DATA='perkdata', NNAM=AT0, PRKE='prke', PRKC=None,
+                 EPFT='epft', EPF2='lstring', EPF3=None, EPFD='epfd', PRKF=None),
     # potions, ingredients, spells, enchantments, scrolls: each effect is EFID (the magic effect), EFIT, then its
     # own conditions
     'ALCH': dict(_COMMON, ENIT=(8, 16), EFID=AT0, EFIT=None, CTDA='ctda', CIS1=None, CIS2=None),
@@ -123,12 +136,23 @@ FIDS = {
                  ANAM=None, INAM=None, SNAM=None, ENAM=None, DATA=AT0, HTID=None, DMAX=None, DMIN=None, DEMO=None,
                  DEVA=None, PNAM=AT0, VNAM=None, CTDA='ctda', CIS1=None, CIS2=None, SCHR=None, QNAM=AT0, SCDA=None,
                  SCTX=None, SCRO=AT0),
+    # the Story Manager: branch, quest and event nodes (every field the game's 696 have; a node's parent and the
+    # sibling before it are nodes, a quest node's NNAM its quests)
+    'SMBN': dict(_COMMON, PNAM=AT0, SNAM=AT0, CITC=None, CTDA='ctda', CIS1=None, CIS2=None, DNAM=None, XNAM=None),
+    'SMQN': dict(_COMMON, PNAM=AT0, SNAM=AT0, CITC=None, CTDA='ctda', CIS1=None, CIS2=None, DNAM=None, XNAM=None,
+                 MNAM=None, QNAM=None, NNAM=AT0, FNAM=None, RNAM=None),
+    'SMEN': dict(_COMMON, PNAM=AT0, SNAM=AT0, CITC=None, CTDA='ctda', CIS1=None, CIS2=None, DNAM=None, XNAM=None,
+                 ENAM=None),
 }
 # the order a type's fields go in (xEdit's), so a field a record didn't have goes where the game expects it
 ORDER = {
     'NPC_': ('EDID VMAD OBND ACBS SNAM INAM VTCK TPLT RNAM DEST DSTD DSTF SPCT SPLO WNAM ANAM ATKR ATKD ATKE SPOR '
              'OCOR GWOR ECOR PRKZ PRKR COCT CNTO COED AIDT PKID KSIZ KWDA CNAM FULL SHRT DATA DNAM PNAM HCLF ZNAM '
              'GNAM NAM5 NAM6 NAM7 NAM8 CSDT CSDI CSDC CSCR DOFT SOFT DPLT CRIF FTST QNAM NAM9 NAMA TINI').split(),
+    'PERK': 'EDID VMAD FULL DESC ICON CTDA CIS1 CIS2 DATA NNAM PRKE'.split(),
+    # (races: the fields before the body data (NAM1); the rest repeat in the body and head sections and aren't shown)
+    'RACE': ('EDID FULL DESC SPCT SPLO WNAM BOD2 KSIZ KWDA DATA MNAM ANAM MODT FNAM MTNM VTCK DNAM HCLF TINL PNAM UNAM '
+             'ATKR ATKD ATKE NAM1').split(),
     # (the rest: as every record of the type in the game's plugins has them, worked out field by field)
     'MGEF': 'EDID VMAD FULL MDOB KSIZ KWDA DATA SNDD DNAM CTDA'.split(),
     'COBJ': 'EDID COCT CNTO COED CTDA CIS1 CIS2 CNAM BNAM NAM1'.split(),
@@ -165,6 +189,11 @@ ORDER = {
              'MNAM RNAM NAM0 CNAM').split(),
     'LVLN': 'EDID OBND LVLD LVLF LLCT LVLO MODL MODT'.split(),
     'LVSP': 'EDID OBND LVLD LVLF LLCT LVLO'.split(),
+    # (Story Manager nodes, as all 696 of the game's have them: a quest node's quests last, QNAM their count, each
+    # NNAM then its FNAM and RNAM when it has them)
+    'SMBN': 'EDID PNAM SNAM CITC CTDA CIS1 CIS2 DNAM XNAM'.split(),
+    'SMQN': 'EDID PNAM SNAM CITC CTDA CIS1 CIS2 DNAM XNAM MNAM QNAM NNAM FNAM RNAM'.split(),
+    'SMEN': 'EDID PNAM SNAM CITC CTDA CIS1 CIS2 DNAM XNAM ENAM'.split(),
 }
 TYPES = tuple(FIDS)
 
@@ -242,6 +271,131 @@ SHOW['NPC_'] = [
     ('PRKR', 'Perks', 'list', [('perk', '<I', 0, 'Perk', 'fid'), ('rank', '<B', 4, 'Rank', 'int')]),
     ('SPLO', 'Spells', 'fids'), ('PKID', 'AI packages', 'fids'), ('KWDA', 'Keywords', 'fids'),
 ]
+RACE_FLAGS = {0x1: 'Playable', 0x2: 'FaceGen head', 0x4: 'Child', 0x8: 'Tilts front and back', 0x10: 'Tilts left and right',
+              0x20: 'No shadow', 0x40: 'Swims', 0x80: 'Flies', 0x100: 'Walks', 0x200: 'Immobile', 0x400: 'Can\'t be pushed',
+              0x800: 'No combat in water', 0x1000: 'Doesn\'t turn to look', 0x2000: 'No blood spray', 0x4000: 'No blood decals',
+              0x8000: 'Head-tracking animations', 0x10000: 'Spells from the magic node', 0x20000: 'Feet follow the ground',
+              0x40000: 'Ragdoll collision', 0x80000: 'Heals in combat', 0x100000: 'Can\'t open doors',
+              0x200000: 'The player can talk to them', 0x400000: 'No knockdowns', 0x800000: 'Can be pickpocketed',
+              0x1000000: 'Always uses a proxy controller', 0x2000000: 'No blood on weapons', 0x4000000: 'Adds to the head parts list',
+              0x8000000: 'Replaces the head parts list', 0x10000000: 'Can pick things up', 0x20000000: 'Several membrane shaders',
+              0x40000000: 'Can dual wield', 0x80000000: 'Keeps off roads'}
+RACE_SIZE = {0: 'Small', 1: 'Medium', 2: 'Large', 3: 'Extra large'}
+# DATA (164 bytes, the same layout in all 240 races): seven skill boosts (skill, amount), heights and weights,
+# flags, starting health / magicka / stamina, carry weight, regeneration, unarmed damage and reach
+SHOW['RACE'] = [
+    NAME, ('DESC', 'Description', 'lstring'),
+    ('DATA', [('flags', '<I', 32, 'Flags', 'flags', RACE_FLAGS)] +
+     [m for k in range(7) for m in (('skill%d' % k, '<b', 2 * k, 'Skill bonus %d' % (k + 1), 'enum', SKILLS),
+                                    ('boost%d' % k, '<B', 2 * k + 1, 'Bonus %d' % (k + 1), 'int'))] +
+     [('mheight', '<f', 16, 'Height (male)', 'float'), ('fheight', '<f', 20, 'Height (female)', 'float'),
+      ('mweight', '<f', 24, 'Weight (male)', 'float'), ('fweight', '<f', 28, 'Weight (female)', 'float'),
+      ('health', '<f', 36, 'Starting health', 'float'), ('magicka', '<f', 40, 'Starting magicka', 'float'),
+      ('stamina', '<f', 44, 'Starting stamina', 'float'), ('carry', '<f', 48, 'Carry weight', 'float'),
+      ('hregen', '<f', 84, 'Health regeneration (%/s)', 'float'), ('mregen', '<f', 88, 'Magicka regeneration (%/s)', 'float'),
+      ('sregen', '<f', 92, 'Stamina regeneration (%/s)', 'float'), ('unarmed', '<f', 96, 'Unarmed damage', 'float'),
+      ('reach', '<f', 100, 'Unarmed reach', 'float'), ('size', '<I', 64, 'Size', 'enum', RACE_SIZE),
+      ('mass', '<f', 52, 'Mass', 'float')]),
+    ('SPLO', 'Abilities and spells', 'fids'), ('WNAM', 'Skin', 'fid'), ('KWDA', 'Keywords', 'fids'),
+    ('VTCK', [('male', '<I', 0, 'Voice (male)', 'fid'), ('female', '<I', 4, 'Voice (female)', 'fid')]),
+    ('HCLF', [('male', '<I', 0, 'Hair colour (male)', 'fid'), ('female', '<I', 4, 'Hair colour (female)', 'fid')]),
+]
+
+YES_NO = {0: 'No', 1: 'Yes'}
+PERK_FUNCTIONS = {1: 'Set to', 2: 'Add', 3: 'Multiply by', 4: 'Add a range', 5: 'Add actor value \u00d7', 6: 'Absolute value',
+                  7: 'Negative absolute value', 8: 'Add a leveled list', 9: 'Add an activate choice', 10: 'Pick a spell',
+                  11: 'Pick a text', 12: 'Set to actor value \u00d7', 13: 'Multiply by actor value \u00d7',
+                  14: 'Multiply by 1 + actor value \u00d7', 15: 'Set a text'}
+SHOW['PERK'] = [
+    NAME, ('DESC', 'Description', 'lstring'),
+    ('DATA', [('trait', '<B', 0, 'Trait', 'enum', YES_NO), ('level', '<B', 1, 'Level', 'int'), ('ranks', '<B', 2, 'Ranks', 'int'),
+              ('playable', '<B', 3, 'Playable', 'enum', YES_NO), ('hidden', '<B', 4, 'Hidden', 'enum', YES_NO)]),
+    ('NNAM', 'Next perk', 'fid'), ('CTDA', 'Only when', 'conds'), ('PRKE', 'Effects', 'perkfx'),
+]
+
+
+def _perk_sections(fields):
+    """(where the effects start, [[fields of one effect: PRKE .. PRKF]], where they end)."""
+    start = next((n for n, (t, _b) in enumerate(fields) if t == 'PRKE'), None)
+    if start is None:
+        return len(fields), [], len(fields)
+    secs, n = [], start
+    while n < len(fields) and fields[n][0] == 'PRKE':
+        m = n + 1
+        while m < len(fields) and fields[m][0] != 'PRKF':
+            m += 1
+        secs.append(fields[n:m + 1])
+        n = m + 1
+    return start, secs, n
+
+
+def _perkfx_decode(sec, n, key_of, name_of):
+    """One perk effect: {_n, type (0 quest stage, 1 ability, 2 entry point), rank, priority, quest, stage, ability,
+    entry, function, tabs, conds, epft, value, value2, form, text}."""
+    kind, rank, prio = struct.unpack_from('<3B', sec[0][1])
+    row = {'_n': n, 'type': kind, 'rank': rank, 'priority': prio, 'conds': sum(1 for t, _b in sec if t == 'CTDA')}
+    data = next((b for t, b in sec[1:] if t == 'DATA'), b'')
+    fid = lambda v: [key_of(v), name_of(v)] if v else ['', '']
+    if kind == 0 and len(data) >= 5:
+        q, stage = struct.unpack_from('<IB', data)
+        row.update(quest=fid(q), stage=stage)
+    elif kind == 1 and len(data) >= 4:
+        row['ability'] = fid(struct.unpack_from('<I', data)[0])
+    elif kind == 2 and len(data) >= 3:
+        row.update(entry=data[0], function=data[1], tabs=data[2])
+        epft = next((b[0] for t, b in sec if t == 'EPFT' and b), 0)
+        epfd = next((b for t, b in sec if t == 'EPFD'), b'')
+        row['epft'] = epft
+        if epft == 1 and len(epfd) == 4:
+            row['value'] = struct.unpack('<f', epfd)[0]
+        elif epft == 2 and len(epfd) == 8:
+            row['value'], row['value2'] = struct.unpack('<2f', epfd)
+        elif epft in (4, 5) and len(epfd) == 4:
+            row['form'] = fid(struct.unpack('<I', epfd)[0])
+    return row
+
+
+def _perkfx_encode(row, old, fid_of):
+    """One perk effect's fields back: the one it came from (_n) with its values laid in (its conditions, button
+    texts and anything else kept), or a new ability, quest stage or entry point effect."""
+    n = row.get('_n')
+    kind = int(row.get('type', 1))
+    base = [list(f) for f in old[n]] if isinstance(n, int) and 0 <= n < len(old) else None
+    if base is None or base[0][1][0] != kind:
+        if kind == 2:
+            base = [['PRKE', b''], ['DATA', bytes(3)], ['EPFT', bytes([1])], ['EPFD', struct.pack('<f', 1.0)], ['PRKF', b'']]
+        else:
+            base = [['PRKE', b''], ['DATA', bytes(8 if kind == 0 else 4)], ['PRKF', b'']]
+    base[0][1] = struct.pack('<3B', kind, int(row.get('rank', 0)), int(row.get('priority', 0)))
+    di = next(k for k, f in enumerate(base) if f[0] == 'DATA')
+    if kind == 0:
+        q = row.get('quest')
+        q = q[0] if isinstance(q, list) else q
+        d = bytearray(base[di][1] if len(base[di][1]) == 8 else bytes(8))
+        struct.pack_into('<IB', d, 0, fid_of(q) if q else 0, int(row.get('stage', 0)))
+        base[di][1] = bytes(d)
+    elif kind == 1:
+        a = row.get('ability')
+        a = a[0] if isinstance(a, list) else a
+        base[di][1] = struct.pack('<I', fid_of(a) if a else 0)
+    else:
+        d = bytearray(base[di][1] if len(base[di][1]) == 3 else bytes(3))
+        d[0], d[1] = int(row.get('entry', d[0])) & 0xFF, int(row.get('function', d[1])) & 0xFF
+        if 'tabs' in row:
+            d[2] = int(row['tabs']) & 0xFF
+        base[di][1] = bytes(d)
+        epft = next((f[1][0] for f in base if f[0] == 'EPFT' and f[1]), None)
+        ei = next((k for k, f in enumerate(base) if f[0] == 'EPFD'), None)
+        if ei is not None:
+            if epft == 1 and 'value' in row:
+                base[ei][1] = struct.pack('<f', float(row['value']))
+            elif epft == 2 and 'value' in row:
+                base[ei][1] = struct.pack('<2f', float(row['value']), float(row.get('value2', 0)))
+            elif epft in (4, 5) and row.get('form'):
+                f = row['form'][0] if isinstance(row['form'], list) else row['form']
+                base[ei][1] = struct.pack('<I', fid_of(f) if f else 0)
+    return [tuple(f) for f in base]
+
 EFFECTS = ('EFID', 'Effects', 'effects', [('effect', '<I', 0, 'Effect', 'fid'), ('magnitude', '<f', 0, 'Magnitude', 'float'),
                                        ('area', '<I', 4, 'Area', 'int'), ('duration', '<I', 8, 'Duration (s)', 'int')])
 CAST = {0: 'Constant', 1: 'Fire and forget', 2: 'Concentration', 3: 'Scroll'}
@@ -441,6 +595,63 @@ SHOW['PACK'] = [('QNAM', 'Quest', 'fid'), ('PKCU', [('template', '<I', 4, 'Templ
 # package's own needs placing for certain first)
 SHOW['SCEN'] = [('FNAM', [('flags', '<I', 0, 'Flags', 'flags', {0x1: 'Begins when the quest starts', 0x2: 'Stops when the quest stops',
                                                        0x8: 'Repeats while its conditions hold', 0x10: 'Can be interrupted'})])]
+# Story Manager nodes: a node's place in the tree is its parent (PNAM) and the sibling before it (SNAM, none = first)
+SM_EVENTS = {'ADCR': 'Crime gold', 'ADIA': 'Actor dialogue', 'AFAV': 'Player activates actor', 'AHEL': 'Actor hello',
+             'AIPL': 'Player adds item', 'ARRT': 'Arrest', 'ASSU': 'Assault actor', 'BRIB': 'Bribe',
+             'CAST': 'Cast magic', 'CHRR': 'Change relationship rank', 'CLOC': 'Change location', 'CLRL': 'Clear location',
+             'CRFT': 'Craft item', 'DEAD': 'Dead body', 'ESJA': 'Escape jail', 'FLAT': 'Flatter', 'INTM': 'Intimidate',
+             'JAIL': 'Jail', 'KILL': 'Kill actor', 'LEVL': 'Increase level', 'LOCK': 'Lock pick',
+             'NVPE': 'New voice power', 'PFIN': 'Pay fine', 'PRFV': 'Player receives favour', 'REMP': 'Player removes item',
+             'SCPT': 'Script event', 'SKIL': 'Skill increase', 'STIJ': 'Served time', 'TRES': 'Trespass'}
+SM_EVENT_CODES = {struct.unpack('<I', c.encode('ascii'))[0]: '%s (%s)' % (n, c) for c, n in SM_EVENTS.items()}
+SM_NODE_FLAGS = {0x1: 'Random', 0x2: 'Warn if no child quest starts'}
+SM_QUEST_FLAGS = {0x1: 'Do all before repeating', 0x2: 'Shares event', 0x4: 'Runs only some'}
+SM_NODE = [('PNAM', 'Parent', 'fid'), ('SNAM', 'After (sibling)', 'fid'), ('CTDA', 'Only when', 'conds')]
+SHOW['SMBN'] = [('DNAM', [('flags', '<I', 0, 'Flags', 'flags', SM_NODE_FLAGS)])] + SM_NODE
+SHOW['SMQN'] = [('DNAM', [('flags', '<H', 0, 'Flags', 'flags', SM_NODE_FLAGS),
+                          ('qflags', '<H', 2, 'Quest flags', 'flags', SM_QUEST_FLAGS)]),
+                ('XNAM', [('max', '<I', 0, 'Most at once', 'int')]),
+                ('MNAM', [('run', '<I', 0, 'Quests to run', 'int')]),
+                ('NNAM', 'Quests', 'smquests')] + SM_NODE
+SHOW['SMEN'] = [('ENAM', [('event', '<I', 0, 'Event', 'enum', SM_EVENT_CODES)]),
+                ('DNAM', [('flags', '<I', 0, 'Flags', 'flags', SM_NODE_FLAGS)])] + SM_NODE
+SM_QUEST_TAGS = ('QNAM', 'NNAM', 'FNAM', 'RNAM')
+# (form fields every record of the type has, 0 = none: cleared, they stay as 0)
+KEEP_ZERO = {(t, f) for t in ('SMBN', 'SMQN', 'SMEN') for f in ('PNAM', 'SNAM')}
+
+
+def _sm_quests(fields):
+    """A quest node's quests [{quest fid, flags (FNAM) or None, hours (RNAM) or None}] and where the run lies (QNAM
+    the count, then each NNAM with its FNAM / RNAM: the game's 540 all have it so, last in the record)."""
+    start = next((n for n, (t, _b) in enumerate(fields) if t in SM_QUEST_TAGS), None)
+    if start is None:
+        return [], (len(fields), len(fields))
+    out, n = [], start
+    while n < len(fields) and fields[n][0] in SM_QUEST_TAGS:
+        t, b = fields[n]
+        if t == 'NNAM' and len(b) == 4:
+            out.append({'quest': struct.unpack('<I', b)[0], 'flags': None, 'hours': None})
+        elif t == 'FNAM' and out and len(b) == 4:
+            out[-1]['flags'] = struct.unpack('<I', b)[0]
+        elif t == 'RNAM' and out and len(b) == 4:
+            out[-1]['hours'] = struct.unpack('<f', b)[0]
+        n += 1
+    return out, (start, n)
+
+
+def _sm_quests_encode(rows, fid_of):
+    key = lambda v: (v[0] if isinstance(v, list) else v) or ''
+    rows = [r for r in rows if key(r.get('quest'))]
+    out = [('QNAM', struct.pack('<I', len(rows)))]
+    for r in rows:
+        out.append(('NNAM', struct.pack('<I', fid_of(key(r['quest'])))))
+        if r.get('flags'):
+            out.append(('FNAM', struct.pack('<I', int(r['flags']))))
+        if r.get('hours'):                  # (none of the game's says 0: no RNAM)
+            out.append(('RNAM', struct.pack('<f', float(r['hours']))))
+    return out
+
+
 LIST_COUNT = {'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SPLO': 'SPCT'}
 LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8, 'XNAM': 12, ('SHOU', 'SNAM'): 12}   # (by type where it differs)
 ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL', 'TCLT')
@@ -906,6 +1117,8 @@ def _cond_block(fields):
     """(start, end) of the record's own run of conditions (outside any effect), or None."""
     eff_start, _e, eff_end = _effects(fields)
     for n, (t, _b) in enumerate(fields):
+        if t == 'PRKE':
+            break                           # (a perk's effects hold conditions of their own)
         if t == 'CTDA' and not (eff_start <= n < eff_end):
             m = n
             while m < len(fields) and fields[m][0] in COND_TAGS:
@@ -977,6 +1190,12 @@ def decode(rtype, fields, name_of, key_of, text_of):
         elif kind == 'aliases':
             out.append({'path': tag, 'label': label, 'kind': 'aliases',
                         'value': [_alias_decode(a, n, key_of, name_of) for n, a in enumerate(_alias_blocks(fields)[0])]})
+        elif kind == 'perkfx':
+            out.append({'path': tag, 'label': label, 'kind': 'perkfx',
+                        'value': [_perkfx_decode(sec, n, key_of, name_of) for n, sec in enumerate(_perk_sections(fields)[1])]})
+        elif kind == 'smquests':
+            out.append({'path': tag, 'label': label, 'kind': 'smquests',
+                        'value': [dict(r, quest=[key_of(r['quest']), name_of(r['quest'])]) for r in _sm_quests(fields)[0]]})
         elif kind == 'conds':
             block = _cond_block(fields)
             got = _cond_groups(fields[block[0]:block[1]]) if block else []
@@ -1023,12 +1242,15 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
     order = ORDER.get(rtype)
 
     def where(tag):
-        """Where a field the record hasn't got goes: after the last field that comes before it, else at the end."""
+        """Where a field the record hasn't got goes: after the last field that comes before it, else at the end.
+        A race stops looking at its body data (NAM1): MNAM, ANAM, MODT… repeat after it."""
         if not order or tag not in order:
             return len(fields)
         before = set(order[:order.index(tag)])
         at = 0
         for n, (t, _x) in enumerate(fields):
+            if rtype == 'RACE' and t == 'NAM1':
+                break
             if t in before:
                 at = n + 1
         return at
@@ -1065,6 +1287,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             m = next(m for m in spec[1] if m[0] == member)
             _n, fmt, off, _l, kind = m[:5]
             cur = next((b for t, b in fields if t == tag), None)
+            if cur is None and (rtype, tag) == ('SMQN', 'MNAM'):
+                cur = bytes(4)              # (made with its flag: see the end)
             if cur is None:
                 raise ValueError('%s has no %s to change.' % (rtype, tag))
             b = bytearray(cur)
@@ -1072,6 +1296,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             struct.pack_into(fmt, b, off, v)
             put(tag, bytes(b))
         elif spec[2] == 'lstring':
+            if value == '' and not any(t == tag for t, _b in fields):
+                continue                    # (no text, and none there before: a name it never had isn't added)
             put(tag, text_bytes(str(value)))
         elif spec[2] == 'str':
             if value:
@@ -1079,8 +1305,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             else:
                 fields = [(t, b) for t, b in fields if t != tag]
         elif spec[2] == 'fid':
-            if value:
-                put(tag, struct.pack('<I', fid_of(value)))
+            if value or (rtype, tag) in KEEP_ZERO:
+                put(tag, struct.pack('<I', fid_of(value) if value else 0))
             else:
                 fields = [(t, b) for t, b in fields if t != tag]
         elif spec[2] == 'effects':
@@ -1115,6 +1341,14 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
                 fields[s0:s1] = [f for n, row in enumerate(value) for f in _stage_encode(row, stages, fid_of, text_bytes)]
             else:
                 fields[o0:o1] = [f for row in value for f in _objective_encode(row, objectives, fid_of, text_bytes)]
+        elif spec[2] == 'perkfx':
+            start, secs, end = _perk_sections(fields)
+            fields[start:end] = [f for row in value for f in _perkfx_encode(row, secs, fid_of)]
+        elif spec[2] == 'smquests':
+            _old, (q0, q1) = _sm_quests(fields)
+            if q0 == q1:
+                q0 = q1 = where('QNAM')
+            fields[q0:q1] = _sm_quests_encode(value, fid_of)
         elif spec[2] == 'conds':
             block = _cond_block(fields)
             start, end = block if block else (where('CTDA'),) * 2
@@ -1149,4 +1383,11 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             n = len(rows)
             block = ([(count_tag, struct.pack('<B' if count_tag == 'LLCT' else '<I', n))] if n and count_tag else []) + new
             fields[at:at] = block
+    if rtype == 'SMQN' and 'DNAM.qflags' in changes:     # (quests to run: MNAM there exactly when its flag is on)
+        some = int(changes['DNAM.qflags']) & 0x4
+        has = any(t == 'MNAM' for t, _b in fields)
+        if some and not has:
+            fields.insert(where('MNAM'), ('MNAM', struct.pack('<I', int(changes.get('MNAM.run', 1)))))
+        elif has and not some:
+            fields = [(t, b) for t, b in fields if t != 'MNAM']
     return fields

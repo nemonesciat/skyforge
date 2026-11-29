@@ -1,0 +1,649 @@
+"""Skyforge as an MCP server: coding agents (Claude Code, Codex, Cursor... any that speaks the Model Context Protocol)
+work in the plugin the user has open, with Skyforge's own functions. After Morrowind Workshop's (its mcpserver.py).
+
+Streamable HTTP at /mcp on Skyforge's own port (127.0.0.1 only): JSON-RPC 2.0, answered as JSON (no event stream).
+Off until Edit > Coding agents turns it on; every request carries the key shown there (?key=... in the address, or
+Authorization: Bearer ...), and a request from a web page (an Origin that isn't Skyforge's own) is refused.
+mcp_stdio.py is the same for agents that only start a command.
+
+Every change goes through the same functions as the page's buttons: the same checks, one Undo each, marked with the
+agent's name in the Changes and Undo lists. Agents never Save, never start the game and never touch the screen: the
+user's window follows what they do (activity(), polled by web/agents.js) and the user saves."""
+import json
+import math
+import re
+import secrets
+import threading
+import time
+import uuid
+
+import home
+
+PROTOCOLS = ('2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05')
+SERVER_NAME = 'skyforge'
+MARK = '\U0001F916 '          # (an agent's step in the Undo list: "🤖 claude-code: Place 3")
+STATE = {'sessions': {}, 'clients': {}, 'lock': threading.Lock(), 'acts': [], 'act_n': 0, 'busy': None}
+
+INSTRUCTIONS = """Skyforge is an editor for Skyrim Special Edition plugins, made to work like the Creation Kit. These \
+tools act on the plugin the user has open in Skyforge (skyforge_status says which). Every change you make joins the \
+user's unsaved edits as one step they can undo, marked with your name; nothing is written to the game until the user \
+saves (you never save, start the game, or control the screen, mouse or keyboard: these tools are the only way in). \
+The user watches in Skyforge's window: it opens the place you work in and selects what you place or move.
+
+Start with skyforge_status. Places: find_places, then open_place before look_around, place_objects, move_objects or \
+delete_objects. Positions are game units (a person is about 128 tall); X east, Y north, Z up; an exterior cell is \
+4096 square; interiors have their own coordinates. Rotations are in degrees (rz turns clockwise seen from above). \
+Records: search_records and get_record to find and read (record keys look like 'Skyrim.esm:01A26F'); new_record \
+copies an existing one under a new editor ID (prefix it with something short of the plugin's own); edit_record \
+changes fields by the paths get_record shows. A new record's key starts with '+R' until the user saves.
+
+Doors: link_doors makes two placed doors lead to each other. new_interior makes an empty interior. \
+generate_navmesh makes a navmesh for a place of the plugin's own (outside: the 3 x 3 cells round a cell).
+
+Papyrus: list_scripts / read_script read sources; write_script saves one and compiles it with the Creation Kit's \
+compiler (refused with its errors: fix and write again). get_attached_scripts / set_attached_scripts read and set the \
+scripts on a record or a placed thing (vmad shape as get_attached_scripts returns it).
+
+Finish with a short summary of what you changed. The user can undo any step; undo_last_change takes back your own \
+last one."""
+
+
+# ------------------------------------------------------------------ settings
+def _settings():
+    try:
+        with open(home.SETTINGS, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_settings(s):
+    with open(home.SETTINGS, 'w', encoding='utf-8') as f:
+        json.dump(s, f, indent=1)
+
+
+def settings():
+    s = _settings()
+    return {'on': bool(s.get('mcp_on')), 'key': s.get('mcp_key') or ''}
+
+
+def turn(on):
+    """Agents allowed or not; a key is made the first time."""
+    s = _settings()
+    s['mcp_on'] = bool(on)
+    if on and not s.get('mcp_key'):
+        s['mcp_key'] = secrets.token_urlsafe(18)
+    _write_settings(s)
+
+
+def new_key():
+    s = _settings()
+    s['mcp_key'] = secrets.token_urlsafe(18)
+    _write_settings(s)
+
+
+def status(port):
+    st = settings()
+    now = time.time()
+    with STATE['lock']:
+        clients = [{'name': n, 'last': round(now - c['last']), 'calls': c['calls'], 'last_tool': c.get('tool')}
+                   for n, c in sorted(STATE['clients'].items(), key=lambda kv: -kv[1]['last'])]
+    return {'on': st['on'], 'address': address(port), 'clients': clients[:6], 'claude': claude_code(address(port)),
+            'stdio': stdio_line()}
+
+
+def address(port):
+    st = settings()
+    return 'http://127.0.0.1:%d/mcp?key=%s' % (port, st['key']) if st['on'] and st['key'] else ''
+
+
+def stdio_line():
+    """The command an agent that starts a program runs (installed: Skyforge's own Python)."""
+    import os
+    import sys
+    app = os.path.dirname(os.path.abspath(__file__))
+    return '"%s" "%s"' % (sys.executable, os.path.join(app, 'mcp_stdio.py'))
+
+
+# ------------------------------------------------------------------ the tools
+def _schema(props, required=(), **kw):
+    return dict({'type': 'object', 'properties': props, 'required': list(required), 'additionalProperties': False}, **kw)
+
+
+S = {'type': 'string'}
+N = {'type': 'number'}
+I = {'type': 'integer'}
+B = {'type': 'boolean'}
+READ = {'readOnlyHint': True, 'openWorldHint': False}
+WRITE = {'readOnlyHint': False, 'destructiveHint': False, 'openWorldHint': False}
+DESTROY = {'readOnlyHint': False, 'destructiveHint': True, 'openWorldHint': False}
+PLACE = {'type': 'string', 'description': 'A place\'s key (find_places), e.g. \'Skyrim.esm:0165A8\'; a place of the '
+                                          'plugin\'s own starts with \'+C\'. Default: the place opened with open_place.'}
+SPOT = {'type': 'object', 'properties': {'x': N, 'y': N, 'z': N, 'rx': N, 'ry': N, 'rz': N, 'scale': N},
+        'additionalProperties': False}
+
+
+def _tool(name, title, ann, desc, props=None, req=()):
+    return {'name': name, 'title': title, 'description': desc, 'inputSchema': _schema(props or {}, req),
+            'annotations': dict(ann, title=title)}
+
+
+TOOLS = [
+    _tool('skyforge_status', 'Skyforge status', READ, 'The plugin open in Skyforge (its name, or the new one not yet '
+          'saved), the files loaded, the unsaved edits, and the place you have open. Start here.'),
+    _tool('find_places', 'Find places', READ, 'Find interiors and named exterior cells by words in their name or editor '
+          'ID (e.g. "Breezehome", "Riverwood"). Returns each place\'s key for open_place.',
+          {'query': S, 'limit': dict(I, description='At most this many (default 25).')}, ['query']),
+    _tool('open_place', 'Open a place', READ, 'Work in this place from now on: returns what it is and how many things '
+          'stand in it. The user\'s window goes there too.', {'place': PLACE}, ['place']),
+    _tool('look_around', 'Look around', READ, 'The things placed in the open place (or near a point in it): key, base '
+          'record, type, name, position (x, y, z), rotation in degrees, scale; doors say where they lead.',
+          {'place': PLACE, 'x': N, 'y': N, 'radius': dict(N, description='Only things this close to x, y (default: all).'),
+           'type': dict(S, description='Only bases of this record type (STAT, DOOR, NPC_, CONT, LIGH, FURN...).'),
+           'limit': dict(I, description='At most this many (default 300).')}),
+    _tool('search_records', 'Search records', READ, 'Find records by words in their editor ID or name, optionally of one '
+          'type (WEAP, ARMO, STAT, DOOR, NPC_, QUST, MISC, LVLI, COBJ...). Returns keys for get_record and place_objects.',
+          {'query': S, 'type': S, 'limit': dict(I, description='At most this many (default 40).')}, ['query']),
+    _tool('get_record', 'Read a record', READ, 'A record\'s fields as Skyforge shows them: each with its path (for '
+          'edit_record), kind and value, for the types Skyforge edits in plain fields; otherwise what it is.',
+          {'key': S}, ['key']),
+    _tool('new_record', 'New record', WRITE, 'A copy of an existing record (key) under a new editor ID, with fields '
+          'changed at once (set: {path: value}, the paths get_record shows). Returns its key (\'+R...\').',
+          {'from': S, 'edid': S, 'set': {'type': 'object'}}, ['from', 'edid']),
+    _tool('edit_record', 'Edit a record', WRITE, 'Change fields of a record ({path: value}, the paths and value shapes '
+          'get_record shows; lists are given whole). A record of the load order is overridden in the user\'s plugin.',
+          {'key': S, 'set': {'type': 'object'}}, ['key', 'set']),
+    _tool('place_objects', 'Place objects', WRITE, 'Place things in the open place: base record keys with a position '
+          '(z is required: look_around shows floor heights), rotation in degrees and scale. Returns their keys.',
+          {'place': PLACE, 'items': {'type': 'array', 'items': {'type': 'object', 'properties': {
+              'base': S, 'x': N, 'y': N, 'z': N, 'rx': N, 'ry': N, 'rz': N, 'scale': N},
+              'required': ['base', 'x', 'y', 'z'], 'additionalProperties': False}}}, ['items']),
+    _tool('move_objects', 'Move objects', WRITE, 'Move, turn or rescale placed things ([{ref, x, y, z, rx, ry, rz, '
+          'scale}], each value optional: what is left out stays).',
+          {'moves': {'type': 'array', 'items': {'type': 'object', 'properties': dict(SPOT['properties'], ref=S),
+                                                'required': ['ref'], 'additionalProperties': False}}}, ['moves']),
+    _tool('delete_objects', 'Delete objects', DESTROY, 'Take placed things away (a thing of the game\'s own is '
+          'disabled and sunk, as the Creation Kit does).', {'refs': {'type': 'array', 'items': S}}, ['refs']),
+    _tool('new_interior', 'New interior', WRITE, 'An empty interior of the plugin\'s own, its light and sound like a kind '
+          'of place (style: house, inn, cave, nordic, dwemer, fort... or a place\'s key to copy). Returns its key.',
+          {'name': S, 'edid': S, 'style': S}, ['name']),
+    _tool('link_doors', 'Link doors', WRITE, 'Two placed doors lead to each other (anywhere: inside or out); you arrive a '
+          'step in front of each.', {'a': S, 'b': S}, ['a', 'b']),
+    _tool('generate_navmesh', 'Generate navmesh', WRITE, 'Make the navmesh (where people can walk) for a place of the '
+          'plugin\'s own or a cell without one; outside, around = true does the 3 x 3 cells round it, joined at their '
+          'edges. Cells that already have the game\'s navmesh can\'t be done yet.',
+          {'place': PLACE, 'around': B}),
+    _tool('list_scripts', 'List scripts', READ, 'Papyrus scripts by name (the game\'s sources once unpacked, the '
+          'plugin\'s own, SKSE\'s).', {'query': S}),
+    _tool('read_script', 'Read a script', READ, 'A Papyrus script\'s source.', {'name': S}, ['name']),
+    _tool('write_script', 'Write a script', WRITE, 'Save a Papyrus script\'s source (Data\\Source\\Scripts) and compile '
+          'it with the Creation Kit\'s compiler; its errors are returned (file(line,col): text) and nothing is compiled '
+          'over the old .pex until it compiles.', {'name': S, 'text': S}, ['name', 'text']),
+    _tool('get_attached_scripts', 'Scripts on a thing', READ, 'The scripts on a record or a placed thing, with their '
+          'properties (the shape set_attached_scripts takes), and whether they can be changed here.', {'key': S}, ['key']),
+    _tool('set_attached_scripts', 'Set scripts on a thing', WRITE, 'Set the scripts and their properties on a record or '
+          'a placed thing (vmad: the whole shape get_attached_scripts returns, changed).',
+          {'key': S, 'vmad': {'type': 'object'}}, ['key', 'vmad']),
+    _tool('list_changes', 'Unsaved changes', READ, 'Everything changed since the last Save, by kind.'),
+    _tool('undo_last_change', 'Undo your last change', DESTROY, 'Take back your own last change (not the user\'s).'),
+    _tool('show_user', 'Show the user', READ, 'Point the user\'s window at a place and things in it.',
+          {'place': PLACE, 'refs': {'type': 'array', 'items': S}}),
+]
+TOOL_NAMES = {t['name'] for t in TOOLS}
+
+
+def _deg(v):
+    return round(math.radians(float(v or 0)), 6)
+
+
+class Agent:
+    def __init__(self, srv, name):
+        self.srv, self.name, self.cell, self.shown = srv, name, None, []
+
+    def call(self, tool, args):
+        return getattr(self, 'x_' + tool)(**args)
+
+    def _place(self, place):
+        place = place or self.cell
+        if not place:
+            raise ValueError('Open a place first (find_places, then open_place).')
+        return place
+
+    def x_skyforge_status(self):
+        s = self.srv
+        st = s.state()
+        return {'plugin': st.get('active') or st.get('new_name') or None, 'new_plugin': bool(st.get('new_name')),
+                'loaded': (st.get('loaded') or [])[:60], 'unsaved': s.ED.summary(),
+                'open_place': self.cell, 'skyforge': st.get('version')}
+
+    def x_find_places(self, query, limit=25):
+        s, q = self.srv, query.lower()
+        out = []
+        for c in s.cells():
+            if q in (c['edid'] + ' ' + c['name']).lower():
+                out.append({'key': c['id'], 'edid': c['edid'], 'name': c['name'], 'kind': 'interior',
+                            'yours': bool(c.get('own'))})
+        gd = s.GD
+        for c, w in gd.ext_cells.items():
+            e, n = gd.edid(c), gd.name(c)
+            if (e or n) and q in (e + ' ' + n).lower():
+                xy = gd.cell_grid(c)
+                out.append({'key': gd.key(c), 'edid': e, 'name': n, 'kind': 'exterior', 'world': gd.edid(w),
+                            'grid': list(xy) if xy else None})
+        out.sort(key=lambda r: (not r['name'].lower().startswith(q) and not r['edid'].lower().startswith(q), len(r['edid'])))
+        return {'found': len(out), 'places': out[:max(1, min(200, int(limit)))]}
+
+    def x_open_place(self, place):
+        s = self.srv
+        info = s.cell(place)
+        self.cell = place
+        _show(self, place, [])
+        things = info['things']
+        kinds = {}
+        for t in things:
+            kinds[t['type']] = kinds.get(t['type'], 0) + 1
+        return {'key': place, 'name': info.get('name'), 'edid': info.get('edid'), 'things': len(things), 'by_type': kinds}
+
+    def x_look_around(self, place=None, x=None, y=None, radius=None, type=None, limit=300):
+        place = self._place(place)
+        out = []
+        for t in self.srv.cell(place)['things']:
+            if type and t['type'] != type:
+                continue
+            if radius is not None and x is not None and y is not None and math.hypot(t['p'][0] - x, t['p'][1] - y) > radius:
+                continue
+            p = t['p']
+            row = {'ref': t['key'], 'base': t.get('bkey'), 'edid': t.get('base'), 'type': t['type'], 'name': t.get('name') or '',
+                   'x': round(p[0], 1), 'y': round(p[1], 1), 'z': round(p[2], 1),
+                   'rx': round(math.degrees(p[3]), 1), 'ry': round(math.degrees(p[4]), 1), 'rz': round(math.degrees(p[5]), 1),
+                   'scale': t.get('s', 1)}
+            if t.get('door'):
+                row['leads'] = True
+            if t.get('state'):
+                row['state'] = t['state']
+            out.append(row)
+        return {'place': place, 'count': len(out), 'things': out[:max(1, min(2000, int(limit)))]}
+
+    def x_search_records(self, query, type=None, limit=40):
+        s, q = self.srv, query.lower()
+        gd = s.GD
+        out = []
+        if type:
+            got = s.records(type, query, limit=limit)['records']
+            out = [dict(r, type=type) for r in got]
+        else:
+            for fid, (i, rec) in gd.forms.items():
+                if rec.tag in ('REFR', 'ACHR', 'NAVM', 'LAND', 'CELL', 'PGRE', 'PHZD', 'INFO'):
+                    continue
+                e = gd.edid(fid)
+                if q in e.lower() or q in (gd.name(fid) or '').lower():
+                    out.append({'key': gd.key(fid), 'edid': e, 'name': gd.name(fid), 'type': rec.tag})
+                    if len(out) >= limit * 4:
+                        break
+            out.sort(key=lambda r: (not r['edid'].lower().startswith(q), len(r['edid'])))
+        return {'records': out[:max(1, min(300, int(limit)))]}
+
+    def x_get_record(self, key):
+        s = self.srv
+        r = s.record(key)
+        keep = {k: r[k] for k in ('key', 'type', 'edid', 'name', 'plugin', 'model', 'versions', 'placeable') if k in r}
+        if r.get('plain'):
+            keep['editable'] = True
+            keep['fields'] = [{'path': f['path'], 'label': f.get('label'), 'kind': f['kind'], 'value': f.get('value')}
+                              for f in r['plain']]
+        else:
+            keep['editable'] = False
+            keep['raw_fields'] = [{'tag': f['tag'], 'value': f['value']} for f in r.get('fields', [])][:80]
+        return keep
+
+    def x_new_record(self, edid, set=None, **kw):
+        s = self.srv
+        frm = kw['from']
+        if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,199}', edid or ''):
+            raise ValueError('An editor ID is letters, digits and _ only, starting with a letter.')
+        if s._edid_taken(edid):
+            raise ValueError('%s is taken: editor IDs are one a record.' % edid)
+        return s.record_new({'from': frm, 'set': dict(set or {}, EDID=edid)})
+
+    def x_edit_record(self, key, set):
+        return self.srv.record_edit({'key': key, 'set': set})
+
+    def x_place_objects(self, items, place=None):
+        place = self._place(place)
+        got = self.srv.place({'label': 'Place %d' % len(items) if len(items) > 1 else 'Place', 'cell': place, 'items': [
+            {'base': it['base'], 'p': [float(it['x']), float(it['y']), float(it['z']), _deg(it.get('rx')), _deg(it.get('ry')),
+                                       _deg(it.get('rz'))], 's': float(it.get('scale') or 1)} for it in items]})
+        self.shown = got.get('keys', [])
+        return {'placed': got.get('keys', []), 'unsaved': got.get('edits')}
+
+    def x_move_objects(self, moves):
+        s = self.srv
+        changes = []
+        for m in moves:
+            cur = s.ED.get(m['ref']) or (s._game_state(m['ref']) if not m['ref'].startswith('+') else None)
+            if cur is None:
+                raise ValueError('%s isn\'t a placed thing.' % m['ref'])
+            p = list(cur['p'])
+            for n, k in enumerate(('x', 'y', 'z')):
+                if m.get(k) is not None:
+                    p[n] = float(m[k])
+            for n, k in enumerate(('rx', 'ry', 'rz')):
+                if m.get(k) is not None:
+                    p[3 + n] = _deg(m[k])
+            changes.append({'key': m['ref'], 'p': p, 's': float(m['scale']) if m.get('scale') is not None else cur.get('s', 1)})
+        out = s.edit({'label': 'Move %d' % len(changes) if len(changes) > 1 else 'Move', 'changes': changes})
+        self.shown = [m['ref'] for m in moves]
+        return {'moved': len(changes), 'unsaved': out['edits']}
+
+    def x_delete_objects(self, refs):
+        out = self.srv.edit({'label': 'Delete %d' % len(refs) if len(refs) > 1 else 'Delete',
+                             'changes': [{'key': k, 'removed': True} for k in refs]})
+        return {'deleted': len(refs), 'unsaved': out['edits']}
+
+    def x_new_interior(self, name, edid=None, style=None):
+        s = self.srv
+        body = {'name': name, 'edid': edid}
+        if style and ':' in style:
+            body['like'] = style
+        elif style:
+            body['style'] = style
+        r = s.new_place(body)
+        self.cell = r['key']
+        _show(self, r['key'], [])
+        return {'key': r['key'], 'unsaved': r['edits']}
+
+    def x_link_doors(self, a, b):
+        s = self.srv
+
+        def arrive(k):
+            st = s.ED.get(k) or s._game_state(k)
+            base = st.get('base') if k.startswith('+') else s.GD.key(s._base_of(k))
+            p = st['p']
+            h = p[5] + s.door_front(base)
+            return [p[0] + 100 * math.sin(h), p[1] + 100 * math.cos(h), p[2], 0.0, 0.0, round(h % (2 * math.pi), 4)]
+        return s.link_doors({'a': {'key': a, 'arrive': arrive(a)}, 'b': {'key': b, 'arrive': arrive(b)}})
+
+    def x_generate_navmesh(self, place=None, around=False):
+        r = self.srv.navmesh_generate({'cell': self._place(place), 'around': bool(around)})
+        if r.get('preview'):
+            raise ValueError(r.get('why') or 'Those cells have the game\'s own navmesh: replacing it can\'t be done yet.')
+        return {'cells': [v['cell'] for v in r['navmeshes']], 'stats': r['stats'], 'unsaved': r.get('edits')}
+
+    def x_list_scripts(self, query=''):
+        import scripts
+        got = scripts.listing(query or '', limit=300)
+        return got
+
+    def x_read_script(self, name):
+        import scripts
+        return scripts.read(name)
+
+    def x_write_script(self, name, text):
+        import scripts
+        try:
+            return self.srv.script_post('/api/script/compile', {'name': name, 'text': text})
+        except scripts.ScriptError as e:
+            raise ValueError(str(e))
+
+    def x_get_attached_scripts(self, key):
+        return self.srv.vmad_get(key)
+
+    def x_set_attached_scripts(self, key, vmad):
+        return self.srv.vmad_set({'key': key, 'vmad': vmad})
+
+    def x_list_changes(self):
+        return self.srv.changes_list()
+
+    def x_undo_last_change(self):
+        s = self.srv
+        if not s.ED.undo:
+            raise ValueError('Nothing to undo.')
+        label = s.ED.undo[-1][0]
+        if not label.startswith(MARK + self.name + ':'):
+            raise ValueError('The last change is the user\'s or another agent\'s (%s): it is theirs to undo.' % label)
+        return s.undo_redo('undo')
+
+    def x_show_user(self, place=None, refs=None):
+        _show(self, self._place(place), refs or [])
+        return {'shown': True}
+
+
+def _show(agent, place, refs):
+    _note({'agent': agent.name, 'tool': 'show_user', 'title': 'Show', 'text': '', 'cell': place, 'refs': list(refs)[:60],
+           'changed': False})
+
+
+# ------------------------------------------------------------------ JSON-RPC
+def _result(mid, result):
+    return {'jsonrpc': '2.0', 'id': mid, 'result': result}
+
+
+def _error(mid, code, message):
+    return {'jsonrpc': '2.0', 'id': mid, 'error': {'code': code, 'message': message}}
+
+
+def handle(srv, msg, session):
+    """One JSON-RPC message -> its answer (None for a notification), or (answer, session id) for initialize."""
+    if not isinstance(msg, dict) or msg.get('jsonrpc') != '2.0':
+        return _error(None, -32600, 'Not a JSON-RPC 2.0 message.')
+    mid, method, params = msg.get('id'), msg.get('method'), msg.get('params') or {}
+    if method is None or mid is None:
+        return None
+    sess = STATE['sessions'].get(session) if session else None
+    if method == 'initialize':
+        want = params.get('protocolVersion')
+        info = params.get('clientInfo') or {}
+        name = re.sub(r'[^\w .()-]', '', str(info.get('name') or 'agent'))[:40] or 'agent'
+        sid = session or uuid.uuid4().hex
+        with STATE['lock']:
+            STATE['sessions'][sid] = {'agent': Agent(srv, name), 'name': name}
+        return _result(mid, {'protocolVersion': want if want in PROTOCOLS else PROTOCOLS[0],
+                             'capabilities': {'tools': {'listChanged': False}},
+                             'serverInfo': {'name': SERVER_NAME, 'title': 'Skyforge', 'version': srv.VERSION},
+                             'instructions': INSTRUCTIONS}), sid
+    if method == 'ping':
+        return _result(mid, {})
+    if method == 'tools/list':
+        return _result(mid, {'tools': TOOLS})
+    if method in ('prompts/list',):
+        return _result(mid, {'prompts': []})
+    if method in ('resources/list', 'resources/templates/list'):
+        return _result(mid, {'resources': [], 'resourceTemplates': []})
+    if method == 'tools/call':
+        if sess is None:
+            with STATE['lock']:
+                sess = STATE['sessions'].setdefault(session or 'default', {'agent': Agent(srv, 'agent'), 'name': 'agent'})
+        agent = sess['agent']
+        tool, args = params.get('name'), params.get('arguments') or {}
+        if tool not in TOOL_NAMES:
+            return _error(mid, -32602, 'There is no tool called %s.' % tool)
+        if srv.GD is None or srv.STATE.get('loading'):
+            return _result(mid, {'content': [{'type': 'text', 'text': 'Skyforge is still loading the game: try again in a '
+                                                                      'few seconds.'}], 'isError': True})
+        with STATE['lock']:
+            c = STATE['clients'].setdefault(agent.name, {'calls': 0, 'last': 0})
+            c['calls'] += 1
+            c['last'] = time.time()
+            c['tool'] = tool
+            STATE['busy'] = {'agent': agent.name, 'tool': tool, 'title': _title(tool), 'since': time.time()}
+        try:
+            with srv._lock:
+                before = len(srv.ED.undo)
+                agent.shown = []
+                out = agent.call(tool, args)
+                # (each new Undo step marked as this agent's: "🤖 name: Place 3")
+                for n in range(before, len(srv.ED.undo)):
+                    label, states = srv.ED.undo[n]
+                    if not label.startswith(MARK):
+                        srv.ED.undo[n] = ('%s%s: %s' % (MARK, agent.name, label), states)
+                changed = len(srv.ED.undo) > before
+                if changed:
+                    srv.keep_recovery()
+                    label = srv.ED.undo[-1][0][len(MARK) + len(agent.name) + 2:]    # (the window adds the name)
+                    _note({'agent': agent.name, 'tool': tool, 'title': _title(tool), 'text': label, 'cell': agent.cell,
+                           'refs': list(agent.shown)[:60], 'changed': True})
+            return _result(mid, {'content': [{'type': 'text', 'text': json.dumps(out, ensure_ascii=False, indent=1,
+                                                                                  default=str)}], 'isError': False})
+        except Exception as e:                          # (a refusal, a wrong argument: said to the agent, not raised)
+            if isinstance(e, TypeError):
+                text = 'Wrong arguments for %s: %s' % (tool, e)
+            elif isinstance(e, KeyError):
+                text = 'Not found: %s' % e
+            else:
+                text = str(e) or e.__class__.__name__
+            return _result(mid, {'content': [{'type': 'text', 'text': text}], 'isError': True})
+        finally:
+            with STATE['lock']:
+                STATE['busy'] = None
+    return _error(mid, -32601, 'Method not found: %s' % method)
+
+
+def _title(tool):
+    return next((t['title'] for t in TOOLS if t['name'] == tool), tool)
+
+
+# ------------------------------------------------------------------ what agents did, for the user's window
+def _note(a):
+    a['t'] = time.time()
+    with STATE['lock']:
+        STATE['act_n'] += 1
+        a['n'] = STATE['act_n']
+        STATE['acts'] = (STATE['acts'] + [a])[-40:]
+
+
+def activity(since):
+    with STATE['lock']:
+        b = STATE['busy']
+        return {'n': STATE['act_n'], 'acts': [a for a in STATE['acts'] if a['n'] > since],
+                'busy': dict(b, secs=round(time.time() - b['since'])) if b else None}
+
+
+# ------------------------------------------------------------------ HTTP (Streamable HTTP, answered as JSON)
+def http(handler, srv, method):
+    """Answer GET/POST/DELETE /mcp for Skyforge's request handler."""
+    from urllib.parse import parse_qs, urlparse
+    st = settings()
+
+    def send(code, obj=None, extra=None):
+        body = json.dumps(obj, ensure_ascii=False).encode('utf-8') if obj is not None else b''
+        handler.send_response(code)
+        if obj is not None:
+            handler.send_header('Content-Type', 'application/json; charset=utf-8')
+        handler.send_header('Content-Length', str(len(body)))
+        handler.send_header('Cache-Control', 'no-store')
+        for k, v in (extra or {}).items():
+            handler.send_header(k, v)
+        handler.end_headers()
+        if body:
+            handler.wfile.write(body)
+
+    origin = handler.headers.get('Origin')
+    if origin and not re.match(r'^https?://(127\.0\.0\.1|localhost)(:\d+)?$', origin):
+        return send(403, _error(None, -32000, 'Requests from web pages are refused.'))
+    if not st['on']:
+        return send(403, _error(None, -32000, 'Coding agents are switched off: in Skyforge, Edit > Coding agents.'))
+    q = parse_qs(urlparse(handler.path).query)
+    given = (q.get('key') or [''])[0] or re.sub(r'^Bearer\s+', '', handler.headers.get('Authorization') or '')
+    if not st['key'] or not secrets.compare_digest(given, st['key']):
+        return send(401, _error(None, -32000, 'Wrong or missing key: copy the address from Edit > Coding agents.'))
+    if method == 'GET':
+        return send(405, None, {'Allow': 'POST, DELETE'})
+    session = handler.headers.get('Mcp-Session-Id')
+    if method == 'DELETE':
+        with STATE['lock']:
+            STATE['sessions'].pop(session, None)
+        return send(200, None)
+    n = int(handler.headers.get('Content-Length') or 0)
+    try:
+        msg = json.loads(handler.rfile.read(n).decode('utf-8') or 'null')
+    except ValueError:
+        return send(400, _error(None, -32700, 'Parse error.'))
+    if isinstance(msg, list):
+        out = [r for r in (handle(srv, m, session) for m in msg) if r is not None]
+        out = [r[0] if isinstance(r, tuple) else r for r in out]
+        return send(200, out) if out else send(202, None)
+    r = handle(srv, msg, session)
+    if r is None:
+        return send(202, None)
+    if isinstance(r, tuple):
+        r, sid = r
+        return send(200, r, {'Mcp-Session-Id': sid})
+    return send(200, r)
+
+
+# ------------------------------------------------------------------ Claude Code, connected with one button
+# (MWWS's user, 2026-11-22: a command to paste in a terminal "NEVER WORKS FOR ME": Claude Code keeps the servers it
+# uses in ~/.claude.json, mcpServers; its own command writes them, and without it the file is written here, whole.)
+def _claude_json():
+    import os
+    return os.path.join(os.environ.get('CLAUDE_CONFIG_DIR') or os.path.expanduser('~'), '.claude.json')
+
+
+def claude_cli():
+    import os
+    import shutil
+    found = shutil.which('claude')
+    if found:
+        return found
+    h = os.path.expanduser('~')
+    for p in (os.path.join(os.environ.get('APPDATA') or '', 'npm', 'claude.cmd'), os.path.join(h, '.local', 'bin', 'claude.exe'),
+              os.path.join(h, '.local', 'bin', 'claude')):
+        if os.path.isabs(p) and os.path.isfile(p):
+            return p
+    return None
+
+
+def claude_code(addr):
+    """{'here': Claude Code on this PC, 'connected': 'yes' | 'old' (an earlier address) | 'no'}."""
+    import os
+    url = None
+    try:
+        with open(_claude_json(), encoding='utf-8') as f:
+            d = json.load(f)
+        url = ((d.get('mcpServers') or {}).get(SERVER_NAME) or {}).get('url')
+    except (OSError, ValueError, AttributeError):
+        pass
+    here = bool(claude_cli() or os.path.isfile(_claude_json()))
+    return {'here': here, 'connected': 'no' if not url else 'yes' if url == addr else 'old'}
+
+
+def connect_claude_code(addr):
+    """Give Claude Code Skyforge's address, for every folder."""
+    import os
+    import subprocess
+    if not addr:
+        raise ValueError('Tick "Let coding agents connect" first.')
+    cli = claude_cli()
+    if cli:
+        def run(*a):
+            return subprocess.run([cli] + list(a), capture_output=True, text=True, encoding='utf-8', errors='replace',
+                                  timeout=120, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        run('mcp', 'remove', '--scope', 'user', SERVER_NAME)
+        r = run('mcp', 'add', '--scope', 'user', '--transport', 'http', SERVER_NAME, addr)
+        if r.returncode != 0:
+            raise ValueError('Claude Code said: ' + ((r.stderr or '') + (r.stdout or '')).strip()[:300])
+    elif os.path.isfile(_claude_json()):
+        p = _claude_json()
+        try:
+            with open(p, encoding='utf-8') as f:
+                d = json.load(f)
+        except (OSError, ValueError) as e:
+            raise ValueError('Claude Code\'s settings file couldn\'t be read (%s): nothing was changed.' % e)
+        if not isinstance(d, dict):
+            raise ValueError('Claude Code\'s settings file isn\'t as expected: nothing was changed.')
+        import shutil
+        os.makedirs(home.BACKUPS, exist_ok=True)
+        shutil.copy2(p, os.path.join(home.BACKUPS, time.strftime('claude.json-%Y%m%d-%H%M%S')))
+        servers = d.get('mcpServers') if isinstance(d.get('mcpServers'), dict) else {}
+        servers[SERVER_NAME] = {'type': 'http', 'url': addr}
+        d['mcpServers'] = servers
+        tmp = p + '.skyforge-new'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(d, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, p)
+    else:
+        raise ValueError('Claude Code isn\'t on this PC yet.')
+    st = claude_code(addr)
+    if st['connected'] != 'yes':
+        raise ValueError('Claude Code took it, but its settings don\'t show Skyforge. Nothing else was changed.')
+    return st

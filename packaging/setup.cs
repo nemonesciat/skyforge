@@ -253,7 +253,8 @@ class SetupForm : Form
         Say("Making shortcuts…", 95);
         string exe = Path.Combine(target, Common.ExeName);
         Common.Shortcut(Common.StartMenuLink(), exe, target, "Make Skyrim Special Edition mods");
-        if (wantDesktop) Common.Shortcut(Common.DesktopLink(), exe, target, "Make Skyrim Special Edition mods");
+        Common.ShortcutAppId(Common.StartMenuLink());
+        if (wantDesktop) { Common.Shortcut(Common.DesktopLink(), exe, target, "Make Skyrim Special Edition mods"); Common.ShortcutAppId(Common.DesktopLink()); }
         else if (File.Exists(Common.DesktopLink()) && Common.ShortcutTarget(Common.DesktopLink()).StartsWith(target, StringComparison.OrdinalIgnoreCase))
             File.Delete(Common.DesktopLink());
 

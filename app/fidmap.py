@@ -159,9 +159,27 @@ def field(rtype, tag, b, fn, lstring=None):
         return _schema._ctda(b, fn)
     if spec in ('pldt', 'ptda'):            # (a package's location / target: a form only for some of their kinds)
         return _schema._typed_fid(b, fn, spec)
+    # (a perk's effects, field by field in order: EPFT says whether the EPFD after it holds a form)
+    if spec == 'prke':
+        _PERK['epft'] = None
+        return b
+    if spec == 'epft':
+        _PERK['epft'] = b[0] if b else None
+        return b
+    if spec == 'epfd':
+        if _PERK['epft'] in (4, 5) and len(b) == 4:
+            return _fids_at(b, AT0, fn)
+        if _PERK['epft'] == 7 and len(b) == 4:
+            return lstring(b, tag) if lstring else b
+        return b
+    if spec == 'perkdata':                  # (a quest stage's (8 bytes) or an ability's (4): the perk's own is 5)
+        return _fids_at(b, AT0, fn) if len(b) in (4, 8) else b
     if spec == 'lstring':
         return lstring(b, tag) if lstring else b
     raise Unknown(spec)
+
+
+_PERK = {'epft': None}
 
 
 def encode(fields):

@@ -40,15 +40,17 @@ async function readyToShare(){
     (S.edits && S.edits.dirty ? `<p class="note">${icon('warn')} There are unsaved changes: Save first, so the pack has them.</p>` : '') +
     (!info.author ? `<p class="note">${icon('info')} No author yet: File › Plugin details.</p>` : '') +
     `<label class="fld"><span>Version</span><input class="rel-v" value="1.0" style="width:90px"></label>` +
+    `<label class="fld"><span>Archive</span><span><input type="checkbox" class="rel-a" checked> Scripts, voices, meshes and textures in ${esc(info.name.replace(/\.es[plm]$/i, ''))}.bsa</span></label>` +
     `<p class="note">Pack it makes a zip for mod managers (the plugin, its SEQ, voice files and your scripts), a readme and text for the Nexus page, in Skyforge's releases folder.</p>`;
   const got = await dialog({title: 'Get ready to share', body, width: 520, buttons: [['Close', null],
-    ['Plugin details…', 'details'], ['Pack it', b => ({version: b.querySelector('.rel-v').value.trim() || '1.0'}), true]]});
+    ['Plugin details…', 'details'], ['Pack it', b => ({version: b.querySelector('.rel-v').value.trim() || '1.0', archive: b.querySelector('.rel-a').checked}), true]]});
   if (got === 'details') return pluginDetails();
   if (!got) return;
   const r = await busy('Packing ' + info.name, () => post('/api/release/pack', got));
   if (r.error) return fail(r.error);
   await dialog({title: 'Packed', width: 520, body: `<p>${r.files.length} file${r.files.length === 1 ? '' : 's'} in <span class="mono">${esc(r.zip)}</span></p>` +
     `<ul class="rel-files">${r.files.map(f => `<li class="mono">${esc(f)}</li>`).join('')}</ul>` +
+    (r.archived && r.archived.length ? `<p class="note">${icon('cube')} In the archive: ${r.archived.length} file${r.archived.length === 1 ? '' : 's'}${r.archive && !r.archive.compressed ? ' (not compressed: the lz4 package is missing)' : ''}.</p>` : '') +
     (r.missing_scripts.length ? `<p class="note">${icon('info')} Not packed (the game's own, or not compiled here): ${r.missing_scripts.map(esc).join(', ')}</p>` : '') +
     `<p class="note">readme.txt and nexus.txt (paste it into the Nexus description) are beside it.</p>`,
     buttons: [['Copy the folder\'s path', () => copyText(r.folder, 'the folder')], ['OK', true, true]]});

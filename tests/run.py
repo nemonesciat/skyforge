@@ -124,7 +124,11 @@ def test_fidmap_knows_every_field():
     for rec, _ in p.walk():
         if rec.tag in fidmap.LAYOUTS:
             for tag, b in tes4.iter_subrecords(p.data(rec)):
-                assert fidmap.field(rec.tag, tag, b, lambda v: v) is not None
+                try:
+                    assert fidmap.field(rec.tag, tag, b, lambda v: v) is not None
+                except fidmap.Unknown as e:
+                    # (a perk's script fragments aren't read yet: such a perk is refused at Save, said in words)
+                    assert rec.tag == 'PERK' and tag == 'VMAD' and 'fragments' in str(e), (rec.tag, tag, e)
 
 
 def test_save_round_trip():
@@ -1207,6 +1211,86 @@ def test_package_changes_round_trip():
         p_.close()
 
 
+def test_story_manager_lay_back():
+    """Every Story Manager node of the game's own plugins (SMBN, SMQN, SMEN) lays back byte for byte: its shown
+    values laid over it give the same fields."""
+    import schema
+    data = game().data_dir
+    seen = {}
+    for name in gamedata.official_plugins(data):
+        p = tes4.PluginFile(os.path.join(data, name))
+        try:
+            for rec, _grp in p.walk():
+                if rec.tag not in ('SMBN', 'SMQN', 'SMEN'):
+                    continue
+                fields = list(tes4.iter_subrecords(p.data(rec)))
+                shown = schema.decode(rec.tag, fields, lambda v: '', lambda v: '%08X' % v, lambda t, b: tes4.zstr(b))
+                back = schema.apply(rec.tag, fields, {s['path']: s['value'] for s in shown},
+                                    lambda k: int(k, 16) if k else 0, lambda t: t.encode() + b'\0')
+                assert back == fields, (name, rec.tag, hex(rec.formid))
+                seen[rec.tag] = seen.get(rec.tag, 0) + 1
+        finally:
+            p.close()
+    assert seen.get('SMBN') and seen.get('SMQN') and seen.get('SMEN'), seen
+    # (quests to run: MNAM comes with its flag and goes with it)
+    f = [('EDID', b'X\0'), ('PNAM', bytes(4)), ('SNAM', bytes(4)), ('CITC', bytes(4)), ('DNAM', bytes(4)),
+         ('XNAM', bytes(4)), ('QNAM', bytes(4))]
+    on = schema.apply('SMQN', f, {'DNAM.qflags': 4, 'MNAM.run': 3}, int, str.encode)
+    assert [t for t, _b in on] == ['EDID', 'PNAM', 'SNAM', 'CITC', 'DNAM', 'XNAM', 'MNAM', 'QNAM'] and on[6][1] == struct.pack('<I', 3)
+    assert schema.apply('SMQN', on, {'DNAM.qflags': 0}, int, str.encode) == f
+    print('    %s' % ', '.join('%d %s' % (n, t) for t, n in sorted(seen.items())))
+
+
+def test_story_manager_round_trip():
+    """A quest node given a quest, made random and its first quest's hours changed: the Story Manager tree shows it
+    before Save; saved and read back, the node has them and its place in the tree and conditions are as they were."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    edid_of = {}
+    for f in g.forms:
+        edid_of.setdefault(g.edid(f), f)
+    node, quest = edid_of['WICraftItemNode'], edid_of['MS13']
+    plain = lambda f: {i['path']: i for i in server.record_plain(f)}
+    p = plain(node)
+    rows = [{'quest': r['quest'][0], 'flags': r['flags'], 'hours': r['hours']} for r in p['NNAM']['value']]
+    assert rows and g.key(quest) not in [r['quest'] for r in rows]
+    before = [(t, b) for t, b in server._global_fields(node) if t not in ('DNAM', 'QNAM', 'NNAM', 'FNAM', 'RNAM')]
+    rows[0]['hours'] = 36.5
+    rows.append({'quest': g.key(quest), 'flags': None, 'hours': None})
+    server.record_edit({'key': g.key(node), 'set': {'NNAM': rows, 'DNAM.flags': p['DNAM.flags']['value'] | 1}})
+    assert len(server.ED.undo) == 1                          # (one Undo)
+
+    def find(ns, k):
+        for n in ns:
+            if n['key'] == k:
+                return n
+            got = find(n['children'], k)
+            if got:
+                return got
+    t = server.story_tree()
+    shown = find(t['top'], g.key(node))
+    assert shown and shown['quests'][-1][0] == g.key(quest) and shown['flags'] & 1
+    assert any(n['type'] == 'SMEN' for n in t['top'])
+    espwrite.Writer(g, server.ED, 'Story.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p_.path for p_ in g.plugins] + [os.path.join(out, 'Story.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    assert g2.forms[node][0] == len(g2.plugins) - 1
+    p2 = plain(node)
+    got = [(r['quest'][0], r['hours']) for r in p2['NNAM']['value']]
+    assert got[-1] == (g.key(quest), None) and got[0][1] == 36.5 and len(got) == len(rows)
+    assert p2['DNAM.flags']['value'] & 1
+    assert [(t, b) for t, b in server._global_fields(node) if t not in ('DNAM', 'QNAM', 'NNAM', 'FNAM', 'RNAM')] == before
+    for p_ in g2.plugins:
+        p_.close()
+
+
 def test_changes_list():
     """The Changes panel: a moved thing, a placed one, a changed record, a new record and a line of dialogue are each
     listed in their group; taking one back is one Undo and it leaves the list."""
@@ -1276,6 +1360,45 @@ def test_health_check():
         p.close()
 
 
+def test_bsa_write():
+    """bsawrite's name hash and table layout match the game's own archives (every folder and file of Skyrim -
+    Meshes0.bsa), and an archive written from Footprints.bsa's files, compressed and not, reads back exactly."""
+    import mmap
+    import tempfile
+    import bsa
+    import bsawrite
+    data = game().data_dir
+    with open(os.path.join(data, 'Skyrim - Meshes0.bsa'), 'rb') as fh:
+        mm = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+        _m, _v, off, _fl, nf, _nfi, _dl, fl, _t = struct.unpack_from('<4sIIIIIIII', mm, 0)
+        pos, hashes = off + 24 * nf, []
+        for i in range(nf):
+            h, cnt, _z, foff = struct.unpack_from('<QIIQ', mm, off + 24 * i)
+            assert foff - fl == pos
+            ln = mm[pos]
+            assert bsawrite.tes_hash(mm[pos + 1:pos + ln].decode('cp1252'), True) == h
+            pos += 1 + ln
+            for _ in range(cnt):
+                hashes.append(struct.unpack_from('<Q', mm, pos)[0])
+                pos += 16
+        for h in hashes:
+            j = mm.find(b'\0', pos)
+            assert bsawrite.tes_hash(mm[pos:j].decode('cp1252')) == h
+            pos = j + 1
+        mm.close()
+    src = bsa.Archive(os.path.join(data, 'Footprints.bsa'))
+    files = {k: src.read(k) for k in src.files}
+    src.close()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    for comp in (True, False):
+        path = os.path.join(out, 'x%d.bsa' % comp)
+        bsawrite.write(path, files, compress=comp)
+        a = bsa.Archive(path)
+        assert set(a.files) == set(files) and all(a.read(k) == files[k] for k in files)
+        a.close()
+    print('    %d names hashed as the game does' % len(hashes))
+
+
 def test_plugin_details_and_pack():
     """Plugin details go into the header at Save; Get ready to share packs the plugin with its SEQ and voice files
     (laid out as in Data), a readme saying what it adds, and Nexus text; nothing is written into Data."""
@@ -1297,9 +1420,22 @@ def test_plugin_details_and_pack():
     assert info['author'] == 'Test Author' and info['description'] == 'A line for Lydia.'
     assert info['new'].get('INFO') == 1 and info['masters'] == ['Skyrim.esm']
     rel = os.path.join(out, 'rel')
-    got = release.pack(out, 'Share.esp', '1.2', out_dir=rel)
-    names = zipfile.ZipFile(got['zip']).namelist()
+    loose = release.pack(out, 'Share.esp', '1.2', out_dir=rel, archive=False)
+    names = zipfile.ZipFile(loose['zip']).namelist()
     assert 'Share.esp' in names and 'SEQ/Share.seq' in names and any(n.startswith('Sound/Voice/Share.esp/') for n in names), names
+    # (as mods ship: the voice files in Share.bsa, which the game loads by its name; the plugin and SEQ beside it)
+    import bsa
+    got = release.pack(out, 'Share.esp', '1.2', out_dir=rel)
+    z = zipfile.ZipFile(got['zip'])
+    names = z.namelist()
+    assert 'Share.esp' in names and 'SEQ/Share.seq' in names and 'Share.bsa' in names, names
+    assert not any(n.startswith('Sound/') for n in names) and got['archived'] and not os.path.exists(os.path.join(rel, 'Share.bsa'))
+    arc = os.path.join(out, 'Share-read.bsa')
+    open(arc, 'wb').write(z.read('Share.bsa'))
+    a = bsa.Archive(arc)
+    voice = [p for p in a.files if p.startswith(r'sound\voice\share.esp' + '\\')]
+    assert voice and all(a.read(p)[:4] == b'RIFF' for p in voice), list(a.files)[:4]
+    a.close()
     readme = open(os.path.join(rel, 'readme.txt'), encoding='utf-8').read()
     assert 'Version 1.2 by Test Author' in readme and '1 line of dialogue' in readme and 'Skyrim.esm' in readme
     assert '[b]Requirements[/b]' in open(os.path.join(rel, 'nexus.txt'), encoding='utf-8').read()
@@ -1593,6 +1729,160 @@ def test_navmesh_outside():
     assert sorted(joined) == [2, 2, 2, 2, 3, 3, 3, 3, 4], joined
     for p in g2.plugins:
         p.close()
+
+
+def test_mcp_agent():
+    """A coding agent through the MCP handler: initialize, the tool list, a new interior, things placed in it (one
+    Undo, marked with the agent's name), a refusal said as an error result, and undo_last_change taking back only the
+    agent's own step."""
+    import json
+    import math
+    import tempfile
+    import edits
+    import home
+    import mcpserver
+    import server
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED = g, edits.Edits()
+    r, sid = mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+                                       'params': {'protocolVersion': '2025-06-18', 'clientInfo': {'name': 'tester'}}}, None)
+    assert r['result']['serverInfo']['name'] == 'skyforge'
+    names = {t['name'] for t in mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}, sid)['result']['tools']}
+    assert {'place_objects', 'generate_navmesh', 'write_script', 'undo_last_change'} <= names
+
+    def call(tool, **a):
+        res = mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': tool, 'arguments': a}}, sid)['result']
+        return res['isError'], res['content'][0]['text']
+    err, text = call('new_interior', name='Agent Room')
+    assert not err, text
+    err, text = call('place_objects', items=[{'base': 'Skyrim.esm:0132FD', 'x': 0, 'y': 0, 'z': 0, 'rz': 90}])
+    assert not err and json.loads(text)['placed'], text
+    assert server.ED.undo[-1][0] == mcpserver.MARK + 'tester: Place'
+    k = json.loads(text)['placed'][0]
+    assert abs(server.ED.new[k]['p'][5] - math.pi / 2) < 1e-4
+    err, text = call('place_objects', items=[{'base': 'Skyrim.esm:FFFFFF', 'x': 0, 'y': 0, 'z': 0}])
+    assert err                                           # (a refusal: an error result, nothing changed)
+    server.ED.apply('The user\'s own', {'@Skyrim.esm:0165A8': {'edid': 'X', 'name': 'X'}})
+    err, text = call('undo_last_change')
+    assert err and 'user' in text
+    server.ED.do_undo()
+    err, text = call('undo_last_change')
+    assert not err and k not in server.ED.new
+
+
+def test_races_and_perks_lay_back():
+    """Every race and perk of the game's own plugins lays back byte for byte (their shown values laid over them give
+    the same fields), and copies into a plugin (only the perks with script fragments refused)."""
+    import fidmap
+    import schema
+    data = game().data_dir
+    seen, refused = {}, 0
+
+    def back(x):
+        if x['kind'] == 'fids':
+            return [k for k, _n in x['value']]
+        if x['kind'] == 'perkfx':
+            return [{k: (v[0] if k in ('quest', 'ability', 'form') else v) for k, v in r.items()} for r in x['value']]
+        return x['value']
+    for name in gamedata.official_plugins(data):
+        p = tes4.PluginFile(os.path.join(data, name))
+        try:
+            for rec, _grp in p.walk():
+                if rec.tag not in ('RACE', 'PERK') or rec.flags & tes4.DELETED:
+                    continue
+                fields = list(tes4.iter_subrecords(p.data(rec)))
+                text = lambda t, b: ('L%d' % struct.unpack('<I', b)[0]) if p.localized and len(b) == 4 else tes4.zstr(b)
+                shown = schema.decode(rec.tag, fields, lambda v: '', lambda v: '%08X' % v, text)
+                got = schema.apply(rec.tag, fields, {x['path']: back(x) for x in shown}, lambda k: int(k, 16) if k else 0,
+                                   lambda t: struct.pack('<I', int(t[1:])) if t.startswith('L') else t.encode('cp1252') + b'\0')
+                assert got == fields, (name, rec.tag, hex(rec.formid))
+                try:
+                    for t, b in fields:
+                        fidmap.field(rec.tag, t, b, lambda v: v, None)
+                except fidmap.Unknown:
+                    refused += 1
+                seen[rec.tag] = seen.get(rec.tag, 0) + 1
+        finally:
+            p.close()
+    assert seen.get('RACE', 0) > 200 and seen.get('PERK', 0) > 500 and refused <= 20, (seen, refused)
+    print('    %s; %d perks with script fragments not copied' % (', '.join('%d %s' % (n, t) for t, n in sorted(seen.items())), refused))
+
+
+def test_race_and_perk_round_trip():
+    """The Nord race given more health, a new ability and a skill bonus changed; Armsman's damage raised, its level
+    changed and an ability added: saved, read back as changed, everything else as it was."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    by = lambda e: next(f for f in g.forms if g.edid(f) == e)
+    nord, armsman, spell = by('NordRace'), by('Armsman00'), by('PerkMerchant')
+    plain = lambda f: {i['path']: i for i in server.record_plain(f)}
+    p = plain(nord)
+    server.record_edit({'key': g.key(nord), 'set': {'DATA.health': 75.0, 'DATA.boost0': 15,
+                                                    'SPLO': [k for k, _n in p['SPLO']['value']] + [g.key(spell)]}})
+    q = plain(armsman)
+    fx = [{k: (v[0] if k in ('quest', 'ability', 'form') else v) for k, v in r.items()} for r in q['PRKE']['value']]
+    fx[0]['value'] = 1.5
+    fx.append({'type': 1, 'rank': 0, 'priority': 0, 'ability': g.key(spell)})
+    server.record_edit({'key': g.key(armsman), 'set': {'DATA.level': 5, 'PRKE': fx}})
+    espwrite.Writer(g, server.ED, 'RacePerk.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'RacePerk.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    p2, q2 = plain(nord), plain(armsman)
+    assert p2['DATA.health']['value'] == 75.0 and p2['DATA.boost0']['value'] == 15
+    assert g.key(spell) in [k for k, _n in p2['SPLO']['value']] and p2['DATA.mheight']['value'] == p['DATA.mheight']['value']
+    assert q2['DATA.level']['value'] == 5 and abs(q2['PRKE']['value'][0]['value'] - 1.5) < 1e-6
+    assert q2['PRKE']['value'][-1]['type'] == 1 and q2['PRKE']['value'][-1]['ability'][0] == g.key(spell)
+    assert q2['PRKE']['value'][0]['conds'] == q['PRKE']['value'][0]['conds'] and len(q2['CTDA']['value']) == len(q['CTDA']['value'])
+    for x in g2.plugins:
+        x.close()
+
+
+def test_voiced_line_and_lip():
+    """A new line for Lydia voiced with Windows' speech (one Undo, kept in the cache until Save); saved into a temporary
+    folder: its .wav is that speech, and with the Creation Kit's LipGenerator installed its .lip is made beside it.
+    A recording that isn't a 16-bit .wav is refused."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    import voice
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    home.HOME = out
+    server.GD, server.ED = g, edits.Edits()
+    server.dialogue_add({'npc': 'Skyrim.esm:0A2C8E', 'player': 'Ready?', 'says': 'I am sworn to carry your burdens.'})
+    ik = next(k[1:] for k, e in server.ED.records.items() if e.get('_type') == 'INFO')
+    got = server.voice_set({'info': ik, 'n': 1, 'female': True})
+    assert got['voiced'] == [1] and server.ED.undo[-1][0].startswith('Voice a line')
+    try:
+        server.voice_set({'info': ik, 'n': 1, 'wav': 'bm90IGEgd2F2'})
+        raise AssertionError('a file that is no wav was taken')
+    except voice.VoiceError:
+        pass
+    w = espwrite.Writer(g, server.ED, 'Voiced.esp', out)
+    w.write()
+    wavs = [os.path.join(r, f) for r, _d, fs in os.walk(os.path.join(out, 'Sound')) for f in fs if f.endswith('.wav')]
+    assert wavs, 'no voice file written'
+    b = open(wavs[0], 'rb').read()
+    src = server.ED.records['%' + ik]['_voice']['1']
+    assert voice.check_wav(b)[0] == voice.RATE and b == open(src, 'rb').read() and any(b[44:])   # (the speech, not silence)
+    if voice.lip_tool(os.path.dirname(g.data_dir)):
+        lip = wavs[0][:-4] + '.lip'
+        assert os.path.isfile(lip) and open(lip, 'rb').read()[:4] == bytes([1, 0, 0, 0]), w.warnings
+    else:
+        print('    (no LipGenerator here: lip files not checked)')
 
 
 def test_play_here_start_settings():

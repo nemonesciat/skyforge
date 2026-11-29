@@ -1,7 +1,7 @@
 // ---------- records in plain fields: items, leveled lists, recipes, containers (schema.py) ----------
 // The Record panel shows the record's fields in words, each one changed where it stands: one Undo a change, saved
 // into your plugin as an override with Save. A form field (an enchantment, a list's item) takes the record picked
-// in the Object Window. Revert puts the record back as the game has it.
+// through a search box (pickRecord: only the kinds the field takes). Revert puts the record back as the game has it.
 function pickedRecord(){
   const tr = $('obj-list') && $('obj-list').querySelector('tr.on');
   return tr ? {key: tr.dataset.key, name: (tr.cells[1] && tr.cells[1].textContent) || tr.cells[0].textContent} : null;
@@ -10,6 +10,71 @@ function needPicked(){
   const p = pickedRecord();
   if (!p) toast('Pick a record in the Object Window first, then use it here');
   return p;
+}
+
+// ---------- a record field's search box: type a few letters, pick one (only records of the kinds the field takes) ----------
+const ITEM_TYPES = ['WEAP', 'ARMO', 'AMMO', 'MISC', 'ALCH', 'INGR', 'BOOK', 'KEYM', 'SLGM', 'SCRL', 'LIGH', 'LVLI', 'APPA'];
+const FIELD_TYPES = {
+  '*': {KWDA: ['KYWD'], CNTO: ITEM_TYPES, SPLO: ['SPEL', 'SHOU', 'LVSP'], PRKR: ['PERK'], PKID: ['PACK'], EITM: ['ENCH'],
+        ETYP: ['EQUP'], SNAM: ['FACT'], INAM: ['LVLI'], TPLT: ['NPC_', 'LVLN'], CNAM: ['CLAS']},
+  NPC_: {RNAM: ['RACE'], CNAM: ['CLAS'], VTCK: ['VTYP'], DOFT: ['OTFT'], SOFT: ['OTFT'], WNAM: ['ARMO'], ZNAM: ['CSTY'],
+         CRIF: ['FACT'], INAM: ['LVLI'], HCLF: ['CLFM'], TPLT: ['NPC_', 'LVLN'], SNAM: ['FACT'], ATKR: ['RACE']},
+  OTFT: {INAM: ['ARMO', 'LVLI']}, LVLI: {LVLO: ITEM_TYPES}, LVLN: {LVLO: ['NPC_', 'LVLN']}, LVSP: {LVLO: ['SPEL', 'LVSP']},
+  COBJ: {CNAM: ITEM_TYPES, BNAM: ['KYWD'], CNTO: ITEM_TYPES}, CONT: {CNTO: ITEM_TYPES},
+  ARMO: {RNAM: ['RACE'], EITM: ['ENCH']}, WEAP: {EITM: ['ENCH']},
+  PERK: {NNAM: ['PERK']},
+  RACE: {WNAM: ['ARMO'], VTCK: ['VTYP'], HCLF: ['CLFM'], DNAM: ['ARMO'], RNAM: ['RACE'], NAM8: ['RACE']},
+};
+function fieldTypes(rtype, path){
+  const top = path.split('.')[0];
+  const t = (FIELD_TYPES[rtype] || {})[top] || FIELD_TYPES['*'][top];
+  return t && t.length ? t : null;
+}
+// pickRecord(anchor element, [types] or null, title) -> a record key, or null
+function pickRecord(anchor, types, title){
+  return new Promise(done => {
+    document.querySelectorAll('.pick-pop').forEach(x => x.remove());
+    const pop = document.createElement('div');
+    pop.className = 'pick-pop';
+    const kinds = types ? types.map(t => typeof otLabel === 'function' ? otLabel(t).name : t).join(', ') : '';
+    pop.innerHTML = `<div class="pk-t">${esc(title || 'Pick a record')}${kinds && kinds.toLowerCase() !== (title || '').toLowerCase() ? ` <em>${esc(kinds)}</em>` : ''}</div>` +
+      `<input class="dlg-in" placeholder="Type a name or editor ID" spellcheck="false"><div class="pk-list"></div>`;
+    document.body.appendChild(pop);
+    const r = anchor.getBoundingClientRect(), w = 340;
+    pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left - w + r.width)) + 'px';
+    pop.style.top = (r.bottom + 330 < innerHeight ? r.bottom + 4 : Math.max(8, r.top - 334)) + 'px';
+    const input = pop.querySelector('input'), list = pop.querySelector('.pk-list');
+    let rows = [], at = 0, timer = null, seq = 0;
+    const picked = pickedRecord();
+    const close = v => { pop.remove(); removeEventListener('pointerdown', outside, true); done(v); };
+    const outside = e => { if (!pop.contains(e.target)) close(null); };
+    const draw = () => {
+      list.innerHTML = rows.length ? rows.map((x, n) => `<div class="pk-r${n === at ? ' on' : ''}" data-n="${n}"><b>${esc(x.name || x.edid)}</b>` +
+        `<span>${esc(x.name ? x.edid : '')}${!x.type || (types && types.length === 1) ? '' : ' · ' + esc(x.type)}${x.plugin === 'new' ? ' · new' : ''}</span></div>`).join('')
+        : `<div class="pk-none">${input.value ? 'Nothing found' : 'Type to search'}</div>`;
+      for (const el of list.querySelectorAll('.pk-r')) el.onclick = () => close(rows[+el.dataset.n].key);
+      const on = list.querySelector('.pk-r.on'); if (on) on.scrollIntoView({block: 'nearest'});
+    };
+    const search = async () => {
+      const n = ++seq;
+      const got = await get('/api/find?q=' + encodeURIComponent(input.value) + (types ? '&types=' + types.join(',') : '') + '&limit=60').catch(() => []);
+      if (n !== seq) return;
+      rows = got; at = 0;
+      // (the one picked in the Object Window first, while nothing's typed)
+      if (picked && !input.value && !rows.some(x => x.key === picked.key)) rows.unshift({key: picked.key, name: picked.name, edid: 'picked in the Object Window', type: ''});
+      draw();
+    };
+    input.oninput = () => { clearTimeout(timer); timer = setTimeout(search, 120); };
+    input.onkeydown = e => {
+      if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); close(null); }
+      else if (e.key === 'ArrowDown'){ e.preventDefault(); at = Math.min(rows.length - 1, at + 1); draw(); }
+      else if (e.key === 'ArrowUp'){ e.preventDefault(); at = Math.max(0, at - 1); draw(); }
+      else if (e.key === 'Enter'){ e.preventDefault(); if (rows[at]) close(rows[at].key); }
+    };
+    setTimeout(() => addEventListener('pointerdown', outside, true), 0);
+    input.focus();
+    if (types) search(); else draw();
+  });
 }
 
 // (field kinds drawn by other files: quests.js's stages, objectives, aliases: fn(el, field, record, send1, redraw))
@@ -28,6 +93,8 @@ function recordPlain(box, r){
   };
   const draw = () => {
     const rows = r.plain.map((f, n) => {
+      // (r.only: just these fields, by path or its first part, as the character sheet's tabs show them)
+      if (r.only && !r.only.includes(f.path) && !r.only.includes(f.path.split('.')[0])) return '';
       const id = `data-n="${n}"`;
       if (f.kind === 'text') return `<div class="rp-row${f.long ? ' long' : ''}"><span>${esc(f.label)}</span>` +
         (f.long ? `<textarea ${id} rows="4">${esc(f.value)}</textarea>` : `<input ${id} value="${esc(f.value)}">`) + `</div>`;
@@ -36,11 +103,11 @@ function recordPlain(box, r){
       if (f.kind === 'flags') return `<div class="rp-row flags"><span>${esc(f.label)}</span><div class="rp-flags">${f.choices.map(([v, l]) => `<label><input type="checkbox" ${id} data-bit="${v}" ${(f.value & v) ? 'checked' : ''}>${esc(l)}</label>`).join('')}</div></div>`;
       if (f.kind === 'fid') return `<div class="rp-row"><span>${esc(f.label)}</span><div class="rp-fid">` +
         (f.value ? `<a data-go="${esc(f.value)}" title="${esc(f.value)}">${esc(f.name || f.value)}</a>` : '<em>none</em>') +
-        `<button class="ib" ${id} data-act="pick" title="Use the record picked in the Object Window">${icon('pin')}</button>` +
+        `<button class="ib" ${id} data-act="pick" title="Choose: search for one">${icon('search')}</button>` +
         (f.value ? `<button class="ib" ${id} data-act="clear" title="Clear">${icon('x')}</button>` : '') + `</div></div>`;
       if (f.kind === 'fids') return `<div class="rp-row long"><span>${esc(f.label)}</span><div class="rp-chips">` +
         f.value.map(([k, nm], j) => `<span class="chip"><a data-go="${esc(k)}">${esc(nm || k)}</a><button class="ib" ${id} data-act="rm" data-j="${j}">${icon('x')}</button></span>`).join('') +
-        `<button class="ib" ${id} data-act="add" title="Add the record picked in the Object Window">${icon('plus')}</button></div></div>`;
+        `<button class="ib" ${id} data-act="add" title="Add one: search for it">${icon('plus')}</button></div></div>`;
       if (RP_KINDS[f.kind]) return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length || ''}</em></span><div class="rp-x" ${id}></div></div>`;
       if (f.kind === 'conds') return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length || ''}</em></span><div class="rp-conds" ${id}></div></div>`;
       // (a list entry is two lines: what it is, across the card, with its if and ×; then its numbers under short
@@ -54,7 +121,7 @@ function recordPlain(box, r){
             f.value.map((row, j) => `<tr><td>` + fc.map(([fcn]) => `<a data-go="${esc(row[fcn][0])}" title="${esc(row[fcn][1] || '')} · ${esc(row[fcn][0])}">${esc(row[fcn][1] || row[fcn][0])}</a>`).join(' · ') + `</td>` +
               `<td><input type="number" title="${esc(l)}" step="${k === 'float' ? 'any' : 1}" ${id} data-j="${j}" data-c="${c}" value="${k === 'float' ? +(+row[c]).toPrecision(7) : row[c]}"></td>` +
               `<td><button class="ib" ${id} data-act="rmrow" data-j="${j}" title="Take it out">${icon('x')}</button></td></tr>`).join('') +
-            `</table><button class="rp-add" ${id} data-act="addrow" title="Add the record picked in the Object Window">${icon('plus')} Add</button></div>`;
+            `</table><button class="rp-add" ${id} data-act="addrow" title="Add one: search for it">${icon('plus')} Add</button></div>`;
         }
         return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length}</em></span><table class="rp-list${fc.length ? ' two' : ''}">` +
           (nc.length ? `<tr>${nc.map(c => `<th title="${esc(c[1])}">${esc(c[1])}</th>`).join('')}<th></th></tr>` : '') +
@@ -65,12 +132,13 @@ function recordPlain(box, r){
             const nums = nc.length ? `<tr class="rp-nums">${nc.map(([c, l, k]) => `<td><input type="number" title="${esc(l)}" step="${k === 'float' ? 'any' : 1}" ${id} data-j="${j}" data-c="${c}" value="${k === 'float' ? +(+row[c]).toPrecision(7) : row[c]}"></td>`).join('')}<td>${fc.length ? '' : del}</td></tr>` : '';
             return name + nums + (r._open && r._open.has(n + ':' + j) ? `<tr class="rp-sub"><td colspan="${span + 1}"><div class="rp-conds" ${id} data-j="${j}"></div></td></tr>` : '');
           }).join('') +
-          `</table><button class="rp-add" ${id} data-act="addrow" title="Add the record picked in the Object Window">${icon('plus')} Add</button></div>`;
+          `</table><button class="rp-add" ${id} data-act="addrow" title="Add one: search for it">${icon('plus')} Add</button></div>`;
       }
       return '';
     }).join('');
     // (titled by the kind's name as the Object Window and the CK give it, the type code beside it)
     const kindName = typeof otLabel === 'function' ? otLabel(r.type).name : r.type;
+    if (r.bare){ box.innerHTML = `<div class="cb rp">${rows}</div>`; wire(); return; }
     box.innerHTML = `<div class="card"><h5>${icon('record')}${esc(kindName)}${kindName !== r.type ? ` <em>${esc(r.type)}</em>` : ''}${r.new ? ' · new' : r.changed ? ' · changed' : ''}</h5><div class="cb rp">${rows}` +
       `<div class="rp-acts"><button data-act="dup" title="A new record of your own, a copy of this one (Duplicate)">${icon('copy')} Duplicate</button>` +
       (r.new ? `<button data-act="del" title="Take this new record away">${icon('trash')} Delete</button>` :
@@ -125,13 +193,13 @@ function recordPlain(box, r){
           showEdits(got.edits); r.plain = got.plain; r.changed = false; return draw();
         }
         if (act === 'clear') return send1({[f.path]: ''}, 'Clear ' + f.label.toLowerCase());
-        if (act === 'pick'){ const p = needPicked(); if (p) send1({[f.path]: p.key}, f.label); return; }
+        if (act === 'pick'){ const k = await pickRecord(b, fieldTypes(r.type, f.path), f.label); if (k) send1({[f.path]: k}, f.label); return; }
         if (act === 'rm') return send1({[f.path]: f.value.filter((_x, j) => j !== +b.dataset.j).map(([k]) => k)}, 'Take out of ' + f.label.toLowerCase());
-        if (act === 'add'){ const p = needPicked(); if (p) send1({[f.path]: f.value.map(([k]) => k).concat([p.key])}, 'Add to ' + f.label.toLowerCase()); return; }
+        if (act === 'add'){ const k = await pickRecord(b, fieldTypes(r.type, f.path), 'Add to ' + f.label.toLowerCase()); if (k) send1({[f.path]: f.value.map(([x]) => x).concat([k])}, 'Add to ' + f.label.toLowerCase()); return; }
         if (act === 'rmrow') return send1({[f.path]: listValue(f).filter((_x, j) => j !== +b.dataset.j)}, 'Take out of ' + f.label.toLowerCase());
         if (act === 'addrow'){
-          const p = needPicked(); if (!p) return;
-          const row = Object.fromEntries(f.columns.map(([c, _l, k]) => [c, k === 'fid' ? p.key : f.path === 'EFID' ? 0 : 1]));
+          const pk = await pickRecord(b, f.path === 'EFID' ? ['MGEF'] : fieldTypes(r.type, f.path), 'Add to ' + f.label.toLowerCase()); if (!pk) return;
+          const row = Object.fromEntries(f.columns.map(([c, _l, k]) => [c, k === 'fid' ? pk : f.path === 'EFID' ? 0 : 1]));
           return send1({[f.path]: listValue(f).concat([row])}, 'Add to ' + f.label.toLowerCase());
         }
       };

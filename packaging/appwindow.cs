@@ -92,6 +92,14 @@ static class AppWindow
         return true;
     }
 
+    // Skyforge's windows get its own taskbar button (Common.BrandWindow), each once
+    static readonly HashSet<IntPtr> branded = new HashSet<IntPtr>();
+    public static void Brand(string exe)
+    {
+        foreach (var h in Windows(true))
+            if (!branded.Contains(h) && Common.BrandWindow(h, exe)) branded.Add(h);
+    }
+
     // Close Skyforge's window (quitting from the tray, or updating), the way its ✕ does.
     public static void Close()
     {

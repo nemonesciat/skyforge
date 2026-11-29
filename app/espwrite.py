@@ -219,6 +219,9 @@ class Writer:
         for _k, e in new:
             if not e['base'].startswith('+R'):          # (a new record's masters are the record's own)
                 need.add(self._owner(gd.from_key(e['base'])))
+        for _k, e in ed.refs.items():
+            if e.get('base') and not e['base'].startswith('+R'):     # (a reference given another base: Search and replace)
+                need.add(self._owner(gd.from_key(e['base'])))
         for _k, e in list(ed.refs.items()) + new:
             for k in vmad.keys_in(e.get('vmad')):       # (what a reference's scripts point at)
                 if not k.startswith('+'):
@@ -822,6 +825,8 @@ class Writer:
                 r = plugintree.Rec(rec.tag, rec.flags & ~tes4.COMPRESSED, self.local(g), head, b'')
                 self._ref_group(self._home_cell(gd.ref_cell[g], entry, rec.flags), persistent).kids.append(r)
                 self.byform[self.local(g)] = (r, None)
+            if entry.get('base'):           # (another base put in its place: Search and replace)
+                fields = [(t, struct.pack('<I', self._rec_fid(entry['base'])) if t == 'NAME' else b) for t, b in fields]
             rflags = r.flags | INITIALLY_DISABLED if entry.get('removed') else r.flags
             if persistent:
                 rflags |= tes4.PERSISTENT

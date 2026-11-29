@@ -42,6 +42,8 @@ import navmesh
 import navgen
 import mcpserver
 import voice
+import usage
+import useinfo
 import pngio
 import home
 import land
@@ -279,6 +281,7 @@ def load(names, active=None):
         _door_data()                        # (which doors suit which rooms, for Door to…)
         _types()                            # (records by type, for lists and search boxes)
         perk_entry_points()                 # (the perk sheet's entry points, learned from the game's perks)
+        usage.start(GD)                     # (Use info: who points at what, gathered in a thread of its own)
 
 
 # ---------- what the page asks for ----------
@@ -375,7 +378,10 @@ def cell_things(fid):
         e = ED.refs.get(key)
         if e:
             leads = bool(e['tel']) if 'tel' in e else r['leads']
-            out.append(thing(key, r['base'], e['p'], e['s'], 'removed' if e.get('removed') else 'moved', leads, ckey))
+            t = thing(key, _base_fid(e['base']) if e.get('base') else r['base'], e['p'], e['s'], 'removed' if e.get('removed') else 'moved', leads, ckey)
+            if e.get('base', '').startswith('+R'):       # (replaced by a new record: named as itself)
+                t.update(bkey=e['base'], base=ED.records['%' + e['base']]['EDID'], name=_rec_name(_rfid(e['base'])))
+            out.append(t)
         else:
             out.append(thing(key, r['base'], list(r['pos']) + list(r['rot']), r['scale'], '', r['leads'], ckey))
     for key, e in ED.new.items():
@@ -2143,7 +2149,7 @@ def changes_list():
                                     'go': {'kind': 'record', 'key': key}})
     for k, e in ED.refs.items():
         f = GD.from_key(k)
-        what = 'removed' if e.get('removed') else 'moved' if 'p' in e else 'changed'
+        what = 'removed' if e.get('removed') else 'replaced by %s' % _rec_name(_rfid(e['base'])) if e.get('base') else 'moved' if 'p' in e else 'changed'
         add('Things changed', {'key': k, 'label': _rec_name(_base_of(k)) if GD.forms[f][1].tag in ('REFR', 'ACHR') else k,
                                'sub': '%s · %s' % (what, _cell_label(GD.key(GD.ref_cell[f])) if f in GD.ref_cell else ''),
                                'go': {'kind': 'thing', 'key': k, 'cell': GD.key(GD.ref_cell[f]) if f in GD.ref_cell else ''}})
@@ -2715,7 +2721,7 @@ def record_delete(body):
     key = body['key']
     e = _new_rec(key)
     users = [_rec_name(_rfid(k[1:])) for k, v in ED.records.items() if k != '%' + key and key in _keys_in(v)]
-    placed = sum(1 for v in ED.new.values() if v.get('base') == key)
+    placed = sum(1 for v in list(ED.new.values()) + list(ED.refs.values()) if v.get('base') == key)
     if placed:
         users.append('%d placed in the world' % placed)
     if users:
@@ -2908,6 +2914,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({'unsaved': bool(ED)})
                 if u.path == '/api/changes':
                     return self.send(changes_list())
+                if u.path == '/api/usage':          # (Use info: useinfo.py over usage.py's index)
+                    return self.send(useinfo.usage_info(sys.modules[__name__], q['key']) if q.get('key') else {'status': usage.status(GD)})
                 if u.path == '/api/record/versions':
                     return self.send(record_versions(q['key']))
                 if u.path == '/api/navmesh':
@@ -3090,11 +3098,16 @@ class Handler(BaseHTTPRequestHandler):
                             '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/doors/pair': door_pair, '/api/voice': voice_set,
+                            '/api/replace': lambda b: useinfo.replace_apply(sys.modules[__name__], b),
+                            '/api/replace/text': lambda b: useinfo.text_apply(sys.modules[__name__], b),
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:
                     got = changing[u.path](body)
                     keep_recovery()
                     return self.send(got)
+                if u.path in ('/api/replace/preview', '/api/replace/textpreview'):     # (Search and replace: nothing changes)
+                    fn = useinfo.replace_preview if u.path == '/api/replace/preview' else useinfo.text_preview
+                    return self.send(fn(sys.modules[__name__], body))
                 if u.path == '/api/gamesettings':
                     try:
                         return self.send(gamesettings.write(body))

@@ -128,8 +128,7 @@ def write_meshes(records, folder):
         done.append(dst)
     if done:
         os.makedirs(os.path.dirname(MADE), exist_ok=True)
-        with open(MADE, 'w', encoding='utf-8') as f:
-            json.dump(sorted(made), f, indent=1)
+        home.write_json(MADE, sorted(made))
     return done, warn
 
 

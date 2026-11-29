@@ -2,8 +2,41 @@
 // Laid out like the Creation Kit: a menu bar, the Object Window and Cell View, the Render Window (world.js, from
 // FOLab) and the record panel, each a dockable panel (dock.js). Every change goes to the server as one Undo step and
 // the open cell is then redrawn as the server has it.
-const get = path => fetch(path).then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || path + ' ' + r.status); return d; });
-const post = (path, body) => fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})}).then(r => r.json());
+// (as MWWS's api(): a read is tried again when the connection fails or the answer is cut short, and waits while the game
+// (re)loads (503); a change is sent once. Failures come back as sentences, never 'Failed to fetch' or a JSON error.)
+const NET = {down: 0};
+const _wait = ms => new Promise(r => setTimeout(r, ms));
+async function _answer(r, path){
+  const text = await r.text();
+  try { return text ? JSON.parse(text) : {}; }
+  catch (e) { return {error: "Skyforge sent an answer it couldn't read (" + path.split('?')[0] + ', ' + r.status + '): try again.'}; }
+}
+async function get(path){
+  const t0 = Date.now();
+  for (let k = 0; ; k++){
+    let r;
+    try { r = await fetch(path); }
+    catch (e) {
+      NET.down++;
+      if (k < 4){ await _wait(300 * (k + 1)); continue; }
+      throw new Error("Skyforge isn't answering: is it still running? (Its tray icon: Open, or start it again.)");
+    }
+    NET.down = 0;
+    const d = await _answer(r, path);
+    if (r.status === 503 && Date.now() - t0 < 120000 && !path.startsWith('/api/state')){ await _wait(800); continue; }
+    if (d.error && /couldn't read/.test(d.error) && k < 2){ await _wait(300); continue; }
+    if (!r.ok || (d.error && r.status >= 400)) throw new Error(d.error || "Skyforge couldn't do that (" + r.status + ').');
+    return d;
+  }
+}
+async function post(path, body){
+  let r;
+  try { r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})}); }
+  catch (e) { return {error: "Skyforge isn't answering, so that wasn't done: is it still running?"}; }
+  const d = await _answer(r, path);
+  if (!r.ok && !d.error) d.error = "Skyforge couldn't do that (" + r.status + ').';
+  return d;
+}
 
 const S = {state: null, kind: null, cells: [], worldKey: '', openCell: null, openName: '', stamp: null, data: null,
            dataSel: null, edits: null, clip: null, mouse: null, recoveryAsked: false};
@@ -136,7 +169,12 @@ async function poll(){
     $('st-forms').textContent = s.forms ? s.loaded.length + ' files · ' + s.forms.toLocaleString() + ' forms' : '';
     showEdits(s.edits);
     const stamp = s.loaded.join('|') + '#' + s.active;
-    if (!s.loading && s.forms && stamp !== S.stamp){ S.stamp = stamp; afterLoad(); }
+    if (!s.loading && s.forms && stamp !== S.stamp && !S.afterLoading){
+      // (marked done only when it worked: a busy moment or a reload under it is tried again at the next poll)
+      S.afterLoading = true;
+      afterLoad().then(() => { S.stamp = stamp; }, e => { console.warn('afterLoad', e); })
+        .finally(() => { S.afterLoading = false; });
+    }
     if (s.recovery && !S.recoveryAsked && !s.loading) offerRecovery(s.recovery);
     if (s.no_game && !S.gameAsked) askGameFolder(s.no_game);
   } catch (e) {
@@ -312,7 +350,7 @@ async function goBack(){
 // ---------- editing: each change is one Undo step on the server, then the place is redrawn as it is ----------
 async function send(path, body){
   const r = await post(path, body);
-  if (r.error){ fail(r.error); throw new Error(r.error); }
+  if (r.error){ fail(r.error); const e = new Error(r.error); e.shown = true; throw e; }
   if (r.edits) showEdits(r.edits);
   // (a change can change where a door leads: the cards are read again)
   if (typeof cardsForget === 'function'){ cardsForget(); for (const k of Object.keys(CARD_NOW)) delete CARD_NOW[k]; }

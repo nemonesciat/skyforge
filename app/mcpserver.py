@@ -58,8 +58,7 @@ def _settings():
 
 
 def _write_settings(s):
-    with open(home.SETTINGS, 'w', encoding='utf-8') as f:
-        json.dump(s, f, indent=1)
+    home.write_json(home.SETTINGS, s)
 
 
 def settings():

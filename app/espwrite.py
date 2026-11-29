@@ -1257,7 +1257,20 @@ class Writer:
                     self.loc.pending.drop()
                 os.remove(tmp)
                 raise CantSave('The strings files of %s could not be written (%s): nothing was changed.' % (self.name, e))
-        os.replace(tmp, self.path)
+        # (xEdit, MO2 or an antivirus may hold the plugin a moment: tried again for ten seconds, as MWWS does, before
+        # Save gives up with the old file untouched and the new one taken away)
+        for k in range(50):
+            try:
+                os.replace(tmp, self.path)
+                break
+            except PermissionError:
+                if k == 49:
+                    if self.loc and self.loc.pending:
+                        self.loc.pending.drop()
+                    os.remove(tmp)
+                    raise CantSave('%s is held open by another program (xEdit, Mod Organizer, an antivirus?): close it '
+                                   'and Save again. Nothing was changed.' % self.name)
+                time.sleep(0.2)
         strings_got = self.loc.commit() if self.loc else None
         seq = self._write_seq()
         voices = self._write_voices()

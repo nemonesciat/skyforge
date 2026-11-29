@@ -214,8 +214,7 @@ def _keep(paths_made, gdir, data_dir):
             with open(os.path.join(folder, k), 'wb') as f:
                 f.write(b)
     keep['when'] = time.time()
-    with open(RESTORE, 'w', encoding='utf-8') as f:
-        json.dump(keep, f)
+    home.write_json(RESTORE, keep, None)
 
 
 def restore():
@@ -284,8 +283,7 @@ def _set_ini(keys):
         rest()
     if len(done) < len(keys):
         out = ['[General]'] + ['%s=%s' % (k, v) for k, v in keys.items() if k.lower() not in done] + out
-    with open(path, 'w', encoding='utf-8', newline='\r\n') as f:
-        f.write('\n'.join(out) + '\n')
+    home.write_text(path, '\n'.join(out) + '\n', newline='\r\n')
 
 
 def _set_plugins(on):
@@ -305,8 +303,7 @@ def _set_plugins(on):
         if n.lower() in want:
             out.append('*' + n)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'w', encoding='utf-8', newline='\r\n') as f:
-        f.write('\n'.join(out) + '\n')
+    home.write_text(path, '\n'.join(out) + '\n', newline='\r\n')
 
 
 def play_plugin(gd, data_dir, cell=None, p=None, give=None, unsaved=None):
@@ -458,8 +455,7 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
             keep = json.load(f)
         keep['made'] = made
         keep['putback'] = putback
-        with open(RESTORE, 'w', encoding='utf-8') as f:
-            json.dump(keep, f)
+        home.write_json(RESTORE, keep, None)
         _set_plugins(on)
         if command:
             _set_ini(command)

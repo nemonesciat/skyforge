@@ -117,8 +117,7 @@ def remember_data_dir(path):
     except (OSError, ValueError):
         s = {}
     s['game_data'] = d
-    with open(p, 'w', encoding='utf-8') as f:
-        json.dump(s, f, indent=1)
+    home.write_json(p, s)
     return d
 
 

@@ -139,8 +139,17 @@
 
 <script src="/web/ui.js"></script>
 <script>
-// (the page's ${icon} marks become line icons before anything else runs)
-document.body.innerHTML = document.body.innerHTML.replace(/\$\{(\w+)\}/g, (m, n) => icon(n));
+// (a page some of whose scripts didn't come is reloaded once, then says so: never raw ${icon} marks and dead
+// buttons. As MWWS's check of its scripts.)
+function pageIncomplete(what){
+  if (!sessionStorage.getItem('skyforge-reloaded')){ sessionStorage.setItem('skyforge-reloaded', '1'); location.reload(); return; }
+  document.body.innerHTML = '<div style="font:15px system-ui;color:#ddd;padding:40px;max-width:640px">' +
+    '<h2 style="font-weight:600">Skyforge&rsquo;s page didn&rsquo;t load completely</h2><p>Part of it (' + what + ') didn&rsquo;t arrive from ' +
+    'Skyforge. Close this window and open Skyforge again from its tray icon (or its shortcut). If it keeps happening, ' +
+    'send the log (tray icon › Log) with your report.</p></div>';
+}
+if (typeof icon !== 'function') pageIncomplete('ui.js');
+else document.body.innerHTML = document.body.innerHTML.replace(/\$\{(\w+)\}/g, (m, n) => icon(n));
 </script>
 <script src="/web/vendor/three.min.js"></script>
 <script src="/web/vendor/DDSLoader.js"></script>
@@ -197,5 +206,11 @@ document.body.innerHTML = document.body.innerHTML.replace(/\$\{(\w+)\}/g, (m, n)
 <script src="/web/preview.js"></script>
 <script src="/web/prefabs.js"></script>
 <script src="/web/frame.js"></script>
+<script>
+// (every script came: the menus, panels and the Render Window are there)
+if (typeof frameReady === 'undefined' && (typeof MENUS === 'undefined' || typeof W === 'undefined' || typeof S === 'undefined'))
+  pageIncomplete('its scripts');
+else sessionStorage.removeItem('skyforge-reloaded');
+</script>
 </body>
 </html>

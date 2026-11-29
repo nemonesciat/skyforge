@@ -141,3 +141,29 @@ async function pressing(btn, fn){
 function copyText(text, what){
   navigator.clipboard.writeText(text).then(() => toast('Copied ' + (what || text)), () => toast('Couldn\'t copy', 'err'));
 }
+
+// ---------- the page's own errors: said in a toast once, and written to Skyforge's log (as MWWS) ----------
+{
+  const seen = new Set();
+  const report = (text) => {
+    text = String(text || 'unknown').slice(0, 1500);
+    if (seen.has(text)) return;
+    seen.add(text);
+    try { fetch('/api/clienterror', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text})}); } catch (e) {}
+    if (seen.size <= 3) toast('Something went wrong in the page: ' + text.split(String.fromCharCode(10))[0].slice(0, 160) + ' (written to the log)', 'err');
+  };
+  addEventListener('error', e => {
+    if (e.target && e.target !== window && (e.target.src || e.target.href)){
+      report('a file did not load: ' + (e.target.src || e.target.href));
+      return;
+    }
+    report((e.message || 'error') + (e.filename ? ' at ' + e.filename.split('/').pop() + ':' + e.lineno : '') +
+      (e.error && e.error.stack ? String.fromCharCode(10) + e.error.stack : ''));
+  }, true);
+  addEventListener('unhandledrejection', e => {
+    const r = e.reason;
+    // (a refused request already said so in its own toast)
+    if (r && (r.shown || /isn't answering|couldn't do that|Still loading/.test(r.message || ''))) return;
+    report('unhandled: ' + (r && (r.stack || r.message) || r));
+  });
+}

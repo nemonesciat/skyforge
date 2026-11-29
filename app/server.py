@@ -175,8 +175,7 @@ def set_source(choice):
         s['mo2'] = {'folder': choice['folder'], 'profile': choice['profile']}
     else:
         s.pop('mo2', None)
-    with open(home.SETTINGS, 'w', encoding='utf-8') as f:
-        json.dump(s, f, indent=1)
+    home.write_json(home.SETTINGS, s)
 
 
 def _last():
@@ -297,8 +296,7 @@ def load(names, active=None):
             if active:                  # (File › Open recent: the last ten active files, each with what was loaded)
                 rec = [r for r in s.get('recent', []) if isinstance(r, dict) and (r.get('active') or '').lower() != active.lower()]
                 s['recent'] = ([dict(s['last'], when=time.time())] + rec)[:10]
-            with open(home.SETTINGS, 'w', encoding='utf-8') as fh:
-                json.dump(s, fh, indent=1)
+            home.write_json(home.SETTINGS, s)
         except OSError:
             pass
     except Exception as e:
@@ -4415,7 +4413,7 @@ class Handler(BaseHTTPRequestHandler):
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.send_header('Content-Length', str(len(body)))
-        self.send_header('Cache-Control', 'max-age=86400' if cache else 'no-store')
+        self.send_header('Cache-Control', 'max-age=600' if cache else 'no-store')   # (a load order changes: not a day)
         self.end_headers()
         self.wfile.write(body)
 
@@ -4467,6 +4465,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(scripts.read(q['name']))
                 except scripts.ScriptError as e:
                     return self.send({'error': str(e)}, code=400)
+            if u.path == '/api/changes' and 'since' in q:      # (the launcher's "anything unsaved?": answered at once,
+                return self.send({'unsaved': bool(ED)})           # loaded or not, whatever holds the lock)
             if GD is None:
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
@@ -4517,8 +4517,6 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(clean_preview(q))
                     except clean.CantClean as e:
                         return self.send({'error': str(e)}, code=400)
-                if u.path == '/api/changes' and 'since' in q:      # (the launcher's "anything unsaved?")
-                    return self.send({'unsaved': bool(ED)})
                 if u.path == '/api/changes':
                     return self.send(changes_list())
                 if u.path == '/api/usage':          # (Use info: useinfo.py over usage.py's index)
@@ -4633,7 +4631,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({'error': 'unknown ' + u.path}, code=404)
         except Exception as e:
             traceback.print_exc()
-            return self.send({'error': str(e)}, code=500)
+            code, msg = _error_answer(e)
+            return self.send({'error': msg}, code=code)
 
     def do_DELETE(self):
         if urllib.parse.urlparse(self.path).path == '/mcp':
@@ -4644,8 +4643,11 @@ class Handler(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         if u.path == '/mcp':
             return mcpserver.http(self, sys.modules[__name__], 'POST')
-        n = int(self.headers.get('Content-Length') or 0)
-        body = json.loads(self.rfile.read(n) or b'{}')
+        try:
+            n = int(self.headers.get('Content-Length') or 0)
+            body = json.loads(self.rfile.read(n) or b'{}')
+        except (ValueError, OSError):
+            return self.send({'error': "That request couldn't be read."}, code=400)
         try:
             if prefabs.WS and u.path in prefabs.BLOCKED:
                 return self.send({'error': 'The prefab "%s" is open: close it first (Close on its bar).' % prefabs.WS['name']}, code=400)
@@ -4665,14 +4667,28 @@ class Handler(BaseHTTPRequestHandler):
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
                 return self.send(mcpserver.status(port))
+            if u.path == '/api/clienterror':         # (the page's own errors, into the log: web/ui.js)
+                print('[page] %s' % str(body.get('text', ''))[:2000], flush=True)
+                return self.send({'ok': True})
             # ---- the launcher's (packaging/launcher.cs) and the first start's ----
-            if u.path == '/api/quit' and self.headers.get('X-Workshop-Quit') == '1':
-                # (the launcher's Quit: unsaved edits stay in the recovery copy, unless "Don't save" threw them away)
-                if self.headers.get('X-Workshop-Discard') == '1':
-                    with _lock:
-                        drop_recovery()
+            if u.path == '/api/quit' and '1' in (self.headers.get('X-Skyforge-Quit'), self.headers.get('X-Workshop-Quit')):
+                # (the launcher's Quit: unsaved edits stay in the recovery copy, unless "Don't save" threw them away.
+                # The launcher sends X-Skyforge-*; this read only X-Workshop-* (MWWS's name) until 29 Nov 2026, so
+                # every Quit ended in the launcher killing the server after 12 s.)
+                discard = '1' in (self.headers.get('X-Skyforge-Discard'), self.headers.get('X-Workshop-Discard'))
                 self.send({'ok': True})
-                threading.Thread(target=lambda: (time.sleep(0.3), _running_gone(), os._exit(0)), daemon=True).start()
+
+                def bye():
+                    # (an edit or a Save under way finishes first: the lock is theirs until then)
+                    with _lock:
+                        try:
+                            drop_recovery() if discard else keep_recovery()
+                        except Exception:
+                            traceback.print_exc()
+                        _running_gone()
+                        sys.stdout.flush()
+                        os._exit(0)
+                threading.Thread(target=bye, daemon=True).start()
                 return
             if u.path == '/api/gamefolder':
                 # (no Skyrim found by itself: the folder the user names, remembered, then the game loads)
@@ -4851,10 +4867,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({'error': 'unknown ' + u.path}, code=404)
         except Exception as e:
             traceback.print_exc()
-            return self.send({'error': str(e)}, code=500)
+            code, msg = _error_answer(e)
+            return self.send({'error': msg}, code=code)
 
 
 RUNNING = os.path.join(home.HOME, 'skyforge_running.json')
+
+
+def _error_answer(e):
+    """(code, a sentence) for an error a request ran into: while the game (re)loads, 503 'still loading' (the page
+    asks again); otherwise what went wrong in words, with its kind, rather than a bare 'key'."""
+    text = str(e)
+    if STATE.get('loading') or 'closed file' in text or 'mmap closed' in text:
+        return 503, 'Still loading the game: try again in a moment.'
+    if isinstance(e, KeyError):
+        return 500, 'Not found: %s' % (e.args[0] if e.args else '?')
+    return 500, ('%s: %s' % (type(e).__name__, text)) if text else type(e).__name__
 
 
 class Server(ThreadingHTTPServer):
@@ -4870,9 +4898,14 @@ class Server(ThreadingHTTPServer):
 
 
 def _running_gone():
+    """The running file goes when this server stops, only if it's this one's (another started from the same folder
+    may have written its own since)."""
     try:
+        with open(RUNNING, encoding='utf-8') as f:
+            if json.load(f).get('pid') != os.getpid():
+                return
         os.remove(RUNNING)
-    except OSError:
+    except (OSError, ValueError):
         pass
 
 

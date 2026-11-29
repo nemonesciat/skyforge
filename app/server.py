@@ -46,6 +46,7 @@ import navmesh
 import navgen
 import navgame
 import mcpserver
+import views
 import voice
 import sound
 import usage
@@ -77,6 +78,7 @@ _meshes = {}
 _actors = {}
 
 ACTORS = {'NPC_'}
+views.bind(sys.modules[__name__])          # (views.py: dialogue views, region objects, previews)
 # The Object Window's tree, as the Creation Kit groups records (a subset to start with)
 OBJECT_TREE = [
     ('Actors', [('Actor', 'NPC_'), ('Class', 'CLAS'), ('Faction', 'FACT'), ('Race', 'RACE'), ('Package', 'PACK'),
@@ -2863,7 +2865,9 @@ def _dialogue_quest():
 def dialogue_add(body):
     """A new line for a person ({npc, player, says}; topic: a topic key to add a response to instead): what the CK
     makes, as one Undo: the plugin's dialogue quest (once), a top-level branch, its topic (what the player says),
-    and the response (what they answer), only when talking to this person (GetIsID)."""
+    and the response (what they answer), only when talking to this person (GetIsID). From a dialogue view (views.py):
+    quest (that quest instead), branch (the topic goes into it instead of a new branch), link_from (a response whose
+    'then the player can choose' gains the new topic, in the same Undo)."""
     npc = _person(body['npc']) if body.get('npc') else None       # (none: a response for anyone the topic reaches)
     says = (body.get('says') or '').strip()
     if not says:
@@ -2874,7 +2878,7 @@ def dialogue_add(body):
         player = (body.get('player') or '').strip()
         if not player:
             raise ValueError('What does the player say?')
-        quest, made = _dialogue_quest()
+        quest, made = (body['quest'], {}) if body.get('quest') else _dialogue_quest()
         changes.update(made)
         n = len([e for e in ED.records.values() if e.get('_type') == 'DIAL']) + 1
         stem = re.sub(r'\W', '', (_rec_name(_rfid(npc)) if npc else '') or 'Someone')[:20] + 'Topic'
@@ -2885,11 +2889,19 @@ def dialogue_add(body):
         dial_tpl = _template('DIAL', lambda f, i, rec: GD.plugins[i].fields(rec).get('SNAM') == b'CUST'
                              and 'BNAM' in GD.plugins[i].fields(rec) and GD.plugins[i].fields(rec).get('DATA', b'xx')[1:2] == b'\0')
         br_tpl = _template('DLBR', lambda f, i, rec: GD.plugins[i].fields(rec).get('DNAM') == b'\1\0\0\0')
-        topic, branch = ED.new_record_key(), ED.new_record_key()
+        topic = ED.new_record_key()
+        branch = body.get('branch') or ED.new_record_key()
         changes['%' + topic] = {'_from': dial_tpl, '_type': 'DIAL', 'EDID': tedid, 'FULL': player, 'QNAM': quest,
                                 'BNAM': branch, 'PNAM.priority': 50.0, '_only': ['PNAM', 'DATA', 'SNAM', 'TIFC']}
-        changes['%' + branch] = {'_from': br_tpl, '_type': 'DLBR', 'EDID': tedid + 'Branch', 'QNAM': quest,
-                                 'SNAM': topic, 'DNAM.flags': 1, 'TNAM.kind': 0, '_only': ['TNAM', 'DNAM']}
+        if body.get('link_from'):
+            lk = body['link_from']
+            now = dict(ED.records.get('%' + lk, {}))
+            had = next((x['value'] for x in record_plain(lk) if x['path'] == 'TCLT'), [])
+            now['TCLT'] = [k for k, _n in had if k] + [topic]
+            changes['%' + lk] = now
+        if not body.get('branch'):
+            changes['%' + branch] = {'_from': br_tpl, '_type': 'DLBR', 'EDID': tedid + 'Branch', 'QNAM': quest,
+                                     'SNAM': topic, 'DNAM.flags': 1, 'TNAM.kind': 0, '_only': ['TNAM', 'DNAM']}
     info_tpl = _template('INFO', lambda f, i, rec: [t for t, _b in tes4.iter_subrecords(GD.plugins[i].data(rec))][:6] ==
                          ['ENAM', 'CNAM', 'TRDT', 'NAM1', 'NAM2', 'NAM3'])
     info = ED.new_record_key()
@@ -4179,6 +4191,8 @@ class Handler(BaseHTTPRequestHandler):
             if GD is None:
                 return self.send({'error': 'Still loading the game.'}, code=503)
             with _lock:
+                if u.path in views.GET:
+                    return self.send(views.GET[u.path](q))
                 if u.path == '/api/worlds':
                     return self.send(worlds())
                 if u.path == '/api/cells':
@@ -4439,6 +4453,7 @@ class Handler(BaseHTTPRequestHandler):
                             '/api/replace/text': lambda b: useinfo.text_apply(sys.modules[__name__], b),
                             '/api/relationship/add': relationship_add, '/api/relationship/remove': relationship_remove,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
+                changing.update(views.POST)
                 if u.path in changing:
                     got = changing[u.path](body)
                     keep_recovery()

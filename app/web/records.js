@@ -28,7 +28,7 @@ const FIELD_TYPES = {
   RACE: {WNAM: ['ARMO'], VTCK: ['VTYP'], HCLF: ['CLFM'], DNAM: ['ARMO'], RNAM: ['RACE'], NAM8: ['RACE']},
   // (world data and sound)
   WTHR: {MNAM: ['SPGD'], NNAM: ['RFCT'], IMSP: ['IMGS'], HNAM: ['VOLI'], SNAM: ['SNDR'], TNAM: ['STAT']},
-  CLMT: {WLST: ['WTHR']}, REGN: {WNAM: ['WRLD'], RDWT: ['WTHR'], RDMO: ['MUSC'], RDSA: ['SNDR']},
+  CLMT: {WLST: ['WTHR']}, REGN: {WNAM: ['WRLD'], RDWT: ['WTHR'], RDMO: ['MUSC'], RDSA: ['SNDR'], RDOT: ['STAT', 'TREE', 'FLOR', 'MSTT', 'ACTI', 'LIGH', 'FURN'], RDGS: ['GRAS']},
   WATR: {SNAM: ['SNDR'], INAM: ['IMGS'], TNAM: ['MATT']}, MUSC: {TNAM: ['MUST']},
   ASPC: {SNAM: ['SNDR'], RDAT: ['REGN'], BNAM: ['REVB']}, IDLE: {ANAM: ['IDLE', 'AACT']},
   // (the second batch: a member's own path ('DATA.sound') first, then its field's)
@@ -64,7 +64,7 @@ function pickRecord(anchor, types, title){
     const close = v => { pop.remove(); removeEventListener('pointerdown', outside, true); done(v); };
     const outside = e => { if (!pop.contains(e.target)) close(null); };
     const draw = () => {
-      list.innerHTML = rows.length ? rows.map((x, n) => `<div class="pk-r${n === at ? ' on' : ''}" data-n="${n}"><b>${esc(x.name || x.edid)}</b>` +
+      list.innerHTML = rows.length ? rows.map((x, n) => `<div class="pk-r${n === at ? ' on' : ''}" data-n="${n}" data-key="${esc(x.key)}"><b>${esc(x.name || x.edid)}</b>` +
         `<span>${esc(x.name ? x.edid : '')}${!x.type || (types && types.length === 1) ? '' : ' · ' + esc(x.type)}${x.plugin === 'new' ? ' · new' : ''}</span></div>`).join('')
         : `<div class="pk-none">${input.value ? 'Nothing found' : 'Type to search'}</div>`;
       for (const el of list.querySelectorAll('.pk-r')) el.onclick = () => close(rows[+el.dataset.n].key);
@@ -145,12 +145,14 @@ function recordPlain(box, r){
             `</table><button class="rp-add" ${id} data-act="addrow" title="Add one: search for it">${icon('plus')} Add</button></div>`;
         }
         return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length}</em></span><table class="rp-list${fc.length ? ' two' : ''}">` +
-          (nc.length ? `<tr>${nc.map(c => `<th title="${esc(c[1])}">${esc(c[1])}</th>`).join('')}<th></th></tr>` : '') +
+          (nc.length && nc.length <= 5 ? `<tr>${nc.map(c => `<th title="${esc(c[1])}">${esc(c[1])}</th>`).join('')}<th></th></tr>` : '') +
           f.value.map((row, j) => {
             const del = `<button class="ib" ${id} data-act="rmrow" data-j="${j}" title="Take it out">${icon('x')}</button>`;
             const name = fc.length ? `<tr class="rp-name"><td colspan="${span}">` + fc.map(([c]) => `<a data-go="${esc(row[c][0])}" title="${esc(row[c][1] || '')} · ${esc(row[c][0])}">${esc(row[c][1] || row[c][0])}</a>`).join(' · ') +
               (f.path === 'EFID' ? ` <a class="rp-if" ${id} data-j="${j}" title="Only when: this effect's conditions">${row._conds ? 'if ' + row._conds : '+ if'}</a>` : '') + `</td><td>${del}</td></tr>` : '';
-            const nums = nc.length ? `<tr class="rp-nums">${nc.map(([c, l, k]) => `<td><input type="number" title="${esc(l)}" step="${k === 'float' ? 'any' : 1}" ${id} data-j="${j}" data-c="${c}" value="${k === 'float' ? +(+row[c]).toPrecision(7) : row[c]}"></td>`).join('')}<td>${fc.length ? '' : del}</td></tr>` : '';
+            // (many numbers, like a region's objects: a grid of them, each with its name)
+            const nums = nc.length > 5 ? `<tr class="rp-nums"><td colspan="${span}"><div class="rp-grid">${nc.map(([c, l, k]) => `<label title="${esc(l)}"><span>${esc(l.split(' (')[0])}</span><input type="number" step="${k === 'float' ? 'any' : 1}" ${id} data-j="${j}" data-c="${c}" value="${k === 'float' ? +(+row[c]).toPrecision(7) : row[c]}"></label>`).join('')}</div></td><td>${fc.length ? '' : del}</td></tr>` :
+              nc.length ? `<tr class="rp-nums">${nc.map(([c, l, k]) => `<td><input type="number" title="${esc(l)}" step="${k === 'float' ? 'any' : 1}" ${id} data-j="${j}" data-c="${c}" value="${k === 'float' ? +(+row[c]).toPrecision(7) : row[c]}"></td>`).join('')}<td>${fc.length ? '' : del}</td></tr>` : '';
             return name + nums + (r._open && r._open.has(n + ':' + j) ? `<tr class="rp-sub"><td colspan="${span + 1}"><div class="rp-conds" ${id} data-j="${j}"></div></td></tr>` : '');
           }).join('') +
           `</table><button class="rp-add" ${id} data-act="addrow" title="Add one: search for it">${icon('plus')} Add</button></div>`;

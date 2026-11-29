@@ -735,3 +735,6 @@ table.ver td.win{font-weight:600}
 .dl-l .dl-v{flex:none;opacity:.45}
 .dl-l .dl-v:hover{opacity:1}
 .dl-l .dl-v.on{opacity:1;color:var(--gold)}
+/* File › Light plugin (ESL) (esl.js) */
+.esl .kv{margin-bottom:8px} .esl-v{margin:8px 0;display:flex;gap:6px;align-items:flex-start} .esl-v .ico{flex:none;margin-top:2px}
+.esl .note .ico{vertical-align:-2px} .esl-also{display:flex;gap:6px;align-items:center;margin-top:8px}

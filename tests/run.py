@@ -1905,6 +1905,101 @@ def test_play_here_start_settings():
         raise AssertionError('start_settings not called from start()')
 
 
+def _esl_plugin(folder, name='Spread.esp'):
+    """A plugin written to a temp folder with its own forms spread past 0xFFF: a keyword, an item that has it, a
+    list of both, a start-game quest with a topic and a line, an interior cell with the item placed in it."""
+    import plugintree
+    import tes4
+    own = 1 << 24
+    z = lambda t: t.encode() + b'\0'
+    u = lambda *v: struct.pack('<%dI' % len(v), *v)
+    enc = lambda fs: b''.join(struct.pack('<4sH', t.encode(), len(b)) + b for t, b in fs)
+    KYWD, MISC, FLST, QUST, CELL, REFR, DIAL, INFO = (own | x for x in (0x1234, 0x0900, 0x2001, 0x3003, 0x4567, 0x4568, 0x5001, 0x5002))
+    hdr = enc([('HEDR', struct.pack('<fiI', 1.71, 8, 0x5003)), ('CNAM', z('Test')), ('MAST', z('Skyrim.esm')), ('DATA', bytes(8))])
+    tree = plugintree.Plugin.empty(hdr)
+    rec = lambda tag, fid, fs, flags=0: plugintree.Rec.new(tag, flags, fid, enc(fs))
+    top = lambda tag, *kids: tree.tops.append(plugintree.Group(plugintree.type_label(tag), tes4.G_TOP, kids=list(kids)))
+    top('KYWD', rec('KYWD', KYWD, [('EDID', z('SpreadKey'))]))
+    top('MISC', rec('MISC', MISC, [('EDID', z('SpreadThing')), ('KSIZ', u(1)), ('KWDA', u(KYWD))]))
+    top('FLST', rec('FLST', FLST, [('EDID', z('SpreadList')), ('LNAM', u(KYWD)), ('LNAM', u(MISC)), ('LNAM', u(0x00000F))]))
+    obj = CELL & 0xFFFFFF
+    kids = plugintree.Group(CELL, tes4.G_CELL_CHILDREN, kids=[plugintree.Group(CELL, tes4.G_CELL_TEMPORARY, kids=[
+        rec('REFR', REFR, [('NAME', u(MISC)), ('DATA', bytes(24))])])])
+    sub = plugintree.Group((obj // 10) % 10, tes4.G_INT_SUBBLOCK, kids=[rec('CELL', CELL, [('EDID', z('SpreadRoom')), ('DATA', b'\x01\x00')]), kids])
+    top('CELL', plugintree.Group(obj % 10, tes4.G_INT_BLOCK, kids=[sub]))
+    topic = plugintree.Group(DIAL, tes4.G_TOPIC_CHILDREN, kids=[rec('INFO', INFO, [('TRDT', bytes(24)), ('NAM1', z('Hello.'))])])
+    top('DIAL', rec('DIAL', DIAL, [('EDID', z('SpreadTopic')), ('QNAM', u(QUST))]), topic)
+    top('QUST', rec('QUST', QUST, [('EDID', z('SpreadQuest')), ('DNAM', struct.pack('<HBBi', 1, 0, 0, 0))]))
+    path = os.path.join(folder, name)
+    open(path, 'wb').write(tree.bytes())
+    stem = name[:-4]
+    os.makedirs(os.path.join(folder, 'SEQ'))
+    open(os.path.join(folder, 'SEQ', stem + '.seq'), 'wb').write(u(QUST))
+    voice = os.path.join(folder, 'Sound', 'Voice', name, 'MaleNord')
+    os.makedirs(voice)
+    for ext in ('wav', 'lip'):
+        open(os.path.join(voice, 'SpreadQues_SpreadTopic_%08X_1.%s' % (INFO & 0xFFFFFF, ext)), 'wb').write(ext.encode())
+    face = os.path.join(folder, 'Meshes', 'Actors', 'Character', 'FaceGenData', 'FaceGeom', name)
+    os.makedirs(face)
+    open(os.path.join(face, '%08X.nif' % (MISC & 0xFFFFFF)), 'wb').write(b'face')       # (in range: stays)
+    open(os.path.join(face, '%08X.nif' % (KYWD & 0xFFFFFF)), 'wb').write(b'kywd')      # (moved: renamed)
+    return path, dict(KYWD=KYWD, MISC=MISC, FLST=FLST, QUST=QUST, CELL=CELL, REFR=REFR, DIAL=DIAL, INFO=INFO)
+
+
+def test_esl_check_and_compact():
+    """A plugin (written to a temp folder only) whose own forms run past 0xFFF: the check says compacting makes it
+    fit, warns about its new cell, and refuses when another plugin masters on it. Compacted, every own form is in
+    0x800-0xFFF, every link inside it follows (fields, the cell's and topic's groups, the cell's block), its SEQ,
+    voice and FaceGen files are renamed to match, the old file is in backups, and it can be flagged light."""
+    import tempfile
+    import esl
+    import tes4
+    folder = tempfile.mkdtemp(prefix='skyforge-test-')
+    backups = os.path.join(folder, 'backups')
+    path, F = _esl_plugin(folder)
+    c = esl.check(path)
+    assert c['own'] == 8 and c['out_of_range'] == 7 and not c['fits'] and c['can_compact'], c
+    assert c['cells'] == 1 and any('cell' in n for n in c['notes'])
+    assert not esl.check(path, ['Other.esp'])['can_compact']     # (another plugin masters on it: not offered)
+    assert not esl.set_light(path, False, backups)['changed']    # (nothing to clear)
+    got = esl.compact_file(path, backups, os.path.join(folder, 'cache'))
+    assert got['moved'] == 7 and os.path.isfile(got['backup']) and got['seq'] and got['renamed'] == 3, got
+    mp = {int(a, 16): int(b, 16) for a, b in got['map'].items()}
+    new = {k: (v & 0xFF000000) | mp.get(v & 0xFFFFFF, v & 0xFFFFFF) for k, v in F.items()}
+    assert new['MISC'] == F['MISC']                               # (already in range: kept)
+    assert all(0x800 <= (v & 0xFFFFFF) <= 0xFFF for v in new.values())
+    p = tes4.PluginFile(path)
+    try:
+        assert p.header['next_id'] == max(v & 0xFFFFFF for v in new.values()) + 1
+        seen = {}
+        for rec, groups in p.walk():
+            seen[rec.tag] = (rec, groups, dict(tes4.iter_subrecords(p.data(rec))), list(tes4.iter_subrecords(p.data(rec))))
+        u = lambda b: struct.unpack('<I', b)[0]
+        assert set(r.formid for r, _g, _f, _l in seen.values()) == set(new.values())
+        assert u(seen['MISC'][2]['KWDA']) == new['KYWD']
+        assert [u(b) for t, b in seen['FLST'][3] if t == 'LNAM'] == [new['KYWD'], new['MISC'], 0x00000F]
+        assert u(seen['REFR'][2]['NAME']) == new['MISC']
+        assert u(seen['DIAL'][2]['QNAM']) == new['QUST']
+        labels = {gt: lb for gt, lb, _o in seen['REFR'][1]}
+        obj = new['CELL'] & 0xFFFFFF
+        assert labels[tes4.G_CELL_CHILDREN] == labels[tes4.G_CELL_TEMPORARY] == new['CELL']
+        assert labels[tes4.G_INT_BLOCK] == obj % 10 and labels[tes4.G_INT_SUBBLOCK] == (obj // 10) % 10
+        assert dict((gt, lb) for gt, lb, _o in seen['INFO'][1])[tes4.G_TOPIC_CHILDREN] == new['DIAL']
+    finally:
+        p.close()
+    assert struct.unpack('<I', open(os.path.join(folder, 'SEQ', 'Spread.seq'), 'rb').read())[0] == new['QUST']
+    voice = os.path.join(folder, 'Sound', 'Voice', 'Spread.esp', 'MaleNord')
+    assert sorted(os.listdir(voice)) == ['SpreadQues_SpreadTopic_%08X_1.%s' % (new['INFO'] & 0xFFFFFF, e) for e in ('lip', 'wav')]
+    face = os.path.join(folder, 'Meshes', 'Actors', 'Character', 'FaceGenData', 'FaceGeom', 'Spread.esp')
+    assert open(os.path.join(face, '%08X.nif' % (new['KYWD'] & 0xFFFFFF)), 'rb').read() == b'kywd'
+    assert open(os.path.join(face, '%08X.nif' % (new['MISC'] & 0xFFFFFF)), 'rb').read() == b'face'
+    c = esl.check(path)
+    assert c['fits'] and not c['can_compact'] and not c['light']
+    assert esl.compact_file(path, backups)['moved'] == 0          # (a second time: nothing to do)
+    assert esl.set_light(path, True, backups)['changed']
+    assert esl.check(path)['light'] and esl.check(path)['flagged']
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

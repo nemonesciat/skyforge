@@ -69,6 +69,7 @@ def learn_start(body=None):
     if os.path.isfile(status):
         os.remove(status)
     flags = 0x00004000 | 0x08000000 if os.name == 'nt' else 0      # (below normal priority, no window)
+    _LEARN['last'] = None
     _LEARN['proc'] = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'landlearn.py'), job],
                                       creationflags=flags, stdout=subprocess.DEVNULL,
                                       stderr=open(os.path.join(folder, 'landlearn-log.txt'), 'w'))

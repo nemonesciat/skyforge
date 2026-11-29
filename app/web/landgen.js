@@ -152,7 +152,7 @@ function lgSaid(r, preview){
   const fam = Object.entries(r.families || {}).map(([f, n]) => `${lgNum(n)} ${f}${n === 1 ? '' : 's'}`).join(', ');
   const shapes = (r.shapes || []).map(s => `${s.kind} ${lgNum(s.asked)} → ${lgNum(s.made)}`).join(' · ');
   return `<b>${preview ? 'Preview' : 'Made'}:</b> ${r.cells} cells, ${lgNum(r.after)} things after${r.scattered ? ` (${lgNum(r.scattered)} new: ${fam})` : ''}` +
-    `${r.moved ? ` · ${lgNum(r.moved)} moved with the ground` : ''} · feet: ${r.floating} floating, ${r.buried} buried` + (shapes ? `<br>${esc(shapes)}` : '');
+    `${r.moved ? ` · ${lgNum(r.moved)} moved with the ground` : ''}${r.lifted ? ` · ${Math.round(r.lifted * 100)}% lifted over the water` : ''} · feet: ${r.floating} floating, ${r.buried} buried` + (shapes ? `<br>${esc(shapes)}` : '');
 }
 
 // ---------- the card's map: the cells' relief, the shapes on it ----------

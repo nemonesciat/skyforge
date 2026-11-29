@@ -206,8 +206,10 @@ def test_land_make_new_world():
             bu += why == 'buried'
             assert e['cell'].startswith(w + '|')
         assert fl == 0 and bu == 0 and rep['floating'] == 0 and rep['buried'] == 0, (fl, bu)
+        made_map = server.own_world_png(w)                            # (the world map shows the ground as made)
         server.undo_redo('undo')
         assert not server.ED.land and not server.ED.new
+        assert made_map != server.own_world_png(w) and made_map[:8] == b'\x89PNG\r\n\x1a\n'
         print('    36 cells in %.1fs: %d things (%s), hill 1,000 -> %.0f, plateau 800 -> %.0f, valley 600 -> %.0f' % (
             took, rep['scattered'], rep['families'], hill, made['plateau']['made'], made['valley']['made']))
 
@@ -294,3 +296,47 @@ def test_land_learn_process():
         regs = landserve.regions()
         assert regs['state'] == 'ready' and regs['regions'] and regs['regions'][0]['name']
         p.wait()
+
+
+def test_land_edge_normals():
+    """VNML at a cell's edge is worked out with the cell next door (as Morrowind Workshop learnt: looking only inward,
+    the game's light shows a seam along every edge of shaped ground): on a slope that bends at the edge both cells'
+    edge normals agree, and on an even slope the edge's normal is the middle's."""
+    import struct
+    import espwrite
+    import land
+    S = land.SIDE
+    # (west cell flat, east cell rising 400 a point eastwards: the edge column is shared)
+    west = [0.0] * (S * S)
+    east = [400.0 * c for r in range(S) for c in range(S)]
+    w_n = land.encode_normals(west, espwrite.Writer._edge_reader(lambda dx, dy: east if (dx, dy) == (1, 0) else None))
+    e_n = land.encode_normals(east, espwrite.Writer._edge_reader(lambda dx, dy: west if (dx, dy) == (-1, 0) else None))
+    at = lambda b, r, c: struct.unpack_from('<3b', b, (r * S + c) * 3)
+    for r in (0, 16, 32):
+        assert at(w_n, r, S - 1) == at(e_n, r, 0), (r, at(w_n, r, S - 1), at(e_n, r, 0))
+    alone = land.encode_normals(west)
+    assert at(alone, 16, S - 1) == (0, 0, 127)          # (looking inward the edge saw flat ground: the seam)
+    assert at(w_n, 16, S - 1) != (0, 0, 127)
+    even = [200.0 * c for r in range(S) for c in range(S)]
+    nxt = [200.0 * (c + S - 1) for r in range(S) for c in range(S)]
+    n = land.encode_normals(even, espwrite.Writer._edge_reader(lambda dx, dy: nxt if (dx, dy) == (1, 0) else None))
+    assert at(n, 16, S - 1) == at(n, 16, 16)
+
+
+def test_land_new_ground_stays_dry():
+    """New ground like an inland region (the Reach: its ground a quarter of the way up lies 8,000 over the water)
+    round a level just over the world's water: its noise spans tens of thousands of units, and the basins would be
+    sea. They are kept over the water, bending smoothly (no step) into lowland; ground over the bend is untouched.
+    The coast and a level under the water (a sea asked for) are left as made."""
+    import landgen
+    reach = {'over_water': [526, 8536, 12368, 18664, 27800]}
+    coast = {'over_water': [24, 104, 408, 1440, 3408]}
+    floor, k = landgen._dry_floor(reach, -300.0, 300.0)
+    assert floor > -300 + 150                                   # (over the shore band: dry ground)
+    assert landgen._dry_floor(coast, -300.0, 300.0) is None and landgen._dry_floor(reach, -300.0, -1000.0) is None
+    assert landgen._dry_floor(reach, None, 300.0) is None
+    vs = [floor - 20000 + 16 * n for n in range(2000)]
+    out = [landgen._soft_floor(v, floor, k) for v in vs]
+    assert all(o >= floor for o in out) and all(b >= a for a, b in zip(out, out[1:]))
+    assert all(abs((b - a) - 16) <= 16 for a, b in zip(out, out[1:]))     # (no step anywhere: slope 0 to 1)
+    assert all(o == v for o, v in zip(out, vs) if v >= floor + k)

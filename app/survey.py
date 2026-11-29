@@ -574,9 +574,20 @@ def helpers_wanted():
 
 
 def _put(path, **k):
+    """How far it has got, for the server (or the first process) to read. On Windows the file can't be replaced while
+    the reader has it open (WinError 5): tried again a few times, and a progress line that can't be written is skipped
+    (the end state never is)."""
     with open(path + '.part', 'w', encoding='utf-8') as fh:
         json.dump(dict(k, pid=os.getpid(), when=time.time()), fh)
-    os.replace(path + '.part', path)
+    final = k.get('state') != 'running'
+    for n in range(40 if final else 5):
+        try:
+            os.replace(path + '.part', path)
+            return
+        except PermissionError:
+            time.sleep(0.05 * (n + 1))
+    if final:
+        raise PermissionError('Could not write ' + path)
 
 
 def _load(job):

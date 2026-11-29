@@ -195,6 +195,7 @@ function gbApply(at){
       return n.length ? h + (n.reduce((a, b) => a + b, 0) / n.length - h) * f * k : h;
     });
     pts.forEach(([c, i], n) => { if (!touched.has(c)){ touched.add(c); gbTouch(c); } c.data.land.h[i] = Math.round(next[n] * 100) / 100; });
+    gbLimitSteps(pts);
   } else if (GB.tool === 'erode' || GB.tool === 'terrace'){
     gbShape(at, R, k, touched);
   } else if (GB.tool === 'paint'){
@@ -249,6 +250,26 @@ function gbShape(at, R, k, touched){
     next.set(c.x + ',' + c.y + ',' + i, [c, i, Math.round(want * 100) / 100]);
   });
   for (const [c, i, v] of next.values()){ if (!touched.has(c)){ touched.add(c); gbTouch(c); } c.data.land.h[i] = v; }
+  gbLimitSteps(pts);
+}
+// The game keeps a cell's heights as steps of at most 127 x 8 from the point before (VHGT): ground steeper than that
+// (1,016 in 128) would be saved less steep than the editor shows, and come apart from the cell next door. So a brushed
+// point is kept within GB_MAXSTEP of the points round it (a few passes; both copies of an edge point given the same).
+const GB_MAXSTEP = 1000;
+function gbLimitSteps(pts){
+  for (let pass = 0; pass < 3; pass++){
+    const want = new Map();
+    for (const [c, i, x, y] of pts){
+      const h = c.data.land.h[i];
+      const nb = [[128, 0], [-128, 0], [0, 128], [0, -128]].map(([dx, dy]) => gbHeight(x + dx, y + dy)).filter(v => v !== null);
+      if (!nb.length) continue;
+      const lo = Math.max(...nb) - GB_MAXSTEP, hi = Math.min(...nb) + GB_MAXSTEP;
+      const v = lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, h));
+      if (Math.abs(v - h) > 0.01) want.set(x + ',' + y, Math.round(v * 100) / 100);
+    }
+    if (!want.size) return;
+    for (const [c, i, x, y] of pts){ const v = want.get(x + ',' + y); if (v !== undefined) c.data.land.h[i] = v; }
+  }
 }
 
 // paint one point of a quarter: the texture shows more there, the layers over it less (six layers at most)

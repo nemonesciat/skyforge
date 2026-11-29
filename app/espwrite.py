@@ -261,6 +261,7 @@ class Writer:
         need.discard(self.ai)
         self.changed, self.new, self.cells, self.worlds, self.persistent_of = changed, new, cells, worlds, persistent_of
         self.places, self.renamed, self.grounds = places, renamed, grounds
+        self._edited_h = None                       # (the edited ground by grid square, for the normals at edges)
         return need
 
     def _nav_plan(self, navs):
@@ -332,12 +333,62 @@ class Writer:
         """The LAND's subrecords for the edited ground. In a world that borrows its parent's ground (the walled cities)
         DATA carries 0x400, as every one of the game's own LAND there does (55 of 55; none of Tamriel's 11,186) and
         Whiterun Expansion's do: without it the game walks on the ground but doesn't draw it."""
-        subs = land.encode(entry, original, self._tex_link)
+        subs = land.encode(entry, original, self._tex_link, self._beyond(cell))
         w = self.gd.ext_cells.get(cell)
         if w is not None and self.gd.parent_world(w, 1) is not None:
             subs = [(t, struct.pack('<I', struct.unpack('<I', b)[0] | self.CITY_LAND) if t == 'DATA' and len(b) == 4 else b)
                     for t, b in subs]
         return fidmap.encode(subs)
+
+    @staticmethod
+    def _edge_reader(heights_of_next):
+        """beyond(r, c) for land.encode_normals: a height just past a cell's edge, from the cell next door
+        (heights_of_next(dx, dy) -> its 1,089 heights or None). Its edge point is this cell's, so row -1 is its row 31
+        and row 33 its row 1. Without it the normals at the edge look only inward and the game's light shows a seam."""
+        last = land.SIDE - 1
+
+        def beyond(r, c):
+            dx = -1 if c < 0 else 1 if c > last else 0
+            dy = -1 if r < 0 else 1 if r > last else 0
+            if dx and dy:
+                return None
+            h = heights_of_next(dx, dy)
+            if not h:
+                return None
+            rr = last - 1 if r < 0 else 1 if r > last else r
+            cc = last - 1 if c < 0 else 1 if c > last else c
+            return h[rr * land.SIDE + cc]
+        return beyond
+
+    def _beyond(self, cell):
+        """The edge reader for a cell of the game's worlds: the cell next door as this save writes it, else as the
+        load order has it."""
+        gd = self.gd
+        w, xy = gd.ext_cells.get(cell), gd.cell_grid(cell)
+        if w is None or not xy:
+            return None
+        if getattr(self, '_edited_h', None) is None:
+            self._edited_h = {}
+            for c, e in self.grounds:
+                cw, cxy = gd.ext_cells.get(c), gd.cell_grid(c)
+                if cw is not None and cxy and e.get('h'):
+                    self._edited_h[(cw, cxy[0], cxy[1])] = e['h']
+        seen = {}
+
+        def heights(dx, dy):
+            k = (w, xy[0] + dx, xy[1] + dy)
+            if k not in seen:
+                h = self._edited_h.get(k)
+                if h is None:
+                    try:
+                        got = gd.land_at(*k)
+                        v = gd.plugins[got[0]].fields(got[1]).get('VHGT') if got else None
+                        h = land.heights_of(v) if v and len(v) >= 4 + land.SIDE * land.SIDE else None
+                    except Exception:           # (a neighbour that can't be read: the edge looks inward)
+                        h = None
+                seen[k] = h
+            return seen[k]
+        return self._edge_reader(heights)
 
     def _set_hidden(self, cell, entry):
         """The cell's hidden ground quarters (XCLC land flags, low 4 bits) as the edit has them."""
@@ -742,8 +793,15 @@ class Writer:
                 ckids = self._find_kids_after(sub, crec, tes4.G_CELL_CHILDREN, cfid)
                 temp = self._sub(ckids, tes4.G_CELL_TEMPORARY, cfid)
                 edited = self.edits.land.get('#' + ck)
-                ground = fidmap.encode(land.encode(edited, [], self._tex_link)) if edited else \
-                    fidmap.encode(land.encode(flat, [], lambda _k: ltex))
+
+                def next_door(dx, dy, x=x, y=y):
+                    if not (x0 <= x + dx < x0 + n and x0 <= y + dy < x0 + n):
+                        return None
+                    e = self.edits.land.get('#%s|%d,%d' % (key, x + dx, y + dy))
+                    return e['h'] if e and e.get('h') else flat['h']
+                beyond = self._edge_reader(next_door)
+                ground = fidmap.encode(land.encode(edited, [], self._tex_link, beyond)) if edited else \
+                    fidmap.encode(land.encode(flat, [], lambda _k: ltex, beyond))
                 temp.kids.append(plugintree.Rec.packed('LAND', 0, lfid, ground))
                 self.world_cell_kids[ck] = ckids
 

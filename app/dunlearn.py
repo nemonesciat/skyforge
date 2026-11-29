@@ -32,7 +32,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import survey  # noqa: E402
 
-VERSION = 3
+VERSION = 4
 PAD = 8.0
 JOINT_CELLS = 3
 NOT_STRUCTURE = ('rubble', 'clutter', 'clutterkits', 'rocks', 'dirtmound', 'pipes', 'chandelier', 'roots', 'fx',
@@ -432,7 +432,10 @@ def learn(gd, progress=None, skip_plugin=None, limit=None):
                 sockets.append([index[i], gd.key(rs[j]['base'])] + list(T) + [w])
             lo = [min(bx[i].lo[q] for i in g) - o[q] for q in range(3)]
             hi = [max(bx[i].hi[q] for i in g) - o[q] for q in range(3)]
-            kinds = _kinds(contents[k], len(g), len(sockets), hi[2] - lo[2], cell_water, lo[2] + o[2])
+            # (the floor most of its pieces stand on, not the lowest foundation: water under the floor isn't a flood)
+            bottoms = sorted(bx[i].lo[2] for i in g)
+            floor = bottoms[len(bottoms) // 2]
+            kinds = _kinds(contents[k], len(g), len(sockets), hi[2] - lo[2], cell_water, floor)
             S['sections'].append({'id': '%s#%d' % (gd.key(c), k), 'cell': gd.key(c), 'kinds': kinds, 'kind': kinds[0],
                                   'n': len(g), 'parts': parts, 'sockets': sockets,
                                   'box': [round(v) for v in lo + hi], 'o': [round(v, 2) for v in o],

@@ -44,7 +44,14 @@ async function dungeonReady(){
 
 function dunSave(){ localStorage.setItem('skyforge-dungeon', JSON.stringify(DUN.set)); }
 
+// (one New dungeon at a time: asked again while it's open or still learning, it says so instead of queueing another)
 async function dungeonNew(){
+  if (DUN.open){ toast({learning: 'Still learning the game’s dungeons', building: 'Still building the last dungeon'}[DUN.open] || 'New dungeon is open already'); return; }
+  DUN.open = 'learning';
+  try { await dungeonDialog(); } finally { DUN.open = null; }
+}
+
+async function dungeonDialog(){
   if (!S.state || S.state.loading || !S.state.forms){ toast('Still reading the game'); return; }
   let st;
   try { st = await dungeonReady(); } catch (e) { fail(e.message); return; }
@@ -75,6 +82,12 @@ async function dungeonNew(){
   const $f = f => body.querySelector(`[data-f="${f}"]`);
   const canvas = body.querySelector('canvas'), stEl = body.querySelector('.dun-st'), bar = body.querySelector('.dun-bar i');
   let job = null, seed = Math.floor(Math.random() * 1e6), working = false, makeBtn = null;
+  // (before any layout: how far the background check of the learnt joints has got; checked joints need no wait)
+  const pv = st.proving || {};
+  if (pv.state === 'ready') stEl.textContent = 'Every learnt joint is checked for gaps: layouts come quickly';
+  else if (pv.state === 'running') stEl.textContent = pv.total ?
+    `Joints checked in the background: ${pv.done.toLocaleString()} of ${pv.total.toLocaleString()}; layouts get quicker as it goes` :
+    'Checking the learnt joints in the background; layouts get quicker as it goes';
   const read = () => {
     V.style = $f('style').value; V.contents = $f('contents').value;
     for (const s of body.querySelectorAll('[data-s]')) V[s.dataset.s] = +s.value;
@@ -129,6 +142,7 @@ async function dungeonNew(){
     const r = canvas.getBoundingClientRect(), hit = dunHit(canvas, job.preview, e.clientX - r.left, e.clientY - r.top);
     canvas.title = hit ? `${hit.n}. ${hit.label}` + (hit.kinds.length > 1 ? ' (' + hit.kinds.filter(k => k !== hit.kind).join(', ') + ')' : '') : '';
   };
+  DUN.open = 'dialog';
   const ok = await dialog({title: 'New dungeon', body, width: 860, buttons: [['Cancel', false], ['Make', () => !!job && !working, true]],
     onOpen: back => {
       makeBtn = back.querySelector('.dlg-f .primary');
@@ -137,6 +151,7 @@ async function dungeonNew(){
       back.querySelector('.dlg-f .primary').title = 'Lay it out first';
     }});
   if (!ok || !job) return;
+  DUN.open = 'building';
   await dungeonMake({job: job.id, name: $f('name').value.trim()}, Object.assign({}, V, {seed}));
 }
 

@@ -200,9 +200,8 @@ class Build:
         self.st.rooms_now = max(self.st.rooms_now, self.rooms())
         return idx
 
-    def attach(self, pidx, pk, si, k):
-        """Section si joined by its opening k to placed pidx's opening pk, where the game had them (or None)."""
-        A = self.placed[pidx]
+    def across(self, A, pk, si, k):
+        """(theta, t): where section si stands when its opening k meets placed A's opening pk as the game had it."""
         sa = self.st.sections[A.si]
         pi, _other, lx, ly, dz, turn, _w = sa['sockets'][pk]
         part = sa['parts'][pi]
@@ -215,7 +214,11 @@ class Build:
         q = sb['parts'][sb['sockets'][k][0]]
         theta = yaw - q[6]
         qp = _yaw(theta, q[1:4])
-        t = (pos[0] - qp[0], pos[1] - qp[1], pos[2] - qp[2])
+        return theta, (pos[0] - qp[0], pos[1] - qp[1], pos[2] - qp[2])
+
+    def attach(self, pidx, pk, si, k):
+        """Section si joined by its opening k to placed pidx's opening pk, where the game had them (or None)."""
+        theta, t = self.across(self.placed[pidx], pk, si, k)
         return self.place(si, theta, t, (pidx, pk, k))
 
     def remove(self, idx):
@@ -503,21 +506,126 @@ def style_cell(data, style):
 
 
 # ---------- the leak check at every joint (dunshell.py): nothing the game doesn't have ----------
-def sealed(gd, data, style, verdict_path, progress=None, shapes=None, **opts):
+def read_verdicts(path):
+    """({pair: sealed?}, {opening: the game's own leaks}) kept in a file; empty when there's none, it's unreadable or
+    it was walked by an older rule (VERDICTS)."""
+    try:
+        with open(path, encoding='utf-8') as fh:
+            kept = json.load(fh)
+        pairs, game = kept['pairs'], kept['game']
+        return (pairs if kept.get('version') == VERDICTS else {}), game
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}, {}
+
+
+def write_verdicts(path, pairs, game):
+    os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+    with open(path + '.part', 'w', encoding='utf-8') as fh:
+        json.dump({'version': VERDICTS, 'pairs': pairs, 'game': game}, fh, separators=(',', ':'))
+    for n in range(20):                         # (Windows: a reader holding it a moment)
+        try:
+            os.replace(path + '.part', path)
+            return
+        except PermissionError:
+            time.sleep(0.15)
+    os.replace(path + '.part', path)
+
+
+def prove_paths(path):
+    """The provers' files: path with -0, -1, … before its extension, those that are there."""
+    stem, ext = os.path.splitext(path)
+    return [p for p in ('%s-%d%s' % (stem, i, ext) for i in range(8)) if os.path.isfile(p)]
+
+
+def walk_pair(gd, data, style, st, A, pk, Bp, k, shapes, game):
+    """Is the seam of two sections (placed A's opening pk against Bp's opening k) as sealed as the game's? The two
+    on their own: what the walk finds at their other openings is left out (those are closed in a dungeon, and are
+    their own pairs' business)."""
+    two = Build(st, None, {'seconds': 1e9})
+    P0, P1 = Placed(A.si, A.theta, A.t), Placed(Bp.si, Bp.theta, Bp.t)
+    P0.kind, P1.kind = st.sections[A.si]['kind'], st.sections[Bp.si]['kind']
+    P0.joined, P1.joined = {pk: (1, k)}, {k: (0, pk)}
+    two.placed, two.entrance = [P0, P1], 0
+    got = _result(two, st, {'loot': 0.0, 'danger': 0.0}, 0.0, 'empty', 0)
+    others = [socket_at(two, P, kk) for P, j in ((P0, pk), (P1, k))
+              for kk in range(len(st.sections[P.si]['sockets'])) if kk != j]
+    r = check_joints(gd, data, style, got, shapes, only=[0], game_leaks=game, ignore=others)[0]
+    return not r['new']
+
+
+def prove_order(st):
+    """Every pair of a style once, likeliest used first: sections that lead on (two or more openings) joined to each
+    other, then the ends that close openings, smallest first (as Build._close tries them)."""
+    out, seen = [], set()
+    for si, sec in enumerate(st.sections):
+        for k in range(len(sec['sockets'])):
+            for sj, kj in st.fits(si, k):
+                key = pair_key(st, si, k, sj, kj)
+                if key in seen:
+                    continue
+                seen.add(key)
+                a, b = len(sec['sockets']), len(st.sections[sj]['sockets'])
+                ends = (a == 1) + (b == 1)
+                rank = (ends, ('entrance' in sec['kinds']) + ('entrance' in st.sections[sj]['kinds']),
+                        sec['n'] + st.sections[sj]['n'])
+                out.append((rank, key, si, k, sj, kj))
+    out.sort()
+    return [x[1:] for x in out]
+
+
+def prove(gd, data, path, progress=None, styles=None, stop=None, share=0, shares=1):
+    """Walk the pairs no layout has needed yet, in the background (dunprove.py): each style's in prove_order, the
+    verdicts written to path every few pairs (so it can stop and go on later). Returns (walked, sealed)."""
+    import dunshell
+    pairs, game = read_verdicts(path)
+    shapes = dunshell.Shapes(gd)
+    order = []
+    for style in styles or sorted(data['styles'], key=lambda s: -len(data['styles'][s]['sections'])):
+        st = Style(data['styles'][style])
+        order += [(style, st) + p for p in prove_order(st)]
+    order = order[share::shares]                # (one of several processes: every shares-th pair, from share)
+    todo = [o for o in order if o[2] not in pairs]
+    walked = ok = 0
+    last = time.time()
+    for n, (style, st, key, si, k, sj, kj) in enumerate(todo):
+        if stop and stop():
+            break
+        B = Build(st, None, {'seconds': 1e9})
+        A = Placed(si, 0.0, (0.0, 0.0, 0.0))
+        theta, t = B.across(A, k, sj, kj)
+        try:
+            pairs[key] = walk_pair(gd, data, style, st, A, k, Placed(sj, theta, t), kj, shapes, game)
+        except Exception:                   # (a mesh that won't read: that pair is left for a layout to walk)
+            continue
+        walked += 1
+        ok += pairs[key]
+        if progress:
+            progress(len(order) - len(todo) + n + 1, len(order), style)
+        if time.time() - last > 20:
+            write_verdicts(path, pairs, game)
+            last = time.time()
+    write_verdicts(path, pairs, game)
+    return walked, ok
+
+
+def sealed(gd, data, style, verdict_path, progress=None, shapes=None, prove_path=None, **opts):
     """plan() with every joint walked for gaps as it's made: a pair of sections not seen before is walked the moment
     it would be joined, the two on their own (check_joints: their seam against both game cells); a pair that leaks
     where the game doesn't is refused there and another tried. What two sections do at their seam doesn't change with
     what else is built (more pieces can't open a gap), so each verdict is kept (verdict_path: {pairs: {pair: bool},
     game: {opening: the game's own leaks}}) and later layouts walk little or nothing. The result as plan()'s, with
     'checked' (pairs walked this time) and 'sealed' True."""
-    try:
-        with open(verdict_path, encoding='utf-8') as fh:
-            kept = json.load(fh)
-        verdict, game = kept['pairs'], kept['game']
-        if kept.get('version') != VERDICTS:
-            verdict = {}                        # (walked by an older rule: walked again)
-    except (OSError, ValueError, KeyError, TypeError):
-        verdict, game = {}, {}
+    verdict, game = read_verdicts(verdict_path)
+    # (what the provers walked in the background counts too; this file stays the page's own)
+    proven, pgame = {}, {}
+    for p in prove_paths(prove_path) if prove_path else ():
+        a, b = read_verdicts(p)
+        proven.update(a)
+        pgame.update(b)
+    for k, v in proven.items():
+        verdict.setdefault(k, v)
+    for k, v in pgame.items():
+        game.setdefault(k, v)
     walked = [0]
 
     def judge(st, A, pk, Bp, k):
@@ -529,18 +637,7 @@ def sealed(gd, data, style, verdict_path, progress=None, shapes=None, **opts):
                 n = min(st.rooms_now, st.target)
                 progress(n, st.target, 'Building: %d of %d rooms; checking new joints for gaps (%d so far)' % (
                     n, st.target, walked[0] + 1))
-            two = Build(st, None, {'seconds': 1e9})
-            P0, P1 = Placed(A.si, A.theta, A.t), Placed(Bp.si, Bp.theta, Bp.t)
-            P0.kind, P1.kind = st.sections[A.si]['kind'], st.sections[Bp.si]['kind']
-            P0.joined, P1.joined = {pk: (1, k)}, {k: (0, pk)}
-            two.placed, two.entrance = [P0, P1], 0
-            got = _result(two, st, {'loot': 0.0, 'danger': 0.0}, 0.0, 'empty', 0)
-            # (the two sections' other openings are open here, as they won't be in a dungeon: what the walk finds at
-            # them is their own pairs' business, walked when they're joined)
-            others = [socket_at(two, P, kk) for P, j in ((P0, pk), (P1, k))
-                      for kk in range(len(st.sections[P.si]['sockets'])) if kk != j]
-            r = check_joints(gd, data, style, got, shapes, only=[0], game_leaks=game, ignore=others)[0]
-            verdict[key] = not r['new']
+            verdict[key] = walk_pair(gd, data, style, st, A, pk, Bp, k, shapes, game)
             walked[0] += 1
         return verdict[key]
     avoid = {p for p, ok in verdict.items() if not ok}
@@ -548,10 +645,8 @@ def sealed(gd, data, style, verdict_path, progress=None, shapes=None, **opts):
         got = plan(data, style, avoid=avoid, judge=judge, proven=lambda key: verdict.get(key) is True, **opts)
     finally:
         if walked[0]:
-            os.makedirs(os.path.dirname(verdict_path) or '.', exist_ok=True)
-            with open(verdict_path + '.part', 'w', encoding='utf-8') as fh:
-                json.dump({'version': VERDICTS, 'pairs': verdict, 'game': game}, fh, separators=(',', ':'))
-            os.replace(verdict_path + '.part', verdict_path)
+            mine = {k: v for k, v in verdict.items() if k not in proven or proven[k] != v}
+            write_verdicts(verdict_path, mine, game)
     assert all(verdict.get(j['pair']) for j in got['joints']), 'a joint not walked'
     got['checked'] = walked[0]
     got['sealed'] = True
@@ -629,6 +724,47 @@ def check_joints(gd, data, style, got, shapes=None, radius=420.0, reach=1100.0, 
         if k not in game_leaks:
             game_leaks[k] = [list(p[:3]) for p in walk(shell(game_things(sec['cell']), [g_at]), g_at) or []]
         return game_leaks[k]
+    B = Build(_style(S), None, {'seconds': 1e9})
+    idx = {s['id']: i for i, s in enumerate(S['sections'])}
+    sec_boxes = {}
+
+    def in_section(side, p):
+        """Is a point in (or just over) one of a placed section's pieces? Either side when neither holds it."""
+        if side not in sec_boxes:
+            P = got['placed'][side]
+            sec_boxes[side] = B._boxes(idx[P['from']], P['theta'], P['t'])
+        mine = any(all(b.lo[k] - 24 <= p[k] + (20 if k == 2 else 0) <= b.hi[k] + 24 for k in range(3)) for b in sec_boxes[side])
+        return mine or not any(in_section_only(s, p) for s in got['placed'] if s != side)
+
+    def in_section_only(side, p):
+        if side not in sec_boxes:
+            P = got['placed'][side]
+            sec_boxes[side] = B._boxes(idx[P['from']], P['theta'], P['t'])
+        return any(all(b.lo[k] - 24 <= p[k] + (20 if k == 2 else 0) <= b.hi[k] + 24 for k in range(3)) for b in sec_boxes[side])
+
+    spot_shells = []
+
+    def own_spot(sec, gp, why):
+        """Is the game cell the same at that spot: no floor to step to there, or nothing overhead? (One slice of the
+        game cell serves every spot near where it was cut: spots cluster round a joint.)"""
+        sh = next((s for c, at, s in spot_shells if c == sec['cell'] and math.dist(at, gp) < CLIP - 600), None)
+        if sh is None:
+            sh = shell(game_things(sec['cell']), [gp])
+            spot_shells.append((sec['cell'], gp, sh))
+        if why == 'open above':
+            hs = [h for h in sh.column(gp[0], gp[1]) if h > gp[2] + 90]
+            return not hs or hs[0] > gp[2] + dunshell.SKY
+        f = sh.floor_at(gp[0], gp[1], gp[2])
+        if f is not None and f >= gp[2] - dunshell.DROP:
+            return False
+        # (and the game lets you walk up to it: floor beside it and nothing in the way, as the walk steps)
+        x, y, z = gp
+        for dx, dy in ((dunshell.SPACE, 0), (-dunshell.SPACE, 0), (0, dunshell.SPACE), (0, -dunshell.SPACE)):
+            g = sh.floor_at(x + dx, y + dy, z)
+            if g is not None and abs(g - z) <= dunshell.STEP and not sh.blocked(x + dx, y + dy, x, y, g + 60) and \
+                    not sh.blocked(x + dx, y + dy, x, y, g + 120):
+                return True
+        return False
     joints = got['joints'] if only is None else [got['joints'][i] for i in only]
     built = shell([(i['base'], i['p'][:3], i['p'][3:6], i['s']) for i in got['items']
                    if gd.describe(gd.from_key(i['base']))[0] in kinds], [j['at'] for j in joints])
@@ -647,12 +783,16 @@ def check_joints(gd, data, style, got, shapes=None, radius=420.0, reach=1100.0, 
             def to_game(p, P=P, sec=sec):
                 q = _yaw(-P['theta'], (p[0] - P['t'][0], p[1] - P['t'][1], p[2] - P['t'][2]))
                 return (q[0] + sec['o'][0], q[1] + sec['o'][1], q[2] + sec['o'][2])
-            game.append((to_game, game_walk(sec, socket, to_game(j['at']))))
+            game.append((to_game, game_walk(sec, socket, to_game(j['at'])), sec, side))
         new = []
         for x, y, z, why in leaks:
             if not any(any(math.hypot(gx - q[0], gy - q[1]) < 60 and abs(gz - q[2]) < 80 for gx, gy, gz in gl)
-                       for to_game, gl in game for q in (to_game((x, y, z)),)):
-                new.append((x, y, z, why))
+                       for to_game, gl, _s, _side in game for q in (to_game((x, y, z)),)):
+                # (the game's walk didn't pass that spot, the build's came round another way: the spot itself is
+                # asked of the game cell of the section it is in)
+                if not any(own_spot(sec, to_game((x, y, z)), why) for to_game, _gl, sec, side in game
+                           if in_section(side, (x, y, z))):
+                    new.append((x, y, z, why))
         if ignore:
             new = [q for q in new if not any(math.hypot(q[0] - p[0], q[1] - p[1]) < IGNORE_XY and
                                              abs(q[2] - p[2]) < IGNORE_Z for p in ignore)]

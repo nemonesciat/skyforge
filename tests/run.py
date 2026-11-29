@@ -4427,7 +4427,7 @@ def test_new_dungeon():
     server.GD, server.ED = g, edits.Edits()
     server._DUN.update(name=dunlearn.cache_name(g, server._survey_skip()), data=data, job=None, shapes=shapes)
     home_was = home.HOME
-    r = server.dungeon_plan({'style': 'nordic', 'size': 'small', 'seed': 2, 'contents': 'game'})
+    r = server.dungeon_plan({'style': 'nordic', 'size': 'small', 'seed': 2, 'contents': 'game', 'water': 1})
     for _ in range(600):
         r = server.dungeon_job()
         if r['state'] != 'working':
@@ -4439,6 +4439,9 @@ def test_new_dungeon():
     assert len(server.ED.undo) == 1 and server.ED.undo[0][0].startswith('New dungeon: Test Tomb'), server.ED.undo
     place = server.ED.places[made['key']]
     assert place['rooms'] and place['dungeon']['style'] == 'nordic'
+    import cellprops
+    now = cellprops.current(g, server.ED, made['key'])
+    assert now['has_water'] and abs(now['water'] - r['preview']['water']) < 0.5, (now.get('water'), r['preview']['water'])
     room = next(m for m in place['rooms'] if not m['passage'])
     assert server.dungeon_room_at(made['key'], room['floor'])['id'] in [m['id'] for m in place['rooms']]
     n = made['placed']

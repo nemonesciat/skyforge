@@ -53,6 +53,7 @@ import survey
 import dungeon
 import dunlearn
 import dunshell
+import dunprove
 import furnish
 import usage
 import useinfo
@@ -549,7 +550,8 @@ def furnish_room(body):
 # Learning runs as its own low-priority process like the survey (a few minutes, once a load order); a layout is
 # made in a thread (GET /api/dungeon/plan says how far, then what it made: the rooms for the preview); Make puts
 # the one previewed into a new interior as one Undo.
-_DUN = {'proc': None, 'last': None, 'name': None, 'data': None, 'job': None, 'shapes': None}
+_DUN = {'proc': None, 'last': None, 'name': None, 'data': None, 'job': None, 'shapes': None, 'prover': None,
+        'prover_name': None}
 
 
 def _dun_files():
@@ -571,7 +573,8 @@ def dungeon_status():
     """{state: none | learning | ready | error, done, total, what, kits, sizes}: what New dungeon can build from."""
     folder, _job, status = _dun_files()
     if os.path.isfile(os.path.join(folder, dunlearn.cache_name(GD, _survey_skip()))) and _dun_data() is not None:
-        return {'state': 'ready', 'kits': dungeon.kits(_DUN['data']), 'sizes': list(dungeon.SIZES)}
+        return {'state': 'ready', 'kits': dungeon.kits(_DUN['data']), 'sizes': list(dungeon.SIZES),
+                'proving': _dun_prover()}
     p = _DUN['proc']
     if p is None:
         return {'state': 'none'}
@@ -608,6 +611,49 @@ def dungeon_learn():
     return {'state': 'learning', 'done': 0, 'total': 0, 'what': 'Starting'}
 
 
+PROVERS = 3                 # (background processes walking the learnt joints, at most: each about 0.5 GB)
+
+
+def _dun_prover():
+    """The background walk of the learnt joints (dunprove.py): started once the dungeons are learnt, below normal
+    priority, a few processes sharing the pairs, once a load order (each saves as it goes and carries on from there
+    next time; each stops when this Skyforge does). {state, done, total} over them all."""
+    folder = _dun_files()[0]
+    name = dunprove.prove_name(GD, _survey_skip())
+    n = max(1, min(PROVERS, (os.cpu_count() or 2) // 4))
+    status = [os.path.join(folder, 'dunprove-status-%d.json' % i) for i in range(n)]
+    procs = _DUN['prover'] or []
+    if _DUN['prover_name'] != name and all(p.poll() is not None for p in procs):
+        lo = LOADOUT
+        flags = 0x00004000 | 0x08000000 if os.name == 'nt' else 0      # (below normal priority, no window)
+        procs = []
+        for i in range(n):
+            job = os.path.join(folder, 'dunprove-job-%d.json' % i)
+            home.write_json(job, {'data': GD.data_dir, 'plugins': [x.path for x in GD.plugins],
+                                  'skip': _survey_skip(), 'mo2': [lo.instance.folder, lo.profile] if lo else None,
+                                  'out': folder, 'status': status[i], 'parent': os.getpid(), 'share': i, 'shares': n})
+            if os.path.isfile(status[i]):
+                os.remove(status[i])
+            procs.append(subprocess.Popen(
+                [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dunprove.py'), job],
+                creationflags=flags, stdout=subprocess.DEVNULL,
+                stderr=open(os.path.join(folder, 'dunprove-log-%d.txt' % i), 'w')))
+        _DUN['prover'], _DUN['prover_name'] = procs, name
+    done = total = 0
+    states = []
+    for s in status:
+        try:
+            with open(s, encoding='utf-8') as fh:
+                st = json.load(fh)
+        except (OSError, ValueError):
+            st = {'state': 'running', 'done': 0, 'total': 0}
+        states.append(st.get('state'))
+        done += st.get('done') or 0
+        total += st.get('total') or 0
+    state = 'running' if 'running' in states else 'error' if 'error' in states else 'ready'
+    return {'state': state, 'done': done, 'total': total}
+
+
 DUN_OPTS = ('size', 'seed', 'sprawl', 'complexity', 'climb', 'loot', 'danger', 'water', 'contents')
 
 
@@ -633,13 +679,14 @@ def dungeon_plan(body):
         _DUN['shapes'] = dunshell.Shapes(gd)
     shapes = _DUN['shapes']
     verdicts = os.path.join(home.HOME, 'cache', dunlearn.cache_name(gd, _survey_skip()).replace('dunsec-', 'dunjoint-'))
+    proven = os.path.join(home.HOME, 'cache', dunprove.prove_name(gd, _survey_skip()))
 
     def progress(done, total, what):
         job.update(done=done, total=total, what=what)
 
     def run():
         try:
-            job['got'] = dungeon.sealed(gd, data, style, verdicts, progress, shapes, **opts)
+            job['got'] = dungeon.sealed(gd, data, style, verdicts, progress, shapes, prove_path=proven, **opts)
             job['state'] = 'ready'
         except Exception as e:          # (no layout closed up; a file closed under it by Save)
             job.update(state='error', error=str(e) or type(e).__name__)

@@ -45,6 +45,7 @@ import voice
 import pngio
 import home
 import land
+import localize
 import nif
 import outside
 import playtest
@@ -634,6 +635,54 @@ def save(body):
     return dict(got, active=name)
 
 
+def strings_info():
+    """File › Localize / Delocalize / Translation: the active file's state and the game's languages."""
+    path = plugin_path(ACTIVE) if ACTIVE else None
+    loc = bool(path) and GD.plugins[GD.names.index(ACTIVE.lower())].localized
+    return {'active': ACTIVE, 'localized': loc, 'lang': GD.lang, 'unsaved': bool(ED),
+            'languages': [[k, localize.LANGUAGE_NAMES[k]] for k in localize.LANGUAGES],
+            'have': localize.loose_languages(os.path.dirname(path), ACTIVE) if path else []}
+
+
+def strings_post(what, body):
+    """POST /api/strings/<what>: localize / delocalize the active file (written at once, as xEdit does: no unsaved
+    changes allowed, the game loaded again after), export a translation table, import one as a language's files."""
+    path = plugin_path(ACTIVE) if ACTIVE else None
+    if not path:
+        raise espwrite.CantSave('Save your work into a plugin first (File › Save).')
+    lang = (body.get('lang') or GD.lang).lower()
+    if lang not in localize.LANGUAGES:
+        raise espwrite.CantSave('Pick one of the game\'s languages.')
+    try:
+        if what == 'export':
+            text, n, have = localize.export_table(path, GD.read_file, (body.get('source') or GD.lang).lower(), lang,
+                                                  'csv' if body.get('format') == 'csv' else 'xml')
+            return {'text': text, 'rows': n, 'translated': have,
+                    'file': '%s_%s.%s' % (localize.stem_of(ACTIVE), lang, 'csv' if body.get('format') == 'csv' else 'xml')}
+        if what == 'import':
+            got = localize.import_table(path, GD.read_file, body.get('text') or '', lang,
+                                        (body.get('source') or GD.lang).lower(), home.BACKUPS)
+            GD._strings.pop(GD.names.index(ACTIVE.lower()), None)     # (that language's text read again)
+            return got
+        if what not in ('localize', 'delocalize'):
+            raise espwrite.CantSave('unknown ' + what)
+        if ED:
+            return {'error': 'unsaved', 'edits': ED.summary()}
+        GD.plugins[GD.names.index(ACTIVE.lower())].close()            # (Windows won't replace an open file)
+        if what == 'localize':
+            got = localize.localize_file(path, lang, home.BACKUPS)
+        else:
+            got = localize.delocalize_file(path, lang, GD.read_file, home.BACKUPS)
+    except (ValueError, localize.ET.ParseError) as e:
+        if what in ('localize', 'delocalize'):
+            STATE['loading'] = True
+            threading.Thread(target=load, args=([fname(i) for i in range(len(GD.plugins))], ACTIVE), daemon=True).start()
+        raise espwrite.CantSave(str(e))
+    STATE['loading'] = True
+    threading.Thread(target=load, args=([fname(i) for i in range(len(GD.plugins))], ACTIVE), daemon=True).start()
+    return got
+
+
 # File > New plugin (as MWWS's "Start a mod"): named first, then worked on; the first Save writes it into Data under
 # that name (nothing is written before, as in the CK). Whatever is loaded stays loaded, the active file among them
 # (a new plugin may build on it); File > Data choosing a file forgets the name.
@@ -704,6 +753,7 @@ def save_as(body):
     new_path = os.path.join(new_dir, new)
     keep = old_path + '.skyforge-keep'
     w = espwrite.Writer(GD, ED, ACTIVE, os.path.dirname(old_path), author=body.get('author') or 'Skyforge')
+    w.strings_name, w.strings_dir = new, new_dir     # (a localized file's strings go out under the new name)
     w.build()
     low = ACTIVE.lower()
     GD.plugins[GD.names.index(low)].close()
@@ -2902,6 +2952,8 @@ class Handler(BaseHTTPRequestHandler):
                     info = release.summary(os.path.dirname(plugin_path(ACTIVE) or os.path.join(GD.data_dir, ACTIVE)), ACTIVE)
                     info['header'] = ED.meta.get('$header')
                     return self.send(info)
+                if u.path == '/api/strings':
+                    return self.send(strings_info())
                 if u.path == '/api/health':
                     return self.send({'findings': health.check(GD)})
                 if u.path == '/api/changes' and 'since' in q:      # (the launcher's "anything unsaved?")
@@ -3116,6 +3168,12 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == '/api/newplugin':
                     try:
                         got = new_plugin(body)
+                        return self.send(got, code=409 if got.get('error') == 'unsaved' else 200)
+                    except espwrite.CantSave as e:
+                        return self.send({'error': str(e)}, code=400)
+                if u.path.startswith('/api/strings/'):
+                    try:
+                        got = strings_post(u.path.rsplit('/', 1)[1], body)
                         return self.send(got, code=409 if got.get('error') == 'unsaved' else 200)
                     except espwrite.CantSave as e:
                         return self.send({'error': str(e)}, code=400)

@@ -134,10 +134,12 @@ html.light #overlay .t{color:#fff}
 #placebar{position:absolute;left:50%;top:44px;white-space:nowrap;transform:translateX(-50%);display:none;z-index:6;background:var(--panel2);border:1px solid var(--accent);border-radius:7px;padding:6px 12px;box-shadow:var(--shadow);font-size:12.5px}
 #placebar.on{display:flex;gap:12px;align-items:center}
 #placebar label{display:flex;align-items:center;gap:4px;color:var(--muted)}
-.edge{position:absolute;top:50%;transform:translateY(-50%);z-index:6;display:none;padding:14px 2px;background:var(--panel2);border:1px solid var(--line2);color:var(--muted)}
+.edge{position:absolute;top:50%;transform:translateY(-50%);z-index:6;display:none;padding:14px 1px;background:var(--panel2);border:1px solid var(--line2);color:var(--muted);opacity:.75}
+.edge:hover{opacity:1;color:var(--text);background:var(--hover)}
 .edge.on{display:inline-flex}
-#edge-left{left:0;border-radius:0 6px 6px 0}
-#edge-right{right:0;border-radius:6px 0 0 6px} #edge-right .ico{transform:rotate(180deg)}
+.edge .ico{width:12px;height:12px}
+#edge-left{left:0;border-left:0;border-radius:0 6px 6px 0} #edge-left.open .ico{transform:rotate(180deg)}
+#edge-right{right:0;border-right:0;border-radius:6px 0 0 6px} #edge-right:not(.open) .ico{transform:rotate(180deg)}
 
 /* play */
 /* (one pill: Play and its options arrow, joined; wide enough for its word, never the 28px of an icon button) */

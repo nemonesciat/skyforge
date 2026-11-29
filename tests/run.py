@@ -1773,9 +1773,21 @@ def test_mcp_agent():
     assert not err and k not in server.ED.new
 
 
+def _keys(v):
+    """A plain field's value with each [key, name] link as its key alone (as the page sends them back)."""
+    if isinstance(v, list) and len(v) == 2 and all(isinstance(x, str) for x in v):
+        return v[0]
+    if isinstance(v, list):
+        return [_keys(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _keys(x) for k, x in v.items()}
+    return v
+
+
 def test_races_and_perks_lay_back():
     """Every race and perk of the game's own plugins lays back byte for byte (their shown values laid over them give
-    the same fields), and copies into a plugin (only the perks with script fragments refused)."""
+    the same fields, a race's head data too: head parts, presets, hair colours, face sets, tint layers), and copies
+    into a plugin (only the perks with script fragments refused)."""
     import fidmap
     import schema
     data = game().data_dir
@@ -1786,6 +1798,8 @@ def test_races_and_perks_lay_back():
             return [k for k, _n in x['value']]
         if x['kind'] == 'perkfx':
             return [{k: (v[0] if k in ('quest', 'ability', 'form') else v) for k, v in r.items()} for r in x['value']]
+        if x['kind'] == 'racehead':
+            return _keys(x['value'])
         return x['value']
     for name in gamedata.official_plugins(data):
         p = tes4.PluginFile(os.path.join(data, name))
@@ -1812,8 +1826,9 @@ def test_races_and_perks_lay_back():
 
 
 def test_race_and_perk_round_trip():
-    """The Nord race given more health, a new ability and a skill bonus changed; Armsman's damage raised, its level
-    changed and an ability added: saved, read back as changed, everything else as it was."""
+    """The Nord race given more health, a new ability and a skill bonus changed, and in its head data a head part and
+    a hair colour added, a tint preset changed and one added, a female race preset taken out; Armsman's damage
+    raised, its level changed and an ability added: saved, read back as changed, everything else as it was."""
     import tempfile
     import edits
     import espwrite
@@ -1827,8 +1842,17 @@ def test_race_and_perk_round_trip():
     nord, armsman, spell = by('NordRace'), by('Armsman00'), by('PerkMerchant')
     plain = lambda f: {i['path']: i for i in server.record_plain(f)}
     p = plain(nord)
+    head = _keys(p['NAM0']['value'])
+    hair = next(f for f in g.forms if g.forms[f][1].tag == 'CLFM' and g.key(f) not in head['male']['hairs'])
+    eyes = by('MaleEyesHumanAmber')
+    head['male']['parts'].append({'part': g.key(eyes)})
+    head['male']['hairs'].append(g.key(hair))
+    head['male']['tints'][0]['presets'][0]['value'] = 0.5
+    head['male']['tints'][0]['presets'].append({'color': head['male']['tints'][0]['presets'][1]['color'], 'value': 0.25})
+    head['female']['presets'].pop()
     server.record_edit({'key': g.key(nord), 'set': {'DATA.health': 75.0, 'DATA.boost0': 15,
-                                                    'SPLO': [k for k, _n in p['SPLO']['value']] + [g.key(spell)]}})
+                                                    'SPLO': [k for k, _n in p['SPLO']['value']] + [g.key(spell)],
+                                                    'NAM0': head}})
     q = plain(armsman)
     fx = [{k: (v[0] if k in ('quest', 'ability', 'form') else v) for k, v in r.items()} for r in q['PRKE']['value']]
     fx[0]['value'] = 1.5
@@ -1840,6 +1864,16 @@ def test_race_and_perk_round_trip():
     p2, q2 = plain(nord), plain(armsman)
     assert p2['DATA.health']['value'] == 75.0 and p2['DATA.boost0']['value'] == 15
     assert g.key(spell) in [k for k, _n in p2['SPLO']['value']] and p2['DATA.mheight']['value'] == p['DATA.mheight']['value']
+    h0, h2 = p['NAM0']['value'], p2['NAM0']['value']
+    m0, m2 = h0['male'], h2['male']
+    assert [x['part'][0] for x in m2['parts']] == [x['part'][0] for x in m0['parts']] + [g.key(eyes)]
+    assert m2['parts'][-1]['index'] == max(x['index'] for x in m0['parts']) + 1 and m2['morphs'] == m0['morphs'] > 0
+    assert [k for k, _n in m2['hairs']] == [k for k, _n in m0['hairs']] + [g.key(hair)]
+    pr0, pr2 = m0['tints'][0]['presets'], m2['tints'][0]['presets']
+    assert pr2[0]['value'] == 0.5 and len(pr2) == len(pr0) + 1 and abs(pr2[-1]['value'] - 0.25) < 1e-6
+    every = [x['index'] for s in ('male', 'female') for t in h0[s]['tints'] for x in t['presets']]
+    assert pr2[-1]['index'] == max(every) + 1 and pr2[1:-1] == pr0[1:]
+    assert h2['female']['presets'] == h0['female']['presets'][:-1] and h2['female']['tints'] == h0['female']['tints']
     assert q2['DATA.level']['value'] == 5 and abs(q2['PRKE']['value'][0]['value'] - 1.5) < 1e-6
     assert q2['PRKE']['value'][-1]['type'] == 1 and q2['PRKE']['value'][-1]['ability'][0] == g.key(spell)
     assert q2['PRKE']['value'][0]['conds'] == q['PRKE']['value'][0]['conds'] and len(q2['CTDA']['value']) == len(q['CTDA']['value'])

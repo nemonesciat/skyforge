@@ -18,7 +18,7 @@ const FIELD_TYPES = {
   '*': {KWDA: ['KYWD'], CNTO: ITEM_TYPES, SPLO: ['SPEL', 'SHOU', 'LVSP'], PRKR: ['PERK'], PKID: ['PACK'], EITM: ['ENCH'],
         ETYP: ['EQUP'], SNAM: ['FACT'], INAM: ['LVLI'], TPLT: ['NPC_', 'LVLN'], CNAM: ['CLAS']},
   NPC_: {RNAM: ['RACE'], CNAM: ['CLAS'], VTCK: ['VTYP'], DOFT: ['OTFT'], SOFT: ['OTFT'], WNAM: ['ARMO'], ZNAM: ['CSTY'],
-         CRIF: ['FACT'], INAM: ['LVLI'], HCLF: ['CLFM'], TPLT: ['NPC_', 'LVLN'], SNAM: ['FACT'], ATKR: ['RACE']},
+         CRIF: ['FACT'], INAM: ['LVLI'], HCLF: ['CLFM'], TPLT: ['NPC_', 'LVLN'], SNAM: ['FACT'], ATKR: ['RACE'], PNAM: ['HDPT']},
   OTFT: {INAM: ['ARMO', 'LVLI']}, LVLI: {LVLO: ITEM_TYPES}, LVLN: {LVLO: ['NPC_', 'LVLN']}, LVSP: {LVLO: ['SPEL', 'LVSP']},
   COBJ: {CNAM: ITEM_TYPES, BNAM: ['KYWD'], CNTO: ITEM_TYPES}, CONT: {CNTO: ITEM_TYPES},
   ARMO: {RNAM: ['RACE'], EITM: ['ENCH']}, WEAP: {EITM: ['ENCH']},
@@ -83,7 +83,7 @@ const RP_KINDS = {};
 function recordPlain(box, r){
   const send1 = async (set, label) => {
     // (a character's face is baked for its race and sex: Save makes it again, as the CK's Export FaceGen does)
-    if (r.type === 'NPC_' && ('RNAM' in set || ('ACBS.flags' in set && ((set['ACBS.flags'] ^ (r.plain.find(f => f.path === 'ACBS.flags') || {}).value) & 1))))
+    if (r.type === 'NPC_' && ('RNAM' in set || 'PNAM' in set || 'HCLF' in set || ('ACBS.flags' in set && ((set['ACBS.flags'] ^ (r.plain.find(f => f.path === 'ACBS.flags') || {}).value) & 1))))
       toast('Its face is made again for the game when you Save');
     const got = await post('/api/record/edit', {key: r.key, set, label});
     if (got.error){ fail(got.error); return draw(); }

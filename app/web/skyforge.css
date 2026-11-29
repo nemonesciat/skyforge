@@ -730,6 +730,16 @@ table.ver td.win{font-weight:600}
 .pf-l input{width:80px}
 .pf-l a{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .pf-l em{font-style:normal;color:var(--muted);font-size:11px}
+.rh-sex{display:flex;gap:4px;margin:0 0 8px}
+.rh-sex em{font-style:normal;color:var(--muted);font-size:11px}
+.rh-sub{font-size:12px;color:var(--muted);margin:12px 0 4px}
+.rh-sub em{font-style:normal}
+.rh-part{margin-top:2px}
+.rh-i{width:22px;text-align:right;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.pf-l input.rh-mask{flex:1;width:auto;min-width:0}
+.rh-pre{margin-top:4px;padding-left:10px;border-left:2px solid var(--line)}
+.rh-pre input{flex:0 0 64px;width:64px}
+.rh-pre span{color:var(--muted);font-size:11px}
 .pf-add{display:flex;gap:6px;flex-wrap:wrap;width:100%}
 /* a line's voice (dialogue.js) */
 .dl-l .dl-v{flex:none;opacity:.45}

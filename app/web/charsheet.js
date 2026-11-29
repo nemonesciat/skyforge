@@ -4,7 +4,7 @@
 // Keywords. Every field changes where it stands (records.js recordPlain on the character's base record: one Undo a
 // change, an override in your plugin at Save); every link (race, class, voice, outfit, items, spells…) has a search box.
 // The window drags by its title, resizes from its corner and remembers where it was.
-// The same window is a race's sheet (Details, Body, Stats, Skills, Abilities, Looks, Keywords) and a perk's: SHEETS by
+// The same window is a race's sheet (Details, Body, Stats, Skills, Abilities, Looks, Head, Keywords) and a perk's: SHEETS by
 // record type; a link to a record that has a sheet opens it in the window (Alt+← goes back).
 const CS = {el: null, key: null, ref: null, tab: {}, back: []};
 try { CS.tab = JSON.parse(localStorage.getItem('skyforge-cs-tabs') || '{}'); } catch (e) {}
@@ -17,6 +17,7 @@ SHEETS.RACE = [
   ['skills', 'Skills', 'star', SKILL_PATHS],
   ['abilities', 'Abilities', 'star', ['SPLO']],
   ['looks', 'Voices and hair', 'person', ['VTCK', 'HCLF']],
+  ['head', 'Head', 'eye', ['NAM0']],
   ['keywords', 'Keywords', 'record', ['KWDA']],
 ];
 SHEETS.PERK = [
@@ -26,7 +27,7 @@ SHEETS.PERK = [
 ];
 const CS_TABS = SHEETS.NPC_ = [
   ['details', 'Details', 'person', ['FULL', 'SHRT', 'RNAM', 'CNAM', 'VTCK', 'ACBS.flags', 'ACBS.level', 'ACBS.minlevel', 'ACBS.maxlevel', 'TPLT', 'ACBS.uses', 'CRIF', 'ZNAM', 'INAM']],
-  ['looks', 'Looks', 'eye', ['RNAM', 'HCLF', 'NAM6', 'NAM7', 'WNAM']],
+  ['looks', 'Looks', 'eye', ['RNAM', 'PNAM', 'HCLF', 'NAM6', 'NAM7', 'WNAM']],
   ['stats', 'Stats', 'star', ['ACBS.health', 'ACBS.magicka', 'ACBS.stamina', 'ACBS.speed', 'DNAM']],
   ['gear', 'Gear', 'cube', ['DOFT', 'SOFT', 'CNTO']],
   ['factions', 'Factions', 'layers', ['SNAM', 'CRIF']],
@@ -127,8 +128,10 @@ async function csTab(box){
   recordPlain(part, r);
   const redraw = () => { const h = CS.el && CS.el.querySelector('.cs-h b'); if (h) h.textContent = (CS.rec.plain.find(f => f.path === 'FULL') || {}).value || CS.rec.edid; };
   part.addEventListener('change', () => setTimeout(redraw, 400));
-  if (tab[0] === 'looks' && CS.rec.type === 'NPC_')
-    box.insertAdjacentHTML('beforeend', `<p class="note">The face in the game is a baked FaceGen head made for the race and sex: change either and it looks wrong until it's made again (Skyforge does that at Save once FaceGen export lands).</p>`);
+  if (tab[0] === 'looks' && CS.rec.type === 'NPC_'){
+    await csHeadParts(box);       // (racehead.js)
+    box.insertAdjacentHTML('beforeend', `<p class="note">The face in the game is a baked FaceGen head made from the race, sex, head parts and hair colour: Save makes it again for every character whose looks changed.</p>`);
+  }
   if (tab[0] === 'gear' && CS.rec.type === 'NPC_'){
     // (what the outfit puts on them: its own list, changed where it stands too)
     const doft = (CS.rec.plain.find(f => f.path === 'DOFT') || {}).value;

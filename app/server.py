@@ -1411,6 +1411,46 @@ def find_records(q, types=None, limit=60):
 PERK_POINTS = None
 
 
+HEAD_PARTS = None
+
+
+def race_head_parts(race, female, have=()):
+    """For a character's Looks: the head parts its race and sex may have, as the Creation Kit lists them (HDPT whose
+    valid races (RNAM, a form list) hold the race, made for that sex, not an extra part), by type; the race's own
+    (its head data, changes laid over); and the type of each part named in have. {types, defaults, choices, have}."""
+    global HEAD_PARTS
+    if HEAD_PARTS is None or HEAD_PARTS[0] is not GD:
+        parts = {}
+
+        def raw(fid, tags):
+            i, rec = GD.forms[fid]
+            return i, [(t, b) for t, b in tes4.iter_subrecords(GD.plugins[i].data(rec)) if t in tags]
+        for fid in _types()[0].get('HDPT', ()):
+            i, got = raw(fid, ('DATA', 'PNAM', 'RNAM'))
+            f = dict(got)
+            u = lambda t: struct.unpack('<I', f[t][:4])[0] if len(f.get(t, b'')) >= 4 else 0
+            lst, races = GD.to_global(i, u('RNAM')) if u('RNAM') else 0, set()
+            if lst in GD.forms and GD.forms[lst][1].tag == 'FLST':
+                j, got = raw(lst, ('LNAM',))
+                races = {GD.to_global(j, struct.unpack('<I', b)[0]) for _t, b in got if len(b) == 4}
+            parts[fid] = (u('PNAM'), (f.get('DATA') or b'\0')[0], races)
+        HEAD_PARTS = (GD, parts)
+    parts, rid = HEAD_PARTS[1], _rfid(race)
+    sex = 4 if female else 2
+    choices = {}
+    for fid, (kind, flags, races) in parts.items():
+        if rid in races and flags & sex and not flags & 0x10:
+            choices.setdefault(kind, []).append({'key': GD.key(fid), 'edid': GD.edid(fid), 'name': GD.name(fid)})
+    for rows in choices.values():
+        rows.sort(key=lambda x: x['edid'].lower())
+    head = next((x['value'] for x in record_plain(race) if x['path'] == 'NAM0'), None) or {}
+    mine = head.get('female' if female else 'male') or {}
+    kind_of = lambda k: parts.get(_rfid(k), (None,))[0] if k else None
+    return {'types': {0: 'Other', 1: 'Face', 2: 'Eyes', 3: 'Hair', 4: 'Facial hair', 5: 'Scar', 6: 'Eyebrows'},
+            'defaults': [dict(key=p['part'][0], name=p['part'][1], type=kind_of(p['part'][0])) for p in mine.get('parts', []) if p.get('part')],
+            'choices': choices, 'have': {k: kind_of(k) for k in have if k}}
+
+
 def perk_entry_points():
     """The perk entry points the game's perks use, learned from them (their names aren't in the game's files):
     [{entry, tabs (condition tabs it has), epft (the kind of value it takes, most often), functions, like: [perks]}]."""
@@ -2932,6 +2972,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(f.read(), 'audio/wav')
                 if u.path == '/api/perk/entrypoints':
                     return self.send({'points': perk_entry_points(), 'functions': schema.PERK_FUNCTIONS})
+                if u.path == '/api/race/headparts':
+                    return self.send(race_head_parts(q['race'], q.get('female') == '1', [k for k in q.get('have', '').split(',') if k]))
                 if u.path == '/api/find':
                     return self.send(find_records(q.get('q', ''), [t for t in q.get('types', '').split(',') if t] or None,
                                                   int(q.get('limit') or 60)))

@@ -7,7 +7,8 @@ Open an outside cell, then the **Ground** card (toolbar, or **World › Ground b
 - **Paint** with Skyrim's landscape textures (Shift+click takes the one under the brush). **Tint** colours the
   ground.
 - **Scatter** places records along the stroke. **What grows here** fills the list with the trees, plants and rocks
-  round you, as often as they grow there.
+  round you, as often as they grow there. Or set **Like** to a region (see below; **This region** is the one the
+  ground is in) to scatter as the game does there: see **Scatter like a region**.
 - **Erosion**: steep ground slumps and hollows deepen, as weather would wear it. **Terrace**: steps of the height
   you set.
 - **[ ]** size the brush. Each stroke is one Undo; things standing on the ground move with it.
@@ -45,3 +46,17 @@ round you between the heights you give.
 - **Preview** shows it in the view first; **Make** is one Undo. The card says how many things there are before
   and after, and that none float or are buried. Things already there stay where they stand, going up or down with
   the ground under them.
+- **Shapes** with **Things** ticked also scatters the region's things on the ground the shapes changed.
+
+## Scatter like a region
+
+On the Ground card, **Scatter** with **Like** set to a region fills ground with that region's trees, rocks and
+plants, the way the game has them there:
+
+- as many a cell as the region has, on each slope (pines thin out on steep ground, what grows on slopes doesn't),
+- sized and spaced as there, gathered in groves as there, each standing on its foot: none float, none are buried,
+- never under the water, on a road, or inside what already stands there (houses, rocks, ruins, mountain rock).
+  What of the region already grows there counts, so the game's own ground is only topped up.
+
+**Area**: **Brush** (drag over the ground), or click for the **Cell**, the **3 x 3** or the **5 x 5** cells round
+the click. **How thick**: 1 is as thick as the game has it. Each is one Undo, and what it placed is left selected.

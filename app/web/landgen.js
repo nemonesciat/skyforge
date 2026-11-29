@@ -6,7 +6,7 @@
 // for worldspaces of your own; Fit (the region's roughness and textures over the ground's own shape) and Shapes work
 // on the game's too.
 ICONS.crosshair = 'M12 2v4 M12 18v4 M2 12h4 M18 12h4 M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z';
-const LG = Object.assign({mode: 'new', like: null, n: 5, seed: 1, rough: 1, things: 1, level: '', ground: true, textures: true, scatter: true},
+const LG = Object.assign({mode: 'new', like: null, n: 5, seed: 1, rough: 1, things: 1, level: '', ground: true, textures: true, scatter: true, scatterShapes: false},
   JSON.parse(localStorage.getItem('skyforge-landgen') || '{}'),
   {on: false, cx: 0, cy: 0, shapes: [], tool: null, draft: null, regions: null, learn: null, area: null, preview: null,
    backup: null, marks: null, outline: null, busy: false, report: null});
@@ -19,7 +19,7 @@ const LG_FIELDS = {hill: [['height', 'Height', 1000], ['r', 'Radius', 2048]], mo
   road: [['width', 'Width', 320]]};
 const LG_MAP = 276;
 function lgSave(){ localStorage.setItem('skyforge-landgen', JSON.stringify({mode: LG.mode, like: LG.like, n: LG.n, seed: LG.seed, rough: LG.rough,
-  things: LG.things, level: LG.level, ground: LG.ground, textures: LG.textures, scatter: LG.scatter})); }
+  things: LG.things, level: LG.level, ground: LG.ground, textures: LG.textures, scatter: LG.scatter, scatterShapes: LG.scatterShapes})); }
 const lgOwn = () => !!(OUT.world && OUT.world.startsWith('+C'));
 function lgRect(){
   const h = Math.floor((LG.n - 1) / 2);
@@ -111,14 +111,15 @@ function lgDraw(){
     `<canvas id="lg-map" width="${LG_MAP}" height="${LG_MAP}" title="Draw the shapes here: pick one below"></canvas>` +
     `<div class="lg-tools">${LG_SHAPES.map(([k, l]) => `<button class="${LG.tool === k ? 'on' : ''}" data-tool="${k}" title="${LG_POINT.includes(k) ? 'Click its middle; drag for its size' : 'Click along it; double-click to end'}">${l}</button>`).join('')}</div>` +
     (LG.shapes.length ? `<div class="lg-shapes">${LG.shapes.map((s, n) => `<div class="lg-shape"><b>${esc(LG_SHAPES.find(x => x[0] === s.kind)[1])}</b>${fieldsOf(s, n)}<button class="ib" data-sdel="${n}" title="Take it away">${icon('x')}</button></div>`).join('')}</div>` : '') +
-    (LG.mode !== 'shapes' ? `<label class="lg-row"><span>Roughness</span><input type="range" min="0.25" max="2" step="0.05" value="${LG.rough}" data-lg="rough"><b class="gb-v">${LG.rough}</b></label>` +
-      `<label class="lg-row"><span>Things</span><input type="range" min="0" max="2" step="0.1" value="${LG.things}" data-lg="things"><b class="gb-v">${LG.things}</b></label>` : '') +
+    (LG.mode !== 'shapes' ? `<label class="lg-row"><span>Roughness</span><input type="range" min="0.25" max="2" step="0.05" value="${LG.rough}" data-lg="rough"><b class="gb-v">${LG.rough}</b></label>` : '') +
+    (LG.mode !== 'shapes' || LG.scatterShapes ? `<label class="lg-row" title="1: as thick as the game has the region, slope by slope"><span>Things</span><input type="range" min="0" max="2" step="0.1" value="${LG.things}" data-lg="things"><b class="gb-v">${LG.things}</b></label>` : '') +
     (LG.mode === 'new' ? `<label class="lg-row"><span>Level</span><input type="number" step="64" value="${esc(String(LG.level))}" placeholder="${LG.area ? lgNum(LG.area.mean) : ''}" data-lg="level" title="The height the new ground lies round (empty: as it is now)">` +
       (reg && LG.area && LG.area.water !== null ? `<button data-lg="reglevel" title="The region's middle height over its water: ${lgNum(reg.over_water)}">Region’s</button>` : '') + `</label>` : '') +
     `<div class="lg-row"><span>Seed</span><input type="number" value="${LG.seed}" data-lg="seed"><button class="ib" data-lg="dice" title="Another seed">${icon('refresh')}</button></div>` +
       (LG.mode !== 'shapes' ? `<div class="lg-row"><span>Make</span><label title="Heights"><input type="checkbox" data-lg="ground" ${LG.ground ? 'checked' : ''}>Ground</label>` +
         `<label title="Landscape textures by slope, as the region paints them"><input type="checkbox" data-lg="textures" ${LG.textures ? 'checked' : ''}>Textures</label>` +
-        `<label title="The region's trees, rocks and plants"><input type="checkbox" data-lg="scatter" ${LG.scatter ? 'checked' : ''}>Things</label></div>` : '') +
+        `<label title="The region's trees, rocks and plants"><input type="checkbox" data-lg="scatter" ${LG.scatter ? 'checked' : ''}>Things</label></div>` :
+        `<div class="lg-row"><span>Make</span><label title="The region's trees, rocks and plants on the ground the shapes change, as thick as the region has them"><input type="checkbox" data-lg="scatterShapes" ${LG.scatterShapes ? 'checked' : ''}>Things</label></div>`) +
     `<div class="lg-count" id="lg-count">${LG.area ? `${LG.area.cells.length} cells · ${lgNum(LG.area.things)} things now` : 'Reading the ground…'}${said ? '<br>' + said : ''}</div>` +
     `<div class="gb-btns">${LG.preview ? `<button data-lg="unpreview">Cancel</button>` : `<button data-lg="preview" title="Lay it on the view to look at first">Preview</button>`}` +
       `<button class="primary" data-lg="make" title="One Undo">Make</button></div>`;
@@ -137,6 +138,7 @@ function lgDraw(){
   on('seed', 'onchange', e => { LG.seed = Math.max(0, Math.round(+e.target.value || 0)); lgSave(); });
   on('dice', 'onclick', () => { LG.seed = Math.floor(Math.random() * 99999); lgSave(); lgDraw(); if (LG.preview) lgRun(true); });
   for (const k of ['ground', 'textures', 'scatter']) on(k, 'onchange', e => { LG[k] = e.target.checked; lgSave(); });
+  on('scatterShapes', 'onchange', e => { LG.scatterShapes = e.target.checked; lgSave(); lgUnpreview(); lgDraw(); });
   on('preview', 'onclick', e => lgRun(true, e.currentTarget));
   on('unpreview', 'onclick', () => { lgUnpreview(); lgDraw(); });
   on('make', 'onclick', e => lgRun(false, e.currentTarget));
@@ -293,12 +295,14 @@ function lgBody(preview){
   const r = lgRect();
   const shapes = LG.shapes.map(s => Object.assign({}, s));
   return Object.assign({world: OUT.world, mode: LG.mode, like: LG.like, seed: LG.seed, rough: LG.rough, things: LG.things,
-    level: LG.mode === 'new' ? LG.level : '', ground: LG.ground, textures: LG.textures, scatter: LG.scatter, shapes, preview}, r);
+    level: LG.mode === 'new' ? LG.level : '', ground: LG.ground, textures: LG.textures,
+    scatter: LG.mode === 'shapes' ? LG.scatterShapes : LG.scatter, shapes, preview}, r);
 }
 async function lgRun(preview, btn){
   if (LG.busy) return;
   if (LG.mode !== 'shapes' && !LG.like){ toast(LG.regions && LG.regions.state === 'ready' ? 'Pick a region to be like' : 'Learn the game’s land first (the Like row)'); return; }
   if (LG.mode === 'shapes' && !LG.shapes.length){ toast('Draw a shape on the map first'); return; }
+  if (LG.mode === 'shapes' && LG.scatterShapes && !LG.like){ toast('Learn the game’s land first (the Like row): Things are the region’s'); return; }
   LG.busy = true; lgDraw();
   try {
     await busy(preview ? 'Working out the land' : 'Making the land', async () => {

@@ -343,6 +343,13 @@ html.light .dlg-back,html.light .modal{background:#3a302044}
 #gb .gb-btns{display:flex;gap:6px}
 #gb .gb-btns button{flex:1;font-size:12px;padding:3px 6px}
 #gb .gb-w{color:var(--muted);font-style:normal;font-size:11px;margin-left:auto}
+#gb .gb-row select{flex:1;min-width:0}
+#gb .gb-row>button{padding:2px 8px;font-size:12px;flex:none}
+#gb .gb-areas{flex:1;display:grid;grid-template-columns:repeat(4,1fr);gap:3px}
+#gb .gb-areas button{padding:3px 0;font-size:12px;white-space:nowrap}
+#gb .gb-areas button.on{border-color:var(--accent);color:var(--accent);background:var(--hover)}
+#gb .gb-said{min-height:16px;font-size:11.5px;color:var(--muted);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#gb .gb-learning{font-weight:500;color:var(--text)}
 /* the Land card (landgen.js): beside the Ground card, on the Render Window's left */
 #lgen{position:absolute;left:12px;top:44px;width:308px;display:none;flex-direction:column;gap:6px;z-index:7;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;box-shadow:var(--shadow);font-size:12.5px;max-height:calc(100% - 70px);overflow:auto}
 #lgen.on{display:flex}

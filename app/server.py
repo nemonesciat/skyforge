@@ -291,7 +291,7 @@ def state():
     d = gamedata.find_data_dir()
     return {'version': VERSION, 'python': '%d.%d.%d' % sys.version_info[:3],
             'no_game': None if d else {'looked': gamedata.looked_in()},
-            'licensed': os.path.exists(os.path.join(os.path.dirname(os.path.dirname(WEB)), 'LICENSE')),
+            'licensed': any(os.path.exists(os.path.join(os.path.dirname(os.path.dirname(WEB)), n)) for n in ('LICENSE', 'LICENSE.txt')),
             'data': d, 'editable': list(schema.SHOW),
             'loaded': [fname(i) for i in range(len(GD.plugins))] if GD else [],
             'active': ACTIVE, 'new_name': None if ACTIVE else NEW_NAME, 'new_light': NEW_LIGHT, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(),

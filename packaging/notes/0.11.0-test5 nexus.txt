@@ -1,0 +1,11 @@
+[b]0.11.0-test5[/b]
+[list]
+[*][b]Character sheet:[/b] right-click someone › Character sheet. Details, looks, stats, gear (outfit and inventory), factions, magic, behaviour, dialogue and keywords, all editable.
+[*][b]Races:[/b] flags, size, heights and weights, starting stats, regeneration, the seven skill bonuses, abilities, skin, voices and hair colours.
+[*][b]Perks:[/b] level, ranks, flags, conditions and effects (abilities, quest stages, entry points with their function and value).
+[*][b]Search box on every record field:[/b] click the magnifier, type, pick; only the kinds the field takes.
+[*][b]Navmesh outside:[/b] the 3 × 3 cells round you, joined at their edges (worldspaces of your own).
+[*][b]Story Manager[/b] nodes and their tree.
+[*][b]Coding agents (MCP):[/b] let Claude Code and other agents work in Skyforge through its own tools. Off until switched on.
+[*]Fold handles on the view; Skyforge has its own taskbar button.
+[/list]

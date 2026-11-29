@@ -4,7 +4,8 @@
 // Keywords. Every field changes where it stands (records.js recordPlain on the character's base record: one Undo a
 // change, an override in your plugin at Save); every link (race, class, voice, outfit, items, spells…) has a search box.
 // The window drags by its title, resizes from its corner and remembers where it was.
-// The same window is a race's sheet (Details, Body, Stats, Skills, Abilities, Looks, Keywords) and a perk's: SHEETS by
+// The same window is a race's sheet (Details, Body, Stats, Skills, Abilities, Looks, Keywords), a perk's and an AI
+// package's (Details, Schedule, Where, Procedure, Only when): SHEETS by
 // record type; a link to a record that has a sheet opens it in the window (Alt+← goes back).
 const CS = {el: null, key: null, ref: null, tab: {}, back: []};
 try { CS.tab = JSON.parse(localStorage.getItem('skyforge-cs-tabs') || '{}'); } catch (e) {}
@@ -22,6 +23,13 @@ SHEETS.RACE = [
 SHEETS.PERK = [
   ['details', 'Details', 'star', ['FULL', 'DESC', 'DATA', 'NNAM']],
   ['effects', 'Effects', 'layers', ['PRKE']],
+  ['conds', 'Only when', 'info', ['CTDA']],
+];
+SHEETS.PACK = [
+  ['details', 'Details', 'record', ['QNAM', 'PKCU', 'PKDT', 'CNAM']],
+  ['schedule', 'Schedule', 'info', ['PSDT']],
+  ['where', 'Where', 'pin', ['ANAM']],
+  ['procedure', 'Procedure', 'layers', ['PRCB']],
   ['conds', 'Only when', 'info', ['CTDA']],
 ];
 const CS_TABS = SHEETS.NPC_ = [

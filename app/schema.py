@@ -126,8 +126,9 @@ FIDS = {
                  NAM2=None, NAM3=None, SNAM=AT0, LNAM=AT0, CTDA='ctda', CIS1=None, CIS2=None, SCHR=None, SCDA=None,
                  SCTX=None, QNAM=AT0, SCRO=AT0, NEXT=None, RNAM='lstring', ANAM=AT0, TWAT=AT0, ONAM=AT0, DATA=None),
     # AI packages (a location's or target's form ID only for the kinds that hold one: checked over the game's 7,988)
-    'PACK': dict(_COMMON, PKDT=None, PSDT=None, CTDA='ctda', CIS1=None, CIS2=None, CITC=None, PKCU=(4,), ANAM=None,
-                 TPIC=AT0, CNAM=None, PLDT='pldt', UNAM=None, XNAM=None, POBA=None, INAM=AT0, PDTO='pdto', POEA=None,
+    # (CNAM before PKCU is its combat style, after it a data value: fidmap follows the fields in order)
+    'PACK': dict(_COMMON, PKDT='pkdt', PSDT=None, CTDA='ctda', CIS1=None, CIS2=None, CITC=None, PKCU='pkcu', ANAM=None,
+                 TPIC=AT0, CNAM='pkcnam', PLDT='pldt', UNAM=None, XNAM=None, POBA=None, INAM=AT0, PDTO='pdto', POEA=None,
                  POCA=None, QNAM=AT0, PTDA='ptda', PRCB=None, PNAM=None, FNAM=None, PKC2=None, PFO2=None, PFOR=None,
                  BNAM=None, IDLF=None, IDLC=None, IDLT=None, IDLA='array', SCHR=None, SCTX=None, SCDA=None, TNAM=None,
                  SCRO=AT0),
@@ -150,6 +151,8 @@ ORDER = {
              'OCOR GWOR ECOR PRKZ PRKR COCT CNTO COED AIDT PKID KSIZ KWDA CNAM FULL SHRT DATA DNAM PNAM HCLF ZNAM '
              'GNAM NAM5 NAM6 NAM7 NAM8 CSDT CSDI CSDC CSCR DOFT SOFT DPLT CRIF FTST QNAM NAM9 NAMA TINI').split(),
     'PERK': 'EDID VMAD FULL DESC ICON CTDA CIS1 CIS2 DATA NNAM PRKE'.split(),
+    # (a package's own fields, before its data (PKCU): as all 7,988 of the game's have them)
+    'PACK': 'EDID VMAD PKDT PSDT CTDA CIS1 CIS2 IDLF IDLC IDLT IDLA CNAM QNAM PKCU'.split(),
     # (races: the fields before the body data (NAM1); the rest repeat in the body and head sections and aren't shown)
     'RACE': ('EDID FULL DESC SPCT SPLO WNAM BOD2 KSIZ KWDA DATA MNAM ANAM MODT FNAM MTNM VTCK DNAM HCLF TINL PNAM UNAM '
              'ATKR ATKD ATKE NAM1').split(),
@@ -590,9 +593,258 @@ SHOW['PACK'] = [('QNAM', 'Quest', 'fid'), ('PKCU', [('template', '<I', 4, 'Templ
                                                               0x40000: 'Allow swimming', 0x100000: 'Ignore combat',
                                                               0x200000: 'Weapons unequipped', 0x800000: 'Weapon drawn',
                                                               0x8000000: 'No combat alert', 0x20000000: 'Wear sleep outfit'}),
-                          ('speed', '<B', 6, 'Speed', 'enum', {0: 'Walk', 1: 'Jog', 2: 'Run', 3: 'Fast walk'})])]
-# (a package's own conditions aren't shown yet: its procedure's branches carry conditions too, and which run is the
-# package's own needs placing for certain first)
+                          ('speed', '<B', 6, 'Speed', 'enum', {0: 'Walk', 1: 'Jog', 2: 'Run', 3: 'Fast walk'})]),
+                ('CNAM', 'Combat style', 'fid'), ('CTDA', 'Only when', 'conds'),
+                ('ANAM', 'Data', 'pkdata'), ('PRCB', 'Procedure', 'pktree')]
+# A package, as all 7,988 of the game's have it (measured field by field, 28 Nov 2026):
+#   EDID VMAD PKDT PSDT [its own conditions: CTDA, never with a CITC] IDLF.. CNAM (combat style) QNAM PKCU
+#   data values: PKCU's count of (ANAM type, one value field: CNAM bool/int/float/object list, PLDT location,
+#     PTDA target, PDTO/TPIC topic; 10 object lists have none), then one UNAM a value (its data input's index)
+#   XNAM, then the procedure tree (only in packages without a template: 246): branches in pre-order, each ANAM type,
+#     CITC (its conditions' count: all 1,683 agree), CTDA…, then PRCB (children, flags) for Sequence / Stacked /
+#     Simultaneous / Random, or PNAM procedure, FNAM flags, PKC2 data input indexes (0xFF none), PFO2 / PFOR
+#     overrides; then the data inputs' names (UNAM index, BNAM name, PNAM public)
+#   POBA / POEA / POCA (begin, end, change: idle, old script data, topic)
+# So the package's own conditions are the run before PKCU; every branch's follows its CITC. A package made from a
+# template has the template's data inputs by index (all 7,660: the same indexes, the same types) and no tree.
+PACK_TREE_TAGS = ('ANAM', 'CITC', 'CTDA', 'CIS1', 'CIS2', 'PRCB', 'PNAM', 'FNAM', 'PKC2', 'PFO2', 'PFOR')
+PACK_COMPOSITES = ('Sequence', 'Stacked', 'Simultaneous', 'Random')
+PACK_LOCATION = {0: 'Near a reference', 1: 'In a cell', 2: 'Near where it starts', 3: 'Near its editor location',
+                 4: 'Near an object', 5: 'Near an object type', 6: 'Near a linked reference', 7: 'At the package location',
+                 8: 'A reference alias', 9: 'A location alias', 10: 'Kind 10', 11: 'Kind 11', 12: 'Near itself'}
+PACK_TARGET = {0: 'A reference', 1: 'An object', 2: 'An object type', 3: 'A linked reference', 4: 'A reference alias',
+               5: 'Interrupt data', 6: 'Itself'}
+# (object types by number, after xEdit's list; the ones the game's packages use read right by their names: Sit 10
+# furniture, UseWeapon 11/18/19 weapons, Eat 15 food + 27 chairs, Sleep 26 beds, Shout 28)
+PACK_OBJECT_TYPES = {0: 'None', 1: 'Activators', 2: 'Armour', 3: 'Books', 4: 'Containers', 5: 'Doors', 6: 'Ingredients',
+                     7: 'Lights', 8: 'Miscellaneous', 9: 'Flora', 10: 'Furniture', 11: 'Weapons: any', 12: 'Ammo',
+                     13: 'Keys', 14: 'Alchemy', 15: 'Food', 16: 'Combat wearable', 17: 'Wearable', 18: 'Weapons: ranged',
+                     19: 'Weapons: melee', 20: 'Weapons: none', 21: 'Magic: any', 22: 'Magic: aimed', 23: 'Magic: touch',
+                     24: 'Magic: self', 25: 'Actors', 26: 'Beds', 27: 'Chairs', 28: 'Shouts'}
+PACK_BRANCH_FLAGS = {1: 'Repeats when complete'}
+PACK_PROC_FLAGS = {1: 'Success completes the package'}
+
+
+def _pack_data(fields):
+    """A package's data values: ([[ANAM, its value field if any]], [UNAM index bytes], (start, end) of the run from
+    after PKCU to XNAM). None without PKCU."""
+    tags = [t for t, _b in fields]
+    if 'PKCU' not in tags:
+        return None
+    a = tags.index('PKCU') + 1
+    vals, n = [], a
+    while n < len(fields) and fields[n][0] == 'ANAM':
+        one = [fields[n]]
+        n += 1
+        if n < len(fields) and fields[n][0] not in ('ANAM', 'UNAM', 'XNAM'):
+            one.append(fields[n])
+            n += 1
+        vals.append(one)
+    idx = []
+    while n < len(fields) and fields[n][0] == 'UNAM':
+        idx.append(fields[n][1])
+        n += 1
+    return vals, idx, (a, n)
+
+
+def _pack_tree(fields):
+    """A package's procedure tree: ([[fields of one branch]] in pre-order, [(index, name, flags)] its data inputs'
+    names, (start, end) of the branches, (start, end) of the names). Both empty after XNAM when it has none."""
+    tags = [t for t, _b in fields]
+    if 'XNAM' not in tags:
+        return [], [], (len(fields),) * 2, (len(fields),) * 2
+    n = b0 = tags.index('XNAM') + 1
+    branches = []
+    while n < len(fields) and fields[n][0] == 'ANAM':
+        one = [fields[n]]
+        n += 1
+        while n < len(fields) and fields[n][0] in PACK_TREE_TAGS and fields[n][0] != 'ANAM':
+            one.append(fields[n])
+            n += 1
+        branches.append(one)
+    b1 = n
+    names = []
+    while n + 2 < len(fields) and fields[n][0] == 'UNAM' and fields[n + 1][0] == 'BNAM' and fields[n + 2][0] == 'PNAM':
+        names.append((fields[n][1][0] if fields[n][1] else 0, tes4z(fields[n + 1][1]),
+                      struct.unpack('<I', fields[n + 2][1][:4].ljust(4, b'\0'))[0]))
+        n += 3
+    return branches, names, (b0, b1), (b1, n)
+
+
+def tes4z(b):
+    return b.split(b'\0', 1)[0].decode('cp1252', 'replace')
+
+
+def _pk_form(v, key_of, name_of):
+    return [key_of(v), name_of(v)] if v else ''
+
+
+def _pkdata_decode(one, n, index, key_of, name_of):
+    """One data value: {_n, index, type, value | how/form/num/radius|count | topic/subtype}."""
+    typ = tes4z(one[0][1])
+    row = {'_n': n, 'index': index, 'type': typ}
+    if len(one) < 2:
+        return row
+    tag, b = one[1]
+    if tag == 'CNAM':
+        if typ == 'Bool' and len(b) == 1:
+            row['value'] = bool(b[0])
+        elif typ == 'Int' and len(b) == 4:
+            row['value'] = struct.unpack('<i', b)[0]
+        elif len(b) == 4:
+            row['value'] = struct.unpack('<f', b)[0]
+    elif tag in ('PLDT', 'PTDA') and len(b) == 12:
+        how, v, extra = struct.unpack('<iIi', b)
+        row['how'] = how
+        if how in TYPED_FIDS[tag.lower()]:
+            row['form'] = _pk_form(v, key_of, name_of)
+        else:
+            row['num'] = struct.unpack('<i', b[4:8])[0]
+        row['radius' if tag == 'PLDT' else 'count'] = extra
+    elif tag == 'PDTO' and len(b) == 8:
+        k, v = struct.unpack('<II', b)
+        if k == 0:
+            row['topic'] = _pk_form(v, key_of, name_of)
+        else:
+            row['subtype'] = b[4:8].decode('latin-1')
+    elif tag == 'TPIC' and len(b) == 4:
+        row['topic'] = _pk_form(struct.unpack('<I', b)[0], key_of, name_of)
+    return row
+
+
+def _pkdata_encode(row, old, fid_of):
+    """One data value's fields back: the one it came from (_n) with the row's values laid in."""
+    n = row.get('_n')
+    if not (isinstance(n, int) and 0 <= n < len(old)):
+        raise ValueError('A package\'s data inputs come from its procedure: they can\'t be added here.')
+    one = [list(f) for f in old[n]]
+    if len(one) < 2:
+        return [tuple(f) for f in one]
+    key = lambda v: (v[0] if isinstance(v, list) else v) or ''
+    tag, b = one[1]
+    if tag == 'CNAM' and 'value' in row:
+        typ = tes4z(one[0][1])
+        if typ == 'Bool' and len(b) == 1:
+            if bool(b[0]) != bool(row['value']):    # (164 of the game's say yes with a byte other than 1: kept)
+                b = bytes([1 if row['value'] else 0])
+        elif typ == 'Int' and len(b) == 4:
+            b = struct.pack('<i', int(row['value']))
+        elif len(b) == 4:
+            b = struct.pack('<f', float(row['value']))
+    elif tag in ('PLDT', 'PTDA') and len(b) == 12:
+        d = bytearray(b)
+        how = int(row.get('how', struct.unpack_from('<i', d)[0]))
+        struct.pack_into('<i', d, 0, how)
+        if how in TYPED_FIDS[tag.lower()]:
+            if 'form' in row:
+                struct.pack_into('<I', d, 4, fid_of(key(row['form'])) if key(row['form']) else 0)
+        elif 'num' in row:
+            struct.pack_into('<i', d, 4, int(row['num'] or 0))
+        x = 'radius' if tag == 'PLDT' else 'count'
+        if x in row:
+            struct.pack_into('<i', d, 8, int(row[x]))
+        b = bytes(d)
+    elif tag == 'PDTO' and len(b) == 8:
+        if struct.unpack_from('<I', b)[0] == 0 and 'topic' in row:
+            b = b[:4] + struct.pack('<I', fid_of(key(row['topic'])) if key(row['topic']) else 0)
+        elif 'subtype' in row:
+            b = b[:4] + str(row['subtype']).encode('latin-1')[:4].ljust(4, b'\0')
+    elif tag == 'TPIC' and len(b) == 4 and 'topic' in row:
+        b = struct.pack('<I', fid_of(key(row['topic'])) if key(row['topic']) else 0)
+    one[1] = [tag, b]
+    return [tuple(f) for f in one]
+
+
+def _pktree_decode(branches, key_of, name_of):
+    """The tree as flat rows in pre-order: {_n, depth, type, conds, flags (a composite's PRCB) | proc, pflags,
+    inputs (PKC2), overrides}."""
+    rows, stack = [], []                    # (stack: children still to come under each open composite)
+    for n, br in enumerate(branches):
+        while stack and stack[-1] == 0:
+            stack.pop()
+        depth = len(stack)
+        if stack:
+            stack[-1] -= 1
+        row = {'_n': n, 'depth': depth, 'type': tes4z(br[0][1]),
+               'conds': [cond_decode(b, x, j, key_of, name_of) for j, (b, x) in enumerate(_cond_groups(br))]}
+        prcb = next((b for t, b in br if t == 'PRCB'), None)
+        if prcb is not None and len(prcb) == 8:
+            kids, row['flags'] = struct.unpack('<II', prcb)
+            row['children'] = kids
+            stack.append(kids)
+        else:
+            row['proc'] = next((tes4z(b) for t, b in br if t == 'PNAM'), '')
+            row['pflags'] = next((struct.unpack('<I', b)[0] for t, b in br if t == 'FNAM' and len(b) == 4), 0)
+            row['inputs'] = [b[0] for t, b in br if t == 'PKC2' and b]
+            row['overrides'] = sum(1 for t, _b in br if t in ('PFO2', 'PFOR'))
+        rows.append(row)
+    return rows
+
+
+def _pktree_encode(rows, old, fid_of):
+    """The branches back from flat rows in pre-order (depth): each from the branch it came from (_n), or a copy of
+    one (_copy); a composite's PRCB child count made from the rows under it, CITC from its conditions."""
+    out = []
+    if not rows:
+        return out
+    depths = [int(r.get('depth', 0)) for r in rows]
+    if depths[0] != 0 or depths.count(0) != 1:
+        raise ValueError('A procedure tree has one branch at its top.')
+    for k, r in enumerate(rows):
+        n = r.get('_n', r.get('_copy'))
+        if not (isinstance(n, int) and 0 <= n < len(old)):
+            raise ValueError('A new branch starts as a copy of one already in the tree.')
+        base = old[n]
+        typ = str(r.get('type') or tes4z(base[0][1]))
+        composite = any(t == 'PRCB' for t, _b in base)
+        if composite != (typ in PACK_COMPOSITES):
+            raise ValueError('A procedure can\'t become a %s here (or the other way round).' % typ)
+        kids = 0
+        for j in range(k + 1, len(rows)):
+            if depths[j] <= depths[k]:
+                break
+            if depths[j] == depths[k] + 1:
+                kids += 1
+        if k + 1 < len(rows) and depths[k + 1] > depths[k] + 1:
+            raise ValueError('A branch can only go one step under the one before it.')
+        if composite and not kids:
+            raise ValueError('A %s needs at least one branch under it.' % typ)
+        if not composite and kids:
+            raise ValueError('Only a Sequence, Stacked, Simultaneous or Random branch has branches under it.')
+        conds = conds_encode(r['conds'], base, fid_of) if 'conds' in r else [f for f in base if f[0] in COND_TAGS]
+        ncond = sum(1 for t, _b in conds if t == 'CTDA')
+        head = [('ANAM', typ.encode('cp1252') + b'\0'), ('CITC', struct.pack('<I', ncond))] + conds
+        rest = []
+        for t, b in base:
+            if t in ('ANAM', 'CITC') + COND_TAGS:
+                continue
+            if t == 'PRCB':
+                fl = int(r['flags']) if 'flags' in r else struct.unpack_from('<I', b, 4)[0]
+                b = struct.pack('<II', kids, fl)
+            elif t == 'FNAM' and 'pflags' in r:
+                b = struct.pack('<I', int(r['pflags']))
+            rest.append((t, b))
+        out += head + rest
+    return out
+
+
+def pack_outline(rows, values, names):
+    """Each branch in words, as the tree reads: 'Sequence', 'Travel: Destination = near Whiterun' (rows: the tree's
+    rows; values: {index: a value's words}; names: {index: name}). Returns [text a row]."""
+    out = []
+    for r in rows:
+        if 'proc' not in r:
+            out.append(r['type'])
+            continue
+        bits = []
+        for i in r.get('inputs', []):
+            if i == 0xFF:
+                continue
+            nm, v = names.get(i, ''), values.get(i)
+            if v not in (None, ''):
+                bits.append('%s: %s' % (nm, v) if nm else v)
+        out.append(r['proc'] + (' (%s)' % '; '.join(bits) if bits else ''))
+    return out
 SHOW['SCEN'] = [('FNAM', [('flags', '<I', 0, 'Flags', 'flags', {0x1: 'Begins when the quest starts', 0x2: 'Stops when the quest stops',
                                                        0x8: 'Repeats while its conditions hold', 0x10: 'Can be interrupted'})])]
 # Story Manager nodes: a node's place in the tree is its parent (PNAM) and the sibling before it (SNAM, none = first)
@@ -1117,8 +1369,8 @@ def _cond_block(fields):
     """(start, end) of the record's own run of conditions (outside any effect), or None."""
     eff_start, _e, eff_end = _effects(fields)
     for n, (t, _b) in enumerate(fields):
-        if t == 'PRKE':
-            break                           # (a perk's effects hold conditions of their own)
+        if t in ('PRKE', 'PKCU'):
+            break                           # (a perk's effects and a package's procedure hold conditions of their own)
         if t == 'CTDA' and not (eff_start <= n < eff_end):
             m = n
             while m < len(fields) and fields[m][0] in COND_TAGS:
@@ -1133,6 +1385,8 @@ def decode(rtype, fields, name_of, key_of, text_of):
     by = {}
     for t, b in fields:
         by.setdefault(t, []).append(b)
+        if rtype == 'PACK' and t == 'PKCU':
+            break                           # (a package's own fields; its data and tree are read by their kinds)
     out = []
     for spec in SHOW.get(rtype, []):
         tag = spec[0]
@@ -1193,6 +1447,16 @@ def decode(rtype, fields, name_of, key_of, text_of):
         elif kind == 'perkfx':
             out.append({'path': tag, 'label': label, 'kind': 'perkfx',
                         'value': [_perkfx_decode(sec, n, key_of, name_of) for n, sec in enumerate(_perk_sections(fields)[1])]})
+        elif kind == 'pkdata':
+            got = _pack_data(fields)
+            vals, idx = (got[0], got[1]) if got else ([], [])
+            out.append({'path': tag, 'label': label, 'kind': 'pkdata',
+                        'value': [_pkdata_decode(one, n, idx[n][0] if n < len(idx) and idx[n] else n, key_of, name_of)
+                                  for n, one in enumerate(vals)]})
+        elif kind == 'pktree':
+            branches, names, _b, _n = _pack_tree(fields)
+            out.append({'path': tag, 'label': label, 'kind': 'pktree', 'value': _pktree_decode(branches, key_of, name_of),
+                        'inputs': [{'index': i, 'name': nm, 'public': bool(fl & 1)} for i, nm, fl in names]})
         elif kind == 'smquests':
             out.append({'path': tag, 'label': label, 'kind': 'smquests',
                         'value': [dict(r, quest=[key_of(r['quest']), name_of(r['quest'])]) for r in _sm_quests(fields)[0]]})
@@ -1249,8 +1513,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
         before = set(order[:order.index(tag)])
         at = 0
         for n, (t, _x) in enumerate(fields):
-            if rtype == 'RACE' and t == 'NAM1':
-                break
+            if (rtype, t) in (('RACE', 'NAM1'), ('PACK', 'PKCU')):
+                break                       # (a package's data, tree and on-begin hold CNAM, QNAM… of their own)
             if t in before:
                 at = n + 1
         return at
@@ -1260,6 +1524,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             if t == tag:
                 fields[n] = (tag, b)
                 return
+            if rtype == 'PACK' and t == 'PKCU':
+                break                       # (a package's own CNAM / QNAM are before PKCU; later ones are others')
         fields.insert(where(tag), (tag, b))
     if changes.get('_only'):
         keep = set(changes['_only'])
@@ -1307,6 +1573,9 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
         elif spec[2] == 'fid':
             if value or (rtype, tag) in KEEP_ZERO:
                 put(tag, struct.pack('<I', fid_of(value) if value else 0))
+            elif rtype == 'PACK':          # (only its own: the data, tree and on-begin have CNAM / QNAM too)
+                own = next((n for n, (t, _b) in enumerate(fields) if t == 'PKCU'), len(fields))
+                fields = [f for n, f in enumerate(fields) if not (n < own and f[0] == tag)]
             else:
                 fields = [(t, b) for t, b in fields if t != tag]
         elif spec[2] == 'effects':
@@ -1344,6 +1613,20 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
         elif spec[2] == 'perkfx':
             start, secs, end = _perk_sections(fields)
             fields[start:end] = [f for row in value for f in _perkfx_encode(row, secs, fid_of)]
+        elif spec[2] == 'pkdata':
+            got = _pack_data(fields)
+            if got is None:
+                raise ValueError('This package has no data inputs.')
+            old, _idx, (d0, _d1) = got
+            if len(value) != len(old) or sorted(r.get('_n') for r in value) != list(range(len(old))):
+                raise ValueError('A package\'s data inputs come from its procedure: they can\'t be added or taken out.')
+            block = [f for row in value for f in _pkdata_encode(row, old, fid_of)]
+            fields[d0:d0 + sum(len(o) for o in old)] = block
+        elif spec[2] == 'pktree':
+            branches, _names, (b0, b1), _n = _pack_tree(fields)
+            if not branches and value:
+                raise ValueError('This package takes its procedure from its template.')
+            fields[b0:b1] = _pktree_encode(value, branches, fid_of)
         elif spec[2] == 'smquests':
             _old, (q0, q1) = _sm_quests(fields)
             if q0 == q1:
@@ -1354,7 +1637,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             start, end = block if block else (where('CTDA'),) * 2
             fields[start:end] = conds_encode(value, fields[start:end], fid_of)
             for n, (t, _b) in enumerate(fields):
-                if t == 'CITC':             # (its count, where the record keeps one)
+                # (its count, where the record keeps one; a package's CITCs are its branches': its own have none)
+                if t == 'CITC' and rtype != 'PACK':
                     fields[n] = ('CITC', struct.pack('<I', len(value)))
         elif spec[2] in ('fids', 'list'):
             rows = value

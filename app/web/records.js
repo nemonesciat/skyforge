@@ -23,6 +23,7 @@ const FIELD_TYPES = {
   COBJ: {CNAM: ITEM_TYPES, BNAM: ['KYWD'], CNTO: ITEM_TYPES}, CONT: {CNTO: ITEM_TYPES},
   ARMO: {RNAM: ['RACE'], EITM: ['ENCH']}, WEAP: {EITM: ['ENCH']},
   PERK: {NNAM: ['PERK']},
+  PACK: {QNAM: ['QUST'], PKCU: ['PACK'], CNAM: ['CSTY']},
   RACE: {WNAM: ['ARMO'], VTCK: ['VTYP'], HCLF: ['CLFM'], DNAM: ['ARMO'], RNAM: ['RACE'], NAM8: ['RACE']},
 };
 function fieldTypes(rtype, path){

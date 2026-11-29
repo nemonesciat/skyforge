@@ -39,6 +39,7 @@ import rooms
 import schema
 import vmad
 import voice as _voice
+import sound as _sound
 import tes4
 
 
@@ -1218,9 +1219,12 @@ class Writer:
         seq = self._write_seq()
         voices = self._write_voices()
         faces = self._write_facegen()
+        # (sounds and music brought in from files: copied from the cache where their records name them)
+        sounds = _sound.write_files(os.path.dirname(self.path), [e['_sound'] for e in self.edits.records.values()
+                                                                 if isinstance(e, dict) and e.get('_sound')], self.warnings)
         return {'path': self.path, 'backup': backup, 'masters': self.masters, 'new': len(self.made),
                 'changed': len(self.changed), 'warnings': self.warnings, 'seq': seq, 'voices': voices,
-                'facegen': faces, 'strings': strings_got}
+                'facegen': faces, 'strings': strings_got, 'sounds': sounds}
 
     # ---------- FaceGen: the head the game draws for a character whose looks changed (the CK's Ctrl+F4) ----------
     facegen_play = False        # (Play here's plugin: what it writes over is kept to put back, nothing goes on the list)

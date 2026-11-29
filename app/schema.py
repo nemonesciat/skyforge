@@ -235,6 +235,24 @@ ORDER.update({
     'ASPC': 'EDID OBND SNAM RDAT BNAM'.split(),
     'IDLE': 'EDID CTDA CIS1 CIS2 DNAM ENAM ANAM DATA'.split(),
 })
+# ---- sound: descriptors, music tracks, output models, categories (every field the load order's 3,407 SNDR, 358
+# MUST, 86 SOPM and 18 SNCT use; form IDs: a descriptor's category, alternate and output model, a palette's tracks)
+FIDS.update({
+    'SNDR': dict(_COMMON, CNAM=None, GNAM=AT0, SNAM=AT0, ANAM=None, ONAM=AT0, FNAM=None, CTDA='ctda', CIS1=None,
+                 CIS2=None, LNAM=None, BNAM=None),
+    'MUST': dict(_COMMON, CNAM=None, FLTV=None, DNAM=None, ANAM=None, BNAM=None, FNAM=None, LNAM=None, CITC=None,
+                 CTDA='ctda', CIS1=None, CIS2=None, SNAM='array'),
+    'SOPM': dict(_COMMON, NAM1=None, FNAM=None, MNAM=None, CNAM=None, SNAM=None, ONAM=None, ANAM=None),
+    'SNCT': dict(_COMMON, FNAM=None, PNAM=AT0, VNAM=None, UNAM=None),
+})
+ORDER.update({
+    'SNDR': 'EDID CNAM GNAM SNAM ANAM ONAM FNAM CTDA CIS1 CIS2 LNAM BNAM'.split(),
+    'MUST': 'EDID CNAM FLTV DNAM ANAM BNAM FNAM LNAM CITC CTDA CIS1 CIS2 SNAM'.split(),
+    'SOPM': 'EDID FNAM NAM1 MNAM CNAM SNAM ONAM ANAM'.split(),
+    'SNCT': 'EDID FULL FNAM PNAM VNAM UNAM'.split(),
+})
+# (a member field a record may lack, made from zeros when one of its values is set: {(type, tag): size})
+MAKE_EMPTY = {('SNDR', 'LNAM'): 4, ('MUST', 'FLTV'): 4, ('MUST', 'DNAM'): 4, ('MUST', 'LNAM'): 12}
 TYPES = tuple(FIDS)
 
 # ---------- the plain fields ----------
@@ -1244,6 +1262,50 @@ SHOW['IDLE'] = [
               ('group', '<B', 3, 'Group section', 'int'), ('delay', '<H', 4, 'Replay delay', 'int')]),
     ('CTDA', 'Only when', 'conds'),
 ]
+# (the type codes are hashes of the engine's class names: one per kind)
+SOUND_TYPES = {0x1EEF540A: 'Standard', 0x54651A43: 'Compound', 0xED157AE3: 'Auto weapon'}
+TRACK_TYPES = {0x6ED7E048: 'Single track', 0x23F678C3: 'Palette', 0xA1A9C4D5: 'Silent track'}
+SHOW['SNDR'] = [
+    ('CNAM', [('type', '<I', 0, 'Type', 'enum', SOUND_TYPES)]),
+    ('GNAM', 'Category', 'fid'), ('ANAM', 'Sound files (one a line: picked at random)', 'strs'),
+    ('ONAM', 'Output model', 'fid'),
+    ('LNAM', [('looping', '<B', 1, 'Looping', 'enum', {0: 'None', 0x08: 'Loop', 0x10: 'Envelope fast', 0x20: 'Envelope slow'}),
+              ('rumble', '<B', 3, 'Rumble', 'int')]),
+    ('BNAM', [('freqshift', '<b', 0, 'Frequency shift (%)', 'int'), ('freqvar', '<b', 1, 'Frequency variance (%)', 'int'),
+              ('priority', '<B', 2, 'Priority', 'int'), ('dbvar', '<B', 3, 'Volume variance (dB)', 'int'),
+              ('atten', '<H', 4, 'Static attenuation (dB×100)', 'int')]),
+    ('SNAM', 'Alternate for', 'fid'), ('CTDA', 'Only when', 'conds'),
+]
+SHOW['MUST'] = [
+    ('CNAM', [('type', '<I', 0, 'Type', 'enum', TRACK_TYPES)]),
+    ('ANAM', 'Track file', 'str'), ('BNAM', 'Finale file', 'str'),
+    ('FLTV', [('duration', '<f', 0, 'Duration (s)', 'float')]), ('DNAM', [('fadeout', '<f', 0, 'Fade-out (s)', 'float')]),
+    ('FNAM', 'Cue points (s)', 'floats'),
+    ('LNAM', [('loopbegin', '<f', 0, 'Loop begins (s)', 'float'), ('loopend', '<f', 4, 'Loop ends (s)', 'float'),
+              ('loops', '<I', 8, 'Loops', 'int')]),
+    ('SNAM', 'Tracks (palette)', 'fids'), ('CTDA', 'Only when', 'conds'),
+]
+SHOW['SOPM'] = [
+    ('NAM1', [('flags', '<B', 0, 'Flags', 'flags', {0x1: 'Fades with distance', 0x2: 'Allows rumble'}),
+              ('reverb', '<B', 3, 'Reverb send (%)', 'int')]),
+    ('MNAM', [('type', '<I', 0, 'Output', 'enum', {0: 'Positioned (HRTF)', 1: 'Set speakers'})]),
+    ('ANAM', [('mindist', '<f', 4, 'Full volume within', 'float'), ('maxdist', '<f', 8, 'Silent beyond', 'float')] +
+             [('curve%d' % k, '<B', 12 + k, 'Fade curve %d' % (k + 1), 'int') for k in range(5)]),
+]
+SHOW['SNCT'] = [
+    NAME, ('PNAM', 'Parent', 'fid'),
+    ('FNAM', [('flags', '<I', 0, 'Flags', 'flags', {0x1: 'Muted under water', 0x2: 'In the audio menu'})]),
+    ('VNAM', [('volume', '<H', 0, 'Volume (0-65535)', 'int')]), ('UNAM', [('menu', '<H', 0, 'Menu volume (0-65535)', 'int')]),
+]
+
+
+def _float_text(v):
+    """A float32 as the shortest text that reads back to the same float32."""
+    for p in range(6, 10):
+        s = '%.*g' % (p, v)
+        if struct.pack('<f', float(s)) == struct.pack('<f', v):
+            return s
+    return repr(v)
 
 
 def _hex(b):
@@ -1845,6 +1907,15 @@ def decode(rtype, fields, name_of, key_of, text_of):
             out.append({'path': tag, 'label': label, 'kind': 'text',
                         'value': (by.get(tag) or [b''])[0].rstrip(b'\0').decode('cp1252', 'replace')})
             continue
+        if kind == 'strs':                  # (a repeated text field, one a line: a descriptor's sound files)
+            out.append({'path': tag, 'label': label, 'kind': 'text', 'long': True,
+                        'value': '\n'.join(b.rstrip(b'\0').decode('cp1252', 'replace') for b in by.get(tag, []))})
+            continue
+        if kind == 'floats':                # (one field of float32s, shown as "1.5, 3, 4.25")
+            b = (by.get(tag) or [b''])[0]
+            out.append({'path': tag, 'label': label, 'kind': 'text',
+                        'value': ', '.join(_float_text(v) for v in struct.unpack('<%df' % (len(b) // 4), b[:len(b) // 4 * 4]))})
+            continue
         if kind == 'lstring':
             out.append({'path': tag, 'label': label, 'kind': 'text', 'value': text_of(tag, (by.get(tag) or [b''])[0]),
                         'long': tag in ('DESC', 'CNAM') and rtype != 'COBJ'})
@@ -2005,6 +2076,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             cur = next((b for t, b in fields if t == tag), None)
             if cur is None and (rtype, tag) == ('SMQN', 'MNAM'):
                 cur = bytes(4)              # (made with its flag: see the end)
+            if cur is None and (rtype, tag) in MAKE_EMPTY:
+                cur = bytes(MAKE_EMPTY[(rtype, tag)])
             if cur is None:
                 raise ValueError('%s has no %s to change.' % (rtype, tag))
             b = bytearray(cur)
@@ -2019,6 +2092,18 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
         elif spec[2] == 'str':
             if value:
                 put(tag, str(value).encode('cp1252', 'replace') + b'\0')
+            else:
+                fields = [(t, b) for t, b in fields if t != tag]
+        elif spec[2] == 'strs':
+            vals = [s.strip() for s in (value if isinstance(value, list) else str(value).splitlines()) if s.strip()]
+            at = next((n for n, (t, _b) in enumerate(fields) if t == tag), None)
+            fields = [(t, b) for t, b in fields if t != tag]
+            at = at if at is not None else where(tag)
+            fields[at:at] = [(tag, s.encode('cp1252', 'replace') + b'\0') for s in vals]
+        elif spec[2] == 'floats':
+            vals = [float(x) for x in str(value).replace(';', ',').split(',') if x.strip()]
+            if vals:
+                put(tag, struct.pack('<%df' % len(vals), *vals))
             else:
                 fields = [(t, b) for t, b in fields if t != tag]
         elif spec[2] == 'fid':

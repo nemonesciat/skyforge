@@ -95,7 +95,7 @@ function scEditor(){
     `<b class="sc-name" title="${esc(SC.name)}">${esc(SC.name)}</b><span class="sc-dirty"></span>` +
     `<button data-act="save" title="Save the source (Ctrl+S)">${icon('save')} Save</button>` +
     `<button data-act="compile" title="Save and compile (F7)">${icon('play')} Compile</button></div>` +
-    (where ? `<div class="sc-note">${esc(where)}</div>` : '') +
+    (where ? `<div class="sc-note">${icon('info')}<span>${esc(where)}</span></div>` : '') +
     `<div class="sc-ed"><pre class="sc-gut"></pre><textarea class="sc-ta" spellcheck="false" wrap="off"></textarea></div><div class="sc-errs"></div>`;
   const ta = scBox.querySelector('.sc-ta'), gut = scBox.querySelector('.sc-gut');
   ta.value = SC.text;
@@ -157,6 +157,7 @@ async function scCompile(){
   if (got.error) return fail(got.error);
   SC.saved = SC.text; SC.from = 'source';
   if (scBox.querySelector('.sc-dirty')) scBox.querySelector('.sc-dirty').textContent = '';
+  const n = scBox.querySelector('.sc-note'); if (n) n.remove();       // (saved now: "New: not saved yet" no longer true)
   SC.errors = got.errors || [];
   scErrors(got.ok ? 'Compiled: ' + SC.name + '.pex is in ' + SC.dest + '\\Scripts' : '');
   if (got.ok) toast('Compiled ' + SC.name, 'ok');

@@ -1847,6 +1847,44 @@ def test_race_and_perk_round_trip():
         x.close()
 
 
+def test_voiced_line_and_lip():
+    """A new line for Lydia voiced with Windows' speech (one Undo, kept in the cache until Save); saved into a temporary
+    folder: its .wav is that speech, and with the Creation Kit's LipGenerator installed its .lip is made beside it.
+    A recording that isn't a 16-bit .wav is refused."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    import voice
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    home.HOME = out
+    server.GD, server.ED = g, edits.Edits()
+    server.dialogue_add({'npc': 'Skyrim.esm:0A2C8E', 'player': 'Ready?', 'says': 'I am sworn to carry your burdens.'})
+    ik = next(k[1:] for k, e in server.ED.records.items() if e.get('_type') == 'INFO')
+    got = server.voice_set({'info': ik, 'n': 1, 'female': True})
+    assert got['voiced'] == [1] and server.ED.undo[-1][0].startswith('Voice a line')
+    try:
+        server.voice_set({'info': ik, 'n': 1, 'wav': 'bm90IGEgd2F2'})
+        raise AssertionError('a file that is no wav was taken')
+    except voice.VoiceError:
+        pass
+    w = espwrite.Writer(g, server.ED, 'Voiced.esp', out)
+    w.write()
+    wavs = [os.path.join(r, f) for r, _d, fs in os.walk(os.path.join(out, 'Sound')) for f in fs if f.endswith('.wav')]
+    assert wavs, 'no voice file written'
+    b = open(wavs[0], 'rb').read()
+    src = server.ED.records['%' + ik]['_voice']['1']
+    assert voice.check_wav(b)[0] == voice.RATE and b == open(src, 'rb').read() and any(b[44:])   # (the speech, not silence)
+    if voice.lip_tool(os.path.dirname(g.data_dir)):
+        lip = wavs[0][:-4] + '.lip'
+        assert os.path.isfile(lip) and open(lip, 'rb').read()[:4] == bytes([1, 0, 0, 0]), w.warnings
+    else:
+        print('    (no LipGenerator here: lip files not checked)')
+
+
 def test_play_here_start_settings():
     """Play here always names where to start (a new character: sStartingCell; a saved one: coc), whatever else the
     play plugin holds: once only a plugin with dialogue (a voice folder) got its start lines."""

@@ -731,3 +731,7 @@ table.ver td.win{font-weight:600}
 .pf-l a{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .pf-l em{font-style:normal;color:var(--muted);font-size:11px}
 .pf-add{display:flex;gap:6px;flex-wrap:wrap;width:100%}
+/* a line's voice (dialogue.js) */
+.dl-l .dl-v{flex:none;opacity:.45}
+.dl-l .dl-v:hover{opacity:1}
+.dl-l .dl-v.on{opacity:1;color:var(--gold)}

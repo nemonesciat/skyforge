@@ -41,6 +41,7 @@ import mo2
 import navmesh
 import navgen
 import mcpserver
+import voice
 import pngio
 import home
 import land
@@ -1809,10 +1810,81 @@ def npc_dialogue(key):
             topics[tk] = {'topic': tk, 'player': tp['FULL']['value'], 'edid': edid,
                           'kind': SUBTYPES.get(sub, sub.decode('latin-1', 'replace').strip('\0_')) if sub else 'Topic',
                           'quest': _rec_name(_rfid(quest)) if quest else '', 'lines': []}
+        voiced = (ED.records.get('%' + ik) or {}).get('_voice') or {}
         topics[tk]['lines'].append({'info': ik, 'text': _first_line(record_plain(ik)), 'new': ik.startswith('+R'),
-                                    'changed': '%' + ik in ED.records})
+                                    'changed': '%' + ik in ED.records, 'own': _own_line(ik),
+                                    'voiced': sorted(int(n) for n in voiced)})
     name = _rec_name(_rfid(npc))
-    return {'npc': npc, 'name': name, 'topics': list(topics.values())}
+    return {'npc': npc, 'name': name, 'topics': list(topics.values()), 'female': _is_female(npc),
+            'lips': bool(voice.lip_tool(os.path.dirname(GD.data_dir)))}
+
+
+def _is_female(npc):
+    try:
+        e = ED.records.get('%' + npc) or {}
+        if 'ACBS.flags' in e:
+            return bool(int(e['ACBS.flags']) & 1)
+        fid = GD.from_key(_new_rec(npc)['_from']) if npc.startswith('+R') else GD.from_key(npc)
+        b = GD.fields(fid).get('ACBS', b'')
+        return bool(len(b) >= 4 and struct.unpack_from('<I', b)[0] & 1)
+    except Exception:
+        return False
+
+
+def _own_line(ik):
+    """A response of the plugin's own (a new one, or one the active file made): only those get voice files."""
+    if ik.startswith('+R'):
+        return True
+    if not ACTIVE:
+        return False
+    try:
+        return GD.names[GD.from_key(ik) >> 24] == ACTIVE.lower()
+    except (ValueError, IndexError):
+        return False
+
+
+def voice_set(body):
+    """A line's voice ({info, n: its response number, from 1; speak: Windows' voice saying its text, female; or wav:
+    a recording, base64; or remove}): kept in cache/voice-src until Save, which puts it where the game looks and makes
+    its .lip. One Undo."""
+    import base64
+    import uuid
+    ik, n = body['info'], int(body.get('n') or 1)
+    if not _own_line(ik):
+        raise ValueError('Only your plugin\'s own lines get voice files (the game\'s are in its archives).')
+    entry = dict(ED.records.get('%' + ik) or {})
+    voices = dict(entry.get('_voice') or {})
+    if body.get('remove'):
+        voices.pop(str(n), None)
+        label = 'Take a line\'s voice away'
+    else:
+        path = os.path.join(voice.source_dir(), uuid.uuid4().hex + '.wav')
+        if body.get('wav'):
+            b = base64.b64decode(body['wav'])
+            voice.check_wav(b)
+            with open(path, 'wb') as f:
+                f.write(b)
+            label = 'Voice a line (recording)'
+        else:
+            rows = next((p['value'] for p in record_plain(ik) if p['kind'] == 'responses'), [])
+            text = rows[n - 1]['text'] if 0 < n <= len(rows) else ''
+            if not text.strip():
+                raise ValueError('That line has no words to speak yet.')
+            voice.speak(text, path, female=bool(body.get('female')))
+            label = 'Voice a line (Windows\' voice)'
+        voices[str(n)] = path
+    if voices:
+        entry['_voice'] = voices
+    else:
+        entry.pop('_voice', None)
+    ED.apply(label, {'%' + ik: entry or None})
+    return {'edits': ED.summary(), 'voiced': sorted(int(k) for k in voices)}
+
+
+def voice_file(ik, n):
+    """The wav kept for a line (to hear it before Save), or None."""
+    path = ((ED.records.get('%' + ik) or {}).get('_voice') or {}).get(str(int(n or 1)))
+    return path if path and os.path.isfile(path) else None
 
 
 _templates = {}
@@ -2852,6 +2924,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(quest_fragments(q['key']))
                 if u.path == '/api/conditions':
                     return self.send(conditions())
+                if u.path == '/api/voice':
+                    v = voice_file(q.get('info', ''), q.get('n'))
+                    if not v:
+                        return self.send({'error': 'No voice for that line yet.'}, code=404)
+                    with open(v, 'rb') as f:
+                        return self.send(f.read(), 'audio/wav')
                 if u.path == '/api/perk/entrypoints':
                     return self.send({'points': perk_entry_points(), 'functions': schema.PERK_FUNCTIONS})
                 if u.path == '/api/find':
@@ -3011,7 +3089,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
                             '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
-                            '/api/doors/pair': door_pair,
+                            '/api/doors/pair': door_pair, '/api/voice': voice_set,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:
                     got = changing[u.path](body)

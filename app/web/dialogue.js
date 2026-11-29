@@ -24,6 +24,7 @@ async function dialogueCard(key, focus, into){
     (d.topics.length ? d.topics.map((t, ti) => `<div class="dl-t" data-ti="${ti}"><div class="dl-p" title="${esc(t.edid)}${t.quest ? ' · ' + esc(t.quest) : ''}">` +
       `<a data-go="${esc(t.topic)}">${t.player ? '“' + esc(t.player) + '”' : '<em>' + esc(t.kind || 'Topic') + '</em>' + (t.edid ? ' · ' + esc(t.edid) : '')}</a></div>` +
       t.lines.map(l => l.text.map((tx, n) => `<div class="dl-l${l.new ? ' new' : ''}"><textarea rows="1" data-info="${esc(l.info)}" data-n="${n}" title="${esc(l.info)}">${esc(tx)}</textarea>` +
+        (l.own ? `<button class="ib dl-v${(l.voiced || []).includes(n + 1) ? ' on' : ''}" data-voice="${esc(l.info)}" data-vn="${n + 1}" title="${(l.voiced || []).includes(n + 1) ? 'Voiced: hear it, or change it' : 'Give it a voice: a recording, or Windows\' speech for now'}">${icon('play')}</button>` : '') +
         (n === 0 ? `<a class="ib" data-go="${esc(l.info)}" title="Everything about this response">${icon('record')}</a>` : '') + `</div>`).join('')).join('') +
       `<button class="rp-add" data-act="more" data-topic="${esc(t.topic)}">${icon('plus')} Another answer</button></div>`).join('') :
       `<div class="empty-note">No lines of their own yet (lines for their voice or faction aren't listed here).</div>`) +
@@ -31,6 +32,36 @@ async function dialogueCard(key, focus, into){
     `<div class="dl-btns"><button data-act="add">${icon('plus')} Add a line</button>` +
     `<button data-act="greet" title="What they say when you talk to them (a Hello line)">${icon('person')} Greeting</button></div></div></div>`;
   for (const a of card.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
+  // (a line's voice: Windows' speech as a stand-in, or a recording; Save puts it where the game looks, with its .lip)
+  for (const b of card.querySelectorAll('[data-voice]')) b.onclick = e => {
+    const info = b.dataset.voice, n = +b.dataset.vn, on = b.classList.contains('on');
+    const set = async (body, what) => {
+      const got = await busy(what, () => post('/api/voice', Object.assign({info, n}, body)));
+      if (got.error) return fail(got.error);
+      showEdits(got.edits);
+      if (!body.remove) new Audio('/api/voice?info=' + encodeURIComponent(info) + '&n=' + n + '&t=' + Date.now()).play().catch(() => {});
+      dialogueCard(key, false, into);
+    };
+    const pickWav = () => {
+      const f = document.createElement('input');
+      f.type = 'file'; f.accept = '.wav,audio/wav';
+      f.onchange = () => {
+        const file = f.files[0]; if (!file) return;
+        const rd = new FileReader();
+        rd.onload = () => set({wav: String(rd.result).split(',')[1]}, 'Reading ' + file.name);
+        rd.readAsDataURL(file);
+      };
+      f.click();
+    };
+    cmShow(e, [
+      {label: 'Hear it', icon: 'play', quick: true, disabled: !on, run: () => new Audio('/api/voice?info=' + encodeURIComponent(info) + '&n=' + n + '&t=' + Date.now()).play().catch(() => fail('It can\'t be played here'))},
+      {label: on ? 'Speak it again (Windows\' voice)' : 'Speak it (Windows\' voice)', icon: 'person', quick: true, run: () => set({female: d.female}, 'Speaking the line')},
+      {label: 'Use a recording (.wav)…', icon: 'file', quick: true, run: pickWav},
+      {label: 'Take the voice away', icon: 'x', danger: true, disabled: !on, run: () => set({remove: true}, 'Taking the voice away')},
+    ], {plain: true});
+  };
+  if (d.lips === false && card.querySelector('[data-voice]') && !card.querySelector('.dl-nolip'))
+    card.querySelector('.cb').insertAdjacentHTML('afterbegin', `<p class="note dl-nolip">${icon('info')} Lip files need the Creation Kit's LipGenerator (Tools\\LipGen): voices are saved without them.</p>`);
   const grow = ta => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
   for (const ta of card.querySelectorAll('textarea[data-info]')){
     grow(ta);

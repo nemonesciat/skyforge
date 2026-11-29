@@ -17,9 +17,9 @@ const RP_KINDS = {};
 
 function recordPlain(box, r){
   const send1 = async (set, label) => {
-    // (a character's face is made for its race and sex: changing either shows the dark face until it's made again)
+    // (a character's face is baked for its race and sex: Save makes it again, as the CK's Export FaceGen does)
     if (r.type === 'NPC_' && ('RNAM' in set || ('ACBS.flags' in set && ((set['ACBS.flags'] ^ (r.plain.find(f => f.path === 'ACBS.flags') || {}).value) & 1))))
-      toast('Its face in the game is made for the old race and sex: it will look dark until the face is made again (not in Skyforge yet)');
+      toast('Its face is made again for the game when you Save');
     const got = await post('/api/record/edit', {key: r.key, set, label});
     if (got.error){ fail(got.error); return draw(); }
     if (got.edits) showEdits(got.edits);

@@ -1615,6 +1615,122 @@ def test_play_here_start_settings():
         raise AssertionError('start_settings not called from start()')
 
 
+def test_facegen_nif_lays_back():
+    """The FaceGen NIF writer on the game's own heads: a sample of FaceGeom files (Skyrim, its DLC, Update) read and
+    written back give the same bytes (all 3,159 did when measured, 28 Nov 2026)."""
+    import nifwrite
+    g = game()
+    files = sorted(((a, f) for a in g.archives() for f in a.files if '\\facegeom\\' in f and f.endswith('.nif')),
+                   key=lambda af: af[1])
+    assert len(files) > 2000, len(files)
+    rnd = random.Random(5)
+    for a, f in rnd.sample(files, 40) + [(a, f) for a, f in files if f.endswith('skyrim.esm\\000a2c8e.nif')]:
+        d = a.read(f)
+        assert nifwrite.write(nifwrite.read(d)) == d, f
+
+
+def test_facegen_written_at_save():
+    """FaceGen made at Save, as the CK's Ctrl+F4: Lydia's head made from the record as it stands matches the game's
+    baked one (the same shapes, vertices within a few hundredths); turned High Elf and saved into a temp Data folder,
+    she gets a head whose shapes are the High Elf woman's parts (her own hair and eyes kept) and a face tint; a new
+    character gets its head under the plugin's own folder; a file Skyforge didn't make is never written over; Play
+    here's copy keeps what it covers to put back."""
+    import json
+    import tempfile
+    import edits
+    import espwrite
+    import facegen
+    import home
+    import nif
+    import nifwrite
+    import playtest
+    import server
+    g = game()
+    lydia = g.from_key('Skyrim.esm:0A2C8E')
+    by = lambda e: next(f for f in g.forms if g.edid(f) == e)
+    # her head as the game has it, made again from her record
+    src = facegen.Source(g)
+    i, rec = g.forms[lydia]
+    fields = list(tes4.iter_subrecords(g.plugins[i].data(rec)))
+    mesh, tint = facegen.build(src, lydia, fields, lambda v: g.to_global(i, v) if v else 0, 'Skyrim.esm')
+    mine = nifwrite.read(mesh)
+    baked = nifwrite.read(g.read_file(facegen.FACEGEOM % ('Skyrim.esm', 0x0A2C8E)))
+    shapes = lambda n: {b.f['name']: b for b in n.blocks if b.type == 'BSDynamicTriShape'}
+    assert set(shapes(mine)) == set(shapes(baked)), (sorted(shapes(mine)), sorted(shapes(baked)))
+    for name, b in shapes(baked).items():
+        m = shapes(mine)[name]
+        assert max(abs(x - y) for x, y in zip(b.f['dyn'], m.f['dyn'])) < 0.05, name
+        assert mine.blocks[m.f['shader']].f['tail'] == baked.blocks[b.f['shader']].f['tail'], name   # (hair colour)
+    assert dds.info(tint)['w'] == facegen.TINT_SIZE
+    assert nif.mesh_from_nif(mesh)          # (the 3D view's reader takes it too)
+
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    old_home, old_backups = home.HOME, home.BACKUPS
+    home.HOME, home.BACKUPS = out, os.path.join(out, 'backups')
+    try:
+        server.GD, server.ED = g, edits.Edits()
+        high_elf = by('HighElfRace')
+        server.record_edit({'key': g.key(lydia), 'set': {'RNAM': g.key(high_elf)}})
+        k = server.record_new({'from': g.key(lydia)})['key']                # (a new character: a copy of her)
+        server.record_edit({'key': k, 'set': {'EDID': 'SkyforgeFaceTest'}})
+        res = espwrite.Writer(g, server.ED, 'Faces.esp', out).write()
+        assert res['facegen'] == 2, res
+        geom = os.path.join(out, facegen.FACEGEOM % ('Skyrim.esm', 0x0A2C8E))
+        tint_path = os.path.join(out, facegen.FACETINT % ('Skyrim.esm', 0x0A2C8E))
+        assert os.path.isfile(geom) and dds.info(open(tint_path, 'rb').read())['w'] == facegen.TINT_SIZE
+        head = nifwrite.read(open(geom, 'rb').read())
+        names = [b.f['name'] for b in head.blocks if b.type == 'BSDynamicTriShape']
+        # what her head should hold: the High Elf woman's default parts, those of a type she has her own of replaced,
+        # each with its extra parts
+        parts, _face, _masks = facegen._race_head(src, high_elf, True)
+        npc_parts = [g.to_global(i, struct.unpack('<I', b)[0]) for t, b in fields if t == 'PNAM']
+        types = lambda f: struct.unpack('<I', dict(src.get(f)[1])['PNAM'])[0]
+        chosen = [p for p in parts if types(p) not in {types(q) for q in npc_parts}] + npc_parts
+        want = set()
+        while chosen:
+            p = chosen.pop()
+            _t, ps, pfn = src.get(p)
+            if dict(ps).get('MODL'):
+                want.add(g.edid(p))
+            chosen += [pfn(struct.unpack('<I', b)[0]) for t, b in ps if t == 'HNAM']
+        assert set(names) == want and 'HairLineFemaleNord02' in want, (names, want)
+        assert 'FemaleHeadHighElf' in names and 'FemaleHeadNord' not in names, names
+        face = next(b for b in head.blocks if b.type == 'BSDynamicTriShape' and b.f['name'] == 'FemaleHeadHighElf')
+        texset = head.blocks[head.blocks[face.f['shader']].f['texset']].f['textures']
+        assert texset[6].lower().endswith('facetint\\skyrim.esm\\000a2c8e.dds'), texset
+        # the new character: under the plugin's own folder, by its new form ID
+        g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Faces.esp')])
+        new = next(f for f in g2.forms if g2.edid(f) == 'SkyforgeFaceTest')
+        assert os.path.isfile(os.path.join(out, facegen.FACEGEOM % ('Faces.esp', new & 0xFFFFFF)))
+        for p in g2.plugins:
+            p.close()
+        made_list = os.path.join(out, 'cache', 'facegen-made.json')
+        made = set(json.load(open(made_list)))
+        assert geom.lower() in made
+        # saved again: its own files are written over, the old ones backed up first
+        res = espwrite.Writer(g, server.ED, 'Faces2.esp', out).write()
+        assert res['facegen'] == 2 and os.path.isdir(os.path.join(out, 'backups', 'facegen')), res
+        made = set(json.load(open(made_list)))
+        # Play here: what it writes over is kept to put back; its own forms' folders go with it
+        del playtest.FACEGEN_MADE[:]
+        playtest.play_plugin(g, out, unsaved=server.ED)
+        gone = []
+        put = playtest.facegen_made(out, gone)
+        assert any(p.lower() == geom.lower() and os.path.isfile(old) for p, old in put), put
+        assert any(x.endswith(os.path.join('FaceGeom', playtest.PLAY_PLUGIN)) for x in gone), gone
+        # someone else's file where her tint goes: neither of her files is written, the plugin is saved all the same
+        with open(tint_path, 'wb') as f:
+            f.write(b'not ours')
+        json.dump(sorted(made - {tint_path.lower()}), open(made_list, 'w'))
+        before = open(geom, 'rb').read()
+        res = espwrite.Writer(g, server.ED, 'Faces3.esp', out).write()
+        assert res['facegen'] == 1 and any('didn\'t make' in x for x in res['warnings']), res
+        assert open(tint_path, 'rb').read() == b'not ours' and open(geom, 'rb').read() == before
+    finally:
+        home.HOME, home.BACKUPS = old_home, old_backups
+        server.ED = edits.Edits()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

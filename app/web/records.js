@@ -22,6 +22,8 @@ const FIELD_TYPES = {
   OTFT: {INAM: ['ARMO', 'LVLI']}, LVLI: {LVLO: ITEM_TYPES}, LVLN: {LVLO: ['NPC_', 'LVLN']}, LVSP: {LVLO: ['SPEL', 'LVSP']},
   COBJ: {CNAM: ITEM_TYPES, BNAM: ['KYWD'], CNTO: ITEM_TYPES}, CONT: {CNTO: ITEM_TYPES},
   ARMO: {RNAM: ['RACE'], EITM: ['ENCH']}, WEAP: {EITM: ['ENCH']},
+  PERK: {NNAM: ['PERK']},
+  RACE: {WNAM: ['ARMO'], VTCK: ['VTYP'], HCLF: ['CLFM'], DNAM: ['ARMO'], RNAM: ['RACE'], NAM8: ['RACE']},
 };
 function fieldTypes(rtype, path){
   const top = path.split('.')[0];

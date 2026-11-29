@@ -719,3 +719,15 @@ table.ver td.win{font-weight:600}
 .csheet .cs-sub{display:flex;align-items:center;gap:6px;margin:12px 0 4px;font-size:12px;color:var(--muted)}
 .csheet .cs-sub .ico{width:13px;height:13px}
 .csheet .cs-sub a{cursor:pointer;color:var(--text)}
+/* a perk's effects (perks.js) */
+.pf-r{display:block;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin:0 0 6px}
+.pf-h{display:flex;align-items:center;gap:6px;font-size:12px}
+.pf-h b{font-weight:500;margin-right:auto}
+.pf-h span{color:var(--muted);font-size:11px}
+.pf-h input{width:58px;text-align:right}
+.pf-l{display:flex;align-items:center;gap:6px;margin-top:5px;font-size:12.5px;min-width:0}
+.pf-l select{min-width:0;max-width:100%}
+.pf-l input{width:80px}
+.pf-l a{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.pf-l em{font-style:normal;color:var(--muted);font-size:11px}
+.pf-add{display:flex;gap:6px;flex-wrap:wrap;width:100%}

@@ -124,7 +124,11 @@ def test_fidmap_knows_every_field():
     for rec, _ in p.walk():
         if rec.tag in fidmap.LAYOUTS:
             for tag, b in tes4.iter_subrecords(p.data(rec)):
-                assert fidmap.field(rec.tag, tag, b, lambda v: v) is not None
+                try:
+                    assert fidmap.field(rec.tag, tag, b, lambda v: v) is not None
+                except fidmap.Unknown as e:
+                    # (a perk's script fragments aren't read yet: such a perk is refused at Save, said in words)
+                    assert rec.tag == 'PERK' and tag == 'VMAD' and 'fragments' in str(e), (rec.tag, tag, e)
 
 
 def test_save_round_trip():
@@ -1715,6 +1719,80 @@ def test_mcp_agent():
     server.ED.do_undo()
     err, text = call('undo_last_change')
     assert not err and k not in server.ED.new
+
+
+def test_races_and_perks_lay_back():
+    """Every race and perk of the game's own plugins lays back byte for byte (their shown values laid over them give
+    the same fields), and copies into a plugin (only the perks with script fragments refused)."""
+    import fidmap
+    import schema
+    data = game().data_dir
+    seen, refused = {}, 0
+
+    def back(x):
+        if x['kind'] == 'fids':
+            return [k for k, _n in x['value']]
+        if x['kind'] == 'perkfx':
+            return [{k: (v[0] if k in ('quest', 'ability', 'form') else v) for k, v in r.items()} for r in x['value']]
+        return x['value']
+    for name in gamedata.official_plugins(data):
+        p = tes4.PluginFile(os.path.join(data, name))
+        try:
+            for rec, _grp in p.walk():
+                if rec.tag not in ('RACE', 'PERK') or rec.flags & tes4.DELETED:
+                    continue
+                fields = list(tes4.iter_subrecords(p.data(rec)))
+                text = lambda t, b: ('L%d' % struct.unpack('<I', b)[0]) if p.localized and len(b) == 4 else tes4.zstr(b)
+                shown = schema.decode(rec.tag, fields, lambda v: '', lambda v: '%08X' % v, text)
+                got = schema.apply(rec.tag, fields, {x['path']: back(x) for x in shown}, lambda k: int(k, 16) if k else 0,
+                                   lambda t: struct.pack('<I', int(t[1:])) if t.startswith('L') else t.encode('cp1252') + b'\0')
+                assert got == fields, (name, rec.tag, hex(rec.formid))
+                try:
+                    for t, b in fields:
+                        fidmap.field(rec.tag, t, b, lambda v: v, None)
+                except fidmap.Unknown:
+                    refused += 1
+                seen[rec.tag] = seen.get(rec.tag, 0) + 1
+        finally:
+            p.close()
+    assert seen.get('RACE', 0) > 200 and seen.get('PERK', 0) > 500 and refused <= 20, (seen, refused)
+    print('    %s; %d perks with script fragments not copied' % (', '.join('%d %s' % (n, t) for t, n in sorted(seen.items())), refused))
+
+
+def test_race_and_perk_round_trip():
+    """The Nord race given more health, a new ability and a skill bonus changed; Armsman's damage raised, its level
+    changed and an ability added: saved, read back as changed, everything else as it was."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    by = lambda e: next(f for f in g.forms if g.edid(f) == e)
+    nord, armsman, spell = by('NordRace'), by('Armsman00'), by('PerkMerchant')
+    plain = lambda f: {i['path']: i for i in server.record_plain(f)}
+    p = plain(nord)
+    server.record_edit({'key': g.key(nord), 'set': {'DATA.health': 75.0, 'DATA.boost0': 15,
+                                                    'SPLO': [k for k, _n in p['SPLO']['value']] + [g.key(spell)]}})
+    q = plain(armsman)
+    fx = [{k: (v[0] if k in ('quest', 'ability', 'form') else v) for k, v in r.items()} for r in q['PRKE']['value']]
+    fx[0]['value'] = 1.5
+    fx.append({'type': 1, 'rank': 0, 'priority': 0, 'ability': g.key(spell)})
+    server.record_edit({'key': g.key(armsman), 'set': {'DATA.level': 5, 'PRKE': fx}})
+    espwrite.Writer(g, server.ED, 'RacePerk.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'RacePerk.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    p2, q2 = plain(nord), plain(armsman)
+    assert p2['DATA.health']['value'] == 75.0 and p2['DATA.boost0']['value'] == 15
+    assert g.key(spell) in [k for k, _n in p2['SPLO']['value']] and p2['DATA.mheight']['value'] == p['DATA.mheight']['value']
+    assert q2['DATA.level']['value'] == 5 and abs(q2['PRKE']['value'][0]['value'] - 1.5) < 1e-6
+    assert q2['PRKE']['value'][-1]['type'] == 1 and q2['PRKE']['value'][-1]['ability'][0] == g.key(spell)
+    assert q2['PRKE']['value'][0]['conds'] == q['PRKE']['value'][0]['conds'] and len(q2['CTDA']['value']) == len(q['CTDA']['value'])
+    for x in g2.plugins:
+        x.close()
 
 
 def test_play_here_start_settings():

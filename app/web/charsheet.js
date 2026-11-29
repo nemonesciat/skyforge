@@ -4,8 +4,27 @@
 // Keywords. Every field changes where it stands (records.js recordPlain on the character's base record: one Undo a
 // change, an override in your plugin at Save); every link (race, class, voice, outfit, items, spells…) has a search box.
 // The window drags by its title, resizes from its corner and remembers where it was.
-const CS = {el: null, key: null, ref: null, tab: localStorage.getItem('skyforge-cs-tab') || 'details'};
-const CS_TABS = [
+// The same window is a race's sheet (Details, Body, Stats, Skills, Abilities, Looks, Keywords) and a perk's: SHEETS by
+// record type; a link to a record that has a sheet opens it in the window (Alt+← goes back).
+const CS = {el: null, key: null, ref: null, tab: {}, back: []};
+try { CS.tab = JSON.parse(localStorage.getItem('skyforge-cs-tabs') || '{}'); } catch (e) {}
+const SKILL_PATHS = [0, 1, 2, 3, 4, 5, 6].flatMap(k => ['DATA.skill' + k, 'DATA.boost' + k]);
+const SHEETS = {};
+SHEETS.RACE = [
+  ['details', 'Details', 'person', ['FULL', 'DESC', 'DATA.flags', 'DATA.size']],
+  ['body', 'Body', 'eye', ['DATA.mheight', 'DATA.fheight', 'DATA.mweight', 'DATA.fweight', 'DATA.mass', 'WNAM']],
+  ['stats', 'Stats', 'star', ['DATA.health', 'DATA.magicka', 'DATA.stamina', 'DATA.hregen', 'DATA.mregen', 'DATA.sregen', 'DATA.carry', 'DATA.unarmed', 'DATA.reach']],
+  ['skills', 'Skills', 'star', SKILL_PATHS],
+  ['abilities', 'Abilities', 'star', ['SPLO']],
+  ['looks', 'Voices and hair', 'person', ['VTCK', 'HCLF']],
+  ['keywords', 'Keywords', 'record', ['KWDA']],
+];
+SHEETS.PERK = [
+  ['details', 'Details', 'star', ['FULL', 'DESC', 'DATA', 'NNAM']],
+  ['effects', 'Effects', 'layers', ['PRKE']],
+  ['conds', 'Only when', 'info', ['CTDA']],
+];
+const CS_TABS = SHEETS.NPC_ = [
   ['details', 'Details', 'person', ['FULL', 'SHRT', 'RNAM', 'CNAM', 'VTCK', 'ACBS.flags', 'ACBS.level', 'ACBS.minlevel', 'ACBS.maxlevel', 'TPLT', 'ACBS.uses', 'CRIF', 'ZNAM', 'INAM']],
   ['looks', 'Looks', 'eye', ['RNAM', 'HCLF', 'NAM6', 'NAM7', 'WNAM']],
   ['stats', 'Stats', 'star', ['ACBS.health', 'ACBS.magicka', 'ACBS.stamina', 'ACBS.speed', 'DNAM']],
@@ -28,16 +47,17 @@ function csSave(){
   localStorage.setItem('skyforge-cs-at', JSON.stringify({x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height)}));
 }
 
-// key: a placed person (a reference) or a character record (NPC_)
-async function characterSheet(key){
+// key: a placed person (a reference), a character record (NPC_), a race, a perk… (from: keep the one shown now, for Back)
+async function characterSheet(key, from){
   let ref = null, base = key;
   if (!/^\+R/.test(key)){
     const c = await get('/api/card?key=' + encodeURIComponent(key)).catch(() => null);
-    if (c && c.base && c.type !== 'NPC_'){ ref = key; base = c.base.key; CS.card = c; }
+    if (c && c.base && c.type !== c.base.type && (c.type === 'ACHR' || c.type === 'REFR')){ ref = key; base = c.base.key; CS.card = c; }
     else CS.card = c;
   }
   const rec = await get('/api/record?key=' + encodeURIComponent(base)).catch(e => ({error: e.message}));
-  if (rec.error || rec.type !== 'NPC_') return fail(rec.error || 'That isn\'t a character');
+  if (rec.error || !SHEETS[rec.type] || !rec.plain) return fail(rec.error || 'That has no sheet yet');
+  if (from && CS.key && CS.key !== base) CS.back.push(CS.ref || CS.key); else if (!from) CS.back = [];
   CS.key = base; CS.ref = ref; CS.rec = rec;
   if (!CS.el){
     CS.el = document.createElement('div');
@@ -52,16 +72,19 @@ async function characterSheet(key){
 function csClose(){ if (CS.el){ csSave(); CS.el.remove(); CS.el = null; } }
 
 function csDraw(){
-  const r = CS.rec, b = (CS.card && CS.card.base) || {};
-  const sub = [b.race && (b.race.name || b.race.edid), b.class && (b.class.name || b.class.edid),
-               b.level !== undefined ? 'level ' + b.level : null, CS.ref ? S.openName : null].filter(Boolean).map(esc).join(' · ');
+  const r = CS.rec, b = (CS.card && CS.card.base) || {}, tabs = SHEETS[r.type];
+  const kind = typeof otLabel === 'function' ? otLabel(r.type).name : r.type;
+  const sub = (r.type === 'NPC_' ? [b.race && (b.race.name || b.race.edid), b.class && (b.class.name || b.class.edid),
+               b.level !== undefined ? 'level ' + b.level : null, CS.ref ? S.openName : null] : [kind, r.edid]).filter(Boolean).map(esc).join(' · ');
+  if (!tabs.some(t => t[0] === CS.tab[r.type])) CS.tab[r.type] = tabs[0][0];
+  const tab = CS.tab[r.type];
   const uses = (r.plain.find(f => f.path === 'ACBS.uses') || {}).value || 0;
   const tpl = (r.plain.find(f => f.path === 'TPLT') || {}).value;
-  CS.el.innerHTML = `<div class="cs-h">${icon('person')}<b>${esc(r.name || r.edid)}</b><span>${sub}</span>` +
+  CS.el.innerHTML = `<div class="cs-h">${CS.back.length ? `<button class="ib" data-a="back" title="Back (Alt+←)">${icon('left')}</button>` : ''}${icon(r.type === 'NPC_' ? 'person' : 'record')}<b>${esc(r.name || r.edid)}</b><span>${sub}</span>` +
     `<button class="ib" data-a="rec" title="The whole record in the Record panel">${icon('record')}</button>` +
     (CS.ref ? `<button class="ib" data-a="focus" title="Look at them (F)">${icon('focus')}</button>` : '') +
     `<button class="ib" data-a="x" title="Close (Esc)">${icon('x')}</button></div>` +
-    `<div class="cs-tabs">${CS_TABS.map(([id, label, ico]) => `<button class="cs-tab${CS.tab === id ? ' on' : ''}" data-t="${id}">${icon(ico)}<span>${label}</span></button>`).join('')}</div>` +
+    `<div class="cs-tabs">${tabs.map(([id, label, ico]) => `<button class="cs-tab${tab === id ? ' on' : ''}" data-t="${id}">${icon(ico)}<span>${label}</span></button>`).join('')}</div>` +
     (tpl && uses ? `<div class="cs-note">${icon('info')}Some of this comes from its template (${esc(tpl)}): the parts ticked under "From its template" in Details.</div>` : '') +
     `<div class="cs-b"></div>`;
   CS.el.querySelector('.cs-h').onpointerdown = e => {
@@ -74,15 +97,24 @@ function csDraw(){
   for (const btn of CS.el.querySelectorAll('[data-a]')) btn.onclick = () => {
     const a = btn.dataset.a;
     if (a === 'x') return csClose();
+    if (a === 'back') return characterSheet(CS.back.pop(), 'back');
     if (a === 'rec'){ openPanel('record'); return showRecord(CS.key); }
     if (a === 'focus' && W.byKey.has(CS.ref)){ select([CS.ref]); focusSel(); }
   };
-  for (const t of CS.el.querySelectorAll('.cs-tab')) t.onclick = () => { CS.tab = t.dataset.t; localStorage.setItem('skyforge-cs-tab', CS.tab); csDraw(); };
+  for (const t of CS.el.querySelectorAll('.cs-tab')) t.onclick = () => { CS.tab[r.type] = t.dataset.t; localStorage.setItem('skyforge-cs-tabs', JSON.stringify(CS.tab)); csDraw(); };
   csTab(CS.el.querySelector('.cs-b'));
 }
 
 async function csTab(box){
-  const tab = CS_TABS.find(t => t[0] === CS.tab) || CS_TABS[0];
+  const tabs = SHEETS[CS.rec.type], tab = tabs.find(t => t[0] === CS.tab[CS.rec.type]) || tabs[0];
+  // (a link to a record with a sheet of its own (a race from a character, a perk) opens it here; others the Record panel)
+  box.addEventListener('click', async e => {
+    const a = e.target.closest('[data-go]');
+    if (!a || !a.dataset.go) return;
+    e.preventDefault(); e.stopPropagation();
+    const k = a.dataset.go, t = await get('/api/record?key=' + encodeURIComponent(k)).catch(() => null);
+    if (t && SHEETS[t.type] && t.plain) characterSheet(k, 'link'); else { openPanel('record'); showRecord(k); }
+  }, true);
   if (tab[0] === 'talk'){
     if (!CS.ref){ box.innerHTML = '<div class="empty-note">Open the sheet from someone placed in the world to see what they say.</div>'; return; }
     box.innerHTML = '';
@@ -95,9 +127,9 @@ async function csTab(box){
   recordPlain(part, r);
   const redraw = () => { const h = CS.el && CS.el.querySelector('.cs-h b'); if (h) h.textContent = (CS.rec.plain.find(f => f.path === 'FULL') || {}).value || CS.rec.edid; };
   part.addEventListener('change', () => setTimeout(redraw, 400));
-  if (tab[0] === 'looks')
+  if (tab[0] === 'looks' && CS.rec.type === 'NPC_')
     box.insertAdjacentHTML('beforeend', `<p class="note">The face in the game is a baked FaceGen head made for the race and sex: change either and it looks wrong until it's made again (Skyforge does that at Save once FaceGen export lands).</p>`);
-  if (tab[0] === 'gear'){
+  if (tab[0] === 'gear' && CS.rec.type === 'NPC_'){
     // (what the outfit puts on them: its own list, changed where it stands too)
     const doft = (CS.rec.plain.find(f => f.path === 'DOFT') || {}).value;
     if (doft){
@@ -130,18 +162,19 @@ async function csTab(box){
     return E;
   };
   addEventListener('keydown', e => {
+    if (e.altKey && e.key === 'ArrowLeft' && CS.el && CS.back.length && CS.el.contains(document.activeElement)){ e.preventDefault(); e.stopPropagation(); return characterSheet(CS.back.pop(), 'back'); }
     if (e.key === 'Escape' && CS.el && !document.querySelector('.dlg-back') && !document.querySelector('.pick-pop') && CS.el.contains(document.activeElement)) csClose();
   });
   // (another record opened elsewhere: the sheet stays as it is; after Undo or Redo it reads its record again)
   const _undo = undoRedo;
-  undoRedo = async which => { await _undo(which); if (CS.el && CS.key) characterSheet(CS.ref || CS.key); };
+  undoRedo = async which => { await _undo(which); if (CS.el && CS.key) characterSheet(CS.ref || CS.key, 'same'); };
 }
 {
   // the Object Window's right-click on a character record: its sheet too
   const _rec = recordEntries;
   recordEntries = (key, edid) => {
     const E = _rec(key, edid);
-    if (S.kind === 'NPC_') E.splice(1, 0, {label: 'Character sheet', icon: 'person', quick: true, run: () => characterSheet(key)});
+    if (SHEETS[S.kind]) E.splice(1, 0, {label: S.kind === 'NPC_' ? 'Character sheet' : (otLabel(S.kind).name || S.kind) + ' sheet', icon: S.kind === 'NPC_' ? 'person' : 'record', quick: true, run: () => characterSheet(key)});
     return E;
   };
 }

@@ -277,6 +277,7 @@ def load(names, active=None):
         globals()['DOOR_DATA'] = None
         _door_data()                        # (which doors suit which rooms, for Door to…)
         _types()                            # (records by type, for lists and search boxes)
+        perk_entry_points()                 # (the perk sheet's entry points, learned from the game's perks)
 
 
 # ---------- what the page asks for ----------
@@ -1404,6 +1405,53 @@ def find_records(q, types=None, limit=60):
     out.sort(key=lambda r: (r.get('plugin') != 'new', not (r['edid'] or '').lower().startswith(q),
                             not (r['name'] or '').lower().startswith(q), len(r['edid'] or '')))
     return out[:limit]
+
+
+PERK_POINTS = None
+
+
+def perk_entry_points():
+    """The perk entry points the game's perks use, learned from them (their names aren't in the game's files):
+    [{entry, tabs (condition tabs it has), epft (the kind of value it takes, most often), functions, like: [perks]}]."""
+    global PERK_POINTS
+    if PERK_POINTS is not None and PERK_POINTS[0] is GD:
+        return PERK_POINTS[1]
+    seen, tree = {}, set()
+    for fid in _types()[0].get('AVIF', ()):       # (the skill trees: the player's own perks name it best)
+        i, rec = GD.forms[fid]
+        for t, b in tes4.iter_subrecords(GD.plugins[i].data(rec)):
+            if t == 'PNAM' and len(b) == 4:
+                tree.add(GD.to_global(i, struct.unpack('<I', b)[0]))
+    for fid in _types()[0].get('PERK', ()):
+        i, rec = GD.forms[fid]
+        sec, playable = None, False
+        for t, b in tes4.iter_subrecords(GD.plugins[i].data(rec)):
+            if t == 'DATA' and len(b) == 5:
+                playable = b[3] == 1 and b[4] == 0
+            if t == 'PRKE':
+                sec = {'type': b[0] if b else -1}
+            elif sec is not None and t == 'DATA' and sec['type'] == 2 and len(b) == 3:
+                sec.update(entry=b[0], function=b[1], tabs=b[2])
+            elif sec is not None and t == 'EPFT' and b:
+                sec['epft'] = b[0]
+            elif t == 'PRKF' and sec and 'entry' in sec:
+                e = seen.setdefault(sec['entry'], {'entry': sec['entry'], 'tabs': {}, 'epft': {}, 'functions': set(), 'like': []})
+                e['tabs'][sec['tabs']] = e['tabs'].get(sec['tabs'], 0) + 1
+                e['epft'][sec.get('epft', 0)] = e['epft'].get(sec.get('epft', 0), 0) + 1
+                e['functions'].add(sec['function'])
+                name = GD.name(fid) or GD.edid(fid)
+                # (the player's own perks name it best: Armsman, Haggling; a later rank shares the first's name)
+                e['like'] = [(p or (x == name and fid in tree), x) for p, x in e['like']]
+                if name not in [x for _p, x in e['like']]:
+                    e['like'].append((fid in tree, name))
+                sec = None
+    out = [{'entry': e['entry'], 'tabs': max(e['tabs'], key=e['tabs'].get), 'epft': max(e['epft'], key=e['epft'].get),
+            'functions': sorted(e['functions']),
+            # (named after the skill trees' perks first, then names in words without numbers)
+            'like': [n for _p, n in sorted(e['like'], key=lambda x: (not x[0], (' ' not in x[1]) + any(c.isdigit() for c in x[1])))][:4]}
+           for e in sorted(seen.values(), key=lambda e: e['entry'])]
+    PERK_POINTS = (GD, out)
+    return out
 
 
 # ---------- scripts attached to records and references (vmad.py) ----------
@@ -2804,6 +2852,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(quest_fragments(q['key']))
                 if u.path == '/api/conditions':
                     return self.send(conditions())
+                if u.path == '/api/perk/entrypoints':
+                    return self.send({'points': perk_entry_points(), 'functions': schema.PERK_FUNCTIONS})
                 if u.path == '/api/find':
                     return self.send(find_records(q.get('q', ''), [t for t in q.get('types', '').split(',') if t] or None,
                                                   int(q.get('limit') or 60)))

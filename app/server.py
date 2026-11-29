@@ -2969,6 +2969,7 @@ def npc_dialogue(key):
         if e.get('_type') == 'INFO' and k[1:] not in infos and npc in _keys_in(e.get('CTDA') or []) + _keys_in(e.get('ANAM') or ''):
             infos.append(k[1:])
     topics = {}
+    vt = _person_voice_type(npc)
     for ik in infos:
         if ik.startswith('+R'):
             e = _new_rec(ik)
@@ -2991,12 +2992,33 @@ def npc_dialogue(key):
                           'kind': SUBTYPES.get(sub, sub.decode('latin-1', 'replace').strip('\0_')) if sub else 'Topic',
                           'quest': _rec_name(_rfid(quest)) if quest else '', 'lines': []}
         voiced = (ED.records.get('%' + ik) or {}).get('_voice') or {}
-        topics[tk]['lines'].append({'info': ik, 'text': _first_line(record_plain(ik)), 'new': ik.startswith('+R'),
-                                    'changed': '%' + ik in ED.records, 'own': _own_line(ik),
-                                    'voiced': sorted(int(n) for n in voiced)})
+        own = _own_line(ik)
+        row = {'info': ik, 'text': _first_line(record_plain(ik)), 'new': ik.startswith('+R'), 'own': own,
+               'changed': '%' + ik in ED.records and not espwrite.voice_only(ED.records['%' + ik]),
+               'voiced': sorted(int(n) for n, v in voiced.items() if v and '|' not in str(n))}
+        if not own:             # (a line of the game's: voiced at the game's own path, for this person's voice type)
+            row.update(game_voice_state(ik, vt))
+        topics[tk]['lines'].append(row)
     name = _rec_name(_rfid(npc))
     return {'npc': npc, 'name': name, 'topics': list(topics.values()), 'female': _is_female(npc),
-            'lips': bool(voice.lip_tool(os.path.dirname(GD.data_dir))), 'speech': hostos.speech_label()}
+            'lips': bool(voice.lip_tool(os.path.dirname(GD.data_dir))), 'speech': hostos.speech_label(), 'vt': vt,
+            'fuz': bool(voice.xwma_tool(os.path.dirname(GD.data_dir)))}
+
+
+def _person_voice_type(npc):
+    """A person's voice type's editor ID (their VTCK, or their template's), or ''."""
+    try:
+        if npc.startswith('+R'):
+            e = _new_rec(npc)
+            if e.get('VTCK'):
+                return GD.edid(GD.from_key(e['VTCK'])) or ''
+            return voice.npc_voice_type(GD, GD.from_key(e['_from'])) or ''
+        e = ED.records.get('%' + npc) or {}
+        if e.get('VTCK'):
+            return GD.edid(GD.from_key(e['VTCK'])) or ''
+        return voice.npc_voice_type(GD, GD.from_key(npc)) or ''
+    except (KeyError, ValueError, IndexError, TypeError):
+        return ''
 
 
 def _is_female(npc):
@@ -3023,22 +3045,97 @@ def _own_line(ik):
         return False
 
 
+def _voice_base():
+    """The folder the active plugin is saved in (Data, or its mod folder through MO2): voice files go beside it."""
+    if not ACTIVE:
+        return GD.data_dir
+    return os.path.dirname(plugin_path(ACTIVE) or os.path.join(GD.data_dir, ACTIVE))
+
+
+def _voice_made():
+    try:
+        return set(json.load(open(os.path.join(home.HOME, 'cache', 'voice-made.json'))))
+    except (OSError, ValueError):
+        return set()
+
+
+def _game_line_files(ik):
+    """{n: {voice type folder: path under Data without extension}} of a response that isn't the plugin's own."""
+    try:
+        return voice.game_line_files(GD, GD.from_key(ik))
+    except (KeyError, ValueError, IndexError):
+        return {}
+
+
+def _saved_game_voice(stem, made=None):
+    """(path, extension) of the voice file Skyforge saved for a game line at stem, beside the active plugin, or None."""
+    made = _voice_made() if made is None else made
+    at = hostos.ci_join(_voice_base(), stem)
+    for ext in ('fuz', 'wav'):
+        if (at + '.' + ext).lower() in made and os.path.isfile(at + '.' + ext):
+            return at + '.' + ext, ext
+    return None
+
+
+def game_voice_state(ik, vt=None):
+    """A game response's voices as the page shows them: {types: {n: [voice types the game says it in]}, voiced:
+    [n given a voice here (unsaved, or saved by Skyforge beside the active plugin)]}; vt: only that voice type."""
+    files = _game_line_files(ik)
+    pending = (ED.records.get('%' + ik) or {}).get('_voice') or {}
+    pending = {str(k).lower(): v for k, v in pending.items()}
+    made = _voice_made()
+    voiced = []
+    for n, vts in files.items():
+        for t, stem in vts.items():
+            if vt and t.lower() != vt.lower():
+                continue
+            p = pending.get('%d|%s' % (n, t.lower()), pending.get(str(n)))
+            if p or (p is None and _saved_game_voice(stem, made)):
+                voiced.append(n)
+                break
+    # (the archives name folders in lower case: shown by the voice type's own editor ID)
+    names = getattr(GD, '_vtyp_names', None)
+    if names is None:
+        names = GD._vtyp_names = {GD.edid(f).lower(): GD.edid(f) for f in _types()[0].get('VTYP', ())}
+    return {'types': {str(n): sorted(names.get(t.lower(), t) for t in v) for n, v in files.items()}, 'voiced': sorted(voiced)}
+
+
 def voice_set(body):
     """A line's voice ({info, n: its response number, from 1; speak: Windows' voice saying its text, female; or wav:
     a recording, base64; or remove}): kept in cache/voice-src until Save, which puts it where the game looks and makes
-    its .lip. One Undo."""
+    its .lip. One Undo. A response of the game's (or another plugin's) can have one too ({vt}: for that voice type
+    only, else every voice type the game says it in): the record stays as it is; Save writes the voice file at the
+    game's own path for it (Writer._write_game_voices)."""
     import base64
     import uuid
     ik, n = body['info'], int(body.get('n') or 1)
-    if not _own_line(ik):
-        raise ValueError('Only your plugin\'s own lines get voice files (the game\'s are in its archives).')
+    own = _own_line(ik)
+    vt = (body.get('vt') or '').strip() if not own else ''
+    if not own:
+        files = _game_line_files(ik)
+        if not files:
+            raise ValueError('No voice type says that line: nobody would be heard saying it.')
+        if vt and not any(t.lower() == vt.lower() for t in files.get(n, {})):
+            raise ValueError('The game has no %s voice for that line.' % vt)
+    slot = '%d|%s' % (n, vt.lower()) if vt else str(n)
     entry = dict(ED.records.get('%' + ik) or {})
-    voices = dict(entry.get('_voice') or {})
+    voices = {str(k).lower(): v for k, v in (entry.get('_voice') or {}).items()}
+    texts = dict(entry.get('_voice_text') or {})
     if body.get('remove'):
-        voices.pop(str(n), None)
-        label = 'Take a line\'s voice away'
+        label = "Take a line's voice away"
+        if own:
+            voices.pop(slot, None)
+        else:
+            mine = [k for k in voices if k == slot or (not vt and k.startswith('%d|' % n))]
+            for k in mine:
+                voices.pop(k)
+            stems = [st for t, st in files.get(n, {}).items() if not vt or t.lower() == vt.lower()]
+            if any(_saved_game_voice(st) for st in stems):
+                voices[slot] = ''               # (Save takes away the file it made: the game's own is heard again)
     else:
         path = os.path.join(voice.source_dir(), uuid.uuid4().hex + '.wav')
+        rows = next((p['value'] for p in record_plain(ik) if p['kind'] == 'responses'), [])
+        text = rows[n - 1]['text'] if 0 < n <= len(rows) else ''
         if body.get('wav'):
             b = base64.b64decode(body['wav'])
             voice.check_wav(b)
@@ -3046,19 +3143,27 @@ def voice_set(body):
                 f.write(b)
             label = 'Voice a line (recording)'
         else:
-            rows = next((p['value'] for p in record_plain(ik) if p['kind'] == 'responses'), [])
-            text = rows[n - 1]['text'] if 0 < n <= len(rows) else ''
             if not text.strip():
                 raise ValueError('That line has no words to speak yet.')
             voice.speak(text, path, female=bool(body.get('female')))
             label = 'Voice a line (%s)' % (hostos.speech_label() or 'speech')
-        voices[str(n)] = path
+        voices[slot] = path
+        if not own:
+            texts[str(n)] = text
     if voices:
         entry['_voice'] = voices
+        if texts:
+            entry['_voice_text'] = texts
     else:
         entry.pop('_voice', None)
+        entry.pop('_voice_text', None)
     ED.apply(label, {'%' + ik: entry or None})
-    return {'edits': ED.summary(), 'voiced': sorted(int(k) for k in voices)}
+    got = {'edits': ED.summary()}
+    if own:
+        got['voiced'] = sorted(int(k) for k, v in voices.items() if v and '|' not in k)
+    else:
+        got.update(game_voice_state(ik, vt or None))
+    return got
 
 
 def _sound_template(rtype, tags, ok=lambda f: True):
@@ -3179,10 +3284,31 @@ def sound_hear(key):
     return None
 
 
-def voice_file(ik, n):
-    """The wav kept for a line (to hear it before Save), or None."""
-    path = ((ED.records.get('%' + ik) or {}).get('_voice') or {}).get(str(int(n or 1)))
-    return path if path and os.path.isfile(path) else None
+def voice_file(ik, n, vt=None, game=False):
+    """A line's voice for the page to play, as wav bytes, or None: the one given here (kept until Save), else what
+    Skyforge saved for a game line, else (game) the game's own from its archives (a .fuz decoded with the CK's
+    xWMAEncode into cache/voice-play)."""
+    n = int(n or 1)
+    game_dir = os.path.dirname(GD.data_dir)
+    if not game:
+        pending = {str(k).lower(): v for k, v in ((ED.records.get('%' + ik) or {}).get('_voice') or {}).items()}
+        path = pending.get('%d|%s' % (n, (vt or '').lower())) if vt else None
+        path = path or pending.get(str(n))
+        if path is None and not vt:
+            path = next((v for k, v in pending.items() if k.startswith('%d|' % n) and v), None)
+        if path and os.path.isfile(path):
+            return open(path, 'rb').read()
+        if path == '' or _own_line(ik):
+            return None
+    vts = _game_line_files(ik).get(n, {})
+    stems = [st for t, st in sorted(vts.items()) if not vt or t.lower() == vt.lower()]
+    for stem in stems:
+        hit = voice.find_voice(GD, stem, archives_only=True) if game else _saved_game_voice(stem)
+        if hit and not game:
+            hit = open(hit[0], 'rb').read(), hit[1]
+        if hit:
+            return voice.playable(game_dir, hit[0], hit[1])
+    return None
 
 
 _templates = {}
@@ -3447,7 +3573,8 @@ def changes_list():
         else:
             f = GD.from_key(key)
             add('Changed records', {'key': k, 'label': GD.edid(f) or _rec_name(f) or key,
-                                    'sub': '%s · %s' % (GD.forms[f][1].tag, ', '.join(sorted(p for p in e if not p.startswith('_')))[:80]),
+                                    'sub': '%s · %s' % (GD.forms[f][1].tag, 'voice' if espwrite.voice_only(e) else
+                                                        ', '.join(sorted(p for p in e if not p.startswith('_')))[:80]),
                                     'go': {'kind': 'record', 'key': key}})
     for k, e in ED.refs.items():
         f = GD.from_key(k)
@@ -4087,8 +4214,16 @@ def topic_view(key):
         out.append({'info': ik, 'lines': [r['text'] for r in p['TRDT']['value']] if 'TRDT' in p else [],
                     'conds': ['%s%s' % (c['name'], (' ' + c['p1'][1]) if isinstance(c.get('p1'), list) and c['p1'][1] else '')
                               for c in conds[:3]] + (['…'] if len(conds) > 3 else []),
-                    'new': ik.startswith('+R'), 'changed': '%' + ik in ED.records})
-    return {'topic': key, 'responses': out}
+                    'new': ik.startswith('+R'), 'own': _own_line(ik),
+                    'changed': '%' + ik in ED.records and not espwrite.voice_only(ED.records['%' + ik])})
+        r = out[-1]
+        if r['own']:
+            r['voiced'] = sorted(int(n) for n, v in ((ED.records.get('%' + ik) or {}).get('_voice') or {}).items()
+                                 if v and '|' not in str(n))
+        else:
+            r.update(game_voice_state(ik))
+    return {'topic': key, 'responses': out, 'speech': hostos.speech_label(),
+            'fuz': bool(voice.xwma_tool(os.path.dirname(GD.data_dir)))}
 
 
 def dialogue_greeting(body):
@@ -4681,6 +4816,9 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send({'error': 'Save your work into a plugin first (File > Save).'}, code=400)
                     info = release.summary(os.path.dirname(plugin_path(ACTIVE) or os.path.join(GD.data_dir, ACTIVE)), ACTIVE)
                     info['header'] = ED.meta.get('$header')
+                    info['fuz'] = bool(voice.xwma_tool(os.path.dirname(GD.data_dir)))
+                    info['voices'] = any(a.lower().startswith('sound/voice/') for _s, a in release.files(
+                        os.path.dirname(plugin_path(ACTIVE) or os.path.join(GD.data_dir, ACTIVE)), ACTIVE, ()))
                     return self.send(info)
                 if u.path == '/api/strings':
                     return self.send(strings_info())
@@ -4719,11 +4857,14 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send({'error': 'Nothing to hear for that record here.'}, code=404)
                     return self.send(b, 'audio/wav')
                 if u.path == '/api/voice':
-                    v = voice_file(q.get('info', ''), q.get('n'))
+                    # (game=1: the game's own line from its archives; vt: one voice type)
+                    try:
+                        v = voice_file(q.get('info', ''), q.get('n'), q.get('vt') or None, q.get('game') == '1')
+                    except voice.VoiceError as e:
+                        return self.send({'error': str(e)}, code=400)
                     if not v:
                         return self.send({'error': 'No voice for that line yet.'}, code=404)
-                    with open(v, 'rb') as f:
-                        return self.send(f.read(), 'audio/wav')
+                    return self.send(v, 'audio/wav')
                 if u.path == '/api/gmst':
                     return self.send(game_settings())
                 if u.path == '/api/relationships':
@@ -4882,7 +5023,8 @@ class Handler(BaseHTTPRequestHandler):
                 if ED:
                     return self.send({'error': 'There are unsaved changes: Save first, so the pack has them.'}, code=400)
                 where = os.path.dirname(plugin_path(ACTIVE) or os.path.join(GD.data_dir, ACTIVE))   # (its mod folder, through MO2)
-                return self.send(release.pack(where, ACTIVE, str(body.get('version') or '1.0'), archive=body.get('archive', True) is not False))
+                return self.send(release.pack(where, ACTIVE, str(body.get('version') or '1.0'), archive=body.get('archive', True) is not False,
+                                              voices='fuz' if body.get('voices') == 'fuz' else 'wav', game_dir=os.path.dirname(GD.data_dir)))
             if u.path == '/api/source':
                 # (File > Data's "Load from": {'mo2': {folder, profile}} or {'mo2': null} for Skyrim's Data folder)
                 try:

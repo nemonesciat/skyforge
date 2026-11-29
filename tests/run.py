@@ -2762,6 +2762,158 @@ def test_voiced_line_and_lip():
         print('    (no LipGenerator here: lip files not checked)')
 
 
+def test_fuz_layout():
+    """The game's .fuz files (Skyrim - Voices_en0.bsa) are 'FUZE', 1, lip size, lip, xWMA: split and put back
+    together, every 40th comes out byte for byte. With the CK's xWMAEncode: one of them decoded to a wav and made
+    into a .fuz again has the game's own sound format (WMA 2, 44.1 kHz mono, 32 kbps)."""
+    import voice
+    g = game()
+    arch = next(a for a in g.archives() if 'voices_en0' in a.path.lower())
+    fuzes = sorted(p for p in arch.files if p.endswith('.fuz'))
+    assert len(fuzes) > 70000, len(fuzes)
+    with_lip = 0
+    for p in fuzes[::40]:
+        b = arch.read(p)
+        lip, xwm = voice.fuz_unpack(b)
+        assert xwm[:4] == b'RIFF' and xwm[8:12] == b'XWMA', p
+        assert not lip or lip[:4] == bytes([1, 0, 0, 0]), p
+        with_lip += bool(lip)
+        assert voice.fuz_pack(lip, xwm) == bytes(b), p
+    assert with_lip > len(fuzes[::40]) * 0.9
+    game_dir = os.path.dirname(g.data_dir)
+    if not voice.xwma_tool(game_dir):
+        print('    (no xWMAEncode here: encoding not checked)')
+        return
+    import tempfile
+    import home
+    home.HOME = tempfile.mkdtemp(prefix='skyforge-test-')
+    b = arch.read(fuzes[123])
+    lip, xwm = voice.fuz_unpack(b)
+    wav = voice.playable(game_dir, b, 'fuz')
+    assert wav[:4] == b'RIFF' and wav[8:12] == b'WAVE' and voice.wav_info(wav) == (44100, 1)
+    made = voice.make_fuz(game_dir, wav, lip)
+    lip2, xwm2 = voice.fuz_unpack(made)
+    assert lip2 == lip and xwm2[12:38] == xwm[12:38], (xwm2[12:38].hex(), xwm[12:38].hex())   # (fmt chunk)
+
+
+def test_game_line_voice_paths():
+    """Where the game looks for a response's voice: for one it voices, the files it ships (every voice type, each
+    there in its archive); for one it doesn't, the speakers' voice types under the CK's file name."""
+    import voice
+    g = game()
+    ix = voice.voice_index(g)
+    assert len(ix) > 30000, len(ix)
+    arch = next(a for a in g.archives() if 'voices_en0' in a.path.lower())
+    infos = [f for f, (i, r) in g.forms.items() if r.tag == 'INFO' and i == 0]
+    checked = 0
+    for f in infos[::300]:
+        files = voice.game_line_files(g, f)
+        if ('skyrim.esm', f & 0xFFFFFF) in ix:
+            for n, vts in files.items():
+                for vt, stem in vts.items():
+                    if stem.lower().startswith('sound\\voice\\') and (stem + '.fuz').lower() in arch.files:
+                        assert stem.lower().endswith('_%08x_%d' % (f & 0xFFFFFF, n)), stem
+                        checked += 1
+    assert checked > 50, checked
+    # (the CK's file names: the game's own say how quest and topic are cut; >99% of them made the same here)
+    same = total = 0
+    for f in infos[::20]:
+        dial = g.info_topic.get(f)
+        got = ix.get(('skyrim.esm', f & 0xFFFFFF))
+        if dial is None or not got:
+            continue
+        df = g.fields(dial)
+        qn = struct.unpack('<I', df['QNAM'])[0] if len(df.get('QNAM', b'')) == 4 else 0
+        quest = g.edid(g.to_global(g.forms[dial][0], qn)) if qn else ''
+        for n, vts in got.items():
+            total += 1
+            same += voice.line_name(quest, g.edid(dial), f, n).lower() == next(iter(vts.values())).rsplit('\\', 1)[1].lower()
+    assert total > 1000 and same > total * 0.99, (same, total)
+    # (made from the speakers: as Save names a line of the plugin's own)
+    name =voice.line_name('MQ101Quest', 'LydiaTopicLongerThanFifteen', 0x0A2C8E, 2)
+    assert name == 'MQ101Quest_LydiaTopicLonge_000A2C8E_2' and voice.line_name('VoicePowers', 'Shout03', 0x13E02, 1) == 'VoicePowers_Shout03_00013E02_1', name
+
+
+def test_voice_a_game_line():
+    """A response of the game's given a voice (one voice type): only a voice change (nothing of the record is
+    written: the plugin holds no INFO), the file saved at the game's own path beside the plugin (.fuz with the CK's
+    xWMAEncode, else .wav), listed for Get ready to share, whose .fuz choice also turns the plugin's own .wav lines
+    into .fuz; taking it away and saving removes the file again. The game's own line plays (decoded) in the page."""
+    import tempfile
+    import zipfile
+    import edits
+    import espwrite
+    import home
+    import release
+    import server
+    import voice
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    home.HOME = out
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    ix = voice.voice_index(g)
+    f = next(f for f, (i, r) in sorted(g.forms.items()) if r.tag == 'INFO' and i == 0 and ('skyrim.esm', f & 0xFFFFFF) in ix
+             and len(ix[('skyrim.esm', f & 0xFFFFFF)].get(1, {})) > 1)
+    ik = g.key(f)
+    files = voice.game_line_files(g, f)
+    vt = sorted(files[1])[0]
+    got = server.voice_set({'info': ik, 'n': 1, 'vt': vt, 'female': vt.lower().startswith('female')})
+    assert got['voiced'] == [1] and espwrite.voice_only(server.ED.records['%' + ik]), server.ED.records['%' + ik]
+    assert server.ED.records['%' + ik]['_voice_text']['1'], 'the line\'s words kept for its lip file'
+    assert server.game_voice_state(ik, sorted(files[1])[1])['voiced'] == [], 'another voice type was voiced too'
+    try:
+        server.voice_set({'info': ik, 'n': 1, 'vt': 'NoSuchVoiceType'})
+        raise AssertionError('a voice type the line has not was taken')
+    except ValueError:
+        pass
+    w = espwrite.Writer(g, server.ED, 'GameVoice.esp', out)
+    w.write()
+    p = tes4.PluginFile(os.path.join(out, 'GameVoice.esp'))
+    try:
+        assert not any(r.tag == 'INFO' for r, _ in p.walk()), 'the game\'s response was copied into the plugin'
+    finally:
+        p.close()
+    fuz = bool(voice.xwma_tool(os.path.dirname(g.data_dir)))
+    target = os.path.join(out, files[1][vt]) + ('.fuz' if fuz else '.wav')
+    assert os.path.isfile(target), (target, w.warnings)
+    if fuz:
+        lip, xwm = voice.fuz_unpack(open(target, 'rb').read())
+        assert xwm[8:12] == b'XWMA'
+        assert not voice.lip_tool(os.path.dirname(g.data_dir)) or lip[:4] == bytes([1, 0, 0, 0]), w.warnings
+    rel = os.path.relpath(target, out).replace('\\', '/')
+    assert release.game_voices('GameVoice.esp') == [rel], release.game_voices('GameVoice.esp')
+    # (in a release: packed at its path; with .fuz chosen, a .wav line of the plugin's own goes in as .fuz)
+    own = os.path.join(out, 'Sound', 'Voice', 'GameVoice.esp', 'FemaleEvenToned', 'GameVoiceQ_Topic_00000801_1.wav')
+    os.makedirs(os.path.dirname(own))
+    import shutil
+    shutil.copyfile(server.ED.records['%' + ik]['_voice']['1|' + vt.lower()], own)
+    r = release.pack(out, 'GameVoice.esp', archive=False, voices='fuz', game_dir=os.path.dirname(g.data_dir))
+    names = zipfile.ZipFile(r['zip']).namelist()
+    assert rel in names, names
+    if fuz:
+        assert r['fuz'] == 1 and own_rel(own, out)[:-4] + '.fuz' in names and own_rel(own, out) not in names, names
+    else:
+        assert r['voice_note'] and own_rel(own, out) in names
+    # (heard in the page: the game's own line, decoded, and the one saved here)
+    if fuz:
+        keep_base, server._voice_base = server._voice_base, lambda: out
+        server.ED = edits.Edits()
+        heard = server.voice_file(ik, 1, vt, game=True)
+        assert heard[:4] == b'RIFF' and heard[8:12] == b'WAVE'
+        assert server.game_voice_state(ik, vt)['voiced'] == [1], 'the saved voice isn\'t seen after Save'
+        assert server.voice_file(ik, 1, vt)[8:12] == b'WAVE'
+        server.voice_set({'info': ik, 'n': 1, 'vt': vt, 'remove': True})
+        assert server.ED.records['%' + ik]['_voice'] == {'1|' + vt.lower(): ''}
+        espwrite.Writer(g, server.ED, 'GameVoice.esp', out).write()
+        server._voice_base = keep_base
+        assert not os.path.exists(target) and release.game_voices('GameVoice.esp') == []
+
+
+def own_rel(p, base):
+    return os.path.relpath(p, base).replace('\\', '/')
+
+
 def test_play_here_start_settings():
     """Play here always names where to start (a new character: sStartingCell; a saved one: coc), whatever else the
     play plugin holds: once only a plugin with dialogue (a voice folder) got its start lines."""

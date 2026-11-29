@@ -97,6 +97,10 @@ def files(data_dir, name, scripts, assets=()):
         for f in fs:
             p = os.path.join(root, f)
             out.append((p, os.path.relpath(p, data_dir).replace('\\', '/')))
+    for rel in game_voices(name):       # (voices given to the game's own lines, at the game's paths)
+        p = os.path.join(data_dir, rel)
+        if os.path.isfile(p):
+            out.append((p, rel))
     import lodserve
     out += lodserve.plugin_files(data_dir, name)         # (distant land Skyforge made for its worldspaces)
     for s in scripts:
@@ -138,14 +142,64 @@ def nexus(info, version='1.0'):
     return '\n'.join(out) + '\n'
 
 
+def game_voices(name):
+    """Voice files Skyforge saved for this plugin at the game's own lines' paths (cache/voice-game.json, written by
+    Writer._write_game_voices): paths under the plugin's folder, with / between folders."""
+    import json
+    try:
+        return list(json.load(open(os.path.join(home.HOME, 'cache', 'voice-game.json'))).get(name.lower(), []))
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def as_fuz(got, game_dir, work):
+    """The voice files among got [(path, path in the archive)] as the game ships them: each .wav (with the .lip
+    beside it, if any) one .fuz, made in work. Returns (the new list, how many were made, a note when they couldn't
+    be: then they stay .wav + .lip)."""
+    import voice
+    if not voice.xwma_tool(game_dir):
+        return got, 0, "The Creation Kit's xWMAEncode isn't installed (Tools\\Audio): voices stay .wav + .lip."
+    arcs = {a.lower(): s for s, a in got}
+    out, n, gone = [], 0, set()
+    for src, arc in got:
+        low = arc.lower()
+        if low.startswith('sound/voice/') and low.endswith('.wav'):
+            lip_src = arcs.get(low[:-4] + '.lip')
+            lip = open(lip_src, 'rb').read() if lip_src else b''
+            try:
+                data = voice.make_fuz(game_dir, src, lip)
+            except voice.VoiceError as e:
+                return got, 0, 'Voices stay .wav + .lip: %s' % e
+            dst = os.path.join(work, '%d.fuz' % n)
+            with open(dst, 'wb') as f:
+                f.write(data)
+            out.append((dst, arc[:-4] + '.fuz'))
+            gone.add(low[:-4] + '.lip')
+            n += 1
+        else:
+            out.append((src, arc))
+    return [(s, a) for s, a in out if a.lower() not in gone], n, None
+
+
 # loose beside the archive: the plugin, its SEQ (read from Data only) and script sources (for other modders)
 LOOSE = ('.esp', '.esm', '.esl', '.seq', '.psc')
 
 
-def pack(data_dir, name, version='1.0', out_dir=None, archive=True):
+def pack(data_dir, name, version='1.0', out_dir=None, archive=True, voices='wav', game_dir=None):
     """The zip, its readme and Nexus text, in releases/<plugin>/; returns where and what went in. archive: compiled
     scripts, voice files, meshes and textures go into '<plugin>.bsa' (the game loads an archive named after a plugin
-    by itself), the plugin, SEQ and sources beside it, as mods ship."""
+    by itself), the plugin, SEQ and sources beside it, as mods ship. voices 'fuz': each voice .wav and its .lip go
+    in as one .fuz, as the game's own (the CK's xWMAEncode; the files in Data stay .wav + .lip)."""
+    import shutil
+    import tempfile
+    work = tempfile.mkdtemp(prefix='skyforge-pack-')
+    try:
+        return _pack(data_dir, name, version, out_dir, archive, voices, game_dir, work)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _pack(data_dir, name, version, out_dir, archive, voices, game_dir, work):
     info = summary(data_dir, name)
     stem = os.path.splitext(name)[0]
     folder = out_dir or os.path.join(home.HOME, 'releases', stem)
@@ -153,6 +207,9 @@ def pack(data_dir, name, version='1.0', out_dir=None, archive=True):
     stamp = time.strftime('%Y%m%d-%H%M')
     zpath = os.path.join(folder, '%s-%s-%s.zip' % (stem, version, stamp))
     got = files(data_dir, name, info['scripts'], info.get('assets', ()))
+    fuzzed, voice_note = 0, None
+    if voices == 'fuz' and any(a.lower().startswith('sound/voice/') and a.lower().endswith('.wav') for _s, a in got):
+        got, fuzzed, voice_note = as_fuz(got, game_dir or os.path.dirname(gamedata.find_data_dir()), work)
     text = readme(info, version)
     packed, bsa_info = [], None
     inner = [(s, a) for s, a in got if not a.lower().endswith(LOOSE)]
@@ -172,7 +229,7 @@ def pack(data_dir, name, version='1.0', out_dir=None, archive=True):
     every = [a for _s, a in got] + packed
     return {'zip': zpath, 'folder': folder, 'files': [a for _s, a in got], 'archived': packed, 'archive': bsa_info,
             'missing_scripts': [s for s in info['scripts'] if not any(a.endswith('/%s.pex' % s) for a in every)],
-            'missing_sounds': missing_sounds(info, every)}
+            'missing_sounds': missing_sounds(info, every), 'fuz': fuzzed, 'voice_note': voice_note}
 
 
 def missing_sounds(info, packed):

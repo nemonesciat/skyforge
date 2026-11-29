@@ -579,6 +579,11 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 .tpc-r:hover{background:var(--hover)}
 .tpc-r.new{border-color:var(--accent)}
 .tpc-r small{display:block;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tpc-l{display:flex;gap:4px;align-items:flex-start}
+.tpc-l>span{flex:1;min-width:0}
+.tpc-l .dl-v{flex:none;opacity:.45;margin-top:-2px}
+.tpc-l .dl-v:hover{opacity:1}
+.tpc-l .dl-v.on{opacity:1;color:var(--gold)}
 
 .qm-row{font-size:12px;padding:3px 4px;border-radius:4px;cursor:pointer}
 .qm-row > div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

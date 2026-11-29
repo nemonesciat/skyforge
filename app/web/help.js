@@ -8,6 +8,7 @@ const GUIDES = [
   ['playing-it', 'Trying it in the game', 'play'],
   ['skyrim-settings', 'Skyrim\'s settings', 'gear'],
   ['scripts', 'Scripts', 'file'],
+  ['scripting', 'Scripting and automation', 'keyboard'],
 ];
 const TIPS = [
   'Right-click anything: everything that applies to it is there, with a search box.',
@@ -27,7 +28,7 @@ function mdHtml(md){
   const inline = t => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
     .replace(/\*([^*]+)\*/g, '<i>$1</i>');
   const out = [];
-  let list = null, para = [];
+  let list = null, para = [], code = null;
   const flush = () => {
     if (para.length){ out.push('<p>' + inline(para.join(' ')) + '</p>'); para = []; }
     if (list){ out.push(`<${list.tag}>` + list.items.map(i => '<li>' + inline(i) + '</li>').join('') + `</${list.tag}>`); list = null; }
@@ -35,6 +36,12 @@ function mdHtml(md){
   for (const raw of md.split(/\r?\n/)){
     const ln = raw.trimEnd();
     let m;
+    if (/^```/.test(ln.trim())){           // (a fenced block: shown as it is, for commands and example code)
+      if (code){ out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>'); code = null; }
+      else { flush(); code = []; }
+      continue;
+    }
+    if (code){ code.push(raw); continue; }
     if (!ln.trim()){ flush(); continue; }
     if ((m = ln.match(/^(#{1,3}) (.*)/))){ flush(); out.push(`<h${m[1].length + 1}>${inline(m[2])}</h${m[1].length + 1}>`); continue; }
     if ((m = ln.match(/^(\s*)([-*]|\d+\.) (.*)/))){

@@ -368,6 +368,8 @@ html.light .dlg-back,html.light .modal{background:#3a302044}
 .g-page ul,.g-page ol{padding-left:20px;margin:6px 0}
 .g-page li{margin:3px 0}
 .g-page code{background:var(--panel2);padding:0 4px;border-radius:3px;font-size:12px}
+.g-page pre{background:var(--panel2);padding:8px 10px;border-radius:4px;overflow:auto;margin:6px 0 10px;line-height:1.4}
+.g-page pre code{background:none;padding:0;white-space:pre}
 .keysheet{display:block;columns:3 320px;column-gap:22px}
 .keysheet .ks-g{break-inside:avoid;margin-bottom:8px}
 .keysheet h4{margin-top:0}

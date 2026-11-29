@@ -320,22 +320,25 @@ def is_mine(folder):
         return False
 
 
-def new_mod_folder(lo, plugin, make=True):
+def new_mod_folder(lo, plugin, make=True, lists=True):
     """Where a new plugin goes: a mod folder named after it (refused if MO2 has one of that name it didn't get from
     Skyforge, or while MO2 is open). make: and made, with its meta.ini (after the plugin has been built, so a failed
-    Save leaves nothing behind). The profile's lists aren't touched until list_mod."""
+    Save leaves nothing behind). The profile's lists aren't touched until list_mod. lists=False: for scripts compiled
+    before the plugin's first Save, which only need the folder (MO2 being open doesn't matter then)."""
     name = os.path.splitext(plugin)[0].strip().rstrip('.')
     if not name or any(c in name for c in '<>:"/\\|?*'):
         raise ValueError('"%s" can\'t be the name of a mod folder.' % name)
     folder = os.path.join(lo.instance.mods_dir, name)
     if os.path.exists(folder) and not is_mine(folder):
         raise ValueError('MO2 already has a mod called "%s" that Skyforge didn\'t make: give the plugin another name.' % name)
-    if mo2_running():
+    if lists and mo2_running():
         raise ValueError('Mod Organizer 2 is open, and it rewrites its lists when it closes. Close MO2, then Save again '
                          '(your changes are kept meanwhile).')
     if not make:
         return folder
     os.makedirs(folder, exist_ok=True)
+    if is_mine(folder):
+        return folder
     with open(os.path.join(folder, 'meta.ini'), 'w', encoding='utf-8', newline='\r\n') as f:
         f.write('[General]\ngameName=SkyrimSE\nmodid=0\nversion=\ncomments=Made in Skyforge\n%s\n' % MARK)
     return folder

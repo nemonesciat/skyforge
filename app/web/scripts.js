@@ -1,11 +1,13 @@
 // ---------- Papyrus scripts (scripts.py): the list, an editor, compiling with the Creation Kit's compiler ----------
 // A panel of its own (World › Scripts). The list shows yours first, then SKSE's and the game's (read straight out of
 // Scripts.zip until its sources are unpacked, which is asked for once, as the CK does). Open one to edit it: Ctrl+S
-// saves the source into Data\Source\Scripts, F7 saves and compiles into Data\Scripts; an error's line is a click away.
-const SC = {view: 'list', q: '', name: null, text: '', saved: '', from: '', errors: [], busy: false};
+// saves the source into Data\Source\Scripts, F7 saves and compiles into Data\Scripts (through MO2: the plugin's mod
+// folder, SC.dest); an error's line is a click away.
+// (through Mod Organizer 2 they go into the plugin's mod folder instead: SC.dest, from the list's status)
+const SC = {view: 'list', q: '', name: null, text: '', saved: '', from: '', errors: [], busy: false, dest: 'Data'};
 const SC_BASES = ['ObjectReference', 'Actor', 'Quest', 'ReferenceAlias', 'ActiveMagicEffect', 'Form', 'Activator',
   'ObjectReference', 'MiscObject', 'Weapon', 'Armor', 'Book', 'Furniture', 'Door', 'Container', 'Faction', 'Spell', 'Scene', 'TopicInfo'];
-const SC_FROM = {own: 'yours', skse: 'SKSE', game: 'game'};
+const SC_FROM = {own: 'yours', skse: 'SKSE', game: 'game', mod: 'mod'};
 
 const scBox = document.createElement('div');
 scBox.className = 'sc';
@@ -31,13 +33,14 @@ async function scList(){
   SC.view = 'list';
   const d = await get('/api/scripts?q=' + encodeURIComponent(SC.q));
   const st = d.status;
+  SC.dest = st.dest || 'Data';
   const note = !st.compiler ? `<div class="sc-note">${icon('info')} To compile, install the Creation Kit (Steam › Library › Tools). You can read and edit scripts without it.</div>` :
     !st.unpacked ? `<div class="sc-note">${icon('info')} The game's script sources are still zipped (${st.in_zip.toLocaleString()} in Scripts.zip). Compiling needs them unpacked into Data\\Source\\Scripts.
       <button data-act="unpack">${icon('folder')} Unpack the game's sources</button></div>` : '';
   scBox.innerHTML = `<div class="sc-top"><span class="fi">${icon('search')}<input class="sc-q" placeholder="Filter" value="${esc(SC.q)}"></span>` +
     `<button data-act="new">${icon('plus')} New</button></div>${note}<div class="sc-list"><table>` +
-    d.scripts.map(s => `<tr class="row" data-name="${esc(s.name)}"><td title="${esc(s.name)}">${esc(s.name)}</td><td class="sc-from ${s.from}">${SC_FROM[s.from]}</td>` +
-      `<td title="${s.compiled ? 'Compiled: in Data\\Scripts' : 'Not compiled here (the game\'s are in its archives)'}">${s.compiled ? icon('check') : ''}</td></tr>`).join('') +
+    d.scripts.map(s => `<tr class="row" data-name="${esc(s.name)}"><td title="${esc(s.name)}">${esc(s.name)}</td><td class="sc-from ${s.from}"${s.mod ? ` title="${esc(s.mod)}"` : ''}>${SC_FROM[s.from]}</td>` +
+      `<td title="${s.compiled ? 'Compiled: loose in Scripts' : 'Not compiled here (the game\'s are in its archives)'}">${s.compiled ? icon('check') : ''}</td></tr>`).join('') +
     `</table>${d.total > d.scripts.length ? `<div class="empty-note">${d.scripts.length} of ${d.total.toLocaleString()}: filter to find the rest</div>` : ''}</div>`;
   const q = scBox.querySelector('.sc-q');
   let t; q.oninput = () => { clearTimeout(t); t = setTimeout(() => { SC.q = q.value; scList().then(() => { const n = scBox.querySelector('.sc-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 220); };
@@ -83,8 +86,10 @@ function scDirty(){ return SC.text !== SC.saved; }
 
 function scEditor(){
   SC.view = 'edit';
-  const where = SC.from === 'zip' ? 'The game\'s own, read from Scripts.zip: saving writes your copy to Data\\Source\\Scripts.' :
-    SC.from === 'skse' ? 'SKSE\'s, from Data\\Scripts\\Source: saving writes a copy to Data\\Source\\Scripts.' :
+  const to = SC.dest + '\\Source\\Scripts';
+  const where = SC.from === 'zip' ? 'The game\'s own, read from Scripts.zip: saving writes your copy to ' + to + '.' :
+    SC.from === 'skse' ? 'SKSE\'s, from Scripts\\Source: saving writes a copy to ' + to + '.' :
+    SC.from === 'mod' ? 'Another mod\'s: saving writes a copy to ' + to + '.' :
     SC.from === 'new' ? 'New: not saved yet.' : '';
   scBox.innerHTML = `<div class="sc-top"><button class="ib" data-act="back" title="Back to the list">${icon('undo')}</button>` +
     `<b class="sc-name" title="${esc(SC.name)}">${esc(SC.name)}</b><span class="sc-dirty"></span>` +
@@ -153,7 +158,7 @@ async function scCompile(){
   SC.saved = SC.text; SC.from = 'source';
   if (scBox.querySelector('.sc-dirty')) scBox.querySelector('.sc-dirty').textContent = '';
   SC.errors = got.errors || [];
-  scErrors(got.ok ? 'Compiled: ' + SC.name + '.pex is in Data\\Scripts' : '');
+  scErrors(got.ok ? 'Compiled: ' + SC.name + '.pex is in ' + SC.dest + '\\Scripts' : '');
   if (got.ok) toast('Compiled ' + SC.name, 'ok');
   else if (!SC.errors.length) fail('The compiler made nothing: ' + (got.log || '').trim().split('\n').slice(-2).join(' '));
   else toast(SC.errors.length + ' error' + (SC.errors.length > 1 ? 's' : '') + ': click one to go to its line');

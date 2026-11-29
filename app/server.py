@@ -206,6 +206,34 @@ def plugin_path(name, lo='current'):
     return p if os.path.isfile(p) else None
 
 
+def script_place():
+    """Where a plugin's scripts go through MO2 (scripts.PLACE), or None for the Data folder: the active plugin's own
+    folder (its mod, or Data when it's there), a new plugin's mods\\<stem> (made, with its meta.ini, when a script is
+    first written), MO2's overwrite while no plugin is named, as MO2 itself keeps what a program it ran wrote. Read
+    under it: the profile's layers, highest priority first."""
+    lo = LOADOUT or current_loadout()
+    if not lo:
+        return None
+    name = (ACTIVE or NEW_NAME) if LOADOUT else None
+    layers = [(n, f) for n, f in reversed(lo.layers())]
+    place = {'data': lo.data_dir, 'layers': layers, 'make': None}
+    p = lo.plugin_path(name) if name else None
+    if p:
+        root = os.path.dirname(p)
+        label = 'Data' if os.path.normcase(root) == os.path.normcase(lo.data_dir) else 'mods\\' + os.path.basename(root)
+    elif name:
+        stem = os.path.splitext(name)[0].strip().rstrip('.')
+        root, label = os.path.join(lo.instance.mods_dir, stem), 'mods\\' + stem
+        place['make'] = lambda: mo2.new_mod_folder(lo, name, lists=False)
+    else:
+        root, label = lo.instance.overwrite_dir, 'overwrite'
+    place.update(root=root, label=label)
+    return place
+
+
+scripts.PLACE = script_place
+
+
 def source_summary():
     lo = LOADOUT or current_loadout()
     return {'mo2': lo.summary() if lo else None, 'choices': mo2.choices(), 'under_mo2': mo2.under_mo2(),
@@ -4615,7 +4643,9 @@ class Handler(BaseHTTPRequestHandler):
                 if ED:
                     return self.send({'error': 'There are unsaved changes: Save first, so the pack has them.'}, code=400)
                 where = os.path.dirname(plugin_path(ACTIVE) or os.path.join(GD.data_dir, ACTIVE))   # (its mod folder, through MO2)
-                return self.send(release.pack(where, ACTIVE, str(body.get('version') or '1.0'), archive=body.get('archive', True) is not False))
+                more = [LOADOUT.instance.overwrite_dir] if LOADOUT else []      # (scripts made before it had a name)
+                return self.send(release.pack(where, ACTIVE, str(body.get('version') or '1.0'),
+                                              archive=body.get('archive', True) is not False, script_dirs=more))
             if u.path == '/api/source':
                 # (File > Data's "Load from": {'mo2': {folder, profile}} or {'mo2': null} for Skyrim's Data folder)
                 try:

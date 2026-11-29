@@ -1,0 +1,12 @@
+[b]0.11.0-test9[/b]
+[list]
+[*][b]Fixed:[/b] Quit from the tray really quits (it used to wait 12 seconds and force-stop, ignoring "Don't save").
+[*][b]Fixed:[/b] the window copes with a slow start (retries, reloads once, plain messages; errors go to the log).
+[*][b]Fixed:[/b] settings, Skyrim.ini and plugins.txt written whole; Save waits when another program holds the plugin.
+[*][b]Furnish this room:[/b] lights that give light, navmesh made again after, owners as the game owns.
+[*][b]Scatter like a region:[/b] trees, rocks and plants as thick as the region has them.
+[*][b]Navmesh:[/b] a new outside navmesh joins the game's own next door; navmeshes follow reshaped ground.
+[*][b]People:[/b] hair colour, face sliders in plain words, an Animations tab.
+[*][b]Voices:[/b] .fuz files, voices for the game's own lines. [b]MO2:[/b] scripts into the plugin's mod folder.
+[/list]
+Not yet tried in game: most of it. Reports welcome.

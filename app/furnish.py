@@ -7,7 +7,17 @@ The room is found from the point: the floor reached from it on a 32-unit grid wi
 down of more than 20, or a door's way, at most MAX_SPAN across. How full: the share of that floor the furniture's
 footprints cover (sparse 0.10, normal 0.17, full 0.26), else when nothing more fits.
 
-plan(...) returns the things to place ({base, p: [x, y, z, rx, ry, rz], s}); the server places them as one Undo."""
+Lights as the game lights its rooms: by each thing that gives light in the game (a chandelier, a lantern, a torch, a
+brazier: lit in at least LIT of its places), one of the lights the game puts by it in this kind of place, where it
+puts it; none within LIGHT_APART of another light. Then the kind's fill lights (lights by nothing), as many for what
+was placed as the game has, at its height over the floor, where the room is darkest (farthest from every light).
+
+Owned: the things the game's places of this kind own (their own owner or the cell's, in at least half of them) are
+marked; in an inn, one of the beds the game's innkeepers rent out is the rented bed (the game's are owned as the
+other things are: by the inn).
+
+plan(...) returns the things to place ({base, p: [x, y, z, rx, ry, rz], s, owned, rented}); the server places them as
+one Undo."""
 import math
 import random
 import re
@@ -21,6 +31,9 @@ HABIT = 0.25               # (a neighbour seen round at least this share of its 
 UNIQUE = 2                  # (a thing seen in fewer places of the kind than this is one place's own: a quest's chest)
 DOOR_CLEAR = 110.0         # (kept clear round a door, and in front of it)
 BIG_TYPES = {'FURN', 'CONT', 'ACTI', 'STAT', 'MSTT'}
+LIT = 0.3                  # (a thing the game has a light by in at least this share of its places gets one)
+LIGHT_APART = 100.0        # (no light placed this near another)
+OWNED = 0.5                # (a thing owned in at least this share of the kind's places is owned)
 
 
 def _median(xs):
@@ -113,8 +126,11 @@ class Plan:
         self.rugs = []          # (rugs and floor pelts: they keep apart from each other only)
         self.doors = []
         self.out = []
+        self.lamps = []         # (lights there already: [x, y, z])
         for t in things:
             m = survey._norm(t.get('model'))
+            if t.get('state') != 'removed' and t.get('type') == 'LIGH':
+                self.lamps.append(list(t['p'][:3]))
             if t.get('state') == 'removed' or not m:
                 continue
             ty = t.get('type')
@@ -256,7 +272,7 @@ class Plan:
             pl = self.sv['placement'].get(b)
             if not pl or pl['n'] < 3 or cells < UNIQUE or self.type_of(b) not in BIG_TYPES or not self.obnd_of(b):
                 continue
-            floor = pl['on'].get('floor', 0)
+            floor = self.on_floor(pl)
             if floor < 0.6 * pl['n'] or (_median(pl['h']) or 0) > 20:
                 continue            # (mostly on something else, or up off the floor: surfaces and hanging, below)
             w = self.weight(b, cells / cn['cells'])
@@ -270,7 +286,8 @@ class Plan:
         out = []
         for b, (cells, count) in cn['bases'].items():
             pl = self.sv['placement'].get(b)
-            if not pl or len(pl['hang']) < 3 or cells < UNIQUE or ((_median(pl['h']) or 0) <= 60 and pl['on'].get('floor', 0) > 0.3 * pl['n']):
+            if not pl or len(pl['hang']) < 3 or cells < UNIQUE or \
+                    ((_median(pl['h']) or 0) <= 60 and self.on_floor(pl) > 0.3 * pl['n']):
                 continue
             w = self.weight(b, cells / cn['cells'])
             if w > 0:
@@ -320,6 +337,19 @@ class Plan:
         ob = self.obnd_of(b)
         return bool(ob) and ob[5] - ob[2] <= 6
 
+    def on_floor(self, pl):
+        """How many of a base's places are on the floor: on it, or on a rug or hay lying on it (OBND at most 8 high;
+        the game's beds stand on hay and pelts half the time)."""
+        n = 0
+        for on, k in pl['on'].items():
+            if on == 'floor':
+                n += k
+            elif on != 'none':
+                ob = self.obnd_of(on)
+                if ob and ob[5] - ob[2] <= 8:
+                    n += k
+        return n
+
     def put(self, base, p, s=1.0, box=None, what='furniture', parent=None):
         self.out.append({'base': base, 'p': [round(v, 3) for v in p], 's': s, 'what': what, 'parent': parent})
         if box:
@@ -365,10 +395,16 @@ class Plan:
         for b, p, _box_ in placed_big:
             self._surface(b, p, len(self.out))
         self._hang()
+        self._lights()
+        self._fill_lights()
+        self._owners()
         counts = {}
         for o in self.out:
             counts[o['what']] = counts.get(o['what'], 0) + 1
-        return {'items': [{'base': o['base'], 'p': o['p'], 's': o['s']} for o in self.out], 'counts': counts,
+        return {'items': [{'base': o['base'], 'p': o['p'], 's': o['s'], 'owned': o.get('owned', False),
+                           'rented': o.get('rented', False)} for o in self.out], 'counts': counts,
+                'owned': sum(1 for o in self.out if o.get('owned')),
+                'rented': next((n for n, o in enumerate(self.out) if o.get('rented')), None),
                 'area': round(area / 10000.0, 1), 'covered': round(covered / area, 2)}
 
     def _model(self, b):
@@ -386,7 +422,7 @@ class Plan:
                     or own.get(q, (0,))[0] < UNIQUE or self.flat(q) or self.kit_share(q) == 0 or self.own_of_a_quest(q):
                 continue            # (habit, of this kind of place, standing on the floor)
             ob = self.obnd_of(q)
-            if not ob or self.sv['placement'][q]['on'].get('floor', 0) < 0.6 * self.sv['placement'][q]['n']:
+            if not ob or self.on_floor(self.sv['placement'][q]) < 0.6 * self.sv['placement'][q]['n']:
                 continue            # (things on top come with the surfaces)
             want = max(1, round(e['n'] / float(tg['n'])))
             spots = list(e['at'])
@@ -465,6 +501,104 @@ class Plan:
             placed.append((x, y))
             self.put(b, [x, y, top - below, 0.0, 0.0, rz], 1.0, None, 'hung')
             n -= 1
+
+
+    # ---- lights ----
+    def _light_ok(self, lb):
+        return self.type_of(lb) == 'LIGH' and not self.own_of_a_quest(lb)
+
+    def _pick_light(self, counts):
+        """One of these lights ({light: how often}), the kind's own first: an ice cave's blue light isn't an inn's."""
+        lamps = self.sv['contents'].get(self.kind, {}).get('lamps') or {}
+        opts = [(lb, n) for lb, n in counts.items() if self._light_ok(lb)]
+        own = [(lb, n) for lb, n in opts if lamps.get(lb)]
+        opts = own or opts
+        if not opts:
+            return None
+        return self.rng.choices([o[0] for o in opts], [o[1] for o in opts])[0]
+
+    def _near_light(self, x, y, z):
+        return any(math.hypot(x - a[0], y - a[1]) < LIGHT_APART and abs(z - a[2]) < 150 for a in self.lamps)
+
+    def _lights(self):
+        """A light by each thing placed that the game lights (as the game has it: which light, where by it), the
+        likeliest lit first (a hearth, a chandelier), so a candle on the table beside shares the hearth's."""
+        lights = self.sv.get('lights') or {}
+        order = []
+        for n, o in enumerate(self.out):
+            L, pl = lights.get(o['base']), self.sv['placement'].get(o['base'])
+            if L and pl and L['n'] >= LIT * pl['n']:
+                order.append((-L['n'] / float(pl['n']), n, o, L))
+        order.sort(key=lambda t: t[:2])
+        for _share, n, o, L in order:
+            lb = self._pick_light(L['near'])
+            if not lb:
+                continue
+            p = o['p']
+            c, sn = math.cos(p[5]), math.sin(p[5])
+            spots = [a[1:] for a in L['at'] if a[0] == lb]
+            self.rng.shuffle(spots)
+            for lx, ly, dz in spots[:6]:
+                x, y, z = p[0] + lx * c + ly * sn, p[1] - lx * sn + ly * c, p[2] + dz
+                if self._near_light(x, y, z) or _blocked(self.room, p[:2], (x, y), min(z, p[2]) - 10, max(z, p[2]) + 10):
+                    continue        # (another light lights it already; or through a wall, into the next room)
+                self.put(lb, [x, y, z, 0.0, 0.0, 0.0], 1.0, None, 'light', n)
+                self.lamps.append([x, y, z])
+                break
+
+    def _fill_lights(self):
+        """The kind's fill lights (lights by nothing): as many for what was placed as the game has for its
+        furnishings, at its height over the floor (under the ceiling), each where the room is darkest. A room the
+        furnishing left without a light gets one."""
+        cn = self.sv['contents'].get(self.kind, {})
+        fl, things = cn.get('fill') or {}, cn.get('things') or 0
+        if not fl.get('n') or not things:
+            return
+        placed = sum(1 for o in self.out if o['what'] != 'light')
+        want = int(round(placed * fl['n'] / float(things)))
+        if want == 0 and not self.lamps and placed:
+            want = 1
+        h = _median(fl.get('h') or []) or 150.0
+        keys = list(self.floor)
+        keys = keys[::3] if len(keys) > 600 else keys
+        for _k in range(want):
+            lb = self._pick_light(fl.get('bases') or {})
+            if not lb:
+                return
+            best, far = None, -1.0
+            for k in keys:
+                x, y = self.at(k)
+                z = self.floor[k]
+                d = min((math.hypot(x - a[0], y - a[1]) + abs(z + h - a[2]) for a in self.lamps), default=1e9)
+                if d > far:
+                    best, far = k, d
+            if best is None:
+                return
+            x, y = self.at(best)
+            z = self.floor[best]
+            top = self.room.above(x, y, z + 1)
+            zz = z + h if top is None else max(z + 60, min(z + h, top - 20))
+            self.put(lb, [x, y, zz, 0.0, 0.0, 0.0], 1.0, None, 'light')
+            self.lamps.append([x, y, zz])
+
+    # ---- owners ----
+    def _owners(self):
+        """Marks what the game's places of this kind own ('owned'), and in an inn the rented bed ('rented')."""
+        cn = self.sv['contents'].get(self.kind) or {}
+        owned, bases = cn.get('owned') or {}, cn.get('bases') or {}
+        for o in self.out:
+            e, total = owned.get(o['base']), bases.get(o['base'], (0, 0))[1]
+            o['owned'] = o['what'] != 'light' and bool(e) and total > 0 and (e[0] + e[1]) >= OWNED * total
+        rt = cn.get('rented') or {}
+        if rt.get('n', 0) >= 2 and cn.get('cells') and rt['n'] >= 0.3 * cn['cells']:
+            rb = rt.get('bases') or {}
+            beds = [o for o in self.out if o['base'] in rb]
+            if not beds and getattr(self, 'edid_of', None):
+                beds = [o for o in self.out if self.type_of(o['base']) == 'FURN'
+                        and 'bed' in (self.edid_of(o['base']) or '').lower()]
+            if beds:
+                bed = max(beds, key=lambda o: rb.get(o['base'], 0))
+                bed['rented'] = bed['owned'] = True
 
 
 def plan(things, point, kind, sv, geo, obnd_of, type_of, model_of, fullness='normal', seed=0, edid_of=None):

@@ -3896,8 +3896,21 @@ def test_survey_learns_the_interiors():
     assert {k: {q: e['n'] for q, e in v['near'].items()} for k, v in one['together'].items()} == \
         {k: {q: e['n'] for q, e in v['near'].items()} for k, v in parts['together'].items()}
     assert survey.cache_name(g) != survey.cache_name(g, 'Update.esm')
-    print('    30 interiors: %d kinds, %d things placed, %d surfaces, %d things with neighbours; shares agree'
-          % (len(one['contents']), len(one['placement']), len(one['surfaces']), len(one['together'])))
+    # (lights: kept only for things that give light, lit in enough of their places; the shares count them the same)
+    assert one['lights'] and all(v['glow'] and v['n'] >= survey.LIT_KEEP * one['placement'][k]['n'] and
+                                 all(len(a) == 4 for a in v['at']) for k, v in one['lights'].items())
+    assert any(edid(k).startswith(('Candle', 'Torch', 'Fireplace')) for k in one['lights'])
+    assert not any(edid(k).startswith(('Basic', 'Food')) for k in one['lights'])
+    assert {k: (v['n'], v['near']) for k, v in one['lights'].items()} == \
+        {k: (v['n'], v['near']) for k, v in parts['lights'].items()}
+    for kind, cn in one['contents'].items():
+        q = parts['contents'][kind]
+        assert (cn['owned'], cn['rented'], cn['lamps'], cn['things'], cn.get('fill', {}).get('n')) == \
+            (q['owned'], q['rented'], q['lamps'], q['things'], q.get('fill', {}).get('n')), kind
+    inns = [cn for k, cn in one['contents'].items() if 'Inn' in k]
+    assert any(cn['owned'] for cn in inns) and sum(cn['rented']['n'] for cn in inns) >= 1
+    print('    30 interiors: %d kinds, %d things placed, %d surfaces, %d things with neighbours, %d lit; shares agree'
+          % (len(one['contents']), len(one['placement']), len(one['surfaces']), len(one['together']), len(one['lights'])))
 
 
 def test_furnish_a_room():
@@ -3919,7 +3932,7 @@ def test_furnish_a_room():
     def keep(t):
         m = survey._norm(t.get('model'))
         return (t['type'] in survey.ARCH_TYPES and m.startswith(survey.ARCH_FOLDERS)) or t['type'] == 'DOOR' or \
-            t.get('marker') or not m
+            ((t.get('marker') or not m) and t['type'] != 'LIGH')       # (its lights go too)
     bare = [t for t in things if keep(t)]
     tab = next(t for t in things if (t.get('base') or '').lower().startswith(('farmtable', 'commontable')))
     point = [tab['p'][0], tab['p'][1], tab['p'][2] + 40]
@@ -3955,6 +3968,22 @@ def test_furnish_a_room():
     assert again['items'] == got['items'] and other['items'] != got['items']
     sparse = furnish.plan(bare, point, 'Dwelling+Inn', sv, geo, server._obnd, type_of, model_of, 'sparse', 7)
     assert sparse['covered'] < got['covered']
+    # (lights: each by the thing the game lights, within the survey's reach of it, of the lights the game puts by
+    # it; none on top of another; fill lights in the room, under its ceiling)
+    lights = [o for o in P.out if o['what'] == 'light']
+    assert lights and all(type_of(o['base']) == 'LIGH' for o in lights), c
+    for o in lights:
+        if o['parent'] is not None:
+            src = P.out[o['parent']]
+            assert src['base'] in sv['lights'] and o['base'] in sv['lights'][src['base']]['near']
+            assert math.dist(o['p'][:3], src['p'][:3]) <= survey.LIT_NEAR + 1
+        else:
+            k = (round((o['p'][0] - P.origin[0]) / furnish.STEP), round((o['p'][1] - P.origin[1]) / furnish.STEP))
+            assert k in P.floor and P.floor[k] + 50 < o['p'][2]
+    for i, a in enumerate(lights):
+        for b in lights[i + 1:]:
+            assert math.hypot(a['p'][0] - b['p'][0], a['p'][1] - b['p'][1]) >= furnish.LIGHT_APART or abs(a['p'][2] - b['p'][2]) >= 150
+    assert got['owned'] > 0 and not any(o['owned'] for o in got['items'] if type_of(o['base']) == 'LIGH')
     # (through the server, on the inn as it is with its things marked taken away: one Undo)
     gone = [t['key'] for t in things if not keep(t)]
     server.ED.apply('Clear', {k: dict(server._ref_state(k), removed=True) for k in gone})
@@ -3967,7 +3996,47 @@ def test_furnish_a_room():
     assert r['keys'] and server.ED.summary()['undo'].startswith('Furnish (Inn, ')
     server.ED.do_undo()
     assert all(server.ED.get(k) is None for k in r['keys'])
-    print('    %s: %s over %s m2 (%d%% covered); one Undo' % (g.edid(g.from_key(inn)), c, got['area'], 100 * got['covered']))
+    # (owned by the inn's owner, the navmesh made again round it: still one Undo; Save writes the owners and the navmesh)
+    import tempfile
+    import espwrite
+    import home
+    owner = server._furnish_cell_owner(inn)
+    assert owner and server._rec_type(owner['key']) == 'FACT'
+    server.survey_data = lambda: sv
+    try:
+        kinds = server.furnish_kinds(inn)
+        assert kinds['owner']['key'] == owner['key'] and kinds['navmesh'] == 'game'
+        r = server.furnish_room({'cell': inn, 'point': point, 'kind': 'Dwelling+Inn', 'fullness': 'normal', 'seed': 3,
+                                 'owner': owner['key'], 'navmesh': True})
+    finally:
+        server.survey_data = keep_sd
+    assert r['owned'] > 0 and r['navmesh'].get('triangles'), r.get('navmesh')
+    assert ('~' + inn) in server.ED.nav and server.ED.summary()['undo'].startswith('Furnish (Inn, ')
+    owned = {k for k in r['keys'] if (server.ED.get(k).get('props') or {}).get('owner')}
+    assert len(owned) == r['owned'] and all(server.ED.get(k)['props']['owner']['owner'] == owner['key'] for k in owned)
+    server.ED.do_undo()
+    assert all(server.ED.get(k) is None for k in r['keys']) and ('~' + inn) not in server.ED.nav
+    server.ED.do_redo()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    espwrite.Writer(g, server.ED, 'Furnished.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Furnished.esp')])
+    me, want = len(g2.plugins) - 1, g.from_key(owner['key'])
+    mine = [x for x in g2.refs(g2.from_key(inn)) if x['ref'] >> 24 == me]
+    assert len(mine) == len(r['keys'])
+    xown = 0
+    for x in mine:
+        _i, f = g2.ref_fields(g2.cell_refs[g2.from_key(inn)][x['ref']])
+        if 'XOWN' in f:
+            xown += 1
+            assert g2.to_global(me, struct.unpack('<I', f['XOWN'])[0]) == want
+    assert xown == r['owned']
+    assert any(rec.tag == 'NAVM' for rec, _grp in g2.plugins[me].walk())
+    lit = sum(1 for x in mine if x['type'] == 'REFR' and g2.forms[x['base']][1].tag == 'LIGH')
+    for p in g2.plugins:
+        p.close()
+    print('    %s: %s over %s m2 (%d%% covered); one Undo; saved: %d owned, %d lights, a navmesh of %d triangles'
+          % (g.edid(g.from_key(inn)), c, got['area'], 100 * got['covered'], xown, lit, r['navmesh']['triangles']))
 
 
 def main():

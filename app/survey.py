@@ -13,6 +13,13 @@ out, so Skyforge never learns its own habits back.
             NEAR), and where, in its own frame
   surfaces  for each base things rest on: which things, and where on it, in its own frame (height from its origin,
             so a shelf's levels stay apart)
+  lights    for each furnishing that gives light (Geometry.glows: a candle, a torch, a hearth) and has the game's
+            lights by it: in how many of its places a light (a LIGH without a mesh: what lights the room) is within
+            LIT_NEAR, which light is nearest and where, in its frame ('at': [light, x, y, dz]). In contents: 'lamps'
+            each kind's lights (an ice cave's aren't an inn's); 'fill' the lights by nothing (how many, which, their
+            height over the floor); 'things' the furnishings counted, to scale by
+  owners    in contents: 'owned' for each base how many of its references are owned (their own XOWN, or the cell's);
+            'rented': the beds innkeepers rent out (an NPC's RentRoomScript Bed), their bases and whose they are
 
 Architecture is what walls, floors and ceilings are made of: statics (and static collections) whose meshes are under
 architecture\\, dungeons\\ or landscape\\. A furnishing is any other drawn thing that isn't a marker, a door, a person
@@ -28,7 +35,7 @@ if __name__ == '__main__':          # (run by the server as its own process: the
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nif  # noqa: E402
 
-VERSION = 6
+VERSION = 7
 ARCH_TYPES = ('STAT', 'MSTT', 'SCOL')
 ARCH_FOLDERS = ('architecture\\', 'dungeons\\', 'landscape\\')
 FURNISH = {'FURN', 'CONT', 'LIGH', 'MISC', 'BOOK', 'WEAP', 'ARMO', 'ALCH', 'INGR', 'KEYM', 'SLGM', 'AMMO', 'SCRL',
@@ -38,6 +45,8 @@ NEAR = 160.0                                         # (next to: within this of 
 WALL = 90.0                                          # (a wall within this of the origin: against it)
 CELL = 128.0                                         # (the grid faces are filed in)
 SAMPLES = 24                                         # (positions kept a pair or a surface: enough to pick from)
+LIT_NEAR = 150.0                                     # (a light this near a furnishing is by it)
+LIT_KEEP = 0.25                                      # (lights kept for a thing with one by it this often)
 
 
 def _norm(m):
@@ -58,13 +67,21 @@ def _rot(rx, ry, rz):
 
 class Geometry:
     """A model's faces sorted by which way they face, in its own frame, read once a model; faces too small to stand
-    anything on or measure from (trim, rivets, beams' ends) are left out. Also how far it reaches from its origin."""
+    anything on or measure from (trim, rivets, beams' ends) are left out. Also how far it reaches from its origin, and
+    whether it gives light (glows(): a flame: an add-on node (a candle's, a torch's), a particle system (a fire))."""
     MIN_UP = 40.0          # (square units: an upward or downward face at least this big)
     MIN_SIDE = 300.0       # (an upright face at least this big)
+    GLOW = (b'AddOnNode', b'NiParticleSystem')         # (not effect shaders alone: blades and levers have them)
 
     def __init__(self, gd):
         self.gd = gd
         self.models = {}
+        self.glow = {}
+
+    def glows(self, model):
+        if model not in self.glow:
+            self.get(model)
+        return self.glow.get(model, False)
 
     def get(self, model):
         got = self.models.get(model)
@@ -72,7 +89,9 @@ class Geometry:
             up, down, side = [], [], []
             reach = 0.0
             try:
-                shapes = nif.mesh_from_nif(self.gd.read_file('meshes\\' + model), max_verts=60000)
+                data = self.gd.read_file('meshes\\' + model)
+                self.glow[model] = any(k in data for k in self.GLOW)
+                shapes = nif.mesh_from_nif(data, max_verts=60000)
             except Exception:
                 shapes = []
             for sh in shapes:
@@ -281,6 +300,30 @@ def kinds_of(gd):
     return out
 
 
+def _u32(b):
+    return struct.unpack('<I', b[:4])[0] if b and len(b) >= 4 else 0
+
+
+def rented_beds(gd):
+    """{bed reference: innkeeper}: the beds the game's innkeepers rent out (their RentRoomScript's Bed)."""
+    import vmad
+    out = {}
+    for f, (i, rec) in gd.forms.items():
+        if rec.tag != 'NPC_':
+            continue
+        v = gd.fields(f).get('VMAD')
+        if not v or b'RentRoomScript' not in v:
+            continue
+        d = vmad.decode(v, lambda x: x, lambda x: '')
+        for sc in (d or {}).get('scripts', []):
+            if sc['name'].lower() != 'rentroomscript':
+                continue
+            for p in sc['props']:
+                if p['name'].lower() == 'bed' and p['type'] == 1 and p['value'][0]:
+                    out[gd.to_global(i, p['value'][0])] = f
+    return out
+
+
 def run(gd, skip_plugin=None, progress=None, part=(0, 1), limit=None):
     """Measure every interior of the load order (but what the plugin skip_plugin makes). progress(done, total, what).
     part (k, n): only every n-th cell from the k-th (one process's share; merge() puts the shares together)."""
@@ -308,7 +351,8 @@ def run(gd, skip_plugin=None, progress=None, part=(0, 1), limit=None):
     cells = sorted(c for c in gd.interiors if skip is None or gd.forms.get(c, (None,))[0] != skip)[:limit]
     total = len(cells)
     cells = cells[part[0]::part[1]]
-    places, contents, placement, together, surfaces, bykit = {}, {}, {}, {}, {}, {}
+    places, contents, placement, together, surfaces, bykit, lights = {}, {}, {}, {}, {}, {}, {}
+    rented = rented_beds(gd)
     for n, c in enumerate(cells):
         if progress and n % 5 == 0:
             progress(n, len(cells), gd.edid(c) or '')
@@ -320,8 +364,10 @@ def run(gd, skip_plugin=None, progress=None, part=(0, 1), limit=None):
         i = gd.forms[c][0]
         lf = gd.to_global(i, struct.unpack('<I', loc)[0]) if loc and len(loc) == 4 else None
         kind = '+'.join(loc_kinds.get(lf) or []) or 'none'
+        co = _u32(gd.fields(c).get('XOWN'))
+        cell_owner = gd.to_global(i, co) if co else None
         room = Room()
-        kit, furn, arch = {}, [], []
+        kit, furn, arch, lamps = {}, [], [], []
         for r in refs:
             t, m, ar, fu = d(r['base'])
             if ar:
@@ -329,6 +375,8 @@ def run(gd, skip_plugin=None, progress=None, part=(0, 1), limit=None):
                 _bump(kit, m.rsplit('\\', 1)[0])
             elif fu:
                 furn.append(r)
+            elif t == 'LIGH' and not m:
+                lamps.append(r)
         # (architecture only where it can matter: reaching within 300 of a furnishing)
         near = set((int(r['pos'][0] // 512), int(r['pos'][1] // 512)) for r in furn)
         for r, m in arch:
@@ -348,6 +396,65 @@ def run(gd, skip_plugin=None, progress=None, part=(0, 1), limit=None):
         cn = contents.setdefault(kind, {'cells': 0, 'kits': {}, 'bases': {}})
         cn['cells'] += 1
         _bump(cn['kits'], kit)
+        for k in ('owned', 'fill', 'lamps'):
+            cn.setdefault(k, {})
+        cn.setdefault('rented', {'n': 0, 'bases': {}, 'owner': {}})
+        cn['things'] = cn.get('things', 0) + len(furn)
+        cn['owner_cells'] = cn.get('owner_cells', 0) + bool(cell_owner)
+        # (who owns what: a reference's own owner, else the cell's)
+        for r in furn:
+            ei, rf = gd.ref_fields(gd.cell_refs[c][r['ref']])
+            own = _u32(rf.get('XOWN'))
+            own = gd.to_global(ei, own) if own else None
+            b = gd.key(r['base'])
+            if own or cell_owner:
+                e = cn['owned'].setdefault(b, [0, 0])
+                e[0 if own else 1] += 1
+            if r['ref'] in rented:
+                rt = cn['rented']
+                rt['n'] += 1
+                _bump(rt['bases'], b)
+                who = 'none' if not own else 'cell' if own == cell_owner else \
+                    ('npc' if own in gd.forms and gd.forms[own][1].tag == 'NPC_' else 'faction')
+                _bump(rt['owner'], who)
+        # (the lights: by each furnishing, the nearest within LIT_NEAR, where; lights by no furnishing light the room)
+        grid = {}
+        for r in lamps:
+            _bump(cn['lamps'], gd.key(r['base']))
+            grid.setdefault((int(r['pos'][0] // LIT_NEAR), int(r['pos'][1] // LIT_NEAR)), []).append(r)
+        used = set()
+        for q in furn:
+            gx, gy = int(q['pos'][0] // LIT_NEAR), int(q['pos'][1] // LIT_NEAR)
+            best = None
+            for ix in (gx - 1, gx, gx + 1):
+                for iy in (gy - 1, gy, gy + 1):
+                    for r in grid.get((ix, iy), ()):
+                        dd = math.dist(q['pos'], r['pos'])
+                        if dd <= LIT_NEAR:
+                            used.add(r['ref'])
+                            if best is None or dd < best[0]:
+                                best = (dd, r)
+            if best is None:
+                continue
+            r = best[1]
+            lb = gd.key(r['base'])
+            src = lights.get(gd.key(q['base']))
+            if src is None:
+                src = lights[gd.key(q['base'])] = {'n': 0, 'near': {}, 'at': [], 'glow': geo.glows(d(q['base'])[1])}
+            src['n'] += 1
+            _bump(src['near'], lb)
+            lx, ly = _local(r['pos'][0] - q['pos'][0], r['pos'][1] - q['pos'][1], q['rot'][2])
+            _sample(src['at'], [lb, round(lx, 1), round(ly, 1), round(r['pos'][2] - q['pos'][2], 1)], src['n'])
+        for r in lamps:
+            if r['ref'] in used:
+                continue
+            x, y, z = r['pos']
+            fl = cn['fill']
+            fl['n'] = fl.get('n', 0) + 1
+            _bump(fl.setdefault('bases', {}), gd.key(r['base']))
+            under = room.below(x, y, z, arch=True)
+            if under is not None:
+                _sample(fl.setdefault('h', []), round(z - under[0], 1), fl['n'])
         here = {}
         for r in furn:
             _bump(here, r['base'])
@@ -421,14 +528,19 @@ def run(gd, skip_plugin=None, progress=None, part=(0, 1), limit=None):
         progress(len(cells), len(cells), 'done')
     got = {'version': VERSION, 'cells': len(cells), 'seconds': round(time.time() - t0, 1), 'models': len(geo.models),
            'places': places, 'contents': contents, 'placement': placement, 'together': together, 'surfaces': surfaces,
-           'bykit': bykit}
+           'bykit': bykit, 'lights': lights}
     return finish(got) if part[1] == 1 else got
 
 
 def finish(got):
-    """Pairs seen once are chance, not habit: left out once every share is in."""
+    """Pairs seen once are chance, not habit: left out once every share is in. Lights are kept for the things that
+    give light (Geometry.glows: a candle, a torch, a fire) with one by them in at least LIT_KEEP of their places: not
+    for a tankard on a candle's table."""
     for tg in got['together'].values():
         tg['near'] = {k: v for k, v in tg['near'].items() if v['n'] >= 2}
+    pl = got['placement']
+    got['lights'] = {b: v for b, v in got.get('lights', {}).items()
+                     if v.get('glow') and v['n'] >= 2 and b in pl and v['n'] >= LIT_KEEP * pl[b]['n']}
     return got
 
 
@@ -443,7 +555,7 @@ def _spread(lst):
 def merge(parts):
     """The shares of several processes as one survey (counts added, samples spread over all of them)."""
     out = {'version': VERSION, 'cells': 0, 'seconds': 0, 'models': 0, 'places': {}, 'contents': {}, 'placement': {},
-           'together': {}, 'surfaces': {}, 'bykit': {}}
+           'together': {}, 'surfaces': {}, 'bykit': {}, 'lights': {}}
 
     def add(dst, src):
         for k, v in src.items():
@@ -457,6 +569,23 @@ def merge(parts):
             o = out['contents'].setdefault(kind, {'cells': 0, 'kits': {}, 'bases': {}})
             o['cells'] += cn['cells']
             add(o['kits'], cn['kits'])
+            for k in ('things', 'owner_cells'):
+                o[k] = o.get(k, 0) + cn.get(k, 0)
+            add(o.setdefault('lamps', {}), cn.get('lamps', {}))
+            ow = o.setdefault('owned', {})
+            for b, (x, y) in cn.get('owned', {}).items():
+                e = ow.setdefault(b, [0, 0])
+                e[0] += x
+                e[1] += y
+            rt, srt = o.setdefault('rented', {'n': 0, 'bases': {}, 'owner': {}}), cn.get('rented') or {}
+            rt['n'] += srt.get('n', 0)
+            add(rt['bases'], srt.get('bases', {}))
+            add(rt['owner'], srt.get('owner', {}))
+            fl, sfl = o.setdefault('fill', {}), cn.get('fill') or {}
+            if sfl:
+                fl['n'] = fl.get('n', 0) + sfl.get('n', 0)
+                add(fl.setdefault('bases', {}), sfl.get('bases', {}))
+                fl['h'] = fl.get('h', []) + sfl.get('h', [])
             for b, (c, n) in cn['bases'].items():
                 e = o['bases'].setdefault(b, [0, 0])
                 e[0] += c
@@ -484,6 +613,11 @@ def merge(parts):
                 oe = o['near'].setdefault(q, {'n': 0, 'at': []})
                 oe['n'] += e['n']
                 oe['at'] = oe['at'] + e['at']
+        for src, e in got.get('lights', {}).items():
+            o = out['lights'].setdefault(src, {'n': 0, 'near': {}, 'at': [], 'glow': e.get('glow', False)})
+            o['n'] += e['n']
+            add(o['near'], e['near'])
+            o['at'] = o['at'] + e['at']
         for sf, e in got['surfaces'].items():
             o = out['surfaces'].setdefault(sf, {'n': 0, 'items': {}, 'at': []})
             o['n'] += e['n']
@@ -497,6 +631,11 @@ def merge(parts):
             e['at'] = _spread(e['at'])
     for e in out['surfaces'].values():
         e['at'] = _spread(e['at'])
+    for e in out['lights'].values():
+        e['at'] = _spread(e['at'])
+    for cn in out['contents'].values():
+        if cn.get('fill', {}).get('h'):
+            cn['fill']['h'] = _spread(cn['fill']['h'])
     return finish(out)
 
 

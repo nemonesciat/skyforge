@@ -1,8 +1,11 @@
 // ---------- Furnish this room (server furnish_room; furnish.py from what Learn from the game measured) ----------
 // Right-click in a room › Furnish this room…, World › Furnish this room… (the room in the middle of the view), or
-// Ctrl+Shift+F. A small dialog: which kind of place to furnish it like (the room's own kind first) and how full; Make
-// places everything as one Undo. Furnish again takes the last one back and makes another (a different pick).
-const FURN = {last: null, full: localStorage.getItem('skyforge-furnish-full') || 'normal', kind: null};
+// Ctrl+Shift+F. A small dialog: which kind of place to furnish it like (the room's own kind first), how full, the
+// owner of what the game's places of that kind own (the cell's owner first; Public: none) and Navmesh (made again
+// round what's placed: ticked by default); Make places everything, its lights and the navmesh as one Undo. Furnish
+// again takes the last one back and makes another (a different pick).
+const FURN = {last: null, full: localStorage.getItem('skyforge-furnish-full') || 'normal', kind: null,
+  nav: localStorage.getItem('skyforge-furnish-nav') !== '0', owner: undefined};
 
 function furnishOutside(){ return typeof OUT !== 'undefined' && OUT.world; }
 
@@ -31,7 +34,23 @@ async function furnishRoom(point){
     `<optgroup label="All kinds">${k.kinds.filter(x => x.kind !== k.suggested).map(opt).join('')}</optgroup></select></label>` +
     `<div class="furn-row"><span>How full</span><div class="furn-seg">${[['sparse', 'Sparse'], ['normal', 'Normal'], ['full', 'Full']].map(([v, l]) =>
       `<button data-full="${v}" class="${v === FURN.full ? 'on' : ''}">${l}</button>`).join('')}</div></div>` +
-    `<div class="furn-note">The room round the point you chose: furniture where the game puts it in that kind of place, what goes round it and on it. One Undo.</div>`;
+    `<div class="furn-row"><span>Owner</span><button class="furn-own" data-f="owner" title="Who owns what the game’s places of this kind own (beds, chests, food…): a faction or a person. Public: no owner. In an inn, one bed is the rented bed, as the game’s innkeepers rent theirs"></button>` +
+    `<button class="furn-x" data-f="public" title="Public: nothing owned">${icon('x')}</button></div>` +
+    `<label class="furn-row" title="Make this cell’s navmesh again round what’s placed, in the same Undo${k.navmesh === 'game' ? ': at Save it replaces the game’s navmesh here' : ''}"><span>Navmesh</span>` +
+    `<input type="checkbox" data-f="nav" ${FURN.nav ? 'checked' : ''}><em class="furn-hint">${k.navmesh === 'game' ? 'replaces the game’s' : ''}</em></label>` +
+    `<div class="furn-note">The room round the point you chose: furniture where the game puts it in that kind of place, what goes round it and on it, its lights. One Undo.</div>`;
+  // (the owner: the last one picked here, else the cell's own; Public is null)
+  let owner = FURN.owner !== undefined && FURN.ownerCell === S.openCell ? FURN.owner : (k.owner || null);
+  const ownBtn = body.querySelector('[data-f="owner"]');
+  const drawOwner = () => { ownBtn.textContent = owner ? (owner.name || owner.key) : 'Public'; ownBtn.classList.toggle('on', !!owner); };
+  drawOwner();
+  ownBtn.onclick = async () => {
+    const key = await pickRecord(ownBtn, ['FACT', 'NPC_'], 'Owner');
+    if (!key) return;
+    const r = await get('/api/record?key=' + encodeURIComponent(key)).catch(() => null);
+    owner = {key, name: (r && (r.name || r.edid)) || key}; drawOwner();
+  };
+  body.querySelector('[data-f="public"]').onclick = () => { owner = null; drawOwner(); };
   for (const b of body.querySelectorAll('[data-full]')) b.onclick = () => {
     FURN.full = b.dataset.full; localStorage.setItem('skyforge-furnish-full', FURN.full);
     for (const x of body.querySelectorAll('[data-full]')) x.classList.toggle('on', x === b);
@@ -39,8 +58,10 @@ async function furnishRoom(point){
   const ok = await dialog({title: 'Furnish this room', body, width: 420, buttons: [['Make', true, true], ['Cancel', false]]});
   if (!ok) return;
   FURN.kind = body.querySelector('[data-f="kind"]').value;
+  FURN.nav = body.querySelector('[data-f="nav"]').checked; localStorage.setItem('skyforge-furnish-nav', FURN.nav ? '1' : '0');
+  FURN.owner = owner; FURN.ownerCell = S.openCell;
   await furnishMake({cell: S.openCell, point: [at.x, at.y, at.z], kind: FURN.kind, fullness: FURN.full,
-    seed: Math.floor(Math.random() * 1e9)});
+    seed: Math.floor(Math.random() * 1e9), owner: owner ? owner.key : null, navmesh: FURN.nav});
 }
 
 async function furnishMake(job){
@@ -49,9 +70,17 @@ async function furnishMake(job){
   FURN.last = job;
   await refresh(r.keys);
   const c = r.counts || {};
-  const parts = [['furniture', 'furniture'], ['round furniture', 'round it'], ['on surfaces', 'on surfaces'], ['hung', 'hung']]
+  const parts = [['furniture', 'furniture'], ['round furniture', 'round it'], ['on surfaces', 'on surfaces'], ['hung', 'hung'], ['light', 'lights']]
     .filter(([k]) => c[k]).map(([k, l]) => c[k] + ' ' + l);
-  toast('Furnished: ' + parts.join(', ') + ' (one Undo; right-click › Furnish again for another)', 'ok', 7000);
+  if (r.owned) parts.push(r.owned + ' owned' + (r.rented ? ', a rented bed' : ''));
+  const nav = r.navmesh;
+  if (nav && nav.triangles){
+    parts.push('navmesh ' + nav.triangles + ' triangles');
+    if (typeof navReload === 'function') navReload();
+  }
+  if (r.edits) showEdits(r.edits);
+  toast('Furnished: ' + parts.join(', ') + ' (one Undo; right-click › Furnish again for another)' +
+    (nav && nav.why ? '. No navmesh: ' + nav.why : ''), nav && nav.why ? 'info' : 'ok', 8000);
 }
 
 // (the last furnish taken back and made again with another pick)

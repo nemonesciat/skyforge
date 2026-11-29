@@ -91,6 +91,18 @@ class Edits:
         self.undo.append((label, before))
         self.redo.clear()
 
+    def merge_last(self, n, label):
+        """The last n undo steps as one (what each key was before the first of them), named label."""
+        if n < 2 or len(self.undo) < n:
+            return
+        steps = self.undo[-n:]
+        del self.undo[-n:]
+        before = {}
+        for _label, states in steps:
+            for k, v in states.items():
+                before.setdefault(k, v)
+        self.undo.append((label, before))
+
     def _swap(self, src, dst):
         if not src:
             return None

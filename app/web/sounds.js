@@ -49,7 +49,7 @@ async function soundAsk(kind, name, data){
   showEdits(r.edits);
   await objectsChanged(r.key);
   await showRecord(r.key);
-  toast((music ? 'Music track' : 'Sound') + ' made' + (r.keys.length > 1 ? ' with its marker' : '') + ': Save copies it to Data\\' + r.file +
+  toast((music ? 'Music track' : 'Sound') + ' made' + (r.keys.length > 1 ? ' with its marker' : '') + ': Save copies it to ' + (S.state && S.state.mo2 ? 'the plugin\'s folder in MO2, ' : 'Data\\') + r.file +
     (r.note ? '. ' + r.note : r.xwm ? ' (made .xwm)' : ''), r.note ? '' : 'ok', 7000);
 }
 async function soundCard(key){

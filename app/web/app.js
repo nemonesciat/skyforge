@@ -597,12 +597,17 @@ async function showRecord(key, thing){
 }
 
 // ---------- Save, Save As ----------
+// where a new plugin goes at its first Save: Skyrim's Data folder, or through MO2 a mod folder of its own (server
+// _save_dir), switched on in the profile
+function viaMO2(){ return !!(S.state && S.state.mo2); }
+function newGoes(){ return viaMO2() ? 'into a mod of its own in MO2, switched on in ' + S.state.mo2 : 'into Skyrim\'s Data folder'; }
 async function save(){
-  // (a new plugin can be saved empty: it's then in Data, ready to tick, as MWWS's new mod is)
+  // (a new plugin can be saved empty: it's then in Data, or its MO2 mod, ready to tick, as MWWS's new mod is)
   if ((!S.edits || !S.edits.dirty) && !(S.state && S.state.new_name)){ toast('Nothing to save'); return; }
   let body = {};
   if (!S.state.active && !S.state.new_name){
-    const name = await askText('Save into a new plugin', 'Name (in the game\'s Data folder)', 'MyMod.esp', 'End it in .esl for a light plugin. Tick it in your mod manager to play with it.');
+    const name = await askText('Save into a new plugin', viaMO2() ? 'Name (a mod of its own in MO2)' : 'Name (in the game\'s Data folder)', 'MyMod.esp',
+      'End it in .esl for a light plugin. ' + (viaMO2() ? 'MO2\'s profile ' + S.state.mo2 + ' gets it switched on.' : 'Tick it in your mod manager to play with it.'));
     if (!name) return;
     body = {name};
   }
@@ -626,7 +631,7 @@ async function askNewPlugin(builds){
   box.innerHTML = `<label class="fld"><span>Name</span><input class="dlg-in np-name" value="MyMod" spellcheck="false"></label>` +
     `<div class="np-kind"><label><input type="radio" name="np-k" value="esp" checked> <b>Regular</b> <span class="note">(.esp) any size</span></label>` +
     `<label><input type="radio" name="np-k" value="esl"> <b>Light</b> <span class="note">(.esl) doesn't use up one of the 254 plugin slots; up to about 4,000 new records</span></label></div>` +
-    `<p class="note">${builds ? esc(builds) + ' ' : ''}Nothing is written until you Save (Ctrl+S): then it goes into Skyrim's Data folder.</p>`;
+    `<p class="note">${builds ? esc(builds) + ' ' : ''}Nothing is written until you Save (Ctrl+S): then it goes ${esc(newGoes())}.</p>`;
   const got = await dialog({title: 'New plugin', body: box, width: 520, buttons: [['Cancel', null],
     ['Make it', b => ({name: b.querySelector('.np-name').value.trim(), light: b.querySelector('[name=np-k]:checked').value === 'esl'}), true]]});
   if (!got || !got.name) return null;
@@ -650,11 +655,12 @@ async function newPlugin(){
   S.state.new_name = r.name;
   S.state.active = null;
   $('active').innerHTML = activeHtml(S.state);
-  toast(`New plugin ${r.name}: Save (Ctrl+S) writes it into Data`, 'ok', 6000);
+  toast(`New plugin ${r.name}: Save (Ctrl+S) writes it ${viaMO2() ? 'as a mod of its own in MO2' : 'into Data'}`, 'ok', 6000);
 }
 function activeHtml(s){
   return s.active ? 'Active file: <b>' + esc(s.active) + '</b>'
-    : s.new_name ? 'Active file: <b>' + esc(s.new_name) + '</b> <em class="act-new" title="Not in Data yet: Save writes it there">new</em>'
+    : s.new_name ? 'Active file: <b>' + esc(s.new_name) + '</b> <em class="act-new" title="' +
+      (s.mo2 ? 'Not saved yet: Save makes it a mod of its own in MO2' : 'Not in Data yet: Save writes it there') + '">new</em>'
     : 'Active file: <b>none</b>';
 }
 async function saveAs(){
@@ -896,7 +902,7 @@ $('data-new').onclick = async () => {
     r = await post('/api/load', Object.assign(body, {discard: true}));
   }
   if (r.error) return fail(r.error);
-  toast(`New plugin ${got.name}: loading, then ready to edit. Save (Ctrl+S) writes it${S.source && S.source.mo2 ? ' as a mod of its own in MO2' : ' into Data'}`, 'ok', 7000);
+  toast(`New plugin ${got.name}: loading, then ready to edit. Save (Ctrl+S) writes it${(S.source && S.source.mo2) || viaMO2() ? ' as a mod of its own in MO2' : ' into Data'}`, 'ok', 7000);
 };
 $('data-cancel').onclick = () => $('data-modal').classList.remove('open');
 addEventListener('keydown', e => {                 // (Esc closes it like every other dialog; Enter is OK)

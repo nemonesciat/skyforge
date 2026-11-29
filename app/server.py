@@ -580,6 +580,7 @@ def state():
             'loaded': [fname(i) for i in range(len(GD.plugins))] if GD else [],
             'active': ACTIVE, 'new_name': None if ACTIVE else NEW_NAME, 'new_light': NEW_LIGHT, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(),
             'recovery': recovery_found() if GD and not STATE['loading'] else None,
+            'mo2': LOADOUT.title if LOADOUT else None,     # (through MO2 a plugin is saved as a mod, not into Data)
             'play': dict(playtest.STATE), **STATE}
 
 

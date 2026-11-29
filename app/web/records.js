@@ -24,6 +24,11 @@ const FIELD_TYPES = {
   ARMO: {RNAM: ['RACE'], EITM: ['ENCH']}, WEAP: {EITM: ['ENCH']},
   PERK: {NNAM: ['PERK']},
   RACE: {WNAM: ['ARMO'], VTCK: ['VTYP'], HCLF: ['CLFM'], DNAM: ['ARMO'], RNAM: ['RACE'], NAM8: ['RACE']},
+  // (world data and sound)
+  WTHR: {MNAM: ['SPGD'], NNAM: ['RFCT'], IMSP: ['IMGS'], HNAM: ['VOLI'], SNAM: ['SNDR'], TNAM: ['STAT']},
+  CLMT: {WLST: ['WTHR']}, REGN: {WNAM: ['WRLD'], RDWT: ['WTHR'], RDMO: ['MUSC'], RDSA: ['SNDR']},
+  WATR: {SNAM: ['SNDR'], INAM: ['IMGS'], TNAM: ['MATT']}, MUSC: {TNAM: ['MUST']},
+  ASPC: {SNAM: ['SNDR'], RDAT: ['REGN'], BNAM: ['REVB']}, IDLE: {ANAM: ['IDLE', 'AACT']},
 };
 function fieldTypes(rtype, path){
   const top = path.split('.')[0];
@@ -98,6 +103,12 @@ function recordPlain(box, r){
       const id = `data-n="${n}"`;
       if (f.kind === 'text') return `<div class="rp-row${f.long ? ' long' : ''}"><span>${esc(f.label)}</span>` +
         (f.long ? `<textarea ${id} rows="4">${esc(f.value)}</textarea>` : `<input ${id} value="${esc(f.value)}">`) + `</div>`;
+      if (f.kind === 'color') return `<div class="rp-row"><span>${esc(f.label)}</span><input ${id} type="color" class="rp-color" value="${esc(f.value)}" title="${esc(f.value)}"></div>`;
+      // (a table of colours: a row a colour, a column a time of day, as a weather's sky and ambient light)
+      if (f.kind === 'colors') return `<div class="rp-row long"><span>${esc(f.label)}</span><table class="rp-colors">` +
+        (f.cols.length > 1 ? `<tr><th></th>${f.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr>` : '') +
+        f.value.map((row, j) => `<tr><td>${esc(f.rows[j])}</td>${row.map((v, c) => `<td><input type="color" class="rp-color" ${id} data-j="${j}" data-c="${c}" value="${esc(v)}" title="${esc(f.rows[j])} · ${esc(f.cols[c])} · ${esc(v)}"></td>`).join('')}</tr>`).join('') +
+        `</table></div>`;
       if (f.kind === 'int' || f.kind === 'float') return `<div class="rp-row"><span>${esc(f.label)}</span><input ${id} type="number" step="${f.kind === 'int' ? 1 : 'any'}" value="${f.kind === 'float' ? +(+f.value).toPrecision(7) : f.value}"></div>`;
       if (f.kind === 'enum') return `<div class="rp-row"><span>${esc(f.label)}</span><select ${id}>${f.choices.map(([v, l]) => `<option value="${v}" ${v === f.value ? 'selected' : ''}>${esc(l)}</option>`).join('')}${f.choices.some(([v]) => v === f.value) ? '' : `<option selected value="${f.value}">${f.value}</option>`}</select></div>`;
       if (f.kind === 'flags') return `<div class="rp-row flags"><span>${esc(f.label)}</span><div class="rp-flags">${f.choices.map(([v, l]) => `<label><input type="checkbox" ${id} data-bit="${v}" ${(f.value & v) ? 'checked' : ''}>${esc(l)}</label>`).join('')}</div></div>`;
@@ -172,8 +183,12 @@ function recordPlain(box, r){
           const v = listValue(f); v[+el.dataset.j][el.dataset.c] = (col && col[2] === 'float' ? parseFloat(el.value) : parseInt(el.value)) || 0;
           return send1({[f.path]: v}, 'Change ' + f.label.toLowerCase());
         }
+        if (f.kind === 'colors'){
+          const v = f.value.map(row => row.slice()); v[+el.dataset.j][+el.dataset.c] = el.value;
+          return send1({[f.path]: v}, 'Change ' + f.label.toLowerCase());
+        }
         const v = f.kind === 'int' || f.kind === 'enum' ? parseInt(el.value) : f.kind === 'float' ? parseFloat(el.value) : el.value;
-        if (f.kind !== 'text' && isNaN(v)){ el.value = f.value; return; }
+        if (f.kind !== 'text' && f.kind !== 'color' && isNaN(v)){ el.value = f.value; return; }
         send1({[f.path]: v}, f.label);
       };
     }

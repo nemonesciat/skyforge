@@ -395,6 +395,12 @@ html.light .dlg-back,html.light .modal{background:#3a302044}
 .rp-fid a{flex:1}
 .rp-chips{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 .rp-chips .chip{display:inline-flex;align-items:center;gap:2px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:0 2px 0 8px}
+.rp-row input.rp-color{flex:none;width:44px;height:20px;padding:0 2px;cursor:pointer}
+.rp-colors{width:100%;border-collapse:collapse;table-layout:fixed}
+.rp-colors th{color:var(--muted);font-weight:normal;font-size:11px;padding:0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rp-colors td{padding:1px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rp-colors td:first-child,.rp-colors th:first-child{width:46%;color:var(--muted)}
+.rp-colors input.rp-color{width:100%}
 .rp-list{width:100%;border-collapse:collapse;table-layout:fixed}
 .rp-list th{text-align:left;color:var(--muted);font-weight:normal;font-size:11px;padding:0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rp-list th:last-child,.rp-list td:last-child{width:26px}

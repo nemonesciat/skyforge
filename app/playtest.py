@@ -237,6 +237,11 @@ def restore():
                 os.remove(p)
         except OSError:
             pass
+    for p, old in keep.get('putback', []):          # (FaceGen the play plugin wrote over: Skyforge's own, from a Save)
+        try:
+            shutil.copy2(old, p)
+        except OSError:
+            pass
     os.remove(RESTORE)
     STATE.update(running=False, phase='')
     return True
@@ -346,6 +351,7 @@ def play_plugin(gd, data_dir, cell=None, p=None, give=None, unsaved=None):
     # ground and placed things alike, 28 Nov 2026, while Whiterun Expansion, a regular .esp, works)
     w = espwrite.Writer(gd, ed, PLAY_PLUGIN, data_dir, light=False, author='Skyforge',
                         description='Play here: made by Skyforge for one start, removed when the game closes.')
+    w.facegen_play = True                           # (its faces are taken away with it, what they covered put back)
     if cell is not None and not edid:
         edid = 'SkyforgePlayHere'
         w.rename_cells[cell] = edid
@@ -353,7 +359,11 @@ def play_plugin(gd, data_dir, cell=None, p=None, give=None, unsaved=None):
         w.write()
     except espwrite.CantSave as e:
         raise CantPlay(str(e))
+    FACEGEN_MADE.extend(getattr(w, 'facegen_files', []))
     return edid
+
+
+FACEGEN_MADE = []       # [(path, its old copy or None)]: the play plugin's FaceGen, for start() to take away after
 
 
 def _watch():
@@ -385,6 +395,23 @@ def start_settings(edid, options):
     return keys, lines
 
 
+def facegen_made(data_dir, made):
+    """The play plugin's FaceGen into made (its own forms' folders whole, files it put in other plugins' folders one
+    by one); returns [(path, old copy)] for files it wrote over, to put back."""
+    import facegen
+    putback = []
+    for path, old in FACEGEN_MADE:
+        if old:
+            putback.append([path, old])
+        else:
+            made.append(path)
+    for rel in (facegen.FACEGEOM, facegen.FACETINT):
+        folder = os.path.join(data_dir, os.path.dirname(rel % (PLAY_PLUGIN, 0)))
+        if os.path.isdir(folder):
+            made.append(folder)
+    return putback
+
+
 def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None, unsaved=None):
     """mode: 'here' (Play here, maybe giving), or 'open' (Open in game). unsaved: the edits not saved yet, played from
     the play plugin. Returns {via, saved, unsaved}."""
@@ -396,6 +423,7 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
     options = options or {}
     made = []
     _keep(made, gdir, data_dir)                  # (nothing's changed yet: what's there now is what goes back)
+    del FACEGEN_MADE[:]
     try:
         on = [active] if active and os.path.exists(os.path.join(data_dir, active)) else []
         command = ''
@@ -425,9 +453,11 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
         voice = hostos.ci_join(data_dir, os.path.join('Sound', 'Voice', PLAY_PLUGIN))
         if os.path.isdir(voice):
             made.append(voice)
+        putback = facegen_made(data_dir, made)
         with open(RESTORE, encoding='utf-8') as f:
             keep = json.load(f)
         keep['made'] = made
+        keep['putback'] = putback
         with open(RESTORE, 'w', encoding='utf-8') as f:
             json.dump(keep, f)
         _set_plugins(on)

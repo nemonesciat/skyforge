@@ -1033,8 +1033,117 @@ class Writer:
         os.replace(tmp, self.path)
         seq = self._write_seq()
         voices = self._write_voices()
+        faces = self._write_facegen()
         return {'path': self.path, 'backup': backup, 'masters': self.masters, 'new': len(self.made),
-                'changed': len(self.changed), 'warnings': self.warnings, 'seq': seq, 'voices': voices}
+                'changed': len(self.changed), 'warnings': self.warnings, 'seq': seq, 'voices': voices,
+                'facegen': faces}
+
+    # ---------- FaceGen: the head the game draws for a character whose looks changed (the CK's Ctrl+F4) ----------
+    facegen_play = False        # (Play here's plugin: what it writes over is kept to put back, nothing goes on the list)
+
+    def _own_slot(self):
+        return self.ai if self.ai is not None else 0xFF
+
+    def _global(self, v):
+        """A form ID as this plugin numbers it -> the load order's (its own forms: the active file's slot, or 0xFF)."""
+        if not v:
+            return 0
+        idx = v >> 24
+        if idx < len(self.masters):
+            return (self.gd.names.index(self.masters[idx].lower()) << 24) | (v & 0xFFFFFF)
+        return (self._own_slot() << 24) | (v & 0xFFFFFF)
+
+    def _own_record(self, g):
+        """(tag, fields, fn) of a form as this save writes it, when it's in the new file; else None."""
+        top = g >> 24
+        if top == self._own_slot():
+            lf = (len(self.masters) << 24) | (g & 0xFFFFFF)
+        elif top < len(self.gd.names) and self.gd.names[top] in self.master_index:
+            lf = self.local(g)
+        else:
+            return None
+        hit = self.byform.get(lf)
+        if not hit or hit[0].__class__ is not plugintree.Rec:
+            return None
+        return hit[0].tag, list(tes4.iter_subrecords(hit[0].data())), self._global
+
+    def _facegen_targets(self):
+        """[(global form, local form)] of the characters whose face this save makes: new ones, and those changed in
+        what the face is made from (race, sex, head parts, hair colour, face morphs, complexion, tint)."""
+        import facegen
+        out = []
+        for g, changes in self.records:
+            # (the active file's own copy can't be read here: Save has let go of it; its sex is taken as changed)
+            old = None if self._ours(g) else self.gd.fields(g).get('ACBS')
+            if self.gd.forms[g][1].tag == 'NPC_' and facegen.looks_changed(changes, old):
+                out.append((g, self.local(g)))
+        for key, e in self.fresh:
+            if e.get('_type') == 'NPC_':
+                lf = self.new_records[key]
+                out.append((self._global(lf), lf))
+        return out
+
+    def _write_facegen(self):
+        """Each target's head mesh and face tint where the game looks for them: Meshes\\...\\FaceGeom\\<the plugin
+        that made the form>\\<form ID>.nif and Textures\\...\\FaceTint\\<plugin>\\<form ID>.dds, beside this plugin.
+        A file Skyforge didn't make (its list: cache/facegen-made.json) is never written over; one it made is backed
+        up first. A face that can't be made is a warning: the plugin is saved all the same."""
+        import facegen
+        import nifwrite
+        self.facegen_files = []                         # [(path, its old copy or None)]
+        targets = self._facegen_targets()
+        if not targets:
+            return 0
+        made_list = os.path.join(home.HOME, 'cache', 'facegen-made.json')
+        try:
+            made = set(json.load(open(made_list)))
+        except (OSError, ValueError):
+            made = set()
+        base = os.path.dirname(self.path)
+        src = facegen.Source(self.gd, self._own_record)
+        stamp = time.strftime('%Y-%m-%d %H%M%S')
+        n_written = 0
+        for g, lf in targets:
+            hit = self.byform.get(lf)
+            if not hit:
+                continue
+            fields = list(tes4.iter_subrecords(hit[0].data()))
+            top = g >> 24
+            plugin = self.name if top == self._own_slot() else os.path.basename(self.gd.plugins[top].path)
+            who = tes4.zstr(dict(fields).get('EDID', b'')) or '%08X' % lf
+            rels = [facegen.FACEGEOM % (plugin, g & 0xFFFFFF), facegen.FACETINT % (plugin, g & 0xFFFFFF)]
+            paths = [os.path.join(base, r) for r in rels]
+            theirs = [p for p in paths if os.path.exists(p) and p.lower() not in made]
+            if theirs:
+                self.warnings.append('%s\'s face wasn\'t made: %s is there and Skyforge didn\'t make it.' % (who, theirs[0]))
+                continue
+            acbs = dict(fields).get('ACBS', b'')
+            if dict(fields).get('TPLT') and len(acbs) >= 24 and struct.unpack_from('<H', acbs, 22)[0] & facegen.USE_TRAITS:
+                continue                                # (its looks are its template's: the game draws that face)
+            try:
+                got = facegen.build(src, g, fields, self._global, plugin)
+            except (facegen.FaceGenError, nifwrite.NifError, FileNotFoundError, struct.error, KeyError, ValueError) as e:
+                self.warnings.append('%s\'s face wasn\'t made: %s.' % (who, e))
+                continue
+            for p, rel, data in zip(paths, rels, got):
+                old = None
+                if os.path.exists(p):
+                    old = os.path.join(home.BACKUPS, 'play' if self.facegen_play else '', 'facegen',
+                                       '' if self.facegen_play else stamp, rel)
+                    os.makedirs(os.path.dirname(old), exist_ok=True)
+                    shutil.copy2(p, old)
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p + '.skyforge-tmp', 'wb') as f:
+                    f.write(data)
+                os.replace(p + '.skyforge-tmp', p)
+                self.facegen_files.append((p, old))
+                if not self.facegen_play:
+                    made.add(p.lower())
+            n_written += 1
+        if not self.facegen_play and self.facegen_files:
+            os.makedirs(os.path.dirname(made_list), exist_ok=True)
+            json.dump(sorted(made), open(made_list, 'w'))
+        return n_written
 
     # ---------- silent voice files: a line with no sound passes in a blink in game ----------
     VOICE_RATE = 22050

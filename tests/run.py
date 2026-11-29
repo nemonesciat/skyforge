@@ -1928,8 +1928,8 @@ def test_mcp_agent():
 
 def test_races_and_perks_lay_back():
     """Every race and perk of the game's own plugins lays back byte for byte (their shown values laid over them give
-    the same fields), and copies into a plugin, none refused; the 18 perks' script fragments (VMAD) read and lay back
-    byte for byte."""
+    the same fields, a race's head data too: head parts, presets, hair colours, face sets, tint layers), and copies into
+    a plugin, none refused; the 18 perks' script fragments (VMAD) read and lay back byte for byte."""
     import fidmap
     import schema
     import vmad
@@ -1941,6 +1941,8 @@ def test_races_and_perks_lay_back():
             return [k for k, _n in x['value']]
         if x['kind'] == 'perkfx':
             return [{k: (v[0] if k in ('quest', 'ability', 'form') else v) for k, v in r.items()} for r in x['value']]
+        if x['kind'] == 'racehead':
+            return _keys(x['value'])
         return x['value']
     for name in gamedata.official_plugins(data):
         p = tes4.PluginFile(os.path.join(data, name))
@@ -1972,8 +1974,9 @@ def test_races_and_perks_lay_back():
 
 
 def test_race_and_perk_round_trip():
-    """The Nord race given more health, a new ability and a skill bonus changed; Armsman's damage raised, its level
-    changed and an ability added: saved, read back as changed, everything else as it was."""
+    """The Nord race given more health, a new ability and a skill bonus changed, and in its head data a head part and
+    a hair colour added, a tint preset changed and one added, a female race preset taken out; Armsman's damage
+    raised, its level changed and an ability added: saved, read back as changed, everything else as it was."""
     import tempfile
     import edits
     import espwrite
@@ -1987,8 +1990,17 @@ def test_race_and_perk_round_trip():
     nord, armsman, spell = by('NordRace'), by('Armsman00'), by('PerkMerchant')
     plain = lambda f: {i['path']: i for i in server.record_plain(f)}
     p = plain(nord)
+    head = _keys(p['NAM0']['value'])
+    hair = next(f for f in g.forms if g.forms[f][1].tag == 'CLFM' and g.key(f) not in head['male']['hairs'])
+    eyes = by('MaleEyesHumanAmber')
+    head['male']['parts'].append({'part': g.key(eyes)})
+    head['male']['hairs'].append(g.key(hair))
+    head['male']['tints'][0]['presets'][0]['value'] = 0.5
+    head['male']['tints'][0]['presets'].append({'color': head['male']['tints'][0]['presets'][1]['color'], 'value': 0.25})
+    head['female']['presets'].pop()
     server.record_edit({'key': g.key(nord), 'set': {'DATA.health': 75.0, 'DATA.boost0': 15,
-                                                    'SPLO': [k for k, _n in p['SPLO']['value']] + [g.key(spell)]}})
+                                                    'SPLO': [k for k, _n in p['SPLO']['value']] + [g.key(spell)],
+                                                    'NAM0': head}})
     q = plain(armsman)
     fx = [{k: (v[0] if k in ('quest', 'ability', 'form') else v) for k, v in r.items()} for r in q['PRKE']['value']]
     fx[0]['value'] = 1.5
@@ -2000,6 +2012,16 @@ def test_race_and_perk_round_trip():
     p2, q2 = plain(nord), plain(armsman)
     assert p2['DATA.health']['value'] == 75.0 and p2['DATA.boost0']['value'] == 15
     assert g.key(spell) in [k for k, _n in p2['SPLO']['value']] and p2['DATA.mheight']['value'] == p['DATA.mheight']['value']
+    h0, h2 = p['NAM0']['value'], p2['NAM0']['value']
+    m0, m2 = h0['male'], h2['male']
+    assert [x['part'][0] for x in m2['parts']] == [x['part'][0] for x in m0['parts']] + [g.key(eyes)]
+    assert m2['parts'][-1]['index'] == max(x['index'] for x in m0['parts']) + 1 and m2['morphs'] == m0['morphs'] > 0
+    assert [k for k, _n in m2['hairs']] == [k for k, _n in m0['hairs']] + [g.key(hair)]
+    pr0, pr2 = m0['tints'][0]['presets'], m2['tints'][0]['presets']
+    assert pr2[0]['value'] == 0.5 and len(pr2) == len(pr0) + 1 and abs(pr2[-1]['value'] - 0.25) < 1e-6
+    every = [x['index'] for s in ('male', 'female') for t in h0[s]['tints'] for x in t['presets']]
+    assert pr2[-1]['index'] == max(every) + 1 and pr2[1:-1] == pr0[1:]
+    assert h2['female']['presets'] == h0['female']['presets'][:-1] and h2['female']['tints'] == h0['female']['tints']
     assert q2['DATA.level']['value'] == 5 and abs(q2['PRKE']['value'][0]['value'] - 1.5) < 1e-6
     assert q2['PRKE']['value'][-1]['type'] == 1 and q2['PRKE']['value'][-1]['ability'][0] == g.key(spell)
     assert q2['PRKE']['value'][0]['conds'] == q['PRKE']['value'][0]['conds'] and len(q2['CTDA']['value']) == len(q['CTDA']['value'])
@@ -2477,6 +2499,133 @@ def test_package_round_trip():
     assert q2['PRCB']['inputs'] == q['PRCB']['inputs'] and q2['ANAM']['value'] == q['ANAM']['value']
     for x in g2.plugins:
         x.close()
+
+
+def _keys(v):
+    """A plain field's value with each [key, name] link as its key alone (as the page sends them back)."""
+    if isinstance(v, list) and len(v) == 2 and all(isinstance(x, str) for x in v):
+        return v[0]
+    if isinstance(v, list):
+        return [_keys(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _keys(x) for k, x in v.items()}
+    return v
+
+
+def test_facegen_nif_lays_back():
+    """The FaceGen NIF writer on the game's own heads: a sample of FaceGeom files (Skyrim, its DLC, Update) read and
+    written back give the same bytes (all 3,159 did when measured, 28 Nov 2026)."""
+    import nifwrite
+    g = game()
+    files = sorted(((a, f) for a in g.archives() for f in a.files if '\\facegeom\\' in f and f.endswith('.nif')),
+                   key=lambda af: af[1])
+    assert len(files) > 2000, len(files)
+    rnd = random.Random(5)
+    for a, f in rnd.sample(files, 40) + [(a, f) for a, f in files if f.endswith('skyrim.esm\\000a2c8e.nif')]:
+        d = a.read(f)
+        assert nifwrite.write(nifwrite.read(d)) == d, f
+
+
+def test_facegen_written_at_save():
+    """FaceGen made at Save, as the CK's Ctrl+F4: Lydia's head made from the record as it stands matches the game's
+    baked one (the same shapes, vertices within a few hundredths); turned High Elf and saved into a temp Data folder,
+    she gets a head whose shapes are the High Elf woman's parts (her own hair and eyes kept) and a face tint; a new
+    character gets its head under the plugin's own folder; a file Skyforge didn't make is never written over; Play
+    here's copy keeps what it covers to put back."""
+    import json
+    import tempfile
+    import edits
+    import espwrite
+    import facegen
+    import home
+    import nif
+    import nifwrite
+    import playtest
+    import server
+    g = game()
+    lydia = g.from_key('Skyrim.esm:0A2C8E')
+    by = lambda e: next(f for f in g.forms if g.edid(f) == e)
+    # her head as the game has it, made again from her record
+    src = facegen.Source(g)
+    i, rec = g.forms[lydia]
+    fields = list(tes4.iter_subrecords(g.plugins[i].data(rec)))
+    mesh, tint = facegen.build(src, lydia, fields, lambda v: g.to_global(i, v) if v else 0, 'Skyrim.esm')
+    mine = nifwrite.read(mesh)
+    baked = nifwrite.read(g.read_file(facegen.FACEGEOM % ('Skyrim.esm', 0x0A2C8E)))
+    shapes = lambda n: {b.f['name']: b for b in n.blocks if b.type == 'BSDynamicTriShape'}
+    assert set(shapes(mine)) == set(shapes(baked)), (sorted(shapes(mine)), sorted(shapes(baked)))
+    for name, b in shapes(baked).items():
+        m = shapes(mine)[name]
+        assert max(abs(x - y) for x, y in zip(b.f['dyn'], m.f['dyn'])) < 0.05, name
+        assert mine.blocks[m.f['shader']].f['tail'] == baked.blocks[b.f['shader']].f['tail'], name   # (hair colour)
+    assert dds.info(tint)['w'] == facegen.TINT_SIZE
+    assert nif.mesh_from_nif(mesh)          # (the 3D view's reader takes it too)
+
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    old_home, old_backups = home.HOME, home.BACKUPS
+    home.HOME, home.BACKUPS = out, os.path.join(out, 'backups')
+    try:
+        server.GD, server.ED = g, edits.Edits()
+        high_elf = by('HighElfRace')
+        server.record_edit({'key': g.key(lydia), 'set': {'RNAM': g.key(high_elf)}})
+        k = server.record_new({'from': g.key(lydia)})['key']                # (a new character: a copy of her)
+        server.record_edit({'key': k, 'set': {'EDID': 'SkyforgeFaceTest'}})
+        res = espwrite.Writer(g, server.ED, 'Faces.esp', out).write()
+        assert res['facegen'] == 2, res
+        geom = os.path.join(out, facegen.FACEGEOM % ('Skyrim.esm', 0x0A2C8E))
+        tint_path = os.path.join(out, facegen.FACETINT % ('Skyrim.esm', 0x0A2C8E))
+        assert os.path.isfile(geom) and dds.info(open(tint_path, 'rb').read())['w'] == facegen.TINT_SIZE
+        head = nifwrite.read(open(geom, 'rb').read())
+        names = [b.f['name'] for b in head.blocks if b.type == 'BSDynamicTriShape']
+        # what her head should hold: the High Elf woman's default parts, those of a type she has her own of replaced,
+        # each with its extra parts
+        parts, _face, _masks = facegen._race_head(src, high_elf, True)
+        npc_parts = [g.to_global(i, struct.unpack('<I', b)[0]) for t, b in fields if t == 'PNAM']
+        types = lambda f: struct.unpack('<I', dict(src.get(f)[1])['PNAM'])[0]
+        chosen = [p for p in parts if types(p) not in {types(q) for q in npc_parts}] + npc_parts
+        want = set()
+        while chosen:
+            p = chosen.pop()
+            _t, ps, pfn = src.get(p)
+            if dict(ps).get('MODL'):
+                want.add(g.edid(p))
+            chosen += [pfn(struct.unpack('<I', b)[0]) for t, b in ps if t == 'HNAM']
+        assert set(names) == want and 'HairLineFemaleNord02' in want, (names, want)
+        assert 'FemaleHeadHighElf' in names and 'FemaleHeadNord' not in names, names
+        face = next(b for b in head.blocks if b.type == 'BSDynamicTriShape' and b.f['name'] == 'FemaleHeadHighElf')
+        texset = head.blocks[head.blocks[face.f['shader']].f['texset']].f['textures']
+        assert texset[6].lower().endswith('facetint\\skyrim.esm\\000a2c8e.dds'), texset
+        # the new character: under the plugin's own folder, by its new form ID
+        g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Faces.esp')])
+        new = next(f for f in g2.forms if g2.edid(f) == 'SkyforgeFaceTest')
+        assert os.path.isfile(os.path.join(out, facegen.FACEGEOM % ('Faces.esp', new & 0xFFFFFF)))
+        for p in g2.plugins:
+            p.close()
+        made_list = os.path.join(out, 'cache', 'facegen-made.json')
+        made = set(json.load(open(made_list)))
+        assert geom.lower() in made
+        # saved again: its own files are written over, the old ones backed up first
+        res = espwrite.Writer(g, server.ED, 'Faces2.esp', out).write()
+        assert res['facegen'] == 2 and os.path.isdir(os.path.join(out, 'backups', 'facegen')), res
+        made = set(json.load(open(made_list)))
+        # Play here: what it writes over is kept to put back; its own forms' folders go with it
+        del playtest.FACEGEN_MADE[:]
+        playtest.play_plugin(g, out, unsaved=server.ED)
+        gone = []
+        put = playtest.facegen_made(out, gone)
+        assert any(p.lower() == geom.lower() and os.path.isfile(old) for p, old in put), put
+        assert any(x.endswith(os.path.join('FaceGeom', playtest.PLAY_PLUGIN)) for x in gone), gone
+        # someone else's file where her tint goes: neither of her files is written, the plugin is saved all the same
+        with open(tint_path, 'wb') as f:
+            f.write(b'not ours')
+        json.dump(sorted(made - {tint_path.lower()}), open(made_list, 'w'))
+        before = open(geom, 'rb').read()
+        res = espwrite.Writer(g, server.ED, 'Faces3.esp', out).write()
+        assert res['facegen'] == 1 and any('didn\'t make' in x for x in res['warnings']), res
+        assert open(tint_path, 'rb').read() == b'not ours' and open(geom, 'rb').read() == before
+    finally:
+        home.HOME, home.BACKUPS = old_home, old_backups
+        server.ED = edits.Edits()
 
 
 def main():

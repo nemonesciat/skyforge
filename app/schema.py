@@ -176,7 +176,8 @@ ORDER = {
     'PERK': 'EDID VMAD FULL DESC ICON CTDA CIS1 CIS2 DATA NNAM PRKE'.split(),
     # (a package's own fields, before its data (PKCU): as all 7,988 of the game's have them)
     'PACK': 'EDID VMAD PKDT PSDT CTDA CIS1 CIS2 IDLF IDLC IDLT IDLA CNAM QNAM PKCU'.split(),
-    # (races: the fields before the body data (NAM1); the rest repeat in the body and head sections and aren't shown)
+    # (races: the fields before the body data (NAM1); the rest repeat in the body and head sections: the head data is
+    # kind 'racehead', laid back whole)
     'RACE': ('EDID FULL DESC SPCT SPLO WNAM BOD2 KSIZ KWDA DATA MNAM ANAM MODT FNAM MTNM VTCK DNAM HCLF TINL PNAM UNAM '
              'ATKR ATKD ATKE NAM1').split(),
     # (the rest: as every record of the type in the game's plugins has them, worked out field by field)
@@ -297,6 +298,7 @@ SHOW['NPC_'] = [
     ('TPLT', 'Template', 'fid'), ('RNAM', 'Race', 'fid'), ('CNAM', 'Class', 'fid'), ('VTCK', 'Voice', 'fid'),
     ('DOFT', 'Outfit', 'fid'), ('SOFT', 'Sleeping outfit', 'fid'), ('WNAM', 'Skin', 'fid'), ('ZNAM', 'Combat style', 'fid'),
     ('CRIF', 'Crime faction', 'fid'), ('INAM', 'Death item', 'fid'), ('HCLF', 'Hair colour', 'fid'),
+    ('PNAM', 'Head parts', 'fids'),
     ('NAM6', [('height', '<f', 0, 'Height', 'float')]), ('NAM7', [('weight', '<f', 0, 'Weight (0-100)', 'float')]),
     ('AIDT', [('aggression', '<B', 0, 'Aggression', 'enum', {0: 'Unaggressive', 1: 'Aggressive', 2: 'Very aggressive', 3: 'Frenzied'}),
               ('confidence', '<B', 1, 'Confidence', 'enum', {0: 'Cowardly', 1: 'Cautious', 2: 'Average', 3: 'Brave', 4: 'Foolhardy'}),
@@ -338,6 +340,7 @@ SHOW['RACE'] = [
     ('SPLO', 'Abilities and spells', 'fids'), ('WNAM', 'Skin', 'fid'), ('KWDA', 'Keywords', 'fids'),
     ('VTCK', [('male', '<I', 0, 'Voice (male)', 'fid'), ('female', '<I', 4, 'Voice (female)', 'fid')]),
     ('HCLF', [('male', '<I', 0, 'Hair colour (male)', 'fid'), ('female', '<I', 4, 'Hair colour (female)', 'fid')]),
+    ('NAM0', 'Head', 'racehead'),
 ]
 
 YES_NO = {0: 'No', 1: 'Yes'}
@@ -489,6 +492,151 @@ def _perkfx_encode(row, old, fid_of):
                 new += [list(f) for f in conds_encode(t['conds'], old_c, fid_of)]
         base[t0:t1] = new
     return [tuple(f) for f in base]
+
+
+# ---------- a race's head data (kind 'racehead', path NAM0): for each sex, after a NAM0 and its MNAM / FNAM ----------
+# Measured on all 240 races of the game's plugins: NAM0, MNAM|FNAM, (INDX HEAD)* head parts, (MPAI MPAV)* morph
+# presets, RPRM|RPRF* race presets (NPC_), AHCM|AHCF* hair colours, FTSM|FTSF* face texture sets, DFTM|DFTF the
+# default one, then tint layers: TINI index, TINT mask, TINP its kind (most), TIND default colour (half), then
+# (TINC colour, TINV amount 0-1, TIRS preset index)*. Male first; the head data ends at NAM8 / RNAM or the record's end.
+TINT_KINDS = {0: 'None', 1: 'Lips', 2: 'Cheeks', 3: 'Eyeliner', 4: 'Upper eye socket', 5: 'Lower eye socket',
+              6: 'Skin tone', 7: 'Paint', 8: 'Laugh lines', 9: 'Lower cheeks', 10: 'Nose', 11: 'Chin', 12: 'Neck',
+              13: 'Forehead', 14: 'Dirt'}
+HEAD_SEX = {'male': ('MNAM', 'RPRM', 'AHCM', 'FTSM', 'DFTM'), 'female': ('FNAM', 'RPRF', 'AHCF', 'FTSF', 'DFTF')}
+_HEAD_TAGS = {'NAM0', 'MNAM', 'FNAM', 'INDX', 'HEAD', 'MPAI', 'MPAV', 'RPRM', 'RPRF', 'AHCM', 'AHCF', 'FTSM', 'FTSF',
+              'DFTM', 'DFTF', 'TINI', 'TINT', 'TINP', 'TIND', 'TINC', 'TINV', 'TIRS'}
+
+
+def _race_head(fields):
+    """(where the head data starts, {'male' | 'female': its fields, NAM0 first}, where it ends)."""
+    start = next((n for n, (t, _b) in enumerate(fields) if t == 'NAM0'), None)
+    if start is None:
+        at = next((n for n, (t, _b) in enumerate(fields) if t in ('NAM8', 'RNAM')), len(fields))
+        return at, {}, at
+    secs, n, cur = {}, start, None
+    while n < len(fields) and fields[n][0] in _HEAD_TAGS:
+        t = fields[n][0]
+        if t == 'NAM0' and n + 1 < len(fields) and fields[n + 1][0] in ('MNAM', 'FNAM'):
+            cur = secs.setdefault('male' if fields[n + 1][0] == 'MNAM' else 'female', [])
+        if cur is None:
+            break
+        cur.append(fields[n])
+        n += 1
+    return start, secs, n
+
+
+def _race_head_parts(sec):
+    """One sex's head data in groups: {parts: [[INDX, HEAD…]], morphs: [fields], RP…: [bytes], layers: [[TINI…]],
+    other: [fields]} (other: anything not in the layout above, kept at the end)."""
+    g = {'parts': [], 'morphs': [], 'presets': [], 'hairs': [], 'faces': [], 'face': None, 'layers': [], 'other': []}
+    by = {'RPRM': 'presets', 'RPRF': 'presets', 'AHCM': 'hairs', 'AHCF': 'hairs', 'FTSM': 'faces', 'FTSF': 'faces'}
+    for t, b in sec[2:]:
+        if t == 'INDX':
+            g['parts'].append([(t, b)])
+        elif t == 'HEAD' and g['parts'] and len(g['parts'][-1]) == 1 and not g['layers']:
+            g['parts'][-1].append((t, b))
+        elif t in ('MPAI', 'MPAV') and not g['layers']:
+            g['morphs'].append((t, b))
+        elif t in by and not g['layers']:
+            g[by[t]].append(b)
+        elif t in ('DFTM', 'DFTF') and g['face'] is None and not g['layers']:
+            g['face'] = b
+        elif t == 'TINI':
+            g['layers'].append([(t, b)])
+        elif t in ('TINT', 'TINP', 'TIND', 'TINC', 'TINV', 'TIRS') and g['layers']:
+            g['layers'][-1].append((t, b))
+        else:
+            g['other'].append((t, b))
+    return g
+
+
+def _race_head_decode(sec, key_of, name_of):
+    """One sex: {parts: [{_n, index, part}], presets, hairs, faces: [[key, name]], face: [key, name] | None,
+    tints: [{_n, index, mask, kind, color, presets: [{color, value, index}]}], morphs: how many morph presets (kept)}."""
+    g = _race_head_parts(sec)
+    fid = lambda b: [key_of(v), name_of(v)] if (v := struct.unpack('<I', b)[0]) else ['', '']
+    parts = [{'_n': n, 'index': struct.unpack('<I', p[0][1])[0], 'part': fid(p[1][1]) if len(p) > 1 else None}
+             for n, p in enumerate(g['parts'])]
+    tints = []
+    for n, lay in enumerate(g['layers']):
+        row = {'_n': n, 'index': struct.unpack('<H', lay[0][1])[0], 'mask': '', 'kind': None, 'color': None, 'presets': []}
+        for t, b in lay[1:]:
+            if t == 'TINT':
+                row['mask'] = b.rstrip(b'\0').decode('cp1252', 'replace')
+            elif t == 'TINP':
+                row['kind'] = struct.unpack('<H', b)[0]
+            elif t == 'TIND':
+                row['color'] = fid(b)
+            elif t == 'TINC':
+                row['presets'].append({'color': fid(b), 'value': None, 'index': None})
+            elif t == 'TINV' and row['presets']:
+                row['presets'][-1]['value'] = struct.unpack('<f', b)[0]
+            elif t == 'TIRS' and row['presets']:
+                row['presets'][-1]['index'] = struct.unpack('<H', b)[0]
+        tints.append(row)
+    return {'parts': parts, 'presets': [fid(b) for b in g['presets']], 'hairs': [fid(b) for b in g['hairs']],
+            'faces': [fid(b) for b in g['faces']], 'face': fid(g['face']) if g['face'] is not None else None,
+            'tints': tints, 'morphs': len(g['morphs']) // 2}
+
+
+def _race_head_encode(sex, row, old, fid_of, next_preset):
+    """One sex's head data back from its row: its morph presets (and anything not shown) kept from the one it was."""
+    mark, rp, ahc, fts, dft = HEAD_SEX[sex]
+    g = _race_head_parts(old) if old else _race_head_parts([])
+    key = lambda v: v[0] if isinstance(v, list) else (v or '')
+    fid = lambda v: struct.pack('<I', fid_of(key(v)) if key(v) else 0)
+    out = [('NAM0', b''), (mark, b'')]
+    parts = row.get('parts') or []
+    used = [int(p['index']) for p in parts if p.get('index') is not None]
+    for p in parts:
+        if p.get('index') is None:
+            p = dict(p, index=max(used, default=-1) + 1)
+            used.append(p['index'])
+        out.append(('INDX', struct.pack('<I', int(p['index']))))
+        if p.get('part') is not None:
+            out.append(('HEAD', fid(p['part'])))
+    out += g['morphs']
+    out += [(rp, fid(v)) for v in row.get('presets') or []]
+    out += [(ahc, fid(v)) for v in row.get('hairs') or []]
+    out += [(fts, fid(v)) for v in row.get('faces') or []]
+    if row.get('face') is not None:
+        out.append((dft, fid(row['face'])))
+    tints = row.get('tints') or []
+    used = [int(x['index']) for x in tints if x.get('index') is not None]
+    for x in tints:
+        index = x.get('index')
+        if index is None:
+            index = max(used, default=0) + 1
+            used.append(index)
+        out += [('TINI', struct.pack('<H', int(index))),
+                ('TINT', str(x.get('mask') or '').encode('cp1252', 'replace') + b'\0')]
+        if x.get('kind') is not None:
+            out.append(('TINP', struct.pack('<H', int(x['kind']))))
+        if x.get('color') is not None:
+            out.append(('TIND', fid(x['color'])))
+        for pr in x.get('presets') or []:
+            out.append(('TINC', fid(pr.get('color'))))
+            if pr.get('value') is not None:
+                out.append(('TINV', struct.pack('<f', float(pr['value']))))
+            out.append(('TIRS', struct.pack('<H', int(pr['index']) if pr.get('index') is not None else next_preset())))
+    return out + g['other']
+
+
+def _race_head_apply(fields, value, fid_of):
+    """The record's fields with its head data (value: {male, female}, either None for none) laid in."""
+    start, secs, end = _race_head(fields)
+    seen = [struct.unpack('<H', b)[0] for sec in secs.values() for t, b in sec if t == 'TIRS' and len(b) == 2]
+    top = [max(seen, default=0)]
+
+    def next_preset():
+        top[0] += 1
+        return top[0]
+    block = []
+    for sex in ('male', 'female'):
+        row = (value or {}).get(sex)
+        if row is not None:
+            block += _race_head_encode(sex, row, secs.get(sex), fid_of, next_preset)
+    return fields[:start] + block + fields[end:]
 
 EFFECTS = ('EFID', 'Effects', 'effects', [('effect', '<I', 0, 'Effect', 'fid'), ('magnitude', '<f', 0, 'Magnitude', 'float'),
                                        ('area', '<I', 4, 'Area', 'int'), ('duration', '<I', 8, 'Duration (s)', 'int')])
@@ -1751,6 +1899,11 @@ def decode(rtype, fields, name_of, key_of, text_of):
             branches, names, _b, _n = _pack_tree(fields)
             out.append({'path': tag, 'label': label, 'kind': 'pktree', 'value': _pktree_decode(branches, key_of, name_of),
                         'inputs': [{'index': i, 'name': nm, 'public': bool(fl & 1)} for i, nm, fl in names]})
+        elif kind == 'racehead':
+            secs = _race_head(fields)[1]
+            out.append({'path': tag, 'label': label, 'kind': 'racehead', 'tint_kinds': [[k, n] for k, n in TINT_KINDS.items()],
+                        'value': {sex: _race_head_decode(secs[sex], key_of, name_of) if sex in secs else None
+                                  for sex in ('male', 'female')}})
         elif kind == 'smquests':
             out.append({'path': tag, 'label': label, 'kind': 'smquests',
                         'value': [dict(r, quest=[key_of(r['quest']), name_of(r['quest'])]) for r in _sm_quests(fields)[0]]})
@@ -1931,6 +2084,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             if not branches and value:
                 raise ValueError('This package takes its procedure from its template.')
             fields[b0:b1] = _pktree_encode(value, branches, fid_of)
+        elif spec[2] == 'racehead':
+            fields = _race_head_apply(fields, value, fid_of)
         elif spec[2] == 'smquests':
             _old, (q0, q1) = _sm_quests(fields)
             if q0 == q1:

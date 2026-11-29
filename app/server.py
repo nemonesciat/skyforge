@@ -43,6 +43,7 @@ import esl
 import mo2
 import navmesh
 import navgen
+import navgame
 import mcpserver
 import voice
 import usage
@@ -2597,7 +2598,9 @@ def changes_list():
                        'go': {'kind': 'place', 'key': k[1:]}})
     for k, e in ED.nav.items():
         add('Navmesh', {'key': k, 'label': _cell_label(k[1:]) or k[1:],
-                        'sub': 'generated, %d triangles' % len(e['nvnm']['tris']), 'go': {'kind': 'place', 'key': k[1:]}})
+                        'sub': '%s, %d triangles%s' % (e.get('how', 'generated'), len(e['nvnm']['tris']),
+                                                       ", replaces the game's" if e.get('replace') else ''),
+                        'go': {'kind': 'place', 'key': k[1:]}})
     order = ['Things placed', 'Things changed', 'New places', 'Places renamed', 'Ground', 'Navmesh', 'New records',
              'Changed records']
     return {'groups': [{'group': g, 'rows': groups[g]} for g in order if g in groups], 'edits': ED.summary()}
@@ -2698,16 +2701,13 @@ def navmesh_view(cell_key):
     """[{key, plugin, verts: [x, y, z, ...], tris: [[a, b, c, flags, cover], ...], doors, links}] for each navmesh
     of a cell (the winning version of each)."""
     made = ED.nav.get('~' + cell_key)
-    if made:                            # (a generated one waiting for Save)
-        nm = made['nvnm']
-        return [{'key': '~' + cell_key, 'plugin': 'generated', 'verts': [c for v in nm['verts'] for c in v],
-                 'tris': [[t[0], t[1], t[2], t[6], t[7]] for t in nm['tris']], 'doors': [d[0] for d in nm['doors']],
-                 'links': 0, 'cover': 0}]
+    if made:                            # (a generated or hand-edited one waiting for Save)
+        return [_nav_view(cell_key, made['nvnm'], made)]
     if cell_key.startswith('+C'):
         return []
     cell = GD.from_key(cell_key)
     out = []
-    for fid, (i, rec) in GD.cell_refs.get(cell, {}).items():
+    for fid, (i, rec) in sorted(GD.cell_refs.get(cell, {}).items()):     # (form ID order: as navgame.merge numbers them)
         if rec.tag != 'NAVM' or rec.flags & tes4.DELETED:
             continue
         data = GD.plugins[i].data(rec)
@@ -2718,7 +2718,7 @@ def navmesh_view(cell_key):
             d = navmesh.decode(nv)
         except (ValueError, struct.error):
             continue
-        out.append({'key': GD.key(fid), 'plugin': fname(i), 'verts': [c for v in d['verts'] for c in v],
+        out.append({'key': GD.key(fid), 'cell': cell_key, 'plugin': fname(i), 'verts': [c for v in d['verts'] for c in v],
                     'tris': [[t[0], t[1], t[2], t[6], t[7]] for t in d['tris']],
                     'doors': [x[0] for x in d['doors']], 'links': len(d['links']), 'cover': len(d['cover'])})
     return out
@@ -2737,6 +2737,18 @@ def _rot(rx, ry, rz):
     rzm = ((cc, -sc, 0), (sc, cc, 0), (0, 0, 1))
     mul = lambda m, n: tuple(tuple(sum(m[i][k] * n[k][j] for k in range(3)) for j in range(3)) for i in range(3))
     return mul(mul(rxm, rym), rzm)
+
+
+def _nav_water_inside(cell_key):
+    """An interior's water level (DATA has water and XCLW a height), or None."""
+    if cell_key.startswith('+C'):
+        return None
+    f = GD.fields(GD.from_key(cell_key))
+    data, w = f.get('DATA', b'\0'), f.get('XCLW')
+    if not (data and data[0] & 0x2) or not w or len(w) < 4:
+        return None
+    level = struct.unpack_from('<f', w)[0]
+    return level if abs(level) < 1e6 else None
 
 
 def _nav_input(cell_key):
@@ -2795,11 +2807,42 @@ def _nav_input_out(world, cx, cy):
                     doors.append((x, y, t['p'][2], t['key']))
                 continue
             things.append(t)
+    doors += _nav_persistent_doors(world, x0, y0, size, set(d[3] for d in doors))
     tris += _mesh_tris(things)
     water = mid.get('water')
     if water is not None and water < -1e6:
         water = None
     return tris, doors, water, (x0, y0, size)
+
+
+def _nav_persistent_doors(world, x0, y0, size, have):
+    """Load doors standing in a cell's square that live in the world's persistent cell (where the game keeps every
+    linked door outside): [(x, y, z, key)], as moved or taken away in the edits."""
+    if world.startswith('+C'):
+        return []
+    pc = GD.world_persistent.get(GD.from_key(world))
+    out = []
+    for g_, (i, rec) in GD.cell_refs.get(pc, {}).items():
+        if rec.tag != 'REFR' or rec.flags & tes4.DELETED:
+            continue
+        k = GD.key(g_)
+        if k in have:
+            continue
+        f = GD.plugins[i].fields(rec)
+        if 'XTEL' not in f or 'DATA' not in f or 'NAME' not in f:
+            continue
+        base = GD.to_global(i, struct.unpack_from('<I', f['NAME'])[0])
+        if base not in GD.forms or GD.forms[base][1].tag != 'DOOR':
+            continue
+        p = list(struct.unpack_from('<3f', f['DATA']))
+        e = ED.refs.get(k)
+        if e:
+            if e.get('removed') or e.get('state') == 'removed':
+                continue
+            p = list(e.get('p', p))[:3]
+        if x0 <= p[0] < x0 + size and y0 <= p[1] < y0 + size:
+            out.append((p[0], p[1], p[2], k))
+    return out
 
 
 def _mesh_tris(things):
@@ -2825,38 +2868,100 @@ def _mesh_tris(things):
     return tris
 
 
-def _nav_one(key):
-    """One cell's generated navmesh: (nm, stats, door keys in its door order, whether the cell has the game's own)."""
+def _nav_game(key):
+    """The game's navmeshes of a cell: [(form ID, file index, record)] (none for a place of the mod's own)."""
+    return [] if key.startswith('+C') else navgame.cell_navmeshes(GD, GD.from_key(key))
+
+
+def _nav_neighbour(key, dx, dy):
+    """The cell next to an exterior cell (a key), or None."""
+    where = _nav_where(key)
+    if not where:
+        return None
+    w, x, y = where
+    if w.startswith('+C'):
+        x0, y0, x1, y1 = own_world_info(w)['bounds']
+        return '%s|%d,%d' % (w, x + dx, y + dy) if x0 <= x + dx <= x1 and y0 <= y + dy <= y1 else None
+    c = GD.grid(GD.from_key(w)).get((x + dx, y + dy))
+    return GD.key(c) if c is not None else None
+
+
+def _nav_seams(key, batch):
+    """Outside: {side: border edges} of the neighbouring cells' navmeshes that aren't being made now (an edited or
+    generated one waiting for Save, else the game's), the edges facing this cell that are open or join this cell's
+    own game navmeshes: navgen lays this cell's border on their points."""
+    where = _nav_where(key)
+    if not where:
+        return None
+    size = GD.CELL_SIZE
+    own = set(f for f, _i, _r in _nav_game(key))
+    seams = {}
+    for side, (dx, dy) in enumerate(navgame.SIDES):
+        nk = _nav_neighbour(key, dx, dy)
+        if nk is None or nk in batch:
+            continue
+        w, nx, ny = _nav_where(nk)
+        e = ED.nav.get('~' + nk)
+        if e:
+            lst = [(e['nvnm'], None)]
+        else:
+            lst = []
+            for _f, i, r in _nav_game(nk):
+                try:
+                    d = navgame.decode_global(GD, i, r)
+                except (ValueError, struct.error, KeyError):
+                    continue
+                lst.append((d, lambda t, k, d=d: d['links'][t[3 + k]][1] in own))
+        edges = []
+        for d, usable in lst:
+            edges += navgame.seam_edges(d, nx * size, ny * size, size, side ^ 1, usable)
+        if edges:
+            seams[side] = edges
+    return seams
+
+
+def _nav_one(key, batch=()):
+    """One cell's generated navmesh: (nm, stats, door keys in its door order, the game's navmeshes it replaces)."""
     t0 = time.time()
     where = _nav_where(key)
     if where:
         tris, doors, water, area = _nav_input_out(*where)
-        nm, stats = navgen.generate(tris, [(x, y, z, 0) for x, y, z, _k in doors], area=area, water=water)
+        nm, stats = navgen.generate(tris, [(x, y, z, 0) for x, y, z, _k in doors], area=area, water=water,
+                                    seams=_nav_seams(key, set(batch)))
     else:
         tris, doors = _nav_input(key)
-        nm, stats = navgen.generate(tris, [(x, y, z, 0) for x, y, z, _k in doors])
+        nm, stats = navgen.generate(tris, [(x, y, z, 0) for x, y, z, _k in doors], water=_nav_water_inside(key))
     stats['seconds'] = round(time.time() - t0, 1)
     if nm is None:
-        return None, stats, [], False
+        return None, stats, [], []
     # (which door each door triangle is: matched back by position, the order navgen kept)
     order = []
     for tri, _crc, _ref in nm['doors']:
         c = [sum(nm['verts'][v][k] for v in nm['tris'][tri][:3]) / 3 for k in range(2)]
         order.append(min(doors, key=lambda d: math.hypot(d[0] - c[0], d[1] - c[1]))[3])
-    has_own = bool(not key.startswith('+C') and [e for e in GD.navmeshes(GD.from_key(key)) if not e[1].flags & tes4.DELETED])
-    return nm, stats, order, has_own
+    return nm, stats, order, [GD.key(f) for f, _i, _r in _nav_game(key)]
 
 
-def _nav_view(key, nm):
-    return {'key': '~' + key, 'cell': key, 'plugin': 'generated', 'verts': [c for v in nm['verts'] for c in v],
+def _nav_view(key, nm, entry=None):
+    entry = entry or {}
+    return {'key': '~' + key, 'cell': key, 'plugin': entry.get('how', 'generated'), 'verts': [c for v in nm['verts'] for c in v],
             'tris': [[t[0], t[1], t[2], t[6], t[7]] for t in nm['tris']], 'doors': [d[0] for d in nm['doors']],
-            'links': 0, 'cover': 0}
+            'links': len(nm.get('links', [])), 'cover': len(nm.get('cover', [])), 'replaces': len(entry.get('replace', []))}
+
+
+NAV_PREVIEW = {}            # {'token', 'keys', 'made'}: the last preview of cells with the game's navmesh, kept for
+                            # the yes that replaces them (made again when anything changed since)
+
+
+def _ed_token():
+    return (len(ED.undo), len(ED.redo), id(ED.undo[-1]) if ED.undo else 0)
 
 
 def navmesh_generate(body):
     """Generate a navmesh for a cell (navgen.py), outside for the 3 x 3 cells round it ('around'). Cells without one
-    keep theirs as edits (one Undo for all, written at Save, joined to each other across their edges); cells with the
-    game's own navmesh get it only as a preview (replacing the game's navmeshes is still to come)."""
+    keep theirs as edits (one Undo for all, written at Save, joined to each other and to the navmeshes round them).
+    A cell with the game's own navmesh is shown as a preview first ('ask'); with {replace: true} it takes the game's
+    place (navgame.py: the same form ID, the cell's other navmeshes sunk, the neighbours re-linked at Save)."""
     key = body['cell']
     keys = [key]
     where = _nav_where(key)
@@ -2874,31 +2979,113 @@ def navmesh_generate(body):
                     if c is not None:
                         keys.append(GD.key(c))
     t0 = time.time()
-    views, keep, previews, why, total = [], {}, 0, '', {'triangles': 0, 'doors': 0, 'doors_wanted': 0}
-    for k in keys:
-        nm, stats, order, has_own = _nav_one(k)
-        if nm is None:
-            why = why or stats.get('why', '')
-            continue
+    views, keep, previews, why = [], {}, 0, ''
+    total = {'triangles': 0, 'doors': 0, 'doors_wanted': 0, 'water': 0, 'cover': 0}
+    if body.get('replace') and NAV_PREVIEW.get('token') == _ed_token() and NAV_PREVIEW.get('keys') == keys:
+        made = NAV_PREVIEW['made']          # (the preview just shown: the same cells, nothing changed since)
+    else:
+        made = []
+        for k in keys:
+            nm, stats, order, replace = _nav_one(k, keys)
+            if nm is None:
+                why = why or stats.get('why', '')
+                continue
+            made.append((k, nm, stats, order, replace))
+    asks = 0
+    for k, nm, stats, order, replace in made:
         views.append(_nav_view(k, nm))
         for f in total:
             total[f] += stats.get(f, 0) or 0
-        if has_own or body.get('preview'):
+        if body.get('preview') or (replace and not body.get('replace')):
             previews += 1
+            asks += bool(replace)
         else:
-            keep['~' + k] = {'nvnm': json.loads(json.dumps(nm)), 'doors': order}
+            keep['~' + k] = {'nvnm': json.loads(json.dumps(nm)), 'doors': order, 'replace': replace,
+                             'how': 'generated'}
     if not views:
         raise ValueError(why or 'Nothing walkable was found.')
-    total.update(seconds=round(time.time() - t0, 1), cells=len(views), previews=previews)
+    # (the time it took to make them, also when the yes reuses the preview)
+    total.update(seconds=round(max(time.time() - t0, sum(m[2].get('seconds', 0) for m in made)), 1), cells=len(views),
+                 previews=previews)
     out = {'navmeshes': views, 'navmesh': next((v for v in views if v['cell'] == key), views[0]), 'stats': total,
            'preview': not keep}
-    if previews:
-        out['why'] = ("%d of these cells have the game's own navmesh: shown as a preview only." % previews
-                      if len(views) > 1 else "This cell has the game's own navmesh: shown as a preview only.")
+    if asks and not body.get('preview'):
+        NAV_PREVIEW.update(token=_ed_token(), keys=keys, made=made)
+        out['ask'] = {'cells': asks, 'navmeshes': sum(len(m[4]) for m in made)}
+        out['why'] = ("%d of these cells have the game's own navmesh." % asks if len(views) > 1
+                      else "This cell has the game's own navmesh.")
     if keep:
         ED.apply('Generate navmesh' + (' (%d cells)' % len(keep) if len(keep) > 1 else ''), keep)
         out['edits'] = ED.summary()
     return out
+
+
+NAV_FLAGS = {'water': navmesh.TRI_WATER, 'preferred': navmesh.TRI_PREFERRED, 'nolarge': navmesh.TRI_NO_LARGE}
+
+
+def _nav_take(key):
+    """A cell's navmesh as an edit: the one waiting for Save, else the game's (all of the cell's navmeshes as one,
+    replacing them at Save). A copy: what's changed goes in through ED.apply."""
+    e = ED.nav.get('~' + key)
+    if e:
+        return json.loads(json.dumps(e))
+    game = _nav_game(key)
+    if not game:
+        raise ValueError('This place has no navmesh yet: Generate navmesh first.')
+    navs = [(f, navgame.decode_global(GD, i, r)) for f, i, r in game]
+    nm, refs = navgame.merge(navs)
+    return json.loads(json.dumps({'nvnm': nm, 'doors': [GD.key(r) if r else None for r in refs],
+                                  'replace': [GD.key(f) for f, _i, _r in game], 'how': 'edited'}))
+
+
+def navmesh_edit(body):
+    """A hand edit of a cell's navmesh ({cell, op, ...}), one Undo: op 'delete' {tris}; 'flag' {tris, flag: water |
+    preferred | nolarge, on}; 'move' {verts: {index: [x, y, z]}}; 'door' {tris, on}; 'cover' {tris, on}; 'water'
+    (every triangle from the cell's water height). A game navmesh edited the first time is taken over whole."""
+    key, op = body['cell'], body['op']
+    e = _nav_take(key)
+    nm = e['nvnm']
+    tris = sorted(set(int(t) for t in body.get('tris', []) if 0 <= int(t) < len(nm['tris'])))
+    if op in ('delete', 'flag', 'door', 'cover') and not tris:
+        raise ValueError('Pick triangles first.')
+    n = len(tris)
+    what = '%d triangle%s' % (n, '' if n == 1 else 's')
+    if op == 'delete':
+        if n >= len(nm['tris']):
+            raise ValueError('A navmesh needs at least one triangle.')
+        e['doors'] = navgame.delete(nm, e['doors'], tris)
+        label = 'Navmesh: delete ' + what
+    elif op == 'flag':
+        bit = NAV_FLAGS[body['flag']]
+        navgame.set_flag(nm, tris, bit, bool(body.get('on', True)))
+        label = 'Navmesh: %s %s %s' % (what, 'marked' if body.get('on', True) else 'unmarked',
+                                       {'water': 'water', 'preferred': 'preferred', 'nolarge': 'no large creatures'}[body['flag']])
+    elif op == 'move':
+        verts = {int(i): p for i, p in body.get('verts', {}).items() if 0 <= int(i) < len(nm['verts'])}
+        if not verts:
+            raise ValueError('Pick a point first.')
+        navgame.move(nm, verts)
+        label = 'Navmesh: move %d point%s' % (len(verts), '' if len(verts) == 1 else 's')
+    elif op == 'door':
+        where = _nav_where(key)
+        doors = _nav_input_out(*where)[1] if where else _nav_input(key)[1]
+        e['doors'] = navgame.mark_doors(nm, e['doors'], tris, bool(body.get('on', True)), doors)
+        label = 'Navmesh: %s door triangle%s' % (('mark %d' if body.get('on', True) else 'unmark %d') % n, '' if n == 1 else 's')
+    elif op == 'cover':
+        navgame.mark_cover(nm, tris, bool(body.get('on', True)))
+        label = 'Navmesh: cover %s %s' % ('on' if body.get('on', True) else 'off', what)
+    elif op == 'water':
+        where = _nav_where(key)
+        level = (outside.water_of(GD, GD.from_key(where[0]), GD.from_key(key)) if where and not where[0].startswith('+C')
+                 else (own_world_info(where[0]).get('water') if where else _nav_water_inside(key)))
+        if level is None:
+            raise ValueError('This place has no water.')
+        n = navgame.water(nm, level)
+        label = 'Navmesh: water from the water height (%d triangles)' % n
+    else:
+        raise ValueError('Unknown navmesh edit: %s' % op)
+    ED.apply(label, {'~' + key: e})
+    return {'navmesh': _nav_view(key, nm, e), 'edits': ED.summary(), 'label': label}
 
 
 # ---------- conflicts: every version of a record side by side (xEdit's view, where you work) ----------
@@ -3747,6 +3934,13 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(play(body))
                     except (playtest.CantPlay, espwrite.CantSave) as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path == '/api/navmesh/edit':
+                    try:
+                        got = navmesh_edit(body)
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
+                    keep_recovery()
+                    return self.send(got)
                 if u.path == '/api/navmesh/generate':
                     try:
                         got = navmesh_generate(body)

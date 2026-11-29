@@ -33,6 +33,7 @@ import hostos
 import land
 import localize
 import navmesh
+import navgame
 import plugintree
 import rooms
 import schema
@@ -77,56 +78,6 @@ def _flags_version(gd, i, rec):
     """A record's version stamp bytes (16-24 of its header), kept when it's copied."""
     p = gd.plugins[i]
     return bytes(p.mm[rec.offset + 16:rec.offset + 24])
-
-
-def _join_cells(navs, size):
-    """Outside: generated navmeshes of neighbouring cells joined along their shared edge, as the game's are: a border
-    edge (no triangle across it, both ends on the cell's edge) is flagged (1 << k), names an entry of the navmesh's
-    links (type 0, the other navmesh, the triangle across) instead of a triangle, and the other side links back.
-    navs: [(form ID, nm, (world, x, y))]; nm's links and triangles are changed. Returns {form ID: {joined form IDs}}."""
-    by = {(w[0], w[1], w[2]): (fid, nm) for fid, nm, w in navs}
-    joined = {}
-
-    def border(nm, x0, y0, side):
-        """[(lo, hi, z, tri, k)] of the open edges lying along one side of the cell (0 west, 1 east, 2 south, 3 north)."""
-        out = []
-        v = nm['verts']
-        line = (x0, x0 + size, y0, y0 + size)[side]
-        axis = 0 if side < 2 else 1
-        for ti, t in enumerate(nm['tris']):
-            for k in range(3):
-                if t[3 + k] != -1:
-                    continue
-                a, b = v[t[k]], v[t[(k + 1) % 3]]
-                if abs(a[axis] - line) < 0.5 and abs(b[axis] - line) < 0.5:
-                    o = 1 - axis
-                    out.append((min(a[o], b[o]), max(a[o], b[o]), (a[2] + b[2]) / 2, ti, k))
-        return out
-    # (every border read before any edge is joined: a joined edge no longer looks open)
-    edges = {(w, x, y, side): border(nm, x * size, y * size, side) for (w, x, y), (fid, nm) in by.items() for side in range(4)}
-    for (w, x, y), (fid, nm) in by.items():
-        for side, (dx, dy) in enumerate(((-1, 0), (1, 0), (0, -1), (0, 1))):
-            other = by.get((w, x + dx, y + dy))
-            if not other:
-                continue
-            ofid, onm = other
-            mine = edges[(w, x, y, side)]
-            theirs = edges[(w, x + dx, y + dy, side ^ 1)]
-            for lo, hi, z, ti, k in mine:
-                best = None
-                for lo2, hi2, z2, ti2, k2 in theirs:
-                    # (the same piece of the border: both cells have a point at every grid step along it)
-                    if abs(lo - lo2) < 0.5 and abs(hi - hi2) < 0.5 and abs(z - z2) < 48:
-                        best = ti2
-                        break
-                if best is None:
-                    continue
-                nm['links'].append([0, ofid, best])
-                t = nm['tris'][ti]
-                t[3 + k] = len(nm['links']) - 1
-                t[6] |= 1 << k
-                joined.setdefault(fid, set()).add(ofid)
-    return joined
 
 
 class Writer:
@@ -197,6 +148,8 @@ class Writer:
         for ck, _v in navs:
             if not ck.startswith('+C'):
                 cells.add(gd.from_key(ck))
+        self.navplan = self._nav_plan(navs)
+        cells.update(self.navplan['cells'])
         for g, e in changed:
             cells.add(self._home_cell(gd.ref_cell[g], e, gd.forms[g][1].flags))
         for _k, e in new:
@@ -287,11 +240,79 @@ class Writer:
             for k in v.get('doors', []):
                 if k and not k.startswith('+'):
                     need.add(self._owner(gd.from_key(k)))
+        np_ = self.navplan
+        for g in list(np_['replaced']) + [f for f, _i, _r in np_['sunk']]:
+            need.add(self._owner(g))
+        for g, (_i, _rec, d, _w, _c) in np_['neighbours'].items():
+            need.add(self._owner(g))
+            for f in [l[1] for l in d['links']] + [x[2] for x in d['doors']] + [d['world'] or d['cell']]:
+                if f:
+                    need.add(self._owner(f))
+        for g in np_['xndp']:
+            need.add(self._owner(g))
+            if not self._ours(g):
+                self._copy_fields(g, record)
         self.navs = navs
         need.discard(self.ai)
         self.changed, self.new, self.cells, self.worlds, self.persistent_of = changed, new, cells, worlds, persistent_of
         self.places, self.renamed, self.grounds = places, renamed, grounds
         return need
+
+    def _nav_plan(self, navs):
+        """What taking over the game's navmeshes needs (navgame.py): {primary: {cell key: the game navmesh whose
+        form ID it keeps}, replaced: {game navmesh: cell key}, sunk: [(navmesh, file, record)] the cell's others,
+        neighbours: {navmesh: (file, record, decoded with global form IDs, (world, x, y), cell)} the game navmeshes in
+        the cells next to an exterior one written here, xndp: {door reference: (file, record)} doors naming a
+        replaced navmesh, cells: cells whose records these need}."""
+        gd = self.gd
+        out = {'primary': {}, 'replaced': {}, 'sunk': [], 'neighbours': {}, 'xndp': {}, 'cells': set()}
+        mine = set(ck for ck, _v in navs)
+        for ck, v in navs:
+            game = {f: (i, r) for f, i, r in navgame.cell_navmeshes(gd, gd.from_key(ck))} if not ck.startswith('+C') else {}
+            rep = [gd.from_key(k) for k in v.get('replace', []) if gd.from_key(k) in game]
+            if not rep:
+                continue
+            out['primary'][ck] = rep[0]
+            for f in rep:
+                out['replaced'][f] = ck
+            out['sunk'] += [(f,) + game[f] for f in rep[1:]]
+        for ck, _v in navs:
+            if ck.startswith('+C'):
+                continue
+            c = gd.from_key(ck)
+            if c not in gd.ext_cells:
+                continue
+            w = gd.ext_cells[c]
+            x, y = gd.cell_grid(c)
+            for dx, dy in navgame.SIDES:
+                oc = gd.grid(w).get((x + dx, y + dy))
+                if oc is None or gd.key(oc) in mine:
+                    continue
+                for f, i, rec in navgame.cell_navmeshes(gd, oc):
+                    if f in out['replaced'] or f in out['neighbours']:
+                        continue
+                    try:
+                        d = navgame.decode_global(gd, i, rec)
+                    except (ValueError, struct.error, KeyError):
+                        continue
+                    out['neighbours'][f] = (i, rec, d, (w, x + dx, y + dy), oc)
+                    out['cells'].add(oc)
+        # (doors naming a replaced navmesh and triangle: in the cell, or outside in its world's persistent cell)
+        look = set()
+        for ck in out['primary']:
+            c = gd.from_key(ck)
+            look.add(c)
+            if c in gd.ext_cells and gd.ext_cells[c] in gd.world_persistent:
+                look.add(gd.world_persistent[gd.ext_cells[c]])
+        for c in look:
+            for g, (i, rec) in gd.cell_refs.get(c, {}).items():
+                if rec.tag != 'REFR' or rec.flags & tes4.DELETED:
+                    continue
+                b = gd.plugins[i].fields(rec).get('XNDP')
+                if b and len(b) >= 6 and gd.to_global(i, struct.unpack_from('<I', b)[0]) in out['replaced']:
+                    out['xndp'][g] = (i, rec)
+                    out['cells'].add(self._home_cell(gd.ref_cell[g], {}, rec.flags))
+        return out
 
     def _land_fid(self, cell):
         i, rec = self.gd.land[cell]
@@ -794,7 +815,10 @@ class Writer:
                 self.place_fid['#' + gd.key(cell)] = own | next_id
                 next_id += 1
         self.nav_fid = {}
-        for ck, _v in self.navs:                    # (generated navmeshes)
+        for ck, _v in self.navs:                    # (generated navmeshes; one taking the game's place keeps its form ID)
+            if ck in self.navplan['primary']:
+                self.nav_fid[ck] = self.local(self.navplan['primary'][ck])
+                continue
             self.nav_fid[ck] = own | next_id
             next_id += 1
         self.made = made
@@ -895,6 +919,7 @@ class Writer:
         if not self.navs:
             return
         gd = self.gd
+        plan = self.navplan
         made = []                                   # (ck, fid, nm, door refs, where): where = (world fid, x, y) outside
         for ck, v in self.navs:
             nm = json.loads(json.dumps(v['nvnm']))
@@ -921,30 +946,67 @@ class Writer:
                 ref = (self.made.get(k, 0) if k.startswith('+') else self._door_fid(k)) if k else 0
                 d[1], d[2] = DOOR_CRC, ref
                 refs.append(ref)
-            nm['doors'] = [d for d in nm['doors'] if d[2]]
             # (door triangles whose door is gone lose their door flag)
+            keys = [doors[n] if n < len(doors) else None for n in range(len(nm['doors']))]
+            nm['doors'], door_keys = [d for d in nm['doors'] if d[2]], [k for d, k in zip(nm['doors'], keys) if d[2]]
             linked = set(d[0] for d in nm['doors'])
             for ti, t in enumerate(nm['tris']):
                 if t[6] & navmesh.TRI_DOOR and ti not in linked:
                     t[6] &= ~navmesh.TRI_DOOR
-            nm['links'] = []
-            made.append((ck, fid, nm, refs, where))
-        joined = _join_cells([(fid, nm, where) for _ck, fid, nm, _r, where in made if where], gd.CELL_SIZE)
-        entries = []
-        for ck, fid, nm, refs, where in made:
-            r = plugintree.Rec.packed('NAVM', 0, fid, fidmap.encode([('NVNM', navmesh.encode(nm))]))
-            self._ref_group(ck if ck.startswith('+C') else gd.from_key(ck), False).kids.append(r)
-            self.byform[fid] = (r, None)
-            vs = nm['verts']
-            centre = [(min(p[k] for p in vs) + max(p[k] for p in vs)) / 2 for k in range(3)] if vs else [0, 0, 0]
-            door_refs = sorted(set(x for x in refs if x))
-            merged = sorted(joined.get(fid, ()))
-            tail = struct.pack('<BII', 0, navmesh.MAGIC, nm['world']) +                 (struct.pack('<hh', *nm['grid']) if nm['world'] else struct.pack('<I', nm['cell']))
-            entries.append(struct.pack('<II3fI', fid, 0, *centre, 0) +
-                           struct.pack('<I%dI' % len(merged), len(merged), *merged) + struct.pack('<I', 0) +
-                           struct.pack('<I', len(door_refs)) + b''.join(struct.pack('<II', DOOR_CRC, x) for x in door_refs) +
-                           tail)
-        ours = set(self.nav_fid.values())
+            # (links to itself (ledges) stay; links to other navmeshes are worked out again below)
+            for t in nm['tris']:
+                for k in range(3):
+                    if t[6] & (1 << k) and nm['links'][t[3 + k]][1] != '':
+                        t[6] &= ~(1 << k)
+                        t[3 + k] = -1
+            nm['links'] = [[typ, fid if o == '' else o, tri] for typ, o, tri in nm.get('links', [])]
+            navgame.compact(nm)
+            made.append((ck, fid, nm, refs, where, door_keys))
+        # the game's navmeshes next door: their links into replaced navmeshes taken out, then joined again
+        gone = set(self.local(f) for f in plan['replaced'])
+        kept = []
+        for g, (i, rec, d, w, c) in sorted(plan['neighbours'].items()):
+            d = json.loads(json.dumps(d))
+            d['links'] = [[t, self.local(f) if f else 0, tri] for t, f, tri in d['links']]
+            released = navgame.release(d, gone)
+            kept.append((g, i, rec, d, w, c, released))
+        world_of = lambda wf: self.local(wf)
+        joined = navgame.join([(fid, nm, where, False) for _ck, fid, nm, _r, where, _k in made if where] +
+                              [(self.local(g), d, (world_of(w[0]), w[1], w[2]), True) for g, _i, _rec, d, w, _c, _n in kept],
+                              gd.CELL_SIZE)
+        entries = {}
+        for ck, fid, nm, refs, where, door_keys in made:
+            self._put_navm(fid, 0, [('NVNM', navmesh.encode(nm))], ck if ck.startswith('+C') else gd.from_key(ck))
+            targets = set(l[1] for l in nm['links']) | joined.get(fid, set())
+            entries[fid] = navgame.nvmi_encode(navgame.nvmi_new(fid, nm, targets, [x for x in refs if x]))
+            if ck in plan['primary']:
+                self._nav_doors(ck, fid, nm, door_keys)
+        for f, i, rec in plan['sunk']:              # (the cell's other game navmeshes: kept, out of the way)
+            d = navgame.decode_global(gd, i, rec)
+            local = self._nav_local(d)
+            at = navgame.centre(d)
+            nm = navgame.sunk(local, at[:2])
+            lf = self.local(f)
+            self._put_navm(lf, rec.flags, [('NVNM', navmesh.encode(nm))], gd.from_key(plan['replaced'][f]))
+            entries[lf] = navgame.nvmi_encode(navgame.nvmi_new(lf, nm, [], []))
+        for g, i, rec, d, w, c, released in kept:
+            lf = self.local(g)
+            if not released and lf not in joined:
+                continue
+            d['doors'] = [[tri, crc, self.local(ref) if ref else 0] for tri, crc, ref in d['doors']]
+            d['world'], d['cell'] = (self.local(d['world']), None) if d['world'] else (0, self.local(d['cell']))
+            fields = []
+            for t, b in tes4.iter_subrecords(gd.plugins[i].data(rec)):
+                if t == 'NVNM':
+                    b = navmesh.encode(d)
+                elif t == 'ONAM' and len(b) == 4:
+                    o = struct.unpack('<I', b)[0]
+                    b = struct.pack('<I', self.local(gd.to_global(i, o)) if o else 0)
+                fields.append((t, b))
+            self._put_navm(lf, rec.flags, fields, c)
+            entries[lf] = self._nvmi_kept(g, d)
+        ours = set(entries)
+        entries = [entries[f] for f in sorted(entries)]
         lf = self.local(NAVI_FORM)
         hit = self.byform.get(lf)
         if hit:                                     # (the active file has its NAVI already: its other entries kept)
@@ -967,6 +1029,84 @@ class Writer:
         holder = self.tree.top('NAVI', ORDER)
         holder.kids.append(r)
         self.byform[lf] = (r, holder)
+
+    def _put_navm(self, lf, flags, fields, cell):
+        """A navmesh record (stored compressed, as the game keeps them) in its cell's temporary group, or the active
+        file's own copy of it changed in place."""
+        hit = self.byform.get(lf)
+        if hit:
+            hit[0].set_packed(fidmap.encode(fields))
+            return hit[0]
+        r = plugintree.Rec.packed('NAVM', flags & ~tes4.COMPRESSED, lf, fidmap.encode(fields))
+        self._ref_group(cell, False).kids.append(r)
+        self.byform[lf] = (r, None)
+        return r
+
+    def _nav_local(self, d):
+        """A navmesh decoded with global form IDs, as this plugin writes them."""
+        d = dict(d)
+        d['links'] = [[t, self.local(f) if f else 0, tri] for t, f, tri in d['links']]
+        d['doors'] = [[tri, crc, self.local(r) if r else 0] for tri, crc, r in d['doors']]
+        d['world'], d['cell'] = (self.local(d['world']), None) if d['world'] else (0, self.local(d['cell']))
+        return d
+
+    def _nvmi_kept(self, g, d):
+        """A kept game navmesh's NVMI (the last one the load order has for it) with its lists brought up to date:
+        merged + preferred = the navmeshes its links now name (preferred ones that are still joined stay so)."""
+        gd = self.gd
+        old = None
+        for i, rec in reversed(gd.versions.get(NAVI_FORM, [gd.forms[NAVI_FORM]])):
+            for t, b in tes4.iter_subrecords(gd.plugins[i].data(rec)):
+                if t == 'NVMI' and gd.to_global(i, struct.unpack_from('<I', b)[0]) == g:
+                    old = (i, navgame.nvmi_decode(b))
+                    break
+            if old:
+                break
+        lf = self.local(g)
+        targets = set(l[1] for l in d['links']) - {lf}
+        if not old:
+            return navgame.nvmi_encode(navgame.nvmi_new(lf, d, targets, [x[2] for x in d['doors']]))
+        i, o = old
+        loc = lambda f: self.local(gd.to_global(i, f)) if f else 0
+        pref = [loc(f) for f in o['pref'] if loc(f) in targets]
+        o.update(fid=lf, pref=pref, merged=sorted(targets - set(pref)),
+                 doors=[[crc, loc(r)] for crc, r in o['doors']], world=loc(o['world']) if o['world'] else 0,
+                 cell=loc(o['cell']) if not o['world'] else None)
+        return navgame.nvmi_encode(o)
+
+    def _nav_doors(self, ck, fid, nm, door_keys):
+        """Doors whose XNDP named a navmesh this one replaces: re-pointed to it and to their door triangle here (the
+        nearest triangle when it has none), each reference overridden (or changed where it's written already)."""
+        gd = self.gd
+        tri_of = {}
+        for (tri, _crc, _ref), k in zip(nm['doors'], door_keys):
+            if k and not k.startswith('+'):
+                tri_of[gd.from_key(k)] = tri
+        cell = gd.from_key(ck)
+        for g, (i, rec) in sorted(self.navplan['xndp'].items()):
+            if self.navplan['replaced'].get(gd.to_global(i, struct.unpack_from('<I', gd.plugins[i].fields(rec)['XNDP'])[0])) != ck:
+                continue
+            tri = tri_of.get(g)
+            if tri is None:
+                p = struct.unpack_from('<3f', gd.plugins[i].fields(rec)['DATA'])
+                tri = min(range(len(nm['tris'])), key=lambda n: sum((navgame.tri_centre(nm, n)[k] - p[k]) ** 2 for k in range(3)))
+            lf = self.local(g)
+            hit = self.byform.get(lf)
+            if hit:
+                r = hit[0]
+                fields = list(tes4.iter_subrecords(r.data()))
+            else:
+                _i, _rec, fields = self._copy_fields(g, self.local)
+                head = struct.pack('<4sIII', rec.tag.encode(), 0, rec.flags & ~tes4.COMPRESSED, lf) + _flags_version(gd, i, rec)
+                r = plugintree.Rec(rec.tag, rec.flags & ~tes4.COMPRESSED, lf, head, b'')
+                self._ref_group(self._home_cell(gd.ref_cell[g], {}, rec.flags), bool(rec.flags & tes4.PERSISTENT)).kids.append(r)
+                self.byform[lf] = (r, None)
+            out = []
+            for t, b in fields:
+                if t == 'XNDP':
+                    b = struct.pack('<IH', fid, tri) + bytes(b[6:8]) if len(b) >= 8 else struct.pack('<IHH', fid, tri, 0)
+                out.append((t, b))
+            r.set_data(fidmap.encode(out), r.flags)
 
     def _nvpp(self, i, b):
         """NVPP (preferred pathing: sets of navmeshes, then a tree of navmesh + index) with its form IDs re-pointed

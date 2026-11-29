@@ -171,7 +171,7 @@ TOOLS = [
           'step in front of each.', {'a': S, 'b': S}, ['a', 'b']),
     _tool('generate_navmesh', 'Generate navmesh', WRITE, 'Make the navmesh (where people can walk) for a place of the '
           'plugin\'s own or a cell without one; outside, around = true does the 3 x 3 cells round it, joined at their '
-          'edges. Cells that already have the game\'s navmesh can\'t be done yet.',
+          'edges. Cells that already have the game\'s navmesh are left to the user (Skyforge asks before replacing it).',
           {'place': PLACE, 'around': B}),
     _tool('list_scripts', 'List scripts', READ, 'Papyrus scripts by name (the game\'s sources once unpacked, the '
           'plugin\'s own, SKSE\'s).', {'query': S}),
@@ -366,7 +366,8 @@ class Agent:
     def x_generate_navmesh(self, place=None, around=False):
         r = self.srv.navmesh_generate({'cell': self._place(place), 'around': bool(around)})
         if r.get('preview'):
-            raise ValueError(r.get('why') or 'Those cells have the game\'s own navmesh: replacing it can\'t be done yet.')
+            raise ValueError((r.get('why') or 'Those cells have the game\'s own navmesh.') +
+                             ' Replacing it is the user\'s call: World > Generate navmesh in Skyforge asks them.')
         return {'cells': [v['cell'] for v in r['navmeshes']], 'stats': r['stats'], 'unsaved': r.get('edits')}
 
     def x_list_scripts(self, query=''):

@@ -28,10 +28,11 @@ ERODE = 1            # grid steps kept clear of walls and drops (12 units: two c
 MIN_REGION = 40      # walkable points: smaller islands are dropped
 DOOR_REACH = 200.0   # how far from a door its triangle may be
 DOOR_CRC = 0xE48B73F3
-FLAG_FOUND, FLAG_DOOR = 0x0800, 0x0400
+FLAG_FOUND, FLAG_DOOR, FLAG_WATER = 0x0800, 0x0400, 0x0200
+WATER_DEPTH = 20.0   # a triangle whose middle is this far under the water's surface is water
+COVER_MIN = 64.0     # a wall at least this high beside an open edge gives cover (heights 2..15 in steps of 16)
 CS_OUT = 32.0        # outside: 4096 / 32 = 128 steps a cell, its border on grid points
 MIN_REGION_OUT = 150 # outside: smaller walkable patches (a roof, a rock top, a tree) are left out
-WADE = 40.0          # how far under the water's surface people still walk
 TOL_OUT = 8.0        # outside: how far a point may stand off the plane of the face it is merged into
 
 
@@ -184,11 +185,14 @@ def _regions(walk):
     return out
 
 
-def generate(tris, doors=(), cell=0, area=None, water=None):
+def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=True):
     """tris: [(a, b, c)] world triangles of the cell's solid things; doors: [(x, y, z, door ref form ID as the plugin
     writes it)]. Outside, area = (x0, y0, size) the cell's square: a coarser grid (CS_OUT) laid exactly on it, so the
-    next cell's navmesh has the same points along the shared edge; nothing below water (less WADE); every walkable
-    patch of MIN_REGION_OUT points or more kept. Returns (navmesh dict for navmesh.encode, stats) or (None, stats)."""
+    next cell's navmesh has the same points along the shared edge; every walkable patch of MIN_REGION_OUT points or
+    more kept. seams {side (0 west, 1 east, 2 south, 3 north): [(lo, zlo, hi, zhi)]}: a neighbour's border edges
+    along that side (a navmesh not made now): this cell's border there takes the neighbour's points, so the two join
+    one to one (_seam). Ground under water is kept, its triangles flagged as water (the game's lie on the river bed).
+    Open edges at the foot of a wall get cover. Returns (navmesh dict for navmesh.encode, stats) or (None, stats)."""
     stats = {'triangles_in': len(tris)}
     if not tris:
         return None, dict(stats, why='Nothing solid in this cell to stand on.')
@@ -204,9 +208,6 @@ def generate(tris, doors=(), cell=0, area=None, water=None):
         grid = Grid(x0, y0, int((max(xs) - x0) / CS) + 2, int((max(ys) - y0) / CS) + 2)
         grid.clip = False
     _raster(grid, tris)
-    if water is not None:
-        for k in list(grid.floor):
-            grid.floor[k] = [z for z in grid.floor[k] if z >= water - WADE]
     walk = _walkable(grid)
     stats['walkable_points'] = sum(len(v) for v in walk.values())
     walk = _erode(walk, ERODE, grid.solid)
@@ -261,6 +262,17 @@ def generate(tris, doors=(), cell=0, area=None, water=None):
     # own sampled heights, so faces either side of an edge agree exactly.
     MAX_RECT = 48
     TOL = TOL_OUT if area else 1.0
+    seams = seams if area else None
+    last_q = grid.nx - 2
+
+    def seam_row(i, j):
+        """Which seamed sides a quad lies along (its triangles are rebuilt to take the neighbour's points)."""
+        if not seams:
+            return ()
+        return tuple(s for s, hit in ((0, i == 0), (1, i == last_q), (2, j == 0), (3, j == last_q)) if hit and s in seams)
+
+    def wet(q):
+        return water is not None and sum(q) / 4 < water - WATER_DEPTH
     by_col = {}
     for (i, j, zk) in quads:
         by_col.setdefault((i, j), []).append(zk)
@@ -268,7 +280,7 @@ def generate(tris, doors=(), cell=0, area=None, water=None):
 
     def fits(i, j, zk, z0, gi, gj, di, dj):
         q = quads.get((i, j, zk))
-        if q is None or (i, j, zk) in used:
+        if q is None or (i, j, zk) in used or seam_row(i, j) or wet(q) != wet0[0]:
             return False
         z, zr, zu, zd = q
         p = z0 + gi * di + gj * dj
@@ -282,10 +294,12 @@ def generate(tris, doors=(), cell=0, area=None, water=None):
                 return zk
         return None
 
+    wet0 = [False]
     for (i, j, zk) in sorted(quads):
-        if (i, j, zk) in used:
+        if (i, j, zk) in used or seam_row(i, j):
             continue
         z, zr, zu, zd = quads[(i, j, zk)]
+        wet0[0] = wet(quads[(i, j, zk)])
         gi, gj = zr - z, zu - z
         if abs(zd - (z + gi + gj)) > TOL:
             continue                                    # (not a plane by itself: two triangles of its own, below)
@@ -309,7 +323,7 @@ def generate(tris, doors=(), cell=0, area=None, water=None):
                 used.add((i + a2, j + h, k))
             h += 1
         rects.append((i, j, w, h, z, gi, gj))
-    slopes = [(i, j, z, zr, zu, zd) for (i, j, zk), (z, zr, zu, zd) in quads.items() if (i, j, zk) not in used]
+    slopes = [(i, j, z, zr, zu, zd) for (i, j, zk), (z, zr, zu, zd) in sorted(quads.items()) if (i, j, zk) not in used]
 
     def point_z(pi, pj, pred):
         """The sampled height at a grid point nearest the plane's prediction (the point's own, shared by every face)."""
@@ -349,9 +363,15 @@ def generate(tris, doors=(), cell=0, area=None, water=None):
         verts.append((x0 + (i + w / 2) * CS, y0 + (j + h / 2) * CS, z + gi * w / 2 + gj * h / 2))
         for k in range(len(keep)):
             emit(c, keep[k], keep[(k + 1) % len(keep)])
+    strip = {}                                          # (quads along a seamed side: rebuilt by _seam)
     for i, j, z, zr, zu, zd in slopes:
         p00, p10, p11, p01 = vert(i, j, z), vert(i + 1, j, zr), vert(i + 1, j + 1, zd), vert(i, j + 1, zu)
+        rows = seam_row(i, j)
+        if len(rows) == 1:
+            strip.setdefault(rows[0], []).append((i, j, p00, p10, p11, p01, len(tris_out)))
         emit(p00, p10, p11); emit(p00, p11, p01)
+    if strip:
+        tris_out = _seam(verts, tris_out, strip, seams, x0, y0, CS, grid.nx - 1)
     if len(tris_out) > 32000:
         return None, dict(stats, why='Too many triangles for one navmesh (%d; the most is 32,767).' % len(tris_out))
 
@@ -368,6 +388,12 @@ def generate(tris, doors=(), cell=0, area=None, water=None):
             other = [x for x in at[(min(p, q), max(p, q))] if x != t]
             e.append(other[0] if other else -1)
         out_tris.append([a, b, c, e[0], e[1], e[2], FLAG_FOUND, 0])
+    if water is not None:
+        for t in out_tris:
+            if sum(verts[v][2] for v in t[:3]) / 3 < water - WATER_DEPTH:
+                t[6] |= FLAG_WATER
+    if cover:
+        _cover(verts, out_tris, grid, area)
 
     # doors: the triangle nearest each, flagged and listed
     door_list = []
@@ -387,8 +413,126 @@ def generate(tris, doors=(), cell=0, area=None, water=None):
           'verts': [tuple(round(c, 4) for c in v) for v in verts], 'tris': out_tris, 'links': [], 'doors': door_list,
           'cover': []}
     lay_grid(nm)
-    stats.update(triangles=len(out_tris), vertices=len(verts), doors=len(door_list), doors_wanted=len(doors))
+    nm['cover'] = [n for n, t in enumerate(out_tris) if t[7] & 0x0FFF]
+    stats.update(triangles=len(out_tris), vertices=len(verts), doors=len(door_list), doors_wanted=len(doors),
+                 water=sum(1 for t in out_tris if t[6] & FLAG_WATER), cover=len(nm['cover']))
     return nm, stats
+
+
+def _seam(verts, tris_out, strip, seams, x0, y0, CS, last):
+    """Along each seamed side, the row of quads at the edge is taken out and the strip rebuilt between the row's
+    inner points and the border points: this cell's own ends of each run, the neighbour's points between (at their
+    heights), and this cell's own points where the neighbour has no edge. Each piece of the new border is then a
+    piece of the neighbour's, so the two join one to one. Returns the triangles."""
+    gone = set()
+    for side, quads in strip.items():
+        axis = 1 if side < 2 else 0                     # (the coordinate that runs along the side)
+        line = (x0, x0 + last * CS, y0, y0 + last * CS)[side]
+        # (which corners lie on the line and which inside, each pair in order along the side)
+        pick = {0: lambda q: ((q[2], q[5]), (q[3], q[4])), 1: lambda q: ((q[3], q[4]), (q[2], q[5])),
+                2: lambda q: ((q[2], q[3]), (q[5], q[4])), 3: lambda q: ((q[5], q[4]), (q[2], q[3]))}[side]
+        along = (lambda q: q[1]) if side < 2 else (lambda q: q[0])
+        # (corner quads stay as they are: the side next to it may be seamed too)
+        quads = sorted((q for q in quads if 0 < along(q) < last - 1), key=along)
+        runs, prev = [], None
+        for q in quads:
+            (l0, _l1), (n0, _n1) = pick(q)
+            if prev and along(prev) + 1 == along(q) and pick(prev)[0][1] == l0 and pick(prev)[1][1] == n0:
+                runs[-1].append(q)
+            else:
+                runs.append([q])
+            prev = q
+        edges = seams[side]
+        t_of = lambda v: verts[v][axis]
+        for run in runs:
+            L = [pick(run[0])[0][0]] + [pick(q)[0][1] for q in run]
+            I = [pick(run[0])[1][0]] + [pick(q)[1][1] for q in run]
+            ta, tb = t_of(L[0]), t_of(L[-1])
+
+            def our_z(t):
+                for a, b in zip(L, L[1:]):
+                    if t_of(a) - 1e-6 <= t <= t_of(b) + 1e-6:
+                        f = (t - t_of(a)) / max(t_of(b) - t_of(a), 1e-6)
+                        return verts[a][2] + (verts[b][2] - verts[a][2]) * f
+                return verts[L[-1]][2]
+            near = [(lo, zl, hi, zh) for lo, zl, hi, zh in edges
+                    if hi > ta + 0.5 and lo < tb - 0.5 and abs((zl + zh) / 2 - our_z(min(max((lo + hi) / 2, ta), tb))) < 48]
+            if not near:
+                continue
+            pts = []
+            for lo, zl, hi, zh in near:
+                for t, z in ((lo, zl), (hi, zh)):
+                    if ta + 0.5 < t < tb - 0.5:
+                        pts.append((t, z, None))
+            for v in L[1:-1]:
+                t = t_of(v)
+                if not any(lo + 0.5 < t < hi - 0.5 for lo, _zl, hi, _zh in near) and \
+                        not any(abs(t - p[0]) < 0.5 for p in pts):
+                    pts.append((t, verts[v][2], v))
+            pts.sort(key=lambda p: p[0])
+            O = [L[0]]
+            for t, z, v in pts:
+                if abs(t - t_of(O[-1])) < 0.5 or tb - t < 0.5:
+                    continue
+                if v is None:
+                    v = len(verts)
+                    verts.append((line, round(t, 4), round(z, 4)) if side < 2 else (round(t, 4), line, round(z, 4)))
+                O.append(v)
+            O.append(L[-1])
+            for q in run:
+                gone.update((q[6], q[6] + 1))
+            # (a zipper between the two rows: both run the same way along the side, so no triangle crosses another)
+            i = o = 0
+            while i < len(I) - 1 or o < len(O) - 1:
+                if o < len(O) - 1 and (i == len(I) - 1 or t_of(O[o + 1]) <= t_of(I[i + 1])):
+                    tri = [O[o], O[o + 1], I[i]]
+                    o += 1
+                else:
+                    tri = [O[o], I[i + 1], I[i]]
+                    i += 1
+                a, b, c = (verts[v] for v in tri)
+                if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0:
+                    tri = [tri[0], tri[2], tri[1]]
+                tris_out.append(tri)
+    return [t for n, t in enumerate(tris_out) if n not in gone]
+
+
+def _cover(verts, tris, grid, area):
+    """Cover on open edges at the foot of a wall: just outside the edge something solid rises at least COVER_MIN
+    over the floor all along it (sampled at a quarter, half and three quarters, one and two grid steps out). Never
+    along a cell's own edge outside (the next cell's navmesh carries on there)."""
+    import navgame
+    cs = grid.cs
+    for t in tris:
+        edges, height = [], 999.0
+        for k in range(3):
+            if t[3 + k] != -1:
+                continue
+            a, b = verts[t[k]], verts[t[(k + 1) % 3]]
+            if area:
+                x0, y0, size = area
+                if (abs(a[0] - b[0]) < 0.5 and (abs(a[0] - x0) < 0.5 or abs(a[0] - x0 - size) < 0.5)) or \
+                        (abs(a[1] - b[1]) < 0.5 and (abs(a[1] - y0) < 0.5 or abs(a[1] - y0 - size) < 0.5)):
+                    continue
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            ln = math.hypot(dx, dy)
+            if ln < 1e-3:
+                continue
+            nx, ny = dy / ln, -dx / ln              # (outwards: the triangle lies to the left, wound counter-clockwise)
+            hs = []
+            for f in (0.25, 0.5, 0.75):
+                # (one and two grid steps out: the edge stands back from the wall by the erosion)
+                pz = a[2] + (b[2] - a[2]) * f
+                sol = [z - pz for step in (1, 2) for z in grid.solid.get(grid.col(a[0] + dx * f + nx * cs * step,
+                                                                                    a[1] + dy * f + ny * cs * step), ())
+                       if pz + CLIMB < z <= pz + 400]
+                hs.append(max(sol) if sol else 0)
+            h = min(hs)
+            if h >= COVER_MIN:
+                edges.append(k)
+                height = min(height, h)
+        if edges:
+            navgame.set_cover(t, edges, height / 16.0)
 
 
 def lay_grid(nm):

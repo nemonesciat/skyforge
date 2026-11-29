@@ -9,6 +9,7 @@ import zipfile
 import bsawrite
 import gamedata
 import home
+import hostos
 import tes4
 import vmad
 
@@ -71,8 +72,8 @@ def files(data_dir, name, scripts, assets=()):
     stem = os.path.splitext(name)[0]
     out = [(os.path.join(data_dir, name), name)]
     for a in assets:
-        p = os.path.join(data_dir, *a.split('\\'))
-        if os.path.isfile(p):
+        p = hostos.ci_path(data_dir, a)          # (records name them in lower case: Linux tells case apart)
+        if p and os.path.isfile(p):
             out.append((p, a.replace('\\', '/')))
     seq = os.path.join(data_dir, 'SEQ', stem + '.seq')
     if os.path.isfile(seq):
@@ -85,8 +86,8 @@ def files(data_dir, name, scripts, assets=()):
     for s in scripts:
         for folder, arc in (('Scripts', 'Scripts/%s.pex'), (os.path.join('Source', 'Scripts'), 'Source/Scripts/%s.psc')):
             ext = '.pex' if arc.endswith('.pex') else '.psc'
-            p = os.path.join(data_dir, folder, s + ext)
-            if os.path.isfile(p):
+            p = hostos.ci_path(data_dir, os.path.join(folder, s + ext))
+            if p and os.path.isfile(p):
                 out.append((p, arc % s))
     return out
 

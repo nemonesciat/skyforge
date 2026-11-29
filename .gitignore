@@ -10,6 +10,7 @@ logs/
 skyforge_settings.json
 skyforge_running.json
 packaging/out/
+packaging/out-linux/
 recovery.json
 recovery.json.tmp
 play-restore.json

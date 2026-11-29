@@ -45,6 +45,7 @@ import mcpserver
 import voice
 import pngio
 import home
+import hostos
 import land
 import nif
 import outside
@@ -98,7 +99,7 @@ OBJECT_TREE = [
 # ---------- File > Data ----------
 
 def plugins_txt_path():
-    return os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Skyrim Special Edition', 'plugins.txt')
+    return playtest.plugins_txt()           # (Linux: inside the game's Proton prefix)
 
 
 def plugins_txt():
@@ -180,7 +181,7 @@ def plugin_path(name, lo='current'):
 def source_summary():
     lo = LOADOUT or current_loadout()
     return {'mo2': lo.summary() if lo else None, 'choices': mo2.choices(), 'under_mo2': mo2.under_mo2(),
-            'chosen': source_choice()}
+            'chosen': source_choice(), 'note': mo2.unavailable()}
 
 
 def data_files(data_dir, lo='current'):
@@ -1819,7 +1820,7 @@ def npc_dialogue(key):
                                     'voiced': sorted(int(n) for n in voiced)})
     name = _rec_name(_rfid(npc))
     return {'npc': npc, 'name': name, 'topics': list(topics.values()), 'female': _is_female(npc),
-            'lips': bool(voice.lip_tool(os.path.dirname(GD.data_dir)))}
+            'lips': bool(voice.lip_tool(os.path.dirname(GD.data_dir))), 'speech': hostos.speech_label()}
 
 
 def _is_female(npc):
@@ -1874,7 +1875,7 @@ def voice_set(body):
             if not text.strip():
                 raise ValueError('That line has no words to speak yet.')
             voice.speak(text, path, female=bool(body.get('female')))
-            label = 'Voice a line (Windows\' voice)'
+            label = 'Voice a line (%s)' % (hostos.speech_label() or 'speech')
         voices[str(n)] = path
     if voices:
         entry['_voice'] = voices
@@ -3263,6 +3264,9 @@ def main():
 def open_window(url):
     """Skyforge in a window of its own, as MWWS opens (Edge's app mode: no tabs or address bar, 1440 x 900), else
     in the browser."""
+    if not hostos.windows():                # (Linux: a Chromium-family --app window, else xdg-open)
+        hostos.open_window(url)
+        return
     for base in (os.environ.get('ProgramFiles(x86)'), os.environ.get('ProgramFiles'), os.environ.get('LOCALAPPDATA')):
         edge = os.path.join(base or '', 'Microsoft', 'Edge', 'Application', 'msedge.exe')
         if base and os.path.isfile(edge):

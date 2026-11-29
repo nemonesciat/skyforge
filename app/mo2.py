@@ -21,6 +21,7 @@ import time
 import bsa
 import gamedata
 import home
+import hostos
 import tes4
 
 GAME_NAMES = ('skyrim special edition', 'skyrimse', 'skyrim se', 'skyrim anniversary edition', 'skyrim vr')
@@ -43,7 +44,18 @@ def under_mo2():
         return False
 
 
+def unavailable():
+    """Why MO2 profiles aren't offered here, or '' (Windows). MO2 is a Windows program: on Linux it runs inside a Wine
+    prefix of its own with Windows paths in its files, which Skyforge doesn't follow."""
+    if hostos.windows():
+        return ''
+    return ('Mod Organizer 2 isn\'t read on Linux: Skyforge works on the game\'s Data folder (mods installed into '
+            'Data are seen as they are).')
+
+
 def mo2_running():
+    if not hostos.windows():
+        return hostos.running('ModOrganizer.exe')
     try:
         out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq ModOrganizer.exe', '/NH'], capture_output=True, text=True,
                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), timeout=10).stdout
@@ -131,8 +143,10 @@ class Instance:
 def find_instances(extra=()):
     """[Instance] for Skyrim SE: the usual places, the folders MO2's link handler knows, and the ones given."""
     folders, seen, out = [], set(), []
+    if not hostos.windows() and not extra:          # (unavailable(): nothing looked for on Linux)
+        return []
     root = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'ModOrganizer')
-    if os.path.isdir(root):
+    if hostos.windows() and os.path.isdir(root):
         folders += [os.path.join(root, d) for d in sorted(os.listdir(root))]
         handler = read_ini(os.path.join(root, 'nxmhandler.ini')).get('handlers', {})
         folders += [os.path.dirname(v) for k, v in handler.items() if k.endswith('executable')]

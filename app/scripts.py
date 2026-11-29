@@ -17,6 +17,7 @@ import zipfile
 
 import gamedata
 import home
+import hostos
 
 NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]{0,127}$')
 ZIP_DIR = 'Source/Scripts/'
@@ -31,6 +32,10 @@ class ScriptError(ValueError):
 def where(data_dir=None):
     d = data_dir or gamedata.find_data_dir()
     game = os.path.dirname(d)
+    if not hostos.windows():                # (Linux tells case apart: each folder as it's spelt on disk)
+        return {'data': d, 'game': game, 'compiler': hostos.ci_join(game, 'Papyrus Compiler/PapyrusCompiler.exe'),
+                'zip': hostos.ci_join(d, 'Scripts.zip'), 'source': hostos.ci_join(d, 'Source/Scripts'),
+                'skse': hostos.ci_join(d, 'Scripts/Source'), 'out': hostos.ci_join(d, 'Scripts')}
     return {'data': d, 'game': game,
             'compiler': os.path.join(game, 'Papyrus Compiler', 'PapyrusCompiler.exe'),
             'zip': os.path.join(d, 'Scripts.zip'),
@@ -52,7 +57,7 @@ def status(data_dir=None):
     names = _zip_names(w)
     have = os.path.isdir(w['source']) and sum(1 for f in os.listdir(w['source']) if f.lower().endswith('.psc'))
     flags = os.path.isfile(os.path.join(w['source'], 'TESV_Papyrus_Flags.flg'))
-    return {'compiler': os.path.isfile(w['compiler']), 'zip': bool(names), 'in_zip': len(names),
+    return {'compiler': os.path.isfile(w['compiler']) and hostos.can_run_windows(w['data']), 'zip': bool(names), 'in_zip': len(names),
             'unpacked': bool(flags), 'sources': have or 0, 'source_dir': w['source']}
 
 
@@ -209,11 +214,19 @@ def ready(data_dir=None, extra_imports=()):
     w = where(data_dir)
     if not os.path.isfile(w['compiler']):
         raise ScriptError('The Papyrus compiler isn\'t there (%s): install the Creation Kit.' % w['compiler'])
+    if not hostos.can_run_windows(w['data']):
+        raise ScriptError('The Papyrus compiler is a Windows program and there\'s no Proton or Wine here to run it.')
     imp = list(extra_imports) + imports(w)
     if not any(os.path.isfile(os.path.join(d, 'TESV_Papyrus_Flags.flg')) for d in imp):
         raise ScriptError('The game\'s script sources aren\'t unpacked yet: they are needed to compile (Scripts panel, '
                           'Unpack the game\'s sources).')
     return imp
+
+
+def compiler_args(name, imp, out):
+    """The compiler's arguments; folders as the program sees them (Z:\\… under Wine)."""
+    return [name + '.psc', '-f=TESV_Papyrus_Flags.flg', '-i=' + ';'.join(hostos.win_path(d) for d in imp),
+            '-o=' + hostos.win_path(out)]
 
 
 def compile(name, data_dir=None, extra_imports=(), out_dir=None, timeout=180):
@@ -225,18 +238,25 @@ def compile(name, data_dir=None, extra_imports=(), out_dir=None, timeout=180):
     imp = ready(data_dir, extra_imports)
     tmp = tempfile.mkdtemp(prefix='skyforge-pex-')
     try:
-        cmd = [w['compiler'], name + '.psc', '-f=TESV_Papyrus_Flags.flg', '-i=' + ';'.join(imp), '-o=' + tmp]
         try:
-            run = subprocess.run(cmd, cwd=w['game'], capture_output=True, text=True, timeout=timeout,
-                                 creationflags=NO_WINDOW)
+            if hostos.windows():
+                cmd = [w['compiler'], name + '.psc', '-f=TESV_Papyrus_Flags.flg', '-i=' + ';'.join(imp), '-o=' + tmp]
+                run = subprocess.run(cmd, cwd=w['game'], capture_output=True, text=True, timeout=timeout,
+                                     creationflags=NO_WINDOW)
+            else:                           # (through Proton or Wine: folders as Z:\ paths)
+                run = hostos.run_windows(w['compiler'], compiler_args(name, imp, tmp), data_dir=w['data'],
+                                         cwd=w['game'], capture_output=True, text=True, errors='replace',
+                                         timeout=timeout, stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             raise ScriptError('The compiler took longer than %d seconds and was stopped.' % timeout)
+        except hostos.NoRunner as e:
+            raise ScriptError(str(e))
         log = (run.stdout or '') + (run.stderr or '')
         errors = []
         for ln in log.splitlines():
             m = ERROR.match(ln.strip())
             if m:
-                errors.append({'file': os.path.basename(m.group(1)), 'line': int(m.group(2)), 'col': int(m.group(3)),
+                errors.append({'file': re.split(r'[\\/]', m.group(1))[-1], 'line': int(m.group(2)), 'col': int(m.group(3)),
                                'text': m.group(4)})
         made = os.path.join(tmp, name + '.pex')
         if not os.path.isfile(made):

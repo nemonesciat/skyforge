@@ -32,6 +32,7 @@ import edits
 import espwrite
 import gamedata
 import home
+import hostos
 
 PLAY_PLUGIN = 'Skyforge Play.esp'
 BAT = 'skyforgeplay.txt'
@@ -49,14 +50,20 @@ class CantPlay(ValueError):
 # ---------- where things are ----------
 
 def ini_path():
+    if not hostos.windows():                # (Linux: inside the game's Proton prefix, hostos.my_games)
+        return hostos.ci_join(hostos.my_games(), 'Skyrim.ini')
     return os.path.join(os.path.expanduser('~'), 'Documents', 'My Games', 'Skyrim Special Edition', 'Skyrim.ini')
 
 
 def saves_dir():
+    if not hostos.windows():
+        return hostos.ci_join(os.path.dirname(ini_path()), 'Saves')
     return os.path.join(os.path.dirname(ini_path()), 'Saves')
 
 
 def plugins_txt():
+    if not hostos.windows():
+        return hostos.ci_join(hostos.local_appdata(), 'Skyrim Special Edition/plugins.txt')
     return os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Skyrim Special Edition', 'plugins.txt')
 
 
@@ -66,6 +73,8 @@ def game_dir(data_dir):
 
 def exe_version(path):
     """(major, minor, build, private) of a Windows program's file version, or None."""
+    if not hostos.windows():                # (no version.dll: read from the file itself)
+        return hostos.pe_version(path)
     try:
         v = ctypes.windll.version
         size = v.GetFileVersionInfoSizeW(path, None)
@@ -97,12 +106,49 @@ def skse(gdir):
 
 
 def game_running():
+    if not hostos.windows():                # (Linux: /proc, the Proton process named SkyrimSE.exe)
+        return hostos.running(EXE)
     try:
         out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq ' + EXE, '/NH'], capture_output=True, text=True,
                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), timeout=10).stdout
         return EXE.lower() in out.lower()
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+def launch_plan(gdir, data_dir=None):
+    """How the game would be started, without starting it: ('skse', command, environment) | ('steam', command or
+    None, why SKSE isn't used). Windows: SKSE's loader, else the steam:// link. Linux: SKSE's loader through the game's
+    Proton, else `steam -applaunch 489830`."""
+    loader, why = skse(gdir)
+    if loader:
+        if hostos.windows():
+            return 'skse', [loader], None
+        r = hostos.windows_runner(data_dir)
+        if r and r[2] == 'Proton':
+            return 'skse', r[0] + [loader], dict(os.environ, **r[1])
+        why = 'SKSE needs Proton to start it here'
+    if hostos.windows():
+        return 'steam', None, why
+    return 'steam', hostos.steam_command(gamedata.STEAM_APP), why
+
+
+def launch(gdir, data_dir=None):
+    """Start the game (see launch_plan). Returns how, for the page: 'SKSE' or 'Steam (why not SKSE)'."""
+    how, cmd, extra = launch_plan(gdir, data_dir)
+    if how == 'skse':
+        if hostos.windows():
+            subprocess.Popen(cmd, cwd=gdir, creationflags=getattr(subprocess, 'DETACHED_PROCESS', 0))
+        else:
+            hostos.detached(cmd, cwd=gdir, env=extra)
+        return 'SKSE'
+    if hostos.windows():
+        os.startfile('steam://rungameid/%d' % gamedata.STEAM_APP)
+    elif cmd:
+        hostos.detached(cmd)
+    else:
+        raise CantPlay('Steam wasn\'t found (no steam or xdg-open command): Play here starts the game through it.')
+    return 'Steam' + (' (%s)' % extra if extra else '')
 
 
 # ---------- saved characters ----------
@@ -353,7 +399,7 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
     try:
         on = [active] if active and os.path.exists(os.path.join(data_dir, active)) else []
         command = ''
-        seq = os.path.join(data_dir, 'SEQ', os.path.splitext(PLAY_PLUGIN)[0] + '.seq')
+        seq = hostos.ci_join(data_dir, os.path.join('SEQ', os.path.splitext(PLAY_PLUGIN)[0] + '.seq'))
         if mode != 'here' and unsaved:
             play_plugin(gd, data_dir, unsaved=unsaved)
             made.append(os.path.join(data_dir, PLAY_PLUGIN))
@@ -376,7 +422,7 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
         # checks once sat above the start lines and swallowed them: no voice folder, no start cell; 28 Nov 2026)
         if os.path.exists(seq):
             made.append(seq)
-        voice = os.path.join(data_dir, 'Sound', 'Voice', PLAY_PLUGIN)
+        voice = hostos.ci_join(data_dir, os.path.join('Sound', 'Voice', PLAY_PLUGIN))
         if os.path.isdir(voice):
             made.append(voice)
         with open(RESTORE, encoding='utf-8') as f:
@@ -387,13 +433,7 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
         _set_plugins(on)
         if command:
             _set_ini(command)
-        loader, why = skse(gdir)
-        if loader:
-            subprocess.Popen([loader], cwd=gdir, creationflags=getattr(subprocess, 'DETACHED_PROCESS', 0))
-            via = 'SKSE'
-        else:
-            os.startfile('steam://rungameid/%d' % gamedata.STEAM_APP)
-            via = 'Steam' + (' (%s)' % why if why else '')
+        via = launch(gdir, data_dir)
     except Exception:
         restore()
         raise

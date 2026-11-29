@@ -7,6 +7,7 @@ import struct
 import threading
 
 import bsa
+import hostos
 import strings
 import tes4
 
@@ -51,6 +52,8 @@ def _registry(hive, key, value):
 
 def _steam_libraries():
     """Every Steam library folder: Steam's own folder, wherever Windows says it is, and the others its list names."""
+    if not hostos.windows():                # (Linux: ~/.steam, ~/.local/share/Steam… and their libraryfolders.vdf)
+        return hostos.steam_libraries()
     # (the usual places first, spelt as they always were; the registry writes Steam's path in lower case)
     roots = list(_STEAM_USUAL) + [_registry(*k) for k in _STEAM_KEYS]
     out = []
@@ -166,7 +169,7 @@ class GameData:
         if not self.data_dir:
             raise FileNotFoundError('Skyrim Special Edition Data folder not found (set SKYFORGE_DATA)')
         names = plugins or official_plugins(self.data_dir)
-        self.lang = strings.language()
+        self.lang = strings.language(hostos.my_games(self.data_dir))
         self._strings = {}      # plugin index -> strings.Strings, for localized plugins
         self.plugins = [tes4.PluginFile(n if os.path.isabs(n) else os.path.join(self.data_dir, n)) for n in names]
         # (by file name: a plugin loaded from elsewhere, like an opened mod's copy, is still known by its name)
@@ -449,6 +452,9 @@ class GameData:
         """The loose file the game would use for a path under Data, or None."""
         if self.view:
             return self.view.path(rel)
+        if not hostos.windows():            # (rel is 'meshes\\x.nif', lower case: Linux tells case apart)
+            p = hostos.ci_path(self.data_dir, rel)
+            return p if p and os.path.isfile(p) else None
         p = os.path.join(self.data_dir, rel)
         return p if os.path.isfile(p) else None
 
@@ -473,7 +479,7 @@ class GameData:
                 found.update(f[7:] for f in a.files if f.startswith('meshes\\') and f.endswith('.nif'))
             if self.view:
                 found.update(rel[7:] for rel, _p in self.view.under('meshes') if rel.endswith('.nif'))
-            root = os.path.join(self.data_dir, 'meshes')
+            root = hostos.ci_join(self.data_dir, 'meshes')
             for d, _dirs, files in os.walk(root) if not self.view else ():
                 for f in files:
                     if f.lower().endswith('.nif'):

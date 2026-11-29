@@ -671,7 +671,10 @@ async function saveAs(){
     const r = await post('/api/save', {as: true, name});
     if (r.error){ fail('Not saved: ' + r.error); return; }
     S.lastSave = r;
-    toast('Saved as ' + r.active, 'ok');
+    const n = (r.scripts_copied || []).length;
+    toast('Saved as ' + r.active + (n ? ` (${n} script file${n === 1 ? '' : 's'} copied beside it)` : '') +
+      (r.mo2 ? `. In MO2 it's the mod "${r.mo2.mod}", switched on in ${r.mo2.profile}` : ''), 'ok', r.mo2 ? 9000 : 4000);
+    if (r.warnings && r.warnings.length) toast(r.warnings.join(' '), 'warn', 9000);
     if (S.openCell && S.openCell.startsWith('+C') && r.places && r.places[S.openCell]){ S.reopenAfterLoad = r.places[S.openCell]; return; }
     S.reopenAfterLoad = S.openCell;
   });

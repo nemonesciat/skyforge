@@ -1916,8 +1916,28 @@ def test_mo2_scripts():
         assert 'scripts\\qf_skyforgemo2quest.pex' in a.files, list(a.files)
         a.close()
         z.close()
+        # Save as into a mod of its own: the scripts it names go along (the old mod keeps its copies)
+        lo2 = mo2.open_loadout(inst, 'Main')
+        g2 = gamedata.GameData(data, [os.path.join(data, 'Skyrim.esm'), os.path.join(data, 'Update.esm'),
+                                      lo2.plugin_path('SkyforgeScripted.esp')])
+        g2.view = lo2
+        server.GD, server.ED, server.LOADOUT, server.ACTIVE, server.NEW_NAME = g2, edits.Edits(), lo2, 'SkyforgeScripted.esp', None
+        try:
+            got = server.save_as({'name': 'SkyforgeScripted2.esp'})
+        finally:
+            for p_ in g2.plugins:
+                p_.close()
+        two = os.path.join(mods, 'SkyforgeScripted2')
+        want = {os.path.join('Scripts', 'QF_SkyforgeMO2Quest.pex'), os.path.join('Source', 'Scripts', 'QF_SkyforgeMO2Quest.psc')}
+        assert want <= set(got['scripts_copied']) and got['mo2']['mod'] == 'SkyforgeScripted2', got
+        assert all(os.path.isfile(os.path.join(two, f)) and os.path.isfile(os.path.join(own, f)) for f in want)
+        assert os.path.isfile(os.path.join(two, 'SkyforgeScripted2.esp'))
+        packed = release.pack(two, 'SkyforgeScripted2.esp', out_dir=os.path.join(out, 'rel2'))
+        assert 'QF_SkyforgeMO2Quest' not in packed['missing_scripts'], packed
+        assert scripts.carry(['QF_SkyforgeMO2Quest'], own, two) == []          # (again: the same files, nothing to do)
         # no plugin named yet: MO2's overwrite, as MO2 keeps what a program it ran wrote
-        server.NEW_NAME = None
+        server.ACTIVE = server.NEW_NAME = None
+        server.LOADOUT = lo
         assert scripts.where()['out'] == os.path.join(inst, 'overwrite', 'Scripts')
         assert snap() == before, 'something was written into the real Data folder'
     finally:

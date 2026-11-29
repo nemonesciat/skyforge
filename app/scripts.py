@@ -202,6 +202,36 @@ def _backup(path, sub):
     shutil.copy2(path, os.path.join(d, '%s-%s%s' % (base, time.strftime('%Y%m%d-%H%M%S'), ext)))
 
 
+def carry(names, src_root, dst_root):
+    """A plugin saved as another into a folder of its own (Save as through MO2): the scripts it names that sit in its
+    old folder (Scripts\\<name>.pex, Source\\Scripts\\<name>.psc) copied beside the new one, so it plays and packs
+    the same. The old ones stay (the old plugin still uses them); a different file already there goes to backups
+    first. Returns the copied files' paths under dst_root."""
+    if os.path.normcase(os.path.abspath(src_root)) == os.path.normcase(os.path.abspath(dst_root)):
+        return []
+    out = []
+    for name in names:
+        if not NAME.match(name or ''):
+            continue
+        for sub, ext, kind in (('Scripts', '.pex', 'pex'), (os.path.join('Source', 'Scripts'), '.psc', 'source')):
+            src = hostos.ci_path(src_root, os.path.join(sub, name + ext))
+            if not (src and os.path.isfile(src)):
+                continue
+            d = os.path.join(dst_root, sub)
+            dst = os.path.join(d, os.path.basename(src))
+            old = next((os.path.join(d, f) for f in os.listdir(d) if f.lower() == os.path.basename(src).lower()), None) \
+                if os.path.isdir(d) else None
+            if old:
+                if open(old, 'rb').read() == open(src, 'rb').read():
+                    continue
+                _backup(old, kind)
+                os.remove(old)
+            os.makedirs(d, exist_ok=True)
+            shutil.copy2(src, dst)
+            out.append(os.path.join(sub, os.path.basename(src)))
+    return out
+
+
 def save(name, text, data_dir=None, folder=None, place=None):
     """A script's source saved into Data\\Source\\Scripts (the old one, if any, to backups\\scripts\\source first).
     Its first line has to name it: Papyrus wants 'Scriptname <file name>'."""

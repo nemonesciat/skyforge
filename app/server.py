@@ -1101,6 +1101,11 @@ def save_as(body):
         shutil.copy2(old_path, new_path)            # (the new file: the old one with the edits)
     finally:
         os.replace(keep, old_path)                  # (the old one exactly as it was)
+    # (into a folder of its own, through MO2: the scripts it names that sat beside the old one go along)
+    try:
+        got['scripts_copied'] = scripts.carry(release.summary(new_dir, new)['scripts'], os.path.dirname(old_path), new_dir)
+    except (OSError, ValueError) as e:
+        got['warnings'] = list(got.get('warnings') or []) + ['Its scripts weren\'t copied beside it: %s' % e]
     if new_mod:
         got['mo2'] = {'mod': os.path.basename(new_mod), 'profile': LOADOUT.title, 'lists_backup': mo2.list_mod(LOADOUT, new_mod, new)}
     loaded = [new if fname(i).lower() == low else fname(i) for i in range(len(GD.plugins))]

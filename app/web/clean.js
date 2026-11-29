@@ -7,6 +7,9 @@ const CLEAN_KINDS = [
   ['udr', 'Deleted references', 'Brought back initially disabled and sunk to z −30000, as xEdit does: the same in game, but mods and scripts that touch them no longer crash it.'],
   ['navm', 'Deleted navmeshes', 'Put back as the master has them (the deletion is dropped): the game crashes on a navmesh that\'s gone. If the plugin made its own navmesh there, the two overlap: look at the cell in the Creation Kit after.'],
 ];
+const CLEAN_KEEP_ITM = {
+  'unofficial skyrim special edition patch.esp': 'Don\'t clean these: the Unofficial Patch keeps them on purpose (putting a record back as its master has it, over a later official file\'s change), and LOOT says to leave them. Left unticked.',
+};
 function cleanRows(rows){
   const shown = rows.slice(0, 200);
   return `<div class="cln-list">${shown.map(r => `<div class="cln-r" title="${esc(r.note || '')}"><a class="mono" data-go="${esc(r.key)}">${esc(r.key)}</a>` +
@@ -21,11 +24,14 @@ async function cleanDialog(plugin, focus){
   body.className = 'cln';
   const n = {itm: c.itm.length, udr: c.udr.length, navm: c.navm.length};
   const nothing = !n.itm && !n.udr && !n.navm;
+  // (plugins whose records identical to the master are there on purpose: LOOT says not to clean them; left unticked)
+  const keep = CLEAN_KEEP_ITM[c.plugin.toLowerCase()];
   body.innerHTML = `<div class="kv"><span>Plugin</span><span><select class="cln-p">${c.choices.map(x => `<option${x.toLowerCase() === c.plugin.toLowerCase() ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></span>` +
     `<span>Records</span><span>${c.records.toLocaleString()}</span></div>` +
     (nothing ? `<p class="cln-ok">${icon('check')} Nothing to clean: no records identical to their master, nothing deleted outright.</p>` :
       CLEAN_KINDS.map(([k, title, what]) => !n[k] ? '' :
-        `<details class="cln-k"${k === focus || (!focus && k !== 'navm') ? ' open' : ''}><summary><label><input type="checkbox" class="cln-c" data-k="${k}"${k !== 'navm' || focus === 'navm' ? ' checked' : ''}> ${title} <em>${n[k]}</em></label></summary>` +
+        `<details class="cln-k"${k === focus || (!focus && k !== 'navm') ? ' open' : ''}><summary><label><input type="checkbox" class="cln-c" data-k="${k}"${(k !== 'navm' || focus === 'navm') && !(k === 'itm' && keep) ? ' checked' : ''}> ${title} <em>${n[k]}</em></label></summary>` +
+        (k === 'itm' && keep ? `<p class="note cln-keep">${icon('warn')} ${keep}</p>` : '') +
         `<p class="note">${what}</p>${cleanRows(c[k])}</details>`).join('')) +
     (c.skipped.length ? `<p class="note">${icon('warn')} ${c.skipped.length} deleted reference${c.skipped.length === 1 ? '' : 's'} can't be brought back (no base or place to read): left as they are.</p>` : '') +
     (c.unsaved && !nothing ? `<p class="note">${icon('warn')} There are unsaved changes: Save first (cleaning loads the game again after).</p>` : '') +

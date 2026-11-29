@@ -801,3 +801,4 @@ table.ver td.win{font-weight:600}
 .fm-r:hover{background:var(--hover)}
 .fm-r b{font-weight:500;flex:1}
 .fm-r span{color:var(--muted);font-size:11.5px}
+.cln-keep{color:var(--gold)}

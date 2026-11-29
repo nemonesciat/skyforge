@@ -2200,6 +2200,132 @@ def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 
 
+SOUND_TYPES = ('SNDR', 'MUST', 'SOPM', 'SNCT')
+
+
+def test_sound_records_lay_back():
+    """Every sound descriptor, music track, output model and sound category of the game's own plugins lays back byte
+    for byte (its shown values laid over it give the same fields) and copies."""
+    import fidmap
+    import schema
+    data = game().data_dir
+    seen = {}
+
+    def back(x):
+        return [k for k, _n in x['value']] if x['kind'] == 'fids' else x['value']
+    for name in gamedata.official_plugins(data):
+        p = tes4.PluginFile(os.path.join(data, name))
+        try:
+            for rec, _grp in p.walk():
+                if rec.tag not in SOUND_TYPES or rec.flags & tes4.DELETED:
+                    continue
+                fields = list(tes4.iter_subrecords(p.data(rec)))
+                text = lambda t, b: ('L%d' % struct.unpack('<I', b)[0]) if p.localized and len(b) == 4 else tes4.zstr(b)
+                shown = schema.decode(rec.tag, fields, lambda v: '', lambda v: '%08X' % v, text)
+                got = schema.apply(rec.tag, fields, {x['path']: back(x) for x in shown}, lambda k: int(k, 16) if k else 0,
+                                   lambda t: struct.pack('<I', int(t[1:])) if t.startswith('L') else t.encode('cp1252') + b'\0')
+                assert got == fields, (name, rec.tag, hex(rec.formid), [(a, b) for a, b in zip(got, fields) if a != b][:2] or (len(got), len(fields)))
+                for t, b in fields:
+                    fidmap.field(rec.tag, t, b, lambda v: v, None)
+                seen[rec.tag] = seen.get(rec.tag, 0) + 1
+        finally:
+            p.close()
+    assert all(seen.get(t) for t in SOUND_TYPES), seen
+    print('    %s' % ', '.join('%d %s' % (seen[t], t) for t in SOUND_TYPES))
+
+
+def _tone_wav(secs=0.5, rate=44100, ch=1):
+    import math
+    n = int(rate * secs)
+    frames = b''.join(struct.pack('<h', int(6000 * math.sin(i * 523.25 * 2 * math.pi / rate))) * ch for i in range(n))
+    return struct.pack('<4sI4s4sIHHIIHH4sI', b'RIFF', 36 + len(frames), b'WAVE', b'fmt ', 16, 1, ch, rate, rate * ch * 2,
+                       ch * 2, 16, b'data', len(frames)) + frames
+
+
+def test_sound_import():
+    """A sound (with its marker) and a music track brought in from .wav files (one Undo each), heard before Save, saved
+    into a temporary folder: the records read back naming their files, the files are in the plugin's own folders
+    (.xwm when the Creation Kit's xwmaencode is there), and Get ready to share packs them into the plugin's archive,
+    uncompressed. A file Skyforge didn't make is never written over; a file that's no sound is refused."""
+    import base64
+    import tempfile
+    import zipfile
+    import edits
+    import espwrite
+    import home
+    import release
+    import server
+    import sound
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.HOME, home.BACKUPS = out, os.path.join(out, 'backups')
+    server.GD, server.ED, server.ACTIVE, server.NEW_NAME = g, edits.Edits(), None, 'SoundTest.esp'
+    tool = sound.encoder(os.path.dirname(g.data_dir))
+    wav = _tone_wav()
+    got = server.sound_import({'kind': 'sound', 'name': 'My Bell.wav', 'data': base64.b64encode(wav).decode(),
+                               'loop': True, 'marker': True})
+    assert len(got['keys']) == 2 and server.ED.undo[-1][0] == 'New sound from My Bell.wav', got
+    assert got['xwm'] == bool(tool) and got['file'] == 'Sound\\FX\\SoundTest\\My_Bell.' + ('xwm' if tool else 'wav')
+    assert server.sound_hear(got['key']) == wav and server.sound_hear(got['keys'][1]) == wav   # (the marker plays its sound)
+    music = server.sound_import({'kind': 'music', 'name': 'Theme.wav', 'data': base64.b64encode(_tone_wav(1.0, ch=2)).decode()})
+    assert music['file'].startswith('Music\\SoundTest\\Theme.')
+    try:
+        server.sound_import({'kind': 'sound', 'name': 'x.wav', 'data': base64.b64encode(b'not a sound at all' * 4).decode()})
+        raise AssertionError('a file that is no sound was taken')
+    except sound.SoundError:
+        pass
+    plain = {p['path']: p['value'] for p in server.record_plain(got['key'])}
+    assert plain['ANAM'] == 'Data\\' + got['file'] and plain['LNAM.looping'] == 8, plain
+    w = espwrite.Writer(g, server.ED, 'SoundTest.esp', out)
+    res = w.write()
+    assert res['sounds'] == 2, res
+    for rel, kind in ((got['file'], 'sound'), (music['file'], 'music')):
+        b = open(os.path.join(out, *rel.split('\\')), 'rb').read()
+        assert b[8:12] == (b'XWMA' if tool else b'WAVE'), (rel, b[:12])
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'SoundTest.esp')])
+    try:
+        mine = len(g2.plugins) - 1
+        by = {}
+        for f, (i, rec) in g2.forms.items():
+            if i == mine:
+                by[rec.tag] = (f, g2.fields(f))
+        sndr, soun, must = by['SNDR'], by['SOUN'], by['MUST']
+        assert tes4.zstr(sndr[1]['ANAM']) == 'Data\\' + got['file'] and sndr[1]['LNAM'][1] == 8
+        assert struct.unpack('<I', soun[1]['SDSC'])[0] & 0xFFFFFF == sndr[0] & 0xFFFFFF
+        assert tes4.zstr(must[1]['ANAM']) == 'Data\\' + music['file']
+        assert tes4.zstr(sndr[1]['EDID']) == 'My_Bell' and tes4.zstr(soun[1]['EDID']) == 'My_BellMarker'
+    finally:
+        for x in g2.plugins:
+            x.close()
+    # Get ready to share: both files in the plugin's archive, stored as they are (the game plays no compressed sound)
+    rel_dir = os.path.join(out, 'rel')
+    packed = release.pack(out, 'SoundTest.esp', out_dir=rel_dir)
+    assert not packed['missing_sounds'], packed
+    want = {got['file'].replace('\\', '/').lower(), music['file'].replace('\\', '/').lower()}
+    assert want <= {a.lower() for a in packed['archived']}, packed['archived']
+    z = zipfile.ZipFile(packed['zip'])
+    bsa_path = os.path.join(out, 'SoundTest.bsa')
+    open(bsa_path, 'wb').write(z.read('SoundTest.bsa'))
+    z.close()
+    a = bsa.Archive(bsa_path)
+    try:
+        for name in want:
+            n = name.replace('/', '\\')
+            assert n in a.files and not a.files[n][2], (n, a.files.get(n))
+            assert a.read(n) == open(os.path.join(out, *name.split('/')), 'rb').read()
+    finally:
+        a.close()
+    # a file that's there but isn't Skyforge's is left alone
+    foreign = os.path.join(out, 'Sound', 'FX', 'SoundTest', 'Theirs.wav')
+    open(foreign, 'wb').write(b'theirs')
+    warn = []
+    assert sound.write_files(out, [{'src': os.path.join(out, *got['file'].split('\\')), 'file': 'Sound\\FX\\SoundTest\\Theirs.wav'}], warn) == 0
+    assert open(foreign, 'rb').read() == b'theirs' and warn
+    assert sound.free_name(out, 'sound', 'SoundTest.esp', 'Theirs', 'wav') == 'Sound\\FX\\SoundTest\\Theirs_2.wav'
+    if not tool:
+        print('    (no xwmaencode here: .xwm not checked)')
+
+
 def main():
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

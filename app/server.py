@@ -43,6 +43,7 @@ import navmesh
 import navgen
 import mcpserver
 import voice
+import sound
 import pngio
 import home
 import land
@@ -71,6 +72,7 @@ OBJECT_TREE = [
                 ('Perk', 'PERK'), ('Body Part Data', 'BPTD'), ('Leveled Character', 'LVLN'),
                 ('Idle Animation', 'IDLE')]),
     ('Audio', [('Sound Descriptor', 'SNDR'), ('Sound Marker', 'SOUN'), ('Music Type', 'MUSC'),
+               ('Music Track', 'MUST'), ('Sound Category', 'SNCT'), ('Sound Output Model', 'SOPM'),
                ('Acoustic Space', 'ASPC')]),
     ('Character', [('Quest', 'QUST'), ('Dialogue Branch', 'DLBR'), ('Scene', 'SCEN'), ('Topic', 'DIAL'),
                    ('Relationship', 'RELA'), ('Association Type', 'ASTP'), ('Voice Type', 'VTYP'),
@@ -1884,6 +1886,124 @@ def voice_set(body):
     return {'edits': ED.summary(), 'voiced': sorted(int(k) for k in voices)}
 
 
+def _sound_template(rtype, tags, ok=lambda f: True):
+    """A record of the game's own (Skyrim.esm) with exactly these fields, to make a new one from."""
+    by, _w = _types()
+    for f in by.get(rtype, []):
+        i, rec = GD.forms[f]
+        if i == 0 and [t for t, _b in tes4.iter_subrecords(GD.plugins[i].data(rec))] == tags and ok(f):
+            return GD.key(f)
+    raise ValueError('No %s of the game\'s to start from.' % rtype)
+
+
+def sound_import(body):
+    """New sound from a file / New music track from a file ({kind: 'sound' | 'music', name: the file's name, data:
+    base64, edid, loop, marker: a sound marker too, to place it}). The file is kept in cache/sound-src (made .xwm with
+    the CK's xwmaencode when it's there), a new SNDR (and SOUN) or MUST names it under the plugin's own folder, and
+    Save copies it there. One Undo."""
+    import base64
+    import uuid
+    kind = 'music' if body.get('kind') == 'music' else 'sound'
+    plugin = ACTIVE or NEW_NAME
+    if not plugin:
+        raise ValueError('Start a plugin first (File › New plugin…): its sounds go in a folder named after it.')
+    b = base64.b64decode(body.get('data') or '')
+    info = sound.inspect(b)
+    cache = sound.source_dir()
+    tag = uuid.uuid4().hex
+    src = os.path.join(cache, '%s.%s' % (tag, info['ext']))
+    with open(src, 'wb') as f:
+        f.write(b)
+    game_dir = os.path.dirname(GD.data_dir)
+    preview, use, note = (src if info['ext'] == 'wav' else None), src, ''
+    try:
+        if info['ext'] == 'wav':
+            use = sound.convert(game_dir, src, os.path.join(cache, tag + '.xwm'), music=kind == 'music')
+        else:
+            preview = sound.convert(game_dir, src, os.path.join(cache, tag + '-hear.wav'))
+    except sound.SoundError as e:
+        note = str(e) if info['ext'] == 'wav' else 'It can\'t be heard here: %s' % e
+    ext = os.path.splitext(use)[1][1:]
+    name = sound.safe_name(body.get('name'))
+    taken = [e['_sound']['file'] for e in ED.records.values() if isinstance(e, dict) and e.get('_sound')]
+    rel = sound.free_name(os.path.dirname(plugin_path(plugin) or os.path.join(GD.data_dir, plugin)), kind, plugin,
+                          name, ext, taken)
+    edid = re.sub(r'[^A-Za-z0-9_]', '_', str(body.get('edid') or '').strip()) or re.sub(r'[^A-Za-z0-9_]', '_', name)
+    base, n = edid, 1
+    while _edid_taken(edid):
+        n += 1
+        edid = '%s%d' % (base, n)
+    keep = {'src': use, 'file': rel, 'hear': preview, 'from': os.path.basename(str(body.get('name') or '')),
+            'seconds': info['seconds'], 'kind': kind}
+    path = 'Data\\' + rel
+    made = {}
+    if kind == 'music':
+        frm = _sound_template('MUST', ['EDID', 'CNAM', 'ANAM'],
+                              lambda f: GD.fields(f)['CNAM'] == struct.pack('<I', 0x6ED7E048))
+        main = ED.new_record_key()
+        made['%' + main] = {'_from': frm, '_type': 'MUST', 'EDID': edid, 'ANAM': path, '_sound': keep}
+    else:
+        sfx = next((f for f in _types()[0].get('SNCT', []) if GD.edid(f) == 'AudioCategorySFX'), None)
+        frm = _sound_template('SNDR', ['EDID', 'CNAM', 'GNAM', 'ANAM', 'ONAM', 'LNAM', 'BNAM'],
+                              lambda f: sfx is None or struct.unpack('<I', GD.fields(f)['GNAM'])[0] & 0xFFFFFF == sfx & 0xFFFFFF)
+        main = ED.new_record_key()
+        e = {'_from': frm, '_type': 'SNDR', 'EDID': edid, 'ANAM': path, '_sound': keep}
+        if body.get('loop'):
+            e['LNAM.looping'] = 0x08
+        made['%' + main] = e
+        if body.get('marker'):
+            medid, n = edid + 'Marker', 1
+            while _edid_taken(medid):
+                n += 1
+                medid = '%sMarker%d' % (edid, n)
+            mk = ED.new_record_key()
+            made['%' + mk] = {'_from': _sound_template('SOUN', ['EDID', 'OBND', 'SDSC']), '_type': 'SOUN', 'EDID': medid,
+                              'SDSC': main}
+    ED.apply('New %s from %s' % ('music track' if kind == 'music' else 'sound', keep['from'] or name), made)
+    return {'edits': ED.summary(), 'key': main, 'keys': [k[1:] for k in made], 'file': rel, 'xwm': ext == 'xwm',
+            'note': note, 'hear': bool(preview)}
+
+
+def sound_hear(key):
+    """The bytes of a sound record's file to hear in the page (a .wav), or None: an import's own copy, else the
+    first file a descriptor or track of the load order names (an .xwm decoded with the CK's xwmaencode, kept in
+    cache/sound-hear)."""
+    import hashlib
+    e = ED.records.get('%' + key) or {}
+    if e.get('_type') == 'SOUN' or (not key.startswith('+R') and GD.forms[GD.from_key(key)][1].tag == 'SOUN'):
+        sd = e.get('SDSC') or next((p['value'] for p in record_plain(key) if p['path'] == 'SDSC'), '')
+        return sound_hear(sd) if sd else None
+    got = e.get('_sound')
+    if got:
+        return open(got['hear'], 'rb').read() if got.get('hear') and os.path.isfile(got['hear']) else None
+    plain = {p['path']: p['value'] for p in record_plain(key)}
+    path = (plain.get('ANAM') or '').split('\n')[0].strip().replace('/', '\\')
+    if not path:
+        return None
+    rel = path[5:] if path.lower().startswith('data\\') else path.lstrip('\\')
+    for want in (rel, rel[:-4] + '.wav', rel[:-4] + '.xwm'):
+        try:
+            b = GD.read_file(want)
+        except (FileNotFoundError, OSError):
+            continue
+        if b[8:12] == b'WAVE':
+            return b
+        folder = os.path.join(home.HOME, 'cache', 'sound-hear')
+        out = os.path.join(folder, hashlib.sha1(b).hexdigest()[:16] + '.wav')
+        if not os.path.isfile(out):
+            os.makedirs(folder, exist_ok=True)
+            src = out[:-4] + '.xwm'
+            open(src, 'wb').write(b)
+            try:
+                sound.convert(os.path.dirname(GD.data_dir), src, out)
+            except sound.SoundError:
+                return None
+            finally:
+                os.remove(src)
+        return open(out, 'rb').read()
+    return None
+
+
 def voice_file(ik, n):
     """The wav kept for a line (to hear it before Save), or None."""
     path = ((ED.records.get('%' + ik) or {}).get('_voice') or {}).get(str(int(n or 1)))
@@ -2996,6 +3116,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(quest_fragments(q['key']))
                 if u.path == '/api/conditions':
                     return self.send(conditions())
+                if u.path == '/api/sound':
+                    b = sound_hear(q.get('key', ''))
+                    if not b:
+                        return self.send({'error': 'Nothing to hear for that record here.'}, code=404)
+                    return self.send(b, 'audio/wav')
                 if u.path == '/api/voice':
                     v = voice_file(q.get('info', ''), q.get('n'))
                     if not v:
@@ -3161,7 +3286,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
                             '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
-                            '/api/doors/pair': door_pair, '/api/voice': voice_set,
+                            '/api/doors/pair': door_pair, '/api/voice': voice_set, '/api/sound/import': sound_import,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 if u.path in changing:
                     got = changing[u.path](body)

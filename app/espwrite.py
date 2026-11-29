@@ -34,6 +34,7 @@ import plugintree
 import schema
 import vmad
 import voice as _voice
+import sound as _sound
 import tes4
 
 
@@ -1032,8 +1033,11 @@ class Writer:
         os.replace(tmp, self.path)
         seq = self._write_seq()
         voices = self._write_voices()
+        # (sounds and music brought in from files: copied from the cache where their records name them)
+        sounds = _sound.write_files(os.path.dirname(self.path), [e['_sound'] for e in self.edits.records.values()
+                                                                 if isinstance(e, dict) and e.get('_sound')], self.warnings)
         return {'path': self.path, 'backup': backup, 'masters': self.masters, 'new': len(self.made),
-                'changed': len(self.changed), 'warnings': self.warnings, 'seq': seq, 'voices': voices}
+                'changed': len(self.changed), 'warnings': self.warnings, 'seq': seq, 'voices': voices, 'sounds': sounds}
 
     # ---------- silent voice files: a line with no sound passes in a blink in game ----------
     VOICE_RATE = 22050

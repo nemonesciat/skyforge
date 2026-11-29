@@ -746,3 +746,6 @@ table.ver td.win{font-weight:600}
 /* File › Light plugin (ESL) (esl.js) */
 .esl .kv{margin-bottom:8px} .esl-v{margin:8px 0;display:flex;gap:6px;align-items:flex-start} .esl-v .ico{flex:none;margin-top:2px}
 .esl .note .ico{vertical-align:-2px} .esl-also{display:flex;gap:6px;align-items:center;margin-top:8px}
+/* sounds.js: New sound / music track from a file */
+.snd-new .snd-ck{display:flex;align-items:center;gap:6px;margin:6px 0 0 104px}
+.snd-new .rp-row input{flex:1}

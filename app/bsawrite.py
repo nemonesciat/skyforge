@@ -21,6 +21,8 @@ TYPES = {'meshes': 0x1, 'textures': 0x2, 'interface': 0x4, 'sound': 0x8, 'shader
          'fonts': 0x80}
 MISC = 0x100
 VOICE = 0x10
+# kept uncompressed in a compressed archive (bit 30 of their size): Skyrim SE plays no sound from a compressed file
+STORED = ('.wav', '.xwm', '.fuz', '.lip')
 
 
 def norm(path):
@@ -111,11 +113,12 @@ def write(path, files, compress=True):
                     with open(src, 'rb') as fh:
                         data = fh.read()
                 total_in += len(data)
-                if comp:
+                stored = bool(comp) and fname.endswith(STORED)
+                if comp and not stored:
                     blob = struct.pack('<I', len(data)) + (comp(data) if data else b'')
                 else:
                     blob = data
-                recs[(f, fname)] = (out.tell(), len(blob))
+                recs[(f, fname)] = (out.tell(), len(blob) | (0x40000000 if stored else 0))
                 if out.tell() + len(blob) > 0xFFFFFFFF:
                     raise ValueError('The archive would be over 4 GB: split it (textures in their own archive)')
                 out.write(blob)

@@ -16,11 +16,15 @@ import vmad
 ASSET_FIELDS = {'MODL', 'MOD2', 'MOD3', 'MOD4', 'MOD5', 'DMDL', 'ICON', 'ICO2', 'MICO', 'MIC2', 'TX00', 'TX01', 'TX02',
                 'TX03', 'TX04', 'TX05', 'TX06', 'TX07', 'NAM1', 'ANAM'}
 
+# a sound descriptor's files, a music track's file and finale (named with Data\ in front, as the game's are)
+SOUND_FIELDS = {'ANAM': ('SNDR', 'MUST'), 'BNAM': ('MUST',)}
+
 KIND = {'WEAP': 'weapons', 'ARMO': 'armour', 'BOOK': 'books', 'MISC': 'misc items', 'NPC_': 'people', 'QUST': 'quests',
         'DIAL': 'topics', 'INFO': 'lines of dialogue', 'CELL': 'cells', 'REFR': 'placed things', 'ACHR': 'placed people',
         'LAND': 'ground', 'WRLD': 'worldspaces', 'CONT': 'containers', 'LVLI': 'leveled lists', 'COBJ': 'recipes',
         'SPEL': 'spells', 'ALCH': 'potions', 'ENCH': 'enchantments', 'DLBR': 'dialogue branches', 'SCEN': 'scenes',
-        'PACK': 'AI packages', 'KYWD': 'keywords', 'FLST': 'form lists', 'GLOB': 'globals', 'LIGH': 'lights'}
+        'PACK': 'AI packages', 'KYWD': 'keywords', 'FLST': 'form lists', 'GLOB': 'globals', 'LIGH': 'lights',
+        'SNDR': 'sound descriptors', 'SOUN': 'sound markers', 'MUST': 'music tracks', 'MUSC': 'music types'}
 
 
 def summary(data_dir, name):
@@ -38,6 +42,11 @@ def summary(data_dir, name):
                     if v.endswith(('.nif', '.dds')) and v.isprintable():
                         assets.add(('meshes\\' if v.endswith('.nif') else 'textures\\') + v
                                    if not v.startswith(('meshes\\', 'textures\\')) else v)
+                if rec.tag in SOUND_FIELDS.get(t, ()) and 4 < len(b) < 300:
+                    v = b.rstrip(b'\0').decode('cp1252', 'replace').replace('/', '\\').lower().lstrip('\\')
+                    v = v[5:] if v.startswith('data\\') else v
+                    if v.endswith(('.wav', '.xwm')) and v.isprintable():
+                        assets.add(v)       # (a file a sound descriptor or music track names: Sound\FX\…, Music\…)
             b = p.fields(rec).get('VMAD')
             if b:
                 d = vmad.decode(b, lambda v: v, lambda v: '', rec.tag)
@@ -71,9 +80,13 @@ def files(data_dir, name, scripts, assets=()):
     stem = os.path.splitext(name)[0]
     out = [(os.path.join(data_dir, name), name)]
     for a in assets:
-        p = os.path.join(data_dir, *a.split('\\'))
-        if os.path.isfile(p):
-            out.append((p, a.replace('\\', '/')))
+        # (a sound named .wav may be there as .xwm, as the game's music is, and the other way round)
+        alt = (a[:-4] + '.xwm') if a.endswith('.wav') else (a[:-4] + '.wav') if a.endswith('.xwm') else None
+        for x in (a, alt) if alt else (a,):
+            p = os.path.join(data_dir, *x.split('\\'))
+            if os.path.isfile(p):
+                out.append((p, x.replace('\\', '/')))
+                break
     seq = os.path.join(data_dir, 'SEQ', stem + '.seq')
     if os.path.isfile(seq):
         out.append((seq, 'SEQ/' + stem + '.seq'))
@@ -154,4 +167,14 @@ def pack(data_dir, name, version='1.0', out_dir=None, archive=True):
     open(os.path.join(folder, 'nexus.txt'), 'w', encoding='utf-8').write(nexus(info, version))
     every = [a for _s, a in got] + packed
     return {'zip': zpath, 'folder': folder, 'files': [a for _s, a in got], 'archived': packed, 'archive': bsa_info,
-            'missing_scripts': [s for s in info['scripts'] if not any(a.endswith('/%s.pex' % s) for a in every)]}
+            'missing_scripts': [s for s in info['scripts'] if not any(a.endswith('/%s.pex' % s) for a in every)],
+            'missing_sounds': missing_sounds(info, every)}
+
+
+def missing_sounds(info, packed):
+    """Files in the plugin's own sound and music folders (Sound\\FX\\<plugin>, Music\\<plugin>) that its records name
+    but that weren't found beside it to pack: the game would play nothing there."""
+    import sound
+    have = {a.lower().replace('/', '\\')[:-4] for a in packed}
+    own = tuple('\\'.join(sound.folder(k, info['name'])).lower() + '\\' for k in ('sound', 'music'))
+    return [a for a in info.get('assets', ()) if a.startswith(own) and a[:-4] not in have]

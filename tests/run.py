@@ -2777,6 +2777,164 @@ def test_lod_changed_game_cell():
     assert abs(z - raised['h'][16 * 33 + 16]) < 1, z
 
 
+def _keyed():
+    """(to_key, to_fid) that turn form IDs into stand-in keys and back, for laying fields back as they were."""
+    back = {}
+
+    def to_key(v):
+        if not v:
+            return None
+        k = 'K%08X' % v
+        back[k] = v
+        return k
+    return to_key, lambda k: back[k] if k else 0
+
+
+def test_cell_props_lay_back():
+    """Every CELL record of the game: its properties read and written back (every value, even unchanged) give the
+    same bytes; a change of each kind reads back with the rest as it was."""
+    import cellprops
+    g = game()
+    n = changed = 0
+    for i, p in enumerate(g.plugins):
+        for r, _grp in p.walk():
+            if r.tag != 'CELL':
+                continue
+            fields = list(tes4.iter_subrecords(p.data(r)))
+            to_key, to_fid = _keyed()
+            d = cellprops.decode(fields, to_key)
+            props = {k: v for k, v in d.items() if k != 'interior'}
+            assert cellprops.apply(fields, props, to_fid, force=True) == fields, hex(r.formid)
+            assert cellprops.apply(fields, props, to_fid) == fields, hex(r.formid)
+            n += 1
+            if n % 11 == 0:
+                c = {'music': to_key(0x1234), 'water': 12.5, 'regions': [to_key(0xAAA)], 'public': not d['public']}
+                if d['light']:
+                    c.update({'light.fog_far': 1234.5, 'light.ambient': '#102030', 'light.inherit': 5})
+                e = cellprops.decode(cellprops.apply(fields, c, to_fid), to_key)
+                for k, v in c.items():
+                    assert (e['light'][k[6:]] if k.startswith('light.') else e[k]) == v, k
+                for k in d:
+                    if k not in c and k not in ('flags', 'light'):
+                        assert e[k] == d[k], k
+                changed += 1
+    assert n > 15000 and changed, n
+
+
+def test_rooms_lay_back():
+    """Every room marker, portal and occlusion plane the game places: read and laid back (size, links, rooms a portal
+    joins, a room's lighting template and image space, the plane's XOCP) gives the same bytes."""
+    import rooms
+    g = game()
+    kinds = {}
+    for i, p in enumerate(g.plugins):
+        for r, _grp in p.walk():
+            if r.tag != 'REFR':
+                continue
+            fields = list(tes4.iter_subrecords(p.data(r)))
+            f = dict(fields)
+            if 'NAME' not in f:
+                continue
+            base = g.to_global(i, struct.unpack('<I', f['NAME'])[0])
+            kind = rooms.kind_of_base(g.edid(base)) if base in g.forms else None
+            if not kind:
+                continue
+            to_key, to_fid = _keyed()
+            d = rooms.decode(fields, to_key, kind)
+            e = {'p': list(struct.unpack('<6f', f['DATA'])), 'prim': {'b': d['b']}}
+            if kind == 'room':
+                e.update(rooms=d['rooms'], rlight=d['rlight'], rims=d['rims'])
+            if kind == 'portal' and d['pod'] is not None:
+                e['pod'] = d['pod']
+            assert rooms.apply(fields, e, to_fid, kind) == fields, hex(r.formid)
+            kinds[kind] = kinds.get(kind, 0) + 1
+    assert kinds.get('room', 0) > 3000 and kinds.get('portal', 0) > 2000 and kinds.get('plane', 0) > 900, kinds
+
+
+def test_cell_props_and_rooms_round_trip():
+    """The Cell properties card's changes (lighting, water, music, regions, flags, owner…) on a game interior and on
+    a new one, a room resized and linked, a portal re-joined, a new room placed: saved into a temporary folder, read
+    back on top of the game."""
+    import tempfile
+    import cellprops
+    import edits
+    import espwrite
+    import home
+    import rooms
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    mare = next(c for c in g.interiors if g.edid(c) == 'WhiterunBanneredMare')
+    breeze = next(c for c in g.interiors if g.edid(c) == 'WhiterunBreezehome')
+    kind = lambda c: g.forms[c][1].tag
+    music = next(f for f in g.forms if kind(f) == 'MUSC' and (f >> 24) == 0)
+    regn = [f for f in g.forms if kind(f) == 'REGN' and (f >> 24) == 0][:2]
+    fact = next(f for f in g.forms if kind(f) == 'FACT' and g.edid(f) == 'WhiterunBanneredMareFaction')
+    lgtm = next(f for f in g.forms if kind(f) == 'LGTM' and (f >> 24) == 0)
+    ed = edits.Edits()
+    mk, pk = g.key(mare), ed.new_place_key()
+    ed.apply('Place', {pk: {'kind': 'interior', 'edid': 'SkyforgeCellTest', 'name': 'Cell Test', 'like': g.key(breeze)}})
+    before = cellprops.current(g, ed, mk)
+    cellprops.set_props(g, ed, {'id': mk, 'name': 'The Mare', 'props': {
+        'music': g.key(music), 'water': 64.0, 'has_water': True, 'public': not before['public'],
+        'regions': [g.key(x) for x in regn], 'owner': g.key(fact), 'rank': 2, 'imagespace': None,
+        'light.ambient': '#203040', 'light.fog_far': 4321.0, 'light.inherit': 0x9f, 'template': g.key(lgtm)}},
+        lambda e, k: None)
+    assert len(ed.undo) == 2
+    cellprops.set_props(g, ed, {'id': mk, 'props': {'music': g.key(music)}, 'name': 'The Mare'}, lambda e, k: None)
+    assert len(ed.undo) == 2                # (nothing new: no Undo step)
+    cellprops.set_props(g, ed, {'id': pk, 'props': {'light.directional': '#ff8000', 'no_travel': True}}, lambda e, k: None)
+    assert cellprops.current(g, ed, mk)['music'] == g.key(music)
+    ed.do_undo()
+    assert 'props' not in ed.places[pk]
+    ed.do_redo()
+    # rooms: Bleak Falls Barrow's (an interior with rooms, portals and links)
+    cell = next(c for c in g.interiors if any(rooms.kind_of_base(g.edid(r['base'])) == 'room' for r in g.refs(c)
+                                               if r['base'] in g.forms) and
+                any(rooms.kind_of_base(g.edid(r['base'])) == 'portal' for r in g.refs(c) if r['base'] in g.forms))
+    refs = [r for r in g.refs(cell) if r['base'] in g.forms]
+    rms = [r for r in refs if rooms.kind_of_base(g.edid(r['base'])) == 'room']
+    portal = next(r for r in refs if rooms.kind_of_base(g.edid(r['base'])) == 'portal')
+    st = lambda r: {'p': list(r['pos']) + list(r['rot']), 's': r['scale'], 'removed': False}
+    kind_of = lambda k: rooms.kind_of_base(g.edid(next(r['base'] for r in refs if g.key(r['ref']) == k))) \
+        if not k.startswith('+') else 'room'
+    a, b = g.key(rms[0]['ref']), g.key(rms[1]['ref'])
+    rooms.room_set(g, ed, {'changes': [{'key': a, 'b': [300.0, 200.0, 100.0], 'rooms': [b], 'rlight': g.key(lgtm)},
+                                       {'key': g.key(portal['ref']), 'pod': [b, a]}]},
+                   lambda k: st(next(r for r in refs if g.key(r['ref']) == k)), kind_of)
+    room_base = next(f for f in g.forms if kind(f) == 'STAT' and g.edid(f) == 'RoomMarker')
+    nk = ed.new_key()
+    ed.apply('Place', {nk: {'base': g.key(room_base), 'cell': g.key(cell), 'p': [1, 2, 3, 0, 0, 0], 's': 1.0}})
+    espwrite.Writer(g, ed, 'CellProps.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'CellProps.esp')])
+    me = len(g2.plugins) - 1
+    assert g2.forms[mare][0] == me and g2.name(mare) == 'The Mare' and g2.edid(mare) == 'WhiterunBanneredMare'
+    p2 = cellprops.current(g2, edits.Edits(), mk)
+    assert p2['music'] == g.key(music) and p2['water'] == 64.0 and p2['has_water'] and p2['public'] != before['public']
+    assert p2['regions'] == [g.key(x) for x in regn] and p2['owner'] == g.key(fact) and p2['rank'] == 2
+    assert p2['imagespace'] is None and p2['template'] == g.key(lgtm)
+    assert p2['light']['ambient'] == '#203040' and p2['light']['fog_far'] == 4321.0 and p2['light']['inherit'] == 0x9f
+    for k in ('directional', 'fog_near', 'clip', 'fade_end'):
+        assert p2['light'][k] == before['light'][k], k
+    for k in ('acoustic', 'location', 'zone', 'interior', 'show_sky'):
+        assert p2[k] == before[k], k
+    new = next(c for c in g2.interiors if g2.edid(c) == 'SkyforgeCellTest')
+    p3 = cellprops.current(g2, edits.Edits(), g2.key(new))
+    assert p3['light']['directional'] == '#ff8000' and p3['no_travel'] and p3['interior']
+    ra = rooms.state_of(g2, edits.Edits(), a, 'room')
+    assert ra['b'] == [300.0, 200.0, 100.0] and ra['rooms'] == [b] and ra['rlight'] == g.key(lgtm)
+    i, r = g2.forms[g2.from_key(a)]
+    f = g2.plugins[i].fields(r)
+    assert f['XMBO'] == f['XPRM'][:12] and f['XRMR'][0] == 1 and f['XRMR'][1] & 0x80
+    assert rooms.state_of(g2, edits.Edits(), g.key(portal['ref']), 'portal')['pod'] == [b, a]
+    placed = [x for x in g2.refs(cell) if g2.forms[x['ref']][0] == me and x['ref'] >> 24 == me]
+    assert len(placed) == 1
+    i, r = g2.forms[placed[0]['ref']]
+    assert struct.unpack('<3f3ffI', g2.plugins[i].fields(r)['XPRM'])[7] == 1      # (a box, as the game's rooms)
+    for p in g2.plugins:
+        p.close()
+
+
 def main():
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

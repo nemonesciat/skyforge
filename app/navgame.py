@@ -186,6 +186,40 @@ def move(nm, verts):
     lay(nm)
 
 
+ON_GROUND = 64.0                   # a navmesh point this near the ground stands on it (and follows it when it's changed)
+
+
+def ground_at(h, ox, oy, x, y, size=4096.0):
+    """A cell's ground (33 x 33 heights from its south-west corner ox, oy) at x, y: between its four points."""
+    step = size / 32
+    fx = min(32.0, max(0.0, (x - ox) / step))
+    fy = min(32.0, max(0.0, (y - oy) / step))
+    i, j = min(31, int(fx)), min(31, int(fy))
+    u, v = fx - i, fy - j
+    a, b = h[j * 33 + i], h[j * 33 + i + 1]
+    c, d = h[(j + 1) * 33 + i], h[(j + 1) * 33 + i + 1]
+    return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v
+
+
+def follow_ground(nm, was, now, ox, oy, near=ON_GROUND):
+    """The ground of the cell at ox, oy changed from heights `was` to `now`: each point of the navmesh that stood on
+    the old ground (within `near` of it) goes up or down with it; points on bridges, roofs and floors of buildings
+    (far over it), and the sunk ones far under, stay. Returns how many moved."""
+    moved = 0
+    for n, (x, y, z) in enumerate(nm['verts']):
+        old = ground_at(was, ox, oy, x, y)
+        if abs(z - old) > near:
+            continue
+        dz = ground_at(now, ox, oy, x, y) - old
+        if abs(dz) < 0.5:
+            continue
+        nm['verts'][n] = (x, y, round(z + dz, 4))
+        moved += 1
+    if moved:
+        lay(nm)
+    return moved
+
+
 def mark_doors(nm, doors, tris, on, candidates):
     """Door triangles: on, each gets the nearest of candidates [(x, y, z, door key)] (doors that lead somewhere);
     off, they're no longer door triangles. Returns the door keys in nm's door order."""

@@ -234,6 +234,7 @@ def make(body):
         region = area.get('region')
         label = LABEL[mode] % (landlearn.region_name(region['edid']) if region else '') if mode == 'fit' else LABEL[mode]
         label += ' (%d cells%s)' % (len(got['cells']), ', %d things' % added if added else '')
+        got['report']['navmesh_moved'] = S.nav_follow_ground(changes)     # (navmeshes follow the ground: same Undo)
         S.ED.apply(label, changes)
         S.keep_recovery()
         got['report']['scattered'] = added

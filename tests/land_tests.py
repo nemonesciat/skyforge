@@ -340,3 +340,73 @@ def test_land_new_ground_stays_dry():
     assert all(o >= floor for o in out) and all(b >= a for a, b in zip(out, out[1:]))
     assert all(abs((b - a) - 16) <= 16 for a, b in zip(out, out[1:]))     # (no step anywhere: slope 0 to 1)
     assert all(o == v for o, v in zip(out, vs) if v >= floor + k)
+
+
+def _nav_points(server, key):
+    """A cell's navmesh points as the edits have them (the one waiting for Save, else the game's, merged)."""
+    e = server.ED.nav.get('~' + key)
+    return [tuple(v) for v in (e or server._nav_take(key))['nvnm']['verts']]
+
+
+def _check_followed(navgame, was_pts, now_pts, was_h, now_h, ox, oy):
+    """Each point that stood within 64 of the old ground went up or down by the ground's change there; the rest stayed."""
+    assert len(was_pts) == len(now_pts)
+    up = stay = 0
+    for (x, y, z), (x2, y2, z2) in zip(was_pts, now_pts):
+        assert (x, y) == (x2, y2)
+        old = navgame.ground_at(was_h, ox, oy, x, y)
+        dz = navgame.ground_at(now_h, ox, oy, x, y) - old
+        if abs(z - old) <= 64 and abs(dz) >= 0.5:
+            assert abs(z2 - (z + dz)) < 0.01, (x, y, z, z2, dz)
+            up += dz > 100
+        else:
+            assert z2 == z, (x, y, z, z2)
+            stay += abs(z - old) > 64
+    return up, stay
+
+
+def test_navmesh_follows_ground():
+    """Navmeshes follow ground that is changed, in the same Undo: a hill made (Shapes) in a game cell by Riverwood
+    raises the points of its game navmesh that lay on the ground by the hill's height there and leaves those far over
+    or under it; a Ground brush stroke raising a hill in a world of your own lifts its generated navmesh alike. Undo
+    puts the navmeshes back as they were."""
+    import landserve
+    import navgame
+    with _Home() as H:
+        server = H.server
+        g = server.GD
+        tam = g.key(next(w for w in g.worlds() if g.edid(w) == 'Tamriel'))
+        cell = g.grid(g.from_key(tam))[(5, -12)]
+        key = g.key(cell)
+        assert server._nav_game(key), 'Riverwood cell has no game navmesh'
+        ox, oy = 5 * 4096, -12 * 4096
+        was_h = list(server.world_cells(tam, [(5, -12)], things=False)[0]['land']['h'])
+        was = _nav_points(server, key)
+        got = landserve.make({'world': tam, 'x0': 4, 'y0': -13, 'x1': 6, 'y1': -11, 'mode': 'shapes',
+                              'shapes': [{'kind': 'hill', 'at': [ox + 2048, oy + 2048], 'r': 1500, 'height': 400}]})
+        n_undo = len(server.ED.undo)
+        assert '~' + key in server.ED.nav and server.ED.nav['~' + key]['how'] == 'edited'
+        now_h = server.ED.land['#' + key]['h']
+        up, stay = _check_followed(navgame, was, _nav_points(server, key), was_h, now_h, ox, oy)
+        assert up > 20 and got['report']['navmesh_moved'] >= up, (up, got['report'])
+        server.undo_redo('undo')
+        assert len(server.ED.undo) == n_undo - 1 and '~' + key not in server.ED.nav and '#' + key not in server.ED.land
+        print('    Riverwood hill: %d navmesh points raised over 100, %d off the ground left' % (up, stay))
+        # a world of your own: a generated navmesh, then a Ground brush stroke raising a hill in its middle
+        w = server.new_world({'name': 'Nav Hill', 'size': 4, 'height': 0})['key']
+        ck = w + '|0,0'
+        rock = g.key(next(f for f, (i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f) == 'RockCliff01'))
+        server.place({'label': 'Place', 'cell': ck, 'items': [{'base': rock, 'p': [3200, 3200, 0, 0, 0, 0], 's': 1}]})
+        server.navmesh_generate({'cell': ck})
+        made = json.loads(json.dumps(server.ED.nav['~' + ck]))
+        was = _nav_points(server, ck)
+        L = server.world_cells(w, [(0, 0)], things=False)[0]['land']
+        h = [round(500 * max(0.0, 1 - math.hypot(k * 128 - 1500, r * 128 - 1500) / 1200), 2)
+             for r in range(33) for k in range(33)]
+        server.land_edit({'label': 'Ground: raise', 'cells': [{'cell': ck, 'land': {'h': h, 'c': L.get('c'), 'q': L['q']}}]})
+        assert server.ED.undo[-1][0] == 'Ground: raise' and '#' + ck in server.ED.undo[-1][1] and '~' + ck in server.ED.undo[-1][1]
+        up, stay = _check_followed(navgame, was, _nav_points(server, ck), L['h'], h, 0, 0)
+        assert up >= 1, up                      # (a navmesh made on flat ground has few points inside: see the note)
+        server.undo_redo('undo')
+        assert server.ED.nav['~' + ck] == made and '#' + ck not in server.ED.land
+        print('    own world brush hill: %d navmesh points raised over 100, %d off the ground left' % (up, stay))

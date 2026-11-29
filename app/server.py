@@ -1789,6 +1789,7 @@ def land_edit(body):
     for m in body.get('moves', []):
         cur = _ref_state(m['key'])
         changes[m['key']] = dict(cur, p=[float(x) for x in m['p']])
+    nav_follow_ground(changes)              # (the cells' navmeshes go up and down with the ground: the same Undo)
     ED.apply(body.get('label', 'Ground'), changes)
     return {'edits': ED.summary()}
 
@@ -3791,6 +3792,32 @@ def _nav_take(key):
     nm, refs = navgame.merge(navs)
     return json.loads(json.dumps({'nvnm': nm, 'doors': [GD.key(r) if r else None for r in refs],
                                   'replace': [GD.key(f) for f, _i, _r in game], 'how': 'edited'}))
+
+
+def nav_follow_ground(changes):
+    """Ground about to change ({'#' + cell key: new land} among `changes`): each of those cells' navmeshes (the one
+    waiting for Save, else the game's, taken over) has its points that stood on the old ground moved up or down with
+    it, put into `changes` so they join the ground's Undo. Read before ED.apply (the old ground is the edits' now).
+    Returns how many points moved."""
+    moved = 0
+    for k in [k for k in changes if k.startswith('#') and changes[k]]:
+        key = k[1:]
+        where = _nav_where(key)
+        if not where or '~' + key in changes or ('~' + key not in ED.nav and not _nav_game(key)):
+            continue
+        w, x, y = where
+        try:
+            old = (world_cells(w, [(x, y)], things=False)[0].get('land') or {}).get('h')
+            e = _nav_take(key)
+        except (KeyError, ValueError, struct.error):
+            continue
+        if not old or len(old) != 1089:
+            continue
+        n = navgame.follow_ground(e['nvnm'], old, changes[k]['h'], x * GD.CELL_SIZE, y * GD.CELL_SIZE)
+        if n:
+            changes['~' + key] = e
+            moved += n
+    return moved
 
 
 def navmesh_edit(body):

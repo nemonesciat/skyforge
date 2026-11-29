@@ -1,0 +1,332 @@
+"""Navmesh generation: where a person can walk in a cell, from its solid geometry, as a navmesh the game reads.
+
+A heightfield like Recast's, in plain Python: the room's triangles (world positions) are sampled on a grid of CS
+units. Flat-enough surfaces (up to MAX_SLOPE) are floor candidates; every surface, steep ones sampled over their area,
+is solid. A floor point is walkable when nothing solid is between CLIMB and HEIGHT above it (head room; a table top,
+a bed or a wall stands in the way). Walkable points next to each other join when their heights differ by at most
+CLIMB (stairs, ramps, rugs). The edge of the walkable area is pulled back ERODE steps from walls and drops; only the
+parts a door reaches are kept (or, with no doors, the biggest), and small islands go.
+
+The result is laid out as the game's own navmeshes are (measured over the game's 20,224, 28 Nov 2026): triangles
+wound counter-clockwise seen from above, edge k joining vertex k and k+1 and naming the triangle across it (-1 none),
+flags 0x0800 (0x0C00 on a door's triangle, with the door CRC 0xE48B73F3), the lookup grid's divisor from the triangle
+count (1 up to 16, then 2 up to 49, then one more each 50, at most 12), its squares the bounds' extent / divisor,
+each listing every triangle whose outline touches it.
+
+Quads of equal height are merged into larger rectangles (fanned from a centre point, so no edge ends half way along
+another and every edge stays shared), which keeps triangle counts near the game's own.
+"""
+import math
+
+import navmesh
+
+CS = 12.0            # grid step (units): fine enough that a steep stair puts one step face in a column
+HEIGHT = 110.0       # head room a person needs
+CLIMB = 36.0         # the most a step may rise
+MAX_SLOPE = 50.0     # degrees
+ERODE = 1            # grid steps kept clear of walls and drops (12 units: two cut narrow stairs in half)
+MIN_REGION = 40      # walkable points: smaller islands are dropped
+DOOR_REACH = 200.0   # how far from a door its triangle may be
+DOOR_CRC = 0xE48B73F3
+FLAG_FOUND, FLAG_DOOR = 0x0800, 0x0400
+
+
+class Grid:
+    def __init__(self, x0, y0, nx, ny):
+        self.x0, self.y0, self.nx, self.ny = x0, y0, nx, ny
+        self.floor = {}     # (i, j) -> [z]
+        self.solid = {}     # (i, j) -> [z]
+
+    def col(self, x, y):
+        return int(math.floor((x - self.x0) / CS + 0.5)), int(math.floor((y - self.y0) / CS + 0.5))
+
+
+def _raster(grid, tris):
+    """tris: [(a, b, c)] of (x, y, z). Fills the grid's floor and solid samples."""
+    cos_max = math.cos(math.radians(MAX_SLOPE))
+    floor, solid = grid.floor, grid.solid
+    x0, y0 = grid.x0, grid.y0
+    for a, b, c in tris:
+        ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+        vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+        nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+        ln = math.sqrt(nx * nx + ny * ny + nz * nz)
+        if ln < 1e-6:
+            continue
+        if abs(nz) / ln >= cos_max:
+            # flat enough: every grid point inside its outline, at the plane's height there
+            i0 = int(math.ceil((min(a[0], b[0], c[0]) - x0) / CS)); i1 = int(math.floor((max(a[0], b[0], c[0]) - x0) / CS))
+            j0 = int(math.ceil((min(a[1], b[1], c[1]) - y0) / CS)); j1 = int(math.floor((max(a[1], b[1], c[1]) - y0) / CS))
+            den = uy * vx - ux * vy
+            if abs(den) < 1e-9:
+                continue
+            for i in range(i0, i1 + 1):
+                px = x0 + i * CS - a[0]
+                for j in range(j0, j1 + 1):
+                    py = y0 + j * CS - a[1]
+                    s = (py * vx - px * vy) / den
+                    t = (px * uy - py * ux) / den
+                    if s < -1e-6 or t < -1e-6 or s + t > 1 + 1e-6:
+                        continue
+                    z = a[2] + s * uz + t * vz
+                    floor.setdefault((i, j), []).append(z)
+                    solid.setdefault((i, j), []).append(z)
+        else:
+            # steep (walls, the sides of things): sampled over its area, each sample solid at its height
+            lu = math.sqrt(ux * ux + uy * uy + uz * uz); lv = math.sqrt(vx * vx + vy * vy + vz * vz)
+            nu = max(1, int(lu / (CS * 0.5)) + 1); nv = max(1, int(lv / (CS * 0.5)) + 1)
+            for p in range(nu + 1):
+                s = p / nu
+                for q in range(nv + 1):
+                    t = q / nv
+                    if s + t > 1:
+                        break
+                    x = a[0] + s * ux + t * vx; y = a[1] + s * uy + t * vy; z = a[2] + s * uz + t * vz
+                    k = (int(math.floor((x - x0) / CS + 0.5)), int(math.floor((y - y0) / CS + 0.5)))
+                    solid.setdefault(k, []).append(z)
+
+
+def _walkable(grid):
+    """{(i, j): [z]} walkable floor heights a column."""
+    out = {}
+    for k, zs in grid.floor.items():
+        zs = sorted(zs)
+        sol = sorted(grid.solid.get(k, []))
+        keep = []
+        for z in zs:
+            if keep and z - keep[-1] < 6:
+                keep[-1] = max(keep[-1], z)          # (a rug on a floor: one surface)
+                continue
+            keep.append(z)
+        ok = []
+        for z in keep:
+            if any(z + CLIMB < s <= z + HEIGHT for s in sol):
+                continue
+            if ok and z - ok[-1] <= CLIMB:
+                ok[-1] = z                  # (two surfaces a step apart in one column: you stand on the higher;
+                continue                    # both kept, their faces overlapped and an edge served three, 28 Nov 2026)
+            ok.append(z)
+        if ok:
+            out[k] = ok
+    return out
+
+
+def _near(walk, k, z):
+    """The walkable height at column k joining z (within CLIMB), or None."""
+    best = None
+    for zz in walk.get(k, ()):
+        d = abs(zz - z)
+        if d <= CLIMB and (best is None or d < abs(best - z)):
+            best = zz
+    return best
+
+
+N4 = ((1, 0), (-1, 0), (0, 1), (0, -1))
+N8 = N4 + ((1, 1), (1, -1), (-1, 1), (-1, -1))
+
+
+def _erode(walk, steps, solid=None):
+    """Pull the walkable edge back from walls and things standing in the way (a neighbour with something solid
+    above what a step may rise, up to head height), not from open drops or the next stair step: the game's navmeshes run to a ledge or a stair's open side,
+    and trimming those cut narrow stairs in two (Breezehome's, 28 Nov 2026)."""
+    for _ in range(steps):
+        gone = []
+        for (i, j), zs in walk.items():
+            for z in zs:
+                for di, dj in N8:
+                    n = (i + di, j + dj)
+                    if _near(walk, n, z) is not None:
+                        continue
+                    if solid is None or any(z + CLIMB < s <= z + HEIGHT for s in solid.get(n, ())):
+                        gone.append(((i, j), z))
+                        break
+        for k, z in gone:
+            walk[k] = [x for x in walk[k] if x != z]
+            if not walk[k]:
+                del walk[k]
+    return walk
+
+
+def _regions(walk):
+    """[[(i, j, z)]] joined walkable points, biggest first."""
+    seen, out = set(), []
+    for k, zs in walk.items():
+        for z in zs:
+            if (k, z) in seen:
+                continue
+            reg, stack = [], [(k, z)]
+            seen.add((k, z))
+            while stack:
+                (i, j), zz = stack.pop()
+                reg.append((i, j, zz))
+                for di, dj in N4:
+                    n = (i + di, j + dj)
+                    z2 = _near(walk, n, zz)
+                    if z2 is not None and (n, z2) not in seen:
+                        seen.add((n, z2))
+                        stack.append((n, z2))
+            out.append(reg)
+    out.sort(key=len, reverse=True)
+    return out
+
+
+def generate(tris, doors=(), cell=0):
+    """tris: [(a, b, c)] world triangles of the cell's solid things; doors: [(x, y, z, door ref form ID as the plugin
+    writes it)]. Returns (navmesh dict for navmesh.encode, stats) or (None, stats) when nothing is walkable."""
+    stats = {'triangles_in': len(tris)}
+    if not tris:
+        return None, dict(stats, why='Nothing solid in this cell to stand on.')
+    xs = [p[0] for t in tris for p in t]; ys = [p[1] for t in tris for p in t]
+    x0, y0 = math.floor(min(xs) / CS) * CS, math.floor(min(ys) / CS) * CS
+    grid = Grid(x0, y0, int((max(xs) - x0) / CS) + 2, int((max(ys) - y0) / CS) + 2)
+    _raster(grid, tris)
+    walk = _walkable(grid)
+    stats['walkable_points'] = sum(len(v) for v in walk.values())
+    walk = _erode(walk, ERODE, grid.solid)
+    regs = [r for r in _regions(walk) if len(r) >= MIN_REGION]
+    if doors:
+        def reached(r):
+            for dx, dy, dz, _ref in doors:
+                for i, j, z in r:
+                    if abs(x0 + i * CS - dx) < DOOR_REACH and abs(y0 + j * CS - dy) < DOOR_REACH and abs(z - dz) < 150:
+                        return True
+            return False
+        kept = [r for r in regs if reached(r)] or regs[:1]
+    else:
+        kept = regs[:1]
+    pts = {}
+    for r in kept:
+        for i, j, z in r:
+            pts.setdefault((i, j), []).append(z)
+    stats['kept_points'] = sum(len(v) for v in pts.values())
+    if not pts:
+        return None, dict(stats, why='No floor with room to stand was found.')
+
+    # (heights snapped to 2 units, so a floor that's flat to the eye merges, and every face agrees on a shared point)
+    pts = {k: sorted(set(round(z / 2.0) * 2.0 for z in zs)) for k, zs in pts.items()}
+    # quads: a point and its three neighbours up and right, all joined
+    quads = {}
+    for (i, j), zs in pts.items():
+        for z in zs:
+            zr = _near(pts, (i + 1, j), z); zu = _near(pts, (i, j + 1), z)
+            zd = _near(pts, (i + 1, j + 1), z)
+            if zr is None or zu is None or zd is None:
+                continue
+            if abs(zd - zr) > CLIMB or abs(zd - zu) > CLIMB:
+                continue
+            quads[(i, j, round(z, 1))] = (z, zr, zu, zd)
+
+    verts, vat = [], {}
+
+    def vert(i, j, z):
+        key = (i, j, round(z, 1))
+        if key not in vat:
+            vat[key] = len(verts)
+            verts.append((x0 + i * CS, y0 + j * CS, z))
+        return vat[key]
+
+    # flat runs of quads at one height merged into rectangles (greedy, up to MAX_RECT a side). A rectangle's border
+    # keeps its corners and any point where another face has a corner (so no edge ends half way along another and
+    # every edge stays shared); with just its corners it's two triangles, else a fan from its centre.
+    MAX_RECT = 48
+    flat = {}
+    for (i, j, zk), (z, zr, zu, zd) in quads.items():
+        if zr == z and zu == z and zd == z:
+            flat[(i, j, zk)] = z
+    used, rects = set(), []
+    for (i, j, zk) in sorted(flat):
+        if (i, j, zk) in used:
+            continue
+        z = flat[(i, j, zk)]
+        w = 1
+        while w < MAX_RECT and (i + w, j, zk) in flat and (i + w, j, zk) not in used:
+            w += 1
+        h = 1
+        while h < MAX_RECT and all((i + a, j + h, zk) in flat and (i + a, j + h, zk) not in used for a in range(w)):
+            h += 1
+        for a in range(w):
+            for b in range(h):
+                used.add((i + a, j + b, zk))
+        rects.append((i, j, w, h, z))
+    slopes = [(i, j, z, zr, zu, zd) for (i, j, zk), (z, zr, zu, zd) in quads.items() if (i, j, zk) not in used]
+    corners = set()
+    for i, j, w, h, z in rects:
+        corners.update(((i, j, z), (i + w, j, z), (i + w, j + h, z), (i, j + h, z)))
+    for i, j, z, zr, zu, zd in slopes:
+        corners.update(((i, j, z), (i + 1, j, zr), (i + 1, j + 1, zd), (i, j + 1, zu)))
+
+    tris_out = []
+
+    def emit(a, b, c):
+        tris_out.append([a, b, c])
+
+    for i, j, w, h, z in rects:
+        border = [(i + a, j) for a in range(w)] + [(i + w, j + b) for b in range(h)] + \
+                 [(i + w - a, j + h) for a in range(w)] + [(i, j + h - b) for b in range(h)]
+        ring = [vert(a, b, z) for a, b in border if (a, b, z) in corners]
+        if len(ring) == 4:
+            emit(ring[0], ring[1], ring[2]); emit(ring[0], ring[2], ring[3])
+            continue
+        c = len(verts)
+        verts.append((x0 + (i + w / 2) * CS, y0 + (j + h / 2) * CS, z))
+        for k in range(len(ring)):
+            emit(c, ring[k], ring[(k + 1) % len(ring)])
+    for i, j, z, zr, zu, zd in slopes:
+        p00, p10, p11, p01 = vert(i, j, z), vert(i + 1, j, zr), vert(i + 1, j + 1, zd), vert(i, j + 1, zu)
+        emit(p00, p10, p11); emit(p00, p11, p01)
+
+    # edges: the triangle across each one
+    at = {}
+    for t, tri in enumerate(tris_out):
+        for k in range(3):
+            a, b = tri[k], tri[(k + 1) % 3]
+            at.setdefault((min(a, b), max(a, b)), []).append(t)
+    out_tris = []
+    for t, (a, b, c) in enumerate(tris_out):
+        e = []
+        for p, q in ((a, b), (b, c), (c, a)):
+            other = [x for x in at[(min(p, q), max(p, q))] if x != t]
+            e.append(other[0] if other else -1)
+        out_tris.append([a, b, c, e[0], e[1], e[2], FLAG_FOUND, 0])
+
+    # doors: the triangle nearest each, flagged and listed
+    door_list = []
+    for dx, dy, dz, ref in doors:
+        best, bd = None, DOOR_REACH
+        for t, tri in enumerate(out_tris):
+            cx = sum(verts[v][0] for v in tri[:3]) / 3; cy = sum(verts[v][1] for v in tri[:3]) / 3
+            cz = sum(verts[v][2] for v in tri[:3]) / 3
+            d = math.hypot(cx - dx, cy - dy)
+            if d < bd and abs(cz - dz) < 150:
+                best, bd = t, d
+        if best is not None and all(x[0] != best for x in door_list):
+            out_tris[best][6] |= FLAG_DOOR
+            door_list.append([best, DOOR_CRC, ref])
+
+    nm = {'version': navmesh.VERSION, 'magic': navmesh.MAGIC, 'world': 0, 'cell': cell, 'grid': None,
+          'verts': [tuple(round(c, 4) for c in v) for v in verts], 'tris': out_tris, 'links': [], 'doors': door_list,
+          'cover': []}
+    lay_grid(nm)
+    stats.update(triangles=len(out_tris), vertices=len(verts), doors=len(door_list), doors_wanted=len(doors))
+    return nm, stats
+
+
+def lay_grid(nm):
+    """The lookup grid as the game's navmeshes have it: divisor from the triangle count, squares the bounds' extent
+    over the divisor, each listing every triangle whose outline touches it (a superset is safe: it's for finding)."""
+    n = len(nm['tris'])
+    div = 1 if n < 17 else min(12, 2 + max(0, (n - 50) // 50 + 1) if n >= 50 else 2)
+    v = nm['verts']
+    mn = [min(p[k] for p in v) for k in range(3)]
+    mx = [max(p[k] for p in v) for k in range(3)]
+    gx = max((mx[0] - mn[0]) / div, 1e-3); gy = max((mx[1] - mn[1]) / div, 1e-3)
+    cells = [[] for _ in range(div * div)]
+    for t, tri in enumerate(nm['tris']):
+        xs = [v[i][0] for i in tri[:3]]; ys = [v[i][1] for i in tri[:3]]
+        a0 = min(div - 1, max(0, int((min(xs) - mn[0]) / gx))); a1 = min(div - 1, max(0, int((max(xs) - mn[0]) / gx)))
+        b0 = min(div - 1, max(0, int((min(ys) - mn[1]) / gy))); b1 = min(div - 1, max(0, int((max(ys) - mn[1]) / gy)))
+        for b in range(b0, b1 + 1):
+            for a in range(a0, a1 + 1):
+                cells[b * div + a].append(t)
+    nm.update(divisor=div, grid_size=(gx, gy), bounds=tuple(mn + mx), cells=cells)
+    return nm

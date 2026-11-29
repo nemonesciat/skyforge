@@ -6,6 +6,7 @@ draws a place in 3D. This first draft reads and shows; editing and Save come nex
 
 Python standard library only. Run: py -3 app/server.py [--port N] [--no-browser]"""
 import json
+import math
 import os
 import re
 import shutil
@@ -37,6 +38,7 @@ import gamesettings
 import loadorder
 import mo2
 import navmesh
+import navgen
 import pngio
 import home
 import land
@@ -845,6 +847,8 @@ def delete_place(body):
     changes = {key: None}
     for k in inside:
         changes[k] = None
+    if '~' + key in ED.nav:
+        changes['~' + key] = None           # (its generated navmesh)
     for k, e in list(ED.refs.items()) + list(ED.new.items()):
         if k not in inside and e.get('tel') and e['tel']['door'] in inside:
             # (back to where it led before: the game's own link, or none for a door of the mod's own)
@@ -1808,7 +1812,11 @@ def changes_list():
     for k in ED.land:
         add('Ground', {'key': k, 'label': _cell_label(k[1:]) or k[1:], 'sub': 'ground shaped or painted',
                        'go': {'kind': 'place', 'key': k[1:]}})
-    order = ['Things placed', 'Things changed', 'New places', 'Places renamed', 'Ground', 'New records', 'Changed records']
+    for k, e in ED.nav.items():
+        add('Navmesh', {'key': k, 'label': _cell_label(k[1:]) or k[1:],
+                        'sub': 'generated, %d triangles' % len(e['nvnm']['tris']), 'go': {'kind': 'place', 'key': k[1:]}})
+    order = ['Things placed', 'Things changed', 'New places', 'Places renamed', 'Ground', 'Navmesh', 'New records',
+             'Changed records']
     return {'groups': [{'group': g, 'rows': groups[g]} for g in order if g in groups], 'edits': ED.summary()}
 
 
@@ -1842,6 +1850,14 @@ def plugin_details(body):
 def navmesh_view(cell_key):
     """[{key, plugin, verts: [x, y, z, ...], tris: [[a, b, c, flags, cover], ...], doors, links}] for each navmesh
     of a cell (the winning version of each)."""
+    made = ED.nav.get('~' + cell_key)
+    if made:                            # (a generated one waiting for Save)
+        nm = made['nvnm']
+        return [{'key': '~' + cell_key, 'plugin': 'generated', 'verts': [c for v in nm['verts'] for c in v],
+                 'tris': [[t[0], t[1], t[2], t[6], t[7]] for t in nm['tris']], 'doors': [d[0] for d in nm['doors']],
+                 'links': 0, 'cover': 0}]
+    if cell_key.startswith('+C'):
+        return []
     cell = GD.from_key(cell_key)
     out = []
     for fid, (i, rec) in GD.cell_refs.get(cell, {}).items():
@@ -1859,6 +1875,82 @@ def navmesh_view(cell_key):
                     'tris': [[t[0], t[1], t[2], t[6], t[7]] for t in d['tris']],
                     'doors': [x[0] for x in d['doors']], 'links': len(d['links']), 'cover': len(d['cover'])})
     return out
+
+
+NAV_SOLID = {'STAT', 'MSTT', 'FURN', 'CONT', 'ACTI', 'FLOR', 'TREE', 'SCOL', 'TACT'}   # (what people walk on or round;
+# loose clutter, doors, people, effects and markers aren't: the Creation Kit leaves them out too)
+
+
+def _rot(rx, ry, rz):
+    """The Render Window's turn (world.js: rotation (-rx, -ry, -rz), order XYZ: R = Rx · Ry · Rz) as a 3x3."""
+    a, b, c = -rx, -ry, -rz
+    ca, sa, cb, sb, cc, sc = math.cos(a), math.sin(a), math.cos(b), math.sin(b), math.cos(c), math.sin(c)
+    rxm = ((1, 0, 0), (0, ca, -sa), (0, sa, ca))
+    rym = ((cb, 0, sb), (0, 1, 0), (-sb, 0, cb))
+    rzm = ((cc, -sc, 0), (sc, cc, 0), (0, 0, 1))
+    mul = lambda m, n: tuple(tuple(sum(m[i][k] * n[k][j] for k in range(3)) for j in range(3)) for i in range(3))
+    return mul(mul(rxm, rym), rzm)
+
+
+def _nav_input(cell_key):
+    """(world triangles of the cell's solid things, [(x, y, z, door key)] its doors that lead somewhere)."""
+    things = cell(cell_key)['things'] if cell_key.startswith('+C') else cell_things(GD.from_key(cell_key))
+    tris, doors = [], []
+    for t in things:
+        if t.get('state') == 'removed':
+            continue
+        if t['type'] == 'DOOR':
+            if t.get('door'):
+                doors.append((t['p'][0], t['p'][1], t['p'][2], t['key']))
+            continue
+        if t['type'] not in NAV_SOLID or t.get('marker') or t.get('fx') or t.get('actor') or not t['model']:
+            continue
+        shapes = mesh(t['model']).get('shapes', [])
+        R, s = _rot(*t['p'][3:6]), t.get('s') or 1.0
+        px, py, pz = t['p'][:3]
+        for sh in shapes:
+            if sh.get('alpha') in ('fx', 'blend'):
+                continue
+            v, idx = sh['p'], sh['i']
+            w = []
+            for k in range(0, len(v), 3):
+                x, y, z = v[k] * s, v[k + 1] * s, v[k + 2] * s
+                w.append((R[0][0] * x + R[0][1] * y + R[0][2] * z + px, R[1][0] * x + R[1][1] * y + R[1][2] * z + py,
+                          R[2][0] * x + R[2][1] * y + R[2][2] * z + pz))
+            for k in range(0, len(idx) - 2, 3):
+                tris.append((w[idx[k]], w[idx[k + 1]], w[idx[k + 2]]))
+    return tris, doors
+
+
+def navmesh_generate(body):
+    """Generate a navmesh for a cell (navgen.py). A cell without one keeps it as an edit (one Undo, written at Save);
+    one with the game's own navmesh gets it only as a preview (replacing the game's navmeshes is still to come)."""
+    key = body['cell']
+    if not key.startswith('+C'):
+        fid = GD.from_key(key)
+        if fid in GD.ext_cells:
+            raise ValueError('Navmesh generation works indoors for now; outside comes next.')
+    t0 = time.time()
+    tris, doors = _nav_input(key)
+    nm, stats = navgen.generate(tris, [(x, y, z, 0) for x, y, z, _k in doors])
+    stats['seconds'] = round(time.time() - t0, 1)
+    if nm is None:
+        raise ValueError(stats.get('why') or 'Nothing walkable was found.')
+    # (which door each door triangle is: matched back by position, the order navgen kept)
+    order = []
+    for tri, _crc, _ref in nm['doors']:
+        c = [sum(nm['verts'][v][k] for v in nm['tris'][tri][:3]) / 3 for k in range(2)]
+        order.append(min(doors, key=lambda d: math.hypot(d[0] - c[0], d[1] - c[1]))[3])
+    has_own = bool(not key.startswith('+C') and [e for e in GD.navmeshes(GD.from_key(key)) if not e[1].flags & tes4.DELETED])
+    view = {'key': '~' + key, 'plugin': 'generated', 'verts': [c for v in nm['verts'] for c in v],
+            'tris': [[t[0], t[1], t[2], t[6], t[7]] for t in nm['tris']], 'doors': [d[0] for d in nm['doors']],
+            'links': 0, 'cover': 0}
+    if has_own or body.get('preview'):
+        return {'preview': True, 'navmesh': view, 'stats': stats,
+                'why': 'This cell has the game\'s own navmesh: shown as a preview only.' if has_own else ''}
+    keep = json.loads(json.dumps(nm))
+    ED.apply('Generate navmesh', {'~' + key: {'nvnm': keep, 'doors': order}})
+    return {'navmesh': view, 'stats': stats, 'edits': ED.summary()}
 
 
 # ---------- conflicts: every version of a record side by side (xEdit's view, where you work) ----------
@@ -2516,6 +2608,14 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(play(body))
                     except (playtest.CantPlay, espwrite.CantSave) as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path == '/api/navmesh/generate':
+                    try:
+                        got = navmesh_generate(body)
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
+                    if not got.get('preview'):
+                        keep_recovery()
+                    return self.send(got)
                 if u.path == '/api/newplugin':
                     try:
                         got = new_plugin(body)

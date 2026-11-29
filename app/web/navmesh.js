@@ -67,7 +67,25 @@ function navToggle(){
   navSync();
   toast(NAV.on ? 'Navmesh shown: green is walkable, gold leads through doors, blue is water' : 'Navmesh hidden');
 }
+// World › Generate navmesh: for a cell without one it's kept (one Undo, written at Save); one with the game's own
+// shows it as a preview beside nothing (replacing the game's navmeshes comes later)
+async function navGenerate(){
+  if (!S.openCell) return toast('Open a place first');
+  const r = await busy('Generating navmesh', () => post('/api/navmesh/generate', {cell: S.openCell}));
+  if (r.error) return fail(r.error);
+  if (r.edits) showEdits(r.edits);
+  if (!NAV.on){ NAV.on = true; localStorage.setItem('skyforge-navmesh', '1'); }
+  navSync();
+  const old = NAV.cells.get(S.openCell);
+  if (old){ NAV.group.remove(old); NAV.cells.delete(S.openCell); }
+  const g = navBuild([r.navmesh]); NAV.cells.set(S.openCell, g); NAV.group.add(g);
+  const st = r.stats;
+  toast((r.preview ? 'Preview: ' : 'Navmesh made: ') + st.triangles + ' triangles' + (st.doors_wanted ? ', ' + st.doors + ' of ' + st.doors_wanted + ' doors linked' : '') +
+    ' in ' + st.seconds + ' s' + (r.preview ? '. ' + r.why : '. Save writes it into your plugin'), r.preview ? 'info' : 'ok', 8000);
+}
 {
+  const world = MENUS.find(m => m[0] === 'World')[1];
+  world.push({label: 'Generate navmesh', run: navGenerate});
   const view = MENUS.find(m => m[0] === 'View')[1];
   view.push({label: 'Navmesh', key: 'N', checked: () => NAV.on, run: navToggle});
   const _open = openCellView;
@@ -81,6 +99,7 @@ function navToggle(){
   viewEntries = (key, point) => {
     const E = _entries(key, point);
     E.push({label: NAV.on ? 'Hide navmesh' : 'Show navmesh', icon: 'layers', group: 'View', key: 'N', run: navToggle});
+    E.push({label: 'Generate navmesh', icon: 'layers', group: 'Tools', run: navGenerate});
     return E;
   };
   const keys = KEY_SHEET.find(g => g[0] === 'Showing');

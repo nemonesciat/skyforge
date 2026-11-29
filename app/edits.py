@@ -31,12 +31,14 @@ class Edits:
         self.land = {}
         self.records = {}
         self.meta = {}
+        self.nav = {}               # {'~' + cell key: {'nvnm': navmesh.decode's shape, 'doors': [door keys]}}: a
+                                    # generated navmesh for a cell that has none, written as a new NAVM at Save
         self.next = 0x800
         self.undo = []          # (label, {key: state before})
         self.redo = []          # (label, {key: state after undo, i.e. before redo})
 
     def __bool__(self):
-        return bool(self.refs or self.new or self.places or self.cellinfo or self.land or self.records or self.meta)
+        return bool(self.refs or self.new or self.places or self.cellinfo or self.land or self.records or self.meta or self.nav)
 
     def _where(self, key):
         if key.startswith('+C'):
@@ -47,6 +49,8 @@ class Edits:
             return self.land
         if key.startswith('%'):
             return self.records
+        if key.startswith('~'):
+            return self.nav                 # ('~' + cell key: a generated navmesh)
         if key.startswith('$'):
             return self.meta                # ('$header': the plugin's author and description, written at Save)
         return self.new if key.startswith('+') else self.refs
@@ -102,7 +106,7 @@ class Edits:
 
     def to_json(self):
         return {'refs': self.refs, 'new': self.new, 'places': self.places, 'cellinfo': self.cellinfo, 'land': self.land,
-                'records': self.records, 'meta': self.meta, 'next': self.next}
+                'records': self.records, 'meta': self.meta, 'nav': self.nav, 'next': self.next}
 
     @classmethod
     def from_json(cls, d):
@@ -111,9 +115,10 @@ class Edits:
         e.places, e.cellinfo, e.land = d.get('places', {}), d.get('cellinfo', {}), d.get('land', {})
         e.records = d.get('records', {})
         e.meta = d.get('meta', {})
+        e.nav = d.get('nav', {})
         return e
 
     def summary(self):
-        return {'changed': len(self.refs) + len(self.cellinfo) + len(self.land) + len(self.records), 'new': len(self.new) + len(self.places),
+        return {'changed': len(self.refs) + len(self.cellinfo) + len(self.land) + len(self.records), 'new': len(self.new) + len(self.places) + len(self.nav),
                 'places': len(self.places), 'dirty': bool(self),
                 'undo': self.undo[-1][0] if self.undo else None, 'redo': self.redo[-1][0] if self.redo else None}

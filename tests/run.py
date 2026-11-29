@@ -1456,6 +1456,50 @@ def test_navmesh_lay_back():
     assert all(-500 < z < 1000 for _x, _y, z in d['verts'])
 
 
+def test_generated_navmesh_saved():
+    """A generated navmesh (navgen) for a new interior and for Breezehome is saved as NAVMs in their cells (door
+    linked), with a NAVI override listing both; read back, they decode, point at their cells, and NAVI keeps the
+    game's preferred pathing."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import navgen
+    import navmesh
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    breeze = next(c for c in g.interiors if g.edid(c) == 'WhiterunBreezehome')
+    door = next(r for r in g.refs(breeze) if r['leads'])
+    floor = [((0, 0, 0), (600, 0, 0), (600, 600, 0)), ((0, 0, 0), (600, 600, 0), (0, 600, 0))]
+    nm, _st = navgen.generate(floor, [(300, 590, 0, 0)])
+    assert nm and nm['doors'], _st
+    ed = edits.Edits()
+    pk = ed.new_place_key()
+    ed.apply('Hall', {pk: {'kind': 'interior', 'edid': 'SkyforgeNavHall', 'name': 'Nav Hall', 'like': None}})
+    ed.apply('Nav', {'~' + pk: {'nvnm': nm, 'doors': [g.key(door['ref'])]},
+                     '~' + g.key(breeze): {'nvnm': nm, 'doors': [g.key(door['ref'])]}})
+    espwrite.Writer(g, ed, 'Nav.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Nav.esp')])
+    me = len(g2.plugins) - 1
+    hall = next(c for c in g2.interiors if g2.edid(c) == 'SkyforgeNavHall')
+    for c in (hall, breeze):
+        mine = [(i, r) for i, r in g2.navmeshes(c) if i == me]
+        assert len(mine) == 1, (g2.key(c), mine)
+        i, r = mine[0]
+        assert r.flags & tes4.COMPRESSED
+        d = navmesh.decode(g2.plugins[i].fields(r)['NVNM'])
+        assert g2.to_global(i, d['cell']) == c and len(d['tris']) == len(nm['tris'])
+        assert [g2.to_global(i, x[2]) for x in d['doors']] == [door['ref']]
+    i, r = g2.forms[espwrite.NAVI_FORM]
+    assert i == me
+    fs = list(tes4.iter_subrecords(g2.plugins[i].data(r)))
+    assert [t for t, _b in fs] == ['NVER', 'NVMI', 'NVMI', 'NVPP']
+    assert dict(fs)['NVPP'] == dict(tes4.iter_subrecords(g2.plugins[0].data(g2.versions[espwrite.NAVI_FORM][0][1])))['NVPP']
+    for p in g2.plugins:
+        p.close()
+
+
 def test_bc7_reserved_mode():
     assert bc7.block(bytes(16)) == [(0, 0, 0, 0)] * 16
 

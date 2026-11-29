@@ -18,6 +18,7 @@ rest keeps its exact bytes. Its masters can't change yet (that needs every recor
 that needs a master it doesn't have is refused with the name of that master.
 
 Writing: to a temporary file beside the plugin, then swapped in; the old plugin is first copied to backups/."""
+import json
 import math
 import os
 import shutil
@@ -28,6 +29,7 @@ import time
 import fidmap
 import home
 import land
+import navmesh
 import plugintree
 import schema
 import vmad
@@ -58,6 +60,8 @@ INITIALLY_DISABLED = 0x800
 SUNK_Z = -30000.0
 HEADER_VERSION = 1.71
 LIGHT_FIRST, LIGHT_LAST = 0x800, 0xFFF
+NAVI_FORM = 0x00012FB4          # (Skyrim.esm's navmesh info map: every plugin with navmeshes overrides it)
+DOOR_CRC = 0xE48B73F3           # (the same in every door entry of the game's navmeshes and NAVI)
 
 
 class CantSave(ValueError):
@@ -131,6 +135,11 @@ class Writer:
                     grounds.append((pc, {k: x for k, x in v.items() if k != 'hide'}))   # (Tamriel hides none)
                     edited.add(pc)
         cells = set(c for c, _v in grounds)
+        # generated navmeshes ('~' + cell key): a new NAVM in the cell, listed in an override of the game's NAVI
+        navs = sorted((k[1:], v) for k, v in getattr(ed, 'nav', {}).items())
+        for ck, _v in navs:
+            if not ck.startswith('+C'):
+                cells.add(gd.from_key(ck))
         for g, e in changed:
             cells.add(self._home_cell(gd.ref_cell[g], e, gd.forms[g][1].flags))
         for _k, e in new:
@@ -210,6 +219,12 @@ class Writer:
             for k in _keys_in(changes):
                 need.add(self._owner(gd.from_key(k)))
         self.records = records
+        for _ck, v in navs:
+            need.add(self._owner(NAVI_FORM))
+            for k in v.get('doors', []):
+                if k and not k.startswith('+'):
+                    need.add(self._owner(gd.from_key(k)))
+        self.navs = navs
         need.discard(self.ai)
         self.changed, self.new, self.cells, self.worlds, self.persistent_of = changed, new, cells, worlds, persistent_of
         self.places, self.renamed, self.grounds = places, renamed, grounds
@@ -708,6 +723,10 @@ class Writer:
             if cell not in gd.land:
                 self.place_fid['#' + gd.key(cell)] = own | next_id
                 next_id += 1
+        self.nav_fid = {}
+        for ck, _v in self.navs:                    # (generated navmeshes)
+            self.nav_fid[ck] = own | next_id
+            next_id += 1
         self.made = made
 
         # renamed places of the load order: their record with the new editor ID and name
@@ -772,6 +791,7 @@ class Writer:
             r = plugintree.Rec.new(tag, tes4.PERSISTENT if persistent else 0, fid, data)
             cell = self._cell_of(e['cell'])
             self._ref_group(cell if isinstance(cell, str) else self._home_cell(cell, e, 0), persistent).kids.append(r)
+        self._write_navmeshes()
         if self.light and next_id - 1 > LIGHT_LAST:
             raise CantSave('A light plugin (ESL) holds at most %d new records; this one would have %d.'
                            % (LIGHT_LAST - LIGHT_FIRST + 1, next_id - LIGHT_FIRST))
@@ -780,6 +800,86 @@ class Writer:
         self.tree.header.flags = flags if self.exists else (tes4.LIGHT if self.light else 0)
         self.tree.header.raw = self._header_data(self.tree.count(), next_id, old_head)
         return made
+
+    def _write_navmeshes(self):
+        """Each generated navmesh as a new NAVM (stored compressed, as the game keeps them) in its cell's temporary
+        group, and the game's NAVI overridden with an NVMI for each (as the CK writes it: NVER, the plugin's own
+        navmeshes' entries, NVPP copied from the masters' version). The game merges NAVI entry by entry."""
+        if not self.navs:
+            return
+        gd = self.gd
+        entries = []
+        for ck, v in self.navs:
+            nm = json.loads(json.dumps(v['nvnm']))
+            fid = self.nav_fid[ck]
+            cell = self.place_fid[ck] if ck.startswith('+C') else self.local(gd.from_key(ck))
+            nm['world'], nm['cell'], nm['grid'] = 0, cell, None
+            doors = v.get('doors', [])
+            refs = []
+            for n, d in enumerate(nm['doors']):
+                k = doors[n] if n < len(doors) else None
+                # (a door of these edits taken away since: the triangle stays, unlinked)
+                ref = (self.made.get(k, 0) if k.startswith('+') else self._door_fid(k)) if k else 0
+                d[1], d[2] = DOOR_CRC, ref
+                refs.append(ref)
+            nm['doors'] = [d for d in nm['doors'] if d[2]]
+            # (door triangles whose door is gone lose their door flag)
+            linked = set(d[0] for d in nm['doors'])
+            for ti, t in enumerate(nm['tris']):
+                if t[6] & navmesh.TRI_DOOR and ti not in linked:
+                    t[6] &= ~navmesh.TRI_DOOR
+            r = plugintree.Rec.packed('NAVM', 0, fid, fidmap.encode([('NVNM', navmesh.encode(nm))]))
+            self._ref_group(ck if ck.startswith('+C') else gd.from_key(ck), False).kids.append(r)
+            self.byform[fid] = (r, None)
+            vs = nm['verts']
+            centre = [(min(p[k] for p in vs) + max(p[k] for p in vs)) / 2 for k in range(3)] if vs else [0, 0, 0]
+            door_refs = sorted(set(x for x in refs if x))
+            entries.append(struct.pack('<II3fIII', fid, 0, *centre, 0, 0, 0) +
+                           struct.pack('<I', len(door_refs)) + b''.join(struct.pack('<II', DOOR_CRC, x) for x in door_refs) +
+                           struct.pack('<BIII', 0, navmesh.MAGIC, 0, cell))
+        ours = set(self.nav_fid.values())
+        lf = self.local(NAVI_FORM)
+        hit = self.byform.get(lf)
+        if hit:                                     # (the active file has its NAVI already: its other entries kept)
+            r = hit[0]
+            fields = [(t, b) for t, b in tes4.iter_subrecords(r.data())
+                      if not (t == 'NVMI' and struct.unpack_from('<I', b)[0] in ours)]
+            at = max([n + 1 for n, (t, _b) in enumerate(fields) if t in ('NVER', 'NVMI')] or [0])
+            fields[at:at] = [('NVMI', e) for e in entries]
+            r.set_data(fidmap.encode(fields))
+            return
+        i = NAVI_FORM >> 24
+        rec = next((x for j, x in gd.versions.get(NAVI_FORM, [(i, gd.forms[NAVI_FORM][1])]) if j == i), None) \
+            or gd.forms[NAVI_FORM][1]
+        src = dict(tes4.iter_subrecords(gd.plugins[i].data(rec)))
+        fields = [('NVER', struct.pack('<I', navmesh.VERSION))] + [('NVMI', e) for e in entries]
+        if 'NVPP' in src:
+            fields.append(('NVPP', self._nvpp(i, src['NVPP'])))
+        head = struct.pack('<4sIII', b'NAVI', 0, 0, lf) + _flags_version(gd, i, rec)
+        r = plugintree.Rec('NAVI', 0, lf, head, fidmap.encode(fields))
+        holder = self.tree.top('NAVI', ORDER)
+        holder.kids.append(r)
+        self.byform[lf] = (r, holder)
+
+    def _nvpp(self, i, b):
+        """NVPP (preferred pathing: sets of navmeshes, then a tree of navmesh + index) with its form IDs re-pointed
+        from file i to this plugin."""
+        g = lambda f: self.local(self.gd.to_global(i, f)) if f else 0
+        p, out = 0, []
+        n, = struct.unpack_from('<I', b, p); p += 4
+        out.append(struct.pack('<I', n))
+        for _ in range(n):
+            k, = struct.unpack_from('<I', b, p); p += 4
+            ids = struct.unpack_from('<%dI' % k, b, p); p += 4 * k
+            out.append(struct.pack('<I%dI' % k, k, *[g(f) for f in ids]))
+        m, = struct.unpack_from('<I', b, p); p += 4
+        out.append(struct.pack('<I', m))
+        for _ in range(m):
+            f, x = struct.unpack_from('<II', b, p); p += 8
+            out.append(struct.pack('<II', g(f), x))
+        if p != len(b):
+            raise CantSave('The game\'s navmesh info (NAVI) has a layout Skyforge doesn\'t know yet.')
+        return b''.join(out)
 
     def _cell_tables(self):
         """Every world in this plugin gets its OFST worked out for this file, as the CK does: one entry a cell over the

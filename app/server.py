@@ -343,8 +343,9 @@ def survey_status():
     try:
         with open(status, encoding='utf-8') as fh:
             st = json.load(fh)
-    except (OSError, ValueError):
-        st = {'state': 'running', 'done': 0, 'total': 0, 'what': 'Starting'}
+    except (OSError, ValueError):             # (caught mid-write: the last one read)
+        st = dict(_SURVEY.get('last') or {'state': 'running', 'done': 0, 'total': 0, 'what': 'Starting'})
+    _SURVEY['last'] = st
     if p.poll() is not None and st.get('state') == 'running':
         st = {'state': 'error', 'error': 'The survey stopped (code %s).' % p.returncode}
     return st
@@ -364,6 +365,7 @@ def survey_start():
     if os.path.isfile(status):
         os.remove(status)
     flags = 0x00004000 | 0x08000000 if os.name == 'nt' else 0      # (below normal priority, no window)
+    _SURVEY['last'] = None
     _SURVEY['proc'] = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'survey.py'), job],
                                        creationflags=flags, stdout=subprocess.DEVNULL,
                                        stderr=open(os.path.join(folder, 'survey-log.txt'), 'w'))
@@ -1738,18 +1740,16 @@ def heightmap_import(body):
 
 def own_world_png(key):
     pl = own_world(key)
-    n = pl['size']
-    px = outside.PX
-    green, blue = (78, 96, 62), (44, 78, 96)
-    col = blue if pl['water'] is not None and pl['water'] > pl['height'] else green
-    rows = []
-    for y in range(n * px):
-        line = bytearray()
-        for x in range(n * px):
-            edge = x % px == 0 or y % px == 0
-            line += bytes(max(0, c - 14) if edge else c for c in col)
-        rows.append(line)
-    return outside._png(n * px, n * px, rows)
+    n, px, x0 = pl['size'], outside.PX, -(pl['size'] // 2)
+    heights = [[None] * (n * px) for _ in range(n * px)]
+    water = [[None] * (n * px) for _ in range(n * px)]
+    flat = [float(pl['height'])] * 1089
+    for x in range(x0, x0 + n):
+        for y in range(x0, x0 + n):
+            e = ED.land.get('#%s|%d,%d' % (key, x, y))          # (the ground as made or brushed, else level)
+            outside.put_cell(heights, water, e['h'] if e and e.get('h') else flat, (x - x0) * px, (x0 + n - 1 - y) * px,
+                             pl['water'])
+    return outside.relief_png(n * px, n * px, heights, water)
 
 
 # ---------- the ground: edits to a cell's land ----------

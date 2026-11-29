@@ -175,7 +175,6 @@ def map_png(gd, wkey, stamp):
         x0, y0, x1, y1 = info['bounds']
         cw, ch = x1 - x0 + 1, y1 - y0 + 1
         W, H = cw * PX, ch * PX
-        step = 32 // PX                           # (a land point every `step` points makes a pixel)
         heights = [[None] * W for _ in range(H)]
         water = [[None] * W for _ in range(H)]
         for (cx, cy), c in gd.grid(w).items():
@@ -187,36 +186,45 @@ def map_png(gd, wkey, stamp):
             vh = gd.plugins[i].fields(rec).get('VHGT')
             if not vh:
                 continue
-            h = land.heights_of(vh)
-            px0, py0 = (cx - x0) * PX, (y1 - cy) * PX        # (north up: rows from the top)
-            for r in range(PX):
-                row = heights[py0 + PX - 1 - r]
-                wrow = water[py0 + PX - 1 - r]
-                for c2 in range(PX):
-                    row[px0 + c2] = h[(r * step) * 33 + c2 * step]
-                    wrow[px0 + c2] = wl
-        out = []
-        for y in range(H):
-            row, line = heights[y], bytearray()
-            up = heights[y - 1] if y else row
-            wrow = water[y]
-            for x in range(W):
-                z = row[x]
-                if z is None:
-                    line += b'\x14\x18\x1c'
-                    continue
-                zl = row[x - 1] if x and row[x - 1] is not None else z
-                zu = up[x] if up[x] is not None else z
-                shade = max(0.55, min(1.35, 1.0 + ((zl - z) + (zu - z)) / 600.0))
-                wl = wrow[x]
-                if wl is not None and z < wl:
-                    d = min(1.0, (wl - z) / 1500.0)
-                    rgb = [44 - 20 * d, 78 - 30 * d, 96 - 22 * d]
-                else:
-                    rgb = [v * shade for v in _colour(z)]
-                line += bytes(max(0, min(255, int(v))) for v in rgb)
-            out.append(line)
-        png = _png(W, H, out)
+            put_cell(heights, water, land.heights_of(vh), (cx - x0) * PX, (y1 - cy) * PX, wl)   # (north up)
+        png = relief_png(W, H, heights, water)
         with open(path, 'wb') as f:
             f.write(png)
         return png
+
+
+def put_cell(heights, water, h, px0, py0, wl=None):
+    """One cell's 33 x 33 heights into a map's pixel rows (PX a cell, north up) at (px0, py0), its top-left."""
+    step = 32 // PX                               # (a land point every `step` points makes a pixel)
+    for r in range(PX):
+        row, wrow = heights[py0 + PX - 1 - r], water[py0 + PX - 1 - r]
+        for c2 in range(PX):
+            row[px0 + c2] = h[(r * step) * 33 + c2 * step]
+            wrow[px0 + c2] = wl
+
+
+def relief_png(W, H, heights, water):
+    """A map picture from rows of heights (None: no ground) and water levels: coloured by height, lit from the
+    north-west, water where the ground is under it."""
+    out = []
+    for y in range(H):
+        row, line = heights[y], bytearray()
+        up = heights[y - 1] if y else row
+        wrow = water[y]
+        for x in range(W):
+            z = row[x]
+            if z is None:
+                line += b'\x14\x18\x1c'
+                continue
+            zl = row[x - 1] if x and row[x - 1] is not None else z
+            zu = up[x] if up[x] is not None else z
+            shade = max(0.55, min(1.35, 1.0 + ((zl - z) + (zu - z)) / 600.0))
+            wl = wrow[x]
+            if wl is not None and z < wl:
+                d = min(1.0, (wl - z) / 1500.0)
+                rgb = [44 - 20 * d, 78 - 30 * d, 96 - 22 * d]
+            else:
+                rgb = [v * shade for v in _colour(z)]
+            line += bytes(max(0, min(255, int(v))) for v in rgb)
+        out.append(line)
+    return _png(W, H, out)

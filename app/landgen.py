@@ -495,6 +495,24 @@ def feet(at, shape, p, s, tol=8.0):
 
 # ---------- making ----------
 
+def _dry_floor(region, water, level):
+    """(floor, softness) for new ground like a region whose ground lies well over its water (the Reach, the pine
+    forest, the Rift: a quarter of it over 1,000 above), when the level asked is over the water: such a region's noise
+    spans tens of thousands of units, and round a level near the water whole basins would sink into the sea. None
+    for the coast, the marsh and the like (their ground does lie at the water), or a level under it (a sea asked)."""
+    ow = region.get('over_water') or []
+    if water is None or len(ow) < 3 or ow[1] <= 1000 or level <= water + 256:
+        return None
+    return water + 200.0, 384.0                  # (over the shore band: lowland is dry ground, not beach)
+
+
+def _soft_floor(v, floor, k):
+    """v kept over floor: unchanged k over it and above, bending smoothly (slope and all) into it below that, so the
+    lowest ground becomes lowland a little over the water, not sea."""
+    d = v - floor
+    return v if d >= k else floor + k * math.exp((d - k) / k)
+
+
 def make(req, area):
     """req: {mode, seed, rough, level, things, ground, textures, scatter, shapes}. area: {x0, y0, x1, y1, cells:
     {(x, y): {cell, land, water, things}}, region (learnt, or None), models, have(key), tex_of(key), road_tex}.
@@ -539,9 +557,16 @@ def make(req, area):
             level = req.get('level')
             level = sum(E.h) / N if level in (None, '') else float(level)
             report['level'] = round(level, 1)
+            lift = _dry_floor(region, area.get('water'), level)
+            lifted = 0
             for n in range(N):
                 w = keep[n]
-                G.h[n] = E.h[n] * (1 - w) + (level + rough * (field[n] - mean)) * w
+                v = level + rough * (field[n] - mean)
+                if lift and v < lift[0] + lift[1]:
+                    lifted += w > 0.5 and v < lift[0]
+                    v = _soft_floor(v, *lift)
+                G.h[n] = E.h[n] * (1 - w) + v * w
+            report['lifted'] = round(lifted / N, 3)
         else:
             big = _blur(E, 16)
             octs = [n for n, L in enumerate(LL.OCTAVES) if L <= 4096]

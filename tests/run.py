@@ -1541,6 +1541,60 @@ def test_owner_path():
         p.close()
 
 
+def test_navmesh_outside():
+    """Outside: a new 4 x 4 world, a rock standing on it, Generate navmesh round a cell (3 x 3 cells, one Undo), Save.
+    Read back: each cell's NAVM has the world and its grid square, the cells are joined across every shared edge (a
+    flagged edge names a link, the triangle across links back), and NAVI lists each with the ones it joins."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import navmesh
+    import server
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED = g, edits.Edits()
+    w = server.new_world({'name': 'Nav Land', 'size': 4, 'height': 0})['key']
+    rock = g.key(next(f for f, (i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f) == 'RockCliff01'))
+    server.place({'label': 'Place', 'cell': w + '|0,0', 'items': [{'base': rock, 'p': [2048, 2048, 0, 0, 0, 0], 's': 1}]})
+    r = server.navmesh_generate({'cell': w + '|0,0', 'around': True})
+    assert not r['preview'] and r['stats']['cells'] == 9, r['stats']
+    assert len(server.ED.nav) == 9 and server.ED.undo[-1][0] == 'Generate navmesh (9 cells)'
+    espwrite.Writer(g, server.ED, 'NavOut.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g2_paths(g)] + [os.path.join(out, 'NavOut.esp')]) if False else \
+        gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'NavOut.esp')])
+    me = len(g2.plugins) - 1
+    wf = next(f for f in g2.worlds() if g2.edid(f) == 'NavLand')
+    navs = {}
+    for (x, y), c in g2.grid(wf).items():
+        for i, rec in g2.navmeshes(c):
+            if i == me:
+                d = navmesh.decode(g2.plugins[i].fields(rec)['NVNM'])
+                assert g2.to_global(i, d['world']) == wf and tuple(d['grid']) == (y, x), (d['world'], d['grid'], x, y)
+                navs[g2.to_global(i, rec.formid)] = (i, d)
+    assert len(navs) == 9, len(navs)
+    links = 0
+    for fid, (i, d) in navs.items():
+        for t in d['tris']:
+            for k in range(3):
+                if t[6] & (1 << k):
+                    typ, other, tri = d['links'][t[3 + k]]
+                    oi, od = navs[g2.to_global(i, other)]
+                    ot = od['tris'][tri]
+                    assert any(ot[6] & (1 << kk) and g2.to_global(oi, od['links'][ot[3 + kk]][1]) == fid for kk in range(3))
+                    links += 1
+    assert links > 9 * 4, links             # (every shared edge joined: 12 shared edges, many triangles along each)
+    i, rec = g2.forms[espwrite.NAVI_FORM]
+    nvmi = [b for t, b in tes4.iter_subrecords(g2.plugins[i].data(rec)) if t == 'NVMI']
+    assert len(nvmi) == 9
+    joined = [struct.unpack_from('<I', b, 24)[0] for b in nvmi]
+    assert sorted(joined) == [2, 2, 2, 2, 3, 3, 3, 3, 4], joined
+    for p in g2.plugins:
+        p.close()
+
+
 def test_play_here_start_settings():
     """Play here always names where to start (a new character: sStartingCell; a saved one: coc), whatever else the
     play plugin holds: once only a plugin with dialogue (a voice folder) got its start lines."""

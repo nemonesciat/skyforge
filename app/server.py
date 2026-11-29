@@ -2044,14 +2044,70 @@ def _rot(rx, ry, rz):
 def _nav_input(cell_key):
     """(world triangles of the cell's solid things, [(x, y, z, door key)] its doors that lead somewhere)."""
     things = cell(cell_key)['things'] if cell_key.startswith('+C') else cell_things(GD.from_key(cell_key))
-    tris, doors = [], []
+    things = [t for t in things if t.get('state') != 'removed']
+    doors = [(t['p'][0], t['p'][1], t['p'][2], t['key']) for t in things if t['type'] == 'DOOR' and t.get('door')]
+    return _mesh_tris([t for t in things if t['type'] != 'DOOR']), doors
+
+
+def _nav_where(cell_key):
+    """An exterior cell's (world key, x, y), or None inside."""
+    if cell_key.startswith('+C'):
+        if '|' not in cell_key:
+            return None
+        w, xy = cell_key.split('|')[:2]
+        if xy == 'persistent':
+            return None
+        x, y = (int(v) for v in xy.split(','))
+        return w, x, y
+    fid = GD.from_key(cell_key)
+    if fid not in GD.ext_cells:
+        return None
+    x, y = GD.cell_grid(fid)
+    return GD.key(GD.ext_cells[fid]), x, y
+
+
+def _nav_input_out(world, cx, cy):
+    """Outside: (world triangles of the cell's ground and of the solid things standing in it or reaching into it,
+    doors that lead somewhere, the water's height or None, the cell's square (x0, y0, size))."""
+    size = GD.CELL_SIZE
+    x0, y0 = cx * size, cy * size
+    got = world_cells(world, [(x, y) for y in (cy - 1, cy, cy + 1) for x in (cx - 1, cx, cx + 1)])
+    mid = next((c for c in got if c['x'] == cx and c['y'] == cy), None)
+    if not mid or not mid.get('land'):
+        raise ValueError('That cell has no ground.')
+    h = mid['land']['h']
+    tris = []
+    step = size / 32.0
+    for r in range(32):
+        for k in range(32):
+            p = lambda kk, rr: (x0 + kk * step, y0 + rr * step, h[rr * 33 + kk])
+            tris.append((p(k, r), p(k + 1, r), p(k + 1, r + 1)))
+            tris.append((p(k, r), p(k + 1, r + 1), p(k, r + 1)))
+    things, doors = [], []
+    reach = 1500.0
+    for c in got:
+        for t in c.get('things', []):
+            x, y = t['p'][0], t['p'][1]
+            if not (x0 - reach <= x <= x0 + size + reach and y0 - reach <= y <= y0 + size + reach):
+                continue
+            if t.get('state') == 'removed':
+                continue
+            if t['type'] == 'DOOR':
+                if t.get('door') and x0 <= x < x0 + size and y0 <= y < y0 + size:
+                    doors.append((x, y, t['p'][2], t['key']))
+                continue
+            things.append(t)
+    tris += _mesh_tris(things)
+    water = mid.get('water')
+    if water is not None and water < -1e6:
+        water = None
+    return tris, doors, water, (x0, y0, size)
+
+
+def _mesh_tris(things):
+    """World triangles of solid things (what people walk on or round)."""
+    tris = []
     for t in things:
-        if t.get('state') == 'removed':
-            continue
-        if t['type'] == 'DOOR':
-            if t.get('door'):
-                doors.append((t['p'][0], t['p'][1], t['p'][2], t['key']))
-            continue
         if t['type'] not in NAV_SOLID or t.get('marker') or t.get('fx') or t.get('actor') or not t['model']:
             continue
         shapes = mesh(t['model']).get('shapes', [])
@@ -2068,38 +2124,83 @@ def _nav_input(cell_key):
                           R[2][0] * x + R[2][1] * y + R[2][2] * z + pz))
             for k in range(0, len(idx) - 2, 3):
                 tris.append((w[idx[k]], w[idx[k + 1]], w[idx[k + 2]]))
-    return tris, doors
+    return tris
 
 
-def navmesh_generate(body):
-    """Generate a navmesh for a cell (navgen.py). A cell without one keeps it as an edit (one Undo, written at Save);
-    one with the game's own navmesh gets it only as a preview (replacing the game's navmeshes is still to come)."""
-    key = body['cell']
-    if not key.startswith('+C'):
-        fid = GD.from_key(key)
-        if fid in GD.ext_cells:
-            raise ValueError('Navmesh generation works indoors for now; outside comes next.')
+def _nav_one(key):
+    """One cell's generated navmesh: (nm, stats, door keys in its door order, whether the cell has the game's own)."""
     t0 = time.time()
-    tris, doors = _nav_input(key)
-    nm, stats = navgen.generate(tris, [(x, y, z, 0) for x, y, z, _k in doors])
+    where = _nav_where(key)
+    if where:
+        tris, doors, water, area = _nav_input_out(*where)
+        nm, stats = navgen.generate(tris, [(x, y, z, 0) for x, y, z, _k in doors], area=area, water=water)
+    else:
+        tris, doors = _nav_input(key)
+        nm, stats = navgen.generate(tris, [(x, y, z, 0) for x, y, z, _k in doors])
     stats['seconds'] = round(time.time() - t0, 1)
     if nm is None:
-        raise ValueError(stats.get('why') or 'Nothing walkable was found.')
+        return None, stats, [], False
     # (which door each door triangle is: matched back by position, the order navgen kept)
     order = []
     for tri, _crc, _ref in nm['doors']:
         c = [sum(nm['verts'][v][k] for v in nm['tris'][tri][:3]) / 3 for k in range(2)]
         order.append(min(doors, key=lambda d: math.hypot(d[0] - c[0], d[1] - c[1]))[3])
     has_own = bool(not key.startswith('+C') and [e for e in GD.navmeshes(GD.from_key(key)) if not e[1].flags & tes4.DELETED])
-    view = {'key': '~' + key, 'plugin': 'generated', 'verts': [c for v in nm['verts'] for c in v],
+    return nm, stats, order, has_own
+
+
+def _nav_view(key, nm):
+    return {'key': '~' + key, 'cell': key, 'plugin': 'generated', 'verts': [c for v in nm['verts'] for c in v],
             'tris': [[t[0], t[1], t[2], t[6], t[7]] for t in nm['tris']], 'doors': [d[0] for d in nm['doors']],
             'links': 0, 'cover': 0}
-    if has_own or body.get('preview'):
-        return {'preview': True, 'navmesh': view, 'stats': stats,
-                'why': 'This cell has the game\'s own navmesh: shown as a preview only.' if has_own else ''}
-    keep = json.loads(json.dumps(nm))
-    ED.apply('Generate navmesh', {'~' + key: {'nvnm': keep, 'doors': order}})
-    return {'navmesh': view, 'stats': stats, 'edits': ED.summary()}
+
+
+def navmesh_generate(body):
+    """Generate a navmesh for a cell (navgen.py), outside for the 3 x 3 cells round it ('around'). Cells without one
+    keep theirs as edits (one Undo for all, written at Save, joined to each other across their edges); cells with the
+    game's own navmesh get it only as a preview (replacing the game's navmeshes is still to come)."""
+    key = body['cell']
+    keys = [key]
+    where = _nav_where(key)
+    if where and body.get('around'):
+        w, cx, cy = where
+        keys = []
+        for y in (cy - 1, cy, cy + 1):
+            for x in (cx - 1, cx, cx + 1):
+                if w.startswith('+C'):
+                    x0, y0, x1, y1 = own_world_info(w)['bounds']
+                    if x0 <= x <= x1 and y0 <= y <= y1:
+                        keys.append('%s|%d,%d' % (w, x, y))
+                else:
+                    c = GD.grid(GD.from_key(w)).get((x, y))
+                    if c is not None:
+                        keys.append(GD.key(c))
+    t0 = time.time()
+    views, keep, previews, why, total = [], {}, 0, '', {'triangles': 0, 'doors': 0, 'doors_wanted': 0}
+    for k in keys:
+        nm, stats, order, has_own = _nav_one(k)
+        if nm is None:
+            why = why or stats.get('why', '')
+            continue
+        views.append(_nav_view(k, nm))
+        for f in total:
+            total[f] += stats.get(f, 0) or 0
+        if has_own or body.get('preview'):
+            previews += 1
+        else:
+            keep['~' + k] = {'nvnm': json.loads(json.dumps(nm)), 'doors': order}
+    if not views:
+        raise ValueError(why or 'Nothing walkable was found.')
+    total.update(seconds=round(time.time() - t0, 1), cells=len(views), previews=previews)
+    out = {'navmeshes': views, 'navmesh': next((v for v in views if v['cell'] == key), views[0]), 'stats': total,
+           'preview': not keep}
+    if previews:
+        out['why'] = ("%d of these cells have the game's own navmesh: shown as a preview only." % previews
+                      if len(views) > 1 else "This cell has the game's own navmesh: shown as a preview only.")
+    if keep:
+        ED.apply('Generate navmesh' + (' (%d cells)' % len(keep) if len(keep) > 1 else ''), keep)
+        out['edits'] = ED.summary()
+    return out
 
 
 # ---------- conflicts: every version of a record side by side (xEdit's view, where you work) ----------

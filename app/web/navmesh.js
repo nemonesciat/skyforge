@@ -67,21 +67,29 @@ function navToggle(){
   navSync();
   toast(NAV.on ? 'Navmesh shown: green is walkable, gold leads through doors, blue is water' : 'Navmesh hidden');
 }
-// World › Generate navmesh: for a cell without one it's kept (one Undo, written at Save); one with the game's own
-// shows it as a preview beside nothing (replacing the game's navmeshes comes later)
+// World › Generate navmesh: inside, the open cell; outside, the 3 x 3 cells round the camera (joined to each other
+// across their edges at Save). A cell without a navmesh keeps it (one Undo, written at Save); one with the game's own
+// shows it as a preview (replacing the game's navmeshes comes later)
 async function navGenerate(){
   if (!S.openCell) return toast('Open a place first');
-  const r = await busy('Generating navmesh', () => post('/api/navmesh/generate', {cell: S.openCell}));
+  const outside = typeof OUT !== 'undefined' && !!OUT.world;
+  const r = await busy(outside ? 'Generating navmesh for the 3 × 3 cells round you' : 'Generating navmesh',
+    () => post('/api/navmesh/generate', {cell: S.openCell, around: outside}));
   if (r.error) return fail(r.error);
   if (r.edits) showEdits(r.edits);
   if (!NAV.on){ NAV.on = true; localStorage.setItem('skyforge-navmesh', '1'); }
+  if (!NAV.group){ NAV.group = new THREE.Group(); W.scene.add(NAV.group); }
+  NAV.group.visible = true;
+  for (const v of r.navmeshes || [r.navmesh]){
+    const k = v.cell || S.openCell, old = NAV.cells.get(k);
+    if (old){ NAV.group.remove(old); NAV.cells.delete(k); }
+    const g = navBuild([v]); NAV.cells.set(k, g); NAV.group.add(g);
+  }
   navSync();
-  const old = NAV.cells.get(S.openCell);
-  if (old){ NAV.group.remove(old); NAV.cells.delete(S.openCell); }
-  const g = navBuild([r.navmesh]); NAV.cells.set(S.openCell, g); NAV.group.add(g);
-  const st = r.stats;
-  toast((r.preview ? 'Preview: ' : 'Navmesh made: ') + st.triangles + ' triangles' + (st.doors_wanted ? ', ' + st.doors + ' of ' + st.doors_wanted + ' doors linked' : '') +
-    ' in ' + st.seconds + ' s' + (r.preview ? '. ' + r.why : '. Save writes it into your plugin'), r.preview ? 'info' : 'ok', 8000);
+  const st = r.stats, cells = st.cells > 1 ? st.cells + ' cells, ' : '';
+  toast((r.preview ? 'Preview: ' : 'Navmesh made: ') + cells + st.triangles + ' triangles' +
+    (st.doors_wanted ? ', ' + st.doors + ' of ' + st.doors_wanted + ' doors linked' : '') + ' in ' + st.seconds + ' s' +
+    (r.why ? '. ' + r.why : '') + (r.preview ? '' : '. Save writes it into your plugin'), r.preview ? 'info' : 'ok', 9000);
 }
 {
   const world = MENUS.find(m => m[0] === 'World')[1];

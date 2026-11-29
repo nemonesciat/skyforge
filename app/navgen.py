@@ -29,24 +29,34 @@ MIN_REGION = 40      # walkable points: smaller islands are dropped
 DOOR_REACH = 200.0   # how far from a door its triangle may be
 DOOR_CRC = 0xE48B73F3
 FLAG_FOUND, FLAG_DOOR = 0x0800, 0x0400
+CS_OUT = 32.0        # outside: 4096 / 32 = 128 steps a cell, its border on grid points
+MIN_REGION_OUT = 150 # outside: smaller walkable patches (a roof, a rock top, a tree) are left out
+WADE = 40.0          # how far under the water's surface people still walk
+TOL_OUT = 8.0        # outside: how far a point may stand off the plane of the face it is merged into
 
 
 class Grid:
-    def __init__(self, x0, y0, nx, ny):
-        self.x0, self.y0, self.nx, self.ny = x0, y0, nx, ny
+    def __init__(self, x0, y0, nx, ny, cs=CS):
+        self.x0, self.y0, self.nx, self.ny, self.cs = x0, y0, nx, ny, cs
+        self.clip = False
         self.floor = {}     # (i, j) -> [z]
         self.solid = {}     # (i, j) -> [z]
 
     def col(self, x, y):
-        return int(math.floor((x - self.x0) / CS + 0.5)), int(math.floor((y - self.y0) / CS + 0.5))
+        return int(math.floor((x - self.x0) / self.cs + 0.5)), int(math.floor((y - self.y0) / self.cs + 0.5))
 
 
 def _raster(grid, tris):
     """tris: [(a, b, c)] of (x, y, z). Fills the grid's floor and solid samples."""
     cos_max = math.cos(math.radians(MAX_SLOPE))
     floor, solid = grid.floor, grid.solid
-    x0, y0 = grid.x0, grid.y0
+    x0, y0, CS = grid.x0, grid.y0, grid.cs
+    # (a fixed area, outside: nothing kept past its edges, so a cell's border points are the next cell's too)
+    lim = grid.nx - 1, grid.ny - 1
     for a, b, c in tris:
+        if grid.clip and (max(a[0], b[0], c[0]) < x0 - CS or min(a[0], b[0], c[0]) > x0 + (lim[0] + 1) * CS or
+                          max(a[1], b[1], c[1]) < y0 - CS or min(a[1], b[1], c[1]) > y0 + (lim[1] + 1) * CS):
+            continue
         ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
         vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
         nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
@@ -57,6 +67,8 @@ def _raster(grid, tris):
             # flat enough: every grid point inside its outline, at the plane's height there
             i0 = int(math.ceil((min(a[0], b[0], c[0]) - x0) / CS)); i1 = int(math.floor((max(a[0], b[0], c[0]) - x0) / CS))
             j0 = int(math.ceil((min(a[1], b[1], c[1]) - y0) / CS)); j1 = int(math.floor((max(a[1], b[1], c[1]) - y0) / CS))
+            if grid.clip:
+                i0, j0, i1, j1 = max(i0, 0), max(j0, 0), min(i1, lim[0]), min(j1, lim[1])
             den = uy * vx - ux * vy
             if abs(den) < 1e-9:
                 continue
@@ -83,6 +95,8 @@ def _raster(grid, tris):
                         break
                     x = a[0] + s * ux + t * vx; y = a[1] + s * uy + t * vy; z = a[2] + s * uz + t * vz
                     k = (int(math.floor((x - x0) / CS + 0.5)), int(math.floor((y - y0) / CS + 0.5)))
+                    if grid.clip and not (0 <= k[0] <= lim[0] and 0 <= k[1] <= lim[1]):
+                        continue
                     solid.setdefault(k, []).append(z)
 
 
@@ -170,21 +184,36 @@ def _regions(walk):
     return out
 
 
-def generate(tris, doors=(), cell=0):
+def generate(tris, doors=(), cell=0, area=None, water=None):
     """tris: [(a, b, c)] world triangles of the cell's solid things; doors: [(x, y, z, door ref form ID as the plugin
-    writes it)]. Returns (navmesh dict for navmesh.encode, stats) or (None, stats) when nothing is walkable."""
+    writes it)]. Outside, area = (x0, y0, size) the cell's square: a coarser grid (CS_OUT) laid exactly on it, so the
+    next cell's navmesh has the same points along the shared edge; nothing below water (less WADE); every walkable
+    patch of MIN_REGION_OUT points or more kept. Returns (navmesh dict for navmesh.encode, stats) or (None, stats)."""
     stats = {'triangles_in': len(tris)}
     if not tris:
         return None, dict(stats, why='Nothing solid in this cell to stand on.')
-    xs = [p[0] for t in tris for p in t]; ys = [p[1] for t in tris for p in t]
-    x0, y0 = math.floor(min(xs) / CS) * CS, math.floor(min(ys) / CS) * CS
-    grid = Grid(x0, y0, int((max(xs) - x0) / CS) + 2, int((max(ys) - y0) / CS) + 2)
+    if area:
+        CS = CS_OUT
+        x0, y0, size = area
+        grid = Grid(x0, y0, int(round(size / CS)) + 1, int(round(size / CS)) + 1, CS)
+        grid.clip = True
+    else:
+        CS = globals()['CS']
+        xs = [p[0] for t in tris for p in t]; ys = [p[1] for t in tris for p in t]
+        x0, y0 = math.floor(min(xs) / CS) * CS, math.floor(min(ys) / CS) * CS
+        grid = Grid(x0, y0, int((max(xs) - x0) / CS) + 2, int((max(ys) - y0) / CS) + 2)
+        grid.clip = False
     _raster(grid, tris)
+    if water is not None:
+        for k in list(grid.floor):
+            grid.floor[k] = [z for z in grid.floor[k] if z >= water - WADE]
     walk = _walkable(grid)
     stats['walkable_points'] = sum(len(v) for v in walk.values())
     walk = _erode(walk, ERODE, grid.solid)
     regs = [r for r in _regions(walk) if len(r) >= MIN_REGION]
-    if doors:
+    if area:
+        kept = [r for r in regs if len(r) >= MIN_REGION_OUT] or regs[:1]
+    elif doors:
         def reached(r):
             for dx, dy, dz, _ref in doors:
                 for i, j, z in r:
@@ -225,55 +254,106 @@ def generate(tris, doors=(), cell=0):
             verts.append((x0 + i * CS, y0 + j * CS, z))
         return vat[key]
 
-    # flat runs of quads at one height merged into rectangles (greedy, up to MAX_RECT a side). A rectangle's border
-    # keeps its corners and any point where another face has a corner (so no edge ends half way along another and
-    # every edge stays shared); with just its corners it's two triangles, else a fan from its centre.
+    # Runs of quads on one plane (flat floors, and outside the ground's slopes) merged into rectangles, greedy, up
+    # to MAX_RECT a side: every corner within TOL of the plane the first quad sets. A rectangle's border keeps its
+    # corners and any point where another face has a corner (so no edge ends half way along another and every edge
+    # stays shared); with just its corners it's two triangles, else a fan from its centre. Border points keep their
+    # own sampled heights, so faces either side of an edge agree exactly.
     MAX_RECT = 48
-    flat = {}
-    for (i, j, zk), (z, zr, zu, zd) in quads.items():
-        if zr == z and zu == z and zd == z:
-            flat[(i, j, zk)] = z
+    TOL = TOL_OUT if area else 1.0
+    by_col = {}
+    for (i, j, zk) in quads:
+        by_col.setdefault((i, j), []).append(zk)
     used, rects = set(), []
-    for (i, j, zk) in sorted(flat):
+
+    def fits(i, j, zk, z0, gi, gj, di, dj):
+        q = quads.get((i, j, zk))
+        if q is None or (i, j, zk) in used:
+            return False
+        z, zr, zu, zd = q
+        p = z0 + gi * di + gj * dj
+        return (abs(z - p) <= TOL and abs(zr - (p + gi)) <= TOL and abs(zu - (p + gj)) <= TOL and
+                abs(zd - (p + gi + gj)) <= TOL)
+
+    def at(i, j, z0, gi, gj, di, dj):
+        p = z0 + gi * di + gj * dj
+        for zk in by_col.get((i, j), ()):
+            if fits(i, j, zk, z0, gi, gj, di, dj):
+                return zk
+        return None
+
+    for (i, j, zk) in sorted(quads):
         if (i, j, zk) in used:
             continue
-        z = flat[(i, j, zk)]
+        z, zr, zu, zd = quads[(i, j, zk)]
+        gi, gj = zr - z, zu - z
+        if abs(zd - (z + gi + gj)) > TOL:
+            continue                                    # (not a plane by itself: two triangles of its own, below)
+        cells = {(0, 0): zk}
+        used.add((i, j, zk))
         w = 1
-        while w < MAX_RECT and (i + w, j, zk) in flat and (i + w, j, zk) not in used:
+        while w < MAX_RECT:
+            k = at(i + w, j, z, gi, gj, w, 0)
+            if k is None:
+                break
+            cells[(w, 0)] = k
+            used.add((i + w, j, k))
             w += 1
         h = 1
-        while h < MAX_RECT and all((i + a, j + h, zk) in flat and (i + a, j + h, zk) not in used for a in range(w)):
+        while h < MAX_RECT:
+            row = [at(i + a2, j + h, z, gi, gj, a2, h) for a2 in range(w)]
+            if any(k is None for k in row):
+                break
+            for a2, k in enumerate(row):
+                cells[(a2, h)] = k
+                used.add((i + a2, j + h, k))
             h += 1
-        for a in range(w):
-            for b in range(h):
-                used.add((i + a, j + b, zk))
-        rects.append((i, j, w, h, z))
+        rects.append((i, j, w, h, z, gi, gj))
     slopes = [(i, j, z, zr, zu, zd) for (i, j, zk), (z, zr, zu, zd) in quads.items() if (i, j, zk) not in used]
+
+    def point_z(pi, pj, pred):
+        """The sampled height at a grid point nearest the plane's prediction (the point's own, shared by every face)."""
+        got = _near(pts, (pi, pj), pred)
+        return pred if got is None else got
+
+    rect_ring = []
     corners = set()
-    for i, j, w, h, z in rects:
-        corners.update(((i, j, z), (i + w, j, z), (i + w, j + h, z), (i, j + h, z)))
+    for i, j, w, h, z, gi, gj in rects:
+        border = [(a2, 0) for a2 in range(w)] + [(w, b2) for b2 in range(h)] +                  [(w - a2, h) for a2 in range(w)] + [(0, h - b2) for b2 in range(h)]
+        ring = [(i + a2, j + b2, point_z(i + a2, j + b2, z + gi * a2 + gj * b2)) for a2, b2 in border]
+        rect_ring.append(ring)
+        for a2, b2 in ((0, 0), (w, 0), (w, h), (0, h)):
+            corners.add((i + a2, j + b2, round(point_z(i + a2, j + b2, z + gi * a2 + gj * b2), 1)))
     for i, j, z, zr, zu, zd in slopes:
-        corners.update(((i, j, z), (i + 1, j, zr), (i + 1, j + 1, zd), (i, j + 1, zu)))
+        corners.update(((i, j, round(z, 1)), (i + 1, j, round(zr, 1)), (i + 1, j + 1, round(zd, 1)), (i, j + 1, round(zu, 1))))
+    if area:
+        # (outside, every point along the cell's edge is a corner: the next cell has the same points, so the edges
+        # either side of the border are the same pieces and join one to one)
+        last = grid.nx - 1
+        for (i, j), zs in pts.items():
+            if i in (0, last) or j in (0, last):
+                for z in zs:
+                    corners.add((i, j, round(z, 1)))
 
     tris_out = []
 
     def emit(a, b, c):
         tris_out.append([a, b, c])
 
-    for i, j, w, h, z in rects:
-        border = [(i + a, j) for a in range(w)] + [(i + w, j + b) for b in range(h)] + \
-                 [(i + w - a, j + h) for a in range(w)] + [(i, j + h - b) for b in range(h)]
-        ring = [vert(a, b, z) for a, b in border if (a, b, z) in corners]
-        if len(ring) == 4:
-            emit(ring[0], ring[1], ring[2]); emit(ring[0], ring[2], ring[3])
+    for (i, j, w, h, z, gi, gj), ring in zip(rects, rect_ring):
+        keep = [vert(pi, pj, pz) for pi, pj, pz in ring if (pi, pj, round(pz, 1)) in corners]
+        if len(keep) == 4:
+            emit(keep[0], keep[1], keep[2]); emit(keep[0], keep[2], keep[3])
             continue
         c = len(verts)
-        verts.append((x0 + (i + w / 2) * CS, y0 + (j + h / 2) * CS, z))
-        for k in range(len(ring)):
-            emit(c, ring[k], ring[(k + 1) % len(ring)])
+        verts.append((x0 + (i + w / 2) * CS, y0 + (j + h / 2) * CS, z + gi * w / 2 + gj * h / 2))
+        for k in range(len(keep)):
+            emit(c, keep[k], keep[(k + 1) % len(keep)])
     for i, j, z, zr, zu, zd in slopes:
         p00, p10, p11, p01 = vert(i, j, z), vert(i + 1, j, zr), vert(i + 1, j + 1, zd), vert(i, j + 1, zu)
         emit(p00, p10, p11); emit(p00, p11, p01)
+    if len(tris_out) > 32000:
+        return None, dict(stats, why='Too many triangles for one navmesh (%d; the most is 32,767).' % len(tris_out))
 
     # edges: the triangle across each one
     at = {}

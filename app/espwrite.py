@@ -74,6 +74,56 @@ def _flags_version(gd, i, rec):
     return bytes(p.mm[rec.offset + 16:rec.offset + 24])
 
 
+def _join_cells(navs, size):
+    """Outside: generated navmeshes of neighbouring cells joined along their shared edge, as the game's are: a border
+    edge (no triangle across it, both ends on the cell's edge) is flagged (1 << k), names an entry of the navmesh's
+    links (type 0, the other navmesh, the triangle across) instead of a triangle, and the other side links back.
+    navs: [(form ID, nm, (world, x, y))]; nm's links and triangles are changed. Returns {form ID: {joined form IDs}}."""
+    by = {(w[0], w[1], w[2]): (fid, nm) for fid, nm, w in navs}
+    joined = {}
+
+    def border(nm, x0, y0, side):
+        """[(lo, hi, z, tri, k)] of the open edges lying along one side of the cell (0 west, 1 east, 2 south, 3 north)."""
+        out = []
+        v = nm['verts']
+        line = (x0, x0 + size, y0, y0 + size)[side]
+        axis = 0 if side < 2 else 1
+        for ti, t in enumerate(nm['tris']):
+            for k in range(3):
+                if t[3 + k] != -1:
+                    continue
+                a, b = v[t[k]], v[t[(k + 1) % 3]]
+                if abs(a[axis] - line) < 0.5 and abs(b[axis] - line) < 0.5:
+                    o = 1 - axis
+                    out.append((min(a[o], b[o]), max(a[o], b[o]), (a[2] + b[2]) / 2, ti, k))
+        return out
+    # (every border read before any edge is joined: a joined edge no longer looks open)
+    edges = {(w, x, y, side): border(nm, x * size, y * size, side) for (w, x, y), (fid, nm) in by.items() for side in range(4)}
+    for (w, x, y), (fid, nm) in by.items():
+        for side, (dx, dy) in enumerate(((-1, 0), (1, 0), (0, -1), (0, 1))):
+            other = by.get((w, x + dx, y + dy))
+            if not other:
+                continue
+            ofid, onm = other
+            mine = edges[(w, x, y, side)]
+            theirs = edges[(w, x + dx, y + dy, side ^ 1)]
+            for lo, hi, z, ti, k in mine:
+                best = None
+                for lo2, hi2, z2, ti2, k2 in theirs:
+                    # (the same piece of the border: both cells have a point at every grid step along it)
+                    if abs(lo - lo2) < 0.5 and abs(hi - hi2) < 0.5 and abs(z - z2) < 48:
+                        best = ti2
+                        break
+                if best is None:
+                    continue
+                nm['links'].append([0, ofid, best])
+                t = nm['tris'][ti]
+                t[3 + k] = len(nm['links']) - 1
+                t[6] |= 1 << k
+                joined.setdefault(fid, set()).add(ofid)
+    return joined
+
+
 class Writer:
     def __init__(self, gd, edits, name, data_dir, light=None, author='', description=''):
         self.gd, self.edits, self.name, self.data_dir = gd, edits, name, data_dir
@@ -808,12 +858,24 @@ class Writer:
         if not self.navs:
             return
         gd = self.gd
-        entries = []
+        made = []                                   # (ck, fid, nm, door refs, where): where = (world fid, x, y) outside
         for ck, v in self.navs:
             nm = json.loads(json.dumps(v['nvnm']))
             fid = self.nav_fid[ck]
-            cell = self.place_fid[ck] if ck.startswith('+C') else self.local(gd.from_key(ck))
-            nm['world'], nm['cell'], nm['grid'] = 0, cell, None
+            where = None
+            if ck.startswith('+C') and '|' in ck:
+                w, xy = ck.split('|')[:2]
+                x, y = (int(a) for a in xy.split(','))
+                where = (self.place_fid[w], x, y)
+            elif not ck.startswith('+C') and gd.from_key(ck) in gd.ext_cells:
+                c = gd.from_key(ck)
+                where = (self.local(gd.ext_cells[c]),) + tuple(gd.cell_grid(c))
+            if where:
+                # (outside: the world and the grid square, y then x, as the game's own exterior navmeshes have it)
+                nm['world'], nm['cell'], nm['grid'] = where[0], None, (where[2], where[1])
+            else:
+                cell = self.place_fid[ck] if ck.startswith('+C') else self.local(gd.from_key(ck))
+                nm['world'], nm['cell'], nm['grid'] = 0, cell, None
             doors = v.get('doors', [])
             refs = []
             for n, d in enumerate(nm['doors']):
@@ -828,15 +890,23 @@ class Writer:
             for ti, t in enumerate(nm['tris']):
                 if t[6] & navmesh.TRI_DOOR and ti not in linked:
                     t[6] &= ~navmesh.TRI_DOOR
+            nm['links'] = []
+            made.append((ck, fid, nm, refs, where))
+        joined = _join_cells([(fid, nm, where) for _ck, fid, nm, _r, where in made if where], gd.CELL_SIZE)
+        entries = []
+        for ck, fid, nm, refs, where in made:
             r = plugintree.Rec.packed('NAVM', 0, fid, fidmap.encode([('NVNM', navmesh.encode(nm))]))
             self._ref_group(ck if ck.startswith('+C') else gd.from_key(ck), False).kids.append(r)
             self.byform[fid] = (r, None)
             vs = nm['verts']
             centre = [(min(p[k] for p in vs) + max(p[k] for p in vs)) / 2 for k in range(3)] if vs else [0, 0, 0]
             door_refs = sorted(set(x for x in refs if x))
-            entries.append(struct.pack('<II3fIII', fid, 0, *centre, 0, 0, 0) +
+            merged = sorted(joined.get(fid, ()))
+            tail = struct.pack('<BII', 0, navmesh.MAGIC, nm['world']) +                 (struct.pack('<hh', *nm['grid']) if nm['world'] else struct.pack('<I', nm['cell']))
+            entries.append(struct.pack('<II3fI', fid, 0, *centre, 0) +
+                           struct.pack('<I%dI' % len(merged), len(merged), *merged) + struct.pack('<I', 0) +
                            struct.pack('<I', len(door_refs)) + b''.join(struct.pack('<II', DOOR_CRC, x) for x in door_refs) +
-                           struct.pack('<BIII', 0, navmesh.MAGIC, 0, cell))
+                           tail)
         ours = set(self.nav_fid.values())
         lf = self.local(NAVI_FORM)
         hit = self.byform.get(lf)

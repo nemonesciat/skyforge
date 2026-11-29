@@ -30,10 +30,18 @@ const FIELD_TYPES = {
   CLMT: {WLST: ['WTHR']}, REGN: {WNAM: ['WRLD'], RDWT: ['WTHR'], RDMO: ['MUSC'], RDSA: ['SNDR']},
   WATR: {SNAM: ['SNDR'], INAM: ['IMGS'], TNAM: ['MATT']}, MUSC: {TNAM: ['MUST']},
   ASPC: {SNAM: ['SNDR'], RDAT: ['REGN'], BNAM: ['REVB']}, IDLE: {ANAM: ['IDLE', 'AACT']},
+  // (the second batch: a member's own path ('DATA.sound') first, then its field's)
+  LSCR: {NNAM: ['STAT']}, LTEX: {TNAM: ['TXST'], MNAM: ['MATT'], GNAM: ['GRAS']},
+  EFSH: {'DATA.addon': ['DEBR'], 'DATA.sound': ['SNDR']}, TACT: {VNAM: ['VTYP'], SNAM: ['SNDR']}, IDLM: {IDLA: ['IDLE']},
+  DUAL: {'DATA.projectile': ['PROJ'], 'DATA.explosion': ['EXPL'], 'DATA.shader': ['EFSH'], 'DATA.art': ['ARTO'], 'DATA.impact': ['IPDS']},
+  ADDN: {SNAM: ['SNDR']}, COLL: {CNAM: ['COLL']}, FSTP: {DATA: ['IPDS']},
+  IPCT: {DNAM: ['TXST'], ENAM: ['TXST'], SNAM: ['SNDR'], NAM1: ['SNDR'], NAM2: ['HAZD']},
+  IPDS: {'PNAM.material': ['MATT'], 'PNAM.impact': ['IPCT']}, CAMS: {MNAM: ['IMAD']}, CPTH: {ANAM: ['CPTH'], SNAM: ['CAMS']},
+  RFCT: {'DATA.art': ['ARTO'], 'DATA.shader': ['EFSH']}, MATT: {PNAM: ['MATT'], HNAM: ['IPDS']},
 };
 function fieldTypes(rtype, path){
-  const top = path.split('.')[0];
-  const t = (FIELD_TYPES[rtype] || {})[top] || FIELD_TYPES['*'][top];
+  const top = path.split('.')[0], own = FIELD_TYPES[rtype] || {};
+  const t = own[path] || own[top] || FIELD_TYPES['*'][top];
   return t && t.length ? t : null;
 }
 // pickRecord(anchor element, [types] or null, title) -> a record key, or null
@@ -214,9 +222,21 @@ function recordPlain(box, r){
         if (act === 'add'){ const k = await pickRecord(b, fieldTypes(r.type, f.path), 'Add to ' + f.label.toLowerCase()); if (k) send1({[f.path]: f.value.map(([x]) => x).concat([k])}, 'Add to ' + f.label.toLowerCase()); return; }
         if (act === 'rmrow') return send1({[f.path]: listValue(f).filter((_x, j) => j !== +b.dataset.j)}, 'Take out of ' + f.label.toLowerCase());
         if (act === 'addrow'){
-          const pk = await pickRecord(b, f.path === 'EFID' ? ['MGEF'] : fieldTypes(r.type, f.path), 'Add to ' + f.label.toLowerCase()); if (!pk) return;
-          const row = Object.fromEntries(f.columns.map(([c, _l, k]) => [c, k === 'fid' ? pk : f.path === 'EFID' ? 0 : 1]));
-          return send1({[f.path]: listValue(f).concat([row])}, 'Add to ' + f.label.toLowerCase());
+          const fids = f.columns.filter(c => c[2] === 'fid'), rows = listValue(f);
+          // (no form in a row, as an image space curve's keys: a copy of the last row, or zeros, without asking)
+          if (!fids.length){
+            const last = rows[rows.length - 1], row = Object.fromEntries(f.columns.map(([c]) => [c, last ? last[c] : 0]));
+            return send1({[f.path]: rows.concat([row])}, 'Add to ' + f.label.toLowerCase());
+          }
+          // (one search a form column: a material, then its impact)
+          const picks = {};
+          for (const [c, l] of fids){
+            const types = f.path === 'EFID' ? ['MGEF'] : fids.length > 1 ? fieldTypes(r.type, f.path + '.' + c) : fieldTypes(r.type, f.path);
+            const pk = await pickRecord(b, types, fids.length > 1 ? 'Add: ' + l.toLowerCase() : 'Add to ' + f.label.toLowerCase()); if (!pk) return;
+            picks[c] = pk;
+          }
+          const row = Object.fromEntries(f.columns.map(([c, _l, k]) => [c, k === 'fid' ? picks[c] : f.path === 'EFID' ? 0 : 1]));
+          return send1({[f.path]: rows.concat([row])}, 'Add to ' + f.label.toLowerCase());
         }
       };
     }

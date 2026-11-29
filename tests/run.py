@@ -2381,6 +2381,165 @@ def test_world_records_round_trip():
             x.close()
 
 
+BATCH2_TYPES = ('LSCR', 'CSTY', 'VTYP', 'CLFM', 'LTEX', 'GRAS', 'ARTO', 'EFSH', 'IMAD', 'LCRT', 'EYES', 'TACT', 'IDLM',
+                'DEBR', 'DUAL', 'MOVT', 'ADDN', 'ANIO', 'MATO', 'VOLI', 'ASTP', 'SPGD', 'COLL', 'BPTD', 'FSTP', 'FSTS',
+                'IPCT', 'IPDS', 'CAMS', 'CPTH', 'RFCT', 'MATT', 'AACT', 'REVB', 'DOBJ')
+
+
+def test_batch2_records_lay_back():
+    """Every record of the second batch's 35 types in the game's own plugins copies (every field's form IDs known),
+    and for the 31 shown in plain fields, its shown values laid over it give the same fields byte for byte."""
+    import fidmap
+    import schema
+    data = game().data_dir
+    seen = {}
+
+    def back(x):
+        if x['kind'] == 'fids':
+            return [k for k, _n in x['value']]
+        if x['kind'] == 'list':
+            return [{k: (v[0] if isinstance(v, list) else v) for k, v in r.items()} for r in x['value']]
+        return x['value']
+    for name in gamedata.official_plugins(data):
+        p = tes4.PluginFile(os.path.join(data, name))
+        try:
+            for rec, _grp in p.walk():
+                if rec.tag not in BATCH2_TYPES or rec.flags & tes4.DELETED:
+                    continue
+                fields = list(tes4.iter_subrecords(p.data(rec)))
+                if schema.editable(rec.tag):
+                    text = lambda t, b: ('L%d' % struct.unpack('<I', b)[0]) if p.localized and len(b) == 4 else tes4.zstr(b)
+                    shown = schema.decode(rec.tag, fields, lambda v: '', lambda v: '%08X' % v, text)
+                    got = schema.apply(rec.tag, fields, {x['path']: back(x) for x in shown}, lambda k: int(k, 16) if k else 0,
+                                       lambda t: struct.pack('<I', int(t[1:])) if t.startswith('L') else t.encode('cp1252') + b'\0')
+                    assert got == fields, (name, rec.tag, hex(rec.formid), [(a, b) for a, b in zip(got, fields) if a != b][:2] or (len(got), len(fields)))
+                for t, b in fields:
+                    fidmap.field(rec.tag, t, b, lambda v: v, None)
+                seen[rec.tag] = seen.get(rec.tag, 0) + 1
+        finally:
+            p.close()
+    assert all(seen.get(t) for t in BATCH2_TYPES), [t for t in BATCH2_TYPES if not seen.get(t)]
+    assert sum(schema.editable(t) for t in BATCH2_TYPES) == 31
+    print('    %s' % ', '.join('%d %s' % (seen[t], t) for t in BATCH2_TYPES))
+
+
+def test_batch2_records_round_trip():
+    """One field of each shown second-batch type changed (a colour, a float, flags, a list), saved into a temporary
+    folder and read back changed; the counts that follow a list (IMAD's key counts, IDLM IDLC, COLL INTV) say what the
+    fields hold, and a field a record lacked goes where the game's have it (LTEX grass, CPTH shots)."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import schema
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    shown = [t for t in BATCH2_TYPES if schema.editable(t)]
+    by_type = {}
+    for f in sorted(g.forms):
+        t = g.forms[f][1].tag
+        if t in shown:
+            by_type.setdefault(t, []).append(f)
+    plain = lambda f: {i['path']: i for i in server.record_plain(f)}
+    tags = lambda f: [t for t, _b in tes4.iter_subrecords(g.plugins[g.forms[f][0]].data(g.forms[f][1]))]
+
+    def pick(t, ok=lambda p, f: True):
+        return next(f for f in by_type[t] if ok(plain(f), f))
+    sat = schema.IMAD_MULT[0x11]
+    imad = pick('IMAD')
+    keys = [dict(r) for r in plain(imad)[sat]['value']]
+    keys.append(dict(time=9.0, value=0.25))
+    idlm = pick('IDLM', lambda p, f: len(p['IDLA']['value']) == 1)
+    coll = pick('COLL', lambda p, f: len(p['CNAM']['value']) > 2)
+    ltex = pick('LTEX', lambda p, f: not p['GNAM']['value'] and 'INAM' in tags(f))
+    cpth = pick('CPTH', lambda p, f: not p['SNAM']['value'])
+    ipds = pick('IPDS', lambda p, f: len(p['PNAM']['value']) > 3)
+    grass = [g.key(f) for f in by_type.get('GRAS', [])][:2] or [g.key(f) for f in g.forms if g.forms[f][1].tag == 'GRAS'][:2]
+    shots = [g.key(f) for f in g.forms if g.forms[f][1].tag == 'CAMS'][:2]
+    efsh = pick('EFSH', lambda p, f: p['ICON']['value'] and 'DATA.fillcolor' in p)
+    idles = [g.key(f) for f in g.forms if g.forms[f][1].tag == 'IDLE'][:1]
+    tact = pick('TACT')
+    voices = [g.key(f) for f in g.forms if g.forms[f][1].tag == 'VTYP']
+    impacts = plain(ipds)['PNAM']['value']
+    rows = [{c: (v[0] if isinstance(v, list) else v) for c, v in r.items()} for r in impacts][:-1]
+    rows[0]['impact'] = rows[1]['impact']
+    sets = {
+        pick('LSCR'): {'SNAM.scale': 2.5, 'MOD2': 'Test\\Camera.nif'},
+        pick('CSTY', lambda p, f: 'CSGD.offense' in p): {'CSGD.offense': 0.75},
+        pick('VTYP'): {'DNAM.flags': 3},
+        pick('CLFM'): {'CNAM.color': '#123456'},
+        ltex: {'GNAM': grass, 'HNAM.friction': 20},
+        pick('GRAS'): {'DATA.density': 77, 'DATA.flags': 5},
+        pick('ARTO', lambda p, f: 'DNAM.type' in p): {'DNAM.type': 2},
+        efsh: {'DATA.fillcolor': '#ff0000', 'DATA.fillin': 0.5, 'ICON': ''},
+        imad: {sat: keys, 'DNAM.duration': 4.0},
+        pick('LCRT', lambda p, f: 'CNAM.color' in p): {'CNAM.color': '#0a0b0c'},
+        pick('EYES'): {'DATA.flags': 1},
+        tact: {'VNAM': next(v for v in voices if v != plain(tact)['VNAM']['value'])},
+        idlm: {'IDLA': [k for k, _n in plain(idlm)['IDLA']['value']] + idles, 'IDLT.timer': 6.0},
+        pick('MOVT'): {'SPED.fwalk': 99.0},
+        pick('ADDN'): {'DNAM.cap': 5},
+        pick('ANIO', lambda p, f: p['BNAM']['value']): {'BNAM': 'TestUnload'},
+        pick('MATO', lambda p, f: 'DATA.falloff' in p): {'DATA.falloff': 0.4},
+        pick('VOLI'): {'CNAM.v': 0.33},
+        pick('ASTP'): {'MPRT': 'Pater'},
+        pick('SPGD'): {'DATA.gravity': 321.0},
+        coll: {'CNAM': [k for k, _n in plain(coll)['CNAM']['value']][:-1]},
+        pick('FSTP'): {'ANAM': 'TestTag'},
+        pick('IPCT', lambda p, f: 'DODT.color' in p): {'DATA.radius': 3.0, 'DODT.color': '#abcdef'},
+        ipds: {'PNAM': rows},
+        pick('CAMS', lambda p, f: 'DATA.max' in p): {'DATA.max': 4.0},
+        cpth: {'SNAM': shots},
+        pick('RFCT'): {'DATA.flags': 1},
+        pick('MATT'): {'BNAM.buoyancy': 0.5},
+        pick('REVB'): {'DATA.decay': 1500},
+    }
+    # (dual casts and actions' colours are only in the DLC: changed where the load order has one)
+    for t, ok, s in (('DUAL', lambda p: True, {'DATA.scale': 3}), ('AACT', lambda p: 'CNAM.color' in p, {'CNAM.color': '#fedcba'})):
+        f = next((f for f in by_type.get(t, []) if ok(plain(f))), None)
+        if f:
+            sets[f] = s
+    assert {g.forms[f][1].tag for f in sets} >= set(shown) - {'DUAL', 'AACT'}, set(shown) - {g.forms[f][1].tag for f in sets}
+    for f, s in sets.items():
+        server.record_edit({'key': g.key(f), 'set': s})
+    espwrite.Writer(g, server.ED, 'Batch2.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Batch2.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    try:
+        for f, s in sets.items():
+            assert g2.forms[f][0] == len(g2.plugins) - 1, g.key(f)
+            got = plain(f)
+            for path, v in s.items():
+                have = got[path]['value'] if path in got else None
+                if got.get(path, {}).get('kind') == 'fids':
+                    have = [k for k, _n in have]
+                elif got.get(path, {}).get('kind') == 'list':
+                    have = [{c: (x[0] if isinstance(x, list) else x) for c, x in r.items() if c != '_n'} for r in have]
+                    v = [{c: x for c, x in r.items() if c != '_n'} for r in v]
+                if isinstance(v, float):
+                    assert abs(have - v) < 1e-3, (g.key(f), path, have, v)
+                else:
+                    assert have == v, (g.key(f), path, have, v)
+        fs = lambda f: list(tes4.iter_subrecords(g2.plugins[g2.forms[f][0]].data(g2.forms[f][1])))
+        d = dict(fs(imad))                  # (the saturation curve's key count in DNAM follows its new key)
+        assert struct.unpack_from('<I', d['DNAM'], schema.IMAD_COUNT[sat])[0] == len(keys) == len(d[sat]) // 8
+        d = dict(fs(idlm))
+        assert d['IDLC'][0] == 2 and len(d['IDLA']) == 8
+        d = dict(fs(coll))
+        assert struct.unpack('<I', d['INTV'])[0] == len(d['CNAM']) // 4 == len(plain(coll)['CNAM']['value'])
+        t = [x for x, _b in fs(ltex)]       # (grass after SNAM, before INAM; one form a field)
+        assert t.count('GNAM') == len(grass) and t.index('SNAM') < t.index('GNAM') < t.index('INAM'), t
+        t = [x for x, _b in fs(cpth)]
+        assert t.count('SNAM') == len(shots) and t.index('DATA') < t.index('SNAM'), t
+        assert dict(fs(efsh))['ICON'] == b'\0'      # (an emptied texture stays as an empty field)
+    finally:
+        for x in g2.plugins:
+            x.close()
+
+
 def test_voiced_line_and_lip():
     """A new line for Lydia voiced with Windows' speech (one Undo, kept in the cache until Save); saved into a temporary
     folder: its .wav is that speech, and with the Creation Kit's LipGenerator installed its .lip is made beside it.

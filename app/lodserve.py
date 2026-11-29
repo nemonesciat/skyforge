@@ -257,3 +257,24 @@ def made_for(out_dir, edid):
             if (len(parts) > 2 and parts[1] == 'terrain' and parts[2] == e) or rel == os.path.normcase(lodgen.settings_path(edid)):
                 out.append(rel)
     return out
+
+
+def plugin_files(data_dir, name):
+    """[(path on disk, path in the archive)] of the distant land Skyforge made in data_dir for the plugin's
+    worldspaces (its own and the game's it changes), for Get ready to share."""
+    import tes4
+    try:
+        p = tes4.PluginFile(os.path.join(data_dir, name))
+    except OSError:
+        return []
+    try:
+        worlds = {tes4.zstr(p.fields(r).get('EDID', b'')) for r, _g in p.walk() if r.tag == 'WRLD'}
+    finally:
+        p.close()
+    out = []
+    for e in sorted(w for w in worlds if w):
+        for rel in made_for(data_dir, e):
+            path = os.path.join(data_dir, rel)
+            if os.path.isfile(path):
+                out.append((path, rel.replace(os.sep, '/')))
+    return out

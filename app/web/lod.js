@@ -7,8 +7,10 @@ async function lodGenerate(){
   if (s.error) return fail(s.error);
   if (!s.cells) return toast('You haven\'t changed any ground in ' + s.edid + ': its distant land is the game\'s own', 'info', 7000);
   const where = s.folder ? esc(s.folder) : '<i>' + esc(s.why) + '</i>';
-  const what = s.own ? `All of ${esc(s.name)}: ${s.cells} cells, ${s.tiles} tiles at levels ${s.levels.join(', ')}.`
-    : `${s.tiles} tiles of ${esc(s.name)} over the ${s.cells} cell${s.cells === 1 ? '' : 's'} whose ground you changed (levels ${s.levels.join(', ')}).`;
+  const n = (k, word) => k + ' ' + word + (k === 1 ? '' : 's');
+  const lv = (s.levels.length === 1 ? 'level ' : 'levels ') + s.levels.join(', ');
+  const what = s.own ? `All of ${esc(s.name)}: ${n(s.cells, 'cell')}, ${n(s.tiles, 'tile')} at ${lv}.`
+    : `${n(s.tiles, 'tile')} of ${esc(s.name)} over the ${n(s.cells, 'cell')} whose ground you changed (${lv}).`;
   const ok = await dialog({title: 'Distant land', width: 460, body:
     `<p>${what}</p><p class="note">Terrain meshes and textures, written as loose files beside the plugin in ${where}. ` +
     `Files Skyforge didn't make are never written over; its own earlier ones are backed up first. ${esc(s.objects)}</p>`,
@@ -26,7 +28,7 @@ async function lodGenerate(){
   try { r = await busy('Making distant land', () => post('/api/lod/generate', {world})); }
   finally { clearInterval(timer); }
   if (r.error) return fail(r.error);
-  toast(`Distant land made: ${r.tiles} tiles, ${r.written} files in ${r.seconds} s` + (r.backup ? ' (the old ones backed up)' : ''), 'ok', 8000);
+  toast(`Distant land made: ${r.tiles} tile${r.tiles === 1 ? '' : 's'}, ${r.written} files in ${r.seconds} s` + (r.backup ? ' (the old ones backed up)' : ''), 'ok', 8000);
 }
 {
   const world = MENUS.find(m => m[0] === 'World')[1];

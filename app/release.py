@@ -82,6 +82,8 @@ def files(data_dir, name, scripts, assets=()):
         for f in fs:
             p = os.path.join(root, f)
             out.append((p, os.path.relpath(p, data_dir).replace('\\', '/')))
+    import lodserve
+    out += lodserve.plugin_files(data_dir, name)         # (distant land Skyforge made for its worldspaces)
     for s in scripts:
         for folder, arc in (('Scripts', 'Scripts/%s.pex'), (os.path.join('Source', 'Scripts'), 'Source/Scripts/%s.psc')):
             ext = '.pex' if arc.endswith('.pex') else '.psc'

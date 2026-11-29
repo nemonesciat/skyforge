@@ -1990,6 +1990,13 @@ def test_lod_own_world():
         t = open(os.path.join(data, 'textures', 'terrain', 'skyforgelodland', 'skyforgelodland.4.-2.-2%s.dds' % kind), 'rb').read()
         i = dds.info(t)
         assert (i['w'], i['h'], i['mips'], i['format']) == (256, 256, 8, 'DXT5' if kind else '32-bit'), i
+    # saved, Get ready to share takes them with the plugin
+    import espwrite
+    import release
+    espwrite.Writer(g, ed, 'LodTest.esp', data).write()
+    packed = sorted(arc for _p, arc in release.files(data, 'LodTest.esp', []))
+    assert packed == sorted(['LodTest.esp', 'lodsettings/skyforgelodland.lod'] + ['%s/terrain/skyforgelodland/skyforgelodland.4.-2.-2%s' % x for x in
+                            (('meshes', '.btr'), ('textures', '.dds'), ('textures', '_n.dds'))]), packed
     # again: its own files are backed up first; a file it didn't make refuses the whole job
     got = lodserve.run(srv, {'world': wk})
     assert got['backup'] and os.path.exists(os.path.join(got['backup'], 'lodsettings', 'skyforgelodland.lod'))

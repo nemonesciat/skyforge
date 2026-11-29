@@ -1,0 +1,9 @@
+[b]0.11.0-test7[/b]
+[list]
+[*][b]Furnish this room:[/b] right-click a floor › Tools › Furnish this room… fills a room as the game furnishes that kind of place, in its building style; Sparse, Normal or Full; one Undo; Furnish again for another pick.
+[*][b]Land:[/b] World › Land… (Shift+T) makes and shapes ground like Skyrim's own regions: hills, mountains, plateaus, valleys, rivers, lakes, roads; Erosion and Terrace on the Ground card.
+[*][b]Learn from the game:[/b] the game's interiors and regions measured once, in the background.
+[*][b]Scene editing:[/b] phases, actors and actions in the Record panel.
+[*]Fixed: Generate navmesh failing with "… is gone (undone or deleted)" after undoing or deleting a new worldspace you stood in.
+[/list]
+Not yet tried in game: furnished rooms, generated land, scenes. Reports welcome.

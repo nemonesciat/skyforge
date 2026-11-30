@@ -1,4 +1,4 @@
-// ---------- File › Make patch… (Ctrl+Shift+B) and File › Merge another plugin in… (patchserve.py, patch.py, mergein.py) ----------
+// ---------- File › Make patch… (Ctrl+Shift+H) and File › Merge another plugin in… (patchserve.py, patch.py, mergein.py) ----------
 // Make patch: Wrye Bash's bashed patch / Synthesis's list merging over the whole load order: every plugin's additions,
 // removals and changed entries of leveled lists, containers, characters, keywords, races, outfits and form lists laid
 // together, shown record by record with the plugins each change came from, then laid into the active plugin (or a new
@@ -166,19 +166,19 @@ async function mergeIn(plugin){
     const at = Math.max(file.findIndex(x => x.label === 'Clean plugin…'), file.findIndex(x => x.label === 'Light plugin (ESL)…'),
       file.findIndex(x => x.label === 'Get ready to share…'));
     file.splice(at >= 0 ? at + 1 : file.length, 0,
-      {label: 'Make patch…', key: 'Ctrl+Shift+B', run: makePatch, off: () => !S.state || !S.state.forms},
+      {label: 'Make patch…', key: 'Ctrl+Shift+H', run: makePatch, off: () => !S.state || !S.state.forms},
       {label: 'Merge another plugin in…', run: () => mergeIn(), off: () => !S.state || !S.state.forms});
   });
   const _entries = viewEntries;
   viewEntries = (key, point) => {
     const E = _entries(key, point);
-    E.push({label: 'Make patch…', icon: 'layers', group: 'Tools', key: 'Ctrl+Shift+B', run: makePatch});
+    E.push({label: 'Make patch…', icon: 'layers', group: 'Tools', key: 'Ctrl+Shift+H', run: makePatch});
     E.push({label: 'Merge another plugin in…', icon: 'plus', group: 'Tools', run: () => mergeIn()});
     return E;
   };
   addEventListener('keydown', e => {
     if (typing(e) || document.querySelector('.dlg-back')) return;
-    if (e.ctrlKey && e.shiftKey && !e.altKey && (e.key || '').toLowerCase() === 'b'){ e.preventDefault(); makePatch(); }
+    if (e.ctrlKey && e.shiftKey && !e.altKey && (e.key || '').toLowerCase() === 'h'){ e.preventDefault(); makePatch(); }
   });
   // (after a Save that merged plugins in: what happened, and what's left to do)
   const _save = save;

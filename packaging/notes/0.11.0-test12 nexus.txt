@@ -1,0 +1,21 @@
+[b]Skyforge 0.11.0-test12[/b]
+
+[b]New[/b]
+[list]
+[*][b]New town[/b] (World menu): a settlement laid out like the game's own, buildings with furnished interiors and doors linked both ways, one Undo.
+[*][b]Populate[/b]: households and inn staff with homes, owned beds and a day of their own; enemies and a boss for New dungeon places.
+[*][b]Make patch[/b] (File menu): a bashed patch over the load order: leveled lists, containers, gear, factions, spells, perks, keywords, form lists.
+[*][b]Merge another plugin in[/b] (File menu): its records copied into yours under new IDs at Save, links re-pointed, faces and voices carried over.
+[*][b]Check my mod[/b] (File menu, F7, and before Save): dead links, broken script properties, duplicate editor IDs, unused things, doors with no way back, missing meshes.
+[*][b]Overridden by[/b] badges where a later plugin changes what you edit.
+[*][b]Snapping[/b]: stick to surfaces (turned to match them), snap to vertices and edges.
+[*][b]Take apart[/b] a static collection or merged mesh.
+[/list]
+
+[b]Windows and ways back[/b]
+[list]
+[*]Every window moves, closes, docks and resizes; Dialogue opens as a wide card.
+[*]Lost windows come back into view; unreadable themes are fixed; hidden things are shown in the status bar; Home takes you back to the start of a place; thrown-away unsaved work stays 14 days; Skyrim settings can put back the last save.
+[/list]
+
+Not yet tried in the game. Keep backups.

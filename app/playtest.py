@@ -53,9 +53,9 @@ class CantPlay(ValueError):
 # ---------- where things are ----------
 
 def ini_path():
-    if not hostos.windows():                # (Linux: inside the game's Proton prefix, hostos.my_games)
-        return hostos.ci_join(hostos.my_games(), 'Skyrim.ini')
-    return os.path.join(os.path.expanduser('~'), 'Documents', 'My Games', 'Skyrim Special Edition', 'Skyrim.ini')
+    """Skyrim.ini in the edition's My Games folder, wherever Windows keeps Documents (hostos.my_games; Linux: in
+    the game's Proton prefix)."""
+    return hostos.ci_join(hostos.my_games(), 'Skyrim.ini')
 
 
 def custom_ini_path():
@@ -73,9 +73,7 @@ def saves_dir():
 
 
 def plugins_txt():
-    if not hostos.windows():
-        return hostos.ci_join(hostos.local_appdata(), 'Skyrim Special Edition/plugins.txt')
-    return os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Skyrim Special Edition', 'plugins.txt')
+    return hostos.plugins_txt()
 
 
 def game_dir(data_dir):
@@ -117,19 +115,13 @@ def skse(gdir):
 
 
 def game_running():
-    if not hostos.windows():                # (Linux: /proc, the Proton process named SkyrimSE.exe)
-        return hostos.running(EXE)
-    try:
-        out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq ' + EXE, '/NH'], capture_output=True, text=True,
-                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), timeout=10).stdout
-        return EXE.lower() in out.lower()
-    except (OSError, subprocess.SubprocessError):
-        return False
+    return hostos.running(EXE)
 
 
 def launch_plan(gdir, data_dir=None):
-    """How the game would be started, without starting it: ('skse', command, environment) | ('steam', command or
-    None, why SKSE isn't used). Windows: SKSE's loader, else the steam:// link. Linux: SKSE's loader through the game's
+    """How the game would be started, without starting it: ('skse', command, environment) | ('exe', command, which
+    copy) | ('steam', command or None, why SKSE isn't used). Windows: SKSE's loader, else (GOG, Epic) SkyrimSE.exe,
+    else the steam:// link; the Game Pass copy can't be started (CantPlay). Linux: SKSE's loader through the game's
     Proton, else `steam -applaunch 489830`."""
     loader, why = skse(gdir)
     if loader:
@@ -139,6 +131,13 @@ def launch_plan(gdir, data_dir=None):
         if r and r[2] == 'Proton':
             return 'skse', r[0] + [loader], dict(os.environ, **r[1])
         why = 'SKSE needs Proton to start it here'
+    ed = hostos.edition(data_dir or os.path.join(gdir, 'Data'))
+    if ed == 'ms':
+        raise CantPlay('Play here can\'t start the Microsoft Store / Game Pass copy of Skyrim: Windows keeps its '
+                       'program locked. Start it yourself; the plugin is saved where it finds it.')
+    if ed != 'steam' and hostos.windows():
+        # (GOG and Epic: the game's own program, as MO2 starts them; the steam:// link only works for Steam's copy)
+        return 'exe', [os.path.join(gdir, EXE)], '%s copy' % hostos.EDITION_NAME[ed]
     if hostos.windows():
         return 'steam', None, why
     return 'steam', hostos.steam_command(gamedata.STEAM_APP), why
@@ -153,6 +152,9 @@ def launch(gdir, data_dir=None):
         else:
             hostos.detached(cmd, cwd=gdir, env=extra)
         return 'SKSE'
+    if how == 'exe':
+        subprocess.Popen(cmd, cwd=gdir, creationflags=getattr(subprocess, 'DETACHED_PROCESS', 0))
+        return 'the game (%s)' % extra
     if hostos.windows():
         os.startfile('steam://rungameid/%d' % gamedata.STEAM_APP)
     elif cmd:

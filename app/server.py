@@ -1058,7 +1058,7 @@ def file_restore(body):
     if os.path.isfile(path):
         shutil.copy2(path, keep)
     shutil.copy2(want, path + '.skyforge-new')
-    os.replace(path + '.skyforge-new', path)
+    home.replace(path + '.skyforge-new', path)
     STATE['loading'] = True
     threading.Thread(target=load, args=_last(), daemon=True).start()
     return {'restored': body['name'], 'kept': os.path.basename(keep)}
@@ -1087,6 +1087,8 @@ def state():
     d = gamedata.find_data_dir()
     return {'version': VERSION, 'python': '%d.%d.%d' % sys.version_info[:3],
             'no_game': None if d else {'looked': gamedata.looked_in()},
+            'home': home.HOME, 'home_moved': home.MOVED_FROM,
+            'edition': hostos.EDITION_NAME.get(hostos.edition(d), 'Steam') if d else None,
             'licensed': any(os.path.exists(os.path.join(os.path.dirname(os.path.dirname(WEB)), n)) for n in ('LICENSE', 'LICENSE.txt')),
             'data': d, 'editable': list(schema.SHOW), 'marker_kinds': markers.KINDS,
             'loaded': [fname(i) for i in range(len(GD.plugins))] if GD else [],
@@ -1396,7 +1398,7 @@ def keep_recovery():
         tmp = RECOVERY + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump({'active': ACTIVE, 'when': time.time(), 'load': _recovery_load(), 'edits': ed.to_json()}, f)
-        os.replace(tmp, RECOVERY)
+        home.replace(tmp, RECOVERY)
     except OSError as e:
         print('recovery copy not kept: %s' % e, flush=True)
 
@@ -1406,7 +1408,7 @@ def drop_recovery(why='thrown'):
     can be a mistake."""
     if os.path.exists(RECOVERY):
         os.makedirs(home.BACKUPS, exist_ok=True)
-        os.replace(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-' + why + '.json')))
+        home.replace(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-' + why + '.json')))
 
 
 def recovery_found():
@@ -1440,7 +1442,7 @@ def recover(body):
     if not body.get('keep'):
         # (thrown away, but kept in backups/ all the same: a click can be a mistake)
         os.makedirs(home.BACKUPS, exist_ok=True)
-        os.replace(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-thrown.json')))
+        home.replace(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-thrown.json')))
         return {'edits': ED.summary()}
     lost = _bring_back(d, 'Recovered edits')
     keep_recovery()
@@ -1634,7 +1636,7 @@ def recovery_take(body):
     path = _recovery_path(rid)
     if not body.get('keep'):
         if not _THROWN.match(rid or ''):           # (thrown away already: it stays as it is)
-            os.replace(path, _aside_name('-thrown'))
+            home.replace(path, _aside_name('-thrown'))
         if rid == 'recovery.json':
             _recovery_waiting[0] = False
         return {'edits': ED.summary(), 'recoveries': recoveries()}
@@ -1647,15 +1649,15 @@ def recovery_take(body):
             # (loading writes a fresh copy of its own: last time's is set aside first, under the name the page then
             # asks for)
             aside = _aside_name()
-            os.replace(RECOVERY, aside)
+            home.replace(RECOVERY, aside)
             _recovery_waiting[0] = False
             rid = os.path.basename(aside)
         return {'load': need, 'id': rid}
     if rid != 'recovery.json':
         # (last time's copy, still unanswered, is set aside first: it stays on the list, never written over)
         if _recovery_waiting[0] and os.path.exists(RECOVERY):
-            os.replace(RECOVERY, _aside_name())
-        os.replace(path, RECOVERY)
+            home.replace(RECOVERY, _aside_name())
+        home.replace(path, RECOVERY)
         _recovery_waiting[0] = True
     got = recover({'keep': True})
     got['recoveries'] = recoveries()
@@ -1736,7 +1738,7 @@ def wip_drop(body):
     name, path = _wip_path(body.get('name'))
     if os.path.isfile(path):
         os.makedirs(home.BACKUPS, exist_ok=True)
-        os.replace(path, os.path.join(home.BACKUPS, time.strftime('work-%Y%m%d-%H%M%S-') + name + '.skyforge'))
+        home.replace(path, os.path.join(home.BACKUPS, time.strftime('work-%Y%m%d-%H%M%S-') + name + '.skyforge'))
     return {'list': wip_list()}
 
 
@@ -1897,6 +1899,10 @@ def _check_new_name(name, data_dir):
         name += '.esp'
     if os.path.basename(name) != name or any(ch in name for ch in '<>:"/\\|?*'):
         raise espwrite.CantSave('"%s" isn\'t a file name the game can load.' % name)
+    try:
+        tes4.name_bytes(name, 'plugin name')    # (other plugins list it as a master in Western letters)
+    except tes4.CantName as e:
+        raise espwrite.CantSave(str(e))
     if plugin_path(name) or os.path.exists(os.path.join(data_dir, name)):
         raise espwrite.CantSave('%s is already there: pick another name.' % name)
     return name
@@ -1925,7 +1931,7 @@ def save_as(body):
         got = w.finish()
         shutil.copy2(old_path, new_path)            # (the new file: the old one with the edits)
     finally:
-        os.replace(keep, old_path)                  # (the old one exactly as it was)
+        home.replace(keep, old_path)                  # (the old one exactly as it was)
     # (into a folder of its own, through MO2: the scripts it names that sat beside the old one go along)
     try:
         got['scripts_copied'] = scripts.carry(release.summary(new_dir, new)['scripts'], os.path.dirname(old_path), new_dir)
@@ -4393,7 +4399,7 @@ def _voice_base():
 
 def _voice_made():
     try:
-        return set(json.load(open(os.path.join(home.HOME, 'cache', 'voice-made.json'))))
+        return set(json.load(open(os.path.join(home.HOME, 'cache', 'voice-made.json'), encoding='utf-8')))
     except (OSError, ValueError):
         return set()
 
@@ -6832,6 +6838,14 @@ def _error_answer(e):
         return 503, 'Still loading the game: try again in a moment.'
     if isinstance(e, KeyError):
         return 500, 'Not found: %s' % (e.args[0] if e.args else '?')
+    if isinstance(e, PermissionError):
+        where = getattr(e, 'filename', None) or ''
+        return 500, ('Windows wouldn\'t let Skyforge write %s. Something may be holding it (the game, xEdit, a mod '
+                     'manager), it may be read-only, or Windows Security\'s "Controlled folder access" may be blocking '
+                     'it (Windows Security > Virus & threat protection > Ransomware protection: allow Skyforge\'s '
+                     'python.exe).' % (('"%s"' % where) if where else 'a file'))
+    if isinstance(e, ValueError) and not isinstance(e, UnicodeError) and text:
+        return 500, text                    # (Skyforge's own refusals are sentences already)
     return 500, ('%s: %s' % (type(e).__name__, text)) if text else type(e).__name__
 
 

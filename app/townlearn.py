@@ -20,6 +20,7 @@ within 3 of the location's middle. Measured there:
   enemies    the game's dungeons by style (dunlearn's styles: Nordic tomb, Imperial fort, Dwemer ruin, caves…):
              actors a cell and a hundred pieces, the leveled actors used, the bosses"""
 import collections
+import home
 import json
 import math
 import os
@@ -676,7 +677,7 @@ def cached(gd, folder, skip_plugin=None):
 def save(got, path):
     with open(path + '.part', 'w', encoding='utf-8') as fh:
         json.dump(got, fh, separators=(',', ':'))
-    os.replace(path + '.part', path)
+    home.replace(path + '.part', path)
 
 
 def main(job_path):

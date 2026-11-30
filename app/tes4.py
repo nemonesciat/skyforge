@@ -10,7 +10,39 @@ import os
 import struct
 import zlib
 
+# How a plugin's own (not localized) text is spelt: the code page of the game's language, as the game and xEdit read
+# it (set by GameData from the game's language: `set_language`). Western languages cp1252.
 ENC = 'cp1252'
+CODE_PAGES = {'polish': 'cp1250', 'czech': 'cp1250', 'russian': 'cp1251', 'japanese': 'utf-8', 'chinese': 'utf-8'}
+
+
+def code_page(lang):
+    return CODE_PAGES.get((lang or '').lower(), 'cp1252')
+
+
+def set_language(lang):
+    global ENC
+    ENC = code_page(lang)
+
+
+def text_bytes(s):
+    """Text for a plugin's own field, NUL-terminated, in the game's code page (a letter it can't hold becomes '?')."""
+    return (s or '').encode(ENC, 'replace') + b'\0'
+
+
+class CantName(ValueError):
+    """A file or plugin name the game's format can't spell."""
+
+
+def name_bytes(s, what='name'):
+    """A file name or path for a plugin or archive (MAST, MODL, BSA and LOD names), NUL-terminated. The game reads
+    these as Western (cp1252) text: a letter outside it is refused with a sentence rather than written wrong."""
+    try:
+        return s.encode('cp1252') + b'\0'
+    except UnicodeEncodeError as e:
+        bad = s[e.start:e.end]
+        raise CantName('The %s "%s" has a letter Skyrim can\'t read in file names ("%s"). Use only Western letters, '
+                       'digits and spaces.' % (what, s, bad))
 
 # Header (TES4) flags
 MASTER = 0x1            # an .esm, or an .esp flagged to load as one

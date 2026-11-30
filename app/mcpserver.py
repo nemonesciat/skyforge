@@ -640,7 +640,7 @@ def connect_claude_code(addr):
         tmp = p + '.skyforge-new'
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(d, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, p)
+        home.replace(tmp, p)
     else:
         raise ValueError('Claude Code isn\'t on this PC yet.')
     st = claude_code(addr)

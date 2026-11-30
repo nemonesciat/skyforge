@@ -342,7 +342,7 @@ def compile(name, data_dir=None, extra_imports=(), out_dir=None, timeout=180, pl
         try:
             if hostos.windows():
                 cmd = [w['compiler'], name + '.psc', '-f=TESV_Papyrus_Flags.flg', '-i=' + ';'.join(imp), '-o=' + tmp]
-                run = subprocess.run(cmd, cwd=w['game'], capture_output=True, text=True, timeout=timeout,
+                run = subprocess.run(cmd, cwd=w['game'], capture_output=True, text=True, errors='replace', timeout=timeout,
                                      creationflags=NO_WINDOW)
             else:                           # (through Proton or Wine: folders as Z:\ paths)
                 run = hostos.run_windows(w['compiler'], compiler_args(name, imp, tmp), data_dir=w['data'],
@@ -373,7 +373,7 @@ def compile(name, data_dir=None, extra_imports=(), out_dir=None, timeout=180, pl
         if old:
             _backup(old, 'pex')
             os.remove(old)
-        shutil.move(made, dest)
+        home.replace(made, dest)
         return {'ok': True, 'errors': errors, 'log': log, 'pex': dest}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

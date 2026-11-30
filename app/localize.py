@@ -19,6 +19,7 @@ small); the table each lives in is the one its IDs are found in. FULL everywhere
 STRINGS, the rest DLSTRINGS), GMST DATA of 's' settings, and the few named fields below. A perk entry point's EPFD
 holding text (EPFT 7) is left as it is (4 in the game, not localized here)."""
 import csv
+import home
 import io
 import os
 import re
@@ -68,7 +69,7 @@ def kind_of(rtype, tag, edid=b''):
 def plugin_encoding(lang):
     """How text is written into a plugin that isn't localized (Delocalize), by the game's language: Skyforge writes
     Western text as cp1252; the others as xEdit's code pages for them."""
-    return {'polish': 'cp1250', 'russian': 'cp1251', 'japanese': 'utf-8', 'chinese': 'utf-8'}.get(lang, 'cp1252')
+    return tes4.code_page(lang)
 
 
 # ---------- strings files ----------
@@ -161,7 +162,7 @@ class Pending:
                 back = os.path.join(self.backups, '%s %s' % (stamp, os.path.basename(final)))
                 shutil.copy2(final, back)
                 backed.append(back)
-            os.replace(tmp, final)
+            home.replace(tmp, final)
             written.append(final)
         self.ready = []
         return {'written': written, 'backups': backed}
@@ -459,7 +460,7 @@ def localize_file(path, lang, backups):
         pend.drop()
         os.remove(tmp)
         raise
-    os.replace(tmp, path)
+    home.replace(tmp, path)
     got = pend.commit()
     return dict(got, backup=backup, texts=sum(len(v) for v in tables.values()), language=lang)
 
@@ -477,7 +478,7 @@ def delocalize_file(path, lang, read_file, backups):
         raise ValueError('%s has no strings files to take its text from.' % os.path.basename(path))
     keep, missing = delocalize_tree(tree, tables, plugin_encoding(lang))
     tmp, backup = _write_plugin(tree, path, backups)
-    os.replace(tmp, path)
+    home.replace(tmp, path)
     return {'backup': backup, 'texts': sum(1 for v in keep.values() if v), 'missing': len(missing),
             'language': next((v for v in read.values() if v), lang)}
 

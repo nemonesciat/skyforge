@@ -1,0 +1,2858 @@
+{
+"from": "SkyrimSE.exe 1.7.104, the condition functions of its script command table: names and parameter kinds only",
+"functions": {
+"0": {
+"name": "GetWantBlocking",
+"params": [],
+"pnames": []
+},
+"1": {
+"name": "GetDistance",
+"params": [
+4
+],
+"pnames": [
+"ObjectReferenceID"
+]
+},
+"5": {
+"name": "GetLocked",
+"params": [],
+"pnames": []
+},
+"6": {
+"name": "GetPos",
+"params": [
+8
+],
+"pnames": [
+"Axis"
+]
+},
+"8": {
+"name": "GetAngle",
+"params": [
+8
+],
+"pnames": [
+"Axis"
+]
+},
+"10": {
+"name": "GetStartingPos",
+"params": [
+8
+],
+"pnames": [
+"Axis"
+]
+},
+"11": {
+"name": "GetStartingAngle",
+"params": [
+8
+],
+"pnames": [
+"Axis"
+]
+},
+"12": {
+"name": "GetSecondsPassed",
+"params": [],
+"pnames": []
+},
+"14": {
+"name": "GetActorValue",
+"params": [
+5
+],
+"pnames": [
+"Actor Value"
+]
+},
+"18": {
+"name": "GetCurrentTime",
+"params": [],
+"pnames": []
+},
+"24": {
+"name": "GetScale",
+"params": [],
+"pnames": []
+},
+"25": {
+"name": "IsMoving",
+"params": [],
+"pnames": []
+},
+"26": {
+"name": "IsTurning",
+"params": [],
+"pnames": []
+},
+"27": {
+"name": "GetLineOfSight",
+"params": [
+4
+],
+"pnames": [
+"ObjectReferenceID"
+]
+},
+"32": {
+"name": "GetInSameCell",
+"params": [
+4
+],
+"pnames": [
+"ObjectReferenceID"
+]
+},
+"35": {
+"name": "GetDisabled",
+"params": [],
+"pnames": []
+},
+"36": {
+"name": "MenuMode",
+"params": [
+1
+],
+"pnames": [
+"Integer (Optional)"
+]
+},
+"39": {
+"name": "GetDisease",
+"params": [],
+"pnames": []
+},
+"41": {
+"name": "GetClothingValue",
+"params": [],
+"pnames": []
+},
+"42": {
+"name": "SameFaction",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"43": {
+"name": "SameRace",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"44": {
+"name": "SameSex",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"45": {
+"name": "GetDetected",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"46": {
+"name": "GetDead",
+"params": [],
+"pnames": []
+},
+"47": {
+"name": "GetItemCount",
+"params": [
+53
+],
+"pnames": [
+"ObjectID"
+]
+},
+"48": {
+"name": "GetGold",
+"params": [],
+"pnames": []
+},
+"49": {
+"name": "GetSleeping",
+"params": [],
+"pnames": []
+},
+"50": {
+"name": "GetTalkedToPC",
+"params": [],
+"pnames": []
+},
+"53": {
+"name": "GetScriptVariable",
+"params": [
+4,
+22
+],
+"pnames": [
+"ObjectReferenceID",
+"Variable Name"
+]
+},
+"56": {
+"name": "GetQuestRunning",
+"params": [
+14
+],
+"pnames": [
+"Quest"
+]
+},
+"58": {
+"name": "GetStage",
+"params": [
+14
+],
+"pnames": [
+"Quest"
+]
+},
+"59": {
+"name": "GetStageDone",
+"params": [
+14,
+23
+],
+"pnames": [
+"Quest",
+"Stage"
+]
+},
+"60": {
+"name": "GetFactionRankDifference",
+"params": [
+17,
+6
+],
+"pnames": [
+"Faction",
+"Actor"
+]
+},
+"61": {
+"name": "GetAlarmed",
+"params": [],
+"pnames": []
+},
+"62": {
+"name": "IsRaining",
+"params": [],
+"pnames": []
+},
+"63": {
+"name": "GetAttacked",
+"params": [],
+"pnames": []
+},
+"64": {
+"name": "GetIsCreature",
+"params": [],
+"pnames": []
+},
+"65": {
+"name": "GetLockLevel",
+"params": [],
+"pnames": []
+},
+"66": {
+"name": "GetShouldAttack",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"67": {
+"name": "GetInCell",
+"params": [
+9
+],
+"pnames": [
+"Cell"
+]
+},
+"68": {
+"name": "GetIsClass",
+"params": [
+16
+],
+"pnames": [
+"Class"
+]
+},
+"69": {
+"name": "GetIsRace",
+"params": [
+15
+],
+"pnames": [
+"Race"
+]
+},
+"70": {
+"name": "GetIsSex",
+"params": [
+18
+],
+"pnames": [
+"Sex"
+]
+},
+"71": {
+"name": "GetInFaction",
+"params": [
+17
+],
+"pnames": [
+"Faction"
+]
+},
+"72": {
+"name": "GetIsID",
+"params": [
+21
+],
+"pnames": [
+"ObjectID"
+]
+},
+"73": {
+"name": "GetFactionRank",
+"params": [
+17
+],
+"pnames": [
+"Faction"
+]
+},
+"74": {
+"name": "GetGlobalValue",
+"params": [
+19
+],
+"pnames": [
+"Global"
+]
+},
+"75": {
+"name": "IsSnowing",
+"params": [],
+"pnames": []
+},
+"77": {
+"name": "GetRandomPercent",
+"params": [],
+"pnames": []
+},
+"79": {
+"name": "GetQuestVariable",
+"params": [
+14,
+22
+],
+"pnames": [
+"Quest",
+"Variable Name"
+]
+},
+"80": {
+"name": "GetLevel",
+"params": [],
+"pnames": []
+},
+"81": {
+"name": "IsRotating",
+"params": [],
+"pnames": []
+},
+"84": {
+"name": "GetDeadCount",
+"params": [
+25
+],
+"pnames": [
+"Actor Base"
+]
+},
+"91": {
+"name": "GetIsAlerted",
+"params": [],
+"pnames": []
+},
+"98": {
+"name": "GetPlayerControlsDisabled",
+"params": [
+1,
+1,
+1,
+1,
+1,
+1,
+1,
+1
+],
+"pnames": [
+"Integer (Optional)",
+"Integer (Optional)",
+"Integer (Optional)",
+"Integer (Optional)",
+"Integer (Optional)",
+"Integer (Optional)",
+"Integer (Optional)",
+"Integer (Optional)"
+]
+},
+"99": {
+"name": "GetHeadingAngle",
+"params": [
+4
+],
+"pnames": [
+"ObjectReferenceID"
+]
+},
+"101": {
+"name": "IsWeaponMagicOut",
+"params": [],
+"pnames": []
+},
+"102": {
+"name": "IsTorchOut",
+"params": [],
+"pnames": []
+},
+"103": {
+"name": "IsShieldOut",
+"params": [],
+"pnames": []
+},
+"106": {
+"name": "IsFacingUp",
+"params": [],
+"pnames": []
+},
+"107": {
+"name": "GetKnockedState",
+"params": [],
+"pnames": []
+},
+"108": {
+"name": "GetWeaponAnimType",
+"params": [],
+"pnames": []
+},
+"109": {
+"name": "IsWeaponSkillType",
+"params": [
+5
+],
+"pnames": [
+"Actor Value"
+]
+},
+"110": {
+"name": "GetCurrentAIPackage",
+"params": [],
+"pnames": []
+},
+"111": {
+"name": "IsWaiting",
+"params": [],
+"pnames": []
+},
+"112": {
+"name": "IsIdlePlaying",
+"params": [],
+"pnames": []
+},
+"116": {
+"name": "IsIntimidatedbyPlayer",
+"params": [],
+"pnames": []
+},
+"117": {
+"name": "IsPlayerInRegion",
+"params": [
+82
+],
+"pnames": [
+"Region"
+]
+},
+"118": {
+"name": "GetActorAggroRadiusViolated",
+"params": [],
+"pnames": []
+},
+"122": {
+"name": "GetCrime",
+"params": [
+6,
+28
+],
+"pnames": [
+"Actor",
+"Crime Type (optional)"
+]
+},
+"123": {
+"name": "IsGreetingPlayer",
+"params": [],
+"pnames": []
+},
+"125": {
+"name": "IsGuard",
+"params": [],
+"pnames": []
+},
+"127": {
+"name": "HasBeenEaten",
+"params": [],
+"pnames": []
+},
+"128": {
+"name": "GetStaminaPercentage",
+"params": [],
+"pnames": []
+},
+"129": {
+"name": "GetPCIsClass",
+"params": [
+16
+],
+"pnames": [
+"Class"
+]
+},
+"130": {
+"name": "GetPCIsRace",
+"params": [
+15
+],
+"pnames": [
+"Race"
+]
+},
+"131": {
+"name": "GetPCIsSex",
+"params": [
+18
+],
+"pnames": [
+"Sex"
+]
+},
+"132": {
+"name": "GetPCInFaction",
+"params": [
+17
+],
+"pnames": [
+"Faction"
+]
+},
+"133": {
+"name": "SameFactionAsPC",
+"params": [],
+"pnames": []
+},
+"134": {
+"name": "SameRaceAsPC",
+"params": [],
+"pnames": []
+},
+"135": {
+"name": "SameSexAsPC",
+"params": [],
+"pnames": []
+},
+"136": {
+"name": "GetIsReference",
+"params": [
+4
+],
+"pnames": [
+"ObjectReferenceID"
+]
+},
+"141": {
+"name": "IsTalking",
+"params": [],
+"pnames": []
+},
+"142": {
+"name": "GetWalkSpeed",
+"params": [],
+"pnames": []
+},
+"143": {
+"name": "GetCurrentAIProcedure",
+"params": [],
+"pnames": []
+},
+"144": {
+"name": "GetTrespassWarningLevel",
+"params": [],
+"pnames": []
+},
+"145": {
+"name": "IsTrespassing",
+"params": [],
+"pnames": []
+},
+"146": {
+"name": "IsInMyOwnedCell",
+"params": [],
+"pnames": []
+},
+"147": {
+"name": "GetWindSpeed",
+"params": [],
+"pnames": []
+},
+"148": {
+"name": "GetCurrentWeatherPercent",
+"params": [],
+"pnames": []
+},
+"149": {
+"name": "GetIsCurrentWeather",
+"params": [
+33
+],
+"pnames": [
+"Weather ID"
+]
+},
+"150": {
+"name": "IsContinuingPackagePCNear",
+"params": [],
+"pnames": []
+},
+"152": {
+"name": "GetIsCrimeFaction",
+"params": [
+17
+],
+"pnames": [
+"Faction"
+]
+},
+"153": {
+"name": "CanHaveFlames",
+"params": [],
+"pnames": []
+},
+"154": {
+"name": "HasFlames",
+"params": [],
+"pnames": []
+},
+"157": {
+"name": "GetOpenState",
+"params": [],
+"pnames": []
+},
+"159": {
+"name": "GetSitting",
+"params": [],
+"pnames": []
+},
+"161": {
+"name": "GetIsCurrentPackage",
+"params": [
+29
+],
+"pnames": [
+"Package"
+]
+},
+"162": {
+"name": "IsCurrentFurnitureRef",
+"params": [
+4
+],
+"pnames": [
+"ObjectReferenceID"
+]
+},
+"163": {
+"name": "IsCurrentFurnitureObj",
+"params": [
+20
+],
+"pnames": [
+"Furniture"
+]
+},
+"170": {
+"name": "GetDayOfWeek",
+"params": [],
+"pnames": []
+},
+"172": {
+"name": "GetTalkedToPCParam",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"175": {
+"name": "IsPCSleeping",
+"params": [],
+"pnames": []
+},
+"176": {
+"name": "IsPCAMurderer",
+"params": [],
+"pnames": []
+},
+"180": {
+"name": "HasSameEditorLocAsRef",
+"params": [
+4,
+59
+],
+"pnames": [
+"TESObjectREFR",
+"Keyword"
+]
+},
+"181": {
+"name": "HasSameEditorLocAsRefAlias",
+"params": [
+63,
+59
+],
+"pnames": [
+"QuestAlias",
+"Keyword"
+]
+},
+"182": {
+"name": "GetEquipped",
+"params": [
+53
+],
+"pnames": [
+"ObjectID"
+]
+},
+"185": {
+"name": "IsSwimming",
+"params": [],
+"pnames": []
+},
+"190": {
+"name": "GetAmountSoldStolen",
+"params": [],
+"pnames": []
+},
+"192": {
+"name": "GetIgnoreCrime",
+"params": [],
+"pnames": []
+},
+"193": {
+"name": "GetPCExpelled",
+"params": [
+17
+],
+"pnames": [
+"Faction"
+]
+},
+"195": {
+"name": "GetPCFactionMurder",
+"params": [
+17
+],
+"pnames": [
+"Faction"
+]
+},
+"197": {
+"name": "GetPCEnemyofFaction",
+"params": [
+17
+],
+"pnames": [
+"Faction"
+]
+},
+"199": {
+"name": "GetPCFactionAttack",
+"params": [
+17
+],
+"pnames": [
+"Faction"
+]
+},
+"203": {
+"name": "GetDestroyed",
+"params": [],
+"pnames": []
+},
+"214": {
+"name": "HasMagicEffect",
+"params": [
+31
+],
+"pnames": [
+"Magic Effect"
+]
+},
+"215": {
+"name": "GetDefaultOpen",
+"params": [],
+"pnames": []
+},
+"219": {
+"name": "GetAnimAction",
+"params": [],
+"pnames": []
+},
+"223": {
+"name": "IsSpellTarget",
+"params": [
+11
+],
+"pnames": [
+"Magic Item"
+]
+},
+"224": {
+"name": "GetVATSMode",
+"params": [],
+"pnames": []
+},
+"225": {
+"name": "GetPersuasionNumber",
+"params": [],
+"pnames": []
+},
+"226": {
+"name": "GetVampireFeed",
+"params": [],
+"pnames": []
+},
+"227": {
+"name": "GetCannibal",
+"params": [],
+"pnames": []
+},
+"228": {
+"name": "GetIsClassDefault",
+"params": [
+16
+],
+"pnames": [
+"Class"
+]
+},
+"229": {
+"name": "GetClassDefaultMatch",
+"params": [],
+"pnames": []
+},
+"230": {
+"name": "GetInCellParam",
+"params": [
+9,
+4
+],
+"pnames": [
+"Cell",
+"ObjectReferenceID"
+]
+},
+"235": {
+"name": "GetVatsTargetHeight",
+"params": [],
+"pnames": []
+},
+"237": {
+"name": "GetIsGhost",
+"params": [],
+"pnames": []
+},
+"242": {
+"name": "GetUnconscious",
+"params": [],
+"pnames": []
+},
+"244": {
+"name": "GetRestrained",
+"params": [],
+"pnames": []
+},
+"246": {
+"name": "GetIsUsedItem",
+"params": [
+56
+],
+"pnames": [
+"ObjectID"
+]
+},
+"247": {
+"name": "GetIsUsedItemType",
+"params": [
+32
+],
+"pnames": [
+"Form Type"
+]
+},
+"248": {
+"name": "IsScenePlaying",
+"params": [
+67
+],
+"pnames": [
+"Scene "
+]
+},
+"249": {
+"name": "IsInDialogueWithPlayer",
+"params": [],
+"pnames": []
+},
+"250": {
+"name": "GetLocationCleared",
+"params": [
+61
+],
+"pnames": [
+"Location"
+]
+},
+"254": {
+"name": "GetIsPlayableRace",
+"params": [],
+"pnames": []
+},
+"255": {
+"name": "GetOffersServicesNow",
+"params": [],
+"pnames": []
+},
+"258": {
+"name": "HasAssociationType",
+"params": [
+6,
+69
+],
+"pnames": [
+"Actor",
+"AssociationType"
+]
+},
+"259": {
+"name": "HasFamilyRelationship",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"261": {
+"name": "HasParentRelationship",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"262": {
+"name": "IsWarningAbout",
+"params": [
+37
+],
+"pnames": [
+"Form List"
+]
+},
+"263": {
+"name": "IsWeaponOut",
+"params": [],
+"pnames": []
+},
+"264": {
+"name": "HasSpell",
+"params": [
+7
+],
+"pnames": [
+"Spell Item"
+]
+},
+"265": {
+"name": "IsTimePassing",
+"params": [],
+"pnames": []
+},
+"266": {
+"name": "IsPleasant",
+"params": [],
+"pnames": []
+},
+"267": {
+"name": "IsCloudy",
+"params": [],
+"pnames": []
+},
+"274": {
+"name": "IsSmallBump",
+"params": [],
+"pnames": []
+},
+"277": {
+"name": "GetBaseActorValue",
+"params": [
+5
+],
+"pnames": [
+"Actor Value"
+]
+},
+"278": {
+"name": "IsOwner",
+"params": [
+35
+],
+"pnames": [
+"Owner(optional)"
+]
+},
+"280": {
+"name": "IsCellOwner",
+"params": [
+9,
+35
+],
+"pnames": [
+"Cell",
+"Owner(optional)"
+]
+},
+"282": {
+"name": "IsHorseStolen",
+"params": [],
+"pnames": []
+},
+"285": {
+"name": "IsLeftUp",
+"params": [],
+"pnames": []
+},
+"286": {
+"name": "IsSneaking",
+"params": [],
+"pnames": []
+},
+"287": {
+"name": "IsRunning",
+"params": [],
+"pnames": []
+},
+"288": {
+"name": "GetFriendHit",
+"params": [],
+"pnames": []
+},
+"289": {
+"name": "IsInCombat",
+"params": [
+1
+],
+"pnames": [
+"Integer (Optional)"
+]
+},
+"300": {
+"name": "IsInInterior",
+"params": [],
+"pnames": []
+},
+"304": {
+"name": "IsWaterObject",
+"params": [],
+"pnames": []
+},
+"305": {
+"name": "GetPlayerAction",
+"params": [],
+"pnames": []
+},
+"306": {
+"name": "IsActorUsingATorch",
+"params": [],
+"pnames": []
+},
+"309": {
+"name": "IsXBox",
+"params": [],
+"pnames": []
+},
+"310": {
+"name": "GetInWorldspace",
+"params": [
+27
+],
+"pnames": [
+"WorldSpace"
+]
+},
+"312": {
+"name": "GetPCMiscStat",
+"params": [
+41
+],
+"pnames": [
+"Miscellaneous Stat"
+]
+},
+"313": {
+"name": "GetPairedAnimation",
+"params": [],
+"pnames": []
+},
+"314": {
+"name": "IsActorAVictim",
+"params": [],
+"pnames": []
+},
+"315": {
+"name": "GetTotalPersuasionNumber",
+"params": [],
+"pnames": []
+},
+"318": {
+"name": "GetIdleDoneOnce",
+"params": [],
+"pnames": []
+},
+"320": {
+"name": "GetNoRumors",
+"params": [],
+"pnames": []
+},
+"323": {
+"name": "GetCombatState",
+"params": [],
+"pnames": []
+},
+"325": {
+"name": "GetWithinPackageLocation",
+"params": [
+78
+],
+"pnames": [
+"PackageData (Location)"
+]
+},
+"327": {
+"name": "IsRidingMount",
+"params": [],
+"pnames": []
+},
+"329": {
+"name": "IsFleeing",
+"params": [],
+"pnames": []
+},
+"332": {
+"name": "IsInDangerousWater",
+"params": [],
+"pnames": []
+},
+"338": {
+"name": "GetIgnoreFriendlyHits",
+"params": [],
+"pnames": []
+},
+"339": {
+"name": "IsPlayersLastRiddenMount",
+"params": [],
+"pnames": []
+},
+"353": {
+"name": "IsActor",
+"params": [],
+"pnames": []
+},
+"354": {
+"name": "IsEssential",
+"params": [],
+"pnames": []
+},
+"358": {
+"name": "IsPlayerMovingIntoNewSpace",
+"params": [],
+"pnames": []
+},
+"359": {
+"name": "GetInCurrentLoc",
+"params": [
+61
+],
+"pnames": [
+"Location"
+]
+},
+"360": {
+"name": "GetInCurrentLocAlias",
+"params": [
+63
+],
+"pnames": [
+"QuestAlias"
+]
+},
+"361": {
+"name": "GetTimeDead",
+"params": [],
+"pnames": []
+},
+"362": {
+"name": "HasLinkedRef",
+"params": [
+59
+],
+"pnames": [
+"Keyword"
+]
+},
+"365": {
+"name": "IsChild",
+"params": [],
+"pnames": []
+},
+"366": {
+"name": "GetStolenItemValueNoCrime",
+"params": [
+17
+],
+"pnames": [
+"Faction"
+]
+},
+"367": {
+"name": "GetLastPlayerAction",
+"params": [],
+"pnames": []
+},
+"368": {
+"name": "IsPlayerActionActive",
+"params": [
+1
+],
+"pnames": [
+"Integer"
+]
+},
+"370": {
+"name": "IsTalkingActivatorActor",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"372": {
+"name": "IsInList",
+"params": [
+37
+],
+"pnames": [
+"Form List"
+]
+},
+"373": {
+"name": "GetStolenItemValue",
+"params": [
+17
+],
+"pnames": [
+"Faction"
+]
+},
+"375": {
+"name": "GetCrimeGoldViolent",
+"params": [
+17
+],
+"pnames": [
+"Faction (Optional)"
+]
+},
+"376": {
+"name": "GetCrimeGoldNonviolent",
+"params": [
+17
+],
+"pnames": [
+"Faction (Optional)"
+]
+},
+"378": {
+"name": "HasShout",
+"params": [
+64
+],
+"pnames": [
+"Shout"
+]
+},
+"381": {
+"name": "GetHasNote",
+"params": [
+40
+],
+"pnames": [
+"Note"
+]
+},
+"390": {
+"name": "GetHitLocation",
+"params": [],
+"pnames": []
+},
+"391": {
+"name": "IsPC1stPerson",
+"params": [],
+"pnames": []
+},
+"396": {
+"name": "GetCauseofDeath",
+"params": [],
+"pnames": []
+},
+"397": {
+"name": "IsLimbGone",
+"params": [
+1
+],
+"pnames": [
+"Integer"
+]
+},
+"398": {
+"name": "IsWeaponInList",
+"params": [
+37
+],
+"pnames": [
+"Form List"
+]
+},
+"402": {
+"name": "IsBribedbyPlayer",
+"params": [],
+"pnames": []
+},
+"403": {
+"name": "GetRelationshipRank",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"407": {
+"name": "GetVATSValue",
+"params": [
+1,
+1
+],
+"pnames": [
+"Integer",
+"Integer (Optional)"
+]
+},
+"408": {
+"name": "IsKiller",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"409": {
+"name": "IsKillerObject",
+"params": [
+37
+],
+"pnames": [
+"Form List"
+]
+},
+"410": {
+"name": "GetFactionCombatReaction",
+"params": [
+17,
+17
+],
+"pnames": [
+"Faction",
+"Faction"
+]
+},
+"414": {
+"name": "Exists",
+"params": [
+4
+],
+"pnames": [
+"ObjectReferenceID"
+]
+},
+"415": {
+"name": "GetGroupMemberCount",
+"params": [],
+"pnames": []
+},
+"416": {
+"name": "GetGroupTargetCount",
+"params": [],
+"pnames": []
+},
+"426": {
+"name": "GetIsVoiceType",
+"params": [
+49
+],
+"pnames": [
+"VoiceType"
+]
+},
+"427": {
+"name": "GetPlantedExplosive",
+"params": [],
+"pnames": []
+},
+"429": {
+"name": "IsScenePackageRunning",
+"params": [],
+"pnames": []
+},
+"430": {
+"name": "GetHealthPercentage",
+"params": [],
+"pnames": []
+},
+"432": {
+"name": "GetIsObjectType",
+"params": [
+32
+],
+"pnames": [
+"Form Type"
+]
+},
+"434": {
+"name": "GetDialogueEmotion",
+"params": [],
+"pnames": []
+},
+"435": {
+"name": "GetDialogueEmotionValue",
+"params": [],
+"pnames": []
+},
+"437": {
+"name": "GetIsCreatureType",
+"params": [
+1
+],
+"pnames": [
+"Integer"
+]
+},
+"444": {
+"name": "GetInCurrentLocFormList",
+"params": [
+37
+],
+"pnames": [
+"Form List"
+]
+},
+"445": {
+"name": "GetInZone",
+"params": [
+50
+],
+"pnames": [
+"EncounterZone"
+]
+},
+"446": {
+"name": "GetVelocity",
+"params": [
+8
+],
+"pnames": [
+"Axis"
+]
+},
+"447": {
+"name": "GetGraphVariableFloat",
+"params": [
+0
+],
+"pnames": [
+"String"
+]
+},
+"448": {
+"name": "HasPerk",
+"params": [
+39
+],
+"pnames": [
+"Perk"
+]
+},
+"449": {
+"name": "GetFactionRelation",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"450": {
+"name": "IsLastIdlePlayed",
+"params": [
+51
+],
+"pnames": [
+"Idle Form"
+]
+},
+"453": {
+"name": "GetPlayerTeammate",
+"params": [],
+"pnames": []
+},
+"454": {
+"name": "GetPlayerTeammateCount",
+"params": [],
+"pnames": []
+},
+"458": {
+"name": "GetActorCrimePlayerEnemy",
+"params": [],
+"pnames": []
+},
+"459": {
+"name": "GetCrimeGold",
+"params": [
+17
+],
+"pnames": [
+"Faction (Optional)"
+]
+},
+"463": {
+"name": "IsPlayerGrabbedRef",
+"params": [
+4
+],
+"pnames": [
+"TESObjectREFR"
+]
+},
+"465": {
+"name": "GetKeywordItemCount",
+"params": [
+59
+],
+"pnames": [
+"Keyword"
+]
+},
+"470": {
+"name": "GetDestructionStage",
+"params": [],
+"pnames": []
+},
+"473": {
+"name": "GetIsAlignment",
+"params": [
+54
+],
+"pnames": [
+"Alignment"
+]
+},
+"476": {
+"name": "IsProtected",
+"params": [],
+"pnames": []
+},
+"477": {
+"name": "GetThreatRatio",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"479": {
+"name": "GetIsUsedItemEquipType",
+"params": [
+55
+],
+"pnames": [
+"EquipType"
+]
+},
+"487": {
+"name": "IsCarryable",
+"params": [],
+"pnames": []
+},
+"488": {
+"name": "GetConcussed",
+"params": [],
+"pnames": []
+},
+"491": {
+"name": "GetMapMarkerVisible",
+"params": [],
+"pnames": []
+},
+"493": {
+"name": "PlayerKnows",
+"params": [
+81
+],
+"pnames": [
+"Knowable Form"
+]
+},
+"494": {
+"name": "GetPermanentActorValue",
+"params": [
+5
+],
+"pnames": [
+"Actor Value"
+]
+},
+"495": {
+"name": "GetKillingBlowLimb",
+"params": [],
+"pnames": []
+},
+"497": {
+"name": "CanPayCrimeGold",
+"params": [
+17
+],
+"pnames": [
+"Faction (Optional)"
+]
+},
+"499": {
+"name": "GetDaysInJail",
+"params": [],
+"pnames": []
+},
+"500": {
+"name": "EPAlchemyGetMakingPoison",
+"params": [],
+"pnames": []
+},
+"501": {
+"name": "EPAlchemyEffectHasKeyword",
+"params": [
+59
+],
+"pnames": [
+"Keyword"
+]
+},
+"503": {
+"name": "GetAllowWorldInteractions",
+"params": [],
+"pnames": []
+},
+"508": {
+"name": "GetLastHitCritical",
+"params": [],
+"pnames": []
+},
+"513": {
+"name": "IsCombatTarget",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"515": {
+"name": "GetVATSRightAreaFree",
+"params": [
+4
+],
+"pnames": [
+"TESObjectREFR"
+]
+},
+"516": {
+"name": "GetVATSLeftAreaFree",
+"params": [
+4
+],
+"pnames": [
+"TESObjectREFR"
+]
+},
+"517": {
+"name": "GetVATSBackAreaFree",
+"params": [
+4
+],
+"pnames": [
+"TESObjectREFR"
+]
+},
+"518": {
+"name": "GetVATSFrontAreaFree",
+"params": [
+4
+],
+"pnames": [
+"TESObjectREFR"
+]
+},
+"519": {
+"name": "GetIsLockBroken",
+"params": [],
+"pnames": []
+},
+"520": {
+"name": "IsPS3",
+"params": [],
+"pnames": []
+},
+"521": {
+"name": "IsWin32",
+"params": [],
+"pnames": []
+},
+"522": {
+"name": "GetVATSRightTargetVisible",
+"params": [
+4
+],
+"pnames": [
+"TESObjectREFR"
+]
+},
+"523": {
+"name": "GetVATSLeftTargetVisible",
+"params": [
+4
+],
+"pnames": [
+"TESObjectREFR"
+]
+},
+"524": {
+"name": "GetVATSBackTargetVisible",
+"params": [
+4
+],
+"pnames": [
+"TESObjectREFR"
+]
+},
+"525": {
+"name": "GetVATSFrontTargetVisible",
+"params": [
+4
+],
+"pnames": [
+"TESObjectREFR"
+]
+},
+"528": {
+"name": "IsInCriticalStage",
+"params": [
+58
+],
+"pnames": [
+"CriticalStage"
+]
+},
+"530": {
+"name": "GetXPForNextLevel",
+"params": [],
+"pnames": []
+},
+"533": {
+"name": "GetInfamy",
+"params": [
+17
+],
+"pnames": [
+"Faction (Optional)"
+]
+},
+"534": {
+"name": "GetInfamyViolent",
+"params": [
+17
+],
+"pnames": [
+"Faction (Optional)"
+]
+},
+"535": {
+"name": "GetInfamyNonViolent",
+"params": [
+17
+],
+"pnames": [
+"Faction (Optional)"
+]
+},
+"543": {
+"name": "GetQuestCompleted",
+"params": [
+14
+],
+"pnames": [
+"Quest"
+]
+},
+"547": {
+"name": "IsGoreDisabled",
+"params": [],
+"pnames": []
+},
+"550": {
+"name": "IsSceneActionComplete",
+"params": [
+67,
+1
+],
+"pnames": [
+"Scene ",
+"Integer"
+]
+},
+"552": {
+"name": "GetSpellUsageNum",
+"params": [
+11
+],
+"pnames": [
+"Magic Item"
+]
+},
+"554": {
+"name": "GetActorsInHigh",
+"params": [],
+"pnames": []
+},
+"555": {
+"name": "HasLoaded3D",
+"params": [],
+"pnames": []
+},
+"560": {
+"name": "HasKeyword",
+"params": [
+59
+],
+"pnames": [
+"Keyword"
+]
+},
+"561": {
+"name": "HasRefType",
+"params": [
+60
+],
+"pnames": [
+"RefType"
+]
+},
+"562": {
+"name": "LocationHasKeyword",
+"params": [
+59
+],
+"pnames": [
+"Keyword"
+]
+},
+"563": {
+"name": "LocationHasRefType",
+"params": [
+60
+],
+"pnames": [
+"RefType"
+]
+},
+"565": {
+"name": "GetIsEditorLocation",
+"params": [
+61
+],
+"pnames": [
+"Location"
+]
+},
+"566": {
+"name": "GetIsAliasRef",
+"params": [
+63
+],
+"pnames": [
+"QuestAlias"
+]
+},
+"567": {
+"name": "GetIsEditorLocAlias",
+"params": [
+63
+],
+"pnames": [
+"QuestAlias"
+]
+},
+"568": {
+"name": "IsSprinting",
+"params": [],
+"pnames": []
+},
+"569": {
+"name": "IsBlocking",
+"params": [],
+"pnames": []
+},
+"570": {
+"name": "HasEquippedSpell",
+"params": [
+68
+],
+"pnames": [
+"Casting Source"
+]
+},
+"571": {
+"name": "GetCurrentCastingType",
+"params": [
+68
+],
+"pnames": [
+"Casting Source"
+]
+},
+"572": {
+"name": "GetCurrentDeliveryType",
+"params": [
+68
+],
+"pnames": [
+"Casting Source"
+]
+},
+"574": {
+"name": "GetAttackState",
+"params": [],
+"pnames": []
+},
+"576": {
+"name": "GetEventData",
+"params": [
+46,
+47,
+48
+],
+"pnames": [
+"Event Function",
+"Event Member",
+"Data (Optional)"
+]
+},
+"577": {
+"name": "IsCloserToAThanB",
+"params": [
+4,
+4
+],
+"pnames": [
+"TESObjectREFR",
+"TESObjectREFR"
+]
+},
+"579": {
+"name": "GetEquippedShout",
+"params": [
+64
+],
+"pnames": [
+"Shout"
+]
+},
+"580": {
+"name": "IsBleedingOut",
+"params": [],
+"pnames": []
+},
+"584": {
+"name": "GetRelativeAngle",
+"params": [
+4,
+8
+],
+"pnames": [
+"ObjectReferenceID",
+"Axis"
+]
+},
+"589": {
+"name": "GetMovementDirection",
+"params": [],
+"pnames": []
+},
+"590": {
+"name": "IsInScene",
+"params": [],
+"pnames": []
+},
+"591": {
+"name": "GetRefTypeDeadCount",
+"params": [
+61,
+60
+],
+"pnames": [
+"Location",
+"RefType"
+]
+},
+"592": {
+"name": "GetRefTypeAliveCount",
+"params": [
+61,
+60
+],
+"pnames": [
+"Location",
+"RefType"
+]
+},
+"594": {
+"name": "GetIsFlying",
+"params": [],
+"pnames": []
+},
+"595": {
+"name": "IsCurrentSpell",
+"params": [
+7,
+68
+],
+"pnames": [
+"Spell Item",
+"Casting Source"
+]
+},
+"596": {
+"name": "SpellHasKeyword",
+"params": [
+68,
+59
+],
+"pnames": [
+"Casting Source",
+"Keyword"
+]
+},
+"597": {
+"name": "GetEquippedItemType",
+"params": [
+68
+],
+"pnames": [
+"Casting Source"
+]
+},
+"598": {
+"name": "GetLocationAliasCleared",
+"params": [
+63
+],
+"pnames": [
+"QuestAlias"
+]
+},
+"600": {
+"name": "GetLocAliasRefTypeDeadCount",
+"params": [
+63,
+60
+],
+"pnames": [
+"QuestAlias",
+"RefType"
+]
+},
+"601": {
+"name": "GetLocAliasRefTypeAliveCount",
+"params": [
+63,
+60
+],
+"pnames": [
+"QuestAlias",
+"RefType"
+]
+},
+"602": {
+"name": "IsWardState",
+"params": [
+70
+],
+"pnames": [
+"Ward State"
+]
+},
+"603": {
+"name": "IsInSameCurrentLocAsRef",
+"params": [
+4,
+59
+],
+"pnames": [
+"TESObjectREFR",
+"Keyword"
+]
+},
+"604": {
+"name": "IsInSameCurrentLocAsRefAlias",
+"params": [
+63,
+59
+],
+"pnames": [
+"QuestAlias",
+"Keyword"
+]
+},
+"605": {
+"name": "LocAliasIsLocation",
+"params": [
+63,
+61
+],
+"pnames": [
+"QuestAlias",
+"Location"
+]
+},
+"606": {
+"name": "GetKeywordDataForLocation",
+"params": [
+61,
+59
+],
+"pnames": [
+"Location",
+"Keyword"
+]
+},
+"608": {
+"name": "GetKeywordDataForAlias",
+"params": [
+63,
+59
+],
+"pnames": [
+"QuestAlias",
+"Keyword"
+]
+},
+"610": {
+"name": "LocAliasHasKeyword",
+"params": [
+63,
+59
+],
+"pnames": [
+"QuestAlias",
+"Keyword"
+]
+},
+"611": {
+"name": "IsNullPackageData",
+"params": [
+71
+],
+"pnames": [
+"PackageData (Possibly Null)"
+]
+},
+"612": {
+"name": "GetNumericPackageData",
+"params": [
+72
+],
+"pnames": [
+"PackageData (Numeric)"
+]
+},
+"613": {
+"name": "IsFurnitureAnimType",
+"params": [
+73
+],
+"pnames": [
+"Furniture Anim Type"
+]
+},
+"614": {
+"name": "IsFurnitureEntryType",
+"params": [
+74
+],
+"pnames": [
+"Furniture Entry Type"
+]
+},
+"615": {
+"name": "GetHighestRelationshipRank",
+"params": [],
+"pnames": []
+},
+"616": {
+"name": "GetLowestRelationshipRank",
+"params": [],
+"pnames": []
+},
+"617": {
+"name": "HasAssociationTypeAny",
+"params": [
+69
+],
+"pnames": [
+"AssociationType"
+]
+},
+"618": {
+"name": "HasFamilyRelationshipAny",
+"params": [],
+"pnames": []
+},
+"619": {
+"name": "GetPathingTargetOffset",
+"params": [
+8
+],
+"pnames": [
+"Axis"
+]
+},
+"620": {
+"name": "GetPathingTargetAngleOffset",
+"params": [
+8
+],
+"pnames": [
+"Axis"
+]
+},
+"621": {
+"name": "GetPathingTargetSpeed",
+"params": [],
+"pnames": []
+},
+"622": {
+"name": "GetPathingTargetSpeedAngle",
+"params": [
+8
+],
+"pnames": [
+"Axis"
+]
+},
+"623": {
+"name": "GetMovementSpeed",
+"params": [],
+"pnames": []
+},
+"624": {
+"name": "GetInContainer",
+"params": [
+4
+],
+"pnames": [
+"TESObjectREFR"
+]
+},
+"625": {
+"name": "IsLocationLoaded",
+"params": [
+61
+],
+"pnames": [
+"Location"
+]
+},
+"626": {
+"name": "IsLocAliasLoaded",
+"params": [
+63
+],
+"pnames": [
+"QuestAlias"
+]
+},
+"627": {
+"name": "IsDualCasting",
+"params": [],
+"pnames": []
+},
+"629": {
+"name": "GetVMQuestVariable",
+"params": [
+14,
+76
+],
+"pnames": [
+"Quest",
+"VM Variable Name"
+]
+},
+"630": {
+"name": "GetVMScriptVariable",
+"params": [
+4,
+76
+],
+"pnames": [
+"ObjectReferenceID",
+"VM Variable Name"
+]
+},
+"631": {
+"name": "IsEnteringInteractionQuick",
+"params": [],
+"pnames": []
+},
+"632": {
+"name": "IsCasting",
+"params": [],
+"pnames": []
+},
+"633": {
+"name": "GetFlyingState",
+"params": [],
+"pnames": []
+},
+"635": {
+"name": "IsInFavorState",
+"params": [],
+"pnames": []
+},
+"636": {
+"name": "HasTwoHandedWeaponEquipped",
+"params": [],
+"pnames": []
+},
+"637": {
+"name": "IsExitingInstant",
+"params": [],
+"pnames": []
+},
+"638": {
+"name": "IsInFriendStatewithPlayer",
+"params": [],
+"pnames": []
+},
+"639": {
+"name": "GetWithinDistance",
+"params": [
+4,
+2
+],
+"pnames": [
+"ObjectReferenceID",
+"Float"
+]
+},
+"640": {
+"name": "GetActorValuePercent",
+"params": [
+5
+],
+"pnames": [
+"Actor Value"
+]
+},
+"641": {
+"name": "IsUnique",
+"params": [],
+"pnames": []
+},
+"642": {
+"name": "GetLastBumpDirection",
+"params": [],
+"pnames": []
+},
+"644": {
+"name": "IsInFurnitureState",
+"params": [
+73
+],
+"pnames": [
+"Furniture Anim Type"
+]
+},
+"645": {
+"name": "GetIsInjured",
+"params": [],
+"pnames": []
+},
+"646": {
+"name": "GetIsCrashLandRequest",
+"params": [],
+"pnames": []
+},
+"647": {
+"name": "GetIsHastyLandRequest",
+"params": [],
+"pnames": []
+},
+"650": {
+"name": "IsLinkedTo",
+"params": [
+4,
+59
+],
+"pnames": [
+"TESObjectREFR",
+"Keyword"
+]
+},
+"651": {
+"name": "GetKeywordDataForCurrentLocation",
+"params": [
+59
+],
+"pnames": [
+"Keyword"
+]
+},
+"652": {
+"name": "GetInSharedCrimeFaction",
+"params": [
+4
+],
+"pnames": [
+"TESObjectREFR"
+]
+},
+"654": {
+"name": "GetBribeSuccess",
+"params": [],
+"pnames": []
+},
+"655": {
+"name": "GetIntimidateSuccess",
+"params": [],
+"pnames": []
+},
+"656": {
+"name": "GetArrestedState",
+"params": [],
+"pnames": []
+},
+"657": {
+"name": "GetArrestingActor",
+"params": [],
+"pnames": []
+},
+"659": {
+"name": "EPTemperingItemIsEnchanted",
+"params": [],
+"pnames": []
+},
+"660": {
+"name": "EPTemperingItemHasKeyword",
+"params": [
+59
+],
+"pnames": [
+"Keyword"
+]
+},
+"664": {
+"name": "GetReplacedItemType",
+"params": [
+68
+],
+"pnames": [
+"Casting Source"
+]
+},
+"672": {
+"name": "IsAttacking",
+"params": [],
+"pnames": []
+},
+"673": {
+"name": "IsPowerAttacking",
+"params": [],
+"pnames": []
+},
+"674": {
+"name": "IsLastHostileActor",
+"params": [],
+"pnames": []
+},
+"675": {
+"name": "GetGraphVariableInt",
+"params": [
+0
+],
+"pnames": [
+"String"
+]
+},
+"676": {
+"name": "GetCurrentShoutVariation",
+"params": [],
+"pnames": []
+},
+"678": {
+"name": "ShouldAttackKill",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"680": {
+"name": "GetActivationHeight",
+"params": [],
+"pnames": []
+},
+"681": {
+"name": "EPModSkillUsage_IsAdvanceSkill",
+"params": [
+5
+],
+"pnames": [
+"Actor Value"
+]
+},
+"682": {
+"name": "WornHasKeyword",
+"params": [
+59
+],
+"pnames": [
+"Keyword"
+]
+},
+"683": {
+"name": "GetPathingCurrentSpeed",
+"params": [],
+"pnames": []
+},
+"684": {
+"name": "GetPathingCurrentSpeedAngle",
+"params": [
+8
+],
+"pnames": [
+"Axis"
+]
+},
+"691": {
+"name": "EPModSkillUsage_AdvanceObjectHasKeyword",
+"params": [
+59
+],
+"pnames": [
+"Keyword"
+]
+},
+"692": {
+"name": "EPModSkillUsage_IsAdvanceAction",
+"params": [
+80
+],
+"pnames": [
+"Skill Action"
+]
+},
+"693": {
+"name": "EPMagic_SpellHasKeyword",
+"params": [
+59
+],
+"pnames": [
+"Keyword"
+]
+},
+"694": {
+"name": "GetNoBleedoutRecovery",
+"params": [],
+"pnames": []
+},
+"696": {
+"name": "EPMagic_SpellHasSkill",
+"params": [
+5
+],
+"pnames": [
+"Actor Value"
+]
+},
+"697": {
+"name": "IsAttackType",
+"params": [
+59
+],
+"pnames": [
+"Keyword"
+]
+},
+"698": {
+"name": "IsAllowedToFly",
+"params": [],
+"pnames": []
+},
+"699": {
+"name": "HasMagicEffectKeyword",
+"params": [
+59
+],
+"pnames": [
+"Keyword"
+]
+},
+"700": {
+"name": "IsCommandedActor",
+"params": [],
+"pnames": []
+},
+"701": {
+"name": "IsStaggered",
+"params": [],
+"pnames": []
+},
+"702": {
+"name": "IsRecoiling",
+"params": [],
+"pnames": []
+},
+"703": {
+"name": "IsExitingInteractionQuick",
+"params": [],
+"pnames": []
+},
+"704": {
+"name": "IsPathing",
+"params": [],
+"pnames": []
+},
+"705": {
+"name": "GetShouldHelp",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"706": {
+"name": "HasBoundWeaponEquipped",
+"params": [
+68
+],
+"pnames": [
+"Casting Source"
+]
+},
+"707": {
+"name": "GetCombatTargetHasKeyword",
+"params": [
+59
+],
+"pnames": [
+"Keyword"
+]
+},
+"709": {
+"name": "GetCombatGroupMemberCount",
+"params": [],
+"pnames": []
+},
+"710": {
+"name": "IsIgnoringCombat",
+"params": [],
+"pnames": []
+},
+"711": {
+"name": "GetLightLevel",
+"params": [],
+"pnames": []
+},
+"713": {
+"name": "SpellHasCastingPerk",
+"params": [
+39
+],
+"pnames": [
+"Perk"
+]
+},
+"714": {
+"name": "IsBeingRidden",
+"params": [],
+"pnames": []
+},
+"715": {
+"name": "IsUndead",
+"params": [],
+"pnames": []
+},
+"716": {
+"name": "GetRealHoursPassed",
+"params": [],
+"pnames": []
+},
+"718": {
+"name": "IsUnlockedDoor",
+"params": [],
+"pnames": []
+},
+"719": {
+"name": "IsHostileToActor",
+"params": [
+6
+],
+"pnames": [
+"Actor"
+]
+},
+"720": {
+"name": "GetTargetHeight",
+"params": [
+4
+],
+"pnames": [
+"TESObjectREFR"
+]
+},
+"721": {
+"name": "IsPoison",
+"params": [],
+"pnames": []
+},
+"722": {
+"name": "WornApparelHasKeywordCount",
+"params": [
+59
+],
+"pnames": [
+"Keyword"
+]
+},
+"723": {
+"name": "GetItemHealthPercent",
+"params": [],
+"pnames": []
+},
+"724": {
+"name": "EffectWasDualCast",
+"params": [],
+"pnames": []
+},
+"725": {
+"name": "GetKnockStateEnum",
+"params": [],
+"pnames": []
+},
+"726": {
+"name": "DoesNotExist",
+"params": [],
+"pnames": []
+},
+"730": {
+"name": "IsOnFlyingMount",
+"params": [],
+"pnames": []
+},
+"731": {
+"name": "CanFlyHere",
+"params": [],
+"pnames": []
+},
+"732": {
+"name": "IsFlyingMountPatrolQueued",
+"params": [],
+"pnames": []
+},
+"733": {
+"name": "IsFlyingMountFastTravelling",
+"params": [],
+"pnames": []
+},
+"734": {
+"name": "IsOverEncumbered",
+"params": [],
+"pnames": []
+},
+"735": {
+"name": "GetActorWarmth",
+"params": [],
+"pnames": []
+}
+}
+}

@@ -502,7 +502,7 @@ def copy_files(w):
         return out
     folder = os.path.dirname(w.path)
     try:
-        made = set(json.load(open(_made_list())))
+        made = set(json.load(open(_made_list(), encoding='utf-8')))
     except (OSError, ValueError):
         made = set()
     for i in w.merging:
@@ -546,7 +546,7 @@ def copy_files(w):
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             with open(dest + '.skyforge-tmp', 'wb') as f:
                 f.write(data)
-            os.replace(dest + '.skyforge-tmp', dest)
+            home.replace(dest + '.skyforge-tmp', dest)
             made.add(key)
             out['copied'] += 1
     os.makedirs(os.path.dirname(_made_list()), exist_ok=True)

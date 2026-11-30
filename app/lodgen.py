@@ -109,7 +109,7 @@ DESC_WATER = 0x0000100000000004
 
 
 def _sized(s):
-    b = s.encode('cp1252')
+    b = s.encode('cp1252', 'replace')
     return struct.pack('<I', len(b)) + b
 
 

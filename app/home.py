@@ -1,33 +1,90 @@
-"""Where Skyforge keeps its own things (settings, backups, logs): its folder, or SKYFORGE_HOME."""
+"""Where Skyforge keeps its own things (settings, backups, logs, caches): its folder, or SKYFORGE_HOME; and how its
+files are replaced safely on any PC."""
+import errno
 import os
+import time
 
-HOME = os.environ.get('SKYFORGE_HOME') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+def _writable(folder):
+    """Can files be made in this folder? (A portable copy unzipped into Program Files, a read-only or locked
+    folder: no.)"""
+    try:
+        os.makedirs(folder, exist_ok=True)
+        probe = os.path.join(folder, '.skyforge-write-test-%d' % os.getpid())
+        with open(probe, 'w') as f:
+            f.write('x')
+        os.remove(probe)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _home():
+    """SKYFORGE_HOME, else Skyforge's own folder, else (when that can't be written: a portable copy in Program
+    Files) %LOCALAPPDATA%\\Skyforge. Returns (folder, moved: why it isn't Skyforge's own folder, or '')."""
+    if os.environ.get('SKYFORGE_HOME'):
+        return os.environ['SKYFORGE_HOME'], ''
+    own = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if _writable(own):
+        return own, ''
+    base = os.environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), '.local', 'share')
+    return os.path.join(base, 'Skyforge'), own
+
+
+HOME, MOVED_FROM = _home()
 SETTINGS = os.path.join(HOME, 'skyforge_settings.json')
 BACKUPS = os.path.join(HOME, 'backups')
 
+# Windows' "in use" answers: an antivirus, OneDrive or Dropbox, the game or a reader holding the file for a moment
+_BUSY = {5, 32, 33}         # (ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION)
+
+
+def _busy(e):
+    return isinstance(e, PermissionError) or getattr(e, 'winerror', None) in _BUSY
+
+
+def replace(src, dst, seconds=10.0):
+    """os.replace(src, dst), as every file Skyforge swaps into place should be: tried again for up to `seconds`
+    while something holds either file (on a tester's PC an antivirus or a synced folder scans each new file for a
+    second or two, and a single try failed), and across drives (a temp folder on C:, Data on D:) copied beside dst
+    first so dst is still replaced in one step. Raises the last error when it never works."""
+    end = time.time() + seconds
+    while True:
+        try:
+            os.replace(src, dst)
+            return
+        except OSError as e:
+            if e.errno == errno.EXDEV or getattr(e, 'winerror', None) == 17:     # (another drive)
+                import shutil
+                near = '%s.%d.move' % (dst, os.getpid())
+                shutil.copy2(src, near)
+                replace(near, dst, max(1.0, end - time.time()))
+                try:
+                    os.remove(src)
+                except OSError:
+                    pass
+                return
+            if not _busy(e) or time.time() >= end:
+                raise
+        time.sleep(0.15)
+
 
 def write_text(path, text, encoding='utf-8', newline=None):
-    """A file written whole or not at all: into a temp file beside it, then swapped in, tried again for a few seconds
-    while something (an antivirus, the game, a reader) holds the file (Windows: PermissionError). As MWWS's
-    project.write_json."""
-    import time
+    """A file written whole or not at all: into a temp file beside it, then swapped in (`replace`: tried again while
+    something holds the file). As MWWS's project.write_json."""
     tmp = '%s.%d.tmp' % (path, os.getpid())
     with open(tmp, 'w', encoding=encoding, newline=newline) as f:
         f.write(text)
         f.flush()
         os.fsync(f.fileno())
-    for k in range(20):
+    try:
+        replace(tmp, path, 3.0)
+    except OSError:
         try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if k == 19:
-                try:
-                    os.remove(tmp)
-                except OSError:
-                    pass
-                raise
-            time.sleep(0.15)
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def write_json(path, data, indent=1):

@@ -22,6 +22,7 @@ filed under the smallest). For each, measured over its cells' ground (LAND, as t
 noise() then fits a noise recipe (octave amplitudes and a ridge mix) to each region's roughness and skew, so the
 generator's ground has the region's look at every scale."""
 import bisect
+import home
 import json
 import math
 import os
@@ -700,7 +701,7 @@ def cached(gd, folder, skip_plugin=None):
 def save(got, path):
     with open(path + '.part', 'w', encoding='utf-8') as fh:
         json.dump(got, fh, separators=(',', ':'))
-    os.replace(path + '.part', path)
+    home.replace(path + '.part', path)
 
 
 def _put(path, **k):
@@ -711,7 +712,7 @@ def _put(path, **k):
     final = k.get('state') != 'running'
     for n in range(40 if final else 5):
         try:
-            os.replace(path + '.part', path)
+            home.replace(path + '.part', path)
             return
         except PermissionError:
             time.sleep(0.05 * (n + 1))

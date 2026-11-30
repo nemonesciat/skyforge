@@ -151,7 +151,7 @@ def game_voices(name):
     Writer._write_game_voices): paths under the plugin's folder, with / between folders."""
     import json
     try:
-        return list(json.load(open(os.path.join(home.HOME, 'cache', 'voice-game.json'))).get(name.lower(), []))
+        return list(json.load(open(os.path.join(home.HOME, 'cache', 'voice-game.json'), encoding='utf-8')).get(name.lower(), []))
     except (OSError, ValueError, AttributeError):
         return []
 

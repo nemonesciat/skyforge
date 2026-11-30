@@ -12,6 +12,7 @@ Each file: string count, size of the data part, a directory of (ID, offset into 
 Which file a subrecord's ID is looked up in follows the record and field (`table_for`); an ID not found in the
 expected file is looked for in the other two, as the game's tools do."""
 import os
+import re
 import struct
 
 TABLES = ('strings', 'dlstrings', 'ilstrings')
@@ -60,19 +61,37 @@ def parse(data, kind):
     return out
 
 
-def language(game_ini_dir=None):
-    """The game's language as its Strings files name it ('english' unless Skyrim.ini says otherwise)."""
-    d = game_ini_dir or os.path.join(os.path.expanduser('~'), 'Documents', 'My Games', 'Skyrim Special Edition')
+def language(game_ini_dir=None, default='english'):
+    """The game's language as its Strings files name it: sLanguage from Skyrim.ini, SkyrimCustom.ini winning as in
+    the game (it is read after); `default` when neither says."""
+    if game_ini_dir is None:
+        import hostos
+        game_ini_dir = hostos.my_games()
+    got = None
     for name in ('Skyrim.ini', 'SkyrimCustom.ini'):
         try:
-            with open(os.path.join(d, name), encoding='utf-8', errors='replace') as f:
+            with open(os.path.join(game_ini_dir, name), encoding='utf-8', errors='replace') as f:
                 for line in f:
                     k, _, v = line.partition('=')
                     if k.strip().lower() == 'slanguage' and v.strip():
-                        return v.strip().lower()
+                        got = v.strip().lower()
         except OSError:
             pass
-    return 'english'
+    return got or default
+
+
+def steam_language(data_dir):
+    """The language picked for the game in Steam (its appmanifest_489830.acf beside the library's common folder),
+    or None."""
+    if not data_dir:
+        return None
+    lib = os.path.dirname(os.path.dirname(os.path.dirname(os.path.normpath(data_dir))))   # (…\steamapps)
+    try:
+        with open(os.path.join(lib, 'appmanifest_489830.acf'), encoding='utf-8', errors='replace') as f:
+            m = re.search(r'"language"\s+"([A-Za-z]+)"', f.read())
+        return m.group(1).lower() if m else None
+    except OSError:
+        return None
 
 
 class Strings:

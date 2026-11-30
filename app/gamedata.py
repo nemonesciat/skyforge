@@ -36,7 +36,35 @@ _STEAM_USUAL = [r'C:\Program Files (x86)\Steam', r'C:\Program Files\Steam']
 _GAME_KEYS = [('HKLM', r'SOFTWARE\WOW6432Node\Bethesda Softworks\Skyrim Special Edition', 'Installed Path'),
               ('HKLM', r'SOFTWARE\Bethesda Softworks\Skyrim Special Edition', 'Installed Path'),
               ('HKLM', r'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App %d' % STEAM_APP, 'InstallLocation'),
-              ('HKLM', r'SOFTWARE\WOW6432Node\GOG.com\Games\1711230643', 'path')]
+              # (GOG: Special Edition 1711230643, Anniversary Edition 1162721350, as MO2's Skyrim SE plugin has them)
+              ('HKLM', r'SOFTWARE\WOW6432Node\GOG.com\Games\1711230643', 'path'),
+              ('HKLM', r'SOFTWARE\GOG.com\Games\1711230643', 'path'),
+              ('HKLM', r'SOFTWARE\WOW6432Node\GOG.com\Games\1162721350', 'path'),
+              ('HKLM', r'SOFTWARE\GOG.com\Games\1162721350', 'path')]
+
+
+def _epic_installs():
+    """Where the Epic Games launcher installed Skyrim SE: its manifests (ProgramData\\Epic\\EpicGamesLauncher\\Data\\
+    Manifests\\*.item, JSON) name every game's InstallLocation; the ones with SkyrimSE.exe in them."""
+    import json
+    root = os.path.join(os.environ.get('ProgramData') or r'C:\ProgramData', 'Epic', 'EpicGamesLauncher', 'Data',
+                        'Manifests')
+    out = []
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return out
+    for n in names:
+        if not n.lower().endswith('.item'):
+            continue
+        try:
+            with open(os.path.join(root, n), encoding='utf-8', errors='replace') as f:
+                loc = json.load(f).get('InstallLocation') or ''
+        except (OSError, ValueError, AttributeError):
+            continue
+        if loc and os.path.isfile(os.path.join(loc, GAME_EXE)):
+            out.append(os.path.normpath(loc))
+    return out
 
 
 def _registry(hive, key, value):
@@ -125,6 +153,8 @@ def looked_in():
     """Every place Skyforge looks for the game by itself, for saying where it looked."""
     out = [os.path.join(lib, 'steamapps', 'common', GAME_FOLDER) for lib in _steam_libraries()]
     out += [os.path.normpath(v) for v in (_registry(*k) for k in _GAME_KEYS) if v]
+    if hostos.windows():
+        out += _epic_installs()
     return _once(out)
 
 
@@ -182,8 +212,6 @@ def seq_name(plugin):
 def _ini_folder(data_dir):
     if os.environ.get('SKYFORGE_INI_FOLDER'):
         return os.environ['SKYFORGE_INI_FOLDER']
-    if hostos.windows():
-        return os.path.join(os.path.expanduser('~'), 'Documents', 'My Games', 'Skyrim Special Edition')
     return hostos.my_games(data_dir)
 
 
@@ -242,7 +270,10 @@ class GameData:
         if not self.data_dir:
             raise FileNotFoundError('Skyrim Special Edition Data folder not found (set SKYFORGE_DATA)')
         names = plugins or official_plugins(self.data_dir)
-        self.lang = strings.language(hostos.my_games(self.data_dir))
+        self._lang = None       # (the game's language: `lang`, checked against its strings when first asked)
+        self._said = strings.language(hostos.my_games(self.data_dir), None) or \
+            strings.steam_language(self.data_dir) or 'english'
+        tes4.set_language(self._said)       # (plugins' own text read and written in its code page)
         self._strings = {}      # plugin index -> strings.Strings, for localized plugins
         self.plugins = [tes4.PluginFile(n if os.path.isabs(n) else os.path.join(self.data_dir, n)) for n in names]
         # (by file name: a plugin loaded from elsewhere, like an opened mod's copy, is still known by its name)
@@ -485,6 +516,41 @@ class GameData:
         return out
 
     # --- archives and loose files ---
+
+    @property
+    def lang(self):
+        """The game's language as its Strings files name it: the ini's sLanguage, else the language picked in Steam
+        (appmanifest_489830.acf; before, a German game whose Skyrim.ini wasn't found had every name empty), else
+        English; and only one the game has strings for (else English, else the one it has)."""
+        if self._lang is None:
+            said = self._said
+            have = self._string_languages()
+            self._lang = said if said in have or not have else ('english' if 'english' in have else sorted(have)[0])
+            tes4.set_language(self._lang)
+        return self._lang
+
+    @lang.setter
+    def lang(self, v):
+        self._lang = v
+
+    def _string_languages(self):
+        """The languages Skyrim.esm's strings are there in (loose in Data\\Strings or in the archives)."""
+        got = set()
+        pat = re.compile(r'^strings\\skyrim_([a-z]+)\.strings$')
+        try:
+            for n in os.listdir(os.path.join(self.data_dir, 'Strings')):
+                m = pat.match('strings\\' + n.lower())
+                if m:
+                    got.add(m.group(1))
+        except OSError:
+            pass
+        for a in self.archives():
+            for f in a.files:
+                if f.startswith('strings\\skyrim_'):
+                    m = pat.match(f)
+                    if m:
+                        got.add(m.group(1))
+        return got
 
     def archives(self):
         """BSAs in the order the game searches them: later ones win, like plugins."""

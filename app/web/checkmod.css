@@ -26,4 +26,4 @@
 .rc-vers .rv-lose{color:var(--muted)}
 .rc-vers .rv-win{color:var(--accent2);font-weight:600}
 .rc-vers .rv-mine{text-decoration:underline;text-decoration-color:var(--gold);text-underline-offset:2px}
-.rc-vers .rv-tag{font-size:10px;text-transform:uppercase;letter-spacing:.06em;margin-left:3px;color:var(--gold)}
+.rc-vers .rv-tag{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;margin-left:3px;color:var(--gold)}

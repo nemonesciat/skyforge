@@ -88,21 +88,34 @@ def functions():
     _funcs = {}
     path = _exe()
     if not path or not os.path.isfile(path):
+        _funcs = shipped()
         return _funcs
     st = os.stat(path)
     cache = os.path.join(home.HOME, 'cache', 'condfuncs2-%d-%d.json' % (st.st_size, int(st.st_mtime)))
     try:
-        _funcs = {int(k): v for k, v in json.load(open(cache)).items()}
+        _funcs = {int(k): v for k, v in json.load(open(cache, encoding='utf-8')).items()}
         return _funcs
     except (OSError, ValueError):
         pass
     try:
         _funcs = _read(path)
         os.makedirs(os.path.dirname(cache), exist_ok=True)
-        json.dump(_funcs, open(cache, 'w'))
-    except (OSError, ValueError, struct.error):
-        _funcs = {}
+        home.write_json(cache, _funcs, 0)
+    except (OSError, ValueError, struct.error, IndexError):
+        _funcs = shipped()                  # (an exe that can't be read: Game Pass's is encrypted)
     return _funcs
+
+
+def shipped():
+    """The table as read from SkyrimSE.exe 1.7.104, shipped in app/data (names and parameter kinds, no help text):
+    used when this PC's exe can't be read. The functions' numbers are the same in every game version."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'condfuncs.json'),
+                  encoding='utf-8') as f:
+            got = json.load(f)['functions']
+        return {int(k): dict(v, help='') for k, v in got.items()}
+    except (OSError, ValueError, KeyError):
+        return {}
 
 
 def params(fn):

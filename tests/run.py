@@ -34,6 +34,7 @@ from merchant_tests import *       # noqa: E402,F401,F403  (right-click a person
 from gameplay_tests import *       # noqa: E402,F401,F403  (Tools › Gameplay: skills, magic, arms and armour)
 from lastsix_tests import *        # noqa: E402,F401,F403  (head parts, footstep sets, body parts, debris, default objects, views)
 from house_tests import *          # noqa: E402,F401,F403  (New house: the game's houses as tiles, laid out, Make)
+from compat_tests import *         # noqa: E402,F401,F403  (other PCs, faked: OneDrive Documents, GOG/Epic, languages, locks)
 
 GD = None
 
@@ -5336,12 +5337,16 @@ def test_new_dungeon():
     server._DUN.update(name=dunlearn.cache_name(g, server._survey_skip()), data=data, job=None, shapes=shapes)
     home_was = home.HOME
     r = server.dungeon_plan({'style': 'nordic', 'size': 'small', 'seed': 2, 'contents': 'game', 'water': 1})
-    for _ in range(600):
+    # (on a new PC no pair is proven yet: the plan walks up to NEW_WALKS joints itself, over a minute: the page shows
+    # its progress. Waited for as long as that takes, at most 10 minutes)
+    t_plan = time.time()
+    for _ in range(6000):
         r = server.dungeon_job()
         if r['state'] != 'working':
             break
         time.sleep(0.1)
     assert r['state'] == 'ready', r
+    print('    planned in %.0f s' % (time.time() - t_plan))
     assert r['preview']['rooms'] and r['preview']['joints'] is not None
     made = server.dungeon_make({'job': r['id'], 'name': 'Test Tomb'})
     assert len(server.ED.undo) == 1 and server.ED.undo[0][0].startswith('New dungeon: Test Tomb'), server.ED.undo

@@ -23,6 +23,7 @@ import os
 import re
 import struct
 
+import hostos
 import schema
 import tes4
 
@@ -55,8 +56,9 @@ def loot_files():
     """LOOT's masterlist and userlist for the game, where LOOT keeps them (newer LOOT: games\\<game>\\), those there.
     SKYFORGE_LOOT names a folder instead (tests)."""
     base = os.environ.get('SKYFORGE_LOOT')
-    dirs = [base] if base else [os.path.join(os.environ.get('LOCALAPPDATA', ''), 'LOOT', 'games', 'Skyrim Special Edition'),
-                                os.path.join(os.environ.get('LOCALAPPDATA', ''), 'LOOT', 'Skyrim Special Edition')]
+    la = hostos.local_appdata()
+    dirs = [base] if base else [os.path.join(la, 'LOOT', 'games', 'Skyrim Special Edition'),
+                                os.path.join(la, 'LOOT', 'Skyrim Special Edition')]
     out = []
     for d in dirs:
         for f in ('masterlist.yaml', 'userlist.yaml'):

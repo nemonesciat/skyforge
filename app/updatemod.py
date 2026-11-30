@@ -19,6 +19,7 @@ What changes, measured on the game's files (29 Nov 2026):
 
 Runs as its own low-priority process (python updatemod.py <job.json>, like survey.py), saying how far it has got in
 a status file; run() is the same work in this process (tests)."""
+import home
 import json
 import os
 import re
@@ -705,7 +706,7 @@ def _zip(out, data_out, name):
                 arc = os.path.relpath(full, data_out).replace('\\', '/')
                 kind = zipfile.ZIP_STORED if f.lower().endswith(('.bsa', '.fuz', '.xwm', '.zip')) else zipfile.ZIP_DEFLATED
                 z.write(full, arc, compress_type=kind)
-    os.replace(tmp, path)
+    home.replace(tmp, path)
     return path
 
 
@@ -805,7 +806,7 @@ def _put(status_file, **k):
     final = k.get('state') != 'running'
     for n in range(40 if final else 5):
         try:
-            os.replace(status_file + '.part', status_file)
+            home.replace(status_file + '.part', status_file)
             return
         except PermissionError:
             time.sleep(0.05 * (n + 1))

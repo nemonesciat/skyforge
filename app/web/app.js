@@ -122,10 +122,15 @@ function menuItems(list, box){
         for (const s of box.querySelectorAll(':scope > .mi > .menu')) s.remove();
         const sub = document.createElement('div'); sub.className = 'menu';
         menuItems(it.sub(), sub); r.appendChild(sub);
-        // (kept in the window: raised when it would run off the bottom, to the left when off the right)
-        const b = sub.getBoundingClientRect();
-        if (b.bottom > innerHeight - 4) sub.style.top = Math.max(-r.getBoundingClientRect().top + 4, -6 - (b.bottom - innerHeight + 4)) + 'px';
-        if (b.right > innerWidth - 4){ sub.style.left = 'auto'; sub.style.right = 'calc(100% - 2px)'; }
+        // (beside its row, placed in the window's own coordinates so a menu that scrolls can't clip it; raised
+        // when it would run off the bottom, to the left when off the right, scrolling if taller than the window)
+        const row = r.getBoundingClientRect();
+        sub.style.position = 'fixed';
+        sub.style.left = (row.right - 2) + 'px'; sub.style.top = (row.top - 6) + 'px';
+        let b = sub.getBoundingClientRect();
+        if (b.right > innerWidth - 4) sub.style.left = Math.max(4, row.left + 2 - b.width) + 'px';
+        if (b.bottom > innerHeight - 4) sub.style.top = Math.max(4, innerHeight - 4 - b.height) + 'px';
+        menuFit(sub);
       };
     } else {
       r.onmouseenter = () => { for (const s of box.querySelectorAll(':scope > .mi > .menu')) s.remove(); };
@@ -140,6 +145,15 @@ function menuOpen(i){
   const box = document.createElement('div'); box.className = 'menu';
   menuItems(MENUS[i][1], box);
   mb.appendChild(box); mb.classList.add('open'); MB.open = i;
+  menuFit(box);
+  // (a submenu stays where it opened: scrolling the menu under it closes it)
+  box.addEventListener('scroll', () => { for (const s of box.querySelectorAll(':scope > .mi > .menu')) s.remove(); });
+}
+function menuFit(box){
+  // (a menu taller than the room below its top scrolls rather than running off the window: the Tools menu
+  // ended 18px below a 1366x768 laptop's window, its last entries out of reach)
+  const b = box.getBoundingClientRect();
+  if (b.bottom > innerHeight - 4){ box.style.maxHeight = Math.max(120, innerHeight - b.top - 6) + 'px'; box.style.overflowY = 'auto'; }
 }
 function menuClose(){
   for (const m of document.querySelectorAll('.mb.open')){ m.classList.remove('open'); const x = m.querySelector('.menu'); if (x) x.remove(); }
@@ -185,6 +199,11 @@ async function poll(){
     }
     if (s.recovery && !S.recoveryAsked && !s.loading) offerRecovery(s.recovery);
     if (s.no_game && !S.gameAsked) askGameFolder(s.no_game);
+    if (s.home_moved && !S.homeSaid){
+      // (its own folder can't be written: a portable copy in Program Files. Said once a start)
+      S.homeSaid = true;
+      toast(`Skyforge can't write in its own folder (${s.home_moved}), so it keeps its settings, backups and unsaved work in ${s.home}.`, 'warn', 12000);
+    }
   } catch (e) {
     $('st-load').textContent = 'Skyforge isn\'t answering: is its window still open?'; $('st-load').className = 'err';
   }

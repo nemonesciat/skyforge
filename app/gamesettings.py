@@ -621,7 +621,7 @@ def put_back():
         if name in ls['new']:
             if os.path.exists(path):
                 os.remove(path)
-            os.rename(os.path.join(keep, '%s %s (wasn\'t there)' % (ls['when'], name)),
+            home.replace(os.path.join(keep, '%s %s (wasn\'t there)' % (ls['when'], name)),
                       os.path.join(keep, '%s %s (wasn\'t there, put back)' % (ls['when'], name)))
             continue
         src = os.path.join(keep, '%s %s' % (ls['when'], name))
@@ -630,7 +630,7 @@ def put_back():
         tmp = path + '.skyforge-tmp'
         with open(tmp, 'wb') as fh:
             fh.write(data)
-        os.replace(tmp, path)
+        home.replace(tmp, path)
     return ls
 
 
@@ -736,7 +736,7 @@ def write(body):
         tmp = path + '.skyforge-tmp'
         with open(tmp, 'wb') as f:
             f.write(data)
-        os.replace(tmp, path)
+        home.replace(tmp, path)
     return {'changed': done}
 
 

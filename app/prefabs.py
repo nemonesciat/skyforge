@@ -62,7 +62,7 @@ def _write(file, d):
     tmp = _path(file) + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(d, f, indent=1)
-    os.replace(tmp, _path(file))
+    home.replace(tmp, _path(file))
 
 
 def _item(S, it):
@@ -133,7 +133,7 @@ def save(S, body):
         with open(_path(file, '.png'), 'wb') as f:
             f.write(base64.b64decode(pic.split(',', 1)[1]))
     elif old and old != file and os.path.isfile(_path(old, '.png')):
-        os.replace(_path(old, '.png'), _path(file, '.png'))
+        home.replace(_path(old, '.png'), _path(file, '.png'))
     if old and old.lower() != file.lower():
         for ext in ('.json', '.png'):
             if os.path.isfile(_path(old, ext)):
@@ -163,7 +163,7 @@ def rename(body):
     _write(new, d)
     if new != old:
         if os.path.isfile(_path(old, '.png')):
-            os.replace(_path(old, '.png'), _path(new, '.png'))
+            home.replace(_path(old, '.png'), _path(new, '.png'))
         if new.lower() != old.lower():
             os.remove(_path(old))
     return {'ok': True, 'file': new}

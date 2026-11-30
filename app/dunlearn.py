@@ -25,6 +25,7 @@ riften…) and each of the game's cells built mostly from it:
 Runs as its own low-priority process (main(job)); cache/dunsec-<load order>.json."""
 import collections
 import hashlib
+import home
 import json
 import math
 import os
@@ -661,7 +662,7 @@ def main(job_path):
         path = os.path.join(job['out'], cache_name(gd, job.get('skip')))
         with open(path + '.part', 'w', encoding='utf-8') as fh:
             json.dump(got, fh, separators=(',', ':'))
-        os.replace(path + '.part', path)
+        home.replace(path + '.part', path)
         survey._put(status, state='ready', done=1, total=1, what='', seconds=got['seconds'])
     except Exception as e:
         import traceback

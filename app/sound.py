@@ -135,7 +135,7 @@ def _made_path():
 
 def made():
     try:
-        return set(json.load(open(_made_path())))
+        return set(json.load(open(_made_path(), encoding='utf-8')))
     except (OSError, ValueError):
         return set()
 
@@ -178,5 +178,5 @@ def write_files(data_dir, entries, warnings):
         n += 1
     if n:
         os.makedirs(os.path.dirname(_made_path()), exist_ok=True)
-        json.dump(sorted(mine), open(_made_path(), 'w'))
+        home.write_json(_made_path(), sorted(mine), 0)
     return n

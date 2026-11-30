@@ -14,6 +14,7 @@ plugin.
 
 The game's own files (Skyrim, its DLC, Creation Club) are never cleaned. The old file goes to backups/ and the new one
 is read back (espwrite.Writer._check_written) before it takes the old one's place."""
+import home
 import os
 import shutil
 import struct
@@ -265,6 +266,6 @@ def fix(gd, i, path, backups, what=('itm', 'udr'), release=None):
         espwrite.Writer._check_written(types.SimpleNamespace(tree=tree, name=name), tmp)
     except espwrite.CantSave as e:
         raise CantClean(str(e))
-    os.replace(tmp, path)
+    home.replace(tmp, path)
     got['backup'] = backup
     return got

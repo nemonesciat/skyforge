@@ -15,7 +15,6 @@ import fnmatch
 import os
 import re
 import shutil
-import subprocess
 import time
 
 import bsa
@@ -54,14 +53,7 @@ def unavailable():
 
 
 def mo2_running():
-    if not hostos.windows():
-        return hostos.running('ModOrganizer.exe')
-    try:
-        out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq ModOrganizer.exe', '/NH'], capture_output=True, text=True,
-                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), timeout=10).stdout
-        return 'modorganizer.exe' in out.lower()
-    except (OSError, subprocess.SubprocessError):
-        return False
+    return hostos.running('ModOrganizer.exe')
 
 
 # ---------- MO2's files ----------
@@ -340,7 +332,7 @@ def _write_lines(path, lines, how):
     tmp = path + '.skyforge-tmp'
     with open(tmp, 'wb') as f:
         f.write((end.join(lines) + end).encode(enc, 'replace'))
-    os.replace(tmp, path)
+    home.replace(tmp, path)
 
 
 def is_mine(folder):

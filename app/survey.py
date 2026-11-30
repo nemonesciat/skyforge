@@ -24,6 +24,7 @@ out, so Skyforge never learns its own habits back.
 Architecture is what walls, floors and ceilings are made of: statics (and static collections) whose meshes are under
 architecture\\, dungeons\\ or landscape\\. A furnishing is any other drawn thing that isn't a marker, a door, a person
 or an effect."""
+import home
 import json
 import math
 import os
@@ -676,7 +677,7 @@ def load_or_run(gd, folder, skip_plugin=None, progress=None):
     path = os.path.join(folder, cache_name(gd, skip_plugin))
     with open(path + '.part', 'w', encoding='utf-8') as fh:
         json.dump(got, fh, separators=(',', ':'))
-    os.replace(path + '.part', path)
+    home.replace(path + '.part', path)
     return got
 
 
@@ -721,7 +722,7 @@ def _put(path, **k):
     final = k.get('state') != 'running'
     for n in range(40 if final else 5):
         try:
-            os.replace(path + '.part', path)
+            home.replace(path + '.part', path)
             return
         except PermissionError:
             time.sleep(0.05 * (n + 1))
@@ -766,7 +767,7 @@ def main(job_path):
             got = run(gd, job.get('skip'), progress, (k, n), job.get('limit'))
             with open(job['partial'] + '.part', 'w', encoding='utf-8') as fh:
                 json.dump(got, fh, separators=(',', ':'))
-            os.replace(job['partial'] + '.part', job['partial'])
+            home.replace(job['partial'] + '.part', job['partial'])
             _put(status, state='ready', done=got['cells'], total=got['cells'], what='')
             return
         _put(status, state='running', done=0, total=0, what='Reading the plugins')
@@ -828,7 +829,7 @@ def main(job_path):
         path = os.path.join(folder, name)
         with open(path + '.part', 'w', encoding='utf-8') as fh:
             json.dump(got, fh, separators=(',', ':'))
-        os.replace(path + '.part', path)
+        home.replace(path + '.part', path)
         _put(status, state='ready', done=got['cells'], total=got['cells'], what='', seconds=got['seconds'])
     except Exception as e:
         import traceback

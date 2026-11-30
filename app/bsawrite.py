@@ -12,6 +12,7 @@ plugin's own assets (Get ready to share). The layout is bsa.py's (the reader), w
 
 Names are lower case with backslashes, as the game looks them up. Compression needs the optional `lz4` package; without
 it the archive is written uncompressed, which the game reads just the same (it is only bigger)."""
+import home
 import os
 import struct
 
@@ -80,6 +81,10 @@ def write(path, files, compress=True):
         folder, fname = n.rsplit('\\', 1)
         if len(folder) > 254 or len(fname) > 254:
             raise ValueError('%s: the name is too long for an archive' % name)
+        try:
+            n.encode('cp1252')
+        except UnicodeEncodeError:
+            raise ValueError('%s: an archive can only hold names in Western letters; rename the file' % name)
         by_folder.setdefault(folder, []).append((fname, src))
     folders = sorted(by_folder, key=lambda f: tes_hash(f, True))
     hashes = [tes_hash(f, True) for f in folders]
@@ -139,5 +144,5 @@ def write(path, files, compress=True):
             for fname, _s in by_folder[f]:
                 out.write(fname.encode('cp1252') + b'\0')
         assert out.tell() == data_at
-    os.replace(tmp, path)
+    home.replace(tmp, path)
     return {'files': nfiles, 'compressed': bool(comp), 'bytes': end, 'from': total_in}

@@ -15,6 +15,7 @@ game closes (take_back(), from play-restore.json, so a Skyforge closed meanwhile
 watches the folders or runs while the game plays: they're read once per File › Data load, and once more per Play here.
 
 Only folders the owner types in File › Data are ever read."""
+import home
 import os
 import shutil
 import time
@@ -305,7 +306,7 @@ def lay(lo, note):
     note(record)
     for rel in hidden:
         dst = hostos.ci_join(data, rel)
-        os.replace(dst, dst + mo2.HIDDEN)
+        home.replace(dst, dst + mo2.HIDDEN)
     for d in record['dirs']:
         os.makedirs(hostos.ci_join(data, d), exist_ok=True)
     for rel, src in joins:
@@ -346,7 +347,7 @@ def take_back(record):
     for rel in hidden:
         dst = hostos.ci_join(data, rel)
         if os.path.lexists(dst + mo2.HIDDEN) and not os.path.lexists(dst):
-            os.replace(dst + mo2.HIDDEN, dst)
+            home.replace(dst + mo2.HIDDEN, dst)
     for d in sorted(record.get('dirs', []), key=len, reverse=True):
         try:
             os.rmdir(hostos.ci_join(data, d))

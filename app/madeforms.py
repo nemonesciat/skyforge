@@ -27,6 +27,7 @@ import fidmap
 import home
 import meshmerge
 import schema
+import tes4
 
 # (a SCOL copied or overridden later goes through fidmap like any record: its form IDs are each part's ONAM)
 schema.FIDS.setdefault('SCOL', dict(schema._COMMON, ONAM=schema.AT0, DATA=None))
@@ -68,7 +69,7 @@ def build(e, fid_of):
         fields.append(('EDID', e['EDID'].encode('ascii') + b'\0'))
     lo_hi = [max(-32768, min(32767, int(v))) for v in e['_obnd']]
     fields.append(('OBND', struct.pack('<6h', *lo_hi)))
-    fields.append(('MODL', e['_model'].encode('cp1252') + b'\0'))
+    fields.append(('MODL', tes4.name_bytes(e['_model'], 'model path')))
     if e['_build'] == 'scol':
         for base, places in e['_parts']:
             fields.append(('ONAM', struct.pack('<I', fid_of(base))))

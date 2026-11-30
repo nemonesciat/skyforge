@@ -15,6 +15,7 @@ heads and tints (FaceGeom\\<plugin>\\<form ID>.nif, FaceTint\\<plugin>\\<form ID
 Anything that stores this plugin's form IDs outside it (other plugins made with it as a master, saved games) still
 holds the old numbers: compacting is only offered for a plugin no other plugin masters on, and the page says so.
 A record Skyforge can't read field by field stops it before anything is written (a guess would break a link)."""
+import home
 import json
 import os
 import re
@@ -373,11 +374,11 @@ def _rename_all(pairs):
     tmp = []
     for n, (a, b) in enumerate(pairs):
         t = a + '.skyforge-compact-%d' % n
-        os.replace(a, t)
+        home.replace(a, t)
         tmp.append((t, b))
     for t, b in tmp:
         os.makedirs(os.path.dirname(b), exist_ok=True)
-        os.replace(t, b)
+        home.replace(t, b)
 
 
 def _asset_renames(folder, name, mp):
@@ -406,7 +407,7 @@ def _asset_renames(folder, name, mp):
 def _fix_made_list(path, renames):
     """Skyforge's lists of files it made itself (cache/voice-made.json, facegen-made.json) follow the renames."""
     try:
-        made = json.load(open(path))
+        made = json.load(open(path, encoding='utf-8'))
     except (OSError, ValueError):
         return
     low = {a.lower(): b.lower() for a, b in renames}
@@ -452,7 +453,7 @@ def compact_file(path, backups, cache_dir=None):
     stamp = time.strftime('%Y-%m-%d %H%M%S')
     backup = os.path.join(backups, '%s %s before compacting%s' % (stem, stamp, ext))
     shutil.copy2(path, backup)
-    os.replace(tmp, path)
+    home.replace(tmp, path)
     # SEQ: the start-game quests' form IDs, as this plugin numbers them
     seq = os.path.join(folder, 'SEQ', gamedata.seq_name(name))        # (cut at the first dot, as the game reads it)
     seq_done = None
@@ -496,5 +497,5 @@ def set_light(path, on, backups):
     tmp = path + '.skyforge-tmp'
     with open(tmp, 'wb') as f:
         f.write(data)
-    os.replace(tmp, path)
+    home.replace(tmp, path)
     return {'changed': True, 'backup': backup}

@@ -40,7 +40,7 @@ def _save_made(made):
     tmp = p + '.tmp'
     with open(tmp, 'w') as f:
         json.dump(made, f, indent=0, sort_keys=True)
-    os.replace(tmp, p)
+    home.replace(tmp, p)
 
 
 def _norm(p):
@@ -215,7 +215,7 @@ def check_and_write(files, out_dir):
         tmp = path + '.skyforge-tmp'
         with open(tmp, 'wb') as f:
             f.write(data)
-        os.replace(tmp, path)
+        home.replace(tmp, path)
         made[_norm(path)] = hashlib.sha1(data).hexdigest()
     _save_made(made)
     return {'written': len(files), 'backup': backup}

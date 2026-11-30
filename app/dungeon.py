@@ -19,6 +19,7 @@ Settings (plan()):
 The result: items to place, rooms (each section that isn't a passage: its kind, outline and middle), the entrance,
 the water height, joints (for the leak check), counts."""
 import collections
+import home
 import json
 import math
 import os
@@ -624,11 +625,11 @@ def write_verdicts(path, pairs, game):
         json.dump({'version': VERDICTS, 'pairs': pairs, 'game': game}, fh, separators=(',', ':'))
     for n in range(20):                         # (Windows: a reader holding it a moment)
         try:
-            os.replace(path + '.part', path)
+            home.replace(path + '.part', path)
             return
         except PermissionError:
             time.sleep(0.15)
-    os.replace(path + '.part', path)
+    home.replace(path + '.part', path)
 
 
 def prove_paths(path):

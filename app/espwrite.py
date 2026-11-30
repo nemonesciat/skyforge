@@ -119,7 +119,7 @@ class Writer:
         src = gd.plugins[i]
         local_fn = lambda v: fn(gd.to_global(i, v)) if v else 0
         ours_localized = False
-        lstring = (lambda b, tag='FULL': (gd.text(i, rec.tag, tag, b, g).encode('cp1252', 'replace') + b'\0')) \
+        lstring = (lambda b, tag='FULL': tes4.text_bytes(gd.text(i, rec.tag, tag, b, g))) \
             if src.localized and not ours_localized else None
         out = []
         for tag, b in tes4.iter_subrecords(src.data(rec)):
@@ -509,16 +509,16 @@ class Writer:
             if old is not None:
                 old = [(t, b) for t, b in old if t not in ('CNAM', 'SNAM')]
                 at = next((n for n, (t, _b) in enumerate(old) if t not in ('HEDR', 'OFST', 'DELE')), len(old))
-                extra = [('CNAM', self.author.encode('cp1252', 'replace') + b'\0')]
+                extra = [('CNAM', tes4.text_bytes(self.author))]
                 if self.description:
-                    extra.append(('SNAM', self.description.encode('cp1252', 'replace') + b'\0'))
+                    extra.append(('SNAM', tes4.text_bytes(self.description)))
                 old[at:at] = extra
         if old is None:
-            out.append(('CNAM', self.author.encode('cp1252', 'replace') + b'\0'))
+            out.append(('CNAM', tes4.text_bytes(self.author)))
             if self.description:
-                out.append(('SNAM', self.description.encode('cp1252', 'replace') + b'\0'))
+                out.append(('SNAM', tes4.text_bytes(self.description)))
             for m in self.masters:
-                out += [('MAST', m.encode('cp1252') + b'\0'), ('DATA', b'\0' * 8)]
+                out += [('MAST', tes4.name_bytes(m, 'master')), ('DATA', b'\0' * 8)]
         else:
             out += [(t, b) for t, b in old if t != 'HEDR']
         return fidmap.encode(out)
@@ -555,7 +555,7 @@ class Writer:
         own changed in place), the changes laid over, in its type's top group."""
         gd = self.gd
         lf = self.local(g)
-        text = lambda t: t.encode('cp1252', 'replace') + b'\0'
+        text = tes4.text_bytes
         fid_of = self._rec_fid
         hit = self.byform.get(lf) if self._ours(g) else None
         if hit:
@@ -599,7 +599,7 @@ class Writer:
     def _set_props(self, fields, entry):
         """The reference's changed properties (owner, lock, enable parent, linked refs…: refprops.py) laid over."""
         return refprops.apply(fields, entry.get('props'), self._ref_fid,
-                              lambda t: t.encode('cp1252', 'replace') + b'\0')
+                              tes4.text_bytes)
 
     def _rec_fid(self, k):
         """A record key in a changed field as this plugin writes it: a new record's own form ID, or the load order's."""
@@ -624,7 +624,7 @@ class Writer:
             tag, fields = madeforms.build(e, self._rec_fid)
             flags = 0
         else:
-            fields = schema.apply(rec.tag, fields, e, self._rec_fid, lambda t: t.encode('cp1252', 'replace') + b'\0')
+            fields = schema.apply(rec.tag, fields, e, self._rec_fid, tes4.text_bytes)
             flags = rec.flags & ~(tes4.COMPRESSED | 0x20)       # (0x20: deleted)
         fid = self.new_records[key]
         head = struct.pack('<4sIII', tag.encode(), 0, flags, fid) + _flags_version(gd, i, rec)
@@ -691,7 +691,7 @@ class Writer:
             fields = [('EDID', self.rename_cells[g].encode('ascii') + b'\0')] + [(t, b) for t, b in fields if t != 'EDID']
         if g in self.retitle:
             fields = [(t, b) for t, b in fields if t != 'FULL']
-            fields.insert(1 if fields and fields[0][0] == 'EDID' else 0, ('FULL', self.retitle[g].encode('cp1252', 'replace') + b'\0'))
+            fields.insert(1 if fields and fields[0][0] == 'EDID' else 0, ('FULL', tes4.text_bytes(self.retitle[g])))
         if g in self.cell_props:                # (the Cell properties card's changes)
             fields = cellprops.apply(fields, self.cell_props[g], self._rec_fid)
         head = struct.pack('<4sIII', rec.tag.encode(), 0, rec.flags & ~tes4.COMPRESSED, self.local(g)) + \
@@ -760,7 +760,7 @@ class Writer:
             fields = [(t, b) for t, b in fields if t in ('DATA', 'XCLL', 'LTMP', 'LNAM', 'XCAS', 'XCMO', 'XCIM', 'XCWT', 'XCLW')]
         if not any(t == 'DATA' for t, _b in fields):
             fields.insert(0, ('DATA', struct.pack('<H', 0x1)))
-        fields = [('EDID', pl['edid'].encode('ascii') + b'\0'), ('FULL', (pl.get('name') or '').encode('cp1252', 'replace') + b'\0')] + fields
+        fields = [('EDID', pl['edid'].encode('ascii') + b'\0'), ('FULL', tes4.text_bytes(pl.get('name')))] + fields
         if pl.get('props'):                     # (the Cell properties card's changes)
             fields = cellprops.apply(fields, pl['props'], self._rec_fid)
         rec = plugintree.Rec.new('CELL', 0, fid, fidmap.encode(fields))
@@ -788,7 +788,7 @@ class Writer:
         fields += [('DNAM', struct.pack('<2f', h - 2048, water if water is not None else -14000.0)),
                    ('NAM0', struct.pack('<2f', x0 * 4096.0, x0 * 4096.0)),
                    ('NAM9', struct.pack('<2f', (x0 + n) * 4096.0, (x0 + n) * 4096.0))]
-        fields = [('EDID', pl['edid'].encode('ascii') + b'\0'), ('FULL', (pl.get('name') or '').encode('cp1252', 'replace') + b'\0')] + fields
+        fields = [('EDID', pl['edid'].encode('ascii') + b'\0'), ('FULL', tes4.text_bytes(pl.get('name')))] + fields
         wfid = self.place_fid[key]
         top = self.tree.top('WRLD', ORDER)
         wrec = plugintree.Rec.new('WRLD', 0, wfid, fidmap.encode(fields))
@@ -882,6 +882,12 @@ class Writer:
     # ---------- writing ----------
 
     def build(self):
+        try:
+            return self._build()
+        except tes4.CantName as e:          # (a name the format can't spell: a sentence, not a traceback)
+            raise CantSave(str(e))
+
+    def _build(self):
         gd = self.gd
         need = self.plan()
         if self.exists:
@@ -979,7 +985,7 @@ class Writer:
                 if 'name' in v:
                     fields = [(t, b) for t, b in fields if t != 'FULL']
                     fields.insert(1 if fields and fields[0][0] == 'EDID' else 0,
-                                  ('FULL', v['name'].encode('cp1252', 'replace') + b'\0'))
+                                  ('FULL', tes4.text_bytes(v['name'])))
                 if v.get('props'):
                     fields = cellprops.apply(fields, v['props'], self._rec_fid)
                 r.set_data(fidmap.encode(fields))
@@ -1455,7 +1461,7 @@ class Writer:
             return 0
         made_list = os.path.join(home.HOME, 'cache', 'facegen-made.json')
         try:
-            made = set(json.load(open(made_list)))
+            made = set(json.load(open(made_list, encoding='utf-8')))
         except (OSError, ValueError):
             made = set()
         base = os.path.dirname(self.path)
@@ -1497,14 +1503,14 @@ class Writer:
                 os.makedirs(os.path.dirname(p), exist_ok=True)
                 with open(p + '.skyforge-tmp', 'wb') as f:
                     f.write(data)
-                os.replace(p + '.skyforge-tmp', p)
+                home.replace(p + '.skyforge-tmp', p)
                 self.facegen_files.append((p, old))
                 if not self.facegen_play:
                     made.add(p.lower())
             n_written += 1
         if not self.facegen_play and self.facegen_files:
             os.makedirs(os.path.dirname(made_list), exist_ok=True)
-            json.dump(sorted(made), open(made_list, 'w'))
+            home.write_json(made_list, sorted(made), 0)
         return n_written
 
     # ---------- silent voice files: a line with no sound passes in a blink in game ----------
@@ -1557,7 +1563,7 @@ class Writer:
         own = len(self.masters) << 24
         made_list = os.path.join(home.HOME, 'cache', 'voice-made.json')
         try:
-            made = set(json.load(open(made_list)))
+            made = set(json.load(open(made_list, encoding='utf-8')))
         except (OSError, ValueError):
             made = set()
         base = hostos.ci_join(os.path.dirname(self.path), os.path.join('Sound', 'Voice', self.name))
@@ -1634,7 +1640,7 @@ class Writer:
                         n_written += 1
         if n_written:
             os.makedirs(os.path.dirname(made_list), exist_ok=True)
-            json.dump(sorted(made), open(made_list, 'w'))
+            home.write_json(made_list, sorted(made), 0)
         return n_written
 
     def _write_game_voices(self):
@@ -1655,11 +1661,11 @@ class Writer:
         made_list = os.path.join(home.HOME, 'cache', 'voice-made.json')
         man_path = os.path.join(home.HOME, 'cache', 'voice-game.json')
         try:
-            made = set(json.load(open(made_list)))
+            made = set(json.load(open(made_list, encoding='utf-8')))
         except (OSError, ValueError):
             made = set()
         try:
-            manifest = json.load(open(man_path))
+            manifest = json.load(open(man_path, encoding='utf-8'))
         except (OSError, ValueError):
             manifest = {}
         base = os.path.dirname(self.path)
@@ -1732,9 +1738,9 @@ class Writer:
                     mine.add(os.path.relpath(target, base).replace('\\', '/'))
                     n_written += 1
         os.makedirs(os.path.dirname(made_list), exist_ok=True)
-        json.dump(sorted(made), open(made_list, 'w'))
+        home.write_json(made_list, sorted(made), 0)
         manifest[self.name.lower()] = sorted(mine)
-        json.dump(manifest, open(man_path, 'w'), indent=0)
+        home.write_json(man_path, manifest, 0)
         return n_written
 
     def _check_written(self, tmp):

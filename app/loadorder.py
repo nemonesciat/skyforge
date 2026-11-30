@@ -231,7 +231,7 @@ def write(rows, data_dir=None):
     tmp = p + '.skyforge-tmp'
     with open(tmp, 'w', encoding='utf-8', newline='\r\n') as f:
         f.write('\n'.join(head + lines) + '\n')
-    os.replace(tmp, p)
+    home.replace(tmp, p)
     return {'written': len(lines), 'backup': kept}
 
 
@@ -252,5 +252,5 @@ def put_back():
     tmp = p + '.skyforge-tmp'
     with open(tmp, 'wb') as f:
         f.write(data)
-    os.replace(tmp, p)
+    home.replace(tmp, p)
     return {'restored': older[0]}

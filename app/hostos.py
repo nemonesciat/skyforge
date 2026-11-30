@@ -175,11 +175,42 @@ def _user_dir(data_dir=None):
     return ci_join(pfx, 'drive_c/users/steamuser')
 
 
+def _known_folder(guid):
+    """A folder Windows keeps for the user (SHGetKnownFolderPath), wherever it was moved: OneDrive's folder backup,
+    another drive, a company's redirected profile. None if Windows won't say."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        import uuid
+
+        class GUID(ctypes.Structure):
+            _fields_ = [('d1', wintypes.DWORD), ('d2', wintypes.WORD), ('d3', wintypes.WORD), ('d4', ctypes.c_ubyte * 8)]
+        u = uuid.UUID(guid)
+        g = GUID(u.time_low, u.time_mid, u.time_hi_version, (ctypes.c_ubyte * 8)(*u.bytes[8:]))
+        out = ctypes.c_wchar_p()
+        if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(out)) != 0:
+            return None
+        try:
+            return out.value or None
+        finally:
+            ctypes.windll.ole32.CoTaskMemFree(out)
+    except Exception:
+        return None
+
+
+FOLDERID_DOCUMENTS = 'FDD39AD0-238F-46AF-ADB4-6C85480369C7'
+FOLDERID_LOCAL_APPDATA = 'F1B32785-6FBA-4FCF-9D55-7B8E7F157091'
+
+
 def documents(data_dir=None):
-    """The Documents folder the game sees: Windows' own, or the prefix's (newer Wine 'Documents', older 'My
-    Documents'). Off Windows with no prefix yet: ~/Documents, only so callers have a path to say."""
+    """The Documents folder the game sees. Windows: where Windows says it is (SKYFORGE_DOCUMENTS for tests), which
+    is NOT always ~\\Documents: OneDrive's folder backup (on by default in Windows 11's setup) moves it into
+    OneDrive, and a moved Documents is common. Linux: the prefix's (newer Wine 'Documents', older 'My Documents');
+    with no prefix yet ~/Documents, only so callers have a path to say."""
+    if os.environ.get('SKYFORGE_DOCUMENTS'):
+        return os.environ['SKYFORGE_DOCUMENTS']
     if windows():
-        return os.path.join(_home(), 'Documents')
+        return _known_folder(FOLDERID_DOCUMENTS) or os.path.join(_home(), 'Documents')
     user = _user_dir(data_dir)
     if not user:
         return _join(_home(), 'Documents')
@@ -190,15 +221,49 @@ def documents(data_dir=None):
     return _join(user, 'Documents')
 
 
+# ---------- which edition of the game ----------
+# The editions keep their settings and plugins.txt in folders of their own name (learnt from MO2's own Skyrim SE
+# plugin, game_skyrimse.dll: "Skyrim Special Edition GOG", "Skyrim Special Edition EPIC"; Galaxy64.dll and
+# EOSSDK-Win64-Shipping.dll beside the game are how it tells them apart). The Microsoft Store / Game Pass copy's
+# "Skyrim Special Edition MS" is what mod managers use; not seen on a real one here.
+EDITION_FOLDER = {'steam': 'Skyrim Special Edition', 'gog': 'Skyrim Special Edition GOG',
+                  'epic': 'Skyrim Special Edition EPIC', 'ms': 'Skyrim Special Edition MS'}
+EDITION_NAME = {'steam': 'Steam', 'gog': 'GOG', 'epic': 'Epic Games', 'ms': 'Microsoft Store / Game Pass'}
+
+
+def edition(data_dir=None):
+    """'steam', 'gog', 'epic' or 'ms', from the files beside the game (SKYFORGE_EDITION for tests). Steam when
+    nothing else is there, as before."""
+    if os.environ.get('SKYFORGE_EDITION'):
+        return os.environ['SKYFORGE_EDITION']
+    d = data_dir or _data_dir()
+    if not d:
+        return 'steam'
+    game = os.path.dirname(os.path.normpath(d))
+    for name, ed in (('Galaxy64.dll', 'gog'), ('EOSSDK-Win64-Shipping.dll', 'epic'), ('MicrosoftGame.config', 'ms'),
+                     ('appxmanifest.xml', 'ms')):
+        if ci_path(game, name):
+            return ed
+    return 'steam'
+
+
+def game_folder_name(data_dir=None):
+    """The folder name the game keeps its own things under, in My Games and in AppData\\Local."""
+    return EDITION_FOLDER.get(edition(data_dir), EDITION_FOLDER['steam'])
+
+
 def my_games(data_dir=None):
-    """Documents/My Games/Skyrim Special Edition: Skyrim.ini, SkyrimPrefs.ini, Saves."""
-    return ci_join(documents(data_dir), 'My Games/Skyrim Special Edition')
+    """Documents/My Games/<the edition's folder>: Skyrim.ini, SkyrimPrefs.ini, SkyrimCustom.ini, Saves."""
+    return ci_join(documents(data_dir), 'My Games/' + game_folder_name(data_dir))
 
 
 def local_appdata(data_dir=None):
-    """%LOCALAPPDATA% as the game sees it: plugins.txt is in its 'Skyrim Special Edition'."""
+    """%LOCALAPPDATA% as the game sees it (SKYFORGE_LOCALAPPDATA for tests)."""
+    if os.environ.get('SKYFORGE_LOCALAPPDATA'):
+        return os.environ['SKYFORGE_LOCALAPPDATA']
     if windows():
-        return os.environ.get('LOCALAPPDATA', '')
+        return os.environ.get('LOCALAPPDATA') or _known_folder(FOLDERID_LOCAL_APPDATA) or \
+            os.path.join(_home(), 'AppData', 'Local')
     user = _user_dir(data_dir)
     if not user:
         return _join(_home(), '.local', 'share')
@@ -207,6 +272,11 @@ def local_appdata(data_dir=None):
         if p and os.path.isdir(p):
             return p
     return _join(user, 'AppData', 'Local')
+
+
+def plugins_txt(data_dir=None):
+    """The game's plugins.txt: AppData\\Local\\<the edition's folder>\\plugins.txt."""
+    return ci_join(local_appdata(data_dir), game_folder_name(data_dir) + '/plugins.txt')
 
 
 def _data_dir():
@@ -219,15 +289,52 @@ def _data_dir():
 
 # ---------- running programs ----------
 
+def _windows_processes():
+    """The names of every running program, lower case, from Windows itself (a Toolhelp snapshot: no program run, no
+    text to decode); None if that fails."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class ENTRY(ctypes.Structure):
+            _fields_ = [('size', wintypes.DWORD), ('usage', wintypes.DWORD), ('pid', wintypes.DWORD),
+                        ('heap', ctypes.c_void_p), ('module', wintypes.DWORD), ('threads', wintypes.DWORD),
+                        ('parent', wintypes.DWORD), ('prio', ctypes.c_long), ('flags', wintypes.DWORD),
+                        ('exe', ctypes.c_wchar * 260)]
+        k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        k32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+        snap = k32.CreateToolhelp32Snapshot(2, 0)          # (TH32CS_SNAPPROCESS)
+        if not snap or snap == ctypes.c_void_p(-1).value:
+            return None
+        try:
+            e = ENTRY()
+            e.size = ctypes.sizeof(ENTRY)
+            names = set()
+            ok = k32.Process32FirstW(ctypes.c_void_p(snap), ctypes.byref(e))
+            while ok:
+                names.add(e.exe.lower())
+                ok = k32.Process32NextW(ctypes.c_void_p(snap), ctypes.byref(e))
+            return names or None
+        finally:
+            k32.CloseHandle(ctypes.c_void_p(snap))
+    except Exception:
+        return None
+
+
 def running(exe):
-    """Is a program of this name running? Windows: tasklist; Linux: /proc (a Proton game's process is named after
-    its .exe, its command line starts with the Windows path)."""
+    """Is a program of this name running? Windows: Windows' own list of processes (tasklist only if that fails, its
+    output read as bytes whatever its code page: reading it as text could crash on a non-English Windows' letters);
+    Linux: /proc (a Proton game's process is named after its .exe, its command line starts with the Windows path).
+    Every "is Skyrim / MO2 open" check in Skyforge comes here."""
     low = exe.lower()
     if windows():
+        names = _windows_processes()
+        if names is not None:
+            return low in names
         try:
-            out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq ' + exe, '/NH'], capture_output=True, text=True,
+            out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq ' + exe, '/NH'], capture_output=True,
                                  creationflags=NO_WINDOW, timeout=10).stdout
-            return low in out.lower()
+            return low.encode('ascii', 'replace') in out.lower()
         except (OSError, subprocess.SubprocessError):
             return False
     try:

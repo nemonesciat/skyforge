@@ -98,6 +98,7 @@ import checkmod  # noqa: E402
 checkmod.bind(sys.modules[__name__])       # (checkmod.py: Check my mod, Overridden by)
 import townserve  # noqa: E402
 townserve.bind(sys.modules[__name__])      # (townserve.py: New town and Populate, on landserve's routes)
+import merchants  # noqa: E402  (right-click a person › Merchant…: bound before main)
 # The Object Window's tree, as the Creation Kit groups records (a subset to start with)
 OBJECT_TREE = [
     ('Actors', [('Actor', 'NPC_'), ('Class', 'CLAS'), ('Faction', 'FACT'), ('Race', 'RACE'), ('Package', 'PACK'),
@@ -6102,6 +6103,7 @@ GONE = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)    # (the
 
 
 patchserve.bind(sys.modules[__name__])     # (after changes_list / changes_drop, which it adds to)
+merchants.bind(sys.modules[__name__])      # (after _rfid / _rkey / _rec_name, which it adds to)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -6212,6 +6214,8 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 if u.path in views.GET:
                     return self.send(views.GET[u.path](q))
+                if u.path in merchants.GET:
+                    return self.send(merchants.GET[u.path](q))
                 if u.path in patchserve.GET:
                     return self.send(patchserve.GET[u.path](q))
                 if u.path in checkmod.GET:
@@ -6577,6 +6581,7 @@ class Handler(BaseHTTPRequestHandler):
                             '/api/relationship/add': relationship_add, '/api/companion': companion_set, '/api/home': home_make, '/api/relationship/remove': relationship_remove,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 changing.update(views.POST)
+                changing.update(merchants.POST)
                 changing.update(patchserve.POST)
                 if u.path in checkmod.POST:          # (reads only: nothing changes)
                     return self.send(checkmod.POST[u.path](body))

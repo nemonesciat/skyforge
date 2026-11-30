@@ -29,6 +29,7 @@ from snap_tests import *           # noqa: E402,F401,F403  (snapping while movin
 from patch_tests import *          # noqa: E402,F401,F403  (Make patch, Merge another plugin in)
 from checkmod_tests import *       # noqa: E402,F401,F403  (Check my mod, Overridden by)
 from town_tests import *           # noqa: E402,F401,F403  (New town and Populate)
+from merchant_tests import *       # noqa: E402,F401,F403  (right-click a person › Merchant…)
 
 GD = None
 

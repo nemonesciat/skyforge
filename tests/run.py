@@ -31,6 +31,7 @@ from patch_tests import *          # noqa: E402,F401,F403  (Make patch, Merge an
 from checkmod_tests import *       # noqa: E402,F401,F403  (Check my mod, Overridden by)
 from town_tests import *           # noqa: E402,F401,F403  (New town and Populate)
 from merchant_tests import *       # noqa: E402,F401,F403  (right-click a person › Merchant…)
+from gameplay_tests import *       # noqa: E402,F401,F403  (Tools › Gameplay: skills, magic, arms and armour)
 
 GD = None
 

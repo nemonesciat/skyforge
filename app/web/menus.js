@@ -5,7 +5,7 @@
 //    changes a lot at once: generators, furnishing, learning from the game, LOD, prefabs, collections;
 //  - the panels' openers (Cell View, Object Window, Scripts…) go to the top of View, where the panels are.
 // Entries not named here stay where their script put them. Run again on 'load' for entries added late.
-const MENU_TOOLS = ['New dungeon…', 'New town…', 'Populate…', 'Make another dungeon', 'Make another town',
+const MENU_TOOLS = ['Gameplay', null, 'New dungeon…', 'New town…', 'Populate…', 'Make another dungeon', 'Make another town',
   null, 'Furnish this room…', 'Furnish again', 'Make it a player home…',
   null, 'Learn from the game', 'Learn the game’s land', 'Generate LOD',
   null, 'Prefabs', 'Save as a prefab…', 'Make a static collection', 'Merge into one mesh', 'Take apart'];

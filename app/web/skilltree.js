@@ -7,7 +7,9 @@
 const ST = {sel: null, connect: false, snap: localStorage.getItem('skyforge-st-snap') !== '0'};
 const ST_CELL = 78, ST_PAD = 46;
 
-function stNodes(){ return ((CS.rec.plain.find(f => f.path === 'PNAM') || {}).value) || []; }
+// (ctx: the tree's record {key, rec} and what a picked star does (onPick); the sheet's own is CS. gameplay.js's
+// Skills and perks window draws trees with its own)
+function stNodes(ctx){ ctx = ctx || CS; return ((ctx.rec.plain.find(f => f.path === 'PNAM') || {}).value) || []; }
 // (a node as the server takes it back: form keys, the row it came from)
 function stPlain(n){
   const k = v => Array.isArray(v) ? v[0] : (v || '');
@@ -15,16 +17,37 @@ function stPlain(n){
   if (n._n !== undefined) o._n = n._n;
   return o;
 }
-async function stSend(nodes, label){
-  const got = await post('/api/record/edit', {key: CS.key, set: {PNAM: nodes}, label});
+async function stSend(nodes, label, ctx){
+  ctx = ctx || CS;
+  const got = await post('/api/record/edit', {key: ctx.key, set: {PNAM: nodes}, label});
   if (got.error){ fail(got.error); return false; }
+  ctx.rec.plain = got.plain; ctx.rec.changed = true;
   showEdits(got.edits);
-  CS.rec.plain = got.plain; CS.rec.changed = true;
   return true;
 }
+// (a perk put into a tree's list: led to from the star `from` (or the root), at the free grid spot nearest above it)
+function stAddTo(list, k, from, skill){
+  const gx = n => n.x + (n.h || 0), gy = n => n.y + (n.v || 0);
+  const drawn = list.filter(n => n.perk);
+  const id = Math.max(0, ...list.map(n => n.id)) + 1;
+  const want = from ? {x: Math.round(gx(from)), y: Math.round(gy(from)) + 1} : {x: 0, y: 0};
+  const taken = (x, y) => drawn.some(n => Math.abs(gx(n) - x) < 0.6 && Math.abs(gy(n) - y) < 0.6);
+  let spot = null;
+  for (let d = 0; d < 40 && !spot; d++)
+    for (let dy = -d; dy <= d && !spot; dy++) for (let dx = -d; dx <= d && !spot; dx++){
+      const x = want.x + dx, y = want.y + dy;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) === d && x >= 0 && y >= 0 && !taken(x, y)) spot = {x, y};
+    }
+  const fromRow = from ? list.find(n => n.id === from.id) : list.find(n => !n.perk);
+  if (fromRow) fromRow.links.push(id);
+  // (its skill is this actor value, as every node of the game's trees)
+  list.push({perk: k, skill, flags: 1, x: spot.x, y: spot.y, h: 0, v: 0, id, links: []});
+  return id;
+}
 
-CS_DRAW.tree = box => {
-  const nodes = stNodes();
+CS_DRAW.tree = (box, ctx) => {
+  ctx = ctx || CS;
+  const nodes = stNodes(ctx);
   const ok = n => n.perk && n.perk[0] && Math.abs(n.x) < 60 && Math.abs(n.y) < 60;     // (the root has no perk)
   const drawn = nodes.filter(ok);
   const root = nodes.find(n => !(n.perk && n.perk[0]));
@@ -62,10 +85,11 @@ CS_DRAW.tree = box => {
     (nodes.some(n => n.perk && n.perk[0] && !ok(n)) ? `<p class="note">Some nodes stand off the grid (their places are out of range) and aren't drawn.</p>` : '') + `</div>`;
 
   const svg = box.querySelector('.stree-view svg');
-  const send = async (list, label) => { if (await stSend(list, label)) CS_DRAW.tree(box); };
-  const all = () => stNodes().map(stPlain);
+  const redraw = () => CS_DRAW.tree(box, ctx);
+  const send = async (list, label) => { if (await stSend(list, label, ctx)) redraw(); };
+  const all = () => stNodes(ctx).map(stPlain);
   box.querySelector('[data-a=snap]').onchange = e => { ST.snap = e.target.checked; localStorage.setItem('skyforge-st-snap', ST.snap ? '1' : '0'); };
-  box.querySelector('[data-a=connect]').onclick = () => { ST.connect = !ST.connect; CS_DRAW.tree(box); };
+  box.querySelector('[data-a=connect]').onclick = () => { ST.connect = !ST.connect; redraw(); };
   box.querySelector('[data-a=rm]').onclick = () => {
     if (!sel) return;
     const list = all().filter(n => n.id !== sel.id);
@@ -78,21 +102,7 @@ CS_DRAW.tree = box => {
     if (!k) return;
     const list = all();
     if (list.some(n => n.perk === k)) return toast('That perk is in this tree already');
-    const id = Math.max(0, ...list.map(n => n.id)) + 1;
-    const from = sel || null;
-    // (the free grid spot nearest above the star it's led to from, else along the bottom row)
-    const want = from ? {x: Math.round(gx(from)), y: Math.round(gy(from)) + 1} : {x: 0, y: 0};
-    const taken = (x, y) => drawn.some(n => Math.abs(gx(n) - x) < 0.6 && Math.abs(gy(n) - y) < 0.6);
-    let spot = null;
-    for (let d = 0; d < 40 && !spot; d++)
-      for (let dy = -d; dy <= d && !spot; dy++) for (let dx = -d; dx <= d && !spot; dx++){
-        const x = want.x + dx, y = want.y + dy;
-        if (Math.max(Math.abs(dx), Math.abs(dy)) === d && x >= 0 && y >= 0 && !taken(x, y)) spot = {x, y};
-      }
-    const fromRow = from ? list.find(n => n.id === from.id) : list.find(n => !n.perk);
-    if (fromRow) fromRow.links.push(id);
-    // (its skill is this actor value, as every node of the game's trees)
-    list.push({perk: k, skill: CS.key, flags: 1, x: spot.x, y: spot.y, h: 0, v: 0, id, links: []});
+    const id = stAddTo(list, k, sel, ctx.key);
     ST.sel = id;
     send(list, 'Add a perk to the tree');
   };
@@ -133,11 +143,13 @@ CS_DRAW.tree = box => {
           return send(list, (had ? 'Unlink ' : 'Link ') + (sel.perk[1] || '') + ' and ' + (n.perk[1] || ''));
         }
         ST.sel = id;
-        CS_DRAW.tree(box);
+        redraw();
+        if (ctx.onPick) ctx.onPick(n);
       };
     };
   }
-  svg.onpointerdown = e => { if (e.target === svg || e.target.closest('.stree-grid')){ ST.sel = null; ST.connect = false; CS_DRAW.tree(box); } };
+  svg.onpointerdown = e => { if (e.target === svg || e.target.closest('.stree-grid')){ ST.sel = null; ST.connect = false; redraw(); } };
+  if (ctx.drawn) ctx.drawn(box, sel);
 };
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && ST.connect && CS.el && CS.el.querySelector('.stree')){

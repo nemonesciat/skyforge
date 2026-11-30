@@ -1,0 +1,52 @@
+/* Gameplay windows (gameplay.js): Skills and perks, Magic, Arms and armour. Classes gp-* only. */
+.gp{flex:1;min-height:0;display:flex;font-size:12.5px}
+.gp button{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.gp button .ico{width:14px;height:14px}
+
+/* Skills and perks: the skills down the left, the tree beside them */
+.gp-sk{flex-direction:row}
+.gp-skl{flex:none;width:156px;overflow:auto;border-right:1px solid var(--line);padding:4px 0}
+.gp-skt{display:flex!important;width:100%;gap:6px;padding:4px 10px;background:none;border:0;border-left:2px solid transparent;border-radius:0;text-align:left;color:var(--text)}
+.gp-skt b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:500}
+.gp-skt span{color:var(--muted);font-size:11px}
+.gp-skt i{color:var(--gold);font-style:normal;font-size:9px}
+.gp-skt:hover{background:var(--hover)}
+.gp-skt.on{background:var(--sel);border-left-color:var(--accent);color:var(--accent2)}
+.gp-skr{flex:1;min-width:0;display:flex;flex-direction:column;padding:6px 8px;gap:6px}
+.gp-skh{display:flex;align-items:center;gap:8px;flex:none;white-space:nowrap;min-width:0}
+.gp-skh>.ico{color:var(--gold);width:15px;height:15px;flex:none}
+.gp-skh b{font-size:13.5px}
+.gp-skh span{color:var(--muted);font-size:11.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.gp-skh button{padding:3px 9px;font-size:12px}
+.gp-tree{flex:1;min-height:0;display:flex;flex-direction:column}
+.gp-tree .stree{height:auto;flex:1;min-height:0}
+
+/* Magic, Arms and armour: kinds, a search bar, the table, one note line */
+.gp-list{flex-direction:column}
+.gp-chips{display:flex;flex-wrap:wrap;gap:3px;padding:6px 8px 0;flex:none}
+.gp-chip{padding:2px 8px;font-size:12px;border-radius:12px}
+.gp-chip span{color:var(--muted);font-size:10.5px}
+.gp-chip.on{border-color:var(--accent);color:var(--accent);background:var(--hover)}
+.gp-bar{display:flex;align-items:center;gap:6px;padding:6px 8px;flex:none;white-space:nowrap;border-bottom:1px solid var(--line)}
+.gp-q{flex:1;min-width:80px}
+.gp-opts select{max-width:130px}
+.gp-all{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)}
+.gp-bar button{padding:3px 9px;font-size:12px}
+.gp-tbl{flex:1;min-height:0;overflow:auto}
+.gp-tbl table{table-layout:auto}
+.gp-tbl th{cursor:pointer;white-space:nowrap;user-select:none}
+.gp-tbl th.s{color:var(--accent)}
+.gp-tbl th.n,.gp-tbl td.n{text-align:right}
+.gp-tbl td{max-width:260px}
+.gp-tbl td small{color:var(--muted);font-size:10.5px}
+.gp-tbl td.ed{text-decoration:underline dotted var(--muted);text-underline-offset:3px;cursor:text}
+.gp-tbl td.ed:hover{color:var(--accent)}
+.gp-tbl td input{width:72px;padding:1px 4px;font-size:12px;text-align:right}
+.gp-tbl td a{cursor:pointer;color:var(--text)}
+.gp-tbl td a:hover{color:var(--accent);text-decoration:underline}
+.gp-tbl tr.hid td{color:var(--muted)}
+.gp-nm em{color:var(--muted);font-size:11px}
+.gp-dot{color:var(--gold);font-style:normal;font-size:10px}
+.gp-pl{color:var(--muted);font-size:11.5px}
+.gp-fx{display:inline-block;max-width:240px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+.gp-st{flex:none;padding:3px 8px;font-size:11.5px;color:var(--muted);border-top:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

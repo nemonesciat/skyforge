@@ -101,6 +101,8 @@ townserve.bind(sys.modules[__name__])      # (townserve.py: New town and Populat
 import merchants  # noqa: E402  (right-click a person › Merchant…: bound before main)
 import faceserve  # noqa: E402
 faceserve.bind(sys.modules[__name__])      # (faceserve.py: the Face window, sculpting, face presets)
+import gameplay  # noqa: E402
+gameplay.bind(sys.modules[__name__])       # (gameplay.py: Tools › Gameplay: skills, magic, arms and armour)
 # The Object Window's tree, as the Creation Kit groups records (a subset to start with)
 OBJECT_TREE = [
     ('Actors', [('Actor', 'NPC_'), ('Class', 'CLAS'), ('Faction', 'FACT'), ('Race', 'RACE'), ('Package', 'PACK'),
@@ -6218,6 +6220,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(views.GET[u.path](q))
                 if u.path in merchants.GET:
                     return self.send(merchants.GET[u.path](q))
+                if u.path in gameplay.GET:
+                    return self.send(gameplay.GET[u.path](q))
                 if u.path in patchserve.GET:
                     return self.send(patchserve.GET[u.path](q))
                 if u.path in checkmod.GET:

@@ -28,6 +28,7 @@ from takeapart_tests import *      # noqa: E402,F401,F403  (Take apart: static c
 from snap_tests import *           # noqa: E402,F401,F403  (snapping while moving: vertices, edges, surfaces)
 from patch_tests import *          # noqa: E402,F401,F403  (Make patch, Merge another plugin in)
 from checkmod_tests import *       # noqa: E402,F401,F403  (Check my mod, Overridden by)
+from town_tests import *           # noqa: E402,F401,F403  (New town and Populate)
 
 GD = None
 

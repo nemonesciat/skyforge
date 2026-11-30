@@ -96,6 +96,8 @@ landserve.bind(sys.modules[__name__])      # (landserve.py: land generation and 
 import patchserve  # noqa: E402  (File › Make patch, File › Merge another plugin in: bound before main)
 import checkmod  # noqa: E402
 checkmod.bind(sys.modules[__name__])       # (checkmod.py: Check my mod, Overridden by)
+import townserve  # noqa: E402
+townserve.bind(sys.modules[__name__])      # (townserve.py: New town and Populate, on landserve's routes)
 # The Object Window's tree, as the Creation Kit groups records (a subset to start with)
 OBJECT_TREE = [
     ('Actors', [('Actor', 'NPC_'), ('Class', 'CLAS'), ('Faction', 'FACT'), ('Race', 'RACE'), ('Package', 'PACK'),

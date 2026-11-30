@@ -1,0 +1,445 @@
+"""The server's side of New town (townlearn.py learns, town.py lays out) and Populate (populate.py): learning as its
+own low-priority process, once a load order (cache/townlearn-<hash>.json); the kits a town can be built from; a
+layout worked out outside the server's lock (preview: nothing changes); Make: the ground, the buildings, their doors
+linked both ways to new interiors (each a copy of the look and the walls of one of the game's interiors behind that
+building, furnished with Furnish this room), the yards and streets, the land's trees taken away, optionally a navmesh,
+all as one Undo. Routes are added to landserve's (GET in the lock, FREE before it)."""
+import json
+import math
+import os
+import struct
+import subprocess
+import sys
+
+import home
+import landlearn
+import landserve
+import town
+import townlearn
+
+S = None
+_LEARN = {'proc': None, 'data': None, 'name': None, 'last': None}
+_SHAPES = {'gd': None, 'cache': {}}
+RADIUS = {'hamlet': 2, 'village': 2, 'town': 3}     # (cells round the middle a town's area takes)
+
+
+def bind(server):
+    global S
+    S = server
+    landserve.GET.update(GET)
+    landserve.FREE.update(FREE)
+
+
+def _skip():
+    return S.ACTIVE or S.NEW_NAME
+
+
+def _files():
+    folder = os.path.join(home.HOME, 'cache')
+    return folder, os.path.join(folder, 'townlearn-job.json'), os.path.join(folder, 'townlearn-status.json')
+
+
+def learn_status(q=None):
+    folder, _job, status = _files()
+    if os.path.isfile(os.path.join(folder, townlearn.cache_name(S.GD, _skip()))):
+        return {'state': 'ready'}
+    p = _LEARN['proc']
+    if p is None:
+        return {'state': 'none'}
+    try:
+        with open(status, encoding='utf-8') as fh:
+            st = json.load(fh)
+    except (OSError, ValueError):
+        st = dict(_LEARN.get('last') or {'state': 'running', 'done': 0, 'total': 0, 'what': 'Starting'})
+    _LEARN['last'] = st
+    if p.poll() is not None and st.get('state') == 'running':
+        st = {'state': 'error', 'error': 'Learning stopped (code %s).' % p.returncode}
+    return st
+
+
+def learn_start(body=None):
+    st = learn_status()
+    if st['state'] == 'ready' or (st['state'] == 'running' and _LEARN['proc'] is not None and _LEARN['proc'].poll() is None):
+        return st
+    folder, job, status = _files()
+    os.makedirs(folder, exist_ok=True)
+    lo = getattr(S, 'LOADOUT', None)
+    home.write_json(job, {'data': S.GD.data_dir, 'plugins': [x.path for x in S.GD.plugins], 'skip': _skip(),
+                          'mo2': lo.spec() if lo else None, 'out': folder, 'status': status,
+                          'limit': (body or {}).get('limit')})
+    if os.path.isfile(status):
+        os.remove(status)
+    flags = 0x00004000 | 0x08000000 if os.name == 'nt' else 0      # (below normal priority, no window)
+    _LEARN['last'] = None
+    _LEARN['proc'] = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'townlearn.py'), job],
+                                      creationflags=flags, stdout=subprocess.DEVNULL,
+                                      stderr=open(os.path.join(folder, 'townlearn-log.txt'), 'w'))
+    return {'state': 'running', 'done': 0, 'total': 0, 'what': 'Starting'}
+
+
+def learnt():
+    """What was learnt (read once a load order), or None."""
+    name = townlearn.cache_name(S.GD, _skip())
+    if _LEARN['name'] != name:
+        _LEARN['data'] = townlearn.cached(S.GD, os.path.join(home.HOME, 'cache'), _skip())
+        _LEARN['name'] = name if _LEARN['data'] is not None else None
+    return _LEARN['data']
+
+
+def _have(k):
+    try:
+        return S.GD.from_key(k) in S.GD.forms
+    except (KeyError, ValueError):
+        return False
+
+
+def status(q=None):
+    """GET /api/town: {state, kits, sizes, looks, snowy (the place looks like snow country)}."""
+    st = learn_status()
+    if st['state'] != 'ready' or learnt() is None:
+        return st
+    out = {'state': 'ready', 'kits': town.kits(learnt(), _have), 'sizes': list(town.SIZES),
+           'densities': list(town.DENSITY), 'clutters': list(town.CLUTTER)}
+    if q and q.get('world') and q.get('x') is not None:
+        out['snowy'] = _snowy(q['world'], float(q['x']), float(q['y']))
+    return out
+
+
+def _snowy(world, x, y):
+    try:
+        r = landserve.region_here(world, int(x // 4096), int(y // 4096))
+        got = landserve.learnt()
+        return bool(r and got and 'snow' in got['regions'][r]['edid'].lower())
+    except Exception:
+        return False
+
+
+# ---------- the layout ----------
+
+def _helpers():
+    GD = S.GD
+    if _SHAPES['gd'] is not GD:
+        _SHAPES.update(gd=GD, cache={})
+    cache = _SHAPES['cache']
+
+    def model(k):
+        try:
+            return GD.describe(S._base_fid(k))[3]
+        except (KeyError, ValueError):
+            return ''
+
+    def shape(k):
+        m = model(k)
+        return landlearn.model_shape(GD, m, cache) if m else None
+
+    def type_of(k):
+        try:
+            return GD.describe(S._base_fid(k))[0]
+        except (KeyError, ValueError):
+            return ''
+
+    def edid_of(k):
+        try:
+            return GD.edid(S._base_fid(k))
+        except (KeyError, ValueError):
+            return ''
+    def plan_of(k):
+        # (the model's plan squares within landserve.FOOT_HIGH of its lowest point: walls and porch, not eaves)
+        m = landlearn._norm(model(k))
+        got = landserve._plan(m) if m else None
+        if not got:
+            return None
+        lo = min(z for _x, _y, z, _h in got)
+        return [(x, y) for x, y, z, _h in got if z <= lo + landserve.FOOT_HIGH]
+    return S._obnd, shape, _have, type_of, edid_of, plan_of
+
+
+def _rect(at, size):
+    r = RADIUS.get(size, 2)
+    cx, cy = int(at[0] // 4096), int(at[1] // 4096)
+    return cx - r, cy - r, cx + r, cy + r
+
+
+def _obstacles(area):
+    """What stands there already that a building mustn't stand on (not what grows, which is cleared)."""
+    out = []
+    for c in area['cells'].values():
+        for t in c['things']:
+            if t.get('grows') or t.get('state') == 'removed' or t.get('fx') or t.get('actor') or not t.get('model'):
+                continue
+            ob = S._obnd(t['base']) if t.get('base') else None
+            r = 0.5 * math.hypot(ob[3] - ob[0], ob[4] - ob[1]) * (t.get('s') or 1.0) if ob else 64.0
+            if t.get('road'):
+                r *= 0.5
+            out.append((t['p'][0], t['p'][1], min(r, 1200.0)))
+    return out
+
+
+def _opts(body):
+    learnt_ = learnt()
+    if learnt_ is None:
+        raise ValueError("Skyforge hasn't learnt the game's towns yet.")
+    world = body.get('world')
+    if not world:
+        raise ValueError('New town works outside: open an exterior.')
+    kit = body.get('kit') or 'farmhouse'
+    if not any(k['id'] == kit for k in town.kits(learnt_, _have)):
+        raise ValueError('Skyforge has not learnt that kit of buildings.')
+    opts = {k: body[k] for k in ('kit', 'size', 'density', 'clutter', 'fences', 'look', 'inn', 'smith', 'roads', 'seed')
+            if k in body}
+    opts['kit'] = kit
+    opts['at'] = [float(body['at'][0]), float(body['at'][1])]
+    opts['seed'] = int(opts.get('seed', 0))
+    if opts.get('look') in (None, 'auto'):
+        opts['look'] = 'snow' if _snowy(world, *opts['at']) else 'plain'
+    return learnt_, world, opts
+
+
+def _work(learnt_, world, opts):
+    with S._lock:
+        stamp = landserve._stamp()
+        area = landserve._area(world, _rect(opts['at'], opts.get('size', 'village')), None)
+        area['obstacles'] = _obstacles(area)
+    if not area['cells']:
+        raise ValueError("There's no ground here to build on.")
+    got = town.plan(learnt_, area, opts, *_helpers())
+    return stamp, area, got
+
+
+def plan(body):
+    """POST /api/town/plan: the layout for a preview (nothing changes): buildings (boxes, doors, roles), roads, the
+    things' positions and what they are, the report."""
+    learnt_, world, opts = _opts(body)
+    _stamp, area, got = _work(learnt_, world, opts)
+    return {'buildings': [{k: b[k] for k in ('role', 'box', 'door', 'front', 'edid', 'p')} for b in got['buildings']],
+            'roads': got['roads'], 'items': [{'p': it['p'][:2], 'what': it['what']} for it in got['items']],
+            'report': got['report'], 'opts': opts,
+            'rect': [area['x0'], area['y0'], area['x1'], area['y1']]}
+
+
+def _cell_for(world, x, y):
+    if world.startswith('+C'):
+        return '%s|%d,%d' % (world, int(x // 4096), int(y // 4096))
+    c = S.GD.grid(S.GD.from_key(world)).get((int(x // 4096), int(y // 4096)))
+    return S.GD.key(c) if c is not None else None
+
+
+def _xtel(fid):
+    """A door ref's XTEL as (door form, [x, y, z, rx, ry, rz]) or None."""
+    GD = S.GD
+    try:
+        i, f = GD.ref_fields(GD.cell_refs[GD.ref_cell[fid]][fid])
+        v = struct.unpack_from('<I6f', f['XTEL'])
+        return GD.to_global(i, v[0]), list(v[1:])
+    except Exception:
+        return None
+
+
+def _shell(game_cell):
+    """The walls of one of the game's interiors to copy: [(base key, p, s)] of its architecture, inner doors and
+    lights; the load door back out (base key, p, the arrival inside as the game has it), and the furnishings'
+    spots (where rooms are)."""
+    import survey
+    GD = S.GD
+    fid = GD.from_key(game_cell)
+    keep, spots, out_door = [], [], None
+    for r in GD.refs(fid):
+        if r['base'] not in GD.forms or not r['pos']:
+            continue
+        entry = GD.cell_refs[fid][r['ref']]
+        if entry[1].flags & 0x800:
+            continue
+        t, _e, _n, m = GD.describe(r['base'])
+        m = survey._norm(m)
+        p = [float(v) for v in list(r['pos']) + list(r['rot'])]
+        if t == 'DOOR':
+            if r['leads']:
+                x = _xtel(r['ref'])
+                outside = x and x[0] in GD.ref_cell and (GD.ref_cell[x[0]] in GD.ext_cells or
+                                                         GD.ref_cell[x[0]] in set(GD.world_persistent.values()))
+                if outside and out_door is None:
+                    back = _xtel(x[0])           # (the outside door's link: where you arrive in here)
+                    out_door = (GD.key(r['base']), p, back[1] if back else None)
+                continue
+            keep.append((GD.key(r['base']), p, r['scale']))
+        elif t in survey.ARCH_TYPES and m.startswith(survey.ARCH_FOLDERS):
+            keep.append((GD.key(r['base']), p, r['scale']))
+        elif t == 'LIGH':
+            keep.append((GD.key(r['base']), p, r['scale']))
+        elif t == 'FURN':
+            spots.append(p[:3])
+    return keep, out_door, spots
+
+
+def _rooms_of(key, spots, arrive, kind, sv):
+    """Points to furnish from, one a room: the arrival first, then furnishings' spots on floors not yet counted."""
+    import furnish
+    import survey
+    if S._FURN['geo'] is None or S._FURN['geo'].gd is not S.GD:
+        S._FURN['geo'] = survey.Geometry(S.GD)
+    things = S.cell(key)['things']
+    P = furnish.Plan(things, S._obnd, lambda b: S.GD.describe(S._base_fid(b))[0], sv, S._FURN['geo'], kind, 'normal', 0)
+    seen, out = set(), []
+    for pt in ([arrive[:3]] if arrive else []) + spots:
+        try:
+            fl = P.find_floor([pt[0], pt[1], pt[2] + 40])
+        except (ValueError, KeyError):
+            continue
+        ox, oy = P.origin
+        cells = {(round((ox + i * furnish.STEP) / 64), round((oy + j * furnish.STEP) / 64), round(h / 64))
+                 for (i, j), h in fl.items()} if isinstance(fl, dict) else set()
+        if len(cells) < 12 or len(cells & seen) > 0.2 * len(cells):
+            continue
+        seen |= cells
+        out.append([pt[0], pt[1], pt[2] + 40])
+        if len(out) >= 5:
+            break
+    return out
+
+
+NAMES = {'inn': 'Inn', 'smith': 'Smithy', 'store': 'Store', 'hall': 'Hall', 'house': 'House'}
+
+
+def make(body):
+    """POST /api/town: Make (one Undo). {name, inside: furnished | shells | none, navmesh, …the layout's options}."""
+    learnt_, world, opts = _opts(body)
+    stamp, area, got = _work(learnt_, world, opts)
+    GD, ED = S.GD, S.ED
+    name = (body.get('name') or '').strip() or 'New Town'
+    inside = body.get('inside', 'furnished')
+    with S._lock:
+        if landserve._stamp() != stamp:             # (something changed while it was worked out: again, as it is now)
+            area = landserve._area(world, _rect(opts['at'], opts.get('size', 'village')), None)
+            area['obstacles'] = _obstacles(area)
+            got = town.plan(learnt_, area, opts, *_helpers())
+        n0 = len(ED.undo)
+        changes = {}
+        for xy, L in got['cells'].items():
+            changes['#' + area['cells'][xy]['cell']] = L
+        for m in got['moves']:
+            changes[m['key']] = dict(S._ref_state(m['key']), p=m['p'])
+        for k in got['remove']:
+            changes[k] = None if k.startswith('+') else dict(S._ref_state(k), removed=True)
+
+        def put(base, p, s=1.0, cell=None):
+            c = cell or _cell_for(world, p[0], p[1])
+            if c is None:
+                return None
+            k = ED.new_key()
+            changes[k] = {'base': base, 'cell': c, 'p': [float(v) for v in p], 's': float(s)}
+            return k
+        sv = S.survey_data()
+        tid = None
+        counts = {}
+        interiors = []
+        for B in got['buildings']:
+            bk = put(B['base'], B['p'])
+            dk = put(B['door']['base'], B['door']['p'])
+            if bk is None or dk is None:
+                continue
+            counts[B['role']] = counts.get(B['role'], 0) + 1
+            if inside == 'none' or not B['interiors']:
+                continue
+            rng = __import__('random').Random(opts['seed'] * 31 + len(interiors))
+            game_cell = rng.choice(B['interiors'])
+            keep, out_door, spots = _shell(game_cell)
+            if not out_door:
+                continue
+            pk = ED.new_place_key()
+            tid = tid or 'T' + pk[2:]
+            label = NAMES.get(B['role'], 'House')
+            nth = counts[B['role']]
+            pname = '%s %s' % (name, label) if B['role'] in ('inn', 'smith') and nth == 1 else '%s %s %d' % (name, label, nth)
+            kind = ((sv or {}).get('places', {}).get(game_cell) or {}).get('kind') or (S._cell_kind(game_cell, sv) if sv else None)
+            changes[pk] = {'kind': 'interior', 'edid': S.edid_from(pname), 'name': pname, 'like': game_cell,
+                           'town': {'id': tid, 'name': name, 'role': B['role'], 'kind': kind, 'door': dk,
+                                    'world': world, 'at': opts['at'], 'from': game_cell, 'building': B['base']}}
+            # (edid_from looks at places already made: this one must count for the next)
+            ED.places[pk] = changes[pk]
+            for base, p, s in keep:
+                if _have(base):
+                    put(base, p, s, pk)
+            ik = put(out_door[0], out_door[1], 1.0, pk)
+            arrive_in = out_door[2] or [out_door[1][0], out_door[1][1], out_door[1][2], 0.0, 0.0, 0.0]
+            fx, fy = B['front'][0], B['front'][1]
+            heading = math.atan2(fx - B['door']['p'][0], fy - B['door']['p'][1]) % (2 * math.pi)
+            changes[dk]['tel'] = {'door': ik, 'p': [float(v) for v in arrive_in]}
+            changes[ik]['tel'] = {'door': dk, 'p': [fx, fy, B['front'][2], 0.0, 0.0, round(heading, 5)]}
+            ox, oy = arrive_in[0] - out_door[1][0], arrive_in[1] - out_door[1][1]
+            ln = math.hypot(ox, oy) or 1.0             # (a step further in: a door's way is kept clear)
+            interiors.append((pk, spots, [arrive_in[0] + ox / ln * 160, arrive_in[1] + oy / ln * 160, arrive_in[2]], kind))
+        for pk, _s, _a, _k in interiors:
+            ED.places.pop(pk, None)         # (put back by apply, with its undo)
+        for it in got['items']:
+            put(it['base'], it['p'], it.get('s', 1.0))
+        label = 'New town: %s (%d buildings)' % (name, len(got['buildings']))
+        got['report']['navmesh_moved'] = S.nav_follow_ground(changes)
+        ED.apply(label, changes)
+        furnished, fails = 0, []
+        if inside == 'furnished' and sv is not None:
+            for pk, spots, arrive, kind in interiors:
+                if not kind:
+                    continue
+                for pt in _rooms_of(pk, spots, arrive, kind, sv):
+                    try:
+                        S.furnish_room({'cell': pk, 'point': pt, 'kind': kind, 'fullness': 'normal',
+                                        'seed': opts['seed'] + furnished})
+                        furnished += 1
+                    except (ValueError, KeyError) as e:
+                        fails.append(str(e))
+        nav = None
+        if body.get('navmesh'):
+            nav = {}
+            try:
+                c = _cell_for(world, *opts['at'])
+                r = S.navmesh_generate({'cell': c, 'around': True, 'replace': True})
+                nav['outside'] = r.get('stats') or r.get('why') or 'previewed'
+            except (ValueError, KeyError) as e:
+                nav['outside'] = str(e)
+            for pk, _s, _a, _k in interiors:
+                try:
+                    S.navmesh_generate({'cell': pk})
+                except (ValueError, KeyError):
+                    pass
+        ED.merge_last(len(ED.undo) - n0, label)
+        S.keep_recovery()
+        rep = dict(got['report'], interiors=len(interiors), rooms_furnished=furnished, navmesh=nav)
+        return {'report': rep, 'label': label, 'edits': ED.summary(), 'town': tid,
+                'interiors': [pk for pk, _s, _a, _k in interiors]}
+
+
+def towns_here(q):
+    """GET /api/town/here?world=&x=&y=: the towns made with New town whose middle is within 3 cells (for Populate)."""
+    out = {}
+    x, y = float(q.get('x', 0)), float(q.get('y', 0))
+    for k, pl in S.ED.places.items():
+        t = pl.get('town') if isinstance(pl, dict) else None
+        if not t or (q.get('world') and t.get('world') != q['world']):
+            continue
+        if math.hypot(t['at'][0] - x, t['at'][1] - y) > 3 * 4096:
+            continue
+        T = out.setdefault(t['id'], {'id': t['id'], 'name': t['name'], 'places': []})
+        T['places'].append(k)
+    return {'towns': list(out.values())}
+
+
+def _populate(fn):
+    def run(body):
+        import populate
+        populate.S = S
+        return getattr(populate, fn)(body)
+    return run
+
+
+def _populate_get(fn):
+    def run(q):
+        import populate
+        populate.S = S
+        return getattr(populate, fn)(q)
+    return run
+
+
+GET = {'/api/town': status, '/api/town/learn': learn_status, '/api/town/here': towns_here,
+       '/api/populate': _populate_get('status')}
+FREE = {'/api/town/learn': learn_start, '/api/town/plan': plan, '/api/town': make,
+        '/api/populate': _populate('make')}

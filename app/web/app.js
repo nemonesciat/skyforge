@@ -240,15 +240,18 @@ async function recoveryTake(id, keep){
 }
 
 function unsavedWorkHtml(){
-  const list = (S.state && S.state.recoveries) || [];
-  if (!list.length) return '';
+  const all = (S.state && S.state.recoveries) || [];
+  const list = all.filter(r => !r.thrown), thrown = all.filter(r => r.thrown);
+  if (!all.length) return '';
   const when = t => new Date(t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
-  return `<h4>Unsaved work</h4><div class="wun-list">` + list.slice(0, 4).map(r =>
-    `<div class="wun-row" data-rid="${esc(r.id)}"><span class="wun-what">${icon('warn')}<span><b>${esc(r.plugin || 'No plugin yet')}</b>` +
-    `<small>${r.changed} changed, ${r.new} new · ${when(r.when)}${r.last ? ' · when Skyforge last closed' : ''}</small></span></span>` +
-    `<button class="primary" data-take="1" title="Open what it belongs to and put the work back (one Undo)">Get it back</button>` +
-    `<button data-take="0" title="Throw it away (a copy stays in Skyforge's backups folder)">${icon('x')}</button></div>`).join('') +
-    (list.length > 4 ? `<small class="wun-more">${list.length - 4} older copies too: the newest first</small>` : '') + `</div>`;
+  const row = r => `<div class="wun-row${r.thrown ? ' wun-thrown' : ''}" data-rid="${esc(r.id)}"><span class="wun-what">${icon(r.thrown ? 'trash' : 'warn')}<span><b>${esc(r.plugin || 'No plugin yet')}</b>` +
+    `<small>${r.changed} changed, ${r.new} new · ${when(r.when)}${r.last ? ' · when Skyforge last closed' : r.thrown ? ' · thrown away' : ''}</small></span></span>` +
+    `<button class="${r.thrown ? '' : 'primary'}" data-take="1" title="Open what it belongs to and put the work back (one Undo)">Get it back</button>` +
+    (r.thrown ? '' : `<button data-take="0" title="Throw it away (it can still be got back here for ${14} days)">${icon('x')}</button>`) + `</div>`;
+  return (list.length ? `<h4>Unsaved work</h4><div class="wun-list">` + list.slice(0, 4).map(row).join('') +
+    (list.length > 4 ? `<small class="wun-more">${list.length - 4} older copies too: the newest first</small>` : '') + `</div>` : '') +
+    (thrown.length ? `<details class="wun-gone"><summary>Thrown away lately (${thrown.length})</summary><div class="wun-list">` +
+      thrown.slice(0, 6).map(row).join('') + `</div></details>` : '');
 }
 async function afterLoad(){
   const [tree, worlds] = await Promise.all([get('/api/objects'), get('/api/worlds')]);

@@ -425,6 +425,14 @@ def test_game_settings_change_in_place():
         sk = open(os.path.join(out, 'Skyrim.ini'), encoding='utf-8').read().split('\n')
         assert sk.index('fDefaultWorldFOV=85') == sk.index('bAllowScreenshot=1') + 1
         assert len(os.listdir(os.path.join(out, 'backups', 'ini'))) == 2
+        # (Put back: the files as they were before that save; the ones put back over kept too)
+        ls = gamesettings.read()['last_saved']
+        assert ls and ls['files'] == ['Skyrim.ini', 'SkyrimPrefs.ini'], ls
+        gamesettings.put_back()
+        prefs = open(os.path.join(out, 'SkyrimPrefs.ini'), encoding='utf-8').read()
+        assert 'fShadowDistance=10000.0000' in prefs and 'bInvertYValues=0' in prefs
+        assert 'fDefaultWorldFOV' not in open(os.path.join(out, 'Skyrim.ini'), encoding='utf-8').read()
+        assert sum(1 for n in os.listdir(os.path.join(out, 'backups', 'ini')) if 'before put back' in n) == 2
     finally:
         gamesettings.folder, gamesettings.busy_reason = folder, busy
 
@@ -2236,8 +2244,14 @@ def test_unsaved_work():
     # (throw it away: into backups as -thrown)
     server.ED = edits.Edits()
     server.recovery_take({'id': left[0], 'keep': False})
-    assert not server.recoveries() and any(n.endswith('-thrown.json') for n in os.listdir(home.BACKUPS))
+    assert not [r for r in server.recoveries() if not r['thrown']] and any(n.endswith('-thrown.json') for n in os.listdir(home.BACKUPS))
     assert not any(n == left[0] for n in os.listdir(home.BACKUPS))
+    # (thrown away by mistake: still listed, and got back from there)
+    gone = [r for r in server.recoveries() if r['thrown']]
+    assert len(gone) == 1, gone
+    server.recovery_take({'id': gone[0]['id'], 'keep': True, 'here': True})
+    assert len(server.ED.new) == gone[0]['new'] and not [r for r in server.recoveries() if r['thrown']], (len(server.ED.new), gone, server.recoveries())
+    server.ED = edits.Edits()
     # (last time's copy of another plugin: set aside before the load (which writes a copy of its own), under the
     # name the page asks for next; once in the page it came back as nothing found)
     server.NEW_NAME = 'Mine.esp'

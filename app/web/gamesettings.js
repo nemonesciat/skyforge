@@ -42,7 +42,18 @@ async function skyrimSettings(){
       }).join('')).join('') || '<div class="empty-note">Nothing found</div>';
     box.innerHTML = `<div class="gs-tabs">${tabs.map(t => `<button class="${t === tab ? 'on' : ''}" data-tab="${esc(t)}">${esc(t)}</button>`).join('')}</div>` +
       `<div class="gs-body">${rows}</div>` +
-      `<div class="gs-foot">${data.busy ? `<span class="gs-busy">${icon('warn')} ${esc(data.busy)}</span>` : `<span class="note">Backups kept in backups\\ini</span>`}<span class="gs-count">${changes.size ? changes.size + ' to save' : ''}</span></div>`;
+      `<div class="gs-foot">${data.busy ? `<span class="gs-busy">${icon('warn')} ${esc(data.busy)}</span>` : `<span class="note">Backups kept in backups\\ini</span>`}` +
+      (data.last_saved && !data.busy ? `<button class="gs-putback" title="Skyrim's settings files as they were before Skyforge last saved them (${esc(data.last_saved.when)}); the files as they are now are kept in backups too">${icon('undo')} Put back the last save</button>` : '') +
+      `<span class="gs-count">${changes.size ? changes.size + ' to save' : ''}</span></div>`;
+    const pb = box.querySelector('.gs-putback');
+    if (pb) pb.onclick = async () => {
+      if (!(await ask('Put back the last save', `Skyrim's ${data.last_saved.files.join(' and ')} go back to how they were before Skyforge saved them on ${data.last_saved.when.replace(/ (\d\d)(\d\d)\d\d$/, ' at $1:$2')}. The files as they are now are kept in backups.`, 'Put back', 'Cancel'))) return;
+      const r = await post('/api/gamesettings/putback', {});
+      if (r.error) return fail(r.error);
+      toast('Put back as they were before the last save: ' + r.files.join(', '), 'ok', 6000);
+      box.closest('.dlg-back') && box.closest('.dlg').querySelector('.dlg-f button').click();
+      skyrimSettings();
+    };
     for (const b of box.querySelectorAll('[data-tab]')) b.onclick = () => { tab = b.dataset.tab; localStorage.setItem('skyforge-gs-tab', tab); draw(); };
     box.querySelectorAll('.gs-row').forEach(row => {
       const it = cur[+row.dataset.i];

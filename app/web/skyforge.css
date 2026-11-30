@@ -1129,3 +1129,14 @@ table.ver td.win{font-weight:600}
 .csheet.cs-docked .cs-tabs{overflow-x:auto;scrollbar-width:thin}
 .csheet.cs-docked .cs-tab>span{display:none}
 .csheet.cs-docked .cs-tab{flex:none;padding-left:8px;padding-right:8px}
+
+/* ways back (safety.js, gamesettings.js, the start card) */
+#st-hidden{display:inline-flex;align-items:center;gap:4px;color:var(--warn);cursor:pointer;white-space:nowrap}
+#st-hidden .ico{width:13px;height:13px}
+#st-hidden a{color:var(--accent);text-decoration:underline}
+.gs-putback{flex:none;padding:2px 9px;font-size:12px;display:inline-flex;align-items:center;gap:5px}
+.wun-gone{margin-top:6px}
+.wun-gone>summary{cursor:pointer;color:var(--muted);font-size:11.5px;padding:2px 0}
+.wun-gone .wun-list{margin-top:4px}
+.wun-row.wun-thrown{opacity:.85}
+.wun-row.wun-thrown .wun-what .ico{color:var(--muted)}

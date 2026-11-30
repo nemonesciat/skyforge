@@ -1406,6 +1406,8 @@ def _bring_back(d, label):
 # brought back, '-thrown' ones thrown away: neither is listed). Each remembers what was loaded, so Get it back opens
 # that first (the plugins, the active file, or a new plugin not saved yet), then puts the work back as one Undo.
 _SET_ASIDE = re.compile(r'^recovery-\d{8}-\d{6}(-\d+)?\.json$')
+_THROWN = re.compile(r'^recovery-\d{8}-\d{6}(-\d+)?-thrown\.json$')
+THROWN_DAYS = 14            # (thrown-away copies still offered back this long: a click can be a mistake)
 _REC_SEEN = {}
 
 
@@ -1452,15 +1454,37 @@ def recoveries(limit=12):
     for n in names:
         s = _recovery_summary(os.path.join(home.BACKUPS, n))
         if s and s['changed'] + s['new']:
-            out.append(dict(s, id=n, last=False))
+            out.append(dict(s, id=n, last=False, thrown=False))
     out.sort(key=lambda r: -r['when'])
-    return [{k: r[k] for k in ('id', 'when', 'plugin', 'changed', 'new', 'last')} for r in out[:limit]]
+    out = out[:limit]
+    # (thrown away lately: still there to get back, listed after, never thrown "further")
+    try:
+        thrown = [n for n in os.listdir(home.BACKUPS) if _THROWN.match(n)]
+    except OSError:
+        thrown = []
+    old = time.time() - THROWN_DAYS * 86400
+    gone = []
+    for n in thrown:
+        p = os.path.join(home.BACKUPS, n)
+        try:
+            if os.path.getmtime(p) < old:
+                continue
+        except OSError:
+            continue
+        s = _recovery_summary(p)
+        if s and s['changed'] + s['new']:
+            gone.append(dict(s, id=n, last=False, thrown=True))
+    gone.sort(key=lambda r: -r['when'])
+    out += gone[:limit]
+    for r in out:
+        r.setdefault('thrown', False)
+    return [{k: r[k] for k in ('id', 'when', 'plugin', 'changed', 'new', 'last', 'thrown')} for r in out]
 
 
 def _recovery_path(rid):
     if rid == 'recovery.json':
         return RECOVERY
-    if not isinstance(rid, str) or not _SET_ASIDE.match(rid):
+    if not isinstance(rid, str) or not (_SET_ASIDE.match(rid) or _THROWN.match(rid)):
         raise ValueError('That copy of unsaved work isn\'t one of Skyforge\'s.')
     p = os.path.join(home.BACKUPS, rid)
     if not os.path.isfile(p):
@@ -1502,7 +1526,8 @@ def recovery_take(body):
     rid = body.get('id')
     path = _recovery_path(rid)
     if not body.get('keep'):
-        os.replace(path, _aside_name('-thrown'))
+        if not _THROWN.match(rid or ''):           # (thrown away already: it stays as it is)
+            os.replace(path, _aside_name('-thrown'))
         if rid == 'recovery.json':
             _recovery_waiting[0] = False
         return {'edits': ED.summary(), 'recoveries': recoveries()}
@@ -5958,9 +5983,9 @@ class Handler(BaseHTTPRequestHandler):
                 if got is not None:
                     keep_recovery()
                     return self.send(got, code=400 if got.get('error') and got['error'] != 'exists' else 200)
-                if u.path == '/api/gamesettings':
+                if u.path in ('/api/gamesettings', '/api/gamesettings/putback'):
                     try:
-                        return self.send(gamesettings.write(body))
+                        return self.send(gamesettings.write(body) if u.path == '/api/gamesettings' else gamesettings.put_back())
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/play':

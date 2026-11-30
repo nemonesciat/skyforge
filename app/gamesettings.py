@@ -147,7 +147,55 @@ def read():
             items.append(dict(extra, file=fname, section=sec, key=key, label=label, kind=kind, tip=tip,
                               value=v if v is not None else default, missing=v is None))
         known.append({'group': group, 'items': items})
-    return {'files': files, 'known': known, 'busy': busy_reason(), 'folder': folder()}
+    return {'files': files, 'known': known, 'busy': busy_reason(), 'folder': folder(), 'last_saved': last_saved()}
+
+
+# ---------- Put back: the files as they were before the last save (the owner, 29 Nov 2026: whatever's done by
+# accident has a way back by hand) ----------
+_BACKUP = re.compile(r'^(\d{4}-\d\d-\d\d \d{6}) (.+\.ini)$', re.I)
+
+
+def last_saved():
+    """The backups the last save made: {when: 'YYYY-MM-DD HHMMSS', files: [name…]}, or None."""
+    keep = os.path.join(home.BACKUPS, 'ini')
+    try:
+        names = os.listdir(keep)
+    except OSError:
+        return None
+    by = {}
+    for n in names:
+        m = _BACKUP.match(n)
+        if m and m.group(2) in FILES:
+            by.setdefault(m.group(1), []).append(m.group(2))
+    if not by:
+        return None
+    when = max(by)
+    return {'when': when, 'files': sorted(by[when])}
+
+
+def put_back():
+    """Each file the last save changed put back as it was before it (the file as it is now kept in backups/ini first,
+    as '<time> <name> (before put back)'). {when, files}."""
+    why = busy_reason()
+    if why:
+        raise ValueError(why)
+    ls = last_saved()
+    if not ls:
+        raise ValueError('Skyforge hasn\'t saved Skyrim\'s settings yet: there\'s nothing to put back.')
+    keep = os.path.join(home.BACKUPS, 'ini')
+    stamp = time.strftime('%Y-%m-%d %H%M%S')
+    for name in ls['files']:
+        path = os.path.join(folder(), name)
+        if os.path.exists(path):
+            shutil.copy2(path, os.path.join(keep, '%s %s (before put back)' % (stamp, name)))
+        src = os.path.join(keep, '%s %s' % (ls['when'], name))
+        with open(src, 'rb') as fh:
+            data = fh.read()
+        tmp = path + '.skyforge-tmp'
+        with open(tmp, 'wb') as fh:
+            fh.write(data)
+        os.replace(tmp, path)
+    return ls
 
 
 def _fmt(old, new):

@@ -731,7 +731,7 @@ def _put(path, **k):
 
 def _load(job):
     import gamedata
-    gd = gamedata.GameData(job['data'], job['plugins'])
+    gd = gamedata.GameData(job['data'], gamedata.job_plugins(job['plugins'], job.get('skip')))   # (never the one being made)
     if job.get('mo2'):
         import datafolders
         gd.view = datafolders.reopen(job['mo2'])   # (an MO2 profile, or extra folders)

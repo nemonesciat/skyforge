@@ -563,6 +563,46 @@ def oldmod_start(body):
     return {'state': 'running', 'done': 0, 'total': 0, 'what': 'Reading the mod'}
 
 
+def _stop_helpers():
+    """Skyforge's own background helpers (survey, dungeon learner and provers, land and town learners) stopped, each
+    with whatever it started (the survey runs shares of its own): Save's last resort when the plugin is still held.
+    They start again when next needed. Returns how many were running."""
+    procs = [_SURVEY.get('proc'), _DUN.get('proc')] + list(_DUN.get('prover') or [])
+    for mod in ('landserve', 'townserve'):
+        m = sys.modules.get(mod)
+        if m is not None and getattr(m, '_LEARN', None):
+            procs.append(m._LEARN.get('proc'))
+    n = 0
+    for p in procs:
+        if p is None or p.poll() is not None:
+            continue
+        n += 1
+        try:
+            if os.name == 'nt':
+                subprocess.run(['taskkill', '/PID', str(p.pid), '/T', '/F'], capture_output=True, timeout=15,
+                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            else:
+                p.terminate()
+            p.wait(10)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    _DUN['prover'] = None
+    if n:
+        print('Save: stopped %d background helper%s holding the plugin' % (n, '' if n == 1 else 's'), flush=True)
+    return n
+
+
+def _finish(w):
+    """A Writer's finish(); if the plugin is held open, Skyforge's own helpers stopped (they once were the holders:
+    testers, 30 Nov 2026) and once more. Else the message stands: another program has it."""
+    try:
+        return w.finish()
+    except espwrite.CantSave as e:
+        if 'held open' not in str(e) or not _stop_helpers():
+            raise
+        return w.finish()
+
+
 def oldmod_stop():
     p = _OLDMOD['proc']
     if p is not None and p.poll() is None:
@@ -1730,7 +1770,7 @@ def save(body):
         GD.plugins[GD.names.index(low)].close()
     if new_mod:
         mo2.new_mod_folder(LOADOUT, name)
-    got = w.finish()
+    got = _finish(w)
     got['meshes'], mesh_warn = madeforms.write_meshes(ED.records, data_dir)
     if mesh_warn:
         got['warnings'] = list(got.get('warnings') or []) + mesh_warn

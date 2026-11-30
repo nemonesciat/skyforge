@@ -3802,6 +3802,82 @@ def own_rel(p, base):
     return os.path.relpath(p, base).replace('\\', '/')
 
 
+def test_save_past_own_helpers():
+    """Save replaces a plugin that one of Skyforge's own background helpers holds open (testers, 30 Nov 2026: "held
+    open by another program" with nothing else running): the helper is stopped and the Save goes through; the
+    helpers' jobs never open the plugin being made; a plugin held by something else still says so and changes
+    nothing. All in a temp folder, never Data."""
+    import subprocess
+    import sys as _sys
+    import tempfile
+    import time as _time
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    keep = home.BACKUPS, dict(server._SURVEY)
+    home.BACKUPS = os.path.join(out, 'backups')
+    holder = None
+    try:
+        # (a plugin of our own in the temp folder: one thing placed)
+        chair = g.key(next(f for f in g.forms if g.edid(f) == 'CommonChair01'))
+        inn = g.key(next(c for c in g.interiors if g.edid(c) == 'RiverwoodSleepingGiantInn'))
+        ed = edits.Edits()
+        ed.apply('Place', {ed.new_key(): {'base': chair, 'cell': inn, 'p': [0, 0, 0, 0, 0, 0], 's': 1.0}})
+        espwrite.Writer(g, ed, 'HeldOpen.esp', out).write()
+        path = os.path.join(out, 'HeldOpen.esp')
+        # (the helpers' list leaves it out)
+        assert gamedata.job_plugins([r'C:\x\Skyrim.esm', path], 'heldopen.ESP') == [r'C:\x\Skyrim.esm']
+        # (a "helper" holding it open, as survey.py and the provers did)
+        code = 'import time,sys; f=open(sys.argv[1],"rb"); time.sleep(120)'
+        holder = subprocess.Popen([_sys.executable, '-c', code, path])
+        _time.sleep(1.0)
+        server._SURVEY['proc'] = holder
+        ed2 = edits.Edits()
+        ed2.apply('Place', {ed2.new_key(): {'base': chair, 'cell': inn, 'p': [50, 0, 0, 0, 0, 0], 's': 1.0}})
+        g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [path])
+        w = espwrite.Writer(g2, ed2, 'HeldOpen.esp', out)
+        w.build()
+        g2.plugins[-1].close()
+        t0 = _time.time()
+        server._finish(w)
+        assert holder.poll() is not None, 'the helper was stopped'
+        assert _time.time() - t0 < 30
+        for p in g2.plugins:
+            p.close()
+        g3 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [path])
+        mine = [x for x in g3.refs(g3.from_key(inn)) if x['ref'] >> 24 == len(g3.plugins) - 1]
+        assert len(mine) == 2, len(mine)
+        for p in g3.plugins:
+            p.close()
+        # (held by something that isn't ours: the message, the file as it was)
+        other = subprocess.Popen([_sys.executable, '-c', code, path])
+        _time.sleep(1.0)
+        server._SURVEY['proc'] = None
+        before = open(path, 'rb').read()
+        g4 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [path])
+        w = espwrite.Writer(g4, ed2, 'HeldOpen.esp', out)
+        w.build()
+        g4.plugins[-1].close()
+        try:
+            server._finish(w)
+            raise AssertionError('saved over a file another program holds')
+        except espwrite.CantSave as e:
+            assert 'held open' in str(e)
+        finally:
+            other.kill(); other.wait(10)
+            for p in g4.plugins:
+                p.close()
+        assert open(path, 'rb').read() == before and not os.path.exists(path + '.skyforge-tmp')
+    finally:
+        if holder and holder.poll() is None:
+            holder.kill()
+        home.BACKUPS = keep[0]
+        server._SURVEY.clear(); server._SURVEY.update(keep[1])
+
+
 def test_archives_and_seq_as_the_game():
     """As SkyrimSE.exe does it (docs/exe-research.md): archives are the ini's sResourceArchiveList and List2
     (SkyrimCustom.ini winning over Skyrim.ini, else the built-in list), Update.bsa, then each plugin's '<plugin>.bsa'

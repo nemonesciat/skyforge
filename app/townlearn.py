@@ -692,7 +692,7 @@ def main(job_path):
     try:
         put(status, state='running', done=0, total=0, what='Reading the plugins')
         import gamedata
-        gd = gamedata.GameData(job['data'], job['plugins'])
+        gd = gamedata.GameData(job['data'], gamedata.job_plugins(job['plugins'], job.get('skip')))   # (never the one being made)
         if job.get('mo2'):
             import datafolders
             gd.view = datafolders.reopen(job['mo2'])

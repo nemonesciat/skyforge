@@ -164,6 +164,15 @@ BUILTIN_ARCHIVES = ('Skyrim - Misc.bsa, Skyrim - Shaders.bsa, Skyrim - Textures.
                     'Skyrim - Sounds.bsa, MarketplaceTextures.bsa, Skyrim - Patch.bsa')
 
 
+def job_plugins(paths, skip=None):
+    """The plugins a background helper (survey, dungeon learner and provers, land and town learners) opens: all but
+    the one being made. They used to open it too, only not learn from it, and kept it open while they ran, so Save
+    couldn't replace it ("held open by another program": testers, 30 Nov 2026). Their cache names leave it out too."""
+    if not skip:
+        return list(paths)
+    return [p for p in paths if os.path.basename(p).lower() != skip.lower()]
+
+
 def seq_name(plugin):
     """A plugin's SEQ file name as the game and the CK look for it: the name cut at its FIRST dot ('My.Mod.esp' ->
     'My.seq'), not its last (docs/exe-research.md)."""

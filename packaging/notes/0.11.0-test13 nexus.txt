@@ -1,0 +1,8 @@
+[b]Skyforge 0.11.0-test13[/b]
+
+[b]Fixed[/b]
+[list]
+[*]In the walled cities (Whiterun, Solitude, Windhelm, Riften, Markarth) the error "hide.filter is not a function" kept coming up: the draw-call count read the city ground's hidden quarters the wrong way.
+[/list]
+
+Everything else is as in test12.

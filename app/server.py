@@ -201,7 +201,8 @@ def source_choice():
 
 def set_source(choice, folders=None):
     """choice: an MO2 profile {folder, profile}, or None for Data. folders: {list, write} instead, for Data with extra
-    folders: each new one checked (datafolders.check: laid out as Data, not inside another), refused with why."""
+    folders: each new one checked (datafolders.check: laid out as Data, not inside another), refused with why; an
+    empty list: Data alone."""
     s = _settings()
     kept = _saved_folders()
     if folders is not None:
@@ -222,7 +223,11 @@ def set_source(choice, folders=None):
         if write and os.path.normcase(os.path.normpath(write)) not in \
                 {os.path.normcase(x) for x in lst + ([data_dir] if data_dir else [])}:
             write = None
-        s['folders'] = {'list': lst, 'write': os.path.normpath(write) if write else None, 'on': True}
+        # (File › Data › Data folders: a list emptied there is Skyrim's Data folder alone, nothing kept)
+        if lst:
+            s['folders'] = {'list': lst, 'write': os.path.normpath(write) if write else None, 'on': True}
+        else:
+            s.pop('folders', None)
         s.pop('mo2', None)
     else:
         if choice:
@@ -6495,11 +6500,11 @@ class Handler(BaseHTTPRequestHandler):
                                               voices='fuz' if body.get('voices') == 'fuz' else 'wav',
                                               game_dir=os.path.dirname(GD.data_dir), script_dirs=more))
             if u.path == '/api/folders/check':
-                # (File > Data > Folders: may this folder be added? {path, others}; only folders typed there are read)
+                # (File > Data > Data folders: may this folder be added? {path, others}; only folders typed there are read)
                 others = [x for x in body.get('others') or [] if isinstance(x, str)]
                 return self.send(datafolders.check(body.get('path') or '', gamedata.find_data_dir(), others))
             if u.path == '/api/folders/pick':
-                # (Folders… › Add: the system's own folder dialog, then the same check; {none: true} when there's no
+                # (Data folders › Append… or Insert above…: the system's own folder dialog, then the same check; {none: true} when there's no
                 # dialog to show here, so the path is typed instead)
                 start = body.get('start') if isinstance(body.get('start'), str) and os.path.isdir(body.get('start')) else ''
                 got = hostos.pick_folder('Add a data folder', start)

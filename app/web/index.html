@@ -126,17 +126,36 @@
 
 <div class="modal" id="data-modal">
   <div class="dialog">
-    <h3>Data</h3>
-    <div class="data-from"><span>Load from</span><select id="data-src"></select><span class="note" id="data-src-note"></span><button id="data-folders" class="dfo-open off" title="The folders laid over Data, in order: add, remove, reorder, and mark where new plugins go">Folders…</button></div>
-    <div class="cols">
+    <h3 title="Drag to move">Data</h3>
+    <div class="data-tabs" role="tablist">
+      <button data-t="plugins" class="on" role="tab">Plugins</button>
+      <button data-t="folders" role="tab" title="Folders laid over Skyrim's Data folder, in order: a later one wins (as OpenMW's Data Directories)">Data folders</button>
+      <span class="data-from"><span>Load from</span><select id="data-src"></select><span class="note" id="data-src-note"></span></span>
+    </div>
+    <div class="data-pane cols" id="data-p-plugins">
       <div class="list" id="data-list"></div>
       <div class="side" id="data-side"><div class="empty-note">Select a file to see its details</div></div>
+    </div>
+    <div class="data-pane dfo" id="data-p-folders">
+      <div class="dfo-main"><div class="dfo-list" tabindex="0"></div>
+        <div class="dfo-side">
+          <button class="dfo-addb" title="Choose a folder laid out like Data (plugins, meshes, textures… at its top); it goes last, so its files win">Append…</button>
+          <button class="dfo-ins" title="Choose a folder to go just above the selected one: the selected one wins over it">Insert above…</button>
+          <button class="dfo-up" title="Earlier: the folders after it win over it (Alt+↑; or drag)">Move up</button>
+          <button class="dfo-dn" title="Later: it wins over the folders before it (Alt+↓; or drag)">Move down</button>
+          <button class="dfo-x" title="Take it out of the list (nothing on disk is touched; Del)">Remove</button>
+          <span class="dfo-gap"></span>
+          <button class="dfo-mark" title="New plugins are saved in this folder (Data unless you choose another)">New plugins here</button>
+        </div>
+      </div>
+      <div class="dfo-paste"><span>Path</span><input class="dlg-in" placeholder="paste a folder's path and press Enter to append it" spellcheck="false" data-noenter></div>
+      <div class="dfo-msg"></div>
     </div>
     <div class="foot">
       <button id="data-activate">Set as Active File</button>
       <button id="data-noactive">No Active File</button>
       <button id="data-new" title="Load the ticked files with a new, empty plugin as the active file">New Plugin…</button>
-      <span class="sp">Tick the files to load. Edits go into the active file.</span>
+      <span class="sp" id="data-foot-note">Tick the files to load. Edits go into the active file.</span>
       <button id="data-cancel">Cancel</button>
       <button class="primary" id="data-ok">OK</button>
     </div>

@@ -119,6 +119,12 @@ def test_data_folders():
         server.set_source(None)                         # (back to Data alone: the list is kept for next time)
         assert server.source_choice() is None and server._saved_folders()['list'] == [a, b, w]
         assert server.source_summary()['saved_folders'] == {'list': [a, b, w], 'write': w}
+        # (the Data folders tab: adding turns them on by itself, emptying the list is Data alone, nothing kept)
+        server.set_source(None, {'list': [a], 'write': None})
+        assert server.source_choice() == {'folders': [a], 'write': None}
+        server.set_source(None, {'list': [], 'write': a})
+        assert server.source_choice() is None and server._saved_folders() == {'list': [], 'write': None, 'on': False}
+        assert server.current_loadout() is None
         server.set_source(None, {'list': [a, b, w], 'write': w})
         # Save: a new plugin into the marked folder, nothing into Data
         before = set(os.listdir(data))

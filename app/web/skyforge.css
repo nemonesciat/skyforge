@@ -734,37 +734,51 @@ table.ver td.win{font-weight:600}
 .np-kind{display:flex;flex-direction:column;gap:6px;margin:2px 0 10px}
 .np-kind label{display:flex;align-items:baseline;gap:6px}
 .act-new{font-style:normal;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--gold);margin-left:4px}
-/* File > Data's "Load from" (Skyrim's Data folder or an MO2 profile) */
-.data-from{display:flex;align-items:center;gap:10px;padding:8px 16px;border-bottom:1px solid var(--line);font-size:12.5px}
-.data-from > span:first-child{color:var(--muted)}
-.data-from select{min-width:280px;max-width:420px}
-.data-from .note{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.data-from .dfo-open{flex:none}
-.data-from .dfo-open.off{visibility:hidden}
-/* File > Data > Folders… (extra data folders, as OpenMW's data= lines): Data first, then the folders, later ones winning */
-.dfo-main{display:flex;gap:10px;align-items:stretch}
-.dfo-list{flex:1;min-width:0;height:260px;overflow:auto;background:var(--bg);border:1px solid var(--line2);border-radius:2px;outline:0;font-size:12.5px;user-select:none}
+/* File > Data: two tabs (Plugins, Data folders) as OpenMW's Data Files, "Load from" at the right of the tab row */
+.dialog h3{cursor:move;user-select:none}
+.data-tabs{flex:none;display:flex;align-items:stretch;gap:0;min-height:34px;padding:0 8px 0 10px;background:var(--panel2);border-bottom:1px solid var(--line)}
+.data-tabs [data-t]{background:none;border:none;border-bottom:2px solid transparent;border-radius:0;padding:6px 14px 5px;font-size:12.5px;color:var(--muted)}
+.data-tabs [data-t]:hover{color:var(--text)}
+.data-tabs [data-t].on{color:var(--text);border-bottom-color:var(--gold)}
+.data-from{flex:1;min-width:0;display:flex;align-items:center;justify-content:flex-end;gap:10px;font-size:12.5px;padding-left:16px}
+.data-from > span:first-child{color:var(--muted);flex:none}
+.data-from select{flex:none;width:300px}
+.data-from .note{flex:0 1 auto;min-width:0;max-width:360px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;order:-1}
+.dialog .data-pane:not(.on){display:none}
+.dialog .foot .sp{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#data-modal.t-folders #data-activate,#data-modal.t-folders #data-noactive,#data-modal.t-folders #data-new{visibility:hidden}
+.dfo-tag{margin-left:6px}
+/* File > Data > Data folders (extra data folders, as OpenMW's Data Directories): Data first, then the folders, later ones winning */
+#data-p-folders{flex:1;min-height:0;flex-direction:column;padding:12px 16px 6px}
+#data-p-folders.on{display:flex}
+.dfo-main{flex:1;min-height:0;display:flex;gap:10px;align-items:stretch}
+.dfo-list{flex:1;min-width:0;overflow:auto;position:relative;background:var(--bg);border:1px solid var(--line2);border-radius:2px;outline:0;font-size:12.5px;user-select:none}
 .dfo-list:focus .dfo-row.sel{background:var(--accent);color:#fff}
-.dfo-row{display:grid;grid-template-columns:28px minmax(80px,150px) 1fr 80px;gap:8px;align-items:center;padding:2px 6px;cursor:default;white-space:nowrap}
+.dfo-row{display:grid;grid-template-columns:16px 22px minmax(80px,170px) 1fr 120px 82px;gap:8px;align-items:center;padding:3px 6px;cursor:default;white-space:nowrap}
 .dfo-row>span{overflow:hidden;text-overflow:ellipsis}
-.dfo-row.head{position:sticky;top:0;background:var(--panel2);border-bottom:1px solid var(--line2);color:var(--muted);font-size:11.5px;padding:3px 6px}
+.dfo-row.head{position:sticky;top:0;z-index:1;background:var(--panel2);border-bottom:1px solid var(--line2);color:var(--muted);font-size:11.5px;padding:3px 6px}
 .dfo-row.sel{background:var(--panel2)}
-.dfo-row.gone .dfo-path{color:var(--red)}
+.dfo-row.off{background:color-mix(in srgb,var(--gold) 16%,transparent)}
+.dfo-row.off .dfo-c{color:var(--gold)}
+.dfo-row.gone .dfo-path,.dfo-row.gone .dfo-name{color:var(--red)}
+.dfo-g{display:flex;color:var(--muted);cursor:grab}
+.dfo-g .ico{width:13px;height:13px}
+.dfo-list.locked{opacity:.6}
 .dfo-n{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
-.dfo-row.sel .dfo-n,.dfo-row.sel .dfo-path{color:inherit;opacity:.85}
+.dfo-c{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.dfo-row.sel .dfo-n,.dfo-row.sel .dfo-path,.dfo-row.sel .dfo-c{color:inherit;opacity:.85}
 .dfo-path{color:var(--muted)}
 .dfo-w{font-size:11px;color:var(--accent2);text-align:right}
 .dfo-list:focus .dfo-row.sel .dfo-w{color:#fff}
-.dfo-side{display:flex;flex-direction:column;gap:5px;width:136px}
+.dfo-side{display:flex;flex-direction:column;gap:5px;width:136px;flex:none}
 .dfo-side button{border-radius:2px;text-align:left;padding:4px 10px}
 .dfo-side button:disabled{opacity:.45;cursor:default}
 .dfo-gap{flex:1}
-.dfo-paste{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12.5px;color:var(--muted)}
+.dfo-paste{flex:none;display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12.5px;color:var(--muted)}
 .dfo-paste input{flex:1;min-width:0;border-radius:2px}
-.dfo-msg{min-height:30px;margin:6px 0 0;font-size:12.5px}
+.dfo-msg{flex:none;height:34px;overflow:hidden;margin:6px 0 0;font-size:12.5px;line-height:1.4}
 .dfo-msg.bad{color:var(--red)}
 .dfo-msg button{border-radius:2px;padding:1px 8px;margin-left:6px}
-.dfo-help{margin:4px 0 0;font-size:12px;color:var(--muted);line-height:1.45}
 /* Door to… (doorto.js) */
 .dto-lab{font-size:11.5px;color:var(--muted);margin:2px 0 4px}
 .dto-doors{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px}

@@ -69,7 +69,7 @@ const MENU_GROUPS = {
         null, 'Localization'],
       'Import': ['New sound from a file…', 'New music track from a file…'],
     },
-    order: ['New plugin…', 'Data…', 'Open recent', 'Close', null, 'Save', 'Save As…', 'Work in progress', null,
+    order: ['New plugin…', 'Data…', 'Data folders…', 'Open recent', 'Close', null, 'Save', 'Save As…', 'Work in progress', null,
       'Check my mod', 'Load order…', 'Plugin details…', 'Get ready to share…', 'Plugin tools', 'Import', null,
       'Show in folder', 'Show Data folder path'],
   },

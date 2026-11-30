@@ -4662,6 +4662,51 @@ def test_furnish_a_room():
           % (g.edid(g.from_key(inn)), c, got['area'], 100 * got['covered'], xown, lit, r['navmesh']['triangles']))
 
 
+def test_marker_kinds():
+    """Markers by kind (View › Markers): the rules put the game's own marker bases where a modder expects them, every
+    kind is used by the game, few are left in 'other', and markers without a mesh (idle markers, trigger and collision
+    boxes) are drawn and kinded too."""
+    import collections
+    import edits
+    import markers
+    import server
+    server.GD, server.ED = game(), edits.Edits()
+    gd = server.GD
+    k = markers.kind
+    for (bt, e, m), want in {
+            ('LIGH', 'DefaultCandleLight01NS', ''): 'lights', ('IDLM', 'BrowseIdleMarker', ''): 'idles',
+            ('IDLM', 'PatrolIdleMarker', ''): 'patrols', ('STAT', 'DragonMarker', 'Markers/Marker_DragonLanding.nif'): 'dragons',
+            ('FURN', 'DragonPerchTower', 'Furniture/DragonFurniture/MarkerTowerIdle.nif'): 'dragons',
+            ('FURN', 'DragonPriestCoffinMarker', 'Furniture/CreatureExit/DragonPriestCoffinMarker.nif'): 'furniture',
+            ('STAT', 'XMarkerHeading', 'MarkerXHeading.nif'): 'xmarkers', ('STAT', 'COCMarkerHeading', 'MarkerCOCHeading.nif'): 'coc',
+            ('STAT', 'MapMarker', 'Marker_Map.NIF'): 'map', ('DOOR', 'AutoLoadDoor01', 'AutoLoadMarker01.nif'): 'doors',
+            ('ACTI', 'critterSpawnPond_Shallow', 'Markers/CritterMarkers/CritterPondMarker256x64.nif'): 'critters',
+            ('STAT', 'CW1SpawnAttacker', 'Markers/CivilWarMarkers/CWAttSpawn01.nif'): 'civilwar',
+            ('SOUN', 'AMBRumbleALP', ''): 'sound', ('ACTI', 'defaultBeginPatrolTRIG', ''): 'triggers',
+            ('STAT', 'CollisionMarker', ''): 'collision', ('STAT', 'CellWaterCurrentMarker', 'marker_current01.nif'): 'water',
+            ('ACTI', 'TrapLinker', 'Markers/Marker_LinkMarker.nif'): 'activators',
+            ('FURN', 'WallLeanMarker', 'Furniture/WallLeanMarker.nif'): 'furniture'}.items():
+        assert k(bt, e, m) == want, (e, k(bt, e, m), want)
+    # over the game's interiors, as the Render Window gets them
+    n, ids = collections.Counter(), {i for i, _l in markers.KINDS}
+    boxed = idles = 0
+    for c in sorted(gd.interiors):
+        for t in server.cell_things(c):
+            if t['marker'] and 'prim' not in t:
+                assert t.get('mk') in ids, t
+                n[t['mk']] += 1
+                boxed += 'box' in t
+                idles += t.get('model') == markers.IDLE_MESH
+    total = sum(n.values())
+    assert total > 30000 and boxed > 3000 and idles > 3000, (total, boxed, idles)
+    assert n['other'] < total * 0.05, n
+    assert all(n[i] for i in ids if i not in ('map', 'civilwar', 'dragons')), n   # (those are outside)
+    # Helgen's keep: its kinds, and its idle markers drawn with the editor's mesh
+    keep = next(c for c in gd.interiors if gd.edid(c) == 'HelgenKeep01')
+    here = collections.Counter(t.get('mk') for t in server.cell_things(keep) if t.get('mk'))
+    assert here['lights'] and here['xmarkers'] and here['idles'] + here['patrols'], here
+
+
 def main():
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     failed = 0

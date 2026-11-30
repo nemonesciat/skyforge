@@ -36,6 +36,7 @@ import fragments
 import copy
 import vmad
 import refprops
+import markers
 import fidmap
 import gamesettings
 import loadorder
@@ -1018,7 +1019,7 @@ def state():
     return {'version': VERSION, 'python': '%d.%d.%d' % sys.version_info[:3],
             'no_game': None if d else {'looked': gamedata.looked_in()},
             'licensed': any(os.path.exists(os.path.join(os.path.dirname(os.path.dirname(WEB)), n)) for n in ('LICENSE', 'LICENSE.txt')),
-            'data': d, 'editable': list(schema.SHOW),
+            'data': d, 'editable': list(schema.SHOW), 'marker_kinds': markers.KINDS,
             'loaded': [fname(i) for i in range(len(GD.plugins))] if GD else [],
             'active': ACTIVE, 'new_name': None if ACTIVE else NEW_NAME, 'new_light': NEW_LIGHT, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(),
             'recovery': recovery_found() if GD and not STATE['loading'] else None,
@@ -1066,7 +1067,31 @@ def thing(key, base, p, s, state='', leads=False, cell=None):
         t['door'] = True
     if edid in rooms.BASES:
         rooms.annotate(t, GD, ED)       # (room bounds, portals, occlusion planes: drawn as see-through boxes)
+    elif not model and btype != 'LIGH' and btype not in ACTORS:
+        _meshless_marker(t, key, btype)
+    if t['marker'] and 'prim' not in t:
+        t['mk'] = markers.kind(btype, edid, model)     # (View › Markers shows or hides each kind on its own)
     return t
+
+
+def _meshless_marker(t, key, btype):
+    """A marker with no mesh of its own, drawn as the Creation Kit does: an idle marker or a sound with its editor
+    mesh, a trigger, collision box or sound volume as its primitive box (XPRM; a small box when it has none)."""
+    t['marker'] = True
+    b = None
+    if btype in markers.BOXED and not key.startswith('+'):
+        try:
+            b = markers.box(GD.fields(GD.from_key(key)))
+        except (KeyError, ValueError):
+            b = None
+    if btype == 'IDLM':
+        t['model'] = markers.IDLE_MESH
+    elif b:
+        t['box'] = b
+    elif btype == 'SOUN':
+        t['model'] = markers.SOUND_MESH
+    else:
+        t['box'] = {'b': [32.0, 32.0, 32.0], 'shape': 1, 'color': [0.8, 0.3, 0.2]}
 
 
 def new_thing(key, e, cell):
@@ -1092,7 +1117,8 @@ def _base_fid(key):
 
 def drawable(base):
     btype, _e, _n, model = GD.describe(base)
-    return bool(model) or btype in ACTORS or btype == 'LIGH' or _e in rooms.BASES
+    return (bool(model) or btype in ACTORS or btype == 'LIGH' or _e in rooms.BASES or btype in ('IDLM', 'SOUN', 'ASPC')
+            or btype in ('ACTI', 'STAT'))      # (no mesh: an idle or sound marker's editor mesh, or its primitive box)
 
 
 def cell_things(fid):

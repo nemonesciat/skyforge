@@ -1,33 +1,33 @@
 /* the Merchant card (merchant.js): over the Render Window's right, like the Ground card */
 #merch{position:absolute;right:12px;top:44px;width:330px;display:none;flex-direction:column;gap:6px;z-index:7;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;box-shadow:var(--shadow);font-size:12.5px;max-height:calc(100% - 70px);overflow:auto;overflow-x:hidden}
 #merch.on{display:flex}
-#merch>*{flex:none}
-#merch .gb-h{display:flex;align-items:center;gap:7px} #merch .gb-h .ico{color:var(--accent)} #merch .sp{flex:1}
-#merch .mc-who{font-style:normal;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-#merch .mc-wait{color:var(--muted);padding:6px 0}
-#merch .mc-note{color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:-2px}
-#merch .mc-warn{color:var(--warn,#d9a441);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#merch .mc-row{display:flex;align-items:center;gap:6px;color:var(--muted);min-height:24px}
-#merch .mc-row>span:first-child{width:52px;flex:none}
-#merch .mc-row select{flex:1;min-width:0}
-#merch .mc-row input[type=number]{width:58px;flex:none}
-#merch .mc-row em{font-style:normal;color:var(--muted)}
-#merch .mc-checks{gap:8px;padding-left:0;justify-content:space-between}
-#merch .mc-checks label{display:flex;align-items:center;gap:3px;white-space:nowrap;font-size:12px}
-#merch .mc-chips{display:flex;flex-wrap:wrap;gap:3px;padding-left:58px;max-height:78px;overflow:auto}
-#merch .mc-chip{display:inline-flex;align-items:center;gap:1px;border:1px solid var(--line);border-radius:10px;padding:0 0 0 7px;font-size:11.5px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-#merch .mc-chip .ib{width:18px;height:18px;padding:0}
-#merch .mc-chip .ib .ico{width:11px;height:11px}
-#merch .mc-add{padding:1px 8px;font-size:11.5px}
-#merch .mc-sub{display:flex;align-items:center;gap:6px;color:var(--muted);border-top:1px solid var(--line);padding-top:6px}
-#merch .mc-sub em{font-style:normal;font-size:11.5px}
-#merch .mc-stock{display:flex;flex-direction:column;gap:2px;max-height:200px;min-height:40px;overflow:auto;border:1px solid var(--line);border-radius:5px;padding:3px 4px}
-#merch .mc-it{display:flex;align-items:center;gap:5px;font-size:12px}
-#merch .mc-it b{flex:1;min-width:0;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#merch .mc-it input{width:46px;flex:none;padding:1px 4px}
-#merch .mc-none{color:var(--muted);font-size:11.5px;padding:4px}
-#merch .mc-btns{display:flex;gap:6px;justify-content:flex-end;position:sticky;bottom:-8px;margin:0 -10px -8px;padding:6px 10px 8px;background:var(--panel2);border-top:1px solid var(--line)}
-#merch .mc-btns button{padding:3px 12px}
-@media (max-height:820px){#merch .mc-stock{max-height:110px}}
+:is(#merch,.cs-merch)>*{flex:none}
+:is(#merch,.cs-merch) .gb-h{display:flex;align-items:center;gap:7px} :is(#merch,.cs-merch) .gb-h .ico{color:var(--accent)} :is(#merch,.cs-merch) .sp{flex:1}
+:is(#merch,.cs-merch) .mc-who{font-style:normal;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+:is(#merch,.cs-merch) .mc-wait{color:var(--muted);padding:6px 0}
+:is(#merch,.cs-merch) .mc-note{color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:-2px}
+:is(#merch,.cs-merch) .mc-warn{color:var(--warn,#d9a441);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(#merch,.cs-merch) .mc-row{display:flex;align-items:center;gap:6px;color:var(--muted);min-height:24px}
+:is(#merch,.cs-merch) .mc-row>span:first-child{width:52px;flex:none}
+:is(#merch,.cs-merch) .mc-row select{flex:1;min-width:0}
+:is(#merch,.cs-merch) .mc-row input[type=number]{width:58px;flex:none}
+:is(#merch,.cs-merch) .mc-row em{font-style:normal;color:var(--muted)}
+:is(#merch,.cs-merch) .mc-checks{gap:8px;padding-left:0;justify-content:space-between}
+:is(#merch,.cs-merch) .mc-checks label{display:flex;align-items:center;gap:3px;white-space:nowrap;font-size:12px}
+:is(#merch,.cs-merch) .mc-chips{display:flex;flex-wrap:wrap;gap:3px;padding-left:58px;max-height:78px;overflow:auto}
+:is(#merch,.cs-merch) .mc-chip{display:inline-flex;align-items:center;gap:1px;border:1px solid var(--line);border-radius:10px;padding:0 0 0 7px;font-size:11.5px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+:is(#merch,.cs-merch) .mc-chip .ib{width:18px;height:18px;padding:0}
+:is(#merch,.cs-merch) .mc-chip .ib .ico{width:11px;height:11px}
+:is(#merch,.cs-merch) .mc-add{padding:1px 8px;font-size:11.5px}
+:is(#merch,.cs-merch) .mc-sub{display:flex;align-items:center;gap:6px;color:var(--muted);border-top:1px solid var(--line);padding-top:6px}
+:is(#merch,.cs-merch) .mc-sub em{font-style:normal;font-size:11.5px}
+:is(#merch,.cs-merch) .mc-stock{display:flex;flex-direction:column;gap:2px;max-height:200px;min-height:40px;overflow:auto;border:1px solid var(--line);border-radius:5px;padding:3px 4px}
+:is(#merch,.cs-merch) .mc-it{display:flex;align-items:center;gap:5px;font-size:12px}
+:is(#merch,.cs-merch) .mc-it b{flex:1;min-width:0;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(#merch,.cs-merch) .mc-it input{width:46px;flex:none;padding:1px 4px}
+:is(#merch,.cs-merch) .mc-none{color:var(--muted);font-size:11.5px;padding:4px}
+:is(#merch,.cs-merch) .mc-btns{display:flex;gap:6px;justify-content:flex-end;position:sticky;bottom:-8px;margin:0 -10px -8px;padding:6px 10px 8px;background:var(--panel2);border-top:1px solid var(--line)}
+:is(#merch,.cs-merch) .mc-btns button{padding:3px 12px}
+@media (max-height:820px){:is(#merch,.cs-merch) .mc-stock{max-height:110px}}
 /* docked (cardwin.js): in the dock's flow, as wide as the dock (the id's position:absolute would beat .cw-docked) */
 #merch.cw-docked{position:static;width:auto!important;height:auto!important;max-height:none;border:0;border-radius:0;box-shadow:none;resize:none}

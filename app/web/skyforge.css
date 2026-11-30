@@ -249,6 +249,7 @@ html.light .badge{color:#fff}
 .ltgt{font-size:14px;color:var(--accent2)}
 .scr{margin-bottom:8px} .scr b{font-family:var(--mono);font-weight:500;font-size:12px;color:var(--text);display:block;margin-bottom:3px}
 .sub{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin:8px 0 3px}
+.cm.sub{color:inherit;font-size:12.5px;text-transform:none;letter-spacing:normal;margin:0}   /* (the right-click submenus aren't section titles: .sub above is) */
 dl.fields{display:grid;grid-template-columns:50px 1fr;gap:3px 10px;margin:0;font-size:12px}
 dl.fields dt{font-family:var(--mono);color:var(--accent)}
 dl.fields dd{margin:0;font-family:var(--mono);word-break:break-all;color:var(--text)}
@@ -1169,3 +1170,9 @@ table.ver td.win{font-weight:600}
 .fc-cross::before{left:6px;top:0;width:2px;height:14px}
 .fc-cross::after{top:6px;left:0;height:2px;width:14px}
 .fc-note{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);padding:4px 10px;border-radius:var(--r);background:#000a;color:#fff;font-size:12px;pointer-events:none;z-index:4;white-space:nowrap}
+/* The Merchant card as the character sheet's Merchant tab (personmenu.js): no title bar of its own there */
+.cs-merch{padding:8px 12px;max-width:560px}
+.cs-merch .gb-h{display:none!important}
+.cs-merch .mc-btns [data-m=close]{display:none!important}
+.cs-merch{display:flex;flex-direction:column;gap:6px;font-size:12.5px}
+.cs-merch>*{flex:none}

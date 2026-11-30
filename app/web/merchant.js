@@ -7,17 +7,22 @@
 // vendors shows (and changes) their own setup. Make / Apply is one Undo. Also: the Object Window's right-click on a
 // character, Tools › Merchant… for the person selected.
 ICONS.coin = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7v10 M15 9.5c0-1.4-1.3-2-3-2s-3 .8-3 2 1.3 1.8 3 2.2 3 1 3 2.3-1.3 2-3 2-3-.7-3-2';
-const MER = {on: false, key: null, card: null, f: null, busy: false, like: ''};
+const MER = {on: false, key: null, card: null, f: null, busy: false, like: '', box: null};
+// (where the card draws: its own window, or the character sheet's Merchant tab (MER.box, set by the tab))
+const merBox = () => MER.box && MER.box.isConnected ? MER.box : $('merch');
 const MER_WHERE = [['cell', 'In this place', 'Only in the interior they stand in (the game\'s shops: 98 of its vendors)'],
                    ['near', 'Near them', 'Within the radius of where they stand (the game\'s stalls and forges)'],
                    ['self', 'Wherever they are', 'Anywhere, at the hours (the game\'s caravans and travellers)']];
 
 function merchantOf(key){ return merchantOpen(key); }
-async function merchantOpen(key){
+async function merchantOpen(key, into){
   if (!key){ toast('Select a person first'); return; }
-  if (!$('merch')) $('gb').insertAdjacentHTML('afterend', '<div id="merch"></div>');
-  const box = $('merch');
-  if (!CARDWIN.merch) cardWindow(box, 'merch', 'Merchant', 'coin', merchantClose);
+  MER.box = into || null;
+  if (!into){
+    if (!$('merch')) $('gb').insertAdjacentHTML('afterend', '<div id="merch"></div>');
+    if (!CARDWIN.merch) cardWindow($('merch'), 'merch', 'Merchant', 'coin', merchantClose);
+  }
+  const box = merBox();
   MER.on = true; MER.key = key; MER.card = null; MER.f = null; MER.like = '';
   box.classList.add('on');
   box.innerHTML = `<div class="gb-h">${icon('coin')}<b>Merchant</b><span class="sp"></span>${cardDockBtn('merch')}<button class="ib" data-m="close" title="Close (Esc)">${icon('x')}</button></div><div class="mc-wait">Reading their setup…</div>`;
@@ -34,6 +39,7 @@ async function merchantOpen(key){
 function merchantClose(){
   MER.on = false; MER.key = null;
   if ($('merch')) $('merch').classList.remove('on');
+  MER.box = null;
 }
 function merCamPoint(){
   try { const t = W.cam.position; return [t.x, t.y, t.z].map(v => Math.round(v)); } catch (e){ return [0, 0, 0]; }
@@ -59,7 +65,7 @@ function merFill(s){
 }
 
 function merDraw(){
-  const box = $('merch'); if (!box || !MER.on || !MER.card) return;
+  const box = merBox(); if (!box || !MER.on || !MER.card) return;
   const c = MER.card, f = MER.f, p = c.person, cur = c.current;
   const kinds = c.kinds.map(k => `<option value="${k.id}" ${k.id === f.kind ? 'selected' : ''} title="${esc(k.why)}">${esc(k.label)}${k.id === c.kind ? ' ★' : ''}</option>`).join('');
   const sug = merKind(c.kind);
@@ -106,7 +112,7 @@ async function merClick(e){
     const k = await pickRecord(b, ['KYWD'], 'A keyword they buy');
     if (k && !f.buys.some(x => x.key === k)){
       f.buys.push({key: k, name: '', edid: await merEdid(k)}); merDraw();
-      const chips = $('merch').querySelector('.mc-chips'); if (chips) chips.scrollTop = chips.scrollHeight;
+      const chips = merBox().querySelector('.mc-chips'); if (chips) chips.scrollTop = chips.scrollHeight;
     }
     return;
   }
@@ -116,7 +122,7 @@ async function merClick(e){
       const got = f.stock.find(x => x.key === k);
       if (got) got.count += 1; else f.stock.push({key: k, name: '', edid: await merEdid(k), count: 1});
       merDraw();
-      const list = $('merch').querySelector('.mc-stock'); if (list) list.scrollTop = list.scrollHeight;
+      const list = merBox().querySelector('.mc-stock'); if (list) list.scrollTop = list.scrollHeight;
     }
     return;
   }
@@ -181,7 +187,7 @@ async function merMake(){
   if (got.edits) showEdits(got.edits);
   toast(c.current ? c.person.name + '’s setup changed' : c.person.name + ' is a merchant now: ' + (got.setup ? got.setup.edid : ''));
   if (typeof refresh === 'function' && S.openCell) await refresh();
-  if (MER.on) merchantOpen(MER.key);
+  if (MER.on) merchantOpen(MER.key, MER.box && MER.box.isConnected ? MER.box : null);
 }
 
 {

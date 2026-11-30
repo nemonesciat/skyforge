@@ -604,6 +604,11 @@ class Writer:
         """A record key in a changed field as this plugin writes it: a new record's own form ID, or the load order's."""
         if not k:
             return 0
+        if k.startswith('+') and not k.startswith('+R'):    # (a thing placed since Save, or an interior of one's own:
+            got = self.place_fid.get(k) if k.startswith('+C') else self.made.get(k)    # a vendor's chest and shop)
+            if got is None:
+                raise CantSave('A record points at %s, which is gone (undone or deleted).' % k)
+            return got
         return self.new_records[k] if k.startswith('+R') else self.local(self.gd.from_key(k))
 
     def _write_new_record(self, key, e):

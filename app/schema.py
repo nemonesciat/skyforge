@@ -252,7 +252,7 @@ ORDER.update({
     'SNCT': 'EDID FULL FNAM PNAM VNAM UNAM'.split(),
 })
 # (a member field a record may lack, made from zeros when one of its values is set: {(type, tag): size})
-MAKE_EMPTY = {('SNDR', 'LNAM'): 4, ('MUST', 'FLTV'): 4, ('MUST', 'DNAM'): 4, ('MUST', 'LNAM'): 12}
+MAKE_EMPTY = {('FACT', 'VENV'): 12, ('FACT', 'PLVD'): 12, ('SNDR', 'LNAM'): 4, ('MUST', 'FLTV'): 4, ('MUST', 'DNAM'): 4, ('MUST', 'LNAM'): 12}
 # ---- the second batch: loading screens, combat styles, voice types, colours, landscape textures, grass, art objects,
 # effect shaders, image space modifiers, location ref types, eyes, talking activators, idle markers and the smaller
 # kinds (every field the load order's records use). Form IDs measured value by value: only values of 0x800 and up that
@@ -949,6 +949,7 @@ CRIME_FLAGS = {0x1: 'Hidden from the player', 0x2: 'Special combat', 0x40: 'Trac
                0x100: 'Ignores assault', 0x200: 'Ignores stealing', 0x400: 'Ignores trespass',
                0x800: 'Doesn\'t report crimes on members', 0x1000: 'Default crime gold', 0x2000: 'Ignores pickpocket',
                0x4000: 'Vendor', 0x8000: 'Can be an owner', 0x10000: 'Ignores werewolves'}
+VENDOR_PLACE = {0: 'Near a thing', 1: 'In a cell', 2: 'Near its package start', 3: 'Near its editor place', 12: 'Near itself'}
 SHOW['FACT'] = [NAME, ('DATA', [('flags', '<I', 0, 'Flags', 'flags', CRIME_FLAGS)]),
                 ('XNAM', 'Relations', 'list', [('faction', '<I', 0, 'Faction', 'fid'), ('mod', '<i', 4, 'Modifier', 'int'),
                                                ('reaction', '<I', 8, 'Reaction (0 neutral 1 enemy 2 ally 3 friend)', 'int')]),
@@ -961,7 +962,9 @@ SHOW['FACT'] = [NAME, ('DATA', [('flags', '<I', 0, 'Flags', 'flags', CRIME_FLAGS
                 ('PLCN', 'Player\'s things chest', 'fid'), ('CRGR', 'Crime group (list)', 'fid'), ('JOUT', 'Jail outfit', 'fid'),
                 ('VEND', 'Vendor buys (list)', 'fid'), ('VENC', 'Vendor chest', 'fid'),
                 ('VENV', [('open', '<H', 0, 'Vendor opens (hour)', 'int'), ('close', '<H', 2, 'Vendor closes (hour)', 'int'),
-                          ('radius', '<I', 4, 'Vendor radius', 'int')])]
+                          ('radius', '<I', 4, 'Vendor radius', 'int'), ('stolen', '<B', 8, 'Only buys stolen goods', 'int'),
+                          ('inverted', '<B', 9, 'Buys all but the list', 'int')]),
+                ('PLVD', [('where', '<I', 0, 'Vendor sells', 'enum', VENDOR_PLACE), ('target', '<I', 4, 'Vendor sells at', 'fid')])]
 SHOW['SHOU'] = [NAME, ('SNAM', 'Words', 'list', [('word', '<I', 0, 'Word', 'fid'), ('spell', '<I', 4, 'Spell', 'fid'),
                                                  ('recovery', '<f', 8, 'Recovery (s)', 'float')]),
                 ('MDOB', 'Menu display', 'fid'), ('DESC', 'Description', 'lstring')]

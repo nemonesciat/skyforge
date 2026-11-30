@@ -37,8 +37,9 @@ function drawCalls(){
     if (!land.parent) continue;
     const c = land.userData.cell || {};
     if (Math.abs((c.x || 0) - cx) > 2 || Math.abs((c.y || 0) - cy) > 2) continue;
-    const hide = (c.data && c.data.land && c.data.land.hide) || [];
-    const quarters = 4 - hide.filter(Boolean).length;
+    // (land.hide is a bit a quarter, as the cell's XCLC keeps it: 1 = quarter 0 hidden … 8 = quarter 3)
+    const hide = (c.data && c.data.land && +c.data.land.hide) || 0;
+    const quarters = 4 - [0, 1, 2, 3].filter(q => (hide >> q) & 1).length;
     const box = land.userData.dcBox || (land.userData.dcBox = new T.Box3().setFromObject(land));
     const water = c.water && c.water.parent ? 1 : 0;
     all += quarters + water;

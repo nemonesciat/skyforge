@@ -55,7 +55,7 @@ def _folder(srv):
     p = srv.plugin_path(name)
     if p:
         return os.path.dirname(p), None
-    if srv.LOADOUT and srv.LOADOUT.kind == 'folders':     # (extra folders: the one marked for new plugins)
+    if srv.LOADOUT and srv.LOADOUT.kind == 'folders':     # (extra folders: Data, or the folder marked for new plugins)
         try:
             return srv.LOADOUT.new_home(), None
         except ValueError as e:

@@ -48,8 +48,8 @@ def read_txt(p=None):
     return rows, head
 
 
-def _info(data_dir, name):
-    p = os.path.join(data_dir, name)
+def _info(data_dir, name, p=None):
+    p = p or os.path.join(data_dir, name)
     try:
         st = os.stat(p)
     except OSError:
@@ -77,11 +77,20 @@ def busy_reason():
     return None
 
 
-def read(data_dir=None, active=None):
-    """{plugins: [{name, on, official, master, light, masters, missing, error}], busy, path, backups}: the game's
-    always-loaded plugins first, then plugins.txt's order, then the plugins in Data it doesn't mention (off)."""
+def read(data_dir=None, active=None, lo=None):
+    """{plugins: [{name, on, official, master, light, masters, missing, error, folder}], busy, path, backups}: the
+    game's always-loaded plugins first, then plugins.txt's order, then the plugins in Data it doesn't mention (off).
+    lo: extra data folders (datafolders.Folders): their plugins count as present too, each row saying its folder."""
     data_dir = data_dir or gamedata.find_data_dir()
-    present = {n.lower(): n for n in os.listdir(data_dir) if n.lower().endswith(('.esm', '.esp', '.esl'))}
+    where = {}
+    if lo is not None:
+        present = dict(lo.plugin_files())
+        for low in present:
+            real, layer = lo.index()[low]
+            where[low] = (real, None if layer == 'Data folder' else layer)
+    else:
+        present = {n.lower(): n for n in os.listdir(data_dir) if n.lower().endswith(('.esm', '.esp', '.esl'))}
+    here = lambda low: where[low][0] if low in where else os.path.join(data_dir, present[low])
     official = gamedata.official_plugins(data_dir)
     off_low = {n.lower() for n in official}
     listed, _head = read_txt()
@@ -93,9 +102,9 @@ def read(data_dir=None, active=None):
             return
         seen.add(low)
         real = present.get(low)
-        info = _info(data_dir, real) if real else None
+        info = _info(data_dir, real, here(low)) if real else None
         row = {'name': real or name, 'on': bool(on or official), 'official': official, 'missing': real is None,
-               'active': bool(active and active.lower() == low)}
+               'active': bool(active and active.lower() == low), 'folder': where.get(low, (0, None))[1]}
         row.update(info or {'master': low.endswith(('.esm', '.esl')), 'light': low.endswith('.esl'), 'masters': []})
         out.append(row)
 
@@ -104,7 +113,7 @@ def read(data_dir=None, active=None):
     for n, on in listed:
         if n.lower() not in off_low:
             add(n, on)
-    for low in sorted(present, key=lambda l: os.path.getmtime(os.path.join(data_dir, present[l]))):
+    for low in sorted(present, key=lambda l: os.path.getmtime(here(l))):
         add(present[low], False)
     return {'plugins': out, 'busy': busy_reason(), 'path': path(), 'backups': len(backups())}
 

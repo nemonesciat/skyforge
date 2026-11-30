@@ -638,16 +638,16 @@ async function showRecord(key, thing){
 // where a new plugin goes at its first Save: Skyrim's Data folder, or through MO2 a mod folder of its own (server
 // _save_dir), switched on in the profile
 function viaMO2(){ return !!(S.state && S.state.mo2); }
-// (with extra data folders, File › Data › Folders…: the folder marked for new plugins, or none yet)
+// (with extra data folders, File › Data › Folders…: where new plugins go, Data unless a folder is marked)
 function viaFolders(){ return S.state && S.state.folders; }
 function newGoes(){
   const f = viaFolders();
-  if (f) return f.write ? 'into ' + (f.write === 'Data folder' ? 'Skyrim\'s Data folder' : 'the folder ' + f.write + ' (one of your extra data folders)') : 'nowhere yet: mark a folder for new plugins in File › Data › Folders…';
+  if (f) return 'into ' + (!f.write || f.write === 'Data folder' ? 'Skyrim\'s Data folder' : 'the folder ' + f.write + ' (one of your extra data folders)');
   return viaMO2() ? 'into a mod of its own in MO2, switched on in ' + S.state.mo2 : 'into Skyrim\'s Data folder';
 }
 function saveGoes(){
   const f = viaFolders();
-  if (f) return f.write ? 'into ' + f.write : 'once a folder is marked for new plugins (File › Data › Folders…)';
+  if (f) return !f.write || f.write === 'Data folder' ? 'into Data' : 'into ' + f.write;
   return viaMO2() ? 'as a mod of its own in MO2' : 'into Data';
 }
 async function save(){
@@ -656,7 +656,7 @@ async function save(){
   let body = {};
   if (!S.state.active && !S.state.new_name){
     const name = await askText('Save into a new plugin', viaFolders() ? 'Name (saved ' + saveGoes() + ')' : viaMO2() ? 'Name (a mod of its own in MO2)' : 'Name (in the game\'s Data folder)', 'MyMod.esp',
-      'End it in .esl for a light plugin. ' + (viaFolders() ? 'Skyrim sees it only through a mod manager unless it\'s in Data.' : viaMO2() ? 'MO2\'s profile ' + S.state.mo2 + ' gets it switched on.' : 'Tick it in your mod manager to play with it.'));
+      'End it in .esl for a light plugin. ' + (viaFolders() ? 'Play here brings your extra folders into the game with it.' : viaMO2() ? 'MO2\'s profile ' + S.state.mo2 + ' gets it switched on.' : 'Tick it in your mod manager to play with it.'));
     if (!name) return;
     body = {name};
   }
@@ -906,11 +906,11 @@ function drawSource(src){
     : src.mo2 ? `${src.mo2.mods_on} of ${src.mo2.mods} mods on · ${src.mo2.plugins_on} plugins on. Load order and Play here are MO2's.`
     : fo ? foldersNote(fo)
     : src.choices.length ? '' : src.note || 'No Mod Organizer 2 setup for Skyrim found.';
-  note.title = fo ? 'Skyrim sees only its Data folder: the others reach the game only through a mod manager, so Play here and Load order are off here.' : '';
+  note.title = fo ? 'Skyrim sees only its Data folder: Play here lays your folders into it for that game and takes them away when it closes.' : '';
   $('data-folders').classList.toggle('off', !fo);
   $('data-folders').onclick = () => fo && editFolders(src);
   sel.title = 'Where plugins come from. Through MO2, a new plugin is saved in a mod folder of its own, switched on in the profile. ' +
-    'Data and extra folders: folders you list, laid over Data, a later one winning (as OpenMW\'s data= lines); a plugin is saved in the folder it came from, a new one in the folder you mark.';
+    'Data and extra folders: folders you list, laid over Data, a later one winning (as OpenMW\'s data= lines); a plugin is saved in the folder it came from, a new one in Data unless you mark a folder for new plugins.';
   sel.onchange = async () => {
     const c = src.choices.find(x => key(x) === sel.value);
     const body = sel.value === FOLD ? {folders: src.saved_folders || {list: [], write: null}} : {mo2: c ? {folder: c.folder, profile: c.profile} : null};
@@ -930,50 +930,77 @@ function sourceChanged(r){
 }
 function foldersNote(fo){
   const gone = fo.folders.filter(f => f.missing).length;
-  return `${fo.folders.length} folder${fo.folders.length === 1 ? '' : 's'} over Data · new plugins: ${fo.write_label || 'none marked'}` +
+  return `${fo.folders.length} folder${fo.folders.length === 1 ? '' : 's'} over Data · new plugins: ${fo.write_label || 'Data folder'}` +
     (gone ? ` · ${gone} not found` : '') + '.';
 }
-// File › Data › Folders…: the extra data folders in order (Data first, a later one winning, as OpenMW's data= lines),
-// added by typing or pasting a path (each checked: laid out as Data, else the folder inside it that is, offered),
-// taken out, moved, and one marked for new plugins. Only the folders typed here are read.
+// File › Data › Folders…: the extra data folders in order, laid out as a desktop launcher's directory list (OpenMW's
+// Data Files › Directories): the list on the left, Data first and a later folder winning, one row selected; the
+// buttons on the right act on it. Add… opens the system's own folder dialog (a path can be pasted too); each folder
+// is checked (laid out as Data, else the folder inside it that is, offered). Only the folders chosen here are read.
 async function editFolders(src){
   const fo = src.folders || {folders: [], write: null};
   const rows = fo.folders.map(f => ({path: f.path, label: f.label, missing: f.missing}));
-  let write = fo.write || null;
   const data = src.data || fo.data || '';
+  let write = fo.write || data;                         // (none marked: Data)
+  let sel = rows.length ? rows.length - 1 : -1;         // (-1: the Data row)
   const same = (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
   const box = document.createElement('div');
-  box.innerHTML = `<p class="note">Read as if they were part of Data, after it in this order: a file in a later folder wins. ` +
-    `A plugin is saved in the folder it came from; a new one in the folder marked under New plugins.</p>` +
-    `<div class="dfo-list"></div>` +
-    `<div class="dfo-add"><input class="dlg-in" placeholder="Paste a folder laid out like Data (plugins, meshes, textures… at its top)" spellcheck="false" data-noenter>` +
-    `<button class="dfo-addb">${icon('plus')} Add</button></div><p class="note dfo-msg"></p>` +
-    `<p class="note">Skyforge reads them once, when File › Data loads (files added later show at the next load): nothing watches them ` +
-    `and nothing is added to the game. Skyrim sees only its own Data folder, so these reach the game only if a mod manager runs it: ` +
-    `Play here and Load order are off while they're used, and compiled scripts go beside the plugin.</p>`;
-  const list = box.querySelector('.dfo-list'), inp = box.querySelector('.dfo-add input'), msg = box.querySelector('.dfo-msg');
+  box.className = 'dfo';
+  box.innerHTML = `<div class="dfo-main"><div class="dfo-list" tabindex="0"></div>` +
+    `<div class="dfo-side">` +
+      `<button class="dfo-addb" title="Choose a folder laid out like Data (plugins, meshes, textures… at its top); it goes last, so its files win">Add…</button>` +
+      `<button class="dfo-up" title="Earlier: the folders after it win over it">Move up</button>` +
+      `<button class="dfo-dn" title="Later: it wins over the folders before it">Move down</button>` +
+      `<button class="dfo-x" title="Take it out of the list (nothing on disk is touched)">Remove</button>` +
+      `<span class="dfo-gap"></span>` +
+      `<button class="dfo-mark" title="New plugins are saved in this folder (Data unless you choose another)">New plugins here</button>` +
+    `</div></div>` +
+    `<div class="dfo-paste"><span>Path:</span><input class="dlg-in" placeholder="or paste a folder's path and press Enter" spellcheck="false" data-noenter></div>` +
+    `<div class="dfo-msg"></div>` +
+    `<p class="dfo-help">Read as part of Data, in this order: a file in a later folder wins. A plugin is saved in the folder it came from; ` +
+    `a new one in the folder marked <b>New plugins</b>, Data unless you mark another (to keep Data as it is). Read once when File › Data loads; ` +
+    `nothing watches them. Skyrim sees only Data, so Play here lays them into it for that game, as links, in about a second, and takes them ` +
+    `away when it closes; a file of Data's own they cover is set aside, never overwritten. Load order lists their plugins with the rest.</p>`;
+  const list = box.querySelector('.dfo-list'), inp = box.querySelector('.dfo-paste input'), msg = box.querySelector('.dfo-msg');
   const say = (t, bad) => { msg.innerHTML = t; msg.classList.toggle('bad', !!bad); };
-  const radio = path => `<label class="dfo-w" title="New plugins are saved here"><input type="radio" name="dfo-w" ${same(write, path) ? 'checked' : ''}></label>`;
+  const btn = c => box.querySelector(c);
   const draw = () => {
-    list.innerHTML = `<div class="dfo-row head"><span></span><span>Folder</span><span style="text-align:center">New plugins</span><span></span></div>` +
-      `<div class="dfo-row" data-i="-1"><span class="dfo-n">0</span><span class="dfo-what" title="${esc(data)}"><b>Skyrim's Data folder</b><span class="note">${esc(data)}</span></span>${radio(data)}<span class="dfo-acts"></span></div>` +
-      rows.map((r, i) => `<div class="dfo-row" data-i="${i}"><span class="dfo-n">${i + 1}</span>` +
-        `<span class="dfo-what" title="${esc(r.path)}"><b>${esc(r.label || r.path)}</b><span class="note${r.missing ? ' bad' : ''}">${r.missing ? 'Not found: ' : ''}${esc(r.path)}</span></span>${radio(r.path)}` +
-        `<span class="dfo-acts"><button class="ib dfo-up" title="Earlier (the ones after it win over it)" ${i ? '' : 'disabled'}>${icon('down')}</button>` +
-        `<button class="ib dfo-dn" title="Later (wins over the ones before it)" ${i < rows.length - 1 ? '' : 'disabled'}>${icon('down')}</button>` +
-        `<button class="ib dfo-x" title="Take it out of the list (nothing is deleted)">${icon('x')}</button></span></div>`).join('');
-    for (const row of list.querySelectorAll('.dfo-row[data-i]')){
-      const i = +row.dataset.i;
-      row.querySelector('[name=dfo-w]').onchange = () => { write = i < 0 ? data : rows[i].path; };
-      const b = c => row.querySelector(c);
-      if (b('.dfo-up')) b('.dfo-up').onclick = () => { [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; draw(); };
-      if (b('.dfo-dn')) b('.dfo-dn').onclick = () => { [rows[i + 1], rows[i]] = [rows[i], rows[i + 1]]; draw(); };
-      if (b('.dfo-x')) b('.dfo-x').onclick = () => { if (same(write, rows[i].path)) write = null; rows.splice(i, 1); draw(); say(''); };
-    }
+    const row = (i, name, path, missing) => `<div class="dfo-row${sel === i ? ' sel' : ''}${missing ? ' gone' : ''}" data-i="${i}" title="${esc(path)}">` +
+      `<span class="dfo-n">${i + 1}</span><span class="dfo-name">${esc(name)}</span>` +
+      `<span class="dfo-path">${missing ? 'not found: ' : ''}${esc(path)}</span>` +
+      `<span class="dfo-w">${same(write, path) ? 'New plugins' : ''}</span></div>`;
+    list.innerHTML = `<div class="dfo-row head"><span>#</span><span>Folder</span><span>Path</span><span></span></div>` +
+      row(-1, 'Data', data, false) +
+      rows.map((r, i) => row(i, r.label || r.path, r.path, r.missing)).join('');
+    for (const el of list.querySelectorAll('.dfo-row[data-i]')) el.onmousedown = () => { sel = +el.dataset.i; draw(); list.focus(); };
+    btn('.dfo-up').disabled = sel < 1;
+    btn('.dfo-dn').disabled = sel < 0 || sel >= rows.length - 1;
+    btn('.dfo-x').disabled = sel < 0;
+    const selPath = sel < 0 ? data : rows[sel] && rows[sel].path;
+    btn('.dfo-mark').disabled = !selPath || same(write, selPath) || (sel >= 0 && rows[sel].missing);
   };
-  const add = async path => {
-    const r = await post('/api/folders/check', {path, others: rows.map(x => x.path)});
+  const move = d => { if (sel < 0 || !rows[sel + d] || sel + d < 0) return; [rows[sel + d], rows[sel]] = [rows[sel], rows[sel + d]]; sel += d; draw(); };
+  btn('.dfo-up').onclick = () => move(-1);
+  btn('.dfo-dn').onclick = () => move(1);
+  btn('.dfo-x').onclick = () => {
+    if (sel < 0) return;
+    if (same(write, rows[sel].path)) write = data;
+    rows.splice(sel, 1);
+    sel = Math.min(sel, rows.length - 1);
+    draw(); say('');
+  };
+  btn('.dfo-mark').onclick = () => { write = sel < 0 ? data : rows[sel].path; draw(); say(''); };
+  list.onkeydown = e => {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown'){
+      e.preventDefault();
+      const d = e.key === 'ArrowUp' ? -1 : 1;
+      if (e.altKey) return move(d);
+      sel = Math.max(-1, Math.min(rows.length - 1, sel + d)); draw();
+    } else if (e.key === 'Delete') btn('.dfo-x').click();
+  };
+  const took = r => {
     if (r.error) return say(esc(r.error), true);
+    if (r.cancelled) return;
     if (!r.ok){
       say(icon('warn') + ' ' + esc(r.why) + (r.inside ? ` <button class="dfo-use">Use that one</button>` : ''), true);
       const use = msg.querySelector('.dfo-use');
@@ -981,16 +1008,25 @@ async function editFolders(src){
       return;
     }
     rows.push({path: r.path, label: r.path.split(/[\\/]/).filter(Boolean).pop()});
+    sel = rows.length - 1;
     inp.value = '';
-    say(r.empty ? 'Added. It\'s empty: mark it under New plugins to save new ones there.' : 'Added last, so its files win over the others.');
+    say(r.empty ? 'Added. It\'s empty: press New plugins here to save new ones in it instead of Data.' : 'Added last, so its files win over the others.');
     draw();
   };
-  box.querySelector('.dfo-addb').onclick = () => inp.value.trim() ? add(inp.value.trim()) : say('Type or paste a folder first.', true);
-  inp.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); e.stopPropagation(); box.querySelector('.dfo-addb').click(); } };
+  const add = async path => took(await post('/api/folders/check', {path, others: rows.map(x => x.path)}));
+  btn('.dfo-addb').onclick = async () => {
+    const start = sel >= 0 && rows[sel] ? rows[sel].path.replace(/[\\/][^\\/]*$/, '') : '';
+    say('Choose the folder in the window that opened…');
+    const r = await post('/api/folders/pick', {start, others: rows.map(x => x.path)});
+    if (r.none){ say('Paste the folder\'s path below and press Enter.'); inp.focus(); return; }
+    say('');
+    took(r);
+  };
+  inp.onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); e.stopPropagation(); if (inp.value.trim()) add(inp.value.trim()); } };
   draw();
-  const got = await dialog({title: 'Data folders', body: box, width: 720, buttons: [['Cancel', null], ['Use these folders', true, true]]});
+  const got = await dialog({title: 'Data folders', body: box, width: 760, buttons: [['Cancel', null], ['OK', true, true]]});
   if (!got) return;
-  const r = await post('/api/source', {folders: {list: rows.map(x => x.path), write}});
+  const r = await post('/api/source', {folders: {list: rows.map(x => x.path), write: same(write, data) ? null : write}});
   if (r.error) return fail(r.error);
   sourceChanged(r);
   $('data-src-note').textContent = foldersNote(r.source.folders) + ' OK loads it.';
@@ -1035,7 +1071,7 @@ $('data-new').onclick = async () => {
     r = await post('/api/load', Object.assign(body, {discard: true}));
   }
   if (r.error) return fail(r.error);
-  toast(`New plugin ${got.name}: loading, then ready to edit. Save (Ctrl+S) writes it ${S.source && S.source.folders ? (S.source.folders.write_label ? 'into ' + S.source.folders.write_label : 'once a folder is marked for new plugins (Folders…)') : (S.source && S.source.mo2) || viaMO2() ? 'as a mod of its own in MO2' : 'into Data'}`, 'ok', 7000);
+  toast(`New plugin ${got.name}: loading, then ready to edit. Save (Ctrl+S) writes it ${S.source && S.source.folders ? ('into ' + (S.source.folders.write_label || 'Data folder')) : (S.source && S.source.mo2) || viaMO2() ? 'as a mod of its own in MO2' : 'into Data'}`, 'ok', 7000);
 };
 $('data-cancel').onclick = () => $('data-modal').classList.remove('open');
 addEventListener('keydown', e => {                 // (Esc closes it like every other dialog; Enter is OK)

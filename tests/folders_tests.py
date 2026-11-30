@@ -66,11 +66,13 @@ def test_data_folders():
     """Data with two made-up folders over it and an empty one for new plugins: a later folder's file wins, plugins come
     from their own folders, the game's plugins.txt says which are on, the game reads loose files through it; settings
     keep the list (also while another source is chosen); Save of a new plugin goes into the marked folder and nothing
-    into Data; no folder marked = refused with how; Play here refused before anything; a job reopens it from spec()."""
+    into Data; no folder marked = Data; Load order lists the folders' plugins; Play here hands the folders, read
+    afresh, to playtest.start; a job reopens it from spec()."""
     import datafolders
     import edits
     import espwrite
     import home
+    import loadorder
     import playtest
     import server
     data = gamedata.find_data_dir()
@@ -135,33 +137,123 @@ def test_data_folders():
         assert not os.path.exists(os.path.join(w, 'SkyforgeFolderA.esp'))
         assert set(os.listdir(data)) == before, 'something was written into the real Data folder'
         server.ACTIVE = None
-        # no folder marked for new plugins: Save and scripts refused, saying how
+        # no folder marked for new plugins: Data, as without extra folders (nothing saved here: it's the real Data)
         server.LOADOUT = datafolders.Folders(data, [a, b, w], None)
-        try:
-            server._save_dir('SkyforgeOther.esp')
-            raise AssertionError('saved with no folder marked')
-        except espwrite.CantSave as e:
-            assert 'Folders' in str(e)
+        assert server._save_dir('SkyforgeOther.esp') == (data, None)
+        assert server.LOADOUT.summary()['write_label'] == 'Data folder'
+        assert server.state()['folders'] == {'n': 3, 'write': 'Data folder'}
         server.NEW_NAME = 'SkyforgeOther.esp'
         place = server.script_place()
+        assert place['root'] == data and not place['make']
+        # a marked folder that's gone: refused, saying which
+        server.LOADOUT = datafolders.Folders(data, [a, b, os.path.join(out, 'unplugged')], os.path.join(out, 'unplugged'))
+        server.LOADOUT.write = os.path.join(out, 'unplugged')
         try:
-            place['make']()
-            raise AssertionError('a script would have gone somewhere unmarked')
-        except ValueError:
-            pass
-        # Play here: refused before anything happens (playtest.start must never be reached here)
+            server._save_dir('SkyforgeOther.esp')
+            raise AssertionError('saved into a folder that is gone')
+        except espwrite.CantSave as e:
+            assert 'unplugged' in str(e)
+        server.NEW_NAME = None
+        # Load order: the game's plugins.txt (only read here), the folders' plugins listed with their folder
+        rows = {r['name']: r for r in loadorder.read(data, None, lo)['plugins']}
+        assert rows['SkyforgeFolderB.esp']['folder'] == 'Folder B' and not rows['SkyforgeFolderB.esp']['missing']
+        assert rows['Skyrim.esm']['folder'] is None
+        # Play here: the folders, read afresh, go to playtest.start to be laid into Data (the game isn't started)
+        server.LOADOUT = lo
+        seen = {}
 
-        def never(*a, **k):
-            raise AssertionError('Play here went ahead')
-        playtest.start = never
-        try:
-            server.play({'mode': 'here'})
-            raise AssertionError('Play here went ahead')
-        except playtest.CantPlay as e:
-            assert 'mod manager' in str(e)
+        def fake_start(*a, **k):
+            seen.update(k)
+            return {'via': 'test'}
+        playtest.start = fake_start
+        server.play({'mode': 'open'})
+        assert seen['lay'].kind == 'folders' and seen['lay'] is not lo and seen['lay'].layers() == lo.layers()
     finally:
         (home.SETTINGS, home.BACKUPS, server.GD, server.ED, server.LOADOUT, server.ACTIVE, server.NEW_NAME,
          server.load, playtest.start) = keep
         server.STATE['loading'] = False
         for p in gd.plugins[1:]:
             p.close()
+
+
+def test_data_folders_play():
+    """Play here's laying of the folders into Data, on a made-up Data folder: hard links in, a file of Data's own a
+    folder covers set aside (never overwritten), all taken away after, Data exactly as it was; a take-back after a
+    start cut short leaves Data's own alone. Then playtest.start and restore end to end, with the game, Skyrim.ini and
+    plugins.txt all made-up (nothing is launched)."""
+    import datafolders
+    import home
+    import mo2
+    import playtest
+    out, a, b, w, _junk = _made_up()
+    _put(os.path.join(a, 'scripts', 'SkyforgeTest.pex'), b'a compiled script')
+    data = os.path.join(out, 'Game', 'Data')
+    os.makedirs(os.path.join(data, 'textures', 'skyforgetest'))
+    with open(os.path.join(data, 'Skyrim.esm'), 'wb') as f:
+        f.write(b'not really')
+    with open(os.path.join(data, 'textures', 'skyforgetest', 'probe.dds'), 'wb') as f:
+        f.write(b'Data\'s own')
+
+    def snapshot():
+        got = {}
+        for d, _dirs, files in os.walk(data):
+            got[os.path.relpath(d, data)] = None
+            for fn in files:
+                with open(os.path.join(d, fn), 'rb') as f:
+                    got[os.path.relpath(os.path.join(d, fn), data)] = f.read()
+        return got
+    before = snapshot()
+    lo = datafolders.Folders(data, [a, b, w], None)
+    noted = []
+    rec = datafolders.lay(lo, noted.append)
+    assert noted and noted[0] is rec and rec['copied'] == 0, rec
+    probe = os.path.join(data, 'textures', 'skyforgetest', 'probe.dds')
+    with open(probe, 'rb') as f:
+        assert f.read() == b'from B'                                 # (the later folder wins, as in Skyforge)
+    assert os.path.exists(probe + mo2.HIDDEN)                        # (Data's own, set aside)
+    assert os.path.samefile(os.path.join(data, 'SkyforgeFolderA.esp'), os.path.join(a, 'SkyforgeFolderA.esp'))
+    assert os.path.isfile(os.path.join(data, 'meshes', 'skyforgetest', 'only_a.nif'))
+    # a folder Data hasn't got, from one extra folder: one junction; where Skyforge writes (Scripts): file by file
+    assert rec['junctions'] == [os.path.join('meshes', 'skyforgetest')], rec['junctions']
+    assert os.path.join('scripts', 'SkyforgeTest.pex') in rec['laid']
+    assert not datafolders._is_link_dir(os.path.join(data, 'scripts'))
+    datafolders.take_back(rec)
+    assert snapshot() == before
+    assert os.path.isfile(os.path.join(a, 'meshes', 'skyforgetest', 'only_a.nif'))   # (only the junction went)
+    assert os.path.isfile(os.path.join(a, 'SkyforgeFolderA.esp'))   # (the folders keep their files)
+    datafolders.take_back(rec)                                       # (twice: nothing more happens)
+    assert snapshot() == before
+    # cut short after noting, before anything was set aside: Data's own file stays
+    rec2 = {'data': data, 'laid': rec['laid'], 'hidden': rec['hidden'], 'dirs': rec['dirs'], 'copied': 0}
+    datafolders.take_back(rec2)
+    assert snapshot() == before
+    # playtest.start and restore, every outside file made-up
+    keep = (playtest.RESTORE, playtest.ini_path, playtest.plugins_txt, playtest.launch, playtest.game_running,
+            playtest._watch, home.BACKUPS, dict(playtest.STATE))
+    ini, ptxt = os.path.join(out, 'Skyrim.ini'), os.path.join(out, 'plugins.txt')
+    with open(ini, 'w') as f:
+        f.write('[General]\n')
+    with open(ptxt, 'w') as f:
+        f.write('*SkyforgeFolderB.esp\n')
+    try:
+        playtest.RESTORE = os.path.join(out, 'play-restore.json')
+        playtest.ini_path, playtest.plugins_txt = (lambda: ini), (lambda: ptxt)
+        playtest.launch = lambda gdir, data_dir=None: 'test'
+        playtest.game_running = lambda: False
+        playtest._watch = lambda: None
+        home.BACKUPS = os.path.join(out, 'backups')
+        got = playtest.start(None, data, 'SkyforgeFolderA.esp', 'open', lay=datafolders.Folders(data, [a, b, w]))
+        assert got['laid']['files'] == len(rec['laid']) and os.path.exists(playtest.RESTORE), got
+        with open(ptxt) as f:
+            assert '*SkyforgeFolderA.esp' in f.read()                # (on: it's in Data now, for the game)
+        with open(probe, 'rb') as f:
+            assert f.read() == b'from B'
+        assert playtest.restore()
+        assert snapshot() == before and not os.path.exists(playtest.RESTORE)
+        with open(ptxt) as f:
+            assert f.read() == '*SkyforgeFolderB.esp\n'
+    finally:
+        (playtest.RESTORE, playtest.ini_path, playtest.plugins_txt, playtest.launch, playtest.game_running,
+         playtest._watch, home.BACKUPS, state) = keep
+        playtest.STATE.clear()
+        playtest.STATE.update(state)

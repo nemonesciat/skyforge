@@ -220,20 +220,12 @@ def set_source(choice, folders=None):
     home.write_json(home.SETTINGS, s)
 
 
-# (extra folders: the game itself sees only Data, so what depends on it is refused, with why)
-FOLDERS_GAME = ('You\'re working with extra data folders, which Skyrim doesn\'t see by itself: only a mod manager\'s '
-                'virtual folder shows them to the game. Save, then play through your mod manager, or choose Skyrim\'s '
-                'Data folder in File › Data.')
-FOLDERS_LOADORDER = ('You\'re working with extra data folders. The game\'s plugins.txt only counts for plugins in Data, '
-                     'and the game can\'t load the others without a mod manager: set the order there.')
-
-
 def _folders_state():
     """For the page: with extra folders, where a new plugin goes ({n, write}); else None."""
     lo = LOADOUT
     if not lo or lo.kind != 'folders':
         return None
-    return {'n': len(lo.folders), 'write': lo.label(lo.write) if lo.write else None}
+    return {'n': len(lo.folders), 'write': lo.label(lo.write) if lo.write else 'Data folder'}
 
 
 def _last():
@@ -279,8 +271,8 @@ def script_place():
     place = {'data': lo.data_dir, 'layers': layers, 'make': None}
     p = lo.plugin_path(name) if name else None
     if lo.kind == 'folders':
-        # (extra folders: the plugin's own folder, else the one marked for new plugins; none marked: refused when a
-        # script is written, with how to mark one)
+        # (extra folders: the plugin's own folder, else the one new plugins go into: Data, or the folder marked; a
+        # marked one that's gone: refused when a script is written)
         if p:
             root = os.path.dirname(p)
         else:
@@ -1255,7 +1247,7 @@ def _save_dir(name):
         p = LOADOUT.plugin_path(name)
         if p:
             return os.path.dirname(p), None
-        if LOADOUT.kind == 'folders':       # (extra folders: the one marked for new plugins)
+        if LOADOUT.kind == 'folders':       # (extra folders: Data, or the folder marked for new plugins)
             try:
                 return LOADOUT.new_home(), None
             except ValueError as e:
@@ -1375,9 +1367,12 @@ def clean_fix(body):
 def play(body):
     """Play here (at a point of the open cell, maybe giving an item), or Open in game. Edits not saved yet are played
     from a test copy (the play plugin); the active file stays as it was saved."""
+    lay = None
     if LOADOUT and LOADOUT.kind == 'folders':
-        raise playtest.CantPlay(FOLDERS_GAME)
-    if LOADOUT:
+        # (the game sees only Data: the folders are laid into it for this one game, read afresh so a plugin saved
+        # into one since File › Data loaded comes too; taken away when the game closes)
+        lay = datafolders.reopen(LOADOUT.spec())
+    elif LOADOUT:
         # (Skyrim started by Skyforge wouldn't see the profile's mods: only MO2 lays them over Data)
         raise playtest.CantPlay('You\'re working in the MO2 profile %s, whose mods only Skyrim started from MO2 sees. '
                                 'Save, then start Skyrim from Mod Organizer 2.' % LOADOUT.title)
@@ -1400,7 +1395,7 @@ def play(body):
             raise playtest.CantPlay('%s isn\'t loaded' % give['key'])
     with _lock:
         got = playtest.start(GD, data_dir, ACTIVE, body.get('mode', 'here'), cell, p, give, body.get('options'),
-                             ED if ED else None)
+                             ED if ED else None, lay=lay)
     return dict(got, play=dict(playtest.STATE))
 
 
@@ -4933,7 +4928,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'files': data_files(gamedata.find_data_dir()), 'plugins_txt': plugins_txt_path(),
                                   'source': source_summary()})
             if u.path == '/api/loadorder' and source_choice() and 'folders' in source_choice():
-                return self.send({'folders': FOLDERS_LOADORDER})
+                # (extra folders: still the game's plugins.txt, with the folders' plugins in it too)
+                lo = LOADOUT if LOADOUT and LOADOUT.kind == 'folders' else current_loadout()
+                return self.send(loadorder.read(gamedata.find_data_dir(), ACTIVE, lo))
             if u.path == '/api/loadorder' and source_choice():
                 # (through MO2 the load order is the profile's, kept by MO2: changed there, not in the game's plugins.txt)
                 return self.send({'mo2': (LOADOUT or current_loadout()).title if (LOADOUT or current_loadout()) else 'MO2'})
@@ -5209,6 +5206,17 @@ class Handler(BaseHTTPRequestHandler):
                 # (File > Data > Folders: may this folder be added? {path, others}; only folders typed there are read)
                 others = [x for x in body.get('others') or [] if isinstance(x, str)]
                 return self.send(datafolders.check(body.get('path') or '', gamedata.find_data_dir(), others))
+            if u.path == '/api/folders/pick':
+                # (Folders… › Add: the system's own folder dialog, then the same check; {none: true} when there's no
+                # dialog to show here, so the path is typed instead)
+                start = body.get('start') if isinstance(body.get('start'), str) and os.path.isdir(body.get('start')) else ''
+                got = hostos.pick_folder('Add a data folder', start)
+                if got is None:
+                    return self.send({'none': True})
+                if not got:
+                    return self.send({'cancelled': True})
+                others = [x for x in body.get('others') or [] if isinstance(x, str)]
+                return self.send(datafolders.check(got, gamedata.find_data_dir(), others))
             if u.path == '/api/source':
                 # (File > Data's "Load from": {'mo2': {folder, profile}}, {'mo2': null} for Skyrim's Data folder, or
                 # {'folders': {list, write}} for Data with extra folders over it)
@@ -5219,9 +5227,9 @@ class Handler(BaseHTTPRequestHandler):
                 lo = current_loadout()          # (the new choice, read once now: not what's loaded)
                 return self.send({'files': data_files(gamedata.find_data_dir(), lo), 'source': source_summary(lo)})
             if u.path in ('/api/loadorder', '/api/loadorder/putback'):
-                if source_choice():
-                    return self.send({'error': FOLDERS_LOADORDER if 'folders' in source_choice() else
-                                      'You\'re working through Mod Organizer 2, which keeps the load order: change it there.'}, code=400)
+                if source_choice() and 'folders' not in source_choice():     # (extra folders: the game's plugins.txt)
+                    return self.send({'error': 'You\'re working through Mod Organizer 2, which keeps the load order: '
+                                      'change it there.'}, code=400)
                 try:
                     if u.path == '/api/loadorder/putback':
                         return self.send(loadorder.put_back())

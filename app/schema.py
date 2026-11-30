@@ -252,7 +252,7 @@ ORDER.update({
     'SNCT': 'EDID FULL FNAM PNAM VNAM UNAM'.split(),
 })
 # (a member field a record may lack, made from zeros when one of its values is set: {(type, tag): size})
-MAKE_EMPTY = {('FACT', 'VENV'): 12, ('FACT', 'PLVD'): 12, ('SNDR', 'LNAM'): 4, ('MUST', 'FLTV'): 4, ('MUST', 'DNAM'): 4, ('MUST', 'LNAM'): 12}
+MAKE_EMPTY = {('FACT', 'VENV'): 12, ('FACT', 'PLVD'): 12, ('DLVW', 'ENAM'): 4, ('DLVW', 'DNAM'): 1, ('SNDR', 'LNAM'): 4, ('MUST', 'FLTV'): 4, ('MUST', 'DNAM'): 4, ('MUST', 'LNAM'): 12}
 # ---- the second batch: loading screens, combat styles, voice types, colours, landscape textures, grass, art objects,
 # effect shaders, image space modifiers, location ref types, eyes, talking activators, idle markers and the smaller
 # kinds (every field the load order's records use). Form IDs measured value by value: only values of 0x800 and up that
@@ -1890,10 +1890,284 @@ SHOW['REVB'] = [('DATA', [('decay', '<H', 0, 'Decay (ms)', 'int'), ('hf', '<H', 
                           ('hfratio', '<B', 8, 'Decay high ratio (×100)', 'int'), ('rdelay', '<B', 9, 'Reflection delay', 'int'),
                           ('vdelay', '<B', 10, 'Reverb delay (ms)', 'int'), ('diffusion', '<B', 11, 'Diffusion (%)', 'int'),
                           ('density', '<B', 12, 'Density (%)', 'int')])]
-# (left out of the Record panel: BPTD and DEBR (repeating sections no kind reads yet), FSTS (one list split by counts
-# per kind of step), DOBJ (several hundred named uses): their form IDs are known, so they still copy)
+# ---------- the last six: head parts, footstep sets, body part data, debris, default objects, dialogue views ----------
+# Measured over every record of these in the game's own plugins (816 HDPT, 60 FSTS, 50 BPTD, 6 DEBR, 6 DOBJ, 1,519
+# DLVW). Form IDs value by value (every 4 bytes of every field looked up in the load order, values of 0x800 and up):
+# HDPT HNAM (HDPT), TNAM (TXST), CNAM (CLFM), RNAM (FLST); DLVW QNAM (QUST), BNAM (DLBR), TNAM (DIAL); the others as
+# the second batch found them. HDPT DATA 0x08 is the extra part flag (all 206 parts another's HNAM names have it),
+# 0x10 a solid tint (the orc horns, war paint marks). A head part's files are NAM0 (its kind) + NAM1 (the path)
+# pairs, each kind at most once, in kind order (0, 1, 2), as all 1,254 of the game's are.
+FIDS.update({
+    'HDPT': dict(_COMMON, PNAM=None, HNAM=AT0, NAM0=None, NAM1=None, TNAM=AT0, CNAM=AT0, RNAM=AT0),
+    'DLVW': dict(_COMMON, QNAM=AT0, BNAM=AT0, TNAM=AT0, ENAM=None, DNAM=None),
+})
+BODY_PART_TAGS = ('BPTN', 'BPNN', 'BPNT', 'BPNI', 'BPND', 'NAM1', 'NAM4', 'NAM5')
+BODY_PART_TEXT = ('BPNN', 'BPNT', 'BPNI', 'NAM1', 'NAM4')
+ORDER.update({
+    'HDPT': 'EDID FULL MODL MODT MODS DATA PNAM HNAM NAM0 NAM1 TNAM CNAM RNAM'.split(),
+    'DLVW': 'EDID QNAM BNAM TNAM ENAM DNAM'.split(),
+    'FSTS': 'EDID XCNT DATA'.split(),
+    'BPTD': 'EDID MODL MODT MODS'.split() + list(BODY_PART_TAGS),
+    'DEBR': 'EDID DATA MODT'.split(),
+    'DOBJ': 'EDID DNAM'.split(),
+})
+HEAD_PART_TYPES = {0: 'Misc', 1: 'Face', 2: 'Eyes', 3: 'Hair', 4: 'Facial hair', 5: 'Scar', 6: 'Eyebrows'}
+HEAD_PART_FLAGS = {0x1: 'Playable', 0x2: 'Male', 0x4: 'Female', 0x8: 'Extra part', 0x10: 'Use solid tint'}
+HEAD_FILES = (('race', 0, 'Race morph'), ('tri', 1, 'Tri file'), ('chargen', 2, 'Chargen morph'))
+
+
+def _head_files(fields):
+    """(start, end, {kind: NAM1 bytes or None}) of a head part's NAM0 / NAM1 pairs; start None when it has none."""
+    at = [n for n, (t, _b) in enumerate(fields) if t in ('NAM0', 'NAM1')]
+    if not at:
+        return None, None, {}
+    got, kind = {}, None
+    for t, b in fields[at[0]:at[-1] + 1]:
+        if t == 'NAM0':
+            kind = struct.unpack_from('<I', b)[0] if len(b) >= 4 else 0
+            got[kind] = None
+        elif t == 'NAM1':
+            got[kind] = b
+    return at[0], at[-1] + 1, got
+
+
+def _head_files_decode(fields, key_of, name_of, text_of):
+    got = _head_files(fields)[2]
+    return [{'path': 'NAM1.' + name, 'label': label, 'kind': 'text',
+             'value': (got.get(k) or b'').rstrip(b'\0').decode('cp1252', 'replace')} for name, k, label in HEAD_FILES]
+
+
+def _head_files_apply(fields, path, value, fid_of, text_bytes):
+    """One file set or (empty) taken out; the pairs written back in kind order where they stood."""
+    k = next((k for name, k, _l in HEAD_FILES if path == 'NAM1.' + name), None)
+    if k is None:
+        raise ValueError('HDPT %s can\'t be changed here.' % path)
+    s, e, got = _head_files(fields)
+    if value:
+        got[k] = str(value).encode('cp1252', 'replace') + b'\0'
+    else:
+        got.pop(k, None)
+    if s is None:
+        s = e = _order_at('HDPT', fields, 'NAM0')
+    block = []
+    for kind in sorted(got, key=lambda x: (x is None, x or 0)):
+        block.append(('NAM0', struct.pack('<I', kind or 0)))
+        if got[kind] is not None:
+            block.append(('NAM1', got[kind]))
+    return fields[:s] + block + fields[e:]
+
+
+SHOW['HDPT'] = [
+    NAME, ('MODL', 'Model', 'str'),
+    ('DATA', [('flags', '<B', 0, 'Flags', 'flags', HEAD_PART_FLAGS)]),
+    ('PNAM', [('type', '<I', 0, 'Type', 'enum', HEAD_PART_TYPES)]),
+    ('HNAM', 'Extra parts', 'fids'),
+    ('NAM1', 'Files', 'custom', _head_files_decode, _head_files_apply),
+    ('TNAM', 'Texture set', 'fid'), ('CNAM', 'Colour', 'fid'), ('RNAM', 'Valid races', 'fid'),
+]
+
+# (a footstep set: XCNT's five counts split DATA's footsteps into the five sets, in this order)
+STEP_SETS = (('walk', 'Walking'), ('run', 'Running'), ('walkalt', 'Walking (other)'), ('runalt', 'Running (other)'),
+             ('walkalt2', 'Walking (third)'))
+
+
+def _step_sets(fields):
+    f = {t: b for t, b in fields if t in ('XCNT', 'DATA')}
+    d = f.get('DATA', b'')
+    ids = list(struct.unpack('<%dI' % (len(d) // 4), d[:len(d) // 4 * 4]))
+    x = f.get('XCNT', b'')
+    counts = struct.unpack_from('<5I', x) if len(x) >= 20 else (len(ids), 0, 0, 0, 0)
+    out, p = [], 0
+    for n in counts:
+        out.append(ids[p:p + n])
+        p += n
+    out[-1] += ids[p:]                      # (any the counts don't cover: kept, in the last set)
+    return out
+
+
+def _step_sets_decode(fields, key_of, name_of, text_of):
+    return [{'path': 'DATA.' + name, 'label': label, 'kind': 'fids', 'value': [[key_of(v), name_of(v)] for v in ids]}
+            for (name, label), ids in zip(STEP_SETS, _step_sets(fields))]
+
+
+def _step_sets_apply(fields, path, value, fid_of, text_bytes):
+    k = next((k for k, (name, _l) in enumerate(STEP_SETS) if path == 'DATA.' + name), None)
+    if k is None:
+        raise ValueError('FSTS %s can\'t be changed here.' % path)
+    sets = _step_sets(fields)
+    sets[k] = [fid_of(x) for x in value]
+    fields = list(fields)
+    x = next((b for t, b in fields if t == 'XCNT'), b'')
+    new = {'XCNT': struct.pack('<5I', *[len(s) for s in sets]) + (x or b'')[20:],
+           'DATA': b''.join(struct.pack('<I', v) for s in sets for v in s)}
+    for tag in ('XCNT', 'DATA'):
+        at = next((n for n, (t, _b) in enumerate(fields) if t == tag), None)
+        if at is None:
+            fields.insert(_order_at('FSTS', fields, tag), (tag, new[tag]))
+        else:
+            fields[at] = (tag, new[tag])
+    return fields
+
+
+SHOW['FSTS'] = [('DATA', 'Footsteps', 'custom', _step_sets_decode, _step_sets_apply)]
+
+# (body part data: after its model, the parts, each BPTN name (some mods' have none: then a part starts at BPNN), BPNN
+# node, BPNT VATS target, BPNI IK start node, BPND its data (84 bytes, xEdit's layout; forms measured: debris and
+# explosions at 12 16 32 36, zero in the game's, impact data sets at 68 72), NAM1 limb replacement model, NAM4 gore
+# target bone, NAM5 texture hashes (empty in the game's, kept)
+BODY_PART_FLAGS = {0x1: 'Severable', 0x2: 'IK data', 0x4: 'IK biped data', 0x8: 'Explodable', 0x10: 'IK head',
+                   0x20: 'IK head tracking', 0x40: 'Absolute hit chance'}
+BODY_PART_TYPES = {0: 'Torso', 1: 'Head', 2: 'Eye', 3: 'Look at', 4: 'Fly grab', 5: 'Saddle'}
+BODY_PART = [
+    ('BPTN', 'Name', 'lstring'), ('BPNN', 'Node', 'str'), ('BPNT', 'VATS target', 'str'), ('BPNI', 'IK start node', 'str'),
+    ('BPND', [('damage', '<f', 0, 'Damage ×', 'float'), ('flags', '<B', 4, 'Flags', 'flags', BODY_PART_FLAGS),
+              ('type', '<B', 5, 'Type', 'enum', BODY_PART_TYPES), ('health', '<B', 6, 'Health (%)', 'int'),
+              ('av', '<b', 7, 'Actor value', 'int'), ('hit', '<B', 8, 'To-hit chance', 'int'),
+              ('xchance', '<B', 9, 'Explosion chance (%)', 'int'), ('xcount', '<H', 10, 'Explodes: debris count', 'int'),
+              ('xdebris', '<I', 12, 'Explodes: debris', 'fid'), ('xexplosion', '<I', 16, 'Explodes: explosion', 'fid'),
+              ('track', '<f', 20, 'Tracking max angle', 'float'), ('xscale', '<f', 24, 'Explodes: debris scale', 'float'),
+              ('scount', '<i', 28, 'Severs: debris count', 'int'), ('sdebris', '<I', 32, 'Severs: debris', 'fid'),
+              ('sexplosion', '<I', 36, 'Severs: explosion', 'fid'), ('sscale', '<f', 40, 'Severs: debris scale', 'float'),
+              ('gx', '<f', 44, 'Gore offset X', 'float'), ('gy', '<f', 48, 'Gore offset Y', 'float'),
+              ('gz', '<f', 52, 'Gore offset Z', 'float'), ('grx', '<f', 56, 'Gore turn X', 'float'),
+              ('gry', '<f', 60, 'Gore turn Y', 'float'), ('grz', '<f', 64, 'Gore turn Z', 'float'),
+              ('simpact', '<I', 68, 'Severs: impact data', 'fid'), ('ximpact', '<I', 72, 'Explodes: impact data', 'fid'),
+              ('sdecals', '<B', 76, 'Severs: decals', 'int'), ('xdecals', '<B', 77, 'Explodes: decals', 'int'),
+              ('limbscale', '<f', 80, 'Limb replacement scale', 'float')]),
+    ('NAM1', 'Limb replacement model', 'str'), ('NAM4', 'Gore target bone', 'str'),
+]
+
+
+def _body_parts(fields):
+    """[(start, end)] of each body part's fields."""
+    spans = []
+    for n, (t, _b) in enumerate(fields):
+        if t == 'BPTN' or (t == 'BPNN' and not (n and fields[n - 1][0] == 'BPTN')):
+            spans.append([n, n + 1])
+        elif spans and t in BODY_PART_TAGS:
+            spans[-1][1] = n + 1
+    return spans
+
+
+def _body_parts_decode(fields, key_of, name_of, text_of):
+    out = []
+    for n, (s, e) in enumerate(_body_parts(fields)):
+        items = decode('BPTD', fields[s:e], name_of, key_of, text_of, show=BODY_PART)
+        name = next((x['value'] for x in items if x['path'] == 'BPTN'), '') or 'Part %d' % (n + 1)
+        out += [dict(x, path='BPTN.%d.%s' % (n, x['path']), label='%s · %s' % (name, x['label'])) for x in items]
+    return out
+
+
+def _body_parts_apply(fields, path, value, fid_of, text_bytes):
+    _top, n, sub = path.split('.', 2)
+    spans = _body_parts(fields)
+    if not n.isdigit() or int(n) >= len(spans):
+        raise ValueError('This body part data has no part %s.' % n)
+    s, e = spans[int(n)]
+    return fields[:s] + apply('BPTD', fields[s:e], {sub: value}, fid_of, text_bytes, show=BODY_PART,
+                              order=list(BODY_PART_TAGS)) + fields[e:]
+
+
+SHOW['BPTD'] = [('MODL', 'Model', 'str'), ('BPTN', 'Parts', 'custom', _body_parts_decode, _body_parts_apply)]
+
+# (debris: its models, each DATA (chance u8, the model's path, flags u8: 1 has collision) and the model's MODT hashes
+# after it (most); the game's DATA end there)
+DEBRIS_FLAGS = {1: 'Has collision'}
+
+
+def _debris(fields):
+    """[(index in fields, chance, path bytes, flags, bytes after them)] of each model's DATA."""
+    out = []
+    for n, (t, b) in enumerate(fields):
+        if t == 'DATA' and len(b) >= 2:
+            z = b.find(b'\0', 1)
+            z = len(b) if z < 0 else z
+            out.append((n, b[0], b[1:z], b[z + 1] if z + 1 < len(b) else 0, b[z + 2:]))
+    return out
+
+
+def _debris_decode(fields, key_of, name_of, text_of):
+    out = []
+    for k, (_n, chance, path, flags, _rest) in enumerate(_debris(fields)):
+        m = 'Model %d · ' % (k + 1)
+        out += [{'path': 'DATA.%d.chance' % k, 'label': m + 'Chance (%)', 'kind': 'int', 'value': chance},
+                {'path': 'DATA.%d.model' % k, 'label': m + 'File', 'kind': 'text', 'value': path.decode('cp1252', 'replace')},
+                {'path': 'DATA.%d.flags' % k, 'label': m + 'Flags', 'kind': 'flags', 'value': flags,
+                 'choices': [[v, lab] for v, lab in DEBRIS_FLAGS.items()]}]
+    return out
+
+
+def _debris_apply(fields, path, value, fid_of, text_bytes):
+    _top, k, what = (path.split('.') + ['', ''])[:3]
+    got = _debris(fields)
+    if not k.isdigit() or int(k) >= len(got) or what not in ('chance', 'model', 'flags'):
+        raise ValueError('DEBR %s can\'t be changed here.' % path)
+    n, chance, mpath, flags, rest = got[int(k)]
+    if what == 'chance':
+        chance = max(0, min(255, int(value)))
+    elif what == 'model':
+        mpath = str(value).encode('cp1252', 'replace')
+    else:
+        flags = int(value) & 0xFF
+    fields = list(fields)
+    fields[n] = ('DATA', bytes([chance]) + mpath + b'\0' + bytes([flags]) + rest)
+    return fields
+
+
+SHOW['DEBR'] = [('DATA', 'Models', 'custom', _debris_decode, _debris_apply)]
+
+# (default objects: DNAM is pairs of a slot's four-letter code and its form; the overrides of Skyrim.esm's pad theirs
+# with empty pairs (code 0), kept as they are. Slot names: defaultobjects.py, from the Creation Kit's own table)
+import defaultobjects                       # noqa: E402
+
+
+def _default_objects(b):
+    return [(k, b[k:k + 4], struct.unpack_from('<I', b, k + 4)[0]) for k in range(0, len(b) - 7, 8)]
+
+
+def _default_objects_decode(fields, key_of, name_of, text_of):
+    b = next((b for t, b in fields if t == 'DNAM'), b'')
+    out = []
+    for _k, code, v in _default_objects(b):
+        if code == bytes(4):
+            continue
+        c = code.decode('latin-1')
+        out.append({'path': 'DNAM.' + c, 'label': defaultobjects.SLOTS.get(c, c), 'kind': 'fid',
+                    'value': key_of(v) if v else '', 'name': name_of(v) if v else '', 'code': c})
+    return out
+
+
+def _default_objects_apply(fields, path, value, fid_of, text_bytes):
+    c = path.partition('.')[2]
+    if len(c) != 4:
+        raise ValueError('DOBJ %s can\'t be changed here.' % path)
+    code = c.encode('latin-1')
+    fields = list(fields)
+    at = next((n for n, (t, _b) in enumerate(fields) if t == 'DNAM'), None)
+    b = bytearray(fields[at][1] if at is not None else b'')
+    v = fid_of(value) if value else 0
+    k = next((k for k, x, _v in _default_objects(bytes(b)) if x == code), None)
+    if k is None:
+        b += code + struct.pack('<I', v)
+    else:
+        struct.pack_into('<I', b, k + 4, v)
+    if at is None:
+        fields.insert(_order_at('DOBJ', fields, 'DNAM'), ('DNAM', bytes(b)))
+    else:
+        fields[at] = ('DNAM', bytes(b))
+    return fields
+
+
+SHOW['DOBJ'] = [('DNAM', 'Default objects', 'custom', _default_objects_decode, _default_objects_apply)]
+
+# (a dialogue view: the CK's saved layout of a quest's branches and topics (dlview.js draws them); ENAM is 0 but in two
+# of Skyrim.esm's (7), its use unknown)
+SHOW['DLVW'] = [
+    ('QNAM', 'Quest', 'fid'), ('BNAM', 'Branches', 'fids'), ('TNAM', 'Topics', 'fids'),
+    ('ENAM', [('kind', '<I', 0, 'Kind', 'int')]), ('DNAM', [('all', '<B', 0, 'Shows all text', 'enum', YES_NO)]),
+]
 # (an empty text field kept as an empty field, not taken away: the game's effect shaders have them)
-KEEP_EMPTY = {('EFSH', t) for t in ('ICON', 'ICO2', 'NAM7', 'NAM8', 'NAM9')}
+KEEP_EMPTY = {('EFSH', t) for t in ('ICON', 'ICO2', 'NAM7', 'NAM8', 'NAM9')} | {('BPTD', t) for t in BODY_PART_TEXT}
 # (a list field that keeps its count in another field of the record: (count field, its format))
 COUNTED = {('IDLM', 'IDLA'): ('IDLC', '<B'), ('COLL', 'CNAM'): ('INTV', '<I')}
 
@@ -1931,7 +2205,7 @@ def _keep_counts(rtype, fields, changes):
 LIST_COUNT ={'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SPLO': 'SPCT'}
 LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8, 'XNAM': 12, ('SHOU', 'SNAM'): 12, ('IPDS', 'PNAM'): 8}   # (by type where it differs)
 ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL', 'TCLT', 'TNAM')
-ONE_EACH_IN = {('LTEX', 'GNAM'), ('CPTH', 'SNAM')}     # (one form ID a field in these types only)
+ONE_EACH_IN = {('LTEX', 'GNAM'), ('CPTH', 'SNAM'), ('HDPT', 'HNAM'), ('DLVW', 'BNAM')}     # (one form ID a field in these types only)
 PACKED = {('EQUP', 'PNAM'), ('MUSC', 'TNAM')}     # (…but packed into one field in these types)     # (fids lists held one form ID a field, not packed into one)
 
 
@@ -2595,16 +2869,17 @@ def _cond_block(fields):
     return None
 
 
-def decode(rtype, fields, name_of, key_of, text_of):
+def decode(rtype, fields, name_of, key_of, text_of, show=None):
     """The record's fields as the page shows them: [{path, label, kind, value…}]. fields: [(tag, bytes)] as the
-    load order has them, form IDs global. name_of(fid) -> text, key_of(fid) -> key, text_of(tag, bytes) -> str."""
+    load order has them, form IDs global. name_of(fid) -> text, key_of(fid) -> key, text_of(tag, bytes) -> str.
+    show: other specs than SHOW[rtype] (a repeated part of a record, as a body part's fields)."""
     by = {}
     for t, b in fields:
         by.setdefault(t, []).append(b)
         if rtype == 'PACK' and t == 'PKCU':
             break                           # (a package's own fields; its data and tree are read by their kinds)
     out = []
-    for spec in SHOW.get(rtype, []):
+    for spec in (SHOW.get(rtype, []) if show is None else show):
         tag = spec[0]
         if isinstance(spec[1], list):
             b = (by.get(tag) or [None])[0]
@@ -2728,6 +3003,8 @@ def decode(rtype, fields, name_of, key_of, text_of):
             got = _cond_groups(fields[block[0]:block[1]]) if block else []
             out.append({'path': tag, 'label': label, 'kind': 'conds',
                         'value': [cond_decode(b, x, n, key_of, name_of) for n, (b, x) in enumerate(got)]})
+        elif kind == 'custom':              # (a field of its own shape: its decode gives its items)
+            out += spec[3](fields, key_of, name_of, text_of)
         elif kind == 'effects':
             rows = []
             for n, (eid, efit, rest) in enumerate(_effects(fields)[1]):
@@ -2760,13 +3037,14 @@ def _effects(fields):
     return start, effs, n
 
 
-def apply(rtype, fields, changes, fid_of, text_bytes):
+def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
     """fields ([(tag, bytes)], form IDs as the plugin writes them) with changes ({path: value}) laid in.
-    fid_of(key) -> form ID as written; text_bytes(str) -> a text field's bytes."""
+    fid_of(key) -> form ID as written; text_bytes(str) -> a text field's bytes. show / order: other specs and field
+    order than SHOW[rtype] / ORDER[rtype] (a repeated part of a record)."""
     fields = list(fields)
-    specs = {s[0]: s for s in SHOW.get(rtype, [])}
+    specs = {s[0]: s for s in (SHOW.get(rtype, []) if show is None else show)}
 
-    order = ORDER.get(rtype)
+    order = ORDER.get(rtype) if order is None else order
 
     def where(tag):
         """Where a field the record hasn't got goes: after the last field that comes before it, else at the end.
@@ -2810,6 +3088,10 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
             if value and value.get('scripts'):
                 at = 1 if fields and fields[0][0] == 'EDID' else 0
                 fields.insert(at, ('VMAD', vmad.encode(value, fid_of)))
+            continue
+        own = specs.get(path.split('.')[0])
+        if own is not None and len(own) > 3 and own[2] == 'custom':
+            fields = own[4](fields, path, value, fid_of, text_bytes)     # (a field of its own shape)
             continue
         tag, _, member = path.partition('.')
         spec = specs.get(tag)

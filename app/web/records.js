@@ -39,6 +39,9 @@ const FIELD_TYPES = {
   IPCT: {DNAM: ['TXST'], ENAM: ['TXST'], SNAM: ['SNDR'], NAM1: ['SNDR'], NAM2: ['HAZD']},
   IPDS: {'PNAM.material': ['MATT'], 'PNAM.impact': ['IPCT']}, CAMS: {MNAM: ['IMAD']}, CPTH: {ANAM: ['CPTH'], SNAM: ['CAMS']},
   RFCT: {'DATA.art': ['ARTO'], 'DATA.shader': ['EFSH']}, MATT: {PNAM: ['MATT'], HNAM: ['IPDS']},
+  // (the last six: head parts, dialogue views, footstep sets)
+  HDPT: {HNAM: ['HDPT'], TNAM: ['TXST'], CNAM: ['CLFM'], RNAM: ['FLST']}, DLVW: {QNAM: ['QUST'], BNAM: ['DLBR'], TNAM: ['DIAL']},
+  FSTS: {DATA: ['FSTP']},
 };
 function fieldTypes(rtype, path){
   const top = path.split('.')[0], own = FIELD_TYPES[rtype] || {};

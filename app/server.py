@@ -2692,38 +2692,75 @@ def _tab_kind(i, b):
 HEAD_PARTS = None
 
 
+def _head_part_info(fields, i=None):
+    """(type, flags, race list) of a head part's fields: PNAM, DATA, RNAM (a form list; made global when i is given)."""
+    f = {}
+    for t, b in fields:
+        f.setdefault(t, b)
+    u = lambda t: struct.unpack('<I', f[t][:4])[0] if len(f.get(t, b'')) >= 4 else 0
+    lst = u('RNAM')
+    return u('PNAM'), (f.get('DATA') or b'\0')[0], (GD.to_global(i, lst) if i is not None and lst else lst)
+
+
 def race_head_parts(race, female, have=()):
     """For a character's Looks: the head parts its race and sex may have, as the Creation Kit lists them (HDPT whose
     valid races (RNAM, a form list) hold the race, made for that sex, not an extra part), by type; the race's own
-    (its head data, changes laid over); and the type of each part named in have. {types, defaults, choices, have}."""
+    (its head data, changes laid over); and the type of each part named in have. {types, defaults, choices, have}.
+    Head parts and race lists changed or made in these edits count as they are now."""
     global HEAD_PARTS
     if HEAD_PARTS is None or HEAD_PARTS[0] is not GD:
-        parts = {}
-
-        def raw(fid, tags):
-            i, rec = GD.forms[fid]
-            return i, [(t, b) for t, b in tes4.iter_subrecords(GD.plugins[i].data(rec)) if t in tags]
+        parts, lists = {}, {}
         for fid in _types()[0].get('HDPT', ()):
-            i, got = raw(fid, ('DATA', 'PNAM', 'RNAM'))
-            f = dict(got)
-            u = lambda t: struct.unpack('<I', f[t][:4])[0] if len(f.get(t, b'')) >= 4 else 0
-            lst, races = GD.to_global(i, u('RNAM')) if u('RNAM') else 0, set()
+            i, rec = GD.forms[fid]
+            parts[fid] = _head_part_info(tes4.iter_subrecords(GD.plugins[i].data(rec)), i)
+        HEAD_PARTS = (GD, parts, lists)
+    parts, lists, rid = dict(HEAD_PARTS[1]), HEAD_PARTS[2], _rfid(race)
+    mine_keys = {}
+    for k, e in ED.records.items():
+        if not k.startswith('%') or not isinstance(e, dict):
+            continue
+        key = k[1:]
+        if key.startswith('+R'):
+            typ = e.get('_type')
+        else:
+            try:
+                f = GD.from_key(key)
+            except (KeyError, ValueError):
+                continue
+            typ = GD.forms[f][1].tag if f in GD.forms else None
+        if typ in ('HDPT', 'FLST'):
+            mine_keys[_rfid(key)] = (typ, key)
+    for fid, (typ, key) in mine_keys.items():
+        if typ == 'HDPT':
+            fields = _record_fields(key)
+            if fields is not None:
+                parts[fid] = _head_part_info(fields)
+
+    def races(lst):
+        if lst in mine_keys:
+            fields = _record_fields(mine_keys[lst][1]) or []
+            return {struct.unpack('<I', b)[0] for t, b in fields if t == 'LNAM' and len(b) == 4}
+        if lst not in lists:
+            got = set()
             if lst in GD.forms and GD.forms[lst][1].tag == 'FLST':
-                j, got = raw(lst, ('LNAM',))
-                races = {GD.to_global(j, struct.unpack('<I', b)[0]) for _t, b in got if len(b) == 4}
-            parts[fid] = (u('PNAM'), (f.get('DATA') or b'\0')[0], races)
-        HEAD_PARTS = (GD, parts)
-    parts, rid = HEAD_PARTS[1], _rfid(race)
+                j, rec = GD.forms[lst]
+                got = {GD.to_global(j, struct.unpack('<I', b)[0]) for t, b in tes4.iter_subrecords(GD.plugins[j].data(rec))
+                       if t == 'LNAM' and len(b) == 4}
+            lists[lst] = got
+        return lists[lst]
     sex = 4 if female else 2
     choices = {}
-    for fid, (kind, flags, races) in parts.items():
-        if rid in races and flags & sex and not flags & 0x10:
-            choices.setdefault(kind, []).append({'key': GD.key(fid), 'edid': GD.edid(fid), 'name': GD.name(fid)})
+    for fid, (kind, flags, lst) in parts.items():
+        # (0x08: an extra part, which comes with another; 0x10 is a solid tint, as the orc horns and war paint have)
+        if flags & sex and not flags & 0x08 and rid in races(lst):
+            key = _rkey(fid)
+            edid = (ED.records.get('%' + key) or {}).get('EDID') if key.startswith('+R') else GD.edid(fid)
+            choices.setdefault(kind, []).append({'key': key, 'edid': edid or '', 'name': _rec_name(fid)})
     for rows in choices.values():
         rows.sort(key=lambda x: x['edid'].lower())
     head = next((x['value'] for x in record_plain(race) if x['path'] == 'NAM0'), None) or {}
     mine = head.get('female' if female else 'male') or {}
-    kind_of = lambda k: parts.get(_rfid(k), (None,))[0] if k else None
+    kind_of = lambda k: parts.get(_rfid(k), (None,))[0] if k else None     # (parts: as they are now)
 
     def colour(link):
         # (a colour form's colour as '#rrggbb': the tint presets' and hair colours' swatches)
@@ -5765,9 +5802,25 @@ def record_plain(fid):
         _pack_words(out, key_of)
     if rec.tag == 'SCEN':
         _scene_plain(out, changes.get('HNAM'), fields)
+    if rec.tag == 'DOBJ':
+        _dobj_layered(out, src, key_of)
     if key.startswith('+R'):
         out.insert(0, {'path': 'EDID', 'label': 'Editor ID', 'kind': 'text', 'value': changes.get('EDID', '')})
     return out
+
+
+def _dobj_layered(out, fid, key_of):
+    """Default objects: an override holds only the slots it sets (Update.esm's 13 of its 366 pairs, the rest empty) and
+    the game lays the versions over each other, so a slot only an earlier file sets is shown too, its value from the
+    latest file that sets it (set_in names it); changing it adds it to this record."""
+    have = {x.get('code') for x in out}
+    for i, rec in reversed((GD.versions.get(fid) or [])[:-1]):
+        to = lambda v, i=i: GD.to_global(i, v) if v else 0
+        fields = [(t, fidmap.field('DOBJ', t, b, to, None)) for t, b in tes4.iter_subrecords(GD.plugins[i].data(rec))]
+        for x in schema.decode('DOBJ', fields, _rec_name, key_of, lambda t, b: ''):
+            if x['code'] not in have:
+                have.add(x['code'])
+                out.append(dict(x, set_in=fname(i)))
 
 
 def _scene_plain(out, was, fields):

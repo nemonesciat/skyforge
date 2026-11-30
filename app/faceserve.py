@@ -68,6 +68,22 @@ def _fields(key, changes=None):
     return fields
 
 
+def _source():
+    """facegen's source with the unsaved changes: a head part made (Duplicate) or changed since Save draws as it is
+    now, not as the game's files have it."""
+    def own(fid):
+        key = S._rkey(fid)
+        e = S.ED.records.get('%' + key)
+        if not e or key.startswith('+R') and '_from' not in e:
+            return None
+        fields = S._record_fields(key)
+        if fields is None:
+            return None
+        tag = e['_type'] if key.startswith('+R') else S.GD.forms[fid][1].tag
+        return tag, fields, lambda v: v
+    return facegen.Source(S.GD, own)
+
+
 def _val(plain, path, default=None):
     return next((f['value'] for f in plain if f['path'] == path), default)
 
@@ -110,7 +126,7 @@ def face(q):
         out['choices'] = S.race_head_parts(race, female, own)
         out['hairs'], out['faces'] = _race_lists(race, female)
     try:
-        out['head'] = facegen.preview(facegen.Source(S.GD), S._rfid(key), fields, lambda v: v, _plugin(key))
+        out['head'] = facegen.preview(_source(), S._rfid(key), fields, lambda v: v, _plugin(key))
     except (facegen.FaceGenError, FileNotFoundError, struct.error, KeyError, ValueError) as e:
         out['head'], out['head_error'] = None, str(e)
     return out
@@ -306,7 +322,7 @@ def from_nif(body):
     now = dict(S.ED.records.get('%' + key, {}))
     now.pop('_sculpt', None)
     fields = _fields(key, now)
-    sc = facegen.sculpt_from_head(facegen.Source(S.GD), S._rfid(key), fields, lambda v: v, data, _plugin(key))
+    sc = facegen.sculpt_from_head(_source(), S._rfid(key), fields, lambda v: v, data, _plugin(key))
     sc = _check_sculpt(sc)
     out = _lay(key, {'_sculpt': sc}, 'Face from ' + (body.get('name') or 'a head mesh'))
     out['moved'] = len(sc['i']) if sc else 0

@@ -31,6 +31,7 @@ from patch_tests import *          # noqa: E402,F401,F403  (Make patch, Merge an
 from checkmod_tests import *       # noqa: E402,F401,F403  (Check my mod, Overridden by)
 from town_tests import *           # noqa: E402,F401,F403  (New town and Populate)
 from merchant_tests import *       # noqa: E402,F401,F403  (right-click a person › Merchant…)
+from lastsix_tests import *        # noqa: E402,F401,F403  (head parts, footstep sets, body parts, debris, default objects, views)
 
 GD = None
 
@@ -3290,7 +3291,8 @@ BATCH2_TYPES = ('LSCR', 'CSTY', 'VTYP', 'CLFM', 'LTEX', 'GRAS', 'ARTO', 'EFSH', 
 
 def test_batch2_records_lay_back():
     """Every record of the second batch's 35 types in the game's own plugins copies (every field's form IDs known),
-    and for the 31 shown in plain fields, its shown values laid over it give the same fields byte for byte."""
+    and for the 35 shown in plain fields, its shown values laid over it give the same fields byte for byte (DEBR,
+    BPTD, FSTS and DOBJ since the last six: their changes are tested in lastsix_tests)."""
     import fidmap
     import schema
     data = game().data_dir
@@ -3321,7 +3323,7 @@ def test_batch2_records_lay_back():
         finally:
             p.close()
     assert all(seen.get(t) for t in BATCH2_TYPES), [t for t in BATCH2_TYPES if not seen.get(t)]
-    assert sum(schema.editable(t) for t in BATCH2_TYPES) == 31
+    assert sum(schema.editable(t) for t in BATCH2_TYPES) == 35
     print('    %s' % ', '.join('%d %s' % (seen[t], t) for t in BATCH2_TYPES))
 
 
@@ -3339,7 +3341,7 @@ def test_batch2_records_round_trip():
     server.GD, server.ED = g, edits.Edits()
     out = tempfile.mkdtemp(prefix='skyforge-test-')
     home.BACKUPS = os.path.join(out, 'backups')
-    shown = [t for t in BATCH2_TYPES if schema.editable(t)]
+    shown = [t for t in BATCH2_TYPES if schema.editable(t) and t not in ('DEBR', 'BPTD', 'FSTS', 'DOBJ')]
     by_type = {}
     for f in sorted(g.forms):
         t = g.forms[f][1].tag

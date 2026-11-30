@@ -256,10 +256,20 @@ async function dvUnlink(info, topic){
   await send('/api/record/edit', {key: info, set: {TCLT: now.filter(k => k !== topic)}, label: 'Take a link away'});
   await dvLoad();
 }
-// (after Undo / Redo the picture is read again)
+// (after Undo / Redo the picture is read again: only when the edits changed. The page's 2-second poll calls
+// showEdits too, and the view used to read itself again every time)
 {
   const _show = showEdits;
-  showEdits = (...a) => { const r = _show(...a); if (DV.data && dvBox.offsetWidth && !DV.reading){ DV.reading = true; setTimeout(() => { DV.reading = false; dvLoad(); }, 50); } return r; };
+  let was = null;
+  showEdits = (...a) => {
+    const r = _show(...a);
+    const e = a[0], now = e ? [e.undo, e.redo, e.changed, e.new, e.dirty].join('|') : was;
+    if (now === was) return r;
+    const first = was === null;
+    was = now;
+    if (!first && DV.data && dvBox.offsetWidth && !DV.reading){ DV.reading = true; setTimeout(() => { DV.reading = false; dvLoad(); }, 50); }
+    return r;
+  };
 }
 
 // ---------- reaching it: World › Dialogue views, Ctrl+Shift+D, right-click › Tools, a quest's Record panel ----------

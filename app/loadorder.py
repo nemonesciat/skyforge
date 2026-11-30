@@ -113,7 +113,12 @@ def read(data_dir=None, active=None, lo=None):
     for n, on in listed:
         if n.lower() not in off_low:
             add(n, on)
-    for low in sorted(present, key=lambda l: os.path.getmtime(here(l))):
+    def when(low):
+        try:                                    # (started from MO2, a mod's plugin can open but not stat: see data_files)
+            return os.path.getmtime(here(low))
+        except OSError:
+            return 0.0
+    for low in sorted(present, key=when):
         add(present[low], False)
     return {'plugins': out, 'busy': busy_reason(), 'path': path(), 'backups': len(backups())}
 

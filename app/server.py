@@ -360,6 +360,10 @@ def data_files(data_dir, lo='current'):
         try:
             p = tes4.PluginFile(path)
             h, light, master, localized = p.header, p.light, p.master, p.localized
+            # (the size of the file as opened: started from Mod Organizer 2, a plugin that lives only in a mod folder
+            # opens through MO2's virtual Data but os.path.getsize looked for it in the real Data and stopped the
+            # whole load (a tester's log, 30 Nov 2026: FileNotFoundError for Unofficial Skyrim Special Edition Patch))
+            size = len(p.mm)
             p.close()
         except (OSError, ValueError, struct.error) as e:
             out.append({'name': name, 'error': str(e)})
@@ -369,7 +373,7 @@ def data_files(data_dir, lo='current'):
                     'master': master, 'light': light, 'localized': localized, 'masters': h['masters'],
                     'author': h['author'], 'description': h['description'], 'version': h['version'],
                     'loaded': low in loaded, 'active': bool(ACTIVE and ACTIVE.lower() == low),
-                    'size': os.path.getsize(path), 'path': path, 'mod': lo.who(low) if lo else None})
+                    'size': size, 'path': path, 'mod': lo.who(low) if lo else None})
     # masters before plugins, as the game loads them
     return [x for x in out if x.get('master')] + [x for x in out if not x.get('master')]
 

@@ -23,14 +23,16 @@ async function furnishRoom(point){
     if (!go) return;
     if (!(await busy('Learning from the game', learnReady))){ fail('Learning from the game didn’t finish'); return; }
   }
-  const k = await get('/api/furnish/kinds?cell=' + encodeURIComponent(S.openCell));
+  const k = await get('/api/furnish/kinds?cell=' + encodeURIComponent(S.openCell) + '&at=' + [at.x, at.y, at.z].map(Math.round).join(','));
   if (!k.ready || !k.kinds.length){ fail('Nothing learnt to furnish with'); return; }
-  const first = FURN.kind && k.kinds.some(x => x.kind === FURN.kind) ? FURN.kind : (k.suggested || k.kinds[0].kind);
+  // (a New dungeon's room: furnished as the place it came from in the game, first)
+  const first = !k.room && FURN.kind && k.kinds.some(x => x.kind === FURN.kind) ? FURN.kind : (k.suggested || k.kinds[0].kind);
   const body = document.createElement('div');
   body.className = 'furn-dlg';
   const opt = x => `<option value="${esc(x.kind)}" ${x.kind === first ? 'selected' : ''}>${esc(x.label)} (${x.cells})</option>`;
-  body.innerHTML = `<label class="furn-row"><span>Like</span><select class="dlg-in" data-f="kind">` +
-    (k.suggested ? `<optgroup label="This place">${k.kinds.filter(x => x.kind === k.suggested).map(opt).join('')}</optgroup>` : '') +
+  body.innerHTML = (k.room ? `<div class="furn-row"><span>Room</span><b>${esc(k.room.label)}</b></div>` : '') +
+    `<label class="furn-row"><span>Like</span><select class="dlg-in" data-f="kind">` +
+    (k.suggested ? `<optgroup label="${k.room ? 'Where this room came from' : 'This place'}">${k.kinds.filter(x => x.kind === k.suggested).map(opt).join('')}</optgroup>` : '') +
     `<optgroup label="All kinds">${k.kinds.filter(x => x.kind !== k.suggested).map(opt).join('')}</optgroup></select></label>` +
     `<div class="furn-row"><span>How full</span><div class="furn-seg">${[['sparse', 'Sparse'], ['normal', 'Normal'], ['full', 'Full']].map(([v, l]) =>
       `<button data-full="${v}" class="${v === FURN.full ? 'on' : ''}">${l}</button>`).join('')}</div></div>` +

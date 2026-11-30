@@ -1082,3 +1082,22 @@ table.ver td.win{font-weight:600}
 .omd-list>div{padding:1px 0 1px 14px;overflow-wrap:anywhere}
 .omd-notes{margin:8px 0;padding-left:18px;font-size:12px;color:var(--muted)} .omd-notes li{margin-bottom:3px}
 .omd-acts{display:flex;gap:8px;margin-top:6px}
+
+/* New dungeon (dungeon.js): settings beside a fixed preview; nothing moves as a layout arrives */
+.dun-dlg{display:flex;gap:14px;align-items:flex-start}
+.dun-side{width:290px;flex:0 0 290px;display:flex;flex-direction:column;gap:8px}
+.dun-row{display:flex;align-items:center;gap:8px}
+.dun-row > span{width:78px;flex:0 0 78px;color:var(--muted)}
+.dun-row select,.dun-row input.dlg-in{flex:1;min-width:0}
+.dun-row input[type=range]{flex:1;min-width:0}
+.dun-v{width:34px;text-align:right;font-weight:500;font-variant-numeric:tabular-nums}
+.dun-acts{display:flex;gap:6px;margin-top:4px}
+.dun-acts button{flex:1}
+.dun-view{position:relative;flex:1;min-width:0}
+.dun-view canvas{display:block;width:100%;height:auto;aspect-ratio:520/380;border:1px solid var(--line);border-radius:4px;background:var(--bg)}
+.dun-empty{position:absolute;left:0;right:0;top:0;aspect-ratio:520/380;display:flex;align-items:center;justify-content:center;color:var(--muted);pointer-events:none}
+.dun-bar{height:4px;margin-top:8px;background:var(--line);border-radius:2px;overflow:hidden}
+.dun-bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+.dun-st{margin-top:6px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:16px}
+.dun-row .furn-seg{flex:1;min-width:0}
+.dun-row .furn-seg button{flex:1;min-width:0;padding:4px 0}

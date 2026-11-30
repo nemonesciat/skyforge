@@ -9,7 +9,11 @@ riften…) and each of the game's cells built mostly from it:
   joints     a touching pair (a, b, where b stands from a) is a standard joint when it is seen in JOINT_CELLS cells or
              more: the kit's own connectors;
   sections   the graph cut at standard joints that are bridges (taking one away splits the cell: a passage one piece
-             wide, the neck where a room meets a hall). Rooms come out as knit clumps, passages as single pieces;
+             wide, the neck where a room meets a hall). Rooms come out as knit clumps, passages as single pieces.
+             A style of few cells (FEW_CELLS: the DLC's castle, Apocrypha, Solstheim Dwemer) is also cut across seams
+             (seam_cuts: at a standard joint, every touch crossing the plane between its two pieces), as its kit
+             touches all round and no one joint is a bridge; where the game builds its cells with another kit too
+             (companions: Solstheim's ruins with the mainland's Dwemer pieces) those pieces are its structure there;
   sockets    each cut is an opening of both sections: which piece, what stood across it and exactly where. New dungeon
              joins two sections only where both sides are what the game had there (the same two pieces at the same
              place), so a joint is always one of the game's own and can't open onto nothing;
@@ -32,9 +36,14 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import survey  # noqa: E402
 
-VERSION = 5
+VERSION = 6
 PAD = 8.0
 JOINT_CELLS = 3
+FEW_CELLS = 15          # (a style of fewer cells is also cut across seams, seam_cuts: castle 8, Apocrypha 8, Solstheim
+                        # Dwemer 10 cells, whose rooms otherwise came out one clump a cell, built 2-3 rooms at most)
+SEAM_GROW = 64.0        # (how far round a joint a touch counts as part of its seam)
+SEAM_MIN = 6            # (pieces each side of a seam at least)
+COMPANION, COMPANION_CELLS = 0.25, 0.5
 NOT_STRUCTURE = ('rubble', 'clutter', 'clutterkits', 'rocks', 'dirtmound', 'pipes', 'chandelier', 'roots', 'fx',
                  'trap', 'traps', 'puzzle', 'webs', 'exterior')
 LABELS = {'nordic': 'Nordic tomb', 'imperial': 'Imperial fort', 'dwemer': 'Dwemer ruin', 'caves\\green': 'Cave',
@@ -218,6 +227,103 @@ def bridges(n, adj):
     return out
 
 
+def _comps(m, adj, removed):
+    """Each piece's component once the removed touches are gone."""
+    comp, n = [-1] * m, 0
+    for s0 in range(m):
+        if comp[s0] >= 0:
+            continue
+        stack = [s0]
+        comp[s0] = n
+        while stack:
+            v = stack.pop()
+            for w in adj[v]:
+                if comp[w] < 0 and (min(v, w), max(v, w)) not in removed:
+                    comp[w] = n
+                    stack.append(w)
+        n += 1
+    return comp
+
+
+def seam_cuts(rs, bx, adj, std, removed):
+    """Seams where a cell comes apart though no one joint is a bridge (the DLC's castle, Apocrypha and Solstheim
+    Dwemer: their kits touch all round, a room's walls against the hall's): at a standard joint, every touch near it
+    that crosses the plane between its two pieces. Kept when that splits the cell (both sides SEAM_MIN pieces or
+    more) and the seam's touches still join only those two sides once every seam is cut. [(i, j, touches)], the
+    joint (i, j) being the opening."""
+    m = len(rs)
+    grid = collections.defaultdict(list)
+    for u, b in enumerate(bx):
+        for gx in range(int(b.lo[0] // 512), int(b.hi[0] // 512) + 1):
+            for gy in range(int(b.lo[1] // 512), int(b.hi[1] // 512) + 1):
+                grid[(gx, gy)].append(u)
+    taken = set(removed)
+    found = []
+    for i in range(m):
+        for j in adj[i]:
+            if j <= i or (i, j) in taken:
+                continue
+            T = rel(rs[i]['pos'], rs[i]['rot'], rs[j]['pos'], rs[j]['rot'])
+            if not T or (rs[i]['base'], rs[j]['base'], T) not in std:
+                continue
+            a, b = bx[i], bx[j]
+            p0 = _seam(a, b, 0.0).c
+            d = [b.c[k] - a.c[k] for k in range(3)]
+            zone = _seam(a, b, SEAM_GROW)
+            near = set()
+            for gx in range(int(zone.lo[0] // 512), int(zone.hi[0] // 512) + 1):
+                for gy in range(int(zone.lo[1] // 512), int(zone.hi[1] // 512) + 1):
+                    near.update(u for u in grid.get((gx, gy), ()) if u not in near and touch(zone, bx[u], 0.0))
+            side = {u: sum((bx[u].c[k] - p0[k]) * d[k] for k in range(3)) >= 0 for u in near}
+            side[i], side[j] = False, True
+            S = {(min(u, w), max(u, w)) for u in near for w in adj[u] if w in near and side[u] != side[w]}
+            S -= removed
+            if not S or S & taken or any(rel(rs[u]['pos'], rs[u]['rot'], rs[u]['pos'], rs[u]['rot']) is None
+                                         for e in S for u in e):
+                continue
+            comp = _comps(m, adj, removed | S)
+            if comp[i] == comp[j]:
+                continue
+            cnt = collections.Counter(comp)
+            if cnt[comp[i]] < SEAM_MIN or cnt[comp[j]] < SEAM_MIN:
+                continue
+            found.append((i, j, S))
+            taken |= S
+    # (each seam's touches must still join just its two sides once all are cut: else it leans on a third part)
+    while found:
+        gone = removed.union(*[S for _i, _j, S in found])
+        comp = _comps(m, adj, gone)
+        keep = [(i, j, S) for i, j, S in found
+                if comp[i] != comp[j] and
+                {frozenset((comp[u], comp[w])) for u, w in S} == {frozenset((comp[i], comp[j]))}]
+        if len(keep) == len(found):
+            break
+        found = keep
+    return found
+
+
+def companions(cells):
+    """{style: (other styles)} for a style of few cells whose cells the game builds with another kit too: the other
+    kit in most of them (COMPANION_CELLS) and COMPANION of their pieces or more (Solstheim's Dwemer ruins are a third
+    the mainland's Dwemer pieces; the castle and Apocrypha are their own kit). Its pieces count as the style's there."""
+    by = collections.defaultdict(list)
+    for styles, style in cells:
+        by[style].append(styles)
+    out = {}
+    for style, got in by.items():
+        if len(got) >= FEW_CELLS:
+            continue
+        own = sum(s[style] for s in got)
+        also = []
+        for o in {k for s in got for k in s if k != style}:
+            if sum(1 for s in got if s[o] >= 12) >= COMPANION_CELLS * len(got) and \
+                    sum(s[o] for s in got) >= COMPANION * own:
+                also.append(o)
+        if also:
+            out[style] = tuple(sorted(also))
+    return out
+
+
 def learn(gd, progress=None, skip_plugin=None, limit=None):
     t0 = time.time()
     skip = gd.names.index(skip_plugin.lower()) if skip_plugin and skip_plugin.lower() in gd.names else None
@@ -242,9 +348,10 @@ def learn(gd, progress=None, skip_plugin=None, limit=None):
     # ---- each cell: its style, structure graph, everything in it ----
     per = {}
     joints = collections.defaultdict(lambda: collections.defaultdict(set))   # style: (a, b, T): cells
+    found = []
     for n, c in enumerate(cells):
         if progress and n % 10 == 0:
-            progress(n, len(cells) * 2, gd.edid(c) or '')
+            progress(n // 2, len(cells) * 2, gd.edid(c) or '')
         refs = []
         for r in gd.refs(c):
             if r['base'] not in gd.forms or not r['pos'] or not r['rot']:
@@ -264,11 +371,17 @@ def learn(gd, progress=None, skip_plugin=None, limit=None):
         style, count = styles.most_common(1)[0]
         if count < 12:
             continue
+        found.append((c, refs, styles, style))
+    kits = companions([(styles, style) for _c, _r, styles, style in found])
+    for n, (c, refs, styles, style) in enumerate(found):
+        if progress and n % 10 == 0:
+            progress(len(cells) // 2 + n * len(cells) // (2 * len(found)), len(cells) * 2, gd.edid(c) or '')
+        kit = (style,) + kits.get(style, ())
         struct_refs, rest = [], []
         for r in refs:
             t, _e, m = d(r['base'])
             st, fam = style_of(m) if t in survey.ARCH_TYPES else (None, None)
-            if st == style and fam not in NOT_STRUCTURE and obnd(r['base']):
+            if st in kit and fam not in NOT_STRUCTURE and obnd(r['base']):
                 struct_refs.append(r)
             else:
                 rest.append(r)
@@ -295,7 +408,11 @@ def learn(gd, progress=None, skip_plugin=None, limit=None):
     # (tried, 29 Nov 2026: twice for styles of under 30 cells gave the DLC's more sections but fewer rooms built
     # (ice caves 9 -> 3, vampire castle 2 -> 1): three it stays)
     std = {st: {k for k, v in js.items() if len(v) >= JOINT_CELLS} for st, js in joints.items()}
-    # ---- sections: cut at standard joints that are bridges ----
+    for st, also in kits.items():
+        for o in also:                      # (the other kit's own connectors are standard in its pieces here too)
+            std[st] = std.get(st, set()) | std.get(o, set())
+    style_cells = collections.Counter(v[0] for v in per.values())
+    # ---- sections: cut at standard joints that are bridges (and, in styles of few cells, across seams) ----
     out = {}
     for n, (c, (style, rs, bx, edges, rest)) in enumerate(sorted(per.items())):
         if progress and n % 10 == 0:
@@ -319,6 +436,11 @@ def learn(gd, progress=None, skip_plugin=None, limit=None):
             T = rel(rs[i]['pos'], rs[i]['rot'], rs[j]['pos'], rs[j]['rot'])
             if T and (rs[i]['base'], rs[j]['base'], T) in std.get(style, ()):
                 cut.add((i, j))
+        removed = set(cut)          # (the touches taken away: a seam cut takes several, its joint is the opening)
+        if floor is None and style_cells[style] < FEW_CELLS:
+            for i, j, touches in seam_cuts(rs, bx, adj, std.get(style, ()), cut):
+                cut.add((i, j))
+                removed |= touches
         comp = [-1] * m
         groups = []
         for s0 in range(m):
@@ -331,7 +453,7 @@ def learn(gd, progress=None, skip_plugin=None, limit=None):
                 v = g[k]
                 k += 1
                 for w in cadj[v]:
-                    if comp[w] < 0 and (min(v, w), max(v, w)) not in cut:
+                    if comp[w] < 0 and (min(v, w), max(v, w)) not in removed:
                         comp[w] = len(groups)
                         g.append(w)
             groups.append(g)
@@ -462,6 +584,7 @@ def learn(gd, progress=None, skip_plugin=None, limit=None):
         S['pieces'] = {b: v for b, v in S['pieces'].items() if b in used}
         S['label'] = LABELS.get(st, st.split('\\')[-1].title())
         S['joints'] = len(std.get(st, ()))
+        S['with'] = list(kits.get(st, ()))
         res['styles'][st] = S
     if progress:
         progress(len(cells) * 2, len(cells) * 2, '')

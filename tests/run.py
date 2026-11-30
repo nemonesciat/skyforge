@@ -5358,6 +5358,69 @@ def test_new_dungeon():
     assert home.HOME == home_was
 
 
+def test_new_dungeon_small_styles():
+    """The DLC's styles of few cells build full size: the vampire castle and Apocrypha cut across seams (their kits touch
+    all round, so no one joint is a bridge), Solstheim's Dwemer ruins with the mainland's Dwemer pieces the game builds
+    them with; a medium layout reaches most of its 8 rooms in most seeds, every joint one the game has, the other kit
+    leading on between the Solstheim rooms; made sealed, a fresh walk finds no gap the game doesn't have."""
+    import collections
+    import json
+    import statistics
+    import tempfile
+    import dungeon
+    import dunlearn
+    import dunshell
+    import home
+    g = gamedata.GameData()
+    if 'dragonborn.esm' not in g.names or 'dawnguard.esm' not in g.names:
+        print('    (no Dawnguard / Dragonborn: skipped)')
+        return
+    folder = os.path.join(home.HOME, 'cache')
+    data = dunlearn.cached(g, folder)
+    if data is None:
+        data = dunlearn.learn(g)
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, dunlearn.cache_name(g)), 'w', encoding='utf-8') as fh:
+            json.dump(data, fh, separators=(',', ':'))
+    small = ('dlc01\\castle', 'dlc02\\apocrypha', 'dlc02\\dwemer')
+    for s in small:
+        assert s in data['styles'] and data['styles'][s]['cells'] < dunlearn.FEW_CELLS, s
+    assert data['styles']['dlc02\\dwemer']['with'] == ['dwemer']
+    assert not data['styles']['dlc01\\castle']['with'] and not data['styles']['nordic']['with']
+    # (the castle's rooms come apart: many sections lead on, not one clump a cell)
+    assert sum(1 for s in data['styles']['dlc01\\castle']['sections'] if len(s['sockets']) >= 2) >= 15
+    S = dungeon.style_data(data, 'dlc02\\dwemer')
+    assert S is dungeon.style_data(data, 'dlc02\\dwemer') and any(s.get('kit') == 'dwemer' for s in S['sections'])
+    assert dungeon.style_data(data, 'nordic') is data['styles']['nordic']
+    sizes = {}
+    for style in small:
+        st = dungeon._style(dungeon.style_data(data, style))
+        idx = {s['id']: i for i, s in enumerate(st.sections)}
+        got_n = []
+        for seed in range(6):
+            got = dungeon.plan(data, style, 'medium', seed, seconds=6)
+            got_n.append(got['rooms_n'])
+            for j in got['joints']:
+                si, sj = idx[got['placed'][j['a']]['from']], idx[got['placed'][j['b']]['from']]
+                assert (sj, j['bsocket']) in st.fits(si, j['socket']), 'a joint the game has'
+            assert not st.sections[idx[got['placed'][0]['from']]].get('kit'), 'the way in is the style\'s own'
+            kit = sum(1 for r in got['rooms'] if not r['passage'] and st.sections[idx[r['from']]].get('kit'))
+            if style != 'dlc02\\dwemer':
+                assert kit == 0, (style, kit)
+            # (Solstheim's own sections seldom lead on: the mainland's carry most of the rooms, its own begin it)
+            assert kit < got['rooms_n'] or got['rooms_n'] <= 1, (style, kit)
+        sizes[style] = got_n
+        assert statistics.median(got_n) >= 6, (style, got_n)
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    shapes = dunshell.Shapes(g)
+    # (measured, 30 Nov 2026: 20 of 20 Apocrypha and castle medium layouts re-check clean, 19 of 20 castle small)
+    got = dungeon.sealed(g, data, 'dlc02\\apocrypha', os.path.join(out, 'joints.json'), shapes=shapes, size='medium',
+                         seed=0)
+    assert got['sealed'] and got['rooms_n'] >= 6
+    assert not any(r['new'] for r in dungeon.check_joints(g, data, 'dlc02\\apocrypha', got, shapes)), 'no new gap'
+    print('    medium layouts, rooms: %s' % '; '.join('%s %s' % (data['styles'][s]['label'], v) for s, v in sizes.items()))
+
+
 def test_furnish_a_room():
     """Furnish this room on one of the game's inns with its furnishings taken out (learnt from the first 30 interiors):
     furniture, what goes round it, on it and hung; no two footprints overlap, each stands on the room's floor; a door's

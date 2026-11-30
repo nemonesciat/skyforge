@@ -19,11 +19,11 @@ const TOWN_INSIDE = [['furnished', 'Furnished', 'Each building’s interior: the
   ['shells', 'Walls only', 'The interiors’ walls, doors and lights, nothing in them'], ['none', 'None', 'No interiors: the doors lead nowhere']];
 const TOWN_COLOURS = {inn: '#e0c060', smith: '#d9813a', store: '#9bc25a', hall: '#9a82c8', house: '#8592a8'};
 
-async function townReady(){
+async function townReady(title){
   let st = await get('/api/town' + townWhere());
   if (st.state === 'ready') return st;
   if (st.state !== 'running'){
-    const ok = await ask('New town', 'Skyforge needs to learn the game’s towns first: their buildings, yards, streets and people. ' +
+    const ok = await ask(title || 'New town', 'Skyforge needs to learn the game’s towns first: their buildings, yards, streets and people. ' +
       'It takes a little while, once for this load order, and runs in the background while you work.', 'Learn them', 'Not now');
     if (!ok) return null;
     st = await post('/api/town/learn', {});
@@ -261,7 +261,7 @@ async function populateNew(){
   let st = await get('/api/populate' + q);
   if (st.error){ fail(st.error); return; }
   if (!st.ready){
-    try { st = await townReady(); } catch (e) { fail(e.message); return; }
+    try { st = await townReady('Populate'); } catch (e) { fail(e.message); return; }
     if (!st) return;
     st = await get('/api/populate' + q);
   }

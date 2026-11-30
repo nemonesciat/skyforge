@@ -36,6 +36,8 @@ function windowsIntoView(){
   }
   if (typeof CS !== 'undefined' && CS.el && !CS.docked)
     fit(CS.el, (x, y) => { CS.el.style.left = x + 'px'; CS.el.style.top = y + 'px'; if (typeof csSave === 'function') csSave(); });
+  if (typeof CP !== 'undefined' && CP.el && !CP.docked)
+    fit(CP.el, (x, y) => { CP.el.style.left = x + 'px'; CP.el.style.top = y + 'px'; if (typeof cpSave === 'function') cpSave(); });
   if (typeof CARDWIN !== 'undefined')
     for (const w of Object.values(CARDWIN)){
       if (w.docked) continue;

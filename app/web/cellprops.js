@@ -27,20 +27,62 @@ async function cellProps(key){
   if (!CP.el){
     CP.el = document.createElement('div');
     CP.el.className = 'csheet cpcard';
-    document.body.appendChild(CP.el);
-    const p = JSON.parse(localStorage.getItem('skyforge-cp-at') || 'null');
-    const w = Math.min(560, innerWidth - 40), h = Math.min(600, innerHeight - 120);
-    const at = p && p.x < innerWidth - 120 && p.y < innerHeight - 80 ? p : {x: Math.round((innerWidth - w) / 2), y: 90, w, h};
-    Object.assign(CP.el.style, {left: at.x + 'px', top: at.y + 'px', width: (at.w || w) + 'px', height: (at.h || h) + 'px'});
-    new ResizeObserver(() => CP.el && CP.el.isConnected && cpSave()).observe(CP.el);
+    if (CP.docked) cpHold().appendChild(CP.el), CP.el.classList.add('cs-docked');
+    else { document.body.appendChild(CP.el); cpPlace(); }
+    new ResizeObserver(() => CP.el && CP.el.isConnected && !CP.docked && cpSave()).observe(CP.el);
   }
+  if (CP.docked) cpShowDocked();
   cpDraw();
 }
+function cpPlace(){
+  const p = JSON.parse(localStorage.getItem('skyforge-cp-at') || 'null');
+  const w = Math.min(560, innerWidth - 40), h = Math.min(600, innerHeight - 120);
+  const at = p && p.x < innerWidth - 120 && p.y < innerHeight - 80 ? p : {x: Math.round((innerWidth - w) / 2), y: 90, w, h};
+  Object.assign(CP.el.style, {left: at.x + 'px', top: at.y + 'px', width: (at.w || w) + 'px', height: (at.h || h) + 'px'});
+}
 function cpSave(){
+  if (CP.docked) return;
   const r = CP.el.getBoundingClientRect();
   localStorage.setItem('skyforge-cp-at', JSON.stringify({x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height)}));
 }
-function cpClose(){ if (CP.el){ cpSave(); CP.el.remove(); CP.el = null; } }
+function cpClose(){
+  if (!CP.el) return;
+  if (CP.docked) closePanel('cellcard'); else cpSave();
+  CP.el.remove(); CP.el = null;
+}
+// (docked: a panel of the docks, 'Cell', tabbed, floated or closed like any other; undocked: its own window. As the
+// character sheet's: the owner, 29 Nov 2026: every window moves, closes, docks and resizes)
+CP.docked = localStorage.getItem('skyforge-cp-docked') === '1';
+function cpHold(){
+  if (!DOCK.panels.cellcard){
+    const hold = document.createElement('div');
+    hold.className = 'cs-hold';
+    panel('cellcard', 'Cell', 'map', hold);
+  }
+  return DOCK.panels.cellcard.el.querySelector('.cs-hold');
+}
+function cpShowDocked(){
+  if (!sideOf('cellcard') && !DOCK.layout.float.cellcard) dockPanel('cellcard', 'right');
+  openPanel('cellcard');
+}
+function cpDock(on){
+  CP.docked = !!on;
+  localStorage.setItem('skyforge-cp-docked', on ? '1' : '0');
+  if (!CP.el) return;
+  if (on){
+    const r = CP.el.getBoundingClientRect();
+    localStorage.setItem('skyforge-cp-at', JSON.stringify({x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height)}));
+    CP.el.classList.add('cs-docked'); CP.el.style.cssText = '';
+    cpHold().appendChild(CP.el);
+    cpShowDocked();
+  } else {
+    CP.el.classList.remove('cs-docked');
+    document.body.appendChild(CP.el);
+    cpPlace();
+    if (DOCK.panels.cellcard) closePanel('cellcard');
+  }
+  cpDraw();
+}
 
 const cpName = k => k ? (CP.d.names[k] || k) : 'none';
 function cpForm(name, label, tip){
@@ -56,8 +98,9 @@ function cpDraw(){
   const d = CP.d, p = d.props;
   if (!CP_TABS.some(t => t[0] === CP.tab)) CP.tab = 'cell';
   CP.el.innerHTML = `<div class="cs-h">${icon('map')}<b>${esc(d.name || d.edid || '(wilderness)')}</b><span>Cell · ${esc(d.edid || d.id)}${d.changed.length ? ' · changed' : ''}</span>` +
+    `<button class="ib" data-a="dock" title="${CP.docked ? 'Undock: a window of its own over the view' : 'Dock: into the right dock, as a panel'}">${icon(CP.docked ? 'full' : 'layers')}</button>` +
     `<button class="ib" data-a="x" title="Close (Esc)">${icon('x')}</button></div>` +
-    `<div class="cs-tabs">${CP_TABS.map(([id, label, ico]) => `<button class="cs-tab${CP.tab === id ? ' on' : ''}" data-t="${id}">${icon(ico)}<span>${label}</span></button>`).join('')}</div>` +
+    `<div class="cs-tabs">${CP_TABS.map(([id, label, ico]) => `<button class="cs-tab${CP.tab === id ? ' on' : ''}" data-t="${id}" title="${label}">${icon(ico)}<span>${label}</span></button>`).join('')}</div>` +
     `<div class="cs-b"></div>`;
   const b = CP.el.querySelector('.cs-b');
   if (CP.tab === 'cell'){
@@ -99,13 +142,14 @@ async function cpSet(props, label, extra){
 function cpWire(b){
   const types = CP.d.types;
   CP.el.querySelector('.cs-h').onpointerdown = e => {
-    if (e.target.closest('button')) return;
+    if (e.target.closest('button') || CP.docked) return;
     const r0 = CP.el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
     const mv = ev => { CP.el.style.left = Math.max(0, Math.min(innerWidth - 80, r0.left + ev.clientX - x0)) + 'px'; CP.el.style.top = Math.max(0, Math.min(innerHeight - 40, r0.top + ev.clientY - y0)) + 'px'; };
     const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); cpSave(); };
     addEventListener('pointermove', mv); addEventListener('pointerup', up);
   };
   CP.el.querySelector('[data-a="x"]').onclick = cpClose;
+  CP.el.querySelector('[data-a="dock"]').onclick = () => cpDock(!CP.docked);
   for (const t of CP.el.querySelectorAll('.cs-tab')) t.onclick = () => { CP.tab = t.dataset.t; localStorage.setItem('skyforge-cp-tab', CP.tab); cpDraw(); };
   const keys = inp => { inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape'){ inp.value = inp.defaultValue; inp.blur(); } }; };
   for (const inp of b.querySelectorAll('[data-text]')){

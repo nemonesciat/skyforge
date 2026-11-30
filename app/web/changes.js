@@ -1,27 +1,71 @@
 // ---------- the Changes panel (after MWWS's "My mod"): every unsaved change by kind, go-to and take back ----------
 // A row goes to what it is (opens the record, selects the thing in its cell, opens the place); its × takes that
-// change back (one Undo). Refreshed whenever the edits change.
+// change back (one Undo). Refreshed whenever the edits change. "In the plugin" (a tester, 29 Nov 2026: earlier saves
+// too) lists what the saved plugin holds, kind by kind, read from the file (server plugin_contents).
 const chBox = document.createElement('div');
-chBox.className = 'chg';
+chBox.className = 'chg-pane';
+chBox.innerHTML = `<div class="chg-sw"><button data-v="unsaved" title="What changed since the last Save, each with a way back">Unsaved</button>` +
+  `<button data-v="plugin" title="Everything the plugin holds as saved: worldspaces, cells, records by kind">In the plugin</button></div><div class="chg"></div>`;
+const chList = chBox.querySelector('.chg');
 panel('changes', 'Changes', 'layers', chBox, [['refresh', 'Read again', () => chDraw()]]);
 if (!['left', 'right'].some(s => DOCK.layout[s].panels.includes('changes')) && !DOCK.layout.float.changes &&
     !DOCK.layout.closed.includes('changes')) DOCK.layout.right.panels.push('changes');
-const CH = {fold: new Set(JSON.parse(localStorage.getItem('skyforge-changes-fold') || '[]'))};
+const CH = {fold: new Set(JSON.parse(localStorage.getItem('skyforge-changes-fold') || '[]')),
+            pfold: new Set(JSON.parse(localStorage.getItem('skyforge-contents-fold') || 'null') || ['*']),
+            view: localStorage.getItem('skyforge-changes-view') === 'plugin' ? 'plugin' : 'unsaved'};
+for (const b of chBox.querySelectorAll('.chg-sw button')) b.onclick = () => {
+  CH.view = b.dataset.v; localStorage.setItem('skyforge-changes-view', CH.view); chDraw();
+};
+// (a group's header folds it, remembered; in the plugin every group starts folded ('*'), its counts saying enough)
+function chFold(h, set, store){
+  const g = h.parentElement.dataset.g, all = set.has('*');
+  const folded = h.parentElement.classList.toggle('folded');
+  if (all){ set.delete('*'); for (const x of chList.querySelectorAll('.chg-g')) if (x.dataset.g !== g) set.add(x.dataset.g); }
+  if (folded) set.add(g); else set.delete(g);
+  localStorage.setItem(store, JSON.stringify([...set]));
+}
+async function chPlugin(){
+  let d;
+  try { d = await get('/api/plugin/contents'); } catch (e) { return; }
+  if (CH.view !== 'plugin') return;
+  if (!d.saved){
+    chList.innerHTML = '<div class="empty-note">' + (d.name ? esc(d.name) + ' isn’t saved yet: what it holds shows here after Save.' : 'No plugin open: File › Data picks one.') + '</div>';
+    return;
+  }
+  const folded = g => CH.pfold.has('*') || CH.pfold.has(g);
+  chList.innerHTML = `<div class="chg-top" title="${esc(d.name)} as saved (unsaved changes aren't in it yet)">${esc(d.name)} · ${d.total.toLocaleString()} records</div>` +
+    (d.groups.length ? '' : '<div class="empty-note">The plugin holds nothing yet.</div>') +
+    d.groups.map(g => `<div class="chg-g${folded(g.group) ? ' folded' : ''}" data-g="${esc(g.group)}">` +
+    `<div class="chg-h" title="${esc(g.sub)}">${icon('down')}<b>${esc(g.group)}</b><span class="chg-hs">${esc(g.sub)}</span><em>${g.n.toLocaleString()}</em></div><div class="chg-rows">` +
+    g.rows.map((r, i) => `<div class="chg-r chg-r2" data-i="${i}" title="${esc(r.key)}"><span class="chg-l">${esc(r.label || r.key)}</span>` +
+      `<span class="chg-s">${esc(r.sub || '')}</span></div>`).join('') +
+    (g.more ? `<div class="chg-more" title="Find the rest by name in the Object Window or the Cell View">… ${g.more.toLocaleString()} more</div>` : '') +
+    `</div></div>`).join('');
+  for (const h of chList.querySelectorAll('.chg-h')) h.onclick = () => chFold(h, CH.pfold, 'skyforge-contents-fold');
+  for (const gEl of chList.querySelectorAll('.chg-g')){
+    const g = d.groups.find(x => x.group === gEl.dataset.g);
+    for (const r of gEl.querySelectorAll('.chg-r')) r.onclick = () => {
+      const go = g.rows[+r.dataset.i].go;
+      if (go.kind === 'record'){ openPanel('record'); showRecord(go.key); }
+      else if (go.kind === 'place' && go.key) openCellView(go.key);
+    };
+  }
+}
 async function chDraw(){
   if (!chBox.isConnected) return;
+  for (const b of chBox.querySelectorAll('.chg-sw button')) b.classList.toggle('on', b.dataset.v === CH.view);
+  if (CH.view === 'plugin') return chPlugin();
   let d;
   try { d = await get('/api/changes'); } catch (e) { return; }
-  if (!d.groups.length){ chBox.innerHTML = '<div class="empty-note">No unsaved changes. Everything since the last Save shows here, each with a way back.</div>'; return; }
-  chBox.innerHTML = d.groups.map(g => `<div class="chg-g${CH.fold.has(g.group) ? ' folded' : ''}" data-g="${esc(g.group)}">` +
+  if (CH.view !== 'unsaved') return;
+  if (!d.groups.length){ chList.innerHTML = '<div class="empty-note">No unsaved changes. Everything since the last Save shows here, each with a way back.</div>'; return; }
+  chList.innerHTML = d.groups.map(g => `<div class="chg-g${CH.fold.has(g.group) ? ' folded' : ''}" data-g="${esc(g.group)}">` +
     `<div class="chg-h">${icon('down')}<b>${esc(g.group)}</b><em>${g.rows.length}</em></div><div class="chg-rows">` +
     g.rows.map((r, i) => `<div class="chg-r" data-i="${i}" title="${esc(r.key)}"><span class="chg-l">${esc(r.label || r.key)}</span>` +
       `<span class="chg-s">${esc(r.sub || '')}</span><button class="ib" data-drop="${esc(r.key)}" title="Take this change back">${icon('x')}</button></div>`).join('') +
     `</div></div>`).join('');
-  for (const h of chBox.querySelectorAll('.chg-h')) h.onclick = () => {
-    const g = h.parentElement.dataset.g; CH.fold.has(g) ? CH.fold.delete(g) : CH.fold.add(g);
-    localStorage.setItem('skyforge-changes-fold', JSON.stringify([...CH.fold])); h.parentElement.classList.toggle('folded');
-  };
-  for (const gEl of chBox.querySelectorAll('.chg-g')){
+  for (const h of chList.querySelectorAll('.chg-h')) h.onclick = () => chFold(h, CH.fold, 'skyforge-changes-fold');
+  for (const gEl of chList.querySelectorAll('.chg-g')){
     const g = d.groups.find(x => x.group === gEl.dataset.g);
     for (const r of gEl.querySelectorAll('.chg-r')) r.onclick = async e => {
       if (e.target.closest('[data-drop]')) return;
@@ -35,7 +79,7 @@ async function chDraw(){
       }
     };
   }
-  for (const b of chBox.querySelectorAll('[data-drop]')) b.onclick = async e => {
+  for (const b of chList.querySelectorAll('[data-drop]')) b.onclick = async e => {
     e.stopPropagation();
     const got = await post('/api/changes/drop', {keys: [b.dataset.drop]});
     if (got.error) return fail(got.error);

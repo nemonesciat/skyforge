@@ -3790,6 +3790,115 @@ def changes_drop(body):
     return {'edits': ED.summary()}
 
 
+_KIND_NAMES = dict({t: lab for _g, kinds in OBJECT_TREE for lab, t in kinds},
+                   INFO='Dialogue Response', NAVI='Navmesh Info', IDLM='Idle Marker', LSCR='Load Screen')
+_contents = [None, None, None]     # [GD, plugin index, plugin_contents()'s answer]: the saved file changes only with a load
+_CONTENT_ROWS = 300         # rows a kind shows at most (the rest are counted)
+_CELL_GROUPS = (tes4.G_CELL_CHILDREN, tes4.G_CELL_PERSISTENT, tes4.G_CELL_TEMPORARY, tes4.G_CELL_VWD)
+
+
+def plugin_contents():
+    """What the active plugin holds as saved (the Changes panel's "In the plugin"), read from the file through GD,
+    not from the edits: its worldspaces, its cells with what each holds (things placed, changed, removed, ground,
+    navmesh), then its records kind by kind, new ones and changes to other files'. {name, saved, total, groups:
+    [{group, sub, n, more, rows: [{key, label, sub, go}]}]}; go as changes_list's."""
+    name = ACTIVE or NEW_NAME or ''
+    if not ACTIVE or ACTIVE.lower() not in GD.names:
+        return {'name': name, 'saved': False, 'total': 0, 'groups': []}
+    ai = GD.names.index(ACTIVE.lower())
+    if _contents[0] is GD and _contents[1] == ai:
+        return _contents[2]
+    p = GD.plugins[ai]
+    cells, kinds, total = {}, {}, 0
+    for rec, path in p.walk():
+        total += 1
+        fid = GD.to_global(ai, rec.formid)
+        new = fid >> 24 == ai
+        tag = rec.tag
+        if tag in gamedata.REF_TYPES or tag == 'LAND':
+            label = next((lab for gt, lab, _o in reversed(path) if gt in _CELL_GROUPS), None)
+            if label is None:
+                continue
+            c = cells.setdefault(GD.to_global(ai, label), {})
+            if tag == 'LAND':
+                what = 'ground'
+            elif tag == 'NAVM':
+                what = 'navmesh'
+            elif new:
+                what = 'placed'
+            elif rec.flags & 0x20:
+                what = 'removed'
+            else:
+                what = 'changed'
+                if rec.flags & 0x800:       # (initially disabled and sunk out of sight: how Skyforge removes one)
+                    d = p.fields(rec).get('DATA')
+                    if d and len(d) >= 12 and struct.unpack_from('<f', d, 8)[0] <= -29999:
+                        what = 'removed'
+            c[what] = c.get(what, 0) + 1
+            continue
+        if tag == 'CELL':
+            cells.setdefault(fid, {})['_cell'] = 'new' if new else 'changed'
+            continue
+        kinds.setdefault(tag, []).append((fid, new, rec))
+
+    def owner(fid):
+        return GD.plugins[fid >> 24].path.replace('\\', '/').rsplit('/', 1)[-1]
+
+    def label_of(fid, rec):
+        f = p.fields(rec)
+        e = tes4.zstr(f['EDID']) if f.get('EDID') else ''
+        try:
+            n = GD.name(fid)
+        except Exception:
+            n = ''
+        return (e + (' · ' + n if n and n != e else '')) if e else (n or GD.key(fid))
+
+    groups = []
+    worlds = kinds.pop('WRLD', [])
+    if worlds:
+        groups.append({'group': 'Worldspaces', 'n': len(worlds), 'more': 0, 'sub': _new_changed(worlds),
+                       'rows': [{'key': GD.key(f), 'label': label_of(f, r), 'sub': 'new' if nw else 'changes ' + owner(f),
+                                 'go': {'kind': 'record', 'key': GD.key(f)}} for f, nw, r in worlds]})
+    if cells:
+        order = ('placed', 'changed', 'removed', 'ground', 'navmesh')
+        persistent = {cell: world for world, cell in GD.world_persistent.items()}
+        rows = []
+        for c, what in sorted(cells.items(), key=lambda x: -sum(v for k, v in x[1].items() if k != '_cell')):
+            ck = GD.key(c) if c in GD.forms else ''
+            bits = ['%d %s' % (what[k], k) if k in ('placed', 'changed', 'removed') else k for k in order if what.get(k)]
+            if what.get('_cell') == 'new':
+                bits.insert(0, 'new')
+            grid = GD.cell_grid(c) if c in GD.ext_cells else None
+            label = _cell_label(ck) or ck
+            if grid and label == ck:
+                label = '%s %d, %d' % (GD.edid(GD.ext_cells[c]) or 'wilderness', grid[0], grid[1])
+            elif label == ck and c in persistent:
+                label = '%s (persistent)' % (GD.edid(persistent[c]) or ck)
+            # (a world's persistent cell isn't a place to stand in: its record is shown instead)
+            rows.append({'key': ck, 'label': label, 'sub': ' · '.join(bits) or 'cell changed',
+                         'go': {'kind': 'record' if c in persistent else 'place', 'key': ck}})
+        shown = rows[:_CONTENT_ROWS]
+        sums = {k: sum(w.get(k, 0) for w in cells.values()) for k in ('placed', 'changed', 'removed')}
+        groups.append({'group': 'Cells', 'n': len(rows), 'more': len(rows) - len(shown), 'rows': shown,
+                       'sub': ' · '.join('%d %s' % (v, k) for k, v in sums.items() if v)})
+    known = [t for _g, ks in OBJECT_TREE for _l, t in ks]
+    for tag in sorted(kinds, key=lambda t: (known.index(t) if t in known else len(known), _KIND_NAMES.get(t, t))):
+        recs = kinds[tag]
+        rows = [{'key': GD.key(f), 'label': label_of(f, r), 'sub': ('deleted · ' if r.flags & 0x20 else '') +
+                 ('new' if nw else 'changes ' + owner(f)), 'go': {'kind': 'record', 'key': GD.key(f)}}
+                for f, nw, r in recs[:_CONTENT_ROWS]]
+        groups.append({'group': _KIND_NAMES.get(tag, tag), 'type': tag, 'n': len(recs), 'more': len(recs) - len(rows),
+                       'sub': _new_changed(recs), 'rows': rows})
+    got = {'name': name, 'saved': True, 'total': total, 'groups': groups}
+    _contents[:] = [GD, ai, got]
+    return got
+
+
+def _new_changed(recs):
+    new = sum(1 for _f, nw, _r in recs if nw)
+    return ' · '.join(s for s in ('%d new' % new if new else '', '%d changed' % (len(recs) - new) if len(recs) > new else '') if s)
+
+
 def plugin_details(body):
     """The plugin's author and description ({author, description}), written into its header at Save: one Undo."""
     h = {'author': str(body.get('author', ''))[:500], 'description': str(body.get('description', ''))[:2000]}
@@ -4831,15 +4940,21 @@ def _keys_in(v):
     return []
 
 
-def mesh(path):
-    if path not in _meshes:
+def mesh(path, gd=None):
+    """A mesh's shapes for the view (kept once read). gd: the GameData read from when asked without the lock
+    (/api/mesh); what an older load read isn't kept once another load has taken its place."""
+    gd = gd or GD
+    got = _meshes.get(path)
+    if got is None:
         try:
-            _meshes[path] = {'shapes': nif.mesh_from_nif(madeforms.staged(path) or GD.read_file(path))}
+            got = {'shapes': nif.mesh_from_nif(madeforms.staged(path) or gd.read_file(path))}
         except FileNotFoundError:
-            _meshes[path] = {'shapes': [], 'error': 'not found'}
+            got = {'shapes': [], 'error': 'not found'}
         except Exception as e:
-            _meshes[path] = {'shapes': [], 'error': str(e)}
-    return _meshes[path]
+            got = {'shapes': [], 'error': str(e)}
+        if gd is GD:
+            _meshes[path] = got
+    return got
 
 
 def actor_now(got):
@@ -4859,10 +4974,26 @@ def actor_now(got):
     return got
 
 
-def texture_file(path):
+_asset_lock = threading.Lock()
+
+
+def asset_answer(route, path, gd):
+    """/api/mesh or /api/file read from gd without the editing lock (a Place, an Undo, the cell asked again go on
+    meanwhile), but one at a time among themselves: several threads reading meshes at once fought over Python's own
+    lock and drew Castle Volkihar's hall in 25 s instead of 13. (body, content type); FileNotFoundError."""
+    with _asset_lock:
+        if route == '/api/mesh':
+            return mesh(path, gd), 'application/json'
+        path = bsa.norm(path)
+        if path.endswith('.dds') and not path.startswith('textures\\'):
+            path = 'textures\\' + path         # (some meshes name their textures without the folder)
+        return (texture_file(path, gd) if path.endswith('.dds') else gd.read_file(path)), 'application/octet-stream'
+
+
+def texture_file(path, gd=None):
     """A texture as the page's DDS loader can read it: DXT1/3/5 as they are; BC7, BC4, BC5 and the rest decoded
     and sent as a plain 32-bit DDS (at most 512 across: the view needs no more)."""
-    data = GD.read_file(path)
+    data = (gd or GD).read_file(path)
     info = dds.info(data)
     if info and info['format'] in ('DXT1', 'DXT3', 'DXT5') and data[84:88] != b'DX10':
         return data
@@ -4959,6 +5090,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'unsaved': bool(ED)})           # loaded or not, whatever holds the lock)
             if GD is None:
                 return self.send({'error': 'Still loading the game.'}, code=503)
+            # (meshes and textures are read without the editing lock: they only read the game's archives and loose
+            # files, and a cell's hundreds of them once made a Place, an Undo or the cell asked again wait behind the
+            # whole cell: 13 s in Dragonsreach. Read from the GameData of the moment; a load in between = ask again)
+            if u.path in ('/api/mesh', '/api/file'):
+                gd = GD
+                try:
+                    got, kind = asset_answer(u.path, q['path'], gd)
+                except FileNotFoundError:
+                    return self.send({'error': 'not found'}, code=404)
+                if GD is not gd:
+                    return self.send({'error': 'Still loading the game.'}, code=503)
+                return self.send(got, kind, cache=True)
+            if u.path == '/api/plugin/contents':     # (reads the saved file only: a big plugin takes seconds, so not
+                gd = GD                               # under the editing lock; a load in between = ask again)
+                got = plugin_contents()
+                if GD is not gd:
+                    return self.send({'error': 'Still loading the game.'}, code=503)
+                return self.send(got)
             with _lock:
                 if u.path in views.GET:
                     return self.send(views.GET[u.path](q))
@@ -5100,8 +5249,6 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(outside.map_png(GD, q['id'], stamp), 'image/png', cache=True)
                 if u.path == '/api/card':
                     return self.send(card(q['key']))
-                if u.path == '/api/mesh':
-                    return self.send(mesh(q['path']), cache=True)
                 if u.path == '/api/prefab/picture':
                     try:
                         return self.send(prefabs.picture(q.get('file', '')), 'image/png')
@@ -5117,15 +5264,6 @@ class Handler(BaseHTTPRequestHandler):
                         except Exception as e:
                             _actors[q['key']] = {'parts': [], 'scale': 1.0, 'error': str(e)}
                     return self.send(actor_now(_actors[q['key']]))
-                if u.path == '/api/file':
-                    path = bsa.norm(q['path'])
-                    if path.endswith('.dds') and not path.startswith('textures\\'):
-                        path = 'textures\\' + path          # (some meshes name their textures without the folder)
-                    try:
-                        body = texture_file(path) if path.endswith('.dds') else GD.read_file(path)
-                    except FileNotFoundError:
-                        return self.send({'error': 'not found'}, code=404)
-                    return self.send(body, 'application/octet-stream', cache=True)
             return self.send({'error': 'unknown ' + u.path}, code=404)
         except GONE:
             return              # (the page dropped the request: no answer, nothing to log)

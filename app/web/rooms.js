@@ -39,13 +39,13 @@ function roomEdges(g){
 // (drawn in place of a mesh; the thing in hand while placing too)
 (() => {
   const _parts = thingParts;
-  thingParts = async t => primKind(t) ? {parts: roomParts(t), scale: 1} : _parts(t);
+  thingParts = async (t, urgent) => primKind(t) ? {parts: roomParts(t), scale: 1} : _parts(t, urgent);
   const _lift = modelLift;
   modelLift = async (path, item) => (!path && primKind(item)) ? primHalves(item)[2] : _lift(path, item);
   const _vis = thingVisible;
   thingVisible = t => t.prim ? !!W.show.rooms && (t.state !== 'removed' || !!W.show.removed) && !W.hidden.has(t.key) : _vis(t);
   const _add = addThing;
-  addThing = async (t, token) => { const g = await _add(t, token); if (t.prim && g) roomEdges(g); return g; };
+  addThing = async (t, token, urgent) => { const g = await _add(t, token, urgent); if (t.prim && g) roomEdges(g); return g; };
   const _upd = updateThing;
   updateThing = t => {
     const g = W.byKey.get(t.key);

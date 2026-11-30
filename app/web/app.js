@@ -1024,7 +1024,8 @@ function drawSource(src){
   const sel = $('data-src'), note = $('data-src-note');
   const ch = src.chosen;
   const key = c => c.folder + '|' + c.profile;
-  sel.innerHTML = `<option value="">Skyrim's Data folder</option>` +
+  const nf = src.folders ? src.folders.folders.length : 0;     // (the Data folders tab's folders go with Data: say so)
+  sel.innerHTML = `<option value="">Skyrim's Data folder${nf ? ` and ${nf} folder${nf === 1 ? '' : 's'}` : ''}</option>` +
     src.choices.map(c => `<option value="${esc(key(c))}">MO2: ${esc(c.title)}${c.selected ? ' (MO2\'s current profile)' : ''}</option>`).join('');
   const now = () => ch && !ch.folders ? key(ch) : '';
   sel.value = now();

@@ -43,6 +43,7 @@ html.calm *{animation-duration:0s!important;transition:none!important}
 .menu .mi .ck{width:16px;display:inline-flex}
 .menu .sep{height:1px;background:var(--line);margin:5px 4px}
 .menu .mi.subm::after{content:"›";margin-left:auto;color:var(--muted);padding-left:16px}
+.menu .mi.subm{position:relative}   /* (a submenu opens beside its own row, not at the top of the menu) */
 .menu .menu{top:-6px;left:calc(100% - 2px)}
 /* a top menu taller than the window scrolls (World at 1280x720); not one with submenus, which scrolling would cut off */
 .mb > .menu:not(:has(.subm)){max-height:calc(100vh - 44px);overflow-y:auto}

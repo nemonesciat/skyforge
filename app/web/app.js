@@ -119,6 +119,10 @@ function menuItems(list, box){
         for (const s of box.querySelectorAll(':scope > .mi > .menu')) s.remove();
         const sub = document.createElement('div'); sub.className = 'menu';
         menuItems(it.sub(), sub); r.appendChild(sub);
+        // (kept in the window: raised when it would run off the bottom, to the left when off the right)
+        const b = sub.getBoundingClientRect();
+        if (b.bottom > innerHeight - 4) sub.style.top = Math.max(-r.getBoundingClientRect().top + 4, -6 - (b.bottom - innerHeight + 4)) + 'px';
+        if (b.right > innerWidth - 4){ sub.style.left = 'auto'; sub.style.right = 'calc(100% - 2px)'; }
       };
     } else {
       r.onmouseenter = () => { for (const s of box.querySelectorAll(':scope > .mi > .menu')) s.remove(); };

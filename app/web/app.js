@@ -856,6 +856,8 @@ async function preferences(){
     `<option value="blender">Blender: middle-drag circles, G and R grab and turn</option></select>` +
     `<span class="lab">Camera speed</span><div class="pf-r"><input type="range" id="pf-speed" min="0.25" max="4" step="0.25" value="${HP.speed || 1}"><output id="pf-speed-v">${HP.speed || 1}×</output></div>` +
     `<span class="lab">Calm motion</span><label><input type="checkbox" id="pf-calm" ${p.calm ? 'checked' : ''}> No animations</label>` +
+    (typeof AS !== 'undefined' ? `<span class="lab">Auto-save</span><div class="pf-r" title="Unsaved changes are always kept in a recovery copy as you work. This also saves the plugin itself, as File › Save does (the previous copy kept in backups), once you've left it alone for a moment"><label><input type="checkbox" id="pf-auto" ${AS.on ? 'checked' : ''}> Save the plugin every</label>` +
+      `<select id="pf-auto-every" ${AS.on ? '' : 'disabled'}>${[5, 10, 15, 30].map(m => `<option value="${m}" ${AS.every === m ? 'selected' : ''}>${m} minutes</option>`).join('')}</select></div>` : '') +
     `</div>`;
   for (const b of box.querySelectorAll('.sw')) b.onclick = () => {
     setTheme({theme: b.dataset.t}); for (const x of box.querySelectorAll('.sw')) x.classList.toggle('on', x === b);
@@ -866,6 +868,10 @@ async function preferences(){
   };
   box.querySelector('#pf-size').oninput = e => { setTheme({size: +e.target.value}); box.querySelector('#pf-size-v').textContent = e.target.value + ' px'; };
   box.querySelector('#pf-calm').onchange = e => setTheme({calm: e.target.checked});
+  if (box.querySelector('#pf-auto')){
+    box.querySelector('#pf-auto').onchange = e => { autosaveSet(e.target.checked); box.querySelector('#pf-auto-every').disabled = !e.target.checked; };
+    box.querySelector('#pf-auto-every').onchange = e => autosaveSet(undefined, e.target.value);
+  }
   box.querySelector('#pf-mouse').value = HP.mouse;
   box.querySelector('#pf-mouse').onchange = e => { HP.mouse = e.target.value; hpSave(); };
   box.querySelector('#pf-speed').oninput = e => { HP.speed = W.speed = +e.target.value; hpSave(); box.querySelector('#pf-speed-v').textContent = e.target.value + '×'; };

@@ -1,0 +1,1056 @@
+"""Records: the Object Window's lists and search, a record in plain fields, its versions, editing, new and deleted records, game settings, relationships, races' head parts and animations, perks, AI packages.
+
+Part of the server (server.py binds it at start: `S` is server.py as it runs, and every name of the
+server's own here is read through it, as a bare name in server.py was)."""
+import re
+import struct
+import threading
+
+import condfuncs
+import fidmap
+import gamedata
+import schema
+import tes4
+
+S = None            # (server.py)
+
+
+def bind(server):
+    global S
+    S = server
+
+
+def cells(world=None):
+    """The Cell View: interiors, or one worldspace's cells by grid."""
+    out = []
+    if world and world.startswith('+C'):
+        info = S.own_world_info(world)
+        x0, y0, x1, y1 = info['bounds']
+        return [{'id': '%s|%d,%d' % (world, x, y), 'edid': '', 'name': '', 'x': x, 'y': y, 'plugin': 'yours, not saved yet'}
+                for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+    if world:
+        w = S.GD.from_key(world)
+        for (x, y), c in S.GD.grid(w).items():
+            out.append({'id': S.GD.key(c), 'edid': S.GD.edid(c), 'name': S.GD.name(c), 'x': x, 'y': y,
+                        'plugin': S.fname(S.GD.forms[c][0])})
+        out.sort(key=lambda c: (c['x'], c['y']))
+    else:
+        for c in S.GD.interiors:
+            ci = S.ED.cellinfo.get('@' + S.GD.key(c), {})
+            out.append({'id': S.GD.key(c), 'edid': ci.get('edid', S.GD.edid(c)), 'name': ci.get('name', S.GD.name(c)),
+                        'plugin': S.fname(S.GD.forms[c][0]), 'renamed': 'edid' in ci})
+        out.sort(key=lambda c: c['edid'].lower())
+        own = [{'id': k, 'edid': pl['edid'], 'name': pl.get('name', ''), 'plugin': 'yours, not saved yet', 'own': True}
+               for k, pl in S.ED.places.items() if pl['kind'] == 'interior']
+        out = sorted(own, key=lambda c: c['edid'].lower()) + out
+    return out
+
+
+def worlds():
+    out = [{'id': k, 'edid': pl['edid'], 'name': pl.get('name', ''), 'cells': pl['size'] ** 2, 'own': True}
+           for k, pl in S.ED.places.items() if pl['kind'] == 'world']
+    for w in S.GD.worlds():
+        n = len(S.GD.grid(w))
+        if n:
+            out.append({'id': S.GD.key(w), 'edid': S.GD.edid(w), 'name': S.GD.name(w), 'cells': n})
+    out.sort(key=lambda w: -w['cells'])
+    return out
+
+
+_counted = {}       # (the load order's records by type, counted once a load: {id(GD): {type: n}})
+
+
+def object_tree():
+    if id(S.GD) not in S._counted:
+        S._counted.clear()
+        c = S._counted[id(S.GD)] = {}
+        for _fid, (_i, rec) in S.GD.forms.items():
+            c[rec.tag] = c.get(rec.tag, 0) + 1
+    counts = dict(S._counted[id(S.GD)])
+    for e in S.ED.records.values():
+        if '_from' in e:
+            counts[e['_type']] = counts.get(e['_type'], 0) + 1
+    return [{'group': g, 'kinds': [{'label': lab, 'type': t, 'count': counts.get(t, 0)} for lab, t in kinds]}
+            for g, kinds in S.OBJECT_TREE]
+
+
+TYPE_INDEX = None
+_TYPE_LOCK = threading.Lock()
+_NOT_RECORDS = {'REFR', 'ACHR', 'NAVM', 'LAND', 'CELL', 'PGRE', 'PHZD', 'INFO', 'NAVI', 'WRLD', 'DIAL', 'PARW', 'PBAR',
+                'PBEA', 'PCON', 'PFLA', 'PMIS', 'PHZD'}
+
+
+def _types():
+    """{type: [form IDs]} and [(editor ID lower case, form ID, type)] of every record but placed things: made once a
+    load (a second or two), for the Object Window's lists and record search boxes."""
+    with S._TYPE_LOCK:
+        if S.TYPE_INDEX is None or S.TYPE_INDEX[0] is not S.GD:
+            by, words = {}, []
+            for fid, (i, rec) in S.GD.forms.items():
+                by.setdefault(rec.tag, []).append(fid)
+                if rec.tag not in S._NOT_RECORDS:
+                    words.append((S.GD.edid(fid).lower(), fid, rec.tag))
+            S.TYPE_INDEX = (S.GD, by, words)
+        return S.TYPE_INDEX[1], S.TYPE_INDEX[2]
+
+
+def records(rtype, q='', limit=3000):
+    q = q.lower()
+    out = []
+    for fid in S._types()[0].get(rtype, ()):
+        i, rec = S.GD.forms[fid]
+        if rec.tag != rtype:
+            continue
+        edid = S.GD.edid(fid)
+        name = S.GD.name(fid) if rtype not in ('GMST', 'KYWD', 'GLOB') else ''
+        if q and q not in edid.lower() and q not in name.lower():
+            continue
+        out.append({'key': S.GD.key(fid), 'edid': edid, 'name': name, 'plugin': S.fname(i)})
+    out.sort(key=lambda r: r['edid'].lower())
+    mine = [{'key': k[1:], 'edid': e['EDID'], 'name': S._rec_name(S._rfid(k[1:])), 'plugin': 'new'}
+            for k, e in S.ED.records.items() if '_from' in e and e['_type'] == rtype]
+    mine = [r for r in mine if not q or q in r['edid'].lower() or q in (r['name'] or '').lower()]
+    out = sorted(mine, key=lambda r: r['edid'].lower()) + out
+    return {'total': len(out), 'records': out[:limit]}
+
+
+def find_records(q, types=None, limit=60):
+    """Records by words in their editor ID or name, of these types (all but placed things when none): the search
+    box of a record field (records.js pickRecord). New records of the edits first, then those starting with the words."""
+    q = (q or '').strip().lower()
+    out = []
+    if types:
+        for t in types:
+            out += [dict(r, type=t) for r in S.records(t, q, limit=limit * 3)['records']]
+    else:
+        for k, e in S.ED.records.items():
+            if '_from' in e and (not q or q in (e.get('EDID') or '').lower()):
+                out.append({'key': k[1:], 'edid': e.get('EDID'), 'name': S._rec_name(S._rfid(k[1:])), 'type': e['_type'], 'plugin': 'new'})
+        # (by editor ID only here, best first; names are read for the ones kept)
+        hits = sorted((h for h in S._types()[1] if q in h[0]), key=lambda h: (h[0] != q, not h[0].startswith(q), len(h[0])))
+        for e, fid, tag in hits[:limit]:
+            out.append({'key': S.GD.key(fid), 'edid': S.GD.edid(fid), 'name': S.GD.name(fid), 'type': tag,
+                        'plugin': S.fname(S.GD.forms[fid][0])})
+    out.sort(key=lambda r: (r.get('plugin') != 'new', not (r['edid'] or '').lower().startswith(q),
+                            not (r['name'] or '').lower().startswith(q), len(r['edid'] or '')))
+    return out[:limit]
+
+
+PERK_POINTS = None
+
+
+_TAB_BY_FUNCTION = {
+    'EPMagic_SpellHasKeyword': 'Spell', 'SpellHasCastingPerk': 'Spell', 'EPMagic_SpellHasSkill': 'Spell',
+    'IsWeaponSkillType': 'Weapon', 'GetLockLevel': 'Lock', 'IsPoison': 'Item', 'GetIsReference': 'Target',
+    'IsUnlockedDoor': 'Target', 'IsUndead': 'Target', 'GetIsRace': 'Target', 'GetInFaction': 'Target',
+    'GetDead': 'Target', 'HasBeenEaten': 'Target', 'GetPlayerTeammate': 'Target', 'IsEssential': 'Target',
+    'IsBleedingOut': 'Target', 'GetIsSex': 'Target', 'GetLevel': 'Target', 'GetSleeping': 'Target',
+    'IsPowerAttacking': 'Target', 'IsSneaking': 'Target', 'HasMagicEffect': 'Target'}
+_TAB_BY_TYPE = {'WEAP': 'Weapon', 'AMMO': 'Weapon', 'ARMO': 'Armor', 'SPEL': 'Spell', 'SCRL': 'Spell', 'ENCH': 'Spell',
+                'MGEF': 'Spell', 'ALCH': 'Item', 'INGR': 'Item', 'MISC': 'Item', 'NPC_': 'Target', 'RACE': 'Target',
+                'FACT': 'Target', 'ACTI': 'Target', 'CONT': 'Target', 'FLOR': 'Target', 'DOOR': 'Target',
+                'FURN': 'Target', 'REFR': 'Target', 'ACHR': 'Target'}
+_TAB_BY_KEYWORD = (('weaptype', 'Weapon'), ('weapmaterial', 'Weapon'), ('weap', 'Weapon'), ('armor', 'Armor'),
+                   ('clothing', 'Armor'), ('magic', 'Spell'), ('actortype', 'Target'), ('creature', 'Target'),
+                   ('vampire', 'Target'), ('vendoritem', 'Item'))
+
+
+def _tab_kind(i, b):
+    """What a condition in a perk effect's tab (other than the first) tests, in a word: Weapon, Armor, Spell, Item,
+    Lock, Target; None when it says nothing (the game's files don't name the tabs: this is how they're learned)."""
+    fn = struct.unpack_from('<H', b, 8)[0]
+    info = condfuncs.functions().get(fn) or {}
+    name = info.get('name', '')
+    if name in S._TAB_BY_FUNCTION:
+        return S._TAB_BY_FUNCTION[name]
+    if name not in ('HasKeyword', 'GetIsID'):
+        return None
+    v = struct.unpack_from('<I', b, 12)[0]
+    g = S.GD.to_global(i, v) if v else 0
+    if g not in S.GD.forms:
+        return None
+    tag = S.GD.forms[g][1].tag
+    if tag == 'KYWD':
+        e = (S.GD.edid(g) or '').lower()
+        return next((k for p, k in S._TAB_BY_KEYWORD if e.startswith(p)), None)
+    return S._TAB_BY_TYPE.get(tag)
+
+
+HEAD_PARTS = None
+
+
+def _head_part_info(fields, i=None):
+    """(type, flags, race list) of a head part's fields: PNAM, DATA, RNAM (a form list; made global when i is given)."""
+    f = {}
+    for t, b in fields:
+        f.setdefault(t, b)
+    u = lambda t: struct.unpack('<I', f[t][:4])[0] if len(f.get(t, b'')) >= 4 else 0
+    lst = u('RNAM')
+    return u('PNAM'), (f.get('DATA') or b'\0')[0], (S.GD.to_global(i, lst) if i is not None and lst else lst)
+
+
+def race_head_parts(race, female, have=()):
+    """For a character's Looks: the head parts its race and sex may have, as the Creation Kit lists them (HDPT whose
+    valid races (RNAM, a form list) hold the race, made for that sex, not an extra part), by type; the race's own
+    (its head data, changes laid over); and the type of each part named in have. {types, defaults, choices, have}.
+    Head parts and race lists changed or made in these edits count as they are now."""
+    if S.HEAD_PARTS is None or S.HEAD_PARTS[0] is not S.GD:
+        parts, lists = {}, {}
+        for fid in S._types()[0].get('HDPT', ()):
+            i, rec = S.GD.forms[fid]
+            parts[fid] = S._head_part_info(tes4.iter_subrecords(S.GD.plugins[i].data(rec)), i)
+        S.HEAD_PARTS = (S.GD, parts, lists)
+    parts, lists, rid = dict(S.HEAD_PARTS[1]), S.HEAD_PARTS[2], S._rfid(race)
+    mine_keys = {}
+    for k, e in S.ED.records.items():
+        if not k.startswith('%') or not isinstance(e, dict):
+            continue
+        key = k[1:]
+        if key.startswith('+R'):
+            typ = e.get('_type')
+        else:
+            try:
+                f = S.GD.from_key(key)
+            except (KeyError, ValueError):
+                continue
+            typ = S.GD.forms[f][1].tag if f in S.GD.forms else None
+        if typ in ('HDPT', 'FLST'):
+            mine_keys[S._rfid(key)] = (typ, key)
+    for fid, (typ, key) in mine_keys.items():
+        if typ == 'HDPT':
+            fields = S._record_fields(key)
+            if fields is not None:
+                parts[fid] = S._head_part_info(fields)
+
+    def races(lst):
+        if lst in mine_keys:
+            fields = S._record_fields(mine_keys[lst][1]) or []
+            return {struct.unpack('<I', b)[0] for t, b in fields if t == 'LNAM' and len(b) == 4}
+        if lst not in lists:
+            got = set()
+            if lst in S.GD.forms and S.GD.forms[lst][1].tag == 'FLST':
+                j, rec = S.GD.forms[lst]
+                got = {S.GD.to_global(j, struct.unpack('<I', b)[0]) for t, b in tes4.iter_subrecords(S.GD.plugins[j].data(rec))
+                       if t == 'LNAM' and len(b) == 4}
+            lists[lst] = got
+        return lists[lst]
+    sex = 4 if female else 2
+    choices = {}
+    for fid, (kind, flags, lst) in parts.items():
+        # (0x08: an extra part, which comes with another; 0x10 is a solid tint, as the orc horns and war paint have)
+        if flags & sex and not flags & 0x08 and rid in races(lst):
+            key = S._rkey(fid)
+            edid = (S.ED.records.get('%' + key) or {}).get('EDID') if key.startswith('+R') else S.GD.edid(fid)
+            choices.setdefault(kind, []).append({'key': key, 'edid': edid or '', 'name': S._rec_name(fid)})
+    for rows in choices.values():
+        rows.sort(key=lambda x: x['edid'].lower())
+    head = next((x['value'] for x in S.record_plain(race) if x['path'] == 'NAM0'), None) or {}
+    mine = head.get('female' if female else 'male') or {}
+    kind_of = lambda k: parts.get(S._rfid(k), (None,))[0] if k else None     # (parts: as they are now)
+
+    def colour(link):
+        # (a colour form's colour as '#rrggbb': the tint presets' and hair colours' swatches)
+        k = link[0] if isinstance(link, list) else link
+        try:
+            fid = S._rfid(k) if k else None
+        except (KeyError, ValueError):
+            fid = None
+        if fid not in S.GD.forms or S.GD.forms[fid][1].tag != 'CLFM':
+            return ''
+        cn = dict(S._global_fields(fid)).get('CNAM') or b''
+        return '#%02x%02x%02x' % tuple(cn[:3]) if len(cn) >= 3 else ''
+    tints = [{'index': t['index'], 'kind': schema.TINT_KINDS.get(t.get('kind'), 'Layer') if t.get('kind') is not None else 'Layer',
+              'mask': t.get('mask') or '', 'color': colour(t.get('color')),
+              'presets': [{'index': pr.get('index'), 'color': colour(pr.get('color')),
+                           'name': (pr.get('color') or ['', ''])[1] if isinstance(pr.get('color'), list) else ''}
+                          for pr in t.get('presets', [])]}
+             for t in mine.get('tints', [])]
+    return {'types': {0: 'Other', 1: 'Face', 2: 'Eyes', 3: 'Hair', 4: 'Facial hair', 5: 'Scar', 6: 'Eyebrows'},
+            'defaults': [dict(key=p['part'][0], name=p['part'][1], type=kind_of(p['part'][0])) for p in mine.get('parts', []) if p.get('part')],
+            'choices': choices, 'have': {k: kind_of(k) for k in have if k}, 'tints': tints}
+
+
+IDLES = None        # (GameData, [(fid, edid, file, event, parent, {characters its conditions name with GetIsID})])
+GET_IS_ID = 72
+
+
+def _idles():
+    if S.IDLES is None or S.IDLES[0] is not S.GD:
+        rows = []
+        for fid in S._types()[0].get('IDLE', ()):
+            f = S._global_fields(fid)
+            d = {}
+            for t, b in f:
+                d.setdefault(t, b)
+            who = {struct.unpack_from('<I', b, 12)[0] for t, b in f
+                   if t == 'CTDA' and len(b) >= 16 and struct.unpack_from('<H', b, 8)[0] == S.GET_IS_ID}
+            an = d.get('ANAM') or b''
+            rows.append((fid, S.GD.edid(fid), tes4.zstr(d.get('DNAM') or b''), tes4.zstr(d.get('ENAM') or b''),
+                         struct.unpack_from('<I', an)[0] if len(an) >= 4 else 0, who))
+        S.IDLES = (S.GD, rows)
+    return S.IDLES[1]
+
+
+def _race_anims(race):
+    """{'skeleton': {sex: path}, 'behaviour': {sex: path}, 'attacks_from': race fid or 0} of a race: the skeleton
+    is the ANAM after its first MNAM / FNAM, the behaviour graph the MODL after NAM3's MNAM / FNAM."""
+    out = {'skeleton': {}, 'behaviour': {}, 'attacks_from': 0, 'attacks': 0}
+    if race not in S.GD.forms or S.GD.forms[race][1].tag != 'RACE':
+        return out
+    section, sex = 'skeleton', None
+    for t, b in S._global_fields(race):
+        if t in ('MNAM', 'FNAM'):
+            sex = 'male' if t == 'MNAM' else 'female'
+        elif t in ('NAM1', 'NAM0', 'NAM4', 'NAM5', 'NAM7', 'NAM8'):
+            section = 'other'
+        elif t == 'NAM3':
+            section = 'behaviour'
+        elif t == 'ANAM' and section == 'skeleton' and sex:
+            out['skeleton'][sex] = tes4.zstr(b)
+        elif t == 'MODL' and section == 'behaviour' and sex:
+            out['behaviour'][sex] = tes4.zstr(b)
+        elif t == 'ATKR' and len(b) >= 4:
+            out['attacks_from'] = struct.unpack('<I', b[:4])[0]
+        elif t == 'ATKE':
+            out['attacks'] += 1
+    return out
+
+
+def animations(key):
+    """What a character (or a race) moves with, for the sheet's Animations tab: its race's skeleton and behaviour
+    graph for its sex (and whether the files are there), the race whose attacks it uses, its AI packages' idles,
+    the idles whose conditions name it, and the idle tree of its behaviour graph (IDLE whose file is in the graph's
+    folder; the roots as the Creation Kit's Animations window lists them)."""
+    fid = S.GD.from_key(S._new_rec(key)['_from']) if key.startswith('+R') else S._rfid(key)
+    tag = S.GD.forms[fid][1].tag
+    plain = {p['path']: p for p in S.record_plain(key)}
+    val = lambda p, d=None: plain[p]['value'] if p in plain else d
+    link = lambda v: {'key': S._rkey(v), 'name': S._rec_name(v), 'edid': S.GD.edid(v) if v in S.GD.forms else ''}
+    if tag == 'NPC_':
+        race = S._rfid(val('RNAM')) if val('RNAM') else 0
+        sexes = ['female' if val('ACBS.flags', 0) & 1 else 'male']
+    elif tag == 'RACE':
+        race, sexes = fid, ['male', 'female']
+    else:
+        raise ValueError('Only characters and races have animations here.')
+    ra = S._race_anims(race)
+    files = lambda d: [{'sex': s, 'path': d.get(s, ''), 'found': bool(d.get(s)) and bool(S.GD.find_file('meshes\\' + d[s].lstrip('\\/')))}
+                       for s in sexes if d.get(s)]
+    out = {'type': tag, 'race': link(race) if race else None, 'skeleton': files(ra['skeleton']),
+           'behaviour': files(ra['behaviour']), 'attacks': ra['attacks'],
+           'attacks_from': link(ra['attacks_from']) if ra['attacks_from'] else None, 'packages': [], 'own': []}
+    idles = S._idles()
+    by_fid = {r[0]: r for r in idles}
+    idle = lambda r: {'key': S.GD.key(r[0]), 'edid': r[1], 'event': r[3], 'file': r[2]}
+    if tag == 'NPC_':
+        own_atk = sum(1 for t, _b in (S._global_fields(fid) if not key.startswith('+R') else []) if t == 'ATKE')
+        out['own_attacks'] = own_atk
+        for k, _nm in val('PKID', []):
+            try:
+                pf = S._rfid(k)
+            except (KeyError, ValueError):
+                continue
+            row = {'key': k, 'name': S._rec_name(pf), 'idles': []}
+            if pf in S.GD.forms and S.GD.forms[pf][1].tag == 'PACK':
+                for t, b in S._global_fields(pf):
+                    if t == 'PKCU':
+                        break
+                    if t == 'IDLA':
+                        row['idles'] += [idle(by_fid[v]) for v in struct.unpack('<%dI' % (len(b) // 4), b[:len(b) // 4 * 4]) if v in by_fid]
+            out['packages'].append(row)
+        out['own'] = [idle(r) for r in idles if fid in r[5]]
+    graphs = {p.lower().rsplit('\\', 1)[0] for p in ra['behaviour'].values() if p}
+    folder = lambda p: '\\'.join(p.lower().split('\\')[:2])
+    want = {folder(g) for g in graphs}
+    tree = [r for r in idles if r[2] and folder(r[2]) in want]
+    out['graph'] = {'folder': sorted(want), 'count': len(tree),
+                    'roots': sorted((idle(r) for r in tree if not r[4]), key=lambda x: x['edid'].lower())}
+    return out
+
+
+def perk_entry_points():
+    """The perk entry points the game's perks use, learned from them (their names aren't in the game's files):
+    [{entry, tabs (condition tabs it has), epft (the kind of value it takes, most often), functions, like: [perks]}]."""
+    if S.PERK_POINTS is not None and S.PERK_POINTS[0] is S.GD:
+        return S.PERK_POINTS[1]
+    seen, tree = {}, set()
+    for fid in S._types()[0].get('AVIF', ()):       # (the skill trees: the player's own perks name it best)
+        i, rec = S.GD.forms[fid]
+        for t, b in tes4.iter_subrecords(S.GD.plugins[i].data(rec)):
+            if t == 'PNAM' and len(b) == 4:
+                tree.add(S.GD.to_global(i, struct.unpack('<I', b)[0]))
+    for fid in S._types()[0].get('PERK', ()):
+        i, rec = S.GD.forms[fid]
+        sec, playable = None, False
+        for t, b in tes4.iter_subrecords(S.GD.plugins[i].data(rec)):
+            if t == 'DATA' and len(b) == 5:
+                playable = b[3] == 1 and b[4] == 0
+            if t == 'PRKE':
+                sec = {'type': b[0] if b else -1}
+            elif sec is not None and t == 'DATA' and sec['type'] == 2 and len(b) == 3:
+                sec.update(entry=b[0], function=b[1], tabs=b[2])
+            elif sec is not None and t == 'EPFT' and b:
+                sec['epft'] = b[0]
+            elif sec is not None and t == 'PRKC' and b:
+                sec['tab'] = b[0]
+            elif sec is not None and t == 'CTDA' and len(b) >= 16 and 'tab' in sec:
+                sec.setdefault('tested', []).append((sec['tab'], S._tab_kind(i, b)))
+            elif t == 'PRKF' and sec and 'entry' in sec:
+                e = seen.setdefault(sec['entry'], {'entry': sec['entry'], 'tabs': {}, 'epft': {}, 'functions': set(), 'like': [],
+                                                   'tested': {}})
+                for tab, kind in sec.get('tested', ()):
+                    if kind:
+                        votes = e['tested'].setdefault(tab, {})
+                        votes[kind] = votes.get(kind, 0) + 1
+                e['tabs'][sec['tabs']] = e['tabs'].get(sec['tabs'], 0) + 1
+                e['epft'][sec.get('epft', 0)] = e['epft'].get(sec.get('epft', 0), 0) + 1
+                e['functions'].add(sec['function'])
+                name = S.GD.name(fid) or S.GD.edid(fid)
+                # (the player's own perks name it best: Armsman, Haggling; a later rank shares the first's name)
+                e['like'] = [(p or (x == name and fid in tree), x) for p, x in e['like']]
+                if name not in [x for _p, x in e['like']]:
+                    e['like'].append((fid in tree, name))
+                sec = None
+    def names(e):
+        # (the first tab is always the perk's owner; the others by what the game's conditions in them test)
+        n = max(max(e['tabs']), max(e['tested'], default=-1) + 1)
+        return ['Perk owner' if t == 0 else max(e['tested'][t], key=e['tested'][t].get) if e['tested'].get(t)
+                else 'Tab %d' % (t + 1) for t in range(n)]
+    out = [{'entry': e['entry'], 'tabs': max(e['tabs'], key=e['tabs'].get), 'epft': max(e['epft'], key=e['epft'].get),
+            'functions': sorted(e['functions']), 'tab_names': names(e),
+            # (named after the skill trees' perks first, then names in words without numbers)
+            'like': [n for _p, n in sorted(e['like'], key=lambda x: (not x[0], (' ' not in x[1]) + any(c.isdigit() for c in x[1])))][:4]}
+           for e in sorted(seen.values(), key=lambda e: e['entry'])]
+    S.PERK_POINTS = (S.GD, out)
+    return out
+
+
+# ---------- game settings, relationships, skill trees (schema GMST, RELA, AVIF) ----------
+_official = {}      # {id(GD): the game's own plugins, lower case}
+
+
+def _official_set():
+    if id(S.GD) not in S._official:
+        S._official.clear()
+        S._official[id(S.GD)] = {n.lower() for n in gamedata.official_plugins(S.GD.data_dir)}
+    return S._official[id(S.GD)]
+
+
+def _gmst_value(i, rec, fid):
+    fields = list(tes4.iter_subrecords(S.GD.plugins[i].data(rec)))
+    kind = schema.gmst_kind(fields)
+    b = next((b for t, b in fields if t == 'DATA'), b'')
+    if kind == 'text':
+        return kind, S.GD.text(i, 'GMST', 'DATA', b, fid)
+    if len(b) != 4:
+        return kind, None
+    return kind, struct.unpack('<f' if kind == 'float' else '<I' if kind == 'bool' else '<i', b)[0]
+
+
+def _same_value(kind, a, b):
+    if kind == 'float' and a is not None and b is not None:     # (as the file holds it: 32-bit)
+        return struct.pack('<f', float(a)) == struct.pack('<f', float(b))
+    return a == b
+
+
+def game_settings():
+    """Every game setting of the load order (the CK's Gameplay > Settings): [{key, edid, kind (text, float, int,
+    bool: the editor ID's first letter), value (unsaved changes laid in), game (the game's own files' value), plugin
+    (the file it comes from), edited (changed since Save), changed (differs from the game's)}]."""
+    off = S._official_set()
+    out = []
+    for fid in S._types()[0].get('GMST', ()):
+        i, rec = S.GD.forms[fid]
+        if rec.tag != 'GMST' or rec.flags & tes4.DELETED:
+            continue
+        key = S.GD.key(fid)
+        kind, value = S._gmst_value(i, rec, fid)
+        ch = S.ED.records.get('%' + key)
+        if ch and 'DATA' in ch:
+            value = ch['DATA']
+        game = next(((j, r) for j, r in reversed(S.GD.versions.get(fid) or [(i, rec)]) if S.GD.names[j] in off), None)
+        default = S._gmst_value(game[0], game[1], fid)[1] if game else None
+        out.append({'key': key, 'edid': S.GD.edid(fid), 'kind': kind, 'value': value, 'game': default,
+                    'plugin': S.fname(i), 'edited': bool(ch),
+                    'changed': game is None or not S._same_value(kind, value, default)})
+    out.sort(key=lambda r: r['edid'].lower())
+    return {'settings': out}
+
+
+def _npc_key(key):
+    """A character record's key ('+R…' for a new one), or ValueError."""
+    if key.startswith('+R'):
+        if S._new_rec(key)['_type'] != 'NPC_':
+            raise ValueError('Relationships are between characters.')
+        return key
+    fid = S.GD.from_key(key)
+    if fid not in S.GD.forms or S.GD.forms[fid][1].tag != 'NPC_':
+        raise ValueError('Relationships are between characters.')
+    return key
+
+
+def _rela_all():
+    """Every relationship as it stands with these edits: [{key, edid, parent, child, rank, flags, assoc, new}],
+    forms as keys; ones taken away left out."""
+    rows = []
+    for fid in S._types()[0].get('RELA', ()):
+        i, rec = S.GD.forms[fid]
+        key = S.GD.key(fid)
+        ch = S.ED.records.get('%' + key)
+        if rec.tag != 'RELA' or rec.flags & tes4.DELETED or (ch and ch.get('_deleted')):
+            continue
+        if ch:
+            d = {p['path'].split('.')[1]: p['value'] for p in S.record_plain(fid) if p['path'].startswith('DATA.')}
+        else:
+            b = S.GD.plugins[i].fields(rec).get('DATA', b'')
+            if len(b) != 16:
+                continue
+            par, chd, rank, _u, fl, ast = struct.unpack('<IIHBBI', b)
+            k = lambda v: S._rkey(S.GD.to_global(i, v)) if v else ''
+            d = {'parent': k(par), 'child': k(chd), 'rank': rank, 'flags': fl, 'assoc': k(ast)}
+        rows.append(dict(d, key=key, edid=S.GD.edid(fid), new=False))
+    for k, e in S.ED.records.items():
+        if e.get('_type') == 'RELA' and '_from' in e:
+            d = {p['path'].split('.')[1]: p['value'] for p in S.record_plain(k[1:]) if p['path'].startswith('DATA.')}
+            rows.append(dict(d, key=k[1:], edid=e.get('EDID', ''), new=True))
+    return rows
+
+
+def relationships(npc):
+    """Everyone a character is related to, from either side: [{key, edid, new, is ('parent' | 'child': which side
+    this character is), other: [key, name], rank, rank_name, assoc: [key, name], secret}]."""
+    npc = S._npc_key(npc)
+    named = lambda k: [k, S._rec_name(S._rfid(k)) if k else '']
+    out = []
+    for r in S._rela_all():
+        if npc not in (r.get('parent'), r.get('child')):
+            continue
+        side = 'parent' if r.get('parent') == npc else 'child'
+        other = r.get('child') if side == 'parent' else r.get('parent')
+        out.append({'key': r['key'], 'edid': r['edid'], 'new': r['new'], 'is': side, 'other': named(other or ''),
+                    'rank': r.get('rank', 0), 'rank_name': schema.RELA_RANKS.get(r.get('rank'), str(r.get('rank'))),
+                    'assoc': named(r.get('assoc') or ''), 'secret': bool((r.get('flags') or 0) & 0x80)})
+    out.sort(key=lambda r: (r['rank'], r['other'][1].lower()))
+    return {'relationships': out, 'ranks': [[k, v] for k, v in schema.RELA_RANKS.items()]}
+
+
+def _edid_of(key):
+    return (S._new_rec(key).get('EDID') or '') if key.startswith('+R') else S.GD.edid(S.GD.from_key(key))
+
+
+def relationship_add(body):
+    """A new relationship ({npc, other, is: 'parent' (default) | 'child', rank, assoc, secret}): a new RELA record,
+    made as the CK makes one (a game relationship's fields replaced), one Undo."""
+    npc, other = S._npc_key(body['npc']), S._npc_key(body['other'])
+    if npc == other:
+        raise ValueError('Someone can\'t be related to themselves.')
+    parent, child = (other, npc) if body.get('is') == 'child' else (npc, other)
+    rank = int(body.get('rank', 3))
+    if rank not in schema.RELA_RANKS:
+        raise ValueError('No such rank.')
+    assoc = body.get('assoc') or ''
+    if assoc:
+        f = S._rfid(assoc)
+        if f not in S.GD.forms or S.GD.forms[f][1].tag != 'ASTP':
+            raise ValueError('An association is an Association Type record.')
+    tpl = S._template('RELA', lambda f, i, rec: set(S.GD.plugins[i].fields(rec)) == {'EDID', 'DATA'})
+    stem = lambda k: re.sub(r'\W', '', S._edid_of(k))[:24] or 'Someone'
+    base = stem(parent) + stem(child)
+    edid, n = base, 1
+    while S._edid_taken(edid):
+        n += 1
+        edid = '%s%d' % (base, n)
+    key = S.ED.new_record_key()
+    e = {'_from': tpl, '_type': 'RELA', 'EDID': edid, '_only': ['EDID', 'DATA'], 'DATA.parent': parent,
+         'DATA.child': child, 'DATA.rank': rank, 'DATA.flags': 0x80 if body.get('secret') else 0, 'DATA.assoc': assoc}
+    S.ED.apply('Relationship: %s and %s' % (S._rec_name(S._rfid(parent)), S._rec_name(S._rfid(child))), {'%' + key: e})
+    return {'edits': S.ED.summary(), 'key': key}
+
+
+# ---------- conflicts: every version of a record side by side (xEdit's view, where you work) ----------
+def _plain_text(f):
+    """A plain field's value as short text, for comparing versions."""
+    k, v = f['kind'], f['value']
+    if k == 'fid':
+        return f.get('name') or v or ''
+    if k == 'enum':
+        return next((l for c, l in f.get('choices', []) if c == v), str(v))
+    if k == 'flags':
+        return ', '.join(l for c, l in f.get('choices', []) if v & c) or '—'
+    if k == 'fids':
+        return ', '.join(n or k_ for k_, n in v)
+    if k == 'float':
+        return ('%.4f' % v).rstrip('0').rstrip('.')
+    if k in ('list', 'responses'):
+        cols = [c for c, _l, _k in f.get('columns', [])] if k == 'list' else ['text']
+        return '; '.join(' '.join(str(r[c][1] or r[c][0]) if isinstance(r.get(c), list) else str(r.get(c, '')) for c in cols)
+                         for r in v)
+    if k == 'conds':
+        return '; '.join(c['name'] for c in v)
+    if k in ('stages', 'objectives', 'aliases', 'pktree'):
+        return '%d' % len(v)
+    if k == 'pkdata':                       # (a package's data values, the same however they were read)
+        one = lambda x: (x[1] or x[0]) if isinstance(x, list) else str(x)
+        return '; '.join(' '.join(one(r[x]) for x in ('value', 'how', 'form', 'num', 'radius', 'count', 'topic', 'subtype')
+                                  if x in r) for r in v)
+    return str(v)
+
+
+def record_versions(key):
+    """Every file's version of a record, field by field: {'plugins': [...], 'rows': [{label, values, differs}]}, the
+    last plugin the winner; the unsaved changes as one more column when there are any."""
+    fid = S.GD.from_key(key)
+    vers = S.GD.versions.get(fid) or [S.GD.forms[fid]]
+    cols, names = [], []
+    for i, rec in vers:
+        names.append(S.fname(i))
+        data = S.GD.plugins[i].data(rec)
+        if schema.editable(rec.tag):
+            to = lambda v, i=i: S.GD.to_global(i, v) if v else 0
+            try:
+                fields = [(t, fidmap.field(rec.tag, t, b, to, None)) for t, b in tes4.iter_subrecords(data)]
+                text_of = lambda tag, b, i=i, rec=rec: S.GD.text(i, rec.tag, tag, b, fid)
+                key_of = lambda v: S.GD.key(v) if v in S.GD.forms or (v >> 24) < len(S.GD.plugins) else ''
+                col = {_l: S._plain_text(f) for f in schema.decode(rec.tag, fields, S._rec_name, key_of, text_of)
+                       for _l in [f['label']]}
+            except (fidmap.Unknown, ValueError, KeyError, struct.error):
+                col = {}
+        else:
+            col = {}
+        # (and every field raw, with the record's flags: a difference anywhere shows, plain or not)
+        col['Record flags'] = '%08X' % (rec.flags & ~tes4.COMPRESSED)
+        seen = {}
+        for t, b in tes4.iter_subrecords(data):
+            seen[t] = seen.get(t, 0) + 1
+            col['· ' + (t if seen[t] == 1 else '%s %d' % (t, seen[t]))] = S._show(t, b, rec.tag, i)
+        cols.append(col)
+    if '%' + key in S.ED.records:
+        names.append('your changes')
+        cols.append({f['label']: S._plain_text(f) for f in S.record_plain(fid)})
+    order = []
+    for c in cols:
+        for k in c:
+            if k not in order:
+                order.append(k)
+    rows = []
+    for k in order:
+        vals = [c.get(k, '') for c in cols]
+        rows.append({'label': k, 'values': vals, 'differs': len(set(vals)) > 1})
+    return {'plugins': names, 'rows': rows}
+
+
+def conditions():
+    """What the page needs to show and edit conditions: the functions (the game's own table), which parameter kinds
+    are forms, the comparisons and what a condition can run on."""
+    fs = condfuncs.functions()
+    return {'functions': sorted(({'i': i, 'name': f['name'], 'params': f['params'], 'pnames': f.get('pnames', []),
+                                  'help': f.get('help', '')} for i, f in fs.items()),
+                                key=lambda f: f['name'].lower()),
+            'form': sorted(condfuncs.FORM), 'ops': schema.OPS, 'run': schema.RUN_ON}
+
+
+def _show(tag, b, rtype, i):
+    """A subrecord as text for the record view: text, a number, a form, or bytes."""
+    if tag in ('FULL', 'DESC', 'NAM1', 'RNAM', 'ITXT', 'CNAM') and S.GD.plugins[i].localized and len(b) == 4:
+        return S.GD.text(i, rtype, tag, b)
+    if b and b[-1:] == b'\0' and all(32 <= c < 127 or c in (9, 10, 13) for c in b[:-1]):
+        return b[:-1].decode('cp1252')
+    if len(b) == 4 and tag not in ('DATA',):
+        v = struct.unpack('<I', b)[0]
+        fid = S.GD.to_global(i, v)
+        if fid in S.GD.forms and v >= 0x800:
+            return '%s [%s %s]' % (S.GD.edid(fid), S.GD.forms[fid][1].tag, S.GD.key(fid))
+    return b[:64].hex(' ') + (' …' if len(b) > 64 else '')
+
+
+def record(key):
+    if key.startswith('+R'):
+        e = S._new_rec(key)
+        return {'key': key, 'type': e['_type'], 'edid': e['EDID'], 'name': e.get('FULL') or S.GD.name(S.GD.from_key(e['_from'])),
+                'plugin': 'new, not saved yet', 'model': '', 'placed': False, 'flags': 0,
+                'placeable': e['_type'] in gamedata.MODEL_TYPES or e['_type'] in S.ACTORS,
+                'fields': [], 'plain': S.record_plain(key), 'changed': True, 'new': True, 'from': e['_from']}
+    fid = S.GD.from_key(key)
+    i, rec = S.GD.forms[fid]
+    f = []
+    for tag, b in tes4.iter_subrecords(S.GD.plugins[i].data(rec)):
+        f.append({'tag': tag, 'size': len(b), 'value': S._show(tag, b, rec.tag, i)})
+    model = S.GD.describe(fid)[3]
+    placeable = rec.tag in gamedata.MODEL_TYPES or rec.tag in S.ACTORS
+    out = {'key': key, 'type': rec.tag, 'edid': S.GD.edid(fid), 'name': S.GD.name(fid), 'plugin': S.fname(i),
+           'versions': [S.fname(j) for j, _r in S.GD.versions.get(fid, [])],
+           'model': S.GD.model_path(rec.tag, model) if model else '', 'placeable': placeable,
+           'placed': fid in S.GD.ref_cell,
+           'flags': rec.flags, 'fields': f}
+    if schema.editable(rec.tag):
+        out['plain'] = S.record_plain(fid)
+        out['changed'] = '%' + key in S.ED.records
+        if out['changed']:
+            name = S.ED.records['%' + key].get('FULL')
+            if name is not None:
+                out['name'] = name
+    return out
+
+
+def _global_fields(fid):
+    """A record's fields with every form ID made global (the load order's numbering)."""
+    i, rec = S.GD.forms[fid]
+    fn = lambda v: S.GD.to_global(i, v) if v else 0
+    return [(t, fidmap.field(rec.tag, t, b, fn, None)) for t, b in tes4.iter_subrecords(S.GD.plugins[i].data(rec))]
+
+
+# New records (copies made in these edits, '+R000801') have a stand-in form ID until Save gives them their own: the
+# top byte NEW_TOP, which no plugin of a load order reaches.
+NEW_TOP = 0xFE
+
+
+def _rfid(key):
+    """A record key as a form ID: the load order's, or a new record's stand-in."""
+    return (S.NEW_TOP << 24) | int(key[2:], 16) if key.startswith('+R') else S.GD.from_key(key)
+
+
+def _rkey(v):
+    return '+R%06X' % (v & 0xFFFFFF) if v >> 24 == S.NEW_TOP else S.GD.key(v)
+
+
+def _new_rec(key):
+    e = S.ED.records.get('%' + key)
+    if e is None or '_from' not in e:
+        raise ValueError('That new record is gone (undone or deleted).')
+    return e
+
+
+def _rec_name(v):
+    if v >> 24 == S.NEW_TOP:
+        e = S.ED.records.get('%' + S._rkey(v))
+        return (e.get('FULL') or S.GD.name(S.GD.from_key(e['_from'])) or e.get('EDID')) if e else '?'
+    if v not in S.GD.forms:
+        return 'Player' if v == 0x14 else '?'          # (PlayerRef: made by the engine, in no plugin)
+    if S.GD.forms[v][1].tag in ('REFR', 'ACHR'):         # (a reference, as conditions run on: its own ID, else its base)
+        return S.GD.edid(v) or ('%s (placed)' % S._rec_name(S._base_of(S.GD.key(v))))
+    name = (S.ED.records.get('%' + S.GD.key(v)) or {}).get('FULL')
+    return name or S.GD.name(v) or S.GD.edid(v)
+
+
+def record_plain(fid):
+    """A record's plain fields (schema.py) as the load order has it, the unsaved changes laid over. fid: a form ID
+    or a record key (a new record's '+R…' too, whose fields are its source's with its changes)."""
+    key = fid if isinstance(fid, str) else S.GD.key(fid)
+    changes = S.ED.records.get('%' + key, {})
+    src = S.GD.from_key(changes['_from']) if key.startswith('+R') else S._rfid(key)
+    i, rec = S.GD.forms[src]
+    fields = S._global_fields(src)
+    if changes:
+        fields = schema.apply(rec.tag, fields, changes, lambda k: S._rfid(k) if k else 0,
+                              lambda t: t.encode('utf-8') + b'\0')
+
+    def text_of(tag, b):
+        if tag in changes or not S.GD.plugins[i].localized:
+            return tes4.zstr(b)
+        return S.GD.text(i, rec.tag, tag, b, src)
+    key_of = lambda v: S._rkey(v) if v >> 24 == S.NEW_TOP or v in S.GD.forms or (v >> 24) < len(S.GD.plugins) else ''
+    out = schema.decode(rec.tag, fields, S._rec_name, key_of, text_of)
+    if rec.tag == 'QUST':                   # (each log entry says which fragment runs with it)
+        shape = S._vmad_of(fields, 'QUST') or {}
+        runs = {(f['stage'], f['log']): f['function'] for f in (shape.get('quest') or {}).get('fragments', [])}
+        for p in out:
+            if p['kind'] == 'stages':
+                for st in p['value']:
+                    for k, lg in enumerate(st['logs']):
+                        lg['fragment'] = runs.get((st['index'], k), '')
+    if rec.tag == 'PACK':
+        # (an edit is laid over the record as the game has it, so a branch or value keeps the place it had THERE
+        # (_n, or _copy for a copy): read back from the edited record, row k is the change's row k)
+        for p in out:
+            was = changes.get(p['path'])
+            if p['kind'] in ('pktree', 'pkdata') and isinstance(was, list) and len(was) == len(p['value']):
+                for row, w in zip(p['value'], was):
+                    row.pop('_n', None)
+                    row.update({k: w[k] for k in ('_n', '_copy') if k in w and w[k] is not None})
+        S._pack_words(out, key_of)
+    if rec.tag == 'SCEN':
+        S._scene_plain(out, changes.get('HNAM'), fields)
+    if rec.tag == 'DOBJ':
+        S._dobj_layered(out, src, key_of)
+    if key.startswith('+R'):
+        out.insert(0, {'path': 'EDID', 'label': 'Editor ID', 'kind': 'text', 'value': changes.get('EDID', '')})
+    return out
+
+
+def _dobj_layered(out, fid, key_of):
+    """Default objects: an override holds only the slots it sets (Update.esm's 13 of its 366 pairs, the rest empty) and
+    the game lays the versions over each other, so a slot only an earlier file sets is shown too, its value from the
+    latest file that sets it (set_in names it); changing it adds it to this record."""
+    have = {x.get('code') for x in out}
+    for i, rec in reversed((S.GD.versions.get(fid) or [])[:-1]):
+        to = lambda v, i=i: S.GD.to_global(i, v) if v else 0
+        fields = [(t, fidmap.field('DOBJ', t, b, to, None)) for t, b in tes4.iter_subrecords(S.GD.plugins[i].data(rec))]
+        for x in schema.decode('DOBJ', fields, S._rec_name, key_of, lambda t, b: ''):
+            if x['code'] not in have:
+                have.add(x['code'])
+                out.append(dict(x, set_in=S.fname(i)))
+
+
+def _scene_plain(out, was, fields):
+    """A scene in the Record panel: rows keep the place they had in the record as the game has it (_n, as an edit is
+    laid over that), actors are named by their quest's aliases, a line says what it says."""
+    p = next((x for x in out if x['kind'] == 'scene'), None)
+    if p is None:
+        return
+    sc = p['value']
+
+    def same(rows, olds):
+        if isinstance(olds, list) and len(olds) == len(rows):
+            for row, w in zip(rows, olds):
+                row.pop('_n', None)
+                if isinstance(w, dict) and w.get('_n') is not None:
+                    row['_n'] = w['_n']
+    if isinstance(was, dict):
+        for k in ('phases', 'actors', 'actions', 'conds'):
+            same(sc[k], was.get(k))
+        for ph, w in zip(sc['phases'], was.get('phases') or []):
+            for k in ('start', 'done'):
+                same(ph[k], w.get(k) if isinstance(w, dict) else None)
+    # (where each phase stands now (_at, sent back: its fragments follow it, _scene_follow) and which fragments run)
+    shape = S._vmad_of(fields, 'SCEN') or {}
+    fr = shape.get('scene') or {}
+    p['frags'] = {'begin': bool(fr.get('begin')), 'end': bool(fr.get('end')), 'phases': [[] for _ in sc['phases']]}
+    for k, ph in enumerate(sc['phases']):
+        ph['_at'] = k
+    for f in fr.get('phases', []):
+        if f['phase'] < len(sc['phases']) and f['flags'] in (1, 2):
+            p['frags']['phases'][f['phase']].append('start' if f['flags'] == 1 else 'end')
+    quest = 0
+    for t, b in schema._scene_parts(fields)['tail']:
+        if t == 'PNAM' and len(b) == 4:
+            quest = struct.unpack('<I', b)[0]
+    p['quest'] = [S.GD.key(quest), S._rec_name(quest)] if quest in S.GD.forms else ''
+    p['aliases'] = []
+    if quest in S.GD.forms and S.GD.forms[quest][1].tag == 'QUST':
+        p['aliases'] = [[a['id'], a['name']] for a in
+                        next((x['value'] for x in S.record_plain(quest) if x['kind'] == 'aliases'), [])]
+    for a in sc['actions']:
+        if a['type'] == 0 and a.get('topic'):
+            try:
+                topic = S._rfid(a['topic'][0])
+            except (KeyError, ValueError):
+                continue
+            for info in list(S.GD.topic_infos.get(topic, {}))[:1]:
+                rows = next((x['value'] for x in S.record_plain(S.GD.key(info)) if x['kind'] == 'responses'), [])
+                a['says'] = next((r['text'] for r in rows if r.get('text')), '')
+
+
+# ---------- AI packages: the procedure tree and its data in words ----------
+def _record_fields(key):
+    """A record's fields (form IDs global) with the unsaved changes laid over; None if it isn't there."""
+    changes = S.ED.records.get('%' + key, {})
+    try:
+        src = S.GD.from_key(changes['_from']) if key.startswith('+R') else S._rfid(key)
+    except (KeyError, ValueError):
+        return None
+    if src not in S.GD.forms:
+        return None
+    fields = S._global_fields(src)
+    if changes:
+        fields = schema.apply(S.GD.forms[src][1].tag, fields, changes, lambda k: S._rfid(k) if k else 0,
+                              lambda t: t.encode('utf-8') + b'\0')
+    return fields
+
+
+def _pack_value_words(row, aliases):
+    """A package data value in a few words: 'near Whiterun Bannered Mare (within 300)', 'yes', '2.5'."""
+    nm = lambda v: (v[1] or v[0]) if isinstance(v, list) and v and v[0] else 'none'
+    alias = lambda i: aliases.get(i) or 'alias %d' % i
+    t = row['type']
+    if t == 'ObjectList':
+        return ''
+    if 'value' in row:
+        return ('yes' if row['value'] else 'no') if t == 'Bool' else ('%g' % row['value'] if t == 'Float' else str(row['value']))
+    if 'how' in row and t == 'Location':
+        how, num = row['how'], row.get('num', 0)
+        s = {0: lambda: 'near ' + nm(row.get('form')), 1: lambda: 'in ' + nm(row.get('form')),
+             4: lambda: 'near ' + nm(row.get('form')), 5: lambda: 'near ' + schema.PACK_OBJECT_TYPES.get(num, 'type %d' % num).lower(),
+             6: lambda: 'near the linked reference' + (' (%s)' % nm(row['form']) if row.get('form') else ''),
+             8: lambda: alias(num), 9: lambda: alias(num)}.get(how, lambda: schema.PACK_LOCATION.get(how, 'kind %d' % how).lower())()
+        return s + (' (within %d)' % row['radius'] if row.get('radius') else '')
+    if 'how' in row:
+        how, num = row['how'], row.get('num', 0)
+        s = {0: lambda: nm(row.get('form')), 1: lambda: nm(row.get('form')),
+             2: lambda: schema.PACK_OBJECT_TYPES.get(num, 'type %d' % num).lower(),
+             3: lambda: 'the linked reference' + (' (%s)' % nm(row['form']) if row.get('form') else ''),
+             4: lambda: alias(num), 6: lambda: 'itself'}.get(how, lambda: schema.PACK_TARGET.get(how, 'kind %d' % how).lower())()
+        return s + (' ×%d' % row['count'] if row.get('count') else '')
+    if 'topic' in row:
+        return nm(row['topic'])
+    if 'subtype' in row:
+        return row['subtype'].rstrip('\0')
+    return ''
+
+
+def _pack_words(out, key_of):
+    """A package's data values named (by its own data inputs, else its template's) and in words; its tree's branches
+    in words, or its template's tree (read only here: it's the template's) when it has none of its own."""
+    by = {p['path']: p for p in out}
+    data, tree = by.get('ANAM'), by.get('PRCB')
+    if not data or not tree:
+        return
+    rows, inputs, tpl = tree['value'], tree.get('inputs') or [], (by.get('PKCU.template') or {}).get('value')
+    if not rows and tpl:
+        f = S._record_fields(tpl)
+        if f is not None:
+            branches, names, _b, _n = schema._pack_tree(f)
+            rows = schema._pktree_decode(branches, key_of, S._rec_name)
+            inputs = [{'index': i, 'name': n, 'public': bool(fl & 1)} for i, n, fl in names]
+            tree['template'] = [tpl, by['PKCU.template'].get('name', '')]
+            tree['shown'] = rows
+    names = {x['index']: x['name'] for x in inputs}
+    aliases = {}
+    q = (by.get('QNAM') or {}).get('value')
+    if q:
+        qf = S._record_fields(q)
+        aliases = {a['id']: a['name'] for a in schema._aliases(qf or [], key_of, S._rec_name)}
+    words = {}
+    for r in data['value']:
+        r['name'] = names.get(r['index'], '')
+        r['words'] = words[r['index']] = S._pack_value_words(r, aliases)
+    tree['outline'] = schema.pack_outline(rows, words, names)
+    tree['inputs'] = inputs
+    # (the tree on one line: 'Sequence › Travel (in Four Shields Tavern) › UnlockDoors › Sandbox (…)', each procedure
+    # with the first place or target it's given)
+    types = {r['index']: r['type'] for r in data['value']}
+    short = []
+    for r in rows:
+        if 'proc' not in r:
+            short.append(r['type'])
+            continue
+        w = next((words[i] for i in r.get('inputs', []) if types.get(i) in ('Location', 'SingleRef', 'TargetSelector', 'Topic')
+                  and words.get(i)), '')
+        short.append(r['proc'] + (' (%s)' % w if w else ''))
+    tree['line'] = ' › '.join(short)
+    data['kinds'] = {'location': list(schema.PACK_LOCATION.items()), 'target': list(schema.PACK_TARGET.items()),
+                     'objects': list(schema.PACK_OBJECT_TYPES.items())}
+
+
+_edids = {}         # (the load order's editor IDs, lowercased, gathered once a load: {id(GD): set})
+
+
+def _edid_taken(edid, but=None):
+    low = edid.lower()
+    if id(S.GD) not in S._edids:
+        S._edids.clear()
+        S._edids[id(S.GD)] = {S.GD.edid(f).lower() for f in S.GD.forms}
+    if low in S._edids[id(S.GD)]:
+        return True
+    return any(k != '%' + str(but) and (e.get('EDID') or '').lower() == low for k, e in S.ED.records.items() if '_from' in e)
+
+
+def record_new(body):
+    """A new record, a copy of {from: key} (a record of the load order or another new one): one Undo. Its editor
+    ID is the source's with 'Copy' after it (a number when that's taken); it has a form ID of its own at Save."""
+    frm = body['from']
+    if frm.startswith('+R'):
+        e = dict(S._new_rec(frm))
+    else:
+        fid = S.GD.from_key(frm)
+        rec = S.GD.forms[fid][1]
+        if not schema.editable(rec.tag):
+            raise ValueError('%s records can\'t be made here yet.' % rec.tag)
+        e = dict(S.ED.records.get('%' + frm, {}), _from=frm, _type=rec.tag, EDID=S.GD.edid(fid))
+    if body.get('topic'):                   # (a response put under another topic: a key, or a new topic's '+R…')
+        e['_topic'] = body['topic']
+    if e['_type'] == 'INFO' and not e.get('EDID'):
+        e['EDID'] = ''                      # (responses go without an editor ID, as the game's mostly do)
+        label = 'New line'
+    else:
+        base = re.sub(r'(Copy\d*)+$', '', e.get('EDID') or e['_type']) + 'Copy'
+        edid, n = base, 1
+        while S._edid_taken(edid):
+            n += 1
+            edid = '%s%d' % (base, n)
+        e['EDID'] = edid
+        label = 'New %s' % edid
+    for k, v in (body.get('set') or {}).items():        # (changes made with it, in the same Undo)
+        e[k] = v
+    if (body.get('set') or {}).get('EDID'):
+        label = 'New %s' % e['EDID']
+    key = S.ED.new_record_key()
+    S.ED.apply(label, {'%' + key: e})
+    return {'edits': S.ED.summary(), 'key': key}
+
+
+def record_delete(body):
+    """A new record taken away (one Undo), unless something in these edits points at it."""
+    key = body['key']
+    e = S._new_rec(key)
+    users = [S._rec_name(S._rfid(k[1:])) for k, v in S.ED.records.items() if k != '%' + key and key in S._keys_in(v)]
+    placed = sum(1 for v in list(S.ED.new.values()) + list(S.ED.refs.values()) if v.get('base') == key)
+    if placed:
+        users.append('%d placed in the world' % placed)
+    if users:
+        raise ValueError('%s is still used by %s: take it out there first.' % (
+            e['EDID'], ', '.join(users[:3]) + (' and others' if len(users) > 3 else '')))
+    S.ED.apply('Delete %s' % e['EDID'], {'%' + key: None})
+    return {'edits': S.ED.summary()}
+
+
+def record_edit(body):
+    """A record's plain fields changed ({key, set: {path: value}}): one Undo. Checked by laying them over the
+    record first, so a value the field can't hold is refused here, not at Save."""
+    key = body['key']
+    new = key.startswith('+R')
+    fid = S.GD.from_key(S._new_rec(key)['_from']) if new else S.GD.from_key(key)
+    rec = S.GD.forms[fid][1]
+    if not schema.editable(rec.tag):
+        raise ValueError('%s records can\'t be changed here yet.' % rec.tag)
+    for k in S._keys_in(body['set']):
+        if k.startswith('+R'):
+            ok = '%' + k in S.ED.records
+        else:
+            # (a record, a placed reference (conditions run on them), or one the engine makes, under 0x800: PlayerRef)
+            try:
+                f = S.GD.from_key(k)
+            except ValueError:
+                f = None
+            ok = f is not None and (f in S.GD.forms or f in S.GD.ref_cell or (f & 0xFFFFFF) < 0x800)
+        if not ok:
+            raise ValueError('%s isn\'t loaded.' % k)
+    if 'EDID' in body['set']:
+        edid = str(body['set']['EDID']).strip()
+        if not new:
+            raise ValueError('A record of the load order keeps its editor ID: make a copy (New from this) instead.')
+        if not re.fullmatch(r'[A-Za-z0-9_]{1,200}', edid):
+            raise ValueError('An editor ID is letters, digits and _ only.')
+        if S._edid_taken(edid, but=key):
+            raise ValueError('%s is taken: editor IDs are one a record.' % edid)
+        body['set']['EDID'] = edid
+    if rec.tag == 'SCEN':
+        S._scene_follow(key, body['set'])             # (phase fragments follow the phases)
+    now = dict(S.ED.records.get('%' + key, {}))
+    now.update(body['set'])
+    schema.apply(rec.tag, S._global_fields(fid), now, lambda k: S._rfid(k) if k else 0, lambda t: t.encode('utf-8') + b'\0')
+    label = body.get('label') or 'Change %s' % (now.get('EDID') if new else S.GD.edid(fid) or key)
+    S.ED.apply(label, {'%' + key: now})
+    return {'edits': S.ED.summary(), 'plain': S.record_plain(key)}
+
+
+def record_revert(body):
+    """A record's changes taken away (back to the load order's own): one Undo."""
+    key = body['key']
+    if key.startswith('+R'):
+        raise ValueError('A new record has no game\'s own to go back to: delete it instead.')
+    S.ED.apply('Revert %s' % (S.GD.edid(S.GD.from_key(key)) or key), {'%' + key: None})
+    return {'edits': S.ED.summary(), 'plain': S.record_plain(S.GD.from_key(key))}
+
+
+_RECORD_KEY = re.compile(r'^(\+R[0-9A-F]{6}|[^:/\\]+\.es[mpl]:[0-9A-F]{6})$', re.I)    # (a record key, not text)
+
+
+def _keys_in(v):
+    """The record keys inside a changed value (a form field, a keyword list, a list's item column)."""
+    if isinstance(v, str):
+        return [v] if S._RECORD_KEY.match(v) else []
+    if isinstance(v, list):
+        return [k for x in v for k in S._keys_in(x)]
+    if isinstance(v, dict):
+        return [k for x in v.values() for k in S._keys_in(x)]
+    return []

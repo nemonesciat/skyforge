@@ -1,0 +1,256 @@
+"""New dungeon (dunlearn.py learns the game's dungeons as sections; dungeon.py joins them), as the server runs it.
+
+Part of the server (server.py binds it at start: `S` is server.py as it runs, and every name of the
+server's own here is read through it, as a bare name in server.py was)."""
+import json
+import os
+import subprocess
+import sys
+import threading
+
+import dungeon
+import dunlearn
+import dunprove
+import dunshell
+import home
+import survey
+
+S = None            # (server.py)
+
+
+def bind(server):
+    global S
+    S = server
+
+
+# ---------- New dungeon (dunlearn.py learns the game's dungeons as sections; dungeon.py joins them) ----------
+# Learning runs as its own low-priority process like the survey (a few minutes, once a load order); a layout is
+# made in a thread (GET /api/dungeon/plan says how far, then what it made: the rooms for the preview); Make puts
+# the one previewed into a new interior as one Undo.
+_DUN = {'proc': None, 'last': None, 'name': None, 'data': None, 'job': None, 'shapes': None, 'prover': None,
+        'prover_name': None}
+
+
+def _dun_files():
+    folder = os.path.join(home.HOME, 'cache')
+    return folder, os.path.join(folder, 'dunsec-job.json'), os.path.join(folder, 'dunsec-status.json')
+
+
+def _dun_data():
+    """What was learnt (read once a load order, kept), or None."""
+    folder = S._dun_files()[0]
+    name = dunlearn.cache_name(S.GD, S._survey_skip())
+    if S._DUN['name'] != name:
+        S._DUN['data'] = dunlearn.cached(S.GD, folder, S._survey_skip())
+        S._DUN['name'] = name if S._DUN['data'] is not None else None
+    return S._DUN['data']
+
+
+def dungeon_status():
+    """{state: none | learning | ready | error, done, total, what, kits, sizes}: what New dungeon can build from."""
+    folder, _job, status = S._dun_files()
+    if os.path.isfile(os.path.join(folder, dunlearn.cache_name(S.GD, S._survey_skip()))) and S._dun_data() is not None:
+        return {'state': 'ready', 'kits': dungeon.kits(S._DUN['data']), 'sizes': list(dungeon.SIZES),
+                'proving': S._dun_prover()}
+    p = S._DUN['proc']
+    if p is None:
+        return {'state': 'none'}
+    try:
+        with open(status, encoding='utf-8') as fh:
+            st = json.load(fh)
+    except (OSError, ValueError):             # (caught mid-write: the last one read)
+        st = dict(S._DUN.get('last') or {'state': 'running', 'done': 0, 'total': 0, 'what': 'Starting'})
+    S._DUN['last'] = st
+    if p.poll() is not None and st.get('state') == 'running':
+        st = {'state': 'error', 'error': 'Learning stopped (code %s).' % p.returncode}
+    if st.get('state') == 'running':
+        st['state'] = 'learning'
+    return st
+
+
+def dungeon_learn():
+    """Start learning the game's dungeons (nothing happens if learnt or learning already)."""
+    st = S.dungeon_status()
+    if st['state'] in ('ready', 'learning'):
+        return st
+    folder, job, status = S._dun_files()
+    os.makedirs(folder, exist_ok=True)
+    lo = S.LOADOUT
+    home.write_json(job, {'data': S.GD.data_dir, 'plugins': [x.path for x in S.GD.plugins], 'skip': S._survey_skip(),
+                          'mo2': [lo.instance.folder, lo.profile] if lo else None, 'out': folder, 'status': status})
+    if os.path.isfile(status):
+        os.remove(status)
+    flags = 0x00004000 | 0x08000000 if os.name == 'nt' else 0      # (below normal priority, no window)
+    S._DUN['last'] = None
+    S._DUN['proc'] = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dunlearn.py'), job],
+                                    creationflags=flags, stdout=subprocess.DEVNULL,
+                                    stderr=open(os.path.join(folder, 'dunsec-log.txt'), 'w'))
+    return {'state': 'learning', 'done': 0, 'total': 0, 'what': 'Starting'}
+
+
+PROVERS = 3                 # (background processes walking the learnt joints, at most: each about 1.5 GB)
+
+
+def _dun_prover():
+    """The background walk of the learnt joints (dunprove.py): started once the dungeons are learnt, below normal
+    priority, a few processes sharing the pairs, once a load order (each saves as it goes and carries on from there
+    next time; each stops when this Skyforge does). {state, done, total} over them all."""
+    folder = S._dun_files()[0]
+    name = dunprove.prove_name(S.GD, S._survey_skip())
+    # (as many as there's room for: a core each to spare, and 2 GB free each; never fewer than one)
+    free = survey._free_mb()
+    n = max(1, min(S.PROVERS, (os.cpu_count() or 2) // 4, (free // 2048) if free else 1))
+    status = [os.path.join(folder, 'dunprove-status-%d.json' % i) for i in range(n)]
+    procs = S._DUN['prover'] or []
+    if S._DUN['prover_name'] != name and all(p.poll() is not None for p in procs):
+        lo = S.LOADOUT
+        flags = 0x00004000 | 0x08000000 if os.name == 'nt' else 0      # (below normal priority, no window)
+        procs = []
+        for i in range(n):
+            job = os.path.join(folder, 'dunprove-job-%d.json' % i)
+            home.write_json(job, {'data': S.GD.data_dir, 'plugins': [x.path for x in S.GD.plugins],
+                                  'skip': S._survey_skip(), 'mo2': [lo.instance.folder, lo.profile] if lo else None,
+                                  'out': folder, 'status': status[i], 'parent': os.getpid(), 'share': i, 'shares': n})
+            if os.path.isfile(status[i]):
+                os.remove(status[i])
+            procs.append(subprocess.Popen(
+                [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dunprove.py'), job],
+                creationflags=flags, stdout=subprocess.DEVNULL,
+                stderr=open(os.path.join(folder, 'dunprove-log-%d.txt' % i), 'w')))
+        S._DUN['prover'], S._DUN['prover_name'] = procs, name
+    done = total = 0
+    states = []
+    for s in status:
+        try:
+            with open(s, encoding='utf-8') as fh:
+                st = json.load(fh)
+        except (OSError, ValueError):
+            st = {'state': 'running', 'done': 0, 'total': 0}
+        states.append(st.get('state'))
+        done += st.get('done') or 0
+        total += st.get('total') or 0
+    state = 'running' if 'running' in states else 'error' if 'error' in states else 'ready'
+    return {'state': state, 'done': done, 'total': total}
+
+
+DUN_OPTS = ('size', 'seed', 'sprawl', 'complexity', 'climb', 'loot', 'danger', 'water', 'contents')
+
+
+def dungeon_plan(body):
+    """Make a layout in a thread: {style, size, seed, sprawl, complexity, climb, loot, danger, water, contents}. Every
+    joint is walked for gaps (dungeon.sealed), pairs seen before are remembered. GET dungeon_job() for how far."""
+    data = S._dun_data()
+    if data is None:
+        raise ValueError("Skyforge hasn't learnt the game's dungeons yet.")
+    style = body.get('style')
+    if style not in data['styles']:
+        raise ValueError('Skyforge has not learnt that style of dungeon.')
+    old = S._DUN['job']
+    if old and old['state'] == 'working':
+        raise ValueError('A layout is being made already.')
+    opts = {k: body[k] for k in S.DUN_OPTS if k in body}
+    opts['seed'] = int(opts.get('seed', 0))
+    job = {'id': (old['id'] + 1) if old else 1, 'state': 'working', 'done': 0, 'total': 0, 'what': 'Laying it out',
+           'style': style, 'opts': opts, 'got': None, 'error': ''}
+    S._DUN['job'] = job
+    gd = S.GD
+    if S._DUN['shapes'] is None or S._DUN['shapes'].gd is not gd:
+        S._DUN['shapes'] = dunshell.Shapes(gd)
+    shapes = S._DUN['shapes']
+    verdicts = os.path.join(home.HOME, 'cache', dunlearn.cache_name(gd, S._survey_skip()).replace('dunsec-', 'dunjoint-'))
+    proven = os.path.join(home.HOME, 'cache', dunprove.prove_name(gd, S._survey_skip()))
+
+    def progress(done, total, what):
+        job.update(done=done, total=total, what=what)
+
+    def run():
+        try:
+            job['got'] = dungeon.sealed(gd, data, style, verdicts, progress, shapes, prove_path=proven, **opts)
+            job['state'] = 'ready'
+        except Exception as e:          # (no layout closed up; a file closed under it by Save)
+            job.update(state='error', error=str(e) or type(e).__name__)
+    threading.Thread(target=run, name='dungeon-plan', daemon=True).start()
+    return S.dungeon_job()
+
+
+def dungeon_job():
+    """How the layout being made is getting on; when ready, its preview: rooms (outlines, kinds), joints, entrance."""
+    job = S._DUN['job']
+    if not job:
+        return {'state': 'none'}
+    out = {k: job[k] for k in ('id', 'state', 'done', 'total', 'what', 'error', 'style', 'opts')}
+    got = job['got']
+    if job['state'] == 'ready' and got:
+        out['preview'] = {'rooms': got['rooms'], 'joints': [j['at'] for j in got['joints']], 'entrance': got['entrance'],
+                          'water': got['water'], 'counts': got['counts'], 'rooms_n': got['rooms_n'],
+                          'checked': got.get('checked', 0)}
+    return out
+
+
+def dungeon_make(body):
+    """The previewed layout (job id) into a new interior: the place (its look from the style's commonest cell),
+    everything placed, the water height, the rooms kept with the place (so Furnish this room knows them), and with
+    contents 'furnish' each room furnished as the kind of place its game cell is. All one Undo. {key, entrance,
+    rooms, counts, furnished}."""
+    job = S._DUN['job']
+    if not job or job['state'] != 'ready' or int(body.get('job', 0)) != job['id']:
+        raise ValueError('That layout is gone: make it again.')
+    got, data = job['got'], S._dun_data()
+    style = job['style']
+    like = next((c for c in dungeon.style_cell(data, style) if S._known_cell(c)), None)
+    label = data['styles'][style].get('label', 'Dungeon')
+    name = (body.get('name') or '').strip() or label
+    key = S.ED.new_place_key()
+    rooms_kept = [{k: r[k] for k in ('id', 'kind', 'label', 'kinds', 'rects', 'bounds', 'z', 'mid', 'from', 'cell', 'floor', 'passage')}
+                  for r in got['rooms']]
+    changes = {key: {'kind': 'interior', 'edid': S.edid_from(body.get('edid') or name), 'name': name, 'like': like,
+                     'dungeon': {'style': style, 'opts': job['opts']}, 'rooms': rooms_kept}}
+    n = 0
+    for it in got['items']:
+        if S._base_fid(it['base']) not in S.GD.forms:
+            continue
+        changes[S.ED.new_key()] = {'base': it['base'], 'cell': key, 'p': [float(v) for v in it['p']],
+                                 's': float(it.get('s', 1.0))}
+        n += 1
+    title = 'New dungeon: %s (%d rooms)' % (name, got['rooms_n'])
+    n0 = len(S.ED.undo)
+    S.ED.apply(title, changes)
+    if got['water'] is not None:
+        S.cell_props_set({'id': key, 'props': {'has_water': True, 'water': got['water']}})
+    furnished = []
+    if job['opts'].get('contents') == 'furnish' and S.survey_data() is not None:
+        sv = S.survey_data()
+        for r in got['rooms']:
+            if r['passage']:
+                continue
+            kind = (sv['places'].get(r['cell']) or {}).get('kind') if r.get('cell') else None
+            kind = kind if kind and kind != 'none' else S._cell_kind(r['cell'], sv) if r.get('cell') else None
+            if not kind:
+                continue
+            try:
+                S.furnish_room({'cell': key, 'point': r['floor'], 'kind': kind, 'fullness': 'normal',
+                              'seed': job['opts']['seed']})
+                furnished.append(r['id'])
+            except (ValueError, KeyError):
+                pass
+    S.ED.merge_last(len(S.ED.undo) - n0, title)
+    S._DUN['job'] = dict(job, state='used')
+    return {'key': key, 'entrance': got['entrance'], 'look': got.get('look', 0.0), 'rooms': rooms_kept, 'counts': got['counts'], 'placed': n,
+            'furnished': len(furnished), 'edits': S.ED.summary()}
+
+
+def dungeon_room_at(cell_key, point):
+    """The room of a New dungeon place a point is in ({id, kind, label, from}), or None."""
+    pl = S.ED.places.get(cell_key) or {}
+    x, y = point[0], point[1]
+    for r in pl.get('rooms') or ():
+        if any(a <= x <= c and b <= y <= d for a, b, c, d in r['rects']) and abs(point[2] - r['z']) < 600:
+            return r
+    return None
+
+
+def _known_cell(k):
+    try:
+        return S.GD.from_key(k) in S.GD.interiors
+    except (KeyError, ValueError):
+        return False

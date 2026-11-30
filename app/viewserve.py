@@ -1,0 +1,237 @@
+"""What the Render Window draws: a cell's things, markers, lights, placed-but-unsaved things, meshes, people and textures.
+
+Part of the server (server.py binds it at start: `S` is server.py as it runs, and every name of the
+server's own here is read through it, as a bare name in server.py was)."""
+import struct
+import threading
+
+import actors
+import bsa
+import dds
+import madeforms
+import markers
+import nif
+import rooms
+
+S = None            # (server.py)
+
+
+def bind(server):
+    global S
+    S = server
+
+
+def is_marker(btype, edid, model):
+    """Editor-only things the game never draws (as the Creation Kit shows with markers switched on): statics named as
+    markers, and anything whose mesh is a marker's (furniture markers to sit or lean at, spawn and impact markers)."""
+    path = model.lower().replace('/', '\\')
+    name = path.rsplit('\\', 1)[-1]
+    if btype == 'NPC_':
+        return False
+    return ('marker' in name or path.startswith('markers\\') or '\\markers\\' in path
+            or (btype in ('STAT', 'IDLM', 'TXST') and 'marker' in edid.lower()))
+
+
+def light_of(fid, rkey=None):
+    """A light's radius, colour and flags as the Render Window draws it, with the unsaved changes to its record (or
+    to the new record rkey made from it) laid over: a changed light shows at once, not only after Save."""
+    data = S.GD.fields(fid).get('DATA', b'')
+    if len(data) < 32:
+        return None
+    _t, radius, r, g, b, _x, flags = struct.unpack_from('<iIBBBBI', data)
+    for ch in (S.ED.records.get('%' + S.GD.key(fid)) if S.ED else None, S.ED.records.get('%' + rkey) if S.ED and rkey else None):
+        if ch:
+            radius, r, g, b, flags = (ch.get('DATA.radius', radius), ch.get('DATA.r', r), ch.get('DATA.g', g),
+                                      ch.get('DATA.b', b), ch.get('DATA.flags', flags))
+    flags = int(flags or 0)
+    return {'radius': radius, 'color': [r, g, b], 'off': bool(flags & 0x20), 'negative': bool(flags & 0x4)}
+
+
+def thing(key, base, p, s, state='', leads=False, cell=None):
+    """A placed thing as the Render Window draws it."""
+    btype, edid, name, model = S.GD.describe(base)
+    t = {'key': key, 'bkey': S.GD.key(base), 'base': edid, 'type': btype, 'name': name,
+         'model': S.GD.model_path(btype, model) if model else '', 'p': [float(v) for v in p], 's': s,
+         'marker': S.is_marker(btype, edid, model), 'state': state}
+    if cell:
+        t['cell'] = cell
+    if model.lower().replace('/', '\\').lstrip('\\').startswith('effects\\'):
+        t['fx'] = True                      # (a mesh from the game's effects: birds, smoke, sparks: an Effects thing)
+    if btype in S.ACTORS:
+        t['actor'] = True
+    if btype == 'LIGH':
+        t['light'] = S.light_of(base)
+        if not model:
+            t['marker'] = True              # (a light with no lamp: its bulb shows with the markers, as in the Creation Kit)
+    if leads:
+        t['door'] = True
+    if edid in rooms.BASES:
+        rooms.annotate(t, S.GD, S.ED)       # (room bounds, portals, occlusion planes: drawn as see-through boxes)
+    elif not model and btype != 'LIGH' and btype not in S.ACTORS:
+        S._meshless_marker(t, key, btype)
+    if t['marker'] and 'prim' not in t:
+        t['mk'] = markers.kind(btype, edid, model)     # (View › Markers shows or hides each kind on its own)
+    return t
+
+
+def _meshless_marker(t, key, btype):
+    """A marker with no mesh of its own, drawn as the Creation Kit does: an idle marker or a sound with its editor
+    mesh, a trigger, collision box or sound volume as its primitive box (XPRM; a small box when it has none)."""
+    t['marker'] = True
+    b = None
+    if btype in markers.BOXED and not key.startswith('+'):
+        try:
+            b = markers.box(S.GD.fields(S.GD.from_key(key)))
+        except (KeyError, ValueError):
+            b = None
+    if btype == 'IDLM':
+        t['model'] = markers.IDLE_MESH
+    elif b:
+        t['box'] = b
+    elif btype == 'SOUN':
+        t['model'] = markers.SOUND_MESH
+    else:
+        t['box'] = {'b': [32.0, 32.0, 32.0], 'shape': 1, 'color': [0.8, 0.3, 0.2]}
+
+
+def new_thing(key, e, cell):
+    """A reference placed since Save as the Render Window draws it. Its base may be a new record (drawn as the
+    record it copies, named as itself); None when that record is gone."""
+    b = e['base']
+    if not b.startswith('+R'):
+        return S.thing(key, S.GD.from_key(b), e['p'], e['s'], 'new', bool(e.get('tel')), cell)
+    rec = S.ED.records.get('%' + b)
+    if rec is None:
+        return None
+    t = S.thing(key, S.GD.from_key(rec['_from']), e['p'], e['s'], 'new', bool(e.get('tel')), cell)
+    t.update(bkey=b, base=rec['EDID'], name=S._rec_name(S._rfid(b)))
+    if rec.get('_model'):                   # (a static collection or merged static: its own made mesh)
+        t['model'] = 'meshes\\' + rec['_model']
+    return t
+
+
+def _base_fid(key):
+    """The load order's record a base key draws as: itself, or the one a new record copies."""
+    return S.GD.from_key(S._new_rec(key)['_from']) if key.startswith('+R') else S.GD.from_key(key)
+
+
+def drawable(base):
+    btype, _e, _n, model = S.GD.describe(base)
+    return (bool(model) or btype in S.ACTORS or btype == 'LIGH' or _e in rooms.BASES or btype in ('IDLM', 'SOUN', 'ASPC')
+            or btype in ('ACTI', 'STAT'))      # (no mesh: an idle or sound marker's editor mesh, or its primitive box)
+
+
+def cell_things(fid):
+    """The cell's references with the unsaved edits laid over them, and the ones placed since."""
+    out = []
+    ckey = S.GD.key(fid)
+    for r in S.GD.refs(fid):
+        if r['base'] not in S.GD.forms or not r['pos'] or not S.drawable(r['base']):
+            continue
+        key = S.GD.key(r['ref'])
+        e = S.ED.refs.get(key)
+        if e:
+            leads = bool(e['tel']) if 'tel' in e else r['leads']
+            t = S.thing(key, S._base_fid(e['base']) if e.get('base') else r['base'], e['p'], e['s'], 'removed' if e.get('removed') else 'moved', leads, ckey)
+            if e.get('base', '').startswith('+R'):       # (replaced by a new record: named as itself)
+                t.update(bkey=e['base'], base=S.ED.records['%' + e['base']]['EDID'], name=S._rec_name(S._rfid(e['base'])))
+                if t.get('light'):
+                    t['light'] = S.light_of(S._base_fid(e['base']), e['base'])
+            out.append(t)
+        else:
+            out.append(S.thing(key, r['base'], list(r['pos']) + list(r['rot']), r['scale'], '', r['leads'], ckey))
+    for key, e in S.ED.new.items():
+        if e['cell'] == ckey:
+            t = S.new_thing(key, e, ckey)
+            if t:
+                out.append(t)
+    return out
+
+
+def cell_block(fid):
+    """The cells the Render Window shows for a cell: itself, and outside the eight round it."""
+    world = S.GD.ext_cells.get(fid)
+    if world is None:
+        return [fid]
+    x, y = S.GD.cell_grid(fid)
+    grid = S.GD.grid(world)
+    return [fid] + [grid[(x + dx, y + dy)] for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                    if (dx or dy) and (x + dx, y + dy) in grid]
+
+
+def cell(key):
+    if key.startswith('+C'):
+        info = S.place_info(key)
+        things = [t for t in (S.new_thing(k, e, key) for k, e in S.ED.new.items() if e['cell'] == key) if t]
+        return dict(info, things=things)
+    fid = S.GD.from_key(key)
+    things = []
+    for c in S.cell_block(fid):
+        things += S.cell_things(c)
+    world = S.GD.ext_cells.get(fid)
+    return {'id': key, 'edid': S.GD.edid(fid), 'name': S.GD.name(fid), 'interior': fid in S.GD.interiors,
+            'world': S.GD.key(world) if world is not None else None, 'things': things}
+
+
+def mesh(path, gd=None):
+    """A mesh's shapes for the view (kept once read). gd: the GameData read from when asked without the lock
+    (/api/mesh); what an older load read isn't kept once another load has taken its place."""
+    gd = gd or S.GD
+    got = S._meshes.get(path)
+    if got is None:
+        try:
+            got = {'shapes': nif.mesh_from_nif(madeforms.staged(path) or gd.read_file(path))}
+        except FileNotFoundError:
+            got = {'shapes': [], 'error': 'not found'}
+        except Exception as e:
+            got = {'shapes': [], 'error': str(e)}
+        if gd is S.GD:
+            S._meshes[path] = got
+    return got
+
+
+def actor_now(got):
+    """/api/actor's answer: what actors.parts found, with the hair colour as the character's unsaved HCLF has it
+    (the head mesh itself is the game's until Save makes it again) and 'looks' as a key."""
+    got = dict(got)
+    lk = got.get('looks')
+    if isinstance(lk, int):
+        key = S.GD.key(lk)
+        ch = S.ED.records.get('%' + key) or {}
+        if 'HCLF' in ch or 'RNAM' in ch:
+            try:
+                got['hair'] = actors.hair_color(S.GD, lk, S._rfid(ch['HCLF']) if ch.get('HCLF') else (0 if 'HCLF' in ch else None))
+            except (KeyError, ValueError):
+                pass
+        got['looks'] = key
+    return got
+
+
+_asset_lock = threading.Lock()
+
+
+def asset_answer(route, path, gd):
+    """/api/mesh or /api/file read from gd without the editing lock (a Place, an Undo, the cell asked again go on
+    meanwhile), but one at a time among themselves: several threads reading meshes at once fought over Python's own
+    lock and drew Castle Volkihar's hall in 25 s instead of 13. (body, content type); FileNotFoundError."""
+    with S._asset_lock:
+        if route == '/api/mesh':
+            return S.mesh(path, gd), 'application/json'
+        path = bsa.norm(path)
+        if path.endswith('.dds') and not path.startswith('textures\\'):
+            path = 'textures\\' + path         # (some meshes name their textures without the folder)
+        return (S.texture_file(path, gd) if path.endswith('.dds') else gd.read_file(path)), 'application/octet-stream'
+
+
+def texture_file(path, gd=None):
+    """A texture as the page's DDS loader can read it: DXT1/3/5 as they are; BC7, BC4, BC5 and the rest decoded
+    and sent as a plain 32-bit DDS (at most 512 across: the view needs no more)."""
+    data = (gd or S.GD).read_file(path)
+    info = dds.info(data)
+    if info and info['format'] in ('DXT1', 'DXT3', 'DXT5') and data[84:88] != b'DX10':
+        return data
+    got = dds.decode(data, 512)
+    if not got:
+        raise FileNotFoundError(path)
+    w, h, px = got
+    return dds.encode(w, h, px)

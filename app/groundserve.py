@@ -1,0 +1,156 @@
+"""The ground: edits to a cell's land, its textures, and height maps out and back in.
+
+Part of the server (server.py binds it at start: `S` is server.py as it runs, and every name of the
+server's own here is read through it, as a bare name in server.py was)."""
+import json
+
+import land
+import outside
+import pngio
+
+S = None            # (server.py)
+
+
+def bind(server):
+    global S
+    S = server
+
+
+# ---------- height maps: the ground of a square of cells as a 16-bit greyscale PNG, out and back in ----------
+HM_PX = 32                  # (pixels a cell: its 33 grid points, the edge one shared with the next cell)
+
+
+def _hm_area(world, x0, y0, n):
+    n = max(1, min(64, n))
+    xys = [(x, y) for y in range(y0, y0 + n) for x in range(x0, x0 + n)]
+    cells = {}
+    for i in range(0, len(xys), 64):
+        for c in S.world_cells(world, xys[i:i + 64], things=False):
+            if c.get('cell') and c.get('land'):
+                cells[(c['x'], c['y'])] = c
+    return n, cells
+
+
+def heightmap_export(world, x0, y0, n):
+    """(PNG bytes, file name): cells x0..x0+n-1, y0.. as one image, north at the top, (n*32+1) pixels a side; the
+    height range and where it came from are in its text, so importing it puts it back exactly."""
+    n, cells = S._hm_area(world, x0, y0, n)
+    if not cells:
+        raise ValueError('There\'s no ground in those cells.')
+    side = n * S.HM_PX + 1
+    grid = [None] * (side * side)
+    for (x, y), c in cells.items():
+        h = c['land']['h']
+        for r in range(33):
+            for k in range(33):
+                gx, gy = (x - x0) * S.HM_PX + k, (y - y0) * S.HM_PX + r
+                grid[(side - 1 - gy) * side + gx] = h[r * 33 + k]
+    known = [v for v in grid if v is not None]
+    lo, hi = min(known), max(known)
+    if hi - lo < 1:
+        hi = lo + 1
+    vals = [0 if v is None else int(round((v - lo) / (hi - lo) * 65535)) for v in grid]
+    info = {'world': world, 'x0': x0, 'y0': y0, 'n': n, 'min': lo, 'max': hi}
+    name = 'heightmap %s %d,%d x%d.png' % ((S.GD.edid(S.GD.from_key(world)) if not world.startswith('+C') else
+                                             S.own_world(world).get('edid', 'world')), x0, y0, n)
+    return pngio.write_gray16(side, side, vals, {'skyforge': json.dumps(info)}), name
+
+
+def heightmap_import(body):
+    """A height map onto the ground (one Undo). A map Skyforge made goes back where it came from, with its heights;
+    another tool's covers the square of n cells from x0, y0 (the page sends the cells round the camera) between
+    body's low and high heights. Things standing on the ground are left where they are."""
+    import base64
+    w, h, vals, text = pngio.read(base64.b64decode(body['png']))
+    info = {}
+    try:
+        info = json.loads(text.get('skyforge', '{}'))
+    except ValueError:
+        pass
+    world = body['world']
+    if info and info.get('world') == world and not body.get('here'):
+        x0, y0, n, lo, hi = info['x0'], info['y0'], info['n'], info['min'], info['max']
+    else:
+        x0, y0, n = int(body['x0']), int(body['y0']), int(body.get('n', 9))
+        lo = float(body['min']) if body.get('min') not in (None, '') else info.get('min')
+        hi = float(body['max']) if body.get('max') not in (None, '') else info.get('max')
+        if lo is None or hi is None:
+            raise ValueError('Give the lowest and highest heights the image stands for.')
+    n, cells = S._hm_area(world, x0, y0, n)
+    side = n * S.HM_PX + 1
+
+    def sample(gx, gy):                 # (the image stretched over the square, north at its top)
+        fx = gx / (side - 1) * (w - 1)
+        fy = (side - 1 - gy) / (side - 1) * (h - 1)
+        c0, r0 = min(w - 2, int(fx)) if w > 1 else 0, min(h - 2, int(fy)) if h > 1 else 0
+        tx, ty = fx - c0, fy - r0
+        p = lambda r, c: vals[min(h - 1, r) * w + min(w - 1, c)]
+        v = (p(r0, c0) * (1 - tx) + p(r0, c0 + 1) * tx) * (1 - ty) + (p(r0 + 1, c0) * (1 - tx) + p(r0 + 1, c0 + 1) * tx) * ty
+        return lo + v * (hi - lo)
+    changes = {}
+    for (x, y), c in cells.items():
+        L = c['land']
+        hs = [round(sample((x - x0) * S.HM_PX + k, (y - y0) * S.HM_PX + r), 2) for r in range(33) for k in range(33)]
+        changes['#' + c['cell']] = {'h': hs, 'c': L.get('c'), 'q': L['q'], 'hide': int(L.get('hide') or 0)}
+    if not changes:
+        raise ValueError('There\'s no ground in those cells.')
+    S.ED.apply('Import height map', changes)
+    return {'edits': S.ED.summary(), 'cells': len(changes), 'x0': x0, 'y0': y0, 'n': n}
+
+
+def own_world_png(key):
+    pl = S.own_world(key)
+    n, px, x0 = pl['size'], outside.PX, -(pl['size'] // 2)
+    heights = [[None] * (n * px) for _ in range(n * px)]
+    water = [[None] * (n * px) for _ in range(n * px)]
+    flat = [float(pl['height'])] * 1089
+    for x in range(x0, x0 + n):
+        for y in range(x0, x0 + n):
+            e = S.ED.land.get('#%s|%d,%d' % (key, x, y))          # (the ground as made or brushed, else level)
+            outside.put_cell(heights, water, e['h'] if e and e.get('h') else flat, (x - x0) * px, (x0 + n - 1 - y) * px,
+                             pl['water'])
+    return outside.relief_png(n * px, n * px, heights, water)
+
+
+# ---------- the ground: edits to a cell's land ----------
+
+_landtex = []
+
+
+def land_textures():
+    """Every landscape texture (LTEX) the load order has: key, editor ID, picture."""
+    if not S._landtex:
+        cache = {}
+        for f, (_i, r) in S.GD.forms.items():
+            if r.tag == 'LTEX':
+                tex = land.texture_of_fid(S.GD, f, cache)
+                if tex:
+                    S._landtex.append({'key': S.GD.key(f), 'edid': S.GD.edid(f), 'tex': tex})
+        S._landtex.sort(key=lambda t: t['edid'].lower())
+    return S._landtex
+
+
+def land_edit(body):
+    """One stroke of the Ground brush: the cells it touched, as they now are, and the things it moved: one Undo."""
+    changes = {}
+    for c in body['cells']:
+        key = c['cell']
+        if not key.startswith('+C'):
+            fid = S.GD.from_key(key)
+            if fid not in S.GD.land:
+                # (a city cell that shows its parent world's ground, as most of Whiterun's do: it keeps the edit
+                # and gets ground of its own on Save)
+                xy, w = S.GD.cell_grid(fid), S.GD.ext_cells.get(fid)
+                if not xy or w is None or S.GD.land_cell(w, *xy) is None:
+                    raise ValueError('%s has no ground to change.' % key)
+        L = c['land']
+        if len(L['h']) != 1089 or len(L['q']) != 4:
+            raise ValueError('That isn\'t a cell\'s ground.')
+        changes['#' + key] = {'h': [round(float(x), 2) for x in L['h']], 'c': L.get('c'), 'q': L['q'],
+                              'hide': int(L.get('hide') or 0) & 0xF}
+    for m in body.get('moves', []):
+        cur = S._ref_state(m['key'])
+        changes[m['key']] = dict(cur, p=[float(x) for x in m['p']])
+    S.nav_follow_ground(changes)              # (the cells' navmeshes go up and down with the ground: the same Undo)
+    S.ED.apply(body.get('label', 'Ground'), changes)
+    return {'edits': S.ED.summary()}

@@ -22,3 +22,11 @@
   the entrance; it's one Undo, and **Make another dungeon** tries another layout. The first time, Skyforge learns
   the game's dungeon kits (about ten seconds). Then link the entrance door to the world with **Door to…** or
   **Lead to…**, furnish rooms with **Furnish this room…**, and **Generate navmesh**.
+- **New house…** (Tools menu, right-click › Tools, or search): a new house interior of rooms on a town's own kit,
+  each tile as the game dressed one with the same walls, doorways and neighbours. Pick the style (**Whiterun**,
+  **Riften**, **Windhelm**, **Solitude**), the size (2 to 6 rooms, sized like the game's houses), the kind (home,
+  inn, shop, farmhouse, a jarl's or noble's hall) and whether to furnish it, make it a player home and give it a
+  navmesh. **Lay it out** shows the rooms and says whether the walk round it found a gap; **Make** builds it as one
+  Undo, lit like the game house it came from, and opens it at the entrance door. **Make another house** tries the
+  next layout. The first time, Skyforge learns the game's houses (a few minutes, in the background). Link the
+  entrance door outside with **Door to…**.

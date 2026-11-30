@@ -1122,7 +1122,7 @@ table.ver td.win{font-weight:600}
 .dun-bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
 .dun-st{margin-top:6px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:16px}
 .dun-row .furn-seg{flex:1;min-width:0}
-.dun-row .furn-seg button{flex:1;min-width:0;padding:4px 0}
+.dun-row .furn-seg button{flex:1 0 auto;min-width:0;padding:4px 4px}   /* (sized to their words: "Medium" was cut at 46px) */
 
 /* Unsaved work on the start card (app.js unsavedWorkHtml): one row a kept copy, its buttons on the right */
 .wun-list{display:flex;flex-direction:column;gap:4px}

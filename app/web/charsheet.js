@@ -79,14 +79,54 @@ async function characterSheet(key, from){
   if (!CS.el){
     CS.el = document.createElement('div');
     CS.el.className = 'csheet';
-    document.body.appendChild(CS.el);
-    csPlace();
-    new ResizeObserver(() => CS.el && CS.el.isConnected && csSave()).observe(CS.el);
+    if (CS.docked) csHold().appendChild(CS.el), CS.el.classList.add('cs-docked');
+    else { document.body.appendChild(CS.el); csPlace(); }
+    new ResizeObserver(() => CS.el && CS.el.isConnected && !CS.docked && csSave()).observe(CS.el);
   }
+  if (CS.docked) csShowDocked();
   csDraw();
 }
 
-function csClose(){ if (CS.el){ csSave(); CS.el.remove(); CS.el = null; } }
+function csClose(){
+  if (!CS.el) return;
+  if (CS.docked) closePanel('sheet'); else csSave();
+  CS.el.remove(); CS.el = null;
+}
+
+// (docked: the sheet is a panel of the docks, 'Sheet', tabbed, floated or closed like any other; undocked: its own
+// window over the view. Remembered. The owner, 29 Nov 2026: windows move, close, dock and resize)
+CS.docked = localStorage.getItem('skyforge-cs-docked') === '1';
+function csHold(){
+  if (!DOCK.panels.sheet){
+    const hold = document.createElement('div');
+    hold.className = 'cs-hold';
+    panel('sheet', 'Sheet', 'person', hold);
+  }
+  return DOCK.panels.sheet.el.querySelector('.cs-hold');
+}
+function csShowDocked(){
+  const L = DOCK.layout;
+  if (!sideOf('sheet') && !L.float.sheet) dockPanel('sheet', 'right');
+  openPanel('sheet');
+}
+function csDock(on){
+  CS.docked = !!on;
+  localStorage.setItem('skyforge-cs-docked', on ? '1' : '0');
+  if (!CS.el) return;
+  if (on){
+    csSave();
+    CS.el.classList.add('cs-docked');
+    CS.el.style.cssText = '';
+    csHold().appendChild(CS.el);
+    csShowDocked();
+  } else {
+    CS.el.classList.remove('cs-docked');
+    document.body.appendChild(CS.el);
+    csPlace();
+    if (DOCK.panels.sheet) closePanel('sheet');
+  }
+  csDraw();
+}
 
 function csDraw(){
   const r = CS.rec, b = (CS.card && CS.card.base) || {}, tabs = SHEETS[r.type];
@@ -99,13 +139,14 @@ function csDraw(){
   const tpl = (r.plain.find(f => f.path === 'TPLT') || {}).value;
   CS.el.innerHTML = `<div class="cs-h">${CS.back.length ? `<button class="ib" data-a="back" title="Back (Alt+←)">${icon('left')}</button>` : ''}${icon(r.type === 'NPC_' ? 'person' : 'record')}<b>${esc(r.name || r.edid)}</b><span>${sub}</span>` +
     `<button class="ib" data-a="rec" title="The whole record in the Record panel">${icon('record')}</button>` +
+    `<button class="ib" data-a="dock" title="${CS.docked ? 'Undock: a window of its own over the view' : 'Dock: into the right dock, as a panel'}">${icon(CS.docked ? 'full' : 'layers')}</button>` +
     (CS.ref ? `<button class="ib" data-a="focus" title="Look at them (F)">${icon('focus')}</button>` : '') +
     `<button class="ib" data-a="x" title="Close (Esc)">${icon('x')}</button></div>` +
-    `<div class="cs-tabs">${tabs.map(([id, label, ico]) => `<button class="cs-tab${tab === id ? ' on' : ''}" data-t="${id}">${icon(ico)}<span>${label}</span></button>`).join('')}</div>` +
+    `<div class="cs-tabs">${tabs.map(([id, label, ico]) => `<button class="cs-tab${tab === id ? ' on' : ''}" data-t="${id}" title="${label}">${icon(ico)}<span>${label}</span></button>`).join('')}</div>` +
     (tpl && uses ? `<div class="cs-note">${icon('info')}Some of this comes from its template (${esc(tpl)}): the parts ticked under "From its template" in Details.</div>` : '') +
     `<div class="cs-b"></div>`;
   CS.el.querySelector('.cs-h').onpointerdown = e => {
-    if (e.target.closest('button')) return;
+    if (e.target.closest('button') || CS.docked) return;
     const r0 = CS.el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
     const mv = ev => { CS.el.style.left = Math.max(0, Math.min(innerWidth - 80, r0.left + ev.clientX - x0)) + 'px'; CS.el.style.top = Math.max(0, Math.min(innerHeight - 40, r0.top + ev.clientY - y0)) + 'px'; };
     const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); csSave(); };
@@ -114,6 +155,7 @@ function csDraw(){
   for (const btn of CS.el.querySelectorAll('[data-a]')) btn.onclick = () => {
     const a = btn.dataset.a;
     if (a === 'x') return csClose();
+    if (a === 'dock') return csDock(!CS.docked);
     if (a === 'back') return characterSheet(CS.back.pop(), 'back');
     if (a === 'rec'){ openPanel('record'); return showRecord(CS.key); }
     if (a === 'focus' && W.byKey.has(CS.ref)){ select([CS.ref]); focusSel(); }

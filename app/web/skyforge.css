@@ -1112,3 +1112,20 @@ table.ver td.win{font-weight:600}
 .wun-row button{flex:none;padding:3px 10px;font-size:12px}
 .wun-row button:not(.primary){padding:3px 6px}
 .wun-more{color:var(--muted);font-size:10.5px;padding-left:2px}
+/* the character sheet docked (charsheet.js csDock): it fills the Sheet panel, no frame of its own */
+.cs-hold{height:100%;display:flex;flex-direction:column;min-height:0}
+.csheet.cs-docked{position:static;flex:1;width:auto;height:auto;min-width:0;min-height:0;border:0;border-radius:0;box-shadow:none;resize:none}
+.csheet.cs-docked .cs-h{cursor:default}
+
+/* card windows (cardwin.js): the Ground and Land cards move by their title row, resize from their corner, and dock */
+.cardwin{resize:both;overflow:auto;min-width:240px;min-height:120px;max-height:calc(100% - 52px)}
+.cardwin .gb-h{cursor:move}
+.cardwin .gb-h button,.cardwin .gb-h input{cursor:pointer}
+.cw-hold{height:100%;overflow:auto}
+.cardwin.cw-docked{position:static;width:auto!important;height:auto!important;max-height:none;border:0;border-radius:0;box-shadow:none;resize:none}
+.cardwin.cw-docked .gb-h{cursor:default}
+
+/* docked in a narrow dock: the sheet's tabs as icons (their names in tooltips), scrolling if still too many */
+.csheet.cs-docked .cs-tabs{overflow-x:auto;scrollbar-width:thin}
+.csheet.cs-docked .cs-tab>span{display:none}
+.csheet.cs-docked .cs-tab{flex:none;padding-left:8px;padding-right:8px}

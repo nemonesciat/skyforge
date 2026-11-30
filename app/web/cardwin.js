@@ -1,0 +1,110 @@
+// ---------- card windows: every card over the Render Window moves, resizes, closes and docks (the owner, 29 Nov 2026:
+// "windows should be moveable, closeable, dockable, and resizeable") ----------
+// cardWindow(el, id, title, icon): the card drags by its title row (.gb-h), resizes from its corner, and remembers both
+// (localStorage 'skyforge-win-<id>'); a button with data-win="dock" in its title row docks it into the right dock as a
+// panel (tabbed, floated or closed like any other) and back. The card's own close still closes it (docked: the panel
+// goes too); opened again, it comes back where it was, docked or not.
+const CARDWIN = {};
+
+function cardWindow(el, id, title, ico, close){
+  const key = 'skyforge-win-' + id;
+  const w = CARDWIN[id] = {el, id, title, ico, home: el.parentNode, docked: false, side: 'right', close};
+  let st = {};
+  try { st = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) {}
+  const save = () => {
+    if (w.docked) return;
+    localStorage.setItem(key, JSON.stringify({x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight,
+                                               docked: false, moved: !!w.moved}));
+  };
+  el.classList.add('cardwin');
+  if (st.moved){
+    w.moved = true;
+    Object.assign(el.style, {left: st.x + 'px', top: st.y + 'px', right: 'auto'});
+  }
+  if (st.w) el.style.width = st.w + 'px';
+  if (st.h) el.style.height = st.h + 'px';
+  // (dragged by its title row, kept inside the Render Window)
+  el.addEventListener('pointerdown', e => {
+    const h = e.target.closest('.gb-h');
+    if (!h || w.docked || e.target.closest('button, input, select, textarea, a')) return;
+    e.preventDefault();
+    const box = w.home.getBoundingClientRect(), r = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+    const mv = ev => {
+      const x = Math.max(0, Math.min(box.width - 60, r.left - box.left + ev.clientX - x0));
+      const y = Math.max(0, Math.min(box.height - 30, r.top - box.top + ev.clientY - y0));
+      Object.assign(el.style, {left: x + 'px', top: y + 'px', right: 'auto'});
+    };
+    const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); w.moved = true; save(); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  });
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-win="dock"]');
+    if (b){ e.stopPropagation(); cardDock(id, !w.docked); }
+  });
+  new ResizeObserver(() => el.classList.contains('on') && save()).observe(el);
+  // (docked: the panel shows while the card is on, and goes when the card's own close turns it off. A hidden card
+  // waits at home, never out of the page: its own code finds it by its id; once, a closed panel took it away and the
+  // toolbar button couldn't show it again)
+  new MutationObserver(() => {
+    if (!w.docked) return;
+    const on = el.classList.contains('on');
+    if (on && el.parentNode === w.home) cardShowDocked(w);
+    if (!on && el.parentNode !== w.home){
+      w.side = sideOf(id) || w.side;
+      w.home.appendChild(el);
+      if (DOCK.panels[id] && !DOCK.layout.closed.includes(id)) closePanel(id);
+    }
+  }).observe(el, {attributes: true, attributeFilter: ['class']});
+  if (st.docked || localStorage.getItem(key + '-docked') === '1') cardDock(id, true, true);
+}
+
+function cardShowDocked(w){
+  DOCK.panels[w.id].el.querySelector('.cw-hold').appendChild(w.el);
+  if (!sideOf(w.id) && !DOCK.layout.float[w.id]) dockPanel(w.id, w.side || 'right');
+  openPanel(w.id);
+}
+
+// (the panel closed from its own menu: the card closes as its own close button would)
+{
+  const _close = closePanel;
+  closePanel = id => {
+    const w = CARDWIN[id];
+    if (w && w.docked && w.el.parentNode !== w.home){
+      w.side = sideOf(id) || w.side;
+      w.home.appendChild(w.el);
+      _close(id);
+      if (w.el.classList.contains('on') && w.close) w.close();
+      return;
+    }
+    _close(id);
+  };
+}
+
+function cardDock(id, on, quiet){
+  const w = CARDWIN[id];
+  if (!w) return;
+  localStorage.setItem('skyforge-win-' + id + '-docked', on ? '1' : '0');
+  w.docked = !!on;
+  if (on){
+    if (!DOCK.panels[id]){
+      const hold = document.createElement('div');
+      hold.className = 'cw-hold';
+      panel(id, w.title, w.ico, hold);
+    }
+    w.el.classList.add('cw-docked');
+    if (w.el.classList.contains('on')) cardShowDocked(w);
+    else if (!DOCK.layout.closed.includes(id)) closePanel(id);
+  } else {
+    w.el.classList.remove('cw-docked');
+    if (w.el.parentNode !== w.home){
+      w.side = sideOf(id) || w.side;
+      w.home.appendChild(w.el);
+      if (DOCK.panels[id]) DOCK.layout.closed.includes(id) || closePanel(id);
+    }
+  }
+  for (const b of w.el.querySelectorAll('[data-win="dock"]')) b.title = cardDockTip(id);
+  if (!quiet) toast(on ? w.title + ' docked: its tab is in the right dock' : w.title + ' is a window over the view again');
+}
+
+function cardDockTip(id){ return CARDWIN[id] && CARDWIN[id].docked ? 'Undock: a window over the view' : 'Dock: into the right dock, as a panel'; }
+function cardDockBtn(id){ return `<button class="ib" data-win="dock" title="${cardDockTip(id)}">${icon('layers')}</button>`; }

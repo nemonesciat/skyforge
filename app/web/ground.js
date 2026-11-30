@@ -49,7 +49,8 @@ function gbDraw(){
     tint: 'Ctrl: back to plain · Shift+click: take the ground\'s colour', paint: 'Shift+click: take the texture under the brush',
     smooth: '', scatter: !GB.like ? 'Pick records in the Object Window, then + Add' : GB.rarea === 'brush' ? 'Drag over the ground' : 'Click the ground: the cells round it', erode: 'Steep ground slumps, hollows deepen',
     terrace: 'Steps of this height'};
-  box.innerHTML = `<div class="gb-h">${icon('terrain')}<b>Ground</b><span class="sp"></span><button class="ib" data-gb="close" title="Close">${icon('x')}</button></div>` +
+  if (!CARDWIN.gb) cardWindow(box, 'gb', 'Ground', 'terrain', groundOff);
+  box.innerHTML = `<div class="gb-h">${icon('terrain')}<b>Ground</b><span class="sp"></span>${cardDockBtn('gb')}<button class="ib" data-gb="close" title="Close">${icon('x')}</button></div>` +
     `<div class="gb-tools">${GB_TOOLS.map(([k, l]) => `<button class="${GB.tool === k ? 'on' : ''}" data-tool="${k}">${l}</button>`).join('')}</div>` +
     `<label class="gb-row"><span>Size</span><input type="range" min="128" max="4096" step="64" value="${GB.size}" data-gb="size"><input type="number" value="${GB.size}" data-gb="sizen"></label>` +
     (strengthy ? `<label class="gb-row"><span>Strength</span><input type="range" min="1" max="10" value="${GB.strength}" data-gb="strength"><b class="gb-v">${GB.strength}</b></label>` : '') +

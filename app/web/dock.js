@@ -103,6 +103,10 @@ function dockPlace(){
   const fl = document.getElementById('floats');
   for (const [id, f] of Object.entries(L.float)){
     const p = DOCK.panels[id]; if (!p || L.closed.includes(id)) continue;
+    // (a panel floated out of a dock's tabs keeps no trace of it: its title bar (move, dock, float, close) shows again,
+    // and a tab that wasn't the active one isn't left hidden; once, it floated with neither and couldn't be handled)
+    p.el.style.cssText = '';
+    p.el.classList.remove('intab');
     p.el.classList.add('floating'); p.el.classList.toggle('folded', !!L.folded[id]);
     Object.assign(p.el.style, {left: f.x + 'px', top: f.y + 'px', width: f.w + 'px', height: L.folded[id] ? '' : f.h + 'px', flexGrow: ''});
     fl.appendChild(p.el);

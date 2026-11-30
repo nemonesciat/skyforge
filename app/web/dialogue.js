@@ -147,7 +147,12 @@ function gameVoiceButton(l, n, vt){
     const E = _entries(key, point);
     const t = W.sel.length === 1 && W.sel[0].userData.thing;
     if (t && isPerson(t.key, t))
-      E.splice(1, 0, {label: 'Dialogue', icon: 'person', quick: true, run: () => { DLG_FOCUS.on = true; openPanel('record'); showRecord(t.key, t); }});
+      // (a card of its own, wide enough for the lines: the character sheet's Talk tab, not the narrow Record panel;
+      // the owner, 29 Nov 2026)
+      E.splice(1, 0, {label: 'Dialogue', icon: 'person', quick: true, run: () => {
+        if (typeof characterSheet === 'function'){ CS.tab.NPC_ = 'talk'; characterSheet(t.key); }
+        else { DLG_FOCUS.on = true; openPanel('record'); showRecord(t.key, t); }
+      }});
     return E;
   };
 }

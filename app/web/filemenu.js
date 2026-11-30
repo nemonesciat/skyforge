@@ -36,6 +36,62 @@ async function fmVersions(){
   toast('Put back: ' + S.state.active + ' as it was ' + v.when, 'ok', 6000);
 }
 async function fmShow(){ const r = await post('/api/file/show', {}); if (r.error) fail(r.error); }
+// ---------- Work in progress (server wip_*): unsaved changes kept in a file of your naming, the plugin untouched ----------
+async function wipSave(){
+  if (!(S.edits && S.edits.dirty)){ toast('No unsaved changes to keep'); return; }
+  const plugin = (S.state && (S.state.active || S.state.new_name)) || 'Work';
+  const d = new Date(), two = n => String(n).padStart(2, '0');      // (the local time, not UTC)
+  const stamp = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}`;
+  let name = await askText('Save work in progress', 'Name', plugin.replace(/\.es[mpl]$/i, '') + ' ' + stamp,
+    'Your unsaved changes go into a file of Skyforge\'s (its work folder); the plugin isn\'t written. File › Open work in progress… brings them back.');
+  if (!name) return;
+  let r = await post('/api/wip/save', {name});
+  if (r.error === 'exists'){
+    if (!(await ask('Save work in progress', `There's already work in progress called "${r.name}". Replace it? (The old one goes to Skyforge's backups.)`, 'Replace', 'Cancel'))) return;
+    r = await post('/api/wip/save', {name, replace: true});
+  }
+  if (r.error) return fail(r.error);
+  toast(`Kept as "${r.name}": the plugin isn't written until you Save`, 'ok');
+}
+
+async function wipOpen(){
+  const list = await get('/api/wip');
+  if (!list.length){ toast('No work in progress kept yet (File › Save work in progress…)'); return; }
+  const when = t => new Date(t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+  const body = document.createElement('div');
+  const draw = items => {
+    body.innerHTML = items.length ? `<div class="wun-list wip-list">` + items.map(w =>
+      `<div class="wun-row" data-n="${esc(w.name)}"><span class="wun-what">${icon('file')}<span><b>${esc(w.name)}</b>` +
+      `<small>${esc(w.plugin || 'No plugin yet')} · ${w.changed} changed, ${w.new} new · ${when(w.when)}</small></span></span>` +
+      `<button class="primary" data-open title="Open the plugin it belongs to and put the work back (one Undo)">Open</button>` +
+      `<button data-drop title="Take it away (into Skyforge's backups)">${icon('x')}</button></div>`).join('') + `</div>` :
+      `<p class="note">No work in progress kept.</p>`;
+    for (const b of body.querySelectorAll('[data-drop]')) b.onclick = async () => draw((await post('/api/wip/drop', {name: b.closest('[data-n]').dataset.n})).list || []);
+    for (const b of body.querySelectorAll('[data-open]')) b.onclick = () => { body.dataset.pick = b.closest('[data-n]').dataset.n; body.closest('.dlg').querySelector('.dlg-f button').click(); };
+  };
+  draw(list);
+  await dialog({title: 'Open work in progress', body, width: 560, buttons: [['Close', null]]});
+  const name = body.dataset.pick;
+  if (!name) return;
+  let r = await post('/api/wip/open', {name});
+  if (r.error === 'unsaved'){ fail('Save or undo the changes you have now first, then open it'); return; }
+  if (r.error) return fail(r.error);
+  if (r.load){
+    const go = await ask('Open work in progress', `"${name}" belongs to ${r.load.title}. Skyforge opens it first, then puts the work back.`, 'Open it', 'Cancel');
+    if (!go) return;
+    const l = await post('/api/load', r.load);
+    if (l.error) return fail(l.error);
+    await busy('Opening ' + r.load.title, async () => {
+      for (let i = 0; i < 900; i++){ await new Promise(res => setTimeout(res, 700)); if (!(await get('/api/state')).loading) break; }
+    });
+    r = await post('/api/wip/open', {name, here: true});
+    if (r.error) return fail(r.error === 'unsaved' ? 'Something changed while it opened: open it again' : r.error);
+  }
+  showEdits(r.edits);
+  toast(`Opened "${name}"` + (r.lost ? ` (${r.lost} things couldn't be: their files aren't loaded)` : '') + ': one Undo, not saved yet', 'ok');
+  if (S.openCell) refresh();
+}
+
 {
   const file = MENUS.find(m => m[0] === 'File')[1];
   const at = file.findIndex(x => x.label === 'Data…');
@@ -48,6 +104,8 @@ async function fmShow(){ const r = await post('/api/file/show', {}); if (r.error
     {label: 'Unsaved work…', run: () => showWelcome(true), off: () => !(S.state && S.state.recoveries && S.state.recoveries.length)});
   const sa = file.findIndex(x => x.label === 'Save As…');
   file.splice(sa + 1, 0,
+    {label: 'Save work in progress…', key: 'Ctrl+Alt+S', run: wipSave, off: () => !(S.edits && S.edits.dirty)},
+    {label: 'Open work in progress…', run: wipOpen},
     {label: 'Earlier versions…', run: fmVersions, off: () => !S.state || !S.state.active},
     {label: 'Show in folder', run: fmShow, off: () => !S.state || !S.state.active});
   const _entries = viewEntries;
@@ -55,8 +113,14 @@ async function fmShow(){ const r = await post('/api/file/show', {}); if (r.error
     const E = _entries(key, point);
     if (S.state && S.state.recoveries && S.state.recoveries.length)
       E.push({label: 'Unsaved work…', icon: 'warn', group: 'Tools', run: () => showWelcome(true)});
+    if (S.edits && S.edits.dirty) E.push({label: 'Save work in progress…', icon: 'save', group: 'Tools', key: 'Ctrl+Alt+S', run: wipSave});
+    E.push({label: 'Open work in progress…', icon: 'folder', group: 'Tools', run: wipOpen});
     return E;
   };
+  addEventListener('keydown', e => {
+    if (typing(e) || document.querySelector('.dlg-back')) return;
+    if (e.ctrlKey && e.altKey && !e.shiftKey && (e.key || '').toLowerCase() === 's'){ e.preventDefault(); if (S.edits && S.edits.dirty) wipSave(); }
+  });
   const _after = afterLoad;
   afterLoad = async (...a) => { const r = await _after(...a); fmRecent(); return r; };
   fmRecent();

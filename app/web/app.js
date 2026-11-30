@@ -604,6 +604,9 @@ function onLayout(){ syncToggles(); }
 addEventListener('keydown', e => {
   if (typing(e) || $('data-modal').classList.contains('open') || document.querySelector('.dlg-back') || CM.el) return;
   const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
+  // (Ctrl+Alt is never one of these: Ctrl+Alt+S is Save work in progress, and once also ran Save, writing the plugin;
+  // AltGr on many keyboards is Ctrl+Alt too)
+  if (ctrl && e.altKey) return;
   const run = fn => { e.preventDefault(); const p = fn(); if (p && p.catch) p.catch(fail); };
   if (ctrl && e.shiftKey && k === 's') run(saveAs);
   else if (ctrl && k === 's') run(save);

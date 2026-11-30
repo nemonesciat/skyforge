@@ -1364,6 +1364,15 @@ def recover(body):
         os.makedirs(home.BACKUPS, exist_ok=True)
         os.replace(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-thrown.json')))
         return {'edits': ED.summary()}
+    lost = _bring_back(d, 'Recovered edits')
+    keep_recovery()
+    return {'edits': ED.summary(), 'lost': lost, 'active': d.get('active')}
+
+
+def _bring_back(d, label):
+    """A kept copy's edits ({edits: …}) made the work in hand, as one Undo named label; what's for forms that aren't
+    loaded now is left out. The number left out."""
+    global ED
     got = edits.Edits.from_json(d['edits'])
     lost = 0
     for k in list(got.refs):
@@ -1386,10 +1395,9 @@ def recover(body):
         except (KeyError, ValueError):
             del got.new[k]
             lost += 1
-    got.undo.append(('Recovered edits', {k: None for k in list(got.refs) + list(got.new)}))
+    got.undo.append((label, {k: None for k in list(got.refs) + list(got.new)}))
     ED = got
-    keep_recovery()
-    return {'edits': ED.summary(), 'lost': lost, 'active': d.get('active')}
+    return lost
 
 
 # ---------- Unsaved work on the start card (after MWWS 3.1.5, 29 Nov 2026: a tester lost an hour's work there) ----------
@@ -1520,6 +1528,84 @@ def recovery_take(body):
     got = recover({'keep': True})
     got['recoveries'] = recoveries()
     return got
+
+
+# ---------- Work in progress (a tester, 29 Nov 2026: "save your project … instead of keep exporting the plugin") ----------
+# File › Save work in progress…: the unsaved changes written to a file of the user's naming in Skyforge's work folder
+# (home/work/<name>.skyforge: the recovery copy's format: when, what was loaded, the edits), the plugin left as it is.
+# File › Open work in progress…: opens the plugin it belongs to first when something else is loaded, then puts the work
+# back as one Undo. The file stays (it's the user's); × moves it to backups. Skyforge still works like the CK: the
+# plugin is written only by Save.
+WORK = os.path.join(home.HOME, 'work')
+_WIP_NAME = re.compile(r'^[^<>:"/\\|?*\x00-\x1f]{1,80}$')
+
+
+def _wip_path(name):
+    name = (name or '').strip()
+    if name.lower().endswith('.skyforge'):
+        name = name[:-9]
+    if not _WIP_NAME.match(name) or name.strip(' .') != name or name in ('.', '..'):
+        raise ValueError('A work-in-progress name is letters, digits, spaces and the like, without \\ / : * ? " < > |.')
+    return name, os.path.join(WORK, name + '.skyforge')
+
+
+def wip_save(body):
+    """{name, replace}: the unsaved changes kept in work/<name>.skyforge. {name, path} or {error: 'exists'}."""
+    ed = prefabs.main_edits(ED)
+    if not ed:
+        raise ValueError('There are no unsaved changes to keep.')
+    name, path = _wip_path(body.get('name'))
+    if os.path.exists(path) and not body.get('replace'):
+        return {'error': 'exists', 'name': name}
+    os.makedirs(WORK, exist_ok=True)
+    if os.path.exists(path):                    # (the one it replaces: kept in backups, never lost)
+        os.makedirs(home.BACKUPS, exist_ok=True)
+        shutil.copy2(path, os.path.join(home.BACKUPS, time.strftime('work-%Y%m%d-%H%M%S-') + name + '.skyforge'))
+    home.write_json(path, {'kind': 'skyforge work in progress', 'version': 1, 'active': ACTIVE, 'when': time.time(),
+                           'load': _recovery_load(), 'edits': ed.to_json()}, None)
+    return {'name': name, 'path': path}
+
+
+def wip_list():
+    """The work-in-progress files, newest first: [{name, when, plugin, changed, new}]."""
+    out = []
+    try:
+        names = [n for n in os.listdir(WORK) if n.lower().endswith('.skyforge')]
+    except OSError:
+        names = []
+    for n in names:
+        s = _recovery_summary(os.path.join(WORK, n))
+        if s:
+            out.append({'name': n[:-9], 'when': s['when'], 'plugin': s['plugin'], 'changed': s['changed'],
+                        'new': s['new']})
+    out.sort(key=lambda r: -r['when'])
+    return out
+
+
+def wip_open(body):
+    """{name, here}: the work in a file put back as one Undo, the plugin it belongs to opened first ({load} when
+    something else is loaded: the page loads it and asks again with here). Refused over unsaved changes in hand."""
+    name, path = _wip_path(body.get('name'))
+    if not os.path.isfile(path):
+        raise ValueError('That work-in-progress file is gone.')
+    if ED:
+        return {'error': 'unsaved', 'edits': ED.summary()}
+    with open(path, encoding='utf-8') as f:
+        d = json.load(f)
+    need = _recovery_needs(d.get('load'))
+    if need and not body.get('here'):
+        return {'load': need, 'name': name}
+    lost = _bring_back(d, 'Opened ' + name)
+    return {'edits': ED.summary(), 'lost': lost, 'name': name}
+
+
+def wip_drop(body):
+    """{name}: the file moved to backups (never deleted)."""
+    name, path = _wip_path(body.get('name'))
+    if os.path.isfile(path):
+        os.makedirs(home.BACKUPS, exist_ok=True)
+        os.replace(path, os.path.join(home.BACKUPS, time.strftime('work-%Y%m%d-%H%M%S-') + name + '.skyforge'))
+    return {'list': wip_list()}
 
 
 def save(body):
@@ -5625,6 +5711,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(dungeon_status())
                 if u.path == '/api/dungeon/plan':
                     return self.send(dungeon_job())
+                if u.path == '/api/wip':
+                    return self.send(wip_list())
                 if u.path == '/api/furnish/kinds':
                     at = [float(v) for v in q['at'].split(',')] if q.get('at') else None
                     return self.send(furnish_kinds(q.get('cell', ''), at))
@@ -5849,7 +5937,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(got, code=400 if got.get('error') else 200)
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
-                            '/api/recovery/take': recovery_take,
+                            '/api/recovery/take': recovery_take, '/api/wip/open': wip_open,
                             '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/refprops': ref_props_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/doors/pair': door_pair, '/api/voice': voice_set, '/api/sound/import': sound_import,
@@ -5924,6 +6012,12 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == '/api/dungeon/learn':
                     with _lock:
                         return self.send(dungeon_learn())
+                if u.path in ('/api/wip/save', '/api/wip/drop'):
+                    try:
+                        with _lock:
+                            return self.send(wip_save(body) if u.path.endswith('save') else wip_drop(body))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/dungeon/plan':
                     try:
                         with _lock:

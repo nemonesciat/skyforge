@@ -2257,6 +2257,54 @@ def test_unsaved_work():
     server.NEW_NAME = None
 
 
+def test_work_in_progress():
+    """File › Save / Open work in progress: the unsaved changes kept in a named file (the plugin not written), listed,
+    opened again as one Undo (the plugin it belongs to opened first when another is loaded, refused over changes in
+    hand), a replaced or taken-away file kept in backups; names that would leave the work folder refused."""
+    import tempfile
+    import edits
+    import home
+    import server
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.WORK = os.path.join(out, 'work')
+    server.GD, server.ED, server.ACTIVE, server.NEW_NAME = g, edits.Edits(), None, 'Mine.esp'
+    server._recovery_waiting[0] = False
+    chair = g.key(next(f for f in g.forms if g.edid(f) == 'CommonChair01'))
+    inn = g.key(next(c for c in g.interiors if g.edid(c) == 'RiverwoodSleepingGiantInn'))
+    try:
+        server.wip_save({'name': 'Empty'})
+        assert False, 'nothing unsaved: refused'
+    except ValueError:
+        pass
+    server.place({'label': 'Place', 'cell': inn, 'items': [{'base': chair, 'p': [0, 0, 0, 0, 0, 0], 's': 1}]})
+    r = server.wip_save({'name': 'Inn chairs'})
+    assert os.path.isfile(r['path']) and r['name'] == 'Inn chairs' and server.ED, 'kept, the work still in hand'
+    assert server.wip_save({'name': 'Inn chairs'})['error'] == 'exists'
+    server.place({'label': 'Place', 'cell': inn, 'items': [{'base': chair, 'p': [60, 0, 0, 0, 0, 0], 's': 1}]})
+    server.wip_save({'name': 'Inn chairs', 'replace': True})
+    assert any(n.startswith('work-') for n in os.listdir(home.BACKUPS)), 'the replaced one kept'
+    lst = server.wip_list()
+    assert [w['name'] for w in lst] == ['Inn chairs'] and lst[0]['new'] == 2 and lst[0]['plugin'] == 'Mine.esp', lst
+    assert server.wip_open({'name': 'Inn chairs'})['error'] == 'unsaved'
+    server.ED, server.NEW_NAME = edits.Edits(), 'Other.esp'
+    assert server.wip_open({'name': 'Inn chairs'})['load']['new_name'] == 'Mine.esp'
+    server.NEW_NAME = 'Mine.esp'
+    got = server.wip_open({'name': 'Inn chairs'})
+    assert len(server.ED.new) == 2 and server.ED.undo[-1][0] == 'Opened Inn chairs' and got['lost'] == 0, got
+    assert os.path.isfile(os.path.join(server.WORK, 'Inn chairs.skyforge')), 'the file stays: it is the user\'s'
+    assert server.wip_drop({'name': 'Inn chairs'})['list'] == [] and not os.listdir(server.WORK)
+    for bad in ('..\\x', 'a/b', 'con:', ''):
+        try:
+            server.wip_save({'name': bad})
+            assert False, bad
+        except ValueError:
+            pass
+    server.NEW_NAME = None
+
+
 def test_delete_world_takes_its_cells():
     """Deleting a world of one's own takes what was placed in it, its cells' navmeshes and ground with it (left behind,
     they named a world Save no longer had); Undo puts all of it back."""

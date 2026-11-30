@@ -106,7 +106,7 @@ function scEditor(){
   ta.onscroll = () => { gut.scrollTop = ta.scrollTop; };
   ta.onkeydown = e => {
     const ctrl = e.ctrlKey || e.metaKey;
-    if (ctrl && e.key.toLowerCase() === 's'){ e.preventDefault(); e.stopPropagation(); scSave(); }
+    if (ctrl && !e.altKey && e.key.toLowerCase() === 's'){ e.preventDefault(); e.stopPropagation(); scSave(); }
     else if (e.key === 'F7'){ e.preventDefault(); e.stopPropagation(); scCompile(); }
     else if (e.key === 'Tab' && !ctrl){
       e.preventDefault();

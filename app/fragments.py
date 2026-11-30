@@ -121,3 +121,42 @@ def build_perk(name, fragments, nxt, tail='', old=None):
 
 def alias_property(alias_name):
     return 'Alias_' + re.sub(r'\W', '_', alias_name)
+
+
+def _build_kind(name, extends, header, fragments, nxt, tail='', old=None):
+    """A fragment script of another kind, the CK's way: extends <extends>, each new fragment's function opened by
+    header % its name (its parameters, and any lines before ;BEGIN CODE)."""
+    old = old or {'fragments': {}}
+    out = [BEGIN, ';NEXT FRAGMENT INDEX %d' % nxt, 'Scriptname %s Extends %s Hidden' % (name, extends), '']
+    for fn, code in fragments.items():
+        block = (old['fragments'].get(fn) or {}).get('block')
+        if not (block and CODE.search(block)):
+            block = (header % fn) + '\n;BEGIN CODE\n\n;END CODE\nEndFunction'
+        out.append(_fragment(fn, code, block))
+    out.append(END)
+    text = '\n'.join(out)
+    return text + (tail if tail.strip() else '\n')
+
+
+def package_script_name(edid, fid_low=None):
+    """The CK's name for an AI package's fragment script: PF_ + the editor ID (cut to 26) + _ + its form ID."""
+    base = 'PF_' + re.sub(r'\W', '_', edid)[:26]
+    return base + ('_%08X' % fid_low if fid_low is not None else '')
+
+
+def build_package(name, fragments, nxt, tail='', old=None):
+    """A package's fragment script (On Begin / On End / On Change), as the game's 356 PF_ ones: extends Package,
+    each fragment given the actor running it (akActor)."""
+    return _build_kind(name, 'Package', 'Function %s(Actor akActor)', fragments, nxt, tail, old)
+
+
+def scene_script_name(edid, fid_low=None):
+    """The CK's name for a scene's fragment script: SF_ + the editor ID (cut to 26) + _ + its form ID."""
+    base = 'SF_' + re.sub(r'\W', '_', edid)[:26]
+    return base + ('_%08X' % fid_low if fid_low is not None else '')
+
+
+def build_scene(name, fragments, nxt, tail='', old=None):
+    """A scene's fragment script (the scene's Begin / End, each phase's start / end), as the game's 588 SF_ ones:
+    extends Scene, fragments take nothing (the scene is Self; its quest GetOwningQuest())."""
+    return _build_kind(name, 'Scene', 'Function %s()', fragments, nxt, tail, old)

@@ -3939,6 +3939,218 @@ def perk_fragment_set(body, folder=None, extra_imports=(), out_dir=None):
     return dict(out, ok=True, errors=got['errors'], script=name)
 
 
+# ---------- package and scene fragments (fragments.build_package / build_scene): the CK's PF_ and SF_ scripts ----------
+# A package's On Begin / On End / On Change fragments sit in its VMAD as a response's do (vmad 'info', flags 1 / 2 / 4);
+# a scene's Begin / End, then its phases' start (1) and end (2) ones by phase number (vmad 'scene'). Skyrim's scene
+# actions have none. As the quest's: ready() first, the script rebuilt and compiled, only then the record (one Undo).
+FRAG_KINDS = {'PACK': ('package', 'info', fragments.package_script_name, fragments.build_package),
+              'SCEN': ('scene', 'scene', fragments.scene_script_name, fragments.build_scene)}
+
+
+def _frag_shape(key, rtype):
+    """(the record's scripts as they are now, the edits laid over, with its fragments; its editor ID; its form ID's
+    low part or None for a new record)."""
+    if key.startswith('+R'):
+        e = _new_rec(key)
+        src, t, edid, low = GD.from_key(e['_from']), e['_type'], e.get('EDID') or '', None
+    else:
+        src = GD.from_key(key)
+        t, e, edid, low = GD.forms[src][1].tag, ED.records.get('%' + key, {}), GD.edid(src) or '', src & 0xFFFFFF
+    if t != rtype:
+        raise ValueError('That isn\'t a%s %s.' % ('n' if rtype == 'PACK' else '', FRAG_KINDS[rtype][0]))
+    fields = _global_fields(src)
+    if e:
+        fields = schema.apply(t, fields, e, lambda k: _rfid(k) if k else 0, lambda s: s.encode('utf-8') + b'\0')
+    shape = _vmad_of(fields, rtype)
+    if shape is None:
+        raise ValueError('This %s\'s script data can\'t be read.' % FRAG_KINDS[rtype][0])
+    return shape, edid, low
+
+
+def _frag_name(key, rtype, shape, edid, low):
+    """(the fragment script's name, the one to read the old source from): a Duplicate'd record's copy still names
+    the other record's script, so it gets one of its own (the other's stays as it was)."""
+    _w, part, named, _b = FRAG_KINDS[rtype]
+    have = (shape.get(part) or {}).get('file')
+    name = have or named(edid, low)
+    if key.startswith('+R') and name.lower() != named(edid).lower():
+        return named(edid), name
+    return name, name
+
+
+def _frag_entries(rtype, block):
+    """The fragments a scripts block names: [(slot, entry)], slot 'begin' / 'end' / 'change' or ('phase', n, flags)."""
+    out = [(w, block[w]) for w in ('begin', 'end', 'change') if block.get(w)]
+    if rtype == 'SCEN':
+        out += [(('phase', ph['phase'], ph['flags']), ph) for ph in block.get('phases', [])]
+    return out
+
+
+def _frag_read(name, folder=None):
+    """(the fragment script's source parsed, missing: no source here). folder: where a test saves its scripts."""
+    mine = os.path.join(folder, name + '.psc') if folder else None
+    if mine and os.path.isfile(mine):
+        return fragments.parse(open(mine, encoding='cp1252', errors='replace').read()), False
+    try:
+        return fragments.parse(scripts.read(name)['text']), False
+    except scripts.ScriptError:
+        return {'fragments': {}, 'next': 0, 'tail': ''}, True
+
+
+def package_fragments(key, folder=None):
+    """A package's fragments: {script, missing (no source here), begin / end / change: {function, code} | None}."""
+    shape, edid, low = _frag_shape(key, 'PACK')
+    name, read_from = _frag_name(key, 'PACK', shape, edid, low)
+    i = shape.get('info') or {}
+    parsed, missing = _frag_read(read_from, folder)
+    out = {'script': name, 'missing': missing and bool(_frag_entries('PACK', i))}
+    for w in ('begin', 'end', 'change'):
+        f = i.get(w)
+        out[w] = {'function': f['function'], 'code': (parsed['fragments'].get(f['function']) or {}).get('code', '')} if f else None
+    return out
+
+
+def scene_fragments(key, folder=None):
+    """A scene's fragments: {script, missing, begin / end: {function, code} | None, phases: [{name, start, end}] one a
+    phase (start / end: {function, code} | None), other: how many name a phase the scene hasn't got (kept)}."""
+    shape, edid, low = _frag_shape(key, 'SCEN')
+    name, read_from = _frag_name(key, 'SCEN', shape, edid, low)
+    sc = shape.get('scene') or {}
+    parsed, missing = _frag_read(read_from, folder)
+    code = lambda f: {'function': f['function'], 'code': (parsed['fragments'].get(f['function']) or {}).get('code', '')}
+    phases = next((p['value']['phases'] for p in record_plain(key) if p['kind'] == 'scene'), [])
+    out = {'script': name, 'missing': missing and bool(_frag_entries('SCEN', sc)),
+           'begin': code(sc['begin']) if sc.get('begin') else None, 'end': code(sc['end']) if sc.get('end') else None,
+           'phases': [{'name': ph.get('name', ''), 'start': None, 'end': None} for ph in phases], 'other': 0}
+    for ph in sc.get('phases', []):
+        w = {1: 'start', 2: 'end'}.get(ph['flags'])
+        if w and ph['phase'] < len(out['phases']):
+            out['phases'][ph['phase']][w] = code(ph)
+        else:
+            out['other'] += 1
+    return out
+
+
+def _frag_set(key, rtype, slot, code, label, folder, extra_imports, out_dir):
+    """One fragment of a package or scene changed (no code: taken away): the record's fragment script rebuilt the
+    CK's way with every other fragment's code and its own properties and functions kept, saved and compiled; only
+    when it compiles does the record's VMAD change (one Undo). folder / extra_imports / out_dir: elsewhere, for tests."""
+    imports = ([folder] if folder else []) + list(extra_imports)
+    try:
+        scripts.ready(extra_imports=imports)                # (before writing anything)
+    except scripts.ScriptError as e:
+        raise ValueError(str(e))
+    _what, part, _named, build = FRAG_KINDS[rtype]
+    shape, edid, low = _frag_shape(key, rtype)
+    shape = copy.deepcopy(shape)
+    name, read_from = _frag_name(key, rtype, shape, edid, low)
+    block = shape.setdefault(part, {'extra': 2, 'flags': 0, 'file': name})
+    if rtype == 'SCEN':
+        block.setdefault('phases', [])
+    if name != read_from:
+        for s in shape['scripts']:
+            if s['name'].lower() == read_from.lower():
+                s['name'] = name
+        for _s, f in _frag_entries(rtype, block):
+            f['script'] = name
+    old, missing = _frag_read(read_from, folder)
+    if missing and _frag_entries(rtype, block):
+        raise ValueError('%s\'s source isn\'t here, so its other fragments would be lost: unpack the game\'s '
+                         'sources first (Scripts panel).' % read_from)
+    nxt = old.get('next', 0)
+    mine = next((f for s, f in _frag_entries(rtype, block) if s == slot), None)
+    if code.strip():
+        if mine is None:
+            mine = {'unknown': 1, 'script': name, 'function': 'Fragment_%d' % nxt}
+            nxt += 1
+            if isinstance(slot, tuple):
+                mine.update(flags=slot[2], phase=slot[1], unknown=0, unknown2=0, unknown3=1)
+                block['phases'].append(mine)
+            else:
+                block[slot] = mine
+    elif mine is not None:
+        if isinstance(slot, tuple):
+            block['phases'] = [f for f in block['phases'] if f is not mine]
+        else:
+            block.pop(slot)
+        mine = None
+    codes = {f['function']: code if f is mine else (old['fragments'].get(f['function']) or {}).get('code', '')
+             for _s, f in _frag_entries(rtype, block)}
+    text = build(name, codes, nxt, old.get('tail', ''), old)
+    at = os.path.join(folder or scripts.where()['source'], name + '.psc')
+    was = open(at, 'rb').read() if os.path.isfile(at) else None
+    scripts.save(name, text, folder=folder)
+    got = scripts.compile(name, extra_imports=imports, out_dir=out_dir)
+    if not got['ok']:
+        # (the source goes back as it was, so the fragment that didn't compile isn't carried into the next change)
+        if was is None:
+            os.remove(at)
+        else:
+            with open(at, 'wb') as f:
+                f.write(was)
+        return {'ok': False, 'errors': got['errors'], 'log': got['log'], 'script': name}
+    block['file'] = name
+    if not any(s['name'].lower() == name.lower() for s in shape['scripts']):
+        shape['scripts'].insert(0, {'name': name, 'status': 0, 'props': []})
+    if not _frag_entries(rtype, block):
+        shape.pop(part, None)
+        shape['scripts'] = [s for s in shape['scripts'] if s['name'].lower() != name.lower()]
+    out = record_edit({'key': key, 'set': {'VMAD': shape}, 'label': label})
+    return dict(out, ok=True, errors=got['errors'], script=name)
+
+
+def package_fragment_set(body, folder=None, extra_imports=(), out_dir=None):
+    """A package's On Begin / On End / On Change fragment ({key, which: begin | end | change, code})."""
+    which = body.get('which')
+    if which not in ('begin', 'end', 'change'):
+        raise ValueError('Begin, end or change?')
+    words = {'begin': 'On Begin', 'end': 'On End', 'change': 'On Change'}[which]
+    return _frag_set(body['key'], 'PACK', which, body.get('code', ''), 'Package %s fragment' % words, folder,
+                     extra_imports, out_dir)
+
+
+def scene_fragment_set(body, folder=None, extra_imports=(), out_dir=None):
+    """A scene's Begin / End fragment ({key, which: begin | end, code}) or a phase's ({key, which: start | end,
+    phase: its place, from 0, code})."""
+    key, which = body['key'], body.get('which')
+    if body.get('phase') is not None:
+        n = int(body['phase'])
+        phases = next((p['value']['phases'] for p in record_plain(key) if p['kind'] == 'scene'), [])
+        if not 0 <= n < min(len(phases), 256):
+            raise ValueError('The scene hasn\'t got that phase.')
+        if which not in ('start', 'end'):
+            raise ValueError('Start or end?')
+        slot, label = ('phase', n, 1 if which == 'start' else 2), 'Phase %d %s fragment' % (n + 1, which)
+    else:
+        if which not in ('begin', 'end'):
+            raise ValueError('Begin or end?')
+        slot, label = which, 'Scene %s fragment' % which
+    return _frag_set(key, 'SCEN', slot, body.get('code', ''), label, folder, extra_imports, out_dir)
+
+
+def _scene_follow(key, sets):
+    """A scene's phases changed in the Record panel ({phases: rows}, each row's _at where it stood before): its phase
+    fragments go with them (a taken-out phase's go), in the same Undo. Rows without _at (another caller) are matched
+    by _n, where they stood in the record as the game has it; a new phase has neither."""
+    v = sets.get('HNAM')
+    if not isinstance(v, dict) or not isinstance(v.get('phases'), list):
+        return
+    v = sets['HNAM'] = dict(v, phases=[dict(r) for r in v['phases']])
+    ats = [r.pop('_at', None) for r in v['phases']]
+    if 'VMAD' in sets:
+        return
+    shape, _e, _l = _frag_shape(key, 'SCEN')
+    if not (shape.get('scene') or {}).get('phases'):
+        return
+    if any(a is not None for a in ats):
+        moved = {a: k for k, a in enumerate(ats) if isinstance(a, int)}
+    else:
+        now = next((p['value']['phases'] for p in record_plain(key) if p['kind'] == 'scene'), [])
+        was = {r.get('_n'): k for k, r in enumerate(now) if r.get('_n') is not None}
+        moved = {was[r['_n']]: k for k, r in enumerate(v['phases']) if r.get('_n') in was}
+    sets['VMAD'] = vmad.scene_phases_moved(shape, moved)
+
+
 # ---------- a person's dialogue (the Dialogue card): their lines, and adding one as the CK would ----------
 # a topic's subtype (DIAL SNAM) in words, for topics the player doesn't start (greetings, chatter, combat…)
 SUBTYPES = {b'CUST': 'Topic', b'HELO': 'Hello', b'IDLE': 'Idle chatter', b'GBYE': 'Goodbye', b'ATCK': 'Attack',
@@ -5575,6 +5787,15 @@ def _scene_plain(out, was, fields):
         for ph, w in zip(sc['phases'], was.get('phases') or []):
             for k in ('start', 'done'):
                 same(ph[k], w.get(k) if isinstance(w, dict) else None)
+    # (where each phase stands now (_at, sent back: its fragments follow it, _scene_follow) and which fragments run)
+    shape = _vmad_of(fields, 'SCEN') or {}
+    fr = shape.get('scene') or {}
+    p['frags'] = {'begin': bool(fr.get('begin')), 'end': bool(fr.get('end')), 'phases': [[] for _ in sc['phases']]}
+    for k, ph in enumerate(sc['phases']):
+        ph['_at'] = k
+    for f in fr.get('phases', []):
+        if f['phase'] < len(sc['phases']) and f['flags'] in (1, 2):
+            p['frags']['phases'][f['phase']].append('start' if f['flags'] == 1 else 'end')
     quest = 0
     for t, b in schema._scene_parts(fields)['tail']:
         if t == 'PNAM' and len(b) == 4:
@@ -5778,6 +5999,8 @@ def record_edit(body):
         if _edid_taken(edid, but=key):
             raise ValueError('%s is taken: editor IDs are one a record.' % edid)
         body['set']['EDID'] = edid
+    if rec.tag == 'SCEN':
+        _scene_follow(key, body['set'])             # (phase fragments follow the phases)
     now = dict(ED.records.get('%' + key, {}))
     now.update(body['set'])
     schema.apply(rec.tag, _global_fields(fid), now, lambda k: _rfid(k) if k else 0, lambda t: t.encode('utf-8') + b'\0')
@@ -6061,6 +6284,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(quest_fragments(q['key']))
                 if u.path == '/api/perk/fragments':
                     return self.send(perk_fragments(q['key']))
+                if u.path == '/api/package/fragments':
+                    return self.send(package_fragments(q['key']))
+                if u.path == '/api/scene/fragments':
+                    return self.send(scene_fragments(q['key']))
                 if u.path == '/api/conditions':
                     return self.send(conditions())
                 if u.path == '/api/sound':
@@ -6341,7 +6568,7 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
                             '/api/recovery/take': recovery_take, '/api/wip/open': wip_open,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/script/autofill': script_autofill,'/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/refprops': ref_props_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/script/autofill': script_autofill,'/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/package/fragment': package_fragment_set, '/api/scene/fragment': scene_fragment_set, '/api/refprops': ref_props_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/doors/pair': door_pair, '/api/voice': voice_set, '/api/sound/import': sound_import,
                             '/api/cell/props': cell_props_set, '/api/room': room_set,

@@ -243,3 +243,19 @@ def keys_in(d):
         obj(a['alias'])
         scripts(a['scripts'])
     return out
+
+
+def scene_phases_moved(d, moved):
+    """A scene's scripts with its phase fragments following its phases: moved {old phase: new phase}; a fragment of
+    a phase that isn't in moved (taken out) goes. Returns a new shape; d is left as it was."""
+    import copy
+    d = copy.deepcopy(d)
+    sc = d.get('scene')
+    if sc:
+        keep = []
+        for ph in sc.get('phases', []):
+            if ph['phase'] in moved:
+                ph['phase'] = moved[ph['phase']]
+                keep.append(ph)
+        sc['phases'] = keep
+    return d

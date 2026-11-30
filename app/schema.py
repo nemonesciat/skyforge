@@ -2538,13 +2538,21 @@ def _scene_decode(fields, key_of, name_of):
             'fragments': any(t == 'VMAD' for t, _b in fields)}
 
 
-def _scene_apply(fields, v, fid_of):
+def _scene_apply(fields, v, fid_of, vmad_given=False):
     p = _scene_parts(fields)
-    if 'phases' in v and any(t == 'VMAD' for t, _b in fields) and \
-            [r.get('_n') for r in v['phases']] != list(range(len(p['phases']))):
-        # (a scene's script fragments are kept by phase number)
-        raise ValueError('This scene has scripts tied to its phases by number: its phases can be changed here, '
-                         'not added, taken out or moved.')
+    at = next((n for n, (t, _b) in enumerate(fields) if t == 'VMAD'), None)
+    order = [r.get('_n') for r in v.get('phases', [])]
+    if 'phases' in v and at is not None and not vmad_given and order != list(range(len(p['phases']))):
+        # (a scene's phase fragments name their phase by number: they follow the phases (by _n, where each stood in
+        # the record as it was), a taken-out phase's go. vmad_given: the change brings the VMAD, kept in step already)
+        d = vmad.decode(fields[at][1], lambda x: x, lambda x: '', 'SCEN')
+        if d is None:
+            raise ValueError('This scene\'s scripts can\'t be read, so its phases can be changed here, not added, '
+                             'taken out or moved.')
+        if d.get('scene'):
+            moved = {o: k for k, o in enumerate(order) if isinstance(o, int) and 0 <= o < len(p['phases'])}
+            fields = list(fields)
+            fields[at] = ('VMAD', vmad.encode(vmad.scene_phases_moved(d, moved), lambda x: x))
     if 'phases' in v:
         phases = [f for r in v['phases'] for f in _scene_phase_encode(r, p['phases'], fid_of)]
     else:
@@ -2916,7 +2924,7 @@ def apply(rtype, fields, changes, fid_of, text_bytes):
                 raise ValueError('This package takes its procedure from its template.')
             fields[b0:b1] = _pktree_encode(value, branches, fid_of)
         elif spec[2] == 'scene':
-            fields = _scene_apply(fields, value, fid_of)
+            fields = _scene_apply(fields, value, fid_of, 'VMAD' in changes)
         elif spec[2] == 'racehead':
             fields = _race_head_apply(fields, value, fid_of)
         elif spec[2] == 'face':

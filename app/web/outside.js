@@ -148,9 +148,11 @@ function landRebuild(c){
 // further out are looked at too when their ground was changed here
 async function outsideResync(selectKeys){
   const shown = [...OUT.cells.values()].filter(c => c.data && c.data.cell && (c.shown || c.data.changed_land || c.groundTouched));
+  // (the cell under the camera first: what was just placed or moved goes there, so it shows before the rest is asked)
+  shown.sort((a, b) => (b.data.cell === OUT.here) - (a.data.cell === OUT.here));
   const token = OUT.token;
-  for (let i = 0; i < shown.length; i += 8){
-    const part = shown.slice(i, i + 8);
+  for (let i = 0, n = 1; i < shown.length; i += n, n = 8){
+    const part = shown.slice(i, i + n);
     const got = await get(`/api/outside?world=${encodeURIComponent(OUT.world)}&xy=${part.map(c => c.x + ',' + c.y).join(';')}`);
     if (token !== OUT.token) return;
     part.forEach((c, n) => {

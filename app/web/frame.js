@@ -70,10 +70,44 @@ function otDraw(){
     `${cur && cur.n ? `<em>${esc(cur.n)}</em>` : ''}${icon('down')}</button>` +
     otRecent().filter(t => t !== S.kind && $('obj-tree').querySelector(`.kind[data-type="${t}"]`)).slice(0, 8)
       .map(t => `<button class="ot-chip" data-type="${t}">${esc(otLabel(t).name)}</button>`).join('');
-  $('ot-pick').onclick = e => { e.stopPropagation(); $('obj-tree').classList.toggle('open'); };
+  $('ot-pick').onclick = e => { e.stopPropagation(); otOpen(!$('obj-tree').classList.contains('open')); };
   for (const c of bar.querySelectorAll('.ot-chip')) c.onclick = () => showKind(c.dataset.type);
   otTrim();
 }
+// the picker's groups fold by their header (a tester, 29 Nov 2026: "much cleaner under drop downs"), which ones are
+// open remembered; all folded at first. Find a kind looks in every group, folded or not, opening those with a match.
+const OT_OPEN = 'skyforge-kind-groups';
+function otOpenGroups(){ try { return new Set(JSON.parse(localStorage.getItem(OT_OPEN)) || []); } catch (e) { return new Set(); } }
+function otFold(){
+  const open = otOpenGroups(), q = $('ot-q').value.trim().toLowerCase();
+  for (const g of $('obj-kinds').querySelectorAll('.otg')){
+    let hits = 0;
+    for (const k of g.querySelectorAll('.kind')){
+      const hit = !q || (k.title + ' ' + k.dataset.type).toLowerCase().includes(q);
+      k.classList.toggle('gone', !hit); hits += hit;
+    }
+    g.classList.toggle('gone', !!q && !hits);
+    g.classList.toggle('folded', !q && !open.has(g.dataset.g));
+  }
+  $('obj-kinds').classList.toggle('finding', !!q);
+}
+function otOpen(on){
+  $('obj-tree').classList.toggle('open', on);
+  if (on){ $('ot-q').value = ''; otFold(); setTimeout(() => $('ot-q').focus(), 0); }
+}
+$('obj-kinds').addEventListener('click', e => {
+  const h = e.target.closest('.grp'); if (!h || $('ot-q').value.trim()) return;
+  const open = otOpenGroups(), g = h.parentElement.dataset.g;
+  if (open.has(g)) open.delete(g); else open.add(g);
+  localStorage.setItem(OT_OPEN, JSON.stringify([...open]));
+  otFold();
+});
+$('ot-q').oninput = otFold;
+$('ot-q').onkeydown = e => {
+  if (e.key === 'Enter'){ const k = $('obj-kinds').querySelector('.kind:not(.gone)'); if (k) showKind(k.dataset.type); }
+  if (e.key === 'Escape' && $('ot-q').value){ e.stopPropagation(); $('ot-q').value = ''; otFold(); }
+};
+
 // at most two rows of chips, whatever the panel's width (the rest are in the picker)
 function otTrim(){
   const bar = $('ot-bar');
@@ -99,7 +133,7 @@ function otTrim(){
     return got;
   };
   const _tree = drawTree;
-  drawTree = tree => { _tree(tree); otDraw(); };
+  drawTree = tree => { _tree(tree); otFold(); otDraw(); };
   addEventListener('pointerdown', e => {
     const t = $('obj-tree');
     if (t.classList.contains('open') && !t.contains(e.target) && !e.target.closest('#ot-pick')) t.classList.remove('open');

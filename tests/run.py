@@ -1472,6 +1472,85 @@ def test_changes_list():
     assert 'Things changed' not in d2
 
 
+def test_plugin_contents():
+    """The Changes panel's "In the plugin" (a tester, 29 Nov 2026: changes from earlier saves too): read from the
+    saved file, not the edits: a cell with a thing placed, one moved and one removed, a weapon changed and a new one,
+    each under its kind with counts; nothing until the plugin is saved."""
+    import tempfile
+    import edits
+    import espwrite
+    import server
+    g = game()
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    assert server.plugin_contents()['saved'] is False
+    room = next(c['id'] for c in server.cells(None) if c['edid'] == 'WhiterunBreezehome')
+    things = [t for t in server.cell(room)['things'] if not t['key'].startswith('+') and t['type'] == 'STAT' and not t['marker']]
+    a, b = things[0], things[1]
+    server.edit({'changes': [{'key': a['key'], 'p': [a['p'][0] + 5] + a['p'][1:]}, {'key': b['key'], 'removed': True}]})
+    sword = g.key(next(f for f in g.forms if g.edid(f) == 'IronSword'))
+    server.place({'cell': room, 'items': [{'base': sword, 'p': [0, 0, 0, 0, 0, 0]}]})
+    server.record_edit({'key': sword, 'set': {'DATA.value': 99}})
+    server.record_new({'from': sword})
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    espwrite.Writer(g, server.ED, 'Contents.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Contents.esp')])
+    try:
+        server.GD, server.ED, server.ACTIVE = g2, edits.Edits(), 'Contents.esp'
+        d = server.plugin_contents()
+        assert d['saved'] and d['name'] == 'Contents.esp', d
+        by = {gr['group']: gr for gr in d['groups']}
+        cell = next(r for r in by['Cells']['rows'] if r['key'] == room)
+        assert cell['label'] == 'Breezehome' and cell['go'] == {'kind': 'place', 'key': room}, cell
+        assert '1 placed' in cell['sub'] and '1 changed' in cell['sub'] and '1 removed' in cell['sub'], cell
+        w = by['Weapon']
+        assert w['n'] == 2 and w['sub'] == '1 new · 1 changed', w
+        assert {r['sub'] for r in w['rows']} == {'new', 'changes Skyrim.esm'}, w['rows']
+        assert all(r['go']['kind'] == 'record' for r in w['rows'])
+        assert server.plugin_contents() is d            # (kept until the next load)
+    finally:
+        server.GD, server.ACTIVE = g, None
+        for p in g2.plugins[len(g.plugins):]:
+            p.close()
+
+
+def test_assets_without_the_lock():
+    """Meshes, textures and "In the plugin" answer while an edit holds the server's lock (a tester, 29 Nov 2026:
+    things placed while a cell drew showed a minute later; a Place waited behind every mesh of the cell, 10.7 s in
+    Castle Volkihar's hall), and the page's own requests aren't queued behind them."""
+    import json
+    import threading
+    import time
+    import urllib.parse
+    import urllib.request
+    import edits
+    import server
+    g = game()
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    srv = server.Server(('127.0.0.1', 0), server.Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = 'http://127.0.0.1:%d' % srv.server_address[1]
+    nif = 'meshes\\clutter\\bucket01.nif'
+    try:
+        with server._lock:              # (an edit, a Save, a cell being read: the editing lock is held)
+            t = time.time()
+            d = json.loads(urllib.request.urlopen(base + '/api/mesh?v=t&path=' + urllib.parse.quote(nif), timeout=10).read())
+            assert d['shapes'] and time.time() - t < 5, d.get('error')
+            tex = d['shapes'][0]['tex']
+            body = urllib.request.urlopen(base + '/api/file?path=' + urllib.parse.quote(tex), timeout=10).read()
+            assert body[:4] == b'DDS ', body[:8]
+            got = json.loads(urllib.request.urlopen(base + '/api/plugin/contents', timeout=10).read())
+            assert got['saved'] is False
+        # (a load in between: what an older GameData read isn't kept for the new one)
+        class Older:
+            read_file = staticmethod(g.read_file)
+        server._meshes.pop(nif, None)
+        assert server.mesh(nif, Older())['shapes'] and nif not in server._meshes
+        assert server.mesh(nif, g)['shapes'] and nif in server._meshes
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 def test_health_check():
     """The health check finds what a dirty plugin carries: a record identical to its master (an ITM), a reference
     deleted outright (a UDR), and a master that loads after it; the game's own files are never judged."""

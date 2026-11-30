@@ -10,30 +10,73 @@ const W = {scene: null, cam: null, ren: null, group: null, models: {}, mats: {},
            placing: null, show: {markers: false, removed: false}, hidden: new Set(), mouse: null, sprint: null,
            onSelect: () => {}, onMove: () => {}, onPlace: () => {}, onContext: () => {}, onOpen: () => {}};
 
-function api(path){ return fetch(path).then(r => { if (!r.ok) throw new Error(path + ' ' + r.status); return r.json(); }); }
+// (priority: 'low' for what a cell draws, so the page's own requests (a Place, an Undo) are handed a connection first)
+function api(path, priority){
+  return fetch(path, priority ? {priority} : undefined).then(r => { if (!r.ok) throw new Error(path + ' ' + r.status); return r.json(); });
+}
 
-// ---------- textures (a few at a time; the same file is fetched once) ----------
-const TQ = {active: 0, max: 8, waiting: []};
-function texNext(){ while (TQ.active < TQ.max && TQ.waiting.length){ TQ.active++; TQ.waiting.shift()(); } }
-function texture(path){
-  if (W.tex[path]) return W.tex[path];
-  W.tex[path] = new Promise(done => {
-    TQ.waiting.push(() => new T.DDSLoader().load('/api/file?path=' + encodeURIComponent(path), tex => {
+// ---------- what the view asks the server for (meshes, textures, people) ----------
+// The browser opens only 6 connections to Skyforge, and a cell's hundreds of meshes once filled them in order, so a
+// Place, an Undo or the cell asked again waited behind the whole cell (10.7 s in Castle Volkihar's hall, a minute in a
+// big load order). Now they're asked for at low priority, 48 at a time (the browser keeps the next ones ready, so the
+// page's own work never slows them), and the browser gives a free connection to anything of higher priority first:
+// the page's requests, and what was just placed (urgent), which also goes to the front of what isn't asked yet.
+// Textures come after every mesh still waiting (later): a cell's people's meshes, asked once their parts are known,
+// once waited behind 318 textures in Castle Volkihar's hall.
+const AQ = {active: 0, max: 48, urgent: [], waiting: [], later: [], byId: new Map()};
+function aqNext(){
+  while (AQ.active < AQ.max && (AQ.urgent.length || AQ.waiting.length || AQ.later.length)){
+    const j = AQ.urgent.length ? AQ.urgent.shift() : AQ.waiting.length ? AQ.waiting.shift() : AQ.later.shift();
+    AQ.byId.delete(j.id); AQ.active++;
+    Promise.resolve().then(() => j.run(j.urgent ? 'high' : 'low')).then(j.done, j.fail).finally(() => { AQ.active--; aqNext(); });
+  }
+}
+function asset(id, run, urgent, later){
+  return new Promise((done, fail) => {
+    const j = {id, run, done, fail, urgent: !!urgent}; AQ.byId.set(id, j);
+    (urgent ? AQ.urgent : later ? AQ.later : AQ.waiting).push(j); aqNext();
+  });
+}
+// (asked for again by something just placed: if it isn't asked yet, it goes to the front, asked at high priority)
+function hurry(id){
+  const j = AQ.byId.get(id); if (!j || j.urgent) return;
+  for (const q of [AQ.waiting, AQ.later]){ const i = q.indexOf(j); if (i >= 0){ q.splice(i, 1); j.urgent = true; AQ.urgent.push(j); return; } }
+}
+
+// ---------- textures (the same file is fetched once) ----------
+// (read with fetch so it can be asked at low priority: three's DDSLoader.load can't be told, its parse is used)
+function ddsTexture(buf){
+  const d = new T.DDSLoader().parse(buf, true);
+  if (d.isCubemap) return null;
+  const tex = new T.CompressedTexture();
+  tex.image = {width: d.width, height: d.height};
+  tex.mipmaps = d.mipmaps;
+  if (d.mipmapCount === 1) tex.minFilter = T.LinearFilter;
+  tex.format = d.format;
+  tex.needsUpdate = true;
+  return tex;
+}
+function texture(path, urgent){
+  if (W.tex[path]){ if (urgent) hurry('t:' + path); return W.tex[path]; }
+  W.tex[path] = asset('t:' + path, priority => fetch('/api/file?path=' + encodeURIComponent(path), {priority})
+    .then(r => r.ok ? r.arrayBuffer() : null).then(buf => {
+      const tex = buf && ddsTexture(buf);
+      if (!tex) return null;
       // a DDS whose mip chain stops early draws black in WebGL: keep only the top level then
       const full = Math.floor(Math.log2(Math.max(tex.image.width || 1, tex.image.height || 1))) + 1;
       if (!tex.mipmaps || tex.mipmaps.length < full){ tex.minFilter = T.LinearFilter; tex.generateMipmaps = false; if (tex.mipmaps) tex.mipmaps = tex.mipmaps.slice(0, 1); }
       tex.wrapS = tex.wrapT = T.RepeatWrapping;
-      TQ.active--; texNext(); done(tex);
-    }, undefined, () => { TQ.active--; texNext(); done(null); }));
-    texNext();
-  });
+      return tex;
+    }).catch(() => null), urgent, true);
   return W.tex[path];
 }
 
 // (tint: [r, g, b] the texture is multiplied by, as the game's hair shader does with a person's hair colour)
-function material(tex, alpha, double, shaded, glow, tint){
+// (urgent: for something just placed: its pictures go before the rest)
+function material(tex, alpha, double, shaded, glow, tint, urgent){
   const k = tex + '|' + alpha + '|' + double + (shaded ? '|c' : '') + (glow ? '|g' + glow : '') + (tint ? '|t' + tint.join(',') : '');
   if (!tex && alpha === 'skin') return W.mats[k] = W.mats[k] || new T.MeshLambertMaterial({color: 0xc8a888});
+  if (urgent){ if (tex) texture(tex, true); if (glow) texture(glow, true); }
   if (W.mats[k]) return W.mats[k];
   if (alpha === 'fx'){                        // (an effect: light rays, glows, mist: drawn as a soft added light, as the game does)
     const m = new T.MeshBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false,
@@ -58,17 +101,19 @@ function material(tex, alpha, double, shaded, glow, tint){
 // ---------- meshes: built once per file, shared by every thing that uses it ----------
 // (tex: a texture to use instead of the mesh's own, for a race's skin)
 // (a request that fails is asked again, and if it never gets through it isn't remembered: that piece isn't left invisible for good)
-function askMesh(path, tries){
-  return api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&path=' + encodeURIComponent(path)).catch(e => {
+function askMesh(path, tries, urgent){
+  return asset('m:' + path, priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&path=' + encodeURIComponent(path), priority), urgent).catch(e => {
     if (tries <= 1) throw e;
-    return new Promise(r => setTimeout(r, 400)).then(() => askMesh(path, tries - 1));
+    return new Promise(r => setTimeout(r, 400)).then(() => askMesh(path, tries - 1, urgent));
   });
 }
 
 // (hair: a person's hair colour, for the shapes the mesh marks as hair (s.hair: the colour baked into it))
-function model(path, tex, hair){
+// (urgent: for something just placed: asked for before what the cell is still drawing)
+function model(path, tex, hair, urgent){
   const key = path + (tex ? '|' + tex : '') + (hair ? '|h' + hair.join(',') : '');
-  if (!W.models[key]) W.models[key] = askMesh(path, 4).then(d => {
+  if (W.models[key] && urgent) hurry('m:' + path);
+  if (!W.models[key]) W.models[key] = askMesh(path, 4, urgent).then(d => {
     const parts = [];
     for (const s of d.shapes || []){
       if (tex) s.tex = tex;
@@ -80,7 +125,7 @@ function model(path, tex, hair){
       g.setIndex(s.i);
       g.computeVertexNormals();
       g.computeBoundingBox();
-      parts.push([g, material(s.tex, s.alpha, s.double, shaded, s.glow, s.hair ? hair || s.hair : null), s.alpha === 'blend' || s.alpha === 'fx']);
+      parts.push([g, material(s.tex, s.alpha, s.double, shaded, s.glow, s.hair ? hair || s.hair : null, urgent), s.alpha === 'blend' || s.alpha === 'fx']);
     }
     return parts;
   }).catch(() => { delete W.models[key]; return []; });
@@ -90,10 +135,11 @@ function model(path, tex, hair){
 // a character or creature: every part of it (body, head, hair, apparel...), and how much bigger or smaller it is
 // (the face's hair, brows and beard tinted with their hair colour; ACTOR_LOOKS: whose face each one wears)
 const ACTOR_Q = {}, ACTOR_LOOKS = {};
-async function actorModel(bkey){
-  if (!ACTOR_Q[bkey]) ACTOR_Q[bkey] = api('/api/actor?key=' + encodeURIComponent(bkey)).then(async d => {
+async function actorModel(bkey, urgent){
+  if (ACTOR_Q[bkey] && urgent) hurry('a:' + bkey);
+  if (!ACTOR_Q[bkey]) ACTOR_Q[bkey] = asset('a:' + bkey, priority => api('/api/actor?key=' + encodeURIComponent(bkey), priority), urgent).then(async d => {
     ACTOR_LOOKS[bkey] = d.looks || bkey;
-    const lists = await Promise.all((d.parts || []).map(p => model(p.model, p.tex, p.face ? d.hair : null)));
+    const lists = await Promise.all((d.parts || []).map(p => model(p.model, p.tex, p.face ? d.hair : null, urgent)));
     return {parts: lists.flat(), scale: d.scale || 1};
   }).catch(() => ({parts: [], scale: 1}));
   return ACTOR_Q[bkey];
@@ -129,18 +175,20 @@ function treeParts(tr){
   }
   return TREE_STANDIN[k];
 }
-async function thingParts(t){
+async function thingParts(t, urgent){
   if (t.tree) return {parts: treeParts(t.tree), scale: 1};
   if (t.type === 'LIGH' && !t.model){
     const c = t.light ? t.light.color : [255, 230, 180];
     return {parts: [[BULB, new T.MeshBasicMaterial({color: new T.Color(c[0] / 255, c[1] / 255, c[2] / 255)}), false]], scale: 1};
   }
   if (t.actor || A_ACTORS.has(t.type)){
-    const a = await actorModel(t.bkey || t.key);
+    const a = await actorModel(t.bkey || t.key, urgent);
     return {parts: a.parts.length ? a.parts : [[STANDIN, STANDIN_MAT, false]], scale: a.scale};
   }
-  return {parts: await model(t.model), scale: 1};
+  return {parts: await model(t.model, null, null, urgent), scale: 1};
 }
+// (a see-through post shown at once for something just placed, until its own meshes are in)
+function standinMesh(){ const m = new T.Mesh(STANDIN, STANDIN_MAT); m.userData.standin = true; return m; }
 const A_ACTORS = new Set(['NPC_', 'CREA']);
 
 // how far a model's underside is below its origin, so it can be stood on a surface
@@ -536,7 +584,11 @@ function thingVisible(t){
   return (!t.marker || W.show.markers) && (t.state !== 'removed' || W.show.removed) && !W.hidden.has(t.key);
 }
 
-async function addThing(t, token){
+// (W.drawing: how many things were asked to be drawn and how many are in, for the page's "Drawing n of m"; a fresh
+// count starts once everything asked for is in)
+W.drawing = {n: 0, of: 0};
+// (urgent: just placed, pasted, brought back by an undo: a stand-in shows at once and its meshes go first)
+async function addThing(t, token, urgent){
   const g = new T.Group();
   g.userData.thing = t;
   setTransform(g, t);
@@ -545,7 +597,12 @@ async function addThing(t, token){
   W.byKey.set(t.key, g);
   // (ready once its meshes are in: what measures it, like Drop down, waits for that)
   let ready; g.userData.ready = new Promise(r => { ready = r; });
-  const {parts, scale} = await thingParts(t);
+  if (urgent) g.add(standinMesh());
+  const count = W.drawing; count.of++;
+  let got;
+  try { got = await thingParts(t, urgent); } finally { count.n++; }
+  const {parts, scale} = got;
+  for (const m of [...g.children]) if (m.userData.standin) g.remove(m);
   if (token !== W.token || !g.parent){ ready(); return g; }
   if (scale !== 1){ g.userData.bodyScale = scale; setTransform(g, t); }
   // (made only of effects, smoke, fire, sparks: an Effects thing, shown only when Effects is on)
@@ -565,12 +622,12 @@ function ghostly(g, on){
 
 function updateThing(t){
   const g = W.byKey.get(t.key);
-  if (!g) return addThing(t, W.token);
+  if (!g) return addThing(t, W.token, true);
   if (g.userData.thing.bkey !== t.bkey){
     // swapped for another thing: drawn again from its own model, still selected if it was
     const wasSel = W.sel.includes(g), keys = W.sel.map(x => x.userData.thing.key);
     W.group.remove(g); W.byKey.delete(t.key);
-    return addThing(t, W.token).then(n => { if (wasSel) select(keys); return n; });
+    return addThing(t, W.token, true).then(n => { if (wasSel) select(keys); return n; });
   }
   const was = g.userData.thing.state;
   g.userData.thing = t;
@@ -596,7 +653,8 @@ async function openCell(c, onProgress, at){
   W.byKey = new Map();
   W.hidden = new Set();
   W.cell = c;
-  const zs = c.things.filter(t => !t.marker).map(t => t.p[2]);
+  W.drawing = {n: 0, of: 0};
+  const zs =c.things.filter(t => !t.marker).map(t => t.p[2]);
   W.floorZ = zs.length ? Math.min(...zs) : 0;
   if (W.grid) W.scene.remove(W.grid);
   // (a grid on the floor where there's little to stand on: a new, empty place)
@@ -929,10 +987,15 @@ async function startPlacing(item){
   placeHint();
   select([]);
   if (W.ghost) W.scene.remove(W.ghost);
+  W.ghost = null;
   const g = new T.Group();
+  // (in hand at once as a stand-in post while its meshes come, ahead of anything the cell is still drawing)
+  const post = standinMesh(); post.raycast = () => {};
+  const early = new T.Group(); early.add(post); early.visible = false;
+  W.ghost = early; W.ghostLift = 0; W.ghostScale = 1; W.scene.add(early); placeShape();
   if (item.items){
     for (const it of item.items){
-      const {parts, scale} = await thingParts({...it, bkey: it.base, key: it.base});
+      const {parts, scale} = await thingParts({...it, bkey: it.base, key: it.base}, true);
       const sub = new T.Group();
       for (const [geo, mat] of parts) sub.add(new T.Mesh(geo, mat));
       sub.position.set(it.p[0], it.p[1], it.p[2]); sub.rotation.set(-it.p[3], -it.p[4], -it.p[5], 'XYZ'); sub.scale.setScalar((it.s || 1) * scale);
@@ -941,14 +1004,15 @@ async function startPlacing(item){
     W.ghostLift = 0;                                // (a prefab keeps its lowest point at its origin)
     W.ghostScale = 1;
   } else {
-    const {parts, scale} = await thingParts(item);
+    const {parts, scale} = await thingParts(item, true);
     for (const [geo, mat] of parts) g.add(new T.Mesh(geo, mat));
     W.ghostScale = scale;
     W.ghostLift = await modelLift(item.model, item);
   }
-  if (W.placing !== item) return;
+  if (W.placing !== item || W.ghost !== early) return;
   g.traverse(m => { if (m.isMesh) m.raycast = () => {}; });
-  g.visible = false;
+  g.position.copy(early.position); g.visible = early.visible;
+  W.scene.remove(early);
   W.ghost = g; W.scene.add(g);
   placeShape();
 }

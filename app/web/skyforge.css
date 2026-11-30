@@ -129,6 +129,13 @@ html.light #overlay .t{color:#fff}
   background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line2);border-radius:7px;padding:6px 12px;
   box-shadow:0 2px 12px #0006;opacity:0;pointer-events:none;transition:opacity .15s}
 #hint.on{opacity:1}
+/* what the Render Window is still drawing: over the view, a fixed size so nothing moves (app.js drawTick) */
+#drawbar{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);z-index:6;width:250px;padding:6px 12px 7px;font-size:12px;
+  background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line2);border-radius:7px;box-shadow:0 2px 12px #0006;
+  opacity:0;pointer-events:none;transition:opacity .2s;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#drawbar.on{opacity:1;pointer-events:auto}
+#drawbar i{display:block;height:3px;margin-top:5px;border-radius:2px;background:var(--line2);overflow:hidden}
+#drawbar b{display:block;height:100%;width:0;background:var(--accent);transition:width .15s}
 #hint b{color:var(--accent2);font-weight:500}
 .tsep{width:1px;height:18px;background:var(--line2);margin:0 3px}
 #t-pivot{max-width:120px}
@@ -554,10 +561,21 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 .ot-chip{padding:2px 6px;font-size:11.5px;border-radius:5px;color:var(--muted)}
 .ot-chip:hover{color:var(--text)}
 .ot-pop{display:none;position:absolute;left:6px;right:6px;top:36px;bottom:6px;z-index:30;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;box-shadow:var(--shadow);
-  column-width:140px;column-gap:6px;overflow:auto;border-right:1px solid var(--line2)}
-.ot-pop.open{display:block}
-.ot-pop .grp{break-after:avoid}
-.ot-pop .kind{break-inside:avoid}
+  overflow:hidden;padding:0;border-right:1px solid var(--line2)}
+.ot-pop.open{display:flex;flex-direction:column}
+.ot-find{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--line);flex:none}
+.ot-find .ico{width:13px;height:13px;color:var(--muted);flex:none}
+.ot-find input{flex:1;min-width:0}
+.ot-cols{flex:1;min-height:0;overflow:auto;column-width:150px;column-gap:6px;padding:2px 0 4px}
+.ot-cols .otg.gone,.ot-cols .kind.gone{display:none}
+.ot-cols .grp{display:flex;align-items:center;gap:5px;padding:6px 8px 3px;cursor:pointer;break-after:avoid;user-select:none}
+.ot-cols .grp:hover{color:var(--accent2)}
+.ot-cols .grp .ico{width:11px;height:11px;flex:none;transition:transform .15s}
+.ot-cols .grp em{font-style:normal;color:var(--muted);font-weight:400;letter-spacing:0;margin-left:auto}
+.ot-cols .otg.folded .grp .ico{transform:rotate(-90deg)}
+.ot-cols .otg.folded .otk{display:none}
+.ot-cols.finding .grp{cursor:default}
+.ot-cols .kind{break-inside:avoid}
 
 /* a dock as tabs (MWWS's tabbed panel groups): 12.5px tabs, the active one underlined in gold */
 .dtabs{display:flex;align-items:stretch;gap:0;min-height:32px;flex:none;background:var(--panel2);border-bottom:1px solid var(--line);overflow:hidden;padding:0 2px}
@@ -601,7 +619,16 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 .scn-a a{cursor:pointer}
 
 /* the Changes panel */
-.chg{overflow:auto;height:100%;padding:4px 0}
+.chg-pane{display:flex;flex-direction:column;height:100%;min-height:0}
+.chg-sw{display:flex;gap:2px;padding:5px 8px;flex:none;border-bottom:1px solid var(--line)}
+.chg-sw button{flex:1;height:24px;padding:0 8px;font-size:12px;background:transparent;border:1px solid var(--line2);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chg-sw button.on{color:var(--accent2);background:var(--accent-dim);border-color:var(--accent)}
+.chg{overflow:auto;flex:1;min-height:0;padding:4px 0}
+.chg-top{padding:3px 10px 5px;color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chg-hs{text-transform:none;letter-spacing:0;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.chg-h b{white-space:nowrap}
+.chg-r2{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+.chg-more{padding:2px 6px 4px 20px;font-size:11.5px;color:var(--muted)}
 .chg-h{display:flex;align-items:center;gap:6px;padding:4px 8px;cursor:pointer;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--gold)}
 .chg-h .ico{width:12px;height:12px;transition:transform .15s}
 .chg-g.folded .chg-h .ico{transform:rotate(-90deg)}

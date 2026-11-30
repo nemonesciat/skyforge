@@ -161,9 +161,9 @@ async function poll(){
     S.state = s;
     W.ver = s.version;            // (meshes are asked for by version: a newer Skyforge never draws an older one's cached copy)
     $('active').innerHTML = activeHtml(s);
-    const el = $('st-load');
-    el.className = s.error ? 'err' : '';
-    el.textContent = s.error ? 'Error: ' + s.error : s.loading ? '' : s.progress;
+    // (written only when it changes: every poll once wrote over "Drawing n of m" and the place's own count)
+    const el = $('st-load'), msg = s.error ? 'Error: ' + s.error : s.loading ? '' : s.progress;
+    if (msg !== S.loadMsg && (s.error || !S.drawing)){ el.className = s.error ? 'err' : ''; el.textContent = msg; S.loadMsg = msg; }
     $('busy').classList.toggle('on', !!s.loading || BUSY.n > 0);
     if (s.loading) $('busy').querySelector('span').textContent = s.progress || 'Loading the game…';
     $('st-forms').textContent = s.forms ? s.loaded.length + ' files · ' + s.forms.toLocaleString() + ' forms' : '';
@@ -228,9 +228,11 @@ async function afterLoad(){
 }
 
 // ---------- Object Window ----------
+// (each group a header that folds, frame.js otFold; the picker's search finds a kind in any group)
 function drawTree(tree){
-  $('obj-tree').innerHTML = tree.map(g => `<div class="grp">${esc(g.group)}</div>` + g.kinds.filter(k => k.count).map(k =>
-    `<div class="kind${S.kind === k.type ? ' on' : ''}" data-type="${k.type}" title="${esc(k.label)} (${k.type})"><span>${esc(k.label)}</span><span class="n">${k.count}</span></div>`).join('')).join('');
+  $('obj-kinds').innerHTML = tree.map(g => { const ks = g.kinds.filter(k => k.count); return !ks.length ? '' :
+    `<div class="otg" data-g="${esc(g.group)}"><div class="grp" title="Show or fold ${esc(g.group)}">${icon('down')}<span>${esc(g.group)}</span><em>${ks.length}</em></div><div class="otk">` + ks.map(k =>
+    `<div class="kind${S.kind === k.type ? ' on' : ''}" data-type="${k.type}" title="${esc(k.label)} (${k.type})"><span>${esc(k.label)}</span><span class="n">${k.count}</span></div>`).join('') + '</div></div>'; }).join('');
   for (const el of $('obj-tree').querySelectorAll('.kind')) el.onclick = () => showKind(el.dataset.type);
 }
 let objTimer;
@@ -305,6 +307,25 @@ W.onOpen = key => { const g = W.byKey.get(key); if (g){ openPanel('record'); sho
 W.onContext = (e, key, point) => { S.ctxPoint = point; cmShow(e, viewEntries(key, point)); };
 $('view').addEventListener('pointermove', e => { S.mouse = {clientX: e.clientX, clientY: e.clientY}; });
 
+// what the Render Window is still drawing, over the view ("Drawing 1,556 of 2,362" and a bar) and in the status bar;
+// placing, moving and undoing go on meanwhile (world.js: meshes a few at a time, what was just placed first)
+function drawTick(){
+  const d = W.drawing || {n: 0, of: 0}, out = typeof OUT !== 'undefined' && OUT.world;
+  const things = d.of > d.n, ground = !!(out && OUT.busy > 0), on = things || ground;
+  if (on){
+    const text = things ? 'Drawing ' + d.n.toLocaleString() + ' of ' + d.of.toLocaleString() : 'Drawing the ground';
+    $('drawbar-t').textContent = text;
+    $('drawbar-b').style.width = (things ? Math.round(100 * d.n / d.of) : 50) + '%';
+    $('st-load').className = ''; $('st-load').textContent = text;
+  } else if (S.drawing){
+    if (d.of) W.drawing = {n: 0, of: 0};          // (all in: whatever is asked next counts from nothing)
+    $('st-load').textContent = out ? OUT.cells.size + ' cells round you' : W.byKey.size.toLocaleString() + ' things';
+  }
+  $('drawbar').classList.toggle('on', on);
+  S.drawing = on;
+}
+setInterval(drawTick, 150);
+
 function recent(id, name){
   let r = []; try { r = JSON.parse(localStorage.getItem('skyforge-places')) || []; } catch (e) {}
   r = [{id, name}].concat(r.filter(x => x.id !== id)).slice(0, 6);
@@ -334,7 +355,7 @@ async function openCellView(id, opts){
     $('ov-s').textContent = (c.name ? c.edid + ' · ' : '') + id + (c.interior ? '' : ' · with the cells round it');
     recent(id, S.openName);
     drawCells();
-    const drawn = openCell(c, (n, of) => { $('st-load').textContent = n < of ? 'Drawing ' + n + ' of ' + of : c.things.length + ' things'; }, opts.at);
+    const drawn = openCell(c, null, opts.at);      // (drawTick says how far it is)
     if (opts.select) setTimeout(() => { if (W.byKey.has(opts.select)) select([opts.select]); }, 300);
     await drawn;
     if (opts.view){ W.cam.position.fromArray(opts.view.p); W.yaw = opts.view.yaw; W.pitch = opts.view.pitch; }

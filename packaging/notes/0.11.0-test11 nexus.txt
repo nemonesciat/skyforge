@@ -1,0 +1,15 @@
+[b]Skyforge 0.11.0-test11[/b]
+
+[b]New[/b]
+[list]
+[*][b]Unsaved work on the start screen[/b]: after a crash or an accidental close, every kept copy of your unsaved changes is listed with Get it back (reopens the plugin it belongs to first, even a new one never saved) or Throw it away (moved into backups, never deleted).
+[*][b]Work in progress[/b]: File › Save work in progress… (Ctrl+Alt+S) keeps your unsaved changes in a file of your own without writing the plugin; File › Open work in progress… brings them back.
+[*][b]Auto-save[/b] (Preferences, off unless chosen): saves the plugin every 5–30 minutes while you're idle, keeping the previous copy in backups.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Escape on "Unsaved edits from last time" no longer asks again and again.
+[/list]
+
+The plugin is still only written when you Save, as in the Creation Kit. Not yet tried in the game; keep backups.

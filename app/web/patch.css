@@ -1,0 +1,35 @@
+/* File › Make patch and File › Merge another plugin in (patch.js) */
+.mkp .kv, .mrg .kv{margin-bottom:6px}
+.mkp-into, .mkp-kinds{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+.mkp-into label, .mkp-kinds label{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.mkp-name{width:180px;padding:2px 6px}
+.mkp-sum{display:flex;align-items:center;gap:5px;margin:8px 0 4px}
+.mkp-list{height:300px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:2px 6px}
+.mkp-r{border-bottom:1px solid var(--line);padding:2px 0}
+.mkp-r:last-child{border-bottom:0}
+.mkp-r summary{cursor:pointer;display:grid;grid-template-columns:44px minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);gap:8px;
+  font-size:12px;align-items:baseline;list-style:none}
+.mkp-r summary::-webkit-details-marker{display:none}
+.mkp-r summary>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mkp-t{font-size:11px;color:var(--muted)}
+.mkp-go{cursor:pointer}
+.mkp-n{color:var(--muted)}
+.mkp-from{color:var(--muted);font-size:11.5px;text-align:right}
+.mkp-left summary{display:flex;gap:6px;align-items:center}
+.mkp-left summary em{font-style:normal;color:var(--muted)}
+.mkp-f{margin:3px 0 5px 52px}
+.mkp-fh{font-size:11.5px;font-weight:600}
+.mkp-fh em{font-style:normal;font-weight:400;color:var(--muted)}
+.mkp-l{display:grid;grid-template-columns:14px minmax(0,1fr) minmax(0,max-content);gap:6px;font-size:12px;align-items:baseline}
+.mkp-l>span, .mkp-l>em{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mkp-l em{font-style:normal;color:var(--muted);font-size:11.5px;max-width:260px}
+.mkp-l.add b{color:var(--ok)}
+.mkp-l.rm b{color:var(--red)}
+.mkp-l.ch b, .mkp-l.kp b{color:var(--gold)}
+.mrg-s{display:flex;flex-wrap:wrap;gap:2px 8px}
+.mrg-s .mono{font-size:11.5px}
+.mrg-bad{color:var(--red)}
+.mrg-no p{display:flex;gap:6px;align-items:flex-start;margin:6px 0}
+.mrg-no .ico{flex:none;margin-top:2px}
+.mrg-notes{margin:6px 0;padding-left:18px}
+.mrg-notes li{margin:2px 0}

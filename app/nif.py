@@ -588,6 +588,15 @@ def mesh_from_nif(data, max_verts=200000, placed=True):
         c = d['colors']
         if vcol and c and len(c) == 4 * (len(v) // 3) and any(x < 0.98 for k, x in enumerate(c) if k % 4 != 3):
             got['c'] = [round(min(1.0, max(0.0, x)), 2) for k, x in enumerate(c) if k % 4 != 3]
+        if fx:
+            # (an effect as the game blends it: its alpha property's destination factor ONE is added light (glows,
+            # rays), anything else see-through over what's behind (mist, smoke); and the alpha at each corner, which
+            # fades a mist card's edges to nothing (without it the cards stack into a solid sheet))
+            al = nif.block(b.get('alpha_prop', -1))
+            got['fxb'] = 'mix' if al and al['flags'] & 1 and (al['flags'] >> 5) & 15 != 0 else 'add'
+            if sh and sh['shader_flags'] & SLSF1_VERTEX_ALPHA and c and len(c) == 4 * (len(v) // 3) \
+                    and any(x < 0.98 for x in c[3::4]):
+                got['a'] = [round(min(1.0, max(0.0, x)), 2) for x in c[3::4]]
         shapes.append(got)
         total[0] += len(v) // 3
 

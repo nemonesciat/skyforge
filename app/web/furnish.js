@@ -36,7 +36,7 @@ async function furnishRoom(point){
     `<optgroup label="All kinds">${k.kinds.filter(x => x.kind !== k.suggested).map(opt).join('')}</optgroup></select></label>` +
     `<div class="furn-row"><span>How full</span><div class="furn-seg">${[['sparse', 'Sparse'], ['normal', 'Normal'], ['full', 'Full']].map(([v, l]) =>
       `<button data-full="${v}" class="${v === FURN.full ? 'on' : ''}">${l}</button>`).join('')}</div></div>` +
-    `<div class="furn-row"><span>Owner</span><button class="furn-own" data-f="owner" title="Who owns what the game’s places of this kind own (beds, chests, food…): a faction or a person. Public: no owner. In an inn, one bed is the rented bed, as the game’s innkeepers rent theirs"></button>` +
+    `<div class="furn-row"><span>Owner</span><button class="furn-own" data-f="owner" title="Who owns what the game’s places of this kind own (beds, chests, food…): a faction or a person. Public: no owner. The cell’s own owner already owns what’s in it, as in the game, so then only the exceptions get one of their own. In an inn, one bed is the rented bed, as the game’s innkeepers rent theirs"></button>` +
     `<button class="furn-x" data-f="public" title="Public: nothing owned">${icon('x')}</button></div>` +
     `<label class="furn-row" title="Make this cell’s navmesh again round what’s placed, in the same Undo${k.navmesh === 'game' ? ': at Save it replaces the game’s navmesh here' : ''}"><span>Navmesh</span>` +
     `<input type="checkbox" data-f="nav" ${FURN.nav ? 'checked' : ''}><em class="furn-hint">${k.navmesh === 'game' ? 'replaces the game’s' : ''}</em></label>` +
@@ -74,7 +74,8 @@ async function furnishMake(job){
   const c = r.counts || {};
   const parts = [['furniture', 'furniture'], ['round furniture', 'round it'], ['on surfaces', 'on surfaces'], ['hung', 'hung'], ['light', 'lights']]
     .filter(([k]) => c[k]).map(([k, l]) => c[k] + ' ' + l);
-  if (r.owned) parts.push(r.owned + ' owned' + (r.rented ? ', a rented bed' : ''));
+  if (r.by_cell) parts.push('owned by the cell' + (r.rented ? ', a rented bed' : ''));
+  else if (r.owned) parts.push(r.owned + ' owned' + (r.rented ? ', a rented bed' : ''));
   const nav = r.navmesh;
   if (nav && nav.triangles){
     parts.push('navmesh ' + nav.triangles + ' triangles');

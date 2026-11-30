@@ -85,7 +85,45 @@ def _overlap(a, b):
 
 
 def _area(poly):
-    return abs(sum(poly[i][0] * poly[(i + 1) % 4][1] - poly[(i + 1) % 4][0] * poly[i][1] for i in range(4))) / 2
+    n = len(poly)
+    return abs(sum(poly[i][0] * poly[(i + 1) % n][1] - poly[(i + 1) % n][0] * poly[i][1] for i in range(n))) / 2
+
+
+def _common(a, b):
+    """The area two convex footprints share (a clipped by each edge of b)."""
+    def ccw(p):
+        s = sum(p[i][0] * p[(i + 1) % len(p)][1] - p[(i + 1) % len(p)][0] * p[i][1] for i in range(len(p)))
+        return p if s > 0 else p[::-1]
+    out, clip = ccw(list(a)), ccw(list(b))
+    for i in range(len(clip)):
+        (x0, y0), (x1, y1) = clip[i], clip[(i + 1) % len(clip)]
+        inside = lambda p: (x1 - x0) * (p[1] - y0) - (y1 - y0) * (p[0] - x0) >= 0
+        src, out = out, []
+        for j in range(len(src)):
+            p, q = src[j], src[(j + 1) % len(src)]
+            if inside(q):
+                if not inside(p):
+                    out.append(_meet(p, q, (x0, y0), (x1, y1)))
+                out.append(q)
+            elif inside(p):
+                out.append(_meet(p, q, (x0, y0), (x1, y1)))
+        if not out:
+            return 0.0
+    return _area(out) if len(out) >= 3 else 0.0
+
+
+def _meet(p, q, a, b):
+    """Where line pq meets line ab."""
+    dx, dy, ex, ey = q[0] - p[0], q[1] - p[1], b[0] - a[0], b[1] - a[1]
+    d = dx * ey - dy * ex
+    if abs(d) < 1e-12:
+        return q
+    t = ((a[0] - p[0]) * ey - (a[1] - p[1]) * ex) / d
+    return (p[0] + t * dx, p[1] + t * dy)
+
+
+TUCK = 0.5                  # (a seat may stand at most this share of its footprint under its furniture: a chair at a table)
+SMALL = 0.6                 # (what goes on a surface is at most this share of the surface's footprint, and not furniture)
 
 
 def _cross(p, q, a, b):
@@ -439,8 +477,12 @@ class Plan:
                 z = self.floor[k]
                 np_ = [x, y, z, 0.0, 0.0, rz]
                 nb = _box(ob, np_, 1.0, 4)
+                # (only a seat may stand partly under its furniture, a chair at a table; nothing stands in a chest)
+                tuck = _common(nb, box) if box and nb else 0.0
+                if tuck > 1.0 and (self.type_of(q) != 'FURN' or self.type_of(b) == 'CONT' or tuck > TUCK * _area(nb)):
+                    continue
                 if self.fits(nb, z, parent=box) and not any(_overlap(nb, t) for t in self.taken if t is not box):
-                    self.put(q, np_, 1.0, nb, 'round furniture', me)     # (it may touch its furniture: a chair at a table)
+                    self.put(q, np_, 1.0, nb, 'round furniture', me)
                     got += 1
 
     def _surface(self, b, p, limit):
@@ -452,10 +494,15 @@ class Plan:
         seats = []
         share = min(1.0, self.target / FULLNESS['normal'] * 0.6)
         own = self.sv['contents'].get(self.kind, {}).get('bases', {})
+        sb = self.obnd_of(b)
+        top = (sb[3] - sb[0]) * (sb[4] - sb[1]) if sb else 0.0
         for item, lx, ly, dz, drot in sf['at']:
             if own.get(item, (0,))[0] < UNIQUE or self.kit_share(item) == 0 or self.own_of_a_quest(item) \
                     or self.rng.random() > share:
                 continue            # (what this kind of place has: no alchemy on an inn's shelf)
+            io = self.obnd_of(item)
+            if self.type_of(item) == 'FURN' or (io and top and (io[3] - io[0]) * (io[4] - io[1]) > SMALL * top):
+                continue            # (things on a surface, not furniture on furniture: no dresser on a chest)
             x, y, z = p[0] + lx * c + ly * sn, p[1] - lx * sn + ly * c, p[2] + dz
             if any(math.hypot(x - a, y - bb) < 10 and abs(z - zz) < 20 for a, bb, zz in seats):
                 continue

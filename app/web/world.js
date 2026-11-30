@@ -74,13 +74,19 @@ function texture(path, urgent){
 // (tint: [r, g, b] the texture is multiplied by, as the game's hair shader does with a person's hair colour)
 // (urgent: for something just placed: its pictures go before the rest)
 function material(tex, alpha, double, shaded, glow, tint, urgent){
-  const k = tex + '|' + alpha + '|' + double + (shaded ? '|c' : '') + (glow ? '|g' + glow : '') + (tint ? '|t' + tint.join(',') : '');
+  const k = tex + '|' + alpha + '|' + double + (shaded ? (shaded === 'a' ? '|ca' : '|c') : '') + (glow ? '|g' + glow : '') + (tint ? '|t' + tint.join(',') : '');
   if (!tex && alpha === 'skin') return W.mats[k] = W.mats[k] || new T.MeshLambertMaterial({color: 0xc8a888});
   if (urgent){ if (tex) texture(tex, true); if (glow) texture(glow, true); }
   if (W.mats[k]) return W.mats[k];
-  if (alpha === 'fx'){                        // (an effect: light rays, glows, mist: drawn as a soft added light, as the game does)
-    const m = new T.MeshBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false,
-                                       blending: T.AdditiveBlending, side: T.DoubleSide, vertexColors: !!shaded});
+  if (alpha === 'fx' || alpha === 'fx:mix'){
+    // (an effect as the game blends it: light rays and glows as a soft added light; mist and smoke ('fx:mix', its
+    // alpha property says so) see-through over what's behind. shaded 'a': colours with each corner's alpha, which
+    // fades a mist card's edges out; without it its cards stacked into a solid grey sheet)
+    const mix = alpha === 'fx:mix';
+    const m = new T.MeshBasicMaterial({color: 0xffffff, transparent: true, opacity: mix ? 0.5 : 0.22, depthWrite: false,
+                                       blending: mix ? T.NormalBlending : T.AdditiveBlending, side: T.DoubleSide,
+                                       vertexColors: !!shaded});
+    if (shaded === 'a') m.vertexAlphas = true;
     if (tex) texture(tex).then(t => { if (t){ m.map = t; m.needsUpdate = true; } });
     m.userData.fx = true;
     return W.mats[k] = m;
@@ -120,12 +126,22 @@ function model(path, tex, hair, urgent){
       const g = new T.BufferGeometry();
       g.setAttribute('position', new T.Float32BufferAttribute(s.p, 3));
       if (s.uv.length === s.p.length / 3 * 2) g.setAttribute('uv', new T.Float32BufferAttribute(s.uv, 2));
-      const shaded = !!(s.c && s.c.length === s.p.length);
-      if (shaded) g.setAttribute('color', new T.Float32BufferAttribute(s.c, 3));
+      let shaded = !!(s.c && s.c.length === s.p.length);
+      if (s.a && s.a.length === s.p.length / 3){
+        // (an effect's corners fade: colour and alpha together, white where it has no colours of its own)
+        const rgba = new Float32Array(s.a.length * 4);
+        for (let k = 0; k < s.a.length; k++){
+          for (let j = 0; j < 3; j++) rgba[4 * k + j] = shaded ? s.c[3 * k + j] : 1;
+          rgba[4 * k + 3] = s.a[k];
+        }
+        g.setAttribute('color', new T.BufferAttribute(rgba, 4));
+        shaded = 'a';
+      } else if (shaded) g.setAttribute('color', new T.Float32BufferAttribute(s.c, 3));
+      if (s.alpha === 'fx' && s.fxb === 'mix') s.alpha = 'fx:mix';
       g.setIndex(s.i);
       g.computeVertexNormals();
       g.computeBoundingBox();
-      parts.push([g, material(s.tex, s.alpha, s.double, shaded, s.glow, s.hair ? hair || s.hair : null, urgent), s.alpha === 'blend' || s.alpha === 'fx']);
+      parts.push([g, material(s.tex, s.alpha, s.double, shaded, s.glow, s.hair ? hair || s.hair : null, urgent), s.alpha === 'blend' || s.alpha === 'fx' || s.alpha === 'fx:mix']);
     }
     return parts;
   }).catch(() => { delete W.models[key]; return []; });

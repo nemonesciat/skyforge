@@ -105,12 +105,14 @@ const MENUS = [
 const MB = {open: null};
 function menuItems(list, box){
   box.innerHTML = '';
+  // (a menu with any on/off entry keeps the tick's room on every entry, so all its names line up)
+  const ticks = list.some(it => it && it.checked);
   for (const it of list){
     if (it.sep){ box.appendChild(Object.assign(document.createElement('div'), {className: 'sep'})); continue; }
     const r = document.createElement('div');
     const off = it.off && it.off();
     r.className = 'mi' + (off ? ' off' : '') + (it.sub ? ' subm' : '');
-    const ck = it.checked ? `<span class="ck">${it.checked() ? icon('check') : ''}</span>` : '';
+    const ck = it.checked ? `<span class="ck">${it.checked() ? icon('check') : ''}</span>` : ticks ? '<span class="ck"></span>' : '';
     r.innerHTML = `${ck}<span></span>${it.key ? `<span class="k">${esc(it.key)}</span>` : ''}`;
     r.querySelector('span:not(.ck):not(.k)').textContent = typeof it.label === 'function' ? it.label() : it.label;
     if (it.sub){

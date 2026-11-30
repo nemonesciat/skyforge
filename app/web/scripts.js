@@ -223,7 +223,11 @@ async function scriptsCard(key){
     if (t >= 12) return `<input ${at} value="${set ? esc(val.join(', ')) : ''}" placeholder="a, b, c">`;
     return `<input ${at} value="${set ? esc(val) : ''}">`;
   };
-  card.innerHTML = `<h5>${icon('file')}Scripts${v.scripts.length ? ' <em>' + v.scripts.length + '</em>' : ''}</h5><div class="cb">` +
+  // (Auto-fill, as the CK's: offered while an object property isn't set)
+  const unset = v.scripts.some((s, si) => declared[si].some(d => d.type === 1 && !s.props.some(p => p.name.toLowerCase() === d.name.toLowerCase())));
+  card.innerHTML = `<h5>${icon('file')}Scripts${v.scripts.length ? ' <em>' + v.scripts.length + '</em>' : ''}` +
+    (edit && unset ? `<button class="sca-fill" title="Auto-fill: each property not set gets the record whose editor ID is its name, as the Creation Kit's Auto-Fill All (one Undo)">Auto-fill</button>` : '') +
+    `</h5><div class="cb">` +
     v.scripts.map((s, si) => {
       const setBy = new Map(s.props.map(p => [p.name.toLowerCase(), p]));
       const rows = declared[si].map(d => ({name: d.name, type: d.type, of: d.of, def: d.default, p: setBy.get(d.name.toLowerCase())}))
@@ -240,6 +244,15 @@ async function scriptsCard(key){
   for (const a of card.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
   for (const a of card.querySelectorAll('[data-open]')) a.onclick = () => { scriptsOpen(); scOpen(a.dataset.open); };
   if (!edit) return;
+  const fill = card.querySelector('.sca-fill');
+  if (fill) fill.onclick = async () => {
+    const r = await post('/api/script/autofill', {key});
+    if (r.error) return fail(r.error);
+    showEdits(r.edits);
+    scriptsCard(key);
+    toast(r.filled.length ? 'Filled ' + r.filled.join(', ') + (r.left.length ? '. No record named ' + r.left.join(', ') : '') :
+      'Nothing to fill: no record is named ' + r.left.join(', '), r.filled.length ? 'ok' : 'info', 6000);
+  };
   const setProp = (si, name, t, value, label) => {
     const nv = copy(), s = nv.scripts[si];
     const p = s.props.find(x => x.name.toLowerCase() === name.toLowerCase());

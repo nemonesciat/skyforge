@@ -162,6 +162,7 @@ def plugins_txt():
 # (File > Data's "Load from". Started from MO2, its virtual folder is in this process and Data already shows the mods:
 # then the plain Data folder is right and the choice isn't offered.)
 LOADOUT = None          # the mo2.Loadout being worked in, made again at each load (a Save adds files), or None
+LOADED_SOURCE = None    # File > Data's source when what's loaded was loaded (source_choice()): kept in recovery copies
 
 
 def _settings():
@@ -366,8 +367,9 @@ def data_files(data_dir, lo='current'):
 def load(names, active=None):
     """Load these plugins (their masters added, in Data dialog order) with one as the active file. In the
     background: STATE says how it goes."""
-    global GD, ACTIVE, ED, LOADOUT
+    global GD, ACTIVE, ED, LOADOUT, LOADED_SOURCE
     data_dir = gamedata.find_data_dir()
+    src = source_choice()
     lo = current_loadout()
     if lo:
         data_dir = lo.data_dir or data_dir
@@ -393,7 +395,7 @@ def load(names, active=None):
         gd = gamedata.GameData(data_dir, order)
         gd.view = lo                    # (loose files and archives through the profile's mods, or the extra folders, too)
         with _lock:
-            GD, ACTIVE, LOADOUT = gd, active, lo
+            GD, ACTIVE, LOADOUT, LOADED_SOURCE = gd, active, lo, (json.loads(json.dumps(src)) if src else None)
             ED = edits.Edits()
             _meshes.clear()
             _actors.clear()
@@ -683,16 +685,21 @@ def furnish_room(body):
                        body.get('fullness', 'normal'), int(body.get('seed', 0)), edid_of)
     if not got['items']:
         raise ValueError('Nothing fitted in that room.')
+    # (as the game does it: a cell with an owner owns what's in it, so when the owner picked is the cell's own, only
+    # the exceptions get an owner of their own: the inn's rented bed. Another owner (or a cell without one): each
+    # thing the game's places own gets it.)
+    co = _furnish_cell_owner(ck)
+    by_cell = bool(owner and co and co['key'] == owner)
     items = []
     for it in got['items']:
         it = dict(it)
-        if owner and it.get('owned'):
+        if owner and it.get('owned') and (not by_cell or it.get('rented')):
             it['props'] = {'owner': {'owner': owner, 'rank': None}}
         items.append(it)
     label = 'Furnish (%s, %d things)' % (furnish.kind_label(body['kind']), len(items))
     placed = place({'cell': ck, 'items': items, 'label': label})
     out = dict(placed, counts=got['counts'], area=got['area'], covered=got['covered'],
-               owned=got['owned'] if owner else 0,
+               owned=got['owned'] if owner else 0, by_cell=by_cell,
                rented=placed['keys'][got['rented']] if owner and got['rented'] is not None else None)
     if body.get('navmesh'):
         # (the navmesh made again round what's now there, in the same Undo as the things)
@@ -1422,7 +1429,30 @@ def _recovery_load():
     if GD is None:
         return None
     return {'plugins': [fname(i) for i in range(len(GD.plugins))], 'active': ACTIVE,
-            'new_name': None if ACTIVE else NEW_NAME, 'new_light': bool(NEW_LIGHT)}
+            'new_name': None if ACTIVE else NEW_NAME, 'new_light': bool(NEW_LIGHT),
+            'source': None if mo2.under_mo2() else LOADED_SOURCE}
+
+
+def _same_source(a, b):
+    """Two File > Data sources the same (paths compared as Windows does)."""
+    def norm(s):
+        if not isinstance(s, dict):
+            return None
+        if 'folders' in s:
+            return ('folders', tuple(os.path.normcase(os.path.normpath(x)) for x in s.get('folders') or []),
+                    os.path.normcase(os.path.normpath(s['write'])) if s.get('write') else None)
+        return ('mo2', os.path.normcase(os.path.normpath(s.get('folder') or '')), (s.get('profile') or '').lower())
+    return norm(a) == norm(b)
+
+
+def _source_words(s):
+    """A source in words: 'Skyrim's Data folder', 'MO2's profile Default', 'Data and 2 extra folders'."""
+    if isinstance(s, dict) and 'folders' in s:
+        n = len(s.get('folders') or [])
+        return 'Data and %d extra folder%s' % (n, '' if n == 1 else 's')
+    if isinstance(s, dict) and s.get('profile'):
+        return 'MO2\'s profile %s' % s['profile']
+    return 'Skyrim\'s Data folder'
 
 
 def _recovery_summary(path):
@@ -1517,12 +1547,18 @@ def _recovery_needs(load):
     same_active = (load.get('active') or '').lower() == (ACTIVE or '').lower()
     same_new = (load.get('new_name') or '').lower() == ((None if ACTIVE else NEW_NAME) or '').lower()
     have = all(p.lower() in loaded for p in load.get('plugins') or [])
-    if same_active and same_new and have:
+    # (a copy that says where it was loaded from is opened there again; older copies don't say: any source does)
+    there = 'source' not in load or mo2.under_mo2() or _same_source(load['source'], LOADED_SOURCE)
+    if same_active and same_new and have and there:
         return None
     official = {n.lower() for n in gamedata.official_plugins(gamedata.find_data_dir())}
-    return {'plugins': [p for p in load.get('plugins') or [] if p.lower() not in official], 'active': load.get('active'),
+    need = {'plugins': [p for p in load.get('plugins') or [] if p.lower() not in official], 'active': load.get('active'),
             'new_name': load.get('new_name'), 'new_light': load.get('new_light'),
             'title': load.get('active') or load.get('new_name') or 'what was loaded'}
+    if not there:
+        need['source'] = load['source']
+        need['title'] += ' (through %s)' % _source_words(load['source'])
+    return need
 
 
 def recovery_take(body):
@@ -3101,6 +3137,85 @@ def vmad_set(body):
     else:
         ED.apply(label, {key: dict(_ref_state(key), vmad=v)})
     return {'edits': ED.summary(), 'vmad': vmad_get(key)['vmad']}
+
+
+# ---------- Auto-fill (the CK's Properties › Auto-Fill All): a property named like a record's editor ID gets it ----------
+# Papyrus types to the record types a property of that type holds (a script type of one's own, extending one of
+# these, isn't known here: then any record but a placed thing). ObjectReference / Actor take placed things.
+PAPYRUS_TYPES = {
+    'actor': ('ACHR',), 'objectreference': ('REFR', 'ACHR'), 'actorbase': ('NPC_',), 'quest': ('QUST',),
+    'globalvariable': ('GLOB',), 'keyword': ('KYWD',), 'locationreftype': ('LCRT',), 'formlist': ('FLST',),
+    'miscobject': ('MISC',), 'weapon': ('WEAP',), 'armor': ('ARMO',), 'ammo': ('AMMO',), 'spell': ('SPEL',),
+    'faction': ('FACT',), 'message': ('MESG',), 'book': ('BOOK',), 'key': ('KEYM',), 'potion': ('ALCH',),
+    'ingredient': ('INGR',), 'location': ('LCTN',), 'sound': ('SNDR',), 'static': ('STAT',), 'activator': ('ACTI',),
+    'container': ('CONT',), 'door': ('DOOR',), 'light': ('LIGH',), 'outfit': ('OTFT',), 'leveleditem': ('LVLI',),
+    'leveledactor': ('LVLN',), 'leveledspell': ('LVSP',), 'package': ('PACK',), 'scene': ('SCEN',),
+    'topic': ('DIAL',), 'topicinfo': ('INFO',), 'encounterzone': ('ECZN',), 'imagespacemodifier': ('IMAD',),
+    'perk': ('PERK',), 'race': ('RACE',), 'class': ('CLAS',), 'shout': ('SHOU',), 'wordofpower': ('WOOP',),
+    'visualeffect': ('RFCT',), 'effectshader': ('EFSH',), 'explosion': ('EXPL',), 'projectile': ('PROJ',),
+    'hazard': ('HAZD',), 'magiceffect': ('MGEF',), 'enchantment': ('ENCH',), 'scroll': ('SCRL',),
+    'soulgem': ('SLGM',), 'furniture': ('FURN',), 'flora': ('FLOR',), 'idle': ('IDLE',), 'musictype': ('MUSC',),
+    'worldspace': ('WRLD',), 'cell': ('CELL',), 'camerashot': ('CAMS',), 'impactdataset': ('IPDS',),
+    'shaderparticlegeometry': ('SPGD',), 'textureset': ('TXST',), 'voicetype': ('VTYP',),
+    'weather': ('WTHR',), 'headpart': ('HDPT',), 'art': ('ARTO',), 'colorform': ('CLFM',), 'constructibleobject': ('COBJ',),
+    'apparatus': ('APPA',), 'associationtype': ('ASTP',), 'combatstyle': ('CSTY',), 'equipslot': ('EQUP',),
+    'tree': ('TREE',), 'talkingactivator': ('TACT',), 'form': None,
+}
+
+
+def _fits_papyrus(of, rtype):
+    """A record of this type can stand in a property declared as `of` (a type of one's own: anything not placed)."""
+    want = PAPYRUS_TYPES.get(of.lower(), ())
+    return want is None or (rtype in want if want else rtype not in ('REFR', 'ACHR'))
+_EDID_ALL = {}
+
+
+def _edid_all():
+    """{editor ID lower case: [form IDs]} of every form loaded, placed things too (made once a load)."""
+    if _EDID_ALL.get('gd') is not GD:
+        idx = {}
+        for fid in GD.forms:
+            e = GD.edid(fid)
+            if e:
+                idx.setdefault(e.lower(), []).append(fid)
+        _EDID_ALL.clear()
+        _EDID_ALL.update(gd=GD, idx=idx)
+    return _EDID_ALL['idx']
+
+
+def script_autofill(body):
+    """{key}: every Object property of the scripts on it that isn't set, filled with the record (or placed thing)
+    whose editor ID is the property's name and whose kind its type takes, as the CK's Auto-Fill All: one Undo.
+    {filled: [names], left: [names with no match], edits, vmad}."""
+    key = body['key']
+    got = vmad_get(key)
+    if not got['editable']:
+        raise ValueError(got.get('why') or 'Its scripts can\'t be changed here.')
+    v = json.loads(json.dumps(got['vmad']))
+    idx = _edid_all()
+    mine = {(e.get('EDID') or '').lower(): k[1:] for k, e in ED.records.items() if '_from' in e and e.get('EDID')}
+    filled, left = [], []
+    for s in v['scripts']:
+        have = {p['name'].lower() for p in s['props']}
+        for d in scripts.properties(s['name']):
+            if d['type'] != 1 or d['name'].lower() in have:
+                continue
+            low = d['name'].lower()
+            pick = mine[low] if low in mine and _fits_papyrus(d['of'], _rec_type(mine[low])) else None
+            for fid in idx.get(low, ()):
+                if pick:
+                    break
+                if _fits_papyrus(d['of'], GD.forms[fid][1].tag):
+                    pick = GD.key(fid)
+            if pick:
+                s['props'].append({'name': d['name'], 'type': 1, 'status': 1, 'value': [pick, _label(pick), -1]})
+                filled.append(d['name'])
+            else:
+                left.append(d['name'])
+    if not filled:
+        return {'filled': [], 'left': left, 'edits': ED.summary(), 'vmad': got['vmad']}
+    r = vmad_set({'key': key, 'vmad': v, 'label': 'Auto-fill %d propert%s' % (len(filled), 'y' if len(filled) == 1 else 'ies')})
+    return dict(r, filled=filled, left=left)
 
 
 # ---------- a placed thing's properties (refprops.py): owner, lock, enable parent, linked refs… ----------
@@ -5948,6 +6063,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({'error': 'Already loading.'}, code=409)
                 if ED and not body.get('discard'):
                     return self.send({'error': 'unsaved', 'edits': ED.summary()}, code=409)
+                if 'source' in body and not mo2.under_mo2():
+                    # (unsaved work or work in progress reopened where it was made: Data, an MO2 profile or extra
+                    # folders, as File > Data's "Load from" would set it)
+                    src = body['source']
+                    try:
+                        if isinstance(src, dict) and 'folders' in src:
+                            set_source(None, {'list': src.get('folders') or [], 'write': src.get('write')})
+                        else:
+                            set_source(src if isinstance(src, dict) and src.get('folder') and src.get('profile') else None)
+                    except (OSError, ValueError) as e:
+                        return self.send({'error': 'It was made through %s, which can\'t be opened now: %s'
+                                          % (_source_words(src), e)}, code=400)
                 if body.get('discard'):
                     drop_recovery()
                 # (File > Data's New Plugin: the ticked files load with a new blank plugin as the active file; any
@@ -5981,7 +6108,7 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
                             '/api/recovery/take': recovery_take, '/api/wip/open': wip_open,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/refprops': ref_props_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/script/autofill': script_autofill,'/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/refprops': ref_props_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/doors/pair': door_pair, '/api/voice': voice_set, '/api/sound/import': sound_import,
                             '/api/cell/props': cell_props_set, '/api/room': room_set,

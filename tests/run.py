@@ -2199,6 +2199,67 @@ def test_owner_path():
         p.close()
 
 
+def test_script_autofill():
+    """Auto-fill (the CK's Auto-Fill All): each Object property not set gets the record whose editor ID is its name
+    when its type takes that kind (MQ101 as a Quest; Gold001 as a MiscObject, not as a Quest); one set already and
+    one with no record stay as they are; one Undo."""
+    import edits
+    import scripts
+    import server
+    g = game()
+    keep = (server.GD, server.ED, scripts.properties)
+    try:
+        server.GD, server.ED = g, edits.Edits()
+        gold = g.key(next(f for f in g.forms if g.edid(f) == 'Gold001'))
+        mq = g.key(next(f for f in g.forms if g.edid(f) == 'MQ101'))
+        scripts.properties = lambda name, *a, **k: [
+            {'name': 'MQ101', 'type': 1, 'of': 'Quest', 'default': '', 'script': name},
+            {'name': 'Gold001', 'type': 1, 'of': 'MiscObject', 'default': '', 'script': name},
+            {'name': 'Lever', 'type': 1, 'of': 'Quest', 'default': '', 'script': name},
+            {'name': 'Count', 'type': 3, 'of': 'Int', 'default': '', 'script': name},
+            {'name': 'NoSuchThing', 'type': 1, 'of': 'Quest', 'default': '', 'script': name}]
+        v = {'version': 5, 'objfmt': 2, 'scripts': [{'name': 'TestFill', 'status': 0, 'props': [
+            {'name': 'Lever', 'type': 1, 'status': 1, 'value': [mq, 'MQ101', -1]}]}]}
+        server.vmad_set({'key': gold, 'vmad': v})
+        r = server.script_autofill({'key': gold})
+        assert sorted(r['filled']) == ['Gold001', 'MQ101'] and r['left'] == ['NoSuchThing'], r
+        props = {p['name']: p for p in server.vmad_get(gold)['vmad']['scripts'][0]['props']}
+        assert props['MQ101']['value'][0] == mq and props['Gold001']['value'][0] == gold and props['Lever']['value'][0] == mq
+        assert 'Count' not in props and server.ED.summary()['undo'].startswith('Auto-fill 2 ')
+        scripts.properties = lambda name, *a, **k: [{'name': 'Gold001', 'type': 1, 'of': 'Quest', 'default': '', 'script': name}]
+        server.ED.do_undo()
+        assert server.script_autofill({'key': gold})['filled'] == [], 'a MiscObject is no Quest'
+    finally:
+        server.GD, server.ED, scripts.properties = keep
+
+
+def test_unsaved_work_source():
+    """A recovery copy (or work in progress) remembers where its plugins were loaded from (Data, an MO2 profile, extra
+    folders) and is opened through it again: loaded through another source now, what to open says the source too;
+    the same source (paths in another case) needs nothing; an older copy that doesn't say opens through any."""
+    import edits
+    import server
+    g = game()
+    keep = (server.GD, server.ED, server.ACTIVE, server.NEW_NAME, server.LOADED_SOURCE)
+    try:
+        server.GD, server.ED, server.ACTIVE, server.NEW_NAME = g, edits.Edits(), None, 'Mine.esp'
+        server.LOADED_SOURCE = {'folders': [r'C:\Mods\Town'], 'write': None}
+        load = server._recovery_load()
+        assert load['source'] == {'folders': [r'C:\Mods\Town'], 'write': None}
+        assert server._recovery_needs(load) is None
+        server.LOADED_SOURCE = {'folders': [r'c:\mods\town'], 'write': None}
+        assert server._recovery_needs(load) is None, 'the same folder, written another way'
+        server.LOADED_SOURCE = None                                     # (now: Skyrim's Data folder alone)
+        need = server._recovery_needs(load)
+        assert need and need['source'] == load['source'] and '1 extra folder' in need['title'], need
+        mo = dict(load, source={'folder': r'C:\MO2', 'profile': 'Default'})
+        assert "MO2's profile Default" in server._recovery_needs(mo)['title']
+        old = {k: v for k, v in load.items() if k != 'source'}
+        assert server._recovery_needs(old) is None, 'an older copy opens through any source'
+    finally:
+        server.GD, server.ED, server.ACTIVE, server.NEW_NAME, server.LOADED_SOURCE = keep
+
+
 def test_unsaved_work():
     """Unsaved work on the start card (after MWWS 3.1.5): a crash leaves last time's copy and an earlier one set aside
     (a new session's change once wrote over it); both are listed, newest first, with what they belong to. Get it back
@@ -4724,6 +4785,17 @@ def test_furnish_a_room():
         if o['what'] == 'on surfaces':
             under = P.room.below(o['p'][0], o['p'][1], o['p'][2] + 2)
             assert under and under[1] and under[1][0] == 'new' and -8 <= o['p'][2] - under[0] <= 12, (n, o['p'][2], under)
+    # (nothing stands in or on furniture: what comes round a piece is a seat if it tucks under it at all, and at most
+    # TUCK of it; what's on a surface is no furniture and small beside it)
+    for n, o in enumerate(P.out):
+        if o['what'] == 'round furniture':
+            pb, ob_ = boxes[idx.index(o['parent'])], boxes[idx.index(n)]
+            share = furnish._common(ob_, pb)
+            assert share <= 1.0 or (type_of(o['base']) == 'FURN' and type_of(P.out[o['parent']]['base']) != 'CONT'
+                                    and share <= furnish.TUCK * furnish._area(furnish._box(server._obnd(o['base']), o['p'], 1.0, 4))), \
+                (g.edid(g.from_key(o['base'])), g.edid(g.from_key(P.out[o['parent']]['base'])))
+        if o['what'] == 'on surfaces':
+            assert type_of(o['base']) != 'FURN'
     again = furnish.plan(bare, point, 'Dwelling+Inn', sv, geo, server._obnd, type_of, model_of, 'normal', 7)
     other = furnish.plan(bare, point, 'Dwelling+Inn', sv, geo, server._obnd, type_of, model_of, 'normal', 8)
     assert again['items'] == got['items'] and other['items'] != got['items']
@@ -4773,8 +4845,11 @@ def test_furnish_a_room():
         server.survey_data = keep_sd
     assert r['owned'] > 0 and r['navmesh'].get('triangles'), r.get('navmesh')
     assert ('~' + inn) in server.ED.nav and server.ED.summary()['undo'].startswith('Furnish (Inn, ')
+    # (the cell's own owner: the cell owns what's in it, as in the game; only the rented bed gets an owner of its own)
     owned = {k for k in r['keys'] if (server.ED.get(k).get('props') or {}).get('owner')}
-    assert len(owned) == r['owned'] and all(server.ED.get(k)['props']['owner']['owner'] == owner['key'] for k in owned)
+    assert r['by_cell'] and owned == ({r['rented']} if r['rented'] else set()), (len(owned), r['rented'])
+    assert all(server.ED.get(k)['props']['owner']['owner'] == owner['key'] for k in owned)
+    tagged = len(owned)
     server.ED.do_undo()
     assert all(server.ED.get(k) is None for k in r['keys']) and ('~' + inn) not in server.ED.nav
     server.ED.do_redo()
@@ -4791,7 +4866,7 @@ def test_furnish_a_room():
         if 'XOWN' in f:
             xown += 1
             assert g2.to_global(me, struct.unpack('<I', f['XOWN'])[0]) == want
-    assert xown == r['owned']
+    assert xown == tagged
     assert any(rec.tag == 'NAVM' for rec, _grp in g2.plugins[me].walk())
     lit = sum(1 for x in mine if x['type'] == 'REFR' and g2.forms[x['base']][1].tag == 'LIGH')
     for p in g2.plugins:

@@ -443,3 +443,73 @@ def speech():
 def speech_label():
     s = speech()
     return {'windows': 'Windows\' voice', 'espeak-ng': 'eSpeak NG', 'espeak': 'eSpeak'}.get(s, '')
+
+
+# ---------- choosing a folder: the system's own dialog ----------
+
+# Windows' folder dialog (IFileOpenDialog, the one Explorer-style programs use), through PowerShell, parented to the
+# window in front (Skyforge's) so it opens over it; prints the chosen folder, nothing when cancelled
+_PICK_PS = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class SkyforgePick {
+  [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")] class FileOpenDialogCo {}
+  [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IShellItem {
+    void BindToHandler(IntPtr a, ref Guid b, ref Guid c, out IntPtr d); void GetParent(out IShellItem p);
+    void GetDisplayName(uint sigdn, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+  }
+  [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IFileDialog {
+    [PreserveSig] int Show(IntPtr parent);
+    void SetFileTypes(uint c, IntPtr f); void SetFileTypeIndex(uint i); void GetFileTypeIndex(out uint i);
+    void Advise(IntPtr e, out uint c); void Unadvise(uint c); void SetOptions(uint o); void GetOptions(out uint o);
+    void SetDefaultFolder(IShellItem i); void SetFolder(IShellItem i); void GetFolder(out IShellItem i);
+    void GetCurrentSelection(out IShellItem i); void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string n);
+    void GetFileName(out IntPtr n); void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string t);
+    void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string t);
+    void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string t); void GetResult(out IShellItem i);
+  }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+  static extern void SHCreateItemFromParsingName(string path, IntPtr bc, ref Guid riid, out IShellItem item);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  public static string Pick(string title, string start) {
+    IFileDialog d = (IFileDialog)new FileOpenDialogCo();
+    d.SetOptions(0x20 | 0x40 | 0x800);           // pick folders, file system only, must exist
+    d.SetTitle(title); d.SetOkButtonLabel("Add folder");
+    if (!String.IsNullOrEmpty(start)) {
+      try { Guid g = typeof(IShellItem).GUID; IShellItem it; SHCreateItemFromParsingName(start, IntPtr.Zero, ref g, out it); d.SetFolder(it); } catch {}
+    }
+    if (d.Show(GetForegroundWindow()) != 0) return "";
+    IShellItem r; d.GetResult(out r); string path; r.GetDisplayName(0x80058000, out path); return path;
+  }
+}
+'@
+[SkyforgePick]::Pick($env:SKYFORGE_PICK_TITLE, $env:SKYFORGE_PICK_START)
+"""
+
+
+def pick_folder(title='Choose a folder', start=''):
+    """The system's own folder dialog: the chosen folder, '' when cancelled, None when there's none to show (then the
+    path is typed instead). Windows: Explorer's folder dialog; Linux: zenity or kdialog when installed."""
+    try:
+        if windows():
+            env = dict(os.environ, SKYFORGE_PICK_TITLE=title, SKYFORGE_PICK_START=start or '')
+            out = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-STA', '-Command', _PICK_PS],
+                                 capture_output=True, env=env, timeout=3600,
+                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            if out.returncode:
+                return None
+            return out.stdout.decode('utf-8', 'replace').strip().lstrip('\ufeff')
+        if shutil.which('zenity'):
+            cmd = ['zenity', '--file-selection', '--directory', '--title=' + title] + (['--filename=' + start + '/'] if start else [])
+        elif shutil.which('kdialog'):
+            cmd = ['kdialog', '--getexistingdirectory', start or _home(), '--title', title]
+        else:
+            return None
+        out = subprocess.run(cmd, capture_output=True, timeout=3600)
+        return out.stdout.decode('utf-8', 'replace').strip() if out.returncode == 0 else ''
+    except (OSError, subprocess.SubprocessError):
+        return None

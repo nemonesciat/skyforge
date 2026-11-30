@@ -64,7 +64,7 @@ def learn_start(body=None):
     lo = getattr(S, 'LOADOUT', None)
     with open(job, 'w', encoding='utf-8') as fh:
         json.dump({'data': S.GD.data_dir, 'plugins': [x.path for x in S.GD.plugins], 'skip': _skip(),
-                   'mo2': [lo.instance.folder, lo.profile] if lo else None, 'out': folder, 'status': status,
+                   'mo2': lo.spec() if lo else None, 'out': folder, 'status': status,
                    'limit': (body or {}).get('limit')}, fh)
     if os.path.isfile(status):
         os.remove(status)

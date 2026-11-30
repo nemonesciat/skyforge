@@ -25,6 +25,7 @@ async function playStart(body, label){
     if (r.error){ fail(r.error); return; }
     toast(label + ': Skyrim is starting through ' + r.via + (r.saved ? '. Load your save from its menu: you go to the spot then.' :
       '. It goes straight in, past the title screen.') + (r.unsaved ? ' Your unsaved edits come too, as a test copy: Save keeps them.' : '') +
+      (r.laid ? ` Your extra data folders are laid into Data for it (${r.laid.files.toLocaleString()} files${r.laid.copied ? ', ' + r.laid.copied.toLocaleString() + ' copied from another drive' : ''}).` : '') +
       ' Skyforge puts things back when it closes.', 'ok', 10000);
   });
 }

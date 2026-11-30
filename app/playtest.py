@@ -13,8 +13,11 @@ No scripts. Skyrim runs one console command at its main menu (Skyrim.ini, [Gener
   command (sStartingConsoleCommand=bat skyforgeplay): the toggles you ticked (tgm, tdetect, tcl, tai, tmm 1), `coc
   <cell>` for a saved character, the hour.
 - plugins.txt with your plugin and the play plugin on.
+- With extra data folders (File › Data › Folders…): their files laid into Data for this one game, as junctions
+  and hard links (datafolders.lay), whatever of Data's own they cover set aside; taken away again after (datafolders.take_back).
 Then it starts the game: through skse64_loader.exe when the SKSE there matches the game's version, else Steam.
 When the game closes, Skyrim.ini and plugins.txt are put back exactly as they were and the files above removed.
+Nothing runs meanwhile but a check every few seconds for whether the game's still open.
 What to put back is kept on disk (play-restore.json), so a Skyforge closed meanwhile tidies up next time it starts.
 
 Open in game: only your plugin switched on, no start-up command: load your own save from the menu."""
@@ -241,6 +244,9 @@ def restore():
             shutil.copy2(old, p)
         except OSError:
             pass
+    if keep.get('laid'):                            # (the extra data folders' files, laid into Data for the game)
+        import datafolders
+        datafolders.take_back(keep['laid'])
     os.remove(RESTORE)
     STATE.update(running=False, phase='')
     return True
@@ -409,9 +415,18 @@ def facegen_made(data_dir, made):
     return putback
 
 
-def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None, unsaved=None):
+def _note_laid(record):
+    """Write down the extra folders' files about to be laid into Data (before any is), to take away after."""
+    with open(RESTORE, encoding='utf-8') as f:
+        keep = json.load(f)
+    keep['laid'] = record
+    home.write_json(RESTORE, keep, None)
+
+
+def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None, unsaved=None, lay=None):
     """mode: 'here' (Play here, maybe giving), or 'open' (Open in game). unsaved: the edits not saved yet, played from
-    the play plugin. Returns {via, saved, unsaved}."""
+    the play plugin. lay: extra data folders (a datafolders.Folders) to lay into Data for this game. Returns {via,
+    saved, unsaved, laid}."""
     if STATE['running'] or game_running():
         raise CantPlay('Skyrim is running already: close it first.')
     if os.path.exists(RESTORE):
@@ -421,7 +436,15 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
     made = []
     _keep(made, gdir, data_dir)                  # (nothing's changed yet: what's there now is what goes back)
     del FACEGEN_MADE[:]
+    laid = None
     try:
+        if lay is not None:
+            import datafolders
+            STATE['phase'] = 'laying'
+            try:
+                laid = datafolders.lay(lay, _note_laid)
+            except ValueError as e:
+                raise CantPlay(str(e))
         on = [active] if active and os.path.exists(os.path.join(data_dir, active)) else []
         command = ''
         seq = hostos.ci_join(data_dir, os.path.join('SEQ', os.path.splitext(PLAY_PLUGIN)[0] + '.seq'))
@@ -452,7 +475,7 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
             made.append(voice)
         putback = facegen_made(data_dir, made)
         with open(RESTORE, encoding='utf-8') as f:
-            keep = json.load(f)
+            keep = json.load(f)                     # (as _note_laid left it)
         keep['made'] = made
         keep['putback'] = putback
         home.write_json(RESTORE, keep, None)
@@ -465,4 +488,5 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
         raise
     STATE.update(running=True, phase='starting', started=time.time())
     threading.Thread(target=_watch, daemon=True).start()
-    return {'via': via, 'saved': bool(options.get('save')) and mode == 'here', 'unsaved': bool(unsaved)}
+    return {'via': via, 'saved': bool(options.get('save')) and mode == 'here', 'unsaved': bool(unsaved),
+            'laid': {'files': len(laid['laid']), 'copied': laid['copied']} if laid else None}

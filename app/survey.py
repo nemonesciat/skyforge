@@ -733,8 +733,8 @@ def _load(job):
     import gamedata
     gd = gamedata.GameData(job['data'], job['plugins'])
     if job.get('mo2'):
-        import mo2
-        gd.view = mo2.open_loadout(*job['mo2'])
+        import datafolders
+        gd.view = datafolders.reopen(job['mo2'])   # (an MO2 profile, or extra folders)
     return gd
 
 

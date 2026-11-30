@@ -71,7 +71,8 @@ async function loadOrder(again){
     list.innerHTML = shown.map(([r, i]) => {
       const probs = pr.plugins.get(r.name) || [];
       const tags = (r.light ? '<b class="lo-tag l" title="Light: loads in slot FE with up to 4,096 others">ESL</b>' : '') +
-        (r.master && !r.light ? '<b class="lo-tag" title="Master: loads before every plugin that isn\'t one">ESM</b>' : '');
+        (r.master && !r.light ? '<b class="lo-tag" title="Master: loads before every plugin that isn\'t one">ESM</b>' : '') +
+        (r.folder ? `<b class="lo-tag" title="In the extra data folder ${esc(r.folder)}: the game loads it when Play here lays the folders into Data, or through a mod manager">${esc(r.folder)}</b>` : '');
       return `<div class="lo-row${r.official ? ' off' : ''}${r.missing ? ' gone' : ''}${i === sel ? ' sel' : ''}${probs.length ? ' bad' : ''}" data-i="${i}">` +
         `<span class="lo-grip" title="${r.official ? 'The game loads it first, always' : 'Drag to move (or Alt+↑/↓)'}">${r.official ? icon('lock') : icon('grip')}</span>` +
         `<input type="checkbox" ${r.on ? 'checked' : ''} ${r.official || r.missing ? 'disabled' : ''} title="${r.official ? 'Always on' : r.missing ? 'Not in Data' : 'On'}">` +

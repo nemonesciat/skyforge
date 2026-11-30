@@ -845,6 +845,8 @@ function showWelcome(force){
 }
 
 // ---------- Preferences ----------
+// (rows other scripts add: {html: () => '<span class="lab">…</span>…', wire: box => {}}, drawn after the rest)
+const PREF_ROWS = [];
 async function preferences(){
   const p = themePrefs(), cur = p.theme || 'frost';
   const own = Object.assign({}, THEMES.frost, p.own || {});
@@ -861,7 +863,9 @@ async function preferences(){
     `<span class="lab">Calm motion</span><label><input type="checkbox" id="pf-calm" ${p.calm ? 'checked' : ''}> No animations</label>` +
     (typeof AS !== 'undefined' ? `<span class="lab">Auto-save</span><div class="pf-r" title="Unsaved changes are always kept in a recovery copy as you work. This also saves the plugin itself, as File › Save does (the previous copy kept in backups), once you've left it alone for a moment"><label><input type="checkbox" id="pf-auto" ${AS.on ? 'checked' : ''}> Save the plugin every</label>` +
       `<select id="pf-auto-every" ${AS.on ? '' : 'disabled'}>${[5, 10, 15, 30].map(m => `<option value="${m}" ${AS.every === m ? 'selected' : ''}>${m} minutes</option>`).join('')}</select></div>` : '') +
+    PREF_ROWS.map(r => r.html()).join('') +
     `</div>`;
+  for (const r of PREF_ROWS) r.wire(box);
   for (const b of box.querySelectorAll('.sw')) b.onclick = () => {
     setTheme({theme: b.dataset.t}); for (const x of box.querySelectorAll('.sw')) x.classList.toggle('on', x === b);
   };
@@ -889,7 +893,7 @@ const KEY_SHEET = [
     ['G / R', 'Grab: move or turn with the mouse (X Y Z axis, type a number)'], ['Arrows, PgUp, PgDn', 'Nudge (Shift ×16)'],
     ['Ctrl+← / Ctrl+→', 'Nudge-turn'], ['End', 'Drop to what\'s below'], ['Ctrl+G / Ctrl+Shift+G', 'Group / ungroup']]],
   ['Editing', [['Ctrl+C / Ctrl+V', 'Copy / paste at the mouse'], ['Ctrl+D', 'Duplicate'], ['Del', 'Delete'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
-    ['Ctrl+S / Ctrl+Shift+S', 'Save / Save As'], ['Ctrl+O', 'File › Data'], ['Dbl-click a record', 'Place it in the Render Window']]],
+    ['Ctrl+S / Ctrl+Shift+S', 'Save / Save As'], ['F7', 'Check my mod'], ['Ctrl+O', 'File › Data'], ['Dbl-click a record', 'Place it in the Render Window']]],
   ['The Ground card', [['Drag', 'Brush the ground'], ['Ctrl+drag', 'The other way (lower, untint)'], ['Shift+click', 'Take the texture or colour under the brush'],
     ['[ ]', 'Brush size'], ['U', 'Show / hide the ground here in game'], ['Esc', 'Drop a half-made ramp']]],
   ['Showing', [['H / Shift+H', 'Hide / show hidden things'], ['M', 'Markers (all; by kind: View › Markers, or right-click the button)']]],

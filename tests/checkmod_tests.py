@@ -114,6 +114,14 @@ def test_checkmod_made_up_broken_plugin():
         alias(2, 0x2, ('ALFR', struct.pack('<I', iron & 0xFFFFFF))) + \
         alias(3, 0, ('ALUA', struct.pack('<I', 0x000007)))          # (the player: the engine's own, fine)
     own = 0x02000000
+    # (a navmesh with two door triangles: one names a door that isn't there, one a door that isn't a load door)
+    import navmesh
+    static_door = next(f for f in g.forms if g.forms[f][1].tag == 'REFR' and f >> 24 == 0 and not g.fields(f).get('XTEL')
+                       and g.forms[g.to_global(0, struct.unpack('<I', g.fields(f)['NAME'])[0])][1].tag == 'STAT')
+    nvnm = navmesh.encode({'version': 12, 'magic': 0xA5E9A03C, 'world': 0, 'cell': 0, 'verts': [(0, 0, 0)] * 3,
+                           'tris': [[0, 1, 2, -1, -1, -1, 0, 0]] * 2, 'links': [],
+                           'doors': [[0, 0xE48B73F3, own | 0x8F0], [1, 0xE48B73F3, static_door & 0xFFFFFF]], 'cover': [],
+                           'divisor': 0, 'grid_size': (0, 0), 'bounds': (0,) * 6, 'cells': []})
     p = _plugin(os.path.join(out, 'Broken.esp'), ['Skyrim.esm', 'Update.esm'], [
         ('MISC', own | 0x800, misc('CMLonelyThing', 'Clutter\\NoSuchMesh01.nif')),
         ('MISC', own | 0x801, misc('CMDup', 'Clutter\\Basket01.nif')),
@@ -124,6 +132,7 @@ def test_checkmod_made_up_broken_plugin():
         ('ACTI', own | 0x805, [('EDID', _z('CMScripted')), ('VMAD', vm), ('OBND', bytes(12)), ('MODL', _z('Clutter\\Basket01.nif'))]),
         ('ACTI', own | 0x806, [('EDID', _z('CMScripted2')), ('VMAD', vm_nowhere), ('OBND', bytes(12))]),
         ('QUST', own | 0x807, quest),
+        ('NAVM', own | 0x809, [('NVNM', nvnm)]),
         ('MISC', own | 0x808, [('EDID', _z('CMPastMasters')), ('OBND', bytes(12)), ('DATA', struct.pack('<If', 5, 1)),
                                ('KSIZ', struct.pack('<I', 1)), ('KWDA', struct.pack('<I', 0x05000123))]),
     ])
@@ -149,6 +158,8 @@ def test_checkmod_made_up_broken_plugin():
     assert lvl('Quest aliases that can\'t fill') == 'fix' and f['Quest aliases that can\'t fill']['count'] == 2, q
     assert 'Alias0' in q and 'Unique' in q and 'Alias1' in q and 'Alias2' not in q and 'Alias3' not in q
     assert lvl('Meshes that aren\'t there') == 'fix' and 'NoSuchMesh01' in texts('Meshes that aren\'t there')
+    assert 'triangle 0' in texts('Navmesh doors without a door') and 'Broken.esp:0008F0' in texts('Navmesh doors without a door')
+    assert 'triangle 1' in texts('Navmesh doors at a door that leads nowhere')
     unused = {r['key'] for r in f['New things nothing uses']['rows']}
     assert 'Broken.esp:000800' in unused and 'Broken.esp:000801' not in unused   # (0x801 is in the list)
     assert all(r['go'] == {'kind': 'record', 'key': r['key']} for r in f['Links to nothing']['rows'])

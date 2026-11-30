@@ -636,8 +636,9 @@ def check_plugin(gd, pf, name, self_index=None, keys=None, light=None, progress=
         clash = []
         for c, e in new_ids:
             for g in lo.get(e.lower(), ()):
-                clash.append((c, e, g))
-                break
+                if g != c:                      # (a later plugin's override of this same record carries its ID)
+                    clash.append((c, e, g))
+                    break
         if clash:
             out.append(_finding('look', 'edids', 'Editor IDs another plugin uses', 'A new record has the editor ID '
                                 'of another form in the load order: the console, scripts that look it up and the '
@@ -745,7 +746,7 @@ def check_plugin(gd, pf, name, self_index=None, keys=None, light=None, progress=
             flags = struct.unpack_from('<I', by['FNAM'])[0] if len(by.get('FNAM', b'')) >= 4 else 0
             if flags & 0x2:                                 # (optional: the quest starts without it)
                 continue
-            name = tes4.zstr(by.get('ALID', b'')) or 'alias'
+            alias = tes4.zstr(by.get('ALID', b'')) or 'alias'
             if 'ALUA' in by and len(by['ALUA']) >= 4:
                 v = struct.unpack_from('<I', by['ALUA'])[0]
                 ac = P.canon(v)
@@ -753,14 +754,14 @@ def check_plugin(gd, pf, name, self_index=None, keys=None, light=None, progress=
                     continue
                 f = P.find(ac)
                 if f is None:
-                    cant.append((c, '%s: its unique actor %s isn\'t in the load order' % (name, P.key(ac))))
+                    cant.append((c, '%s: its unique actor %s isn\'t in the load order' % (alias, P.key(ac))))
                     continue
                 if f[1].tag != 'NPC_':
-                    cant.append((c, '%s: its unique actor %s is a %s, not a person' % (name, P.key(ac), f[1].tag)))
+                    cant.append((c, '%s: its unique actor %s is a %s, not a person' % (alias, P.key(ac), f[1].tag)))
                     continue
                 acbs = f[2]().get('ACBS', b'')
                 if len(acbs) >= 4 and not struct.unpack_from('<I', acbs)[0] & 0x20:
-                    cant.append((c, '%s: %s isn\'t marked Unique, so it can\'t fill a unique actor alias' % (name, P.key(ac))))
+                    cant.append((c, '%s: %s isn\'t marked Unique, so it can\'t fill a unique actor alias' % (alias, P.key(ac))))
                     continue
                 if placed is None:
                     placed = dict(_placed_bases(gd))
@@ -771,20 +772,20 @@ def check_plugin(gd, pf, name, self_index=None, keys=None, light=None, progress=
                                 bc = P.canon(struct.unpack_from('<I', nb)[0])
                                 placed[bc] = placed.get(bc, 0) + 1
                 if not placed.get(ac):
-                    cant.append((c, '%s: %s is placed nowhere in the load order' % (name, P.key(ac))))
+                    cant.append((c, '%s: %s is placed nowhere in the load order' % (alias, P.key(ac))))
             elif 'ALFR' in by and len(by['ALFR']) >= 4:
                 v = struct.unpack_from('<I', by['ALFR'])[0]
                 if not v:
-                    cant.append((c, '%s: forced to a reference, but none is chosen' % name))
+                    cant.append((c, '%s: forced to a reference, but none is chosen' % alias))
                     continue
                 rc = P.canon(v)
                 if P.is_engine(rc):
                     continue
                 f = P.find(rc)
                 if f is None or f[1].flags & DELETED:
-                    cant.append((c, '%s: its reference %s isn\'t there' % (name, P.key(rc))))
+                    cant.append((c, '%s: its reference %s isn\'t there' % (alias, P.key(rc))))
                 elif f[1].tag not in REF_TYPES:
-                    cant.append((c, '%s: forced to %s, a %s, not a placed thing' % (name, P.key(rc), f[1].tag)))
+                    cant.append((c, '%s: forced to %s, a %s, not a placed thing' % (alias, P.key(rc), f[1].tag)))
     if cant:
         out.append(_finding('fix', 'quests', 'Quest aliases that can\'t fill', 'An alias that isn\'t optional and can\'t '
                             'be filled stops its quest from starting. Fix what it\'s filled with, or tick Optional.',

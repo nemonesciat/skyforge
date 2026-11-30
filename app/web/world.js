@@ -181,11 +181,27 @@ async function thingParts(t, urgent){
     const c = t.light ? t.light.color : [255, 230, 180];
     return {parts: [[BULB, new T.MeshBasicMaterial({color: new T.Color(c[0] / 255, c[1] / 255, c[2] / 255)}), false]], scale: 1};
   }
+  if (t.box) return {parts: boxParts(t.box), scale: 1};
   if (t.actor || A_ACTORS.has(t.type)){
     const a = await actorModel(t.bkey || t.key, urgent);
     return {parts: a.parts.length ? a.parts : [[STANDIN, STANDIN_MAT, false]], scale: a.scale};
   }
   return {parts: await model(t.model, null, null, urgent), scale: 1};
+}
+// a marker with no mesh, as the Creation Kit draws it: its primitive (XPRM half sizes; sphere: b[0] is the radius),
+// see-through in its own colour (trigger boxes, collision, sound volumes)
+const BOX_PARTS = {};
+function boxParts(bx){
+  const k = bx.b.join() + '|' + bx.shape + '|' + bx.color.join();
+  if (!BOX_PARTS[k]){
+    const b = bx.b.map(v => Math.max(1, Math.abs(v)));
+    const geo = bx.shape === 2 ? new T.SphereGeometry(b[0], 16, 12) : new T.BoxGeometry(b[0] * 2, b[1] * 2, b[2] * 2);
+    geo.computeBoundingBox();
+    const mat = new T.MeshBasicMaterial({color: new T.Color(bx.color[0], bx.color[1], bx.color[2]), transparent: true,
+      opacity: 0.22, depthWrite: false, side: T.FrontSide});    // (from inside one, the view and clicks go through it)
+    BOX_PARTS[k] = [[geo, mat, true]];
+  }
+  return BOX_PARTS[k];
 }
 // (a see-through post shown at once for something just placed, until its own meshes are in)
 function standinMesh(){ const m = new T.Mesh(STANDIN, STANDIN_MAT); m.userData.standin = true; return m; }
@@ -578,10 +594,12 @@ function thingKind(t){
   return 'buildings';
 }
 function thingVisible(t){
-  if (t.fx && !W.show.fx) return false;
+  if (t.fx && !t.marker && !W.show.fx) return false;      // (the editor's marker meshes are effect-shaded: markers go by Markers)
   if (W.show.kinds && W.show.kinds[thingKind(t)] === false && thingKind(t) !== 'markers') return false;
   if (W.show.onlyMine && !t.state) return false;
-  return (!t.marker || W.show.markers) && (t.state !== 'removed' || W.show.removed) && !W.hidden.has(t.key);
+  // (markers: all of them with M, and each kind on its own, View › Markers: markers.js)
+  return (!t.marker || (W.show.markers && !(W.show.mk && t.mk && W.show.mk[t.mk] === false)))
+    && (t.state !== 'removed' || W.show.removed) && !W.hidden.has(t.key);
 }
 
 // (W.drawing: how many things were asked to be drawn and how many are in, for the page's "Drawing n of m"; a fresh

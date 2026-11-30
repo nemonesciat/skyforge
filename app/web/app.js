@@ -115,6 +115,7 @@ function menuItems(list, box){
     r.querySelector('span:not(.ck):not(.k)').textContent = typeof it.label === 'function' ? it.label() : it.label;
     if (it.sub){
       r.onmouseenter = () => {
+        if (r.querySelector(':scope > .menu')) return;      // (already open: not made again under the pointer)
         for (const s of box.querySelectorAll(':scope > .mi > .menu')) s.remove();
         const sub = document.createElement('div'); sub.className = 'menu';
         menuItems(it.sub(), sub); r.appendChild(sub);
@@ -845,7 +846,7 @@ const KEY_SHEET = [
     ['Ctrl+S / Ctrl+Shift+S', 'Save / Save As'], ['Ctrl+O', 'File › Data'], ['Dbl-click a record', 'Place it in the Render Window']]],
   ['The Ground card', [['Drag', 'Brush the ground'], ['Ctrl+drag', 'The other way (lower, untint)'], ['Shift+click', 'Take the texture or colour under the brush'],
     ['[ ]', 'Brush size'], ['U', 'Show / hide the ground here in game'], ['Esc', 'Drop a half-made ramp']]],
-  ['Showing', [['H / Shift+H', 'Hide / show hidden things'], ['M', 'Markers']]],
+  ['Showing', [['H / Shift+H', 'Hide / show hidden things'], ['M', 'Markers (all; by kind: View › Markers, or right-click the button)']]],
   ['Everything else', [['Right-click', 'Everything for what\'s under the mouse'], ['Shift+F', 'Your favourite right-click entries'],
     ['F5', 'Play here'], ['F1', 'This sheet']]],
 ];

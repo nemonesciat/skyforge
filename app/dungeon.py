@@ -33,6 +33,10 @@ GRID = 512.0
 PROVEN = 3.0                # (a pair of sections already walked and sealed is this much likelier to be picked)
 NEW_WALKS = 40              # (pairs walked for gaps at most while one layout is made; then only proven ones join)
 CLIP = 1200.0               # (the leak walk round a joint sees faces this far from it: its spots and a vault overhead)
+REPEAT = 3                  # (in a style of few cells: a room section used this often, or the one just placed, is
+AGAIN = 0.01                # this much likelier picked again)
+BORROW = 0.35               # (a section of the kit the game mixes in (dunlearn.companions): this much likelier picked,
+BORROW_SHARE = 0.5          # and seldom once that share of the rooms asked is from it)
 KIND_LABEL = dunlearn.KIND_LABEL
 
 
@@ -264,16 +268,29 @@ class Build:
             w *= 0.05                                   # (one, at the end: placed by its own step)
         if 'entrance' in kinds:
             w *= 0.15                                   # (doors further in lead to other cells: few)
+        if sec.get('kit'):
+            # (the other kit the game builds these with: a share of the rooms, as the game's are)
+            w *= BORROW
+            if self.borrowed() >= BORROW_SHARE * max(1, self.st.target):
+                w *= 0.02
         return max(w, 1e-4)
+
+    def borrowed(self):
+        return sum(1 for P in self.placed if P and self.st.sections[P.si].get('kit') and
+                   P.kind not in ('passage', 'dead end'))
 
     def rooms(self):
         return sum(1 for P in self.placed if P and P.kind not in ('passage', 'dead end'))
 
     def grow(self, target):
         st, rng = self.st, self.rng
-        starts = [i for i, s in enumerate(st.sections) if 'entrance' in s['kinds'] and 1 <= len(s['sockets']) <= 2]
+        starts = [i for i, s in enumerate(st.sections) if 'entrance' in s['kinds'] and 1 <= len(s['sockets']) <= 2
+                  and not s.get('kit')]
         if not starts:
-            starts = [i for i, s in enumerate(st.sections) if len(s['sockets']) <= 2]
+            starts = [i for i, s in enumerate(st.sections) if len(s['sockets']) <= 2 and not s.get('kit')]
+        # (a way in whose openings take only ends would close the dungeon at its door: those that lead on first)
+        starts = [i for i in starts if any(len(st.sections[c[0]]['sockets']) > 1 for k in
+                                           range(len(st.sections[i]['sockets'])) for c in st.fits(i, k))] or starts
         self.place(rng.choice(starts), 0.0, (0.0, 0.0, 0.0))
         self.entrance = 0
         tries = 0
@@ -294,6 +311,16 @@ class Build:
             if not cands:
                 self._close(pidx, pk)
                 continue
+            # (a section again in a row, or a room used REPEAT times already, only when nothing else leading on fits:
+            # a style of few cells ran one on and on (Apocrypha 8 times). Not in the others: ice caves' 9 to 15 rooms
+            # are one section over and over, and without it stop at 3)
+            si0 = self.placed[pidx].si
+            uses = collections.Counter(P.si for P in self.placed if P)
+            again = lambda c: c[0] == si0 or (uses[c[0]] >= REPEAT and
+                                               st.sections[c[0]]['kind'] not in ('passage', 'dead end'))
+            if st.S.get('cells', 0) >= dunlearn.FEW_CELLS or \
+                    not any(not again(c) and len(st.sections[c[0]]['sockets']) > 1 for c in cands):
+                again = lambda c: False
             if len(opens) <= 1:
                 # (the only way on: never closed off before the dungeon is as big as asked)
                 cands = [c for c in cands if len(st.sections[c[0]]['sockets']) > 1] or cands
@@ -304,6 +331,8 @@ class Build:
                     w *= PROVEN                         # (a pair walked before and found sealed: no wait for it)
                 if last and self.o['danger'] >= 1 and 'boss' in st.sections[si]['kinds']:
                     w *= 4000.0
+                if again((si, k)):
+                    w *= AGAIN
                 ws.append(w)
             for _ in range(6):
                 si, k = cands[self._pick(ws)]
@@ -394,7 +423,7 @@ class Build:
 
 def plan(data, style, size='medium', seed=0, sprawl=0.5, complexity=0.5, climb=0.3, loot=1.0, danger=1.0,
          water=0.0, contents='game', avoid=(), seconds=12.0, judge=None, proven=None):
-    S = data['styles'].get(style)
+    S = style_data(data, style)
     if not S:
         raise ValueError('Skyforge has not learnt that style of dungeon.')
     st = _style(S)
@@ -422,9 +451,11 @@ def plan(data, style, size='medium', seed=0, sprawl=0.5, complexity=0.5, climb=0
         B = Build(st, random.Random(seed * 1000 + k), opts)
         B.grow(target)
         if B.close_all():
-            # (closest to the size asked; with Danger 1 and up, one with its boss chamber first)
+            # (near the size asked (within a quarter) first, then with Danger 1 and up one with its boss chamber,
+            # then the closest: a style whose bosses seldom fit gave 2 rooms with a boss over 10 without)
             want_boss = opts['danger'] >= 1
-            score = lambda b: (want_boss and not b.has_boss(), abs(b.rooms() - target))
+            score = lambda b: (abs(b.rooms() - target) > target * 0.25, want_boss and not b.has_boss(),
+                               abs(b.rooms() - target))
             if best is None or score(B) < score(best):
                 best = B
             if B.rooms() >= target * 0.75 and (not want_boss or B.has_boss()):
@@ -435,6 +466,28 @@ def plan(data, style, size='medium', seed=0, sprawl=0.5, complexity=0.5, climb=0
 
 
 _STYLE = {}
+_KITS = {}
+
+
+def style_data(data, style):
+    """A style's sections, with those of the kit the game builds its cells with too (S['with'], dunlearn.companions:
+    the mainland's Dwemer pieces in Solstheim's ruins), each marked 'kit' (the style it is from); joined only where
+    the game's pieces meet, as any."""
+    S = data['styles'].get(style)
+    if not S or not S.get('with'):
+        return S
+    got = _KITS.get(style)
+    if got is None or got[0] is not S:
+        secs, pieces = list(S['sections']), dict(S['pieces'])
+        for o in S['with']:
+            O = data['styles'].get(o)
+            if not O:
+                continue
+            secs += [dict(sec, kit=o) for sec in O['sections']]
+            for b, v in O['pieces'].items():
+                pieces.setdefault(b, v)
+        got = _KITS[style] = (S, dict(S, sections=secs, pieces=pieces))
+    return got[1]
 
 
 def _style(S):
@@ -627,9 +680,13 @@ def prove(gd, data, path, progress=None, styles=None, stop=None, share=0, shares
     pairs, game = read_verdicts(path)
     shapes = dunshell.Shapes(gd)
     order = []
+    seen = set()
     for style in styles or sorted(data['styles'], key=lambda s: -len(data['styles'][s]['sections'])):
-        st = Style(data['styles'][style])
-        order += [(style, st) + p for p in prove_order(st)]
+        st = Style(style_data(data, style))
+        # (a pair of the other kit's own sections is walked once, under its own style)
+        po = prove_order(st)
+        order += [(style, st) + p for p in po if p[0] not in seen]
+        seen.update(p[0] for p in po)
     order = order[share::shares]                # (one of several processes: every shares-th pair, from share)
     # (what any prover walked before, when there were more or fewer of them, isn't walked again)
     stem, ext = os.path.splitext(path)
@@ -755,7 +812,7 @@ def check_joints(gd, data, style, got, shapes=None, radius=420.0, reach=1100.0, 
     def walk(sh, at):
         start = dunshell.start_near(sh, at[0], at[1], at[2], 96)
         return dunshell.check(sh, start, radius=radius)['leaks'] if start else None
-    S = data['styles'][style]
+    S = style_data(data, style)
     secs = {s['id']: s for s in S['sections']}
     game_leaks = {} if game_leaks is None else game_leaks
 
@@ -827,6 +884,11 @@ def check_joints(gd, data, style, got, shapes=None, radius=420.0, reach=1100.0, 
         if leaks is None:
             out.append({'at': j['at'], 'leaks': 0, 'new': []})
             continue
+        def to_game_of(side, p):
+            P = got['placed'][side]
+            sec = secs[P['from']]
+            q = _yaw(-P['theta'], (p[0] - P['t'][0], p[1] - P['t'][1], p[2] - P['t'][2]))
+            return (q[0] + sec['o'][0], q[1] + sec['o'][1], q[2] + sec['o'][2])
         # (each side's game cell, with the build's leak points brought into it)
         game = []
         for side, socket in ((j['a'], j['socket']), (j['b'], j['bsocket'])):
@@ -844,7 +906,12 @@ def check_joints(gd, data, style, got, shapes=None, radius=420.0, reach=1100.0, 
                 # (the game's walk didn't pass that spot, the build's came round another way: the spot itself is
                 # asked of the game cell of the section it is in)
                 if not any(own_spot(sec, to_game((x, y, z)), why) for to_game, _gl, sec, side in game
-                           if in_section(side, (x, y, z))):
+                           if in_section(side, (x, y, z))) and \
+                        not any(own_spot(secs[got['placed'][side]['from']], to_game_of(side, (x, y, z)), why)
+                                for side in got['placed'] if side not in (j['a'], j['b']) and
+                                in_section_only(side, (x, y, z))):
+                    # (… and when the walk came round into a third section, of that one's: the seam it found there
+                    # is its own pair's, walked when it was joined)
                     new.append((x, y, z, why))
         if ignore:
             new = [q for q in new if not any(math.hypot(q[0] - p[0], q[1] - p[1]) < IGNORE_XY and

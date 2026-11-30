@@ -41,7 +41,9 @@ import tes4
 FACEGEOM = 'Meshes\\Actors\\Character\\FaceGenData\\FaceGeom\\%s\\%08X.nif'
 FACETINT = 'Textures\\Actors\\Character\\FaceGenData\\FaceTint\\%s\\%08X.dds'
 TINT_REF = 'data\\Textures\\Actors\\Character\\FaceGenData\\FaceTint\\%s\\%08X.dds'   # (how the CK names it in the mesh)
-LOOK = {'RNAM', 'PNAM', 'HCLF', 'NAM9', 'NAMA', 'FTST', 'QNAM', 'TINI', 'TINC', 'TINV', 'TIAS'}
+# (NAM7, weight: the expressions' SkinnyMorph is laid on at 1 - weight / 100, so a new weight is a new head; '_sculpt':
+# the Face window's brush strokes, kept beside the record and baked in only here)
+LOOK = {'RNAM', 'PNAM', 'HCLF', 'NAM9', 'NAMA', 'FTST', 'QNAM', 'TINI', 'TINC', 'TINV', 'TIAS', 'NAM7', '_sculpt'}
 FEMALE = 0x1
 USE_TRAITS = 0x1
 TYPE_FACE = 1
@@ -317,9 +319,11 @@ def _node(name):
             'R': [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], 's': 1.0, 'collision': -1, 'children': [], 'effects': []}
 
 
-def build(src, npc, fields, fn, plugin, report=None):
+def build(src, npc, fields, fn, plugin, report=None, sculpt=None, tint_too=True):
     """(head .nif bytes, tint .dds bytes) for a character: npc its global form ID, fields its [(field, bytes)] as
-    it will be saved, fn its form IDs -> global, plugin the file that made the form (named in the tint's path)."""
+    it will be saved, fn its form IDs -> global, plugin the file that made the form (named in the tint's path).
+    sculpt: the Face window's brush strokes ({part, nv, i, d}: see apply_sculpt), laid on after every morph.
+    tint_too False: no tint (None), for the Face window's preview (the tint takes seconds in pure Python)."""
     report = report if report is not None else {}
     f = {}
     for t, b in fields:
@@ -348,6 +352,7 @@ def build(src, npc, fields, fn, plugin, report=None):
     head = _Head('%08X.NIF' % oid)
     cache = {}
     pending = []                    # (shape blocks from a part's mesh, part edid, morphs, type)
+    psubs_of, pfn_of, parts_out = {}, {}, []      # (each part's record, for the Face window's preview)
     for pfid, edid, psubs, pfn in parts:
         model = _path(_first(psubs, 'MODL'))
         if not model:
@@ -360,6 +365,7 @@ def build(src, npc, fields, fn, plugin, report=None):
         ptype = _u32(_first(psubs, 'PNAM'))
         tex = _txst(src, pfn(_u32(_first(psubs, 'TNAM'))))
         morphs = _morphs_for(src, psubs, pfn, race_names, nam9, nama, skinny, cache)
+        psubs_of[id(part)], pfn_of[id(part)] = psubs, pfn
         for k, b in enumerate(part.blocks):
             if b.type in ('BSDynamicTriShape', 'BSTriShape'):
                 pending.append((part, k, edid, morphs, ptype, tex))
@@ -433,10 +439,256 @@ def build(src, npc, fields, fn, plugin, report=None):
                 ts.f['textures'] = textures
         blocks[node].f['children'].append(newnum[k])
         head.shapes.append(edid)
+        parts_out.append((newnum[k], edid, ptype, psubs_of[id(part)], pfn_of[id(part)]))
     blocks[0].f['children'] = list(range(1, node + 1))
     report['shapes'] = head.shapes
+    report['_parts'] = parts_out
+    report['_masks'] = masks
+    report['_race_names'] = race_names
+    if sculpt:
+        apply_sculpt(blocks, [(b, e, t) for b, e, t, _s, _f in parts_out], sculpt, report)
     mesh = nifwrite.write(nifwrite.Nif(blocks, [0]))
-    return mesh, tint(src, fields, masks)
+    return mesh, (tint(src, fields, masks) if tint_too else None)
+
+
+# ---------- sculpting (the Face window's brush): offsets of the face part's own vertices, kept with the character ----------
+# Stored as {'part': the face part's editor ID, 'nv': its vertex count, 'i': [vertex], 'd': [dx, dy, dz, ...]} in the
+# face shape's own coordinates (BSDynamicTriShape's positions, before its bone places it). Laid on after the race,
+# thinness, preset and slider morphs. The parts lying on the face (brows, hairline, hair, beard, scars, mouth: every
+# shape but the face and the eyes) follow it: each of their vertices takes the offset of the nearest face vertex within
+# FOLLOW units, carried through the two shapes' bones (frame()). Measured on the game's heads, 30 Nov 2026: the CK
+# changes only positions (every baked head's skin-partition vertex data is its parts' own, byte for byte), and the
+# head shape has no vertex normals in SE (vertex format 0x462: UV, colours, skinned; its light comes from the
+# model-space normal map), so a sculpt is baked just as the game's own sliders are.
+FOLLOW = 3.0
+
+
+HEAD_BONE = 'NPC Head [Head]'
+
+
+def frame(blocks, shape):
+    """(A 3x3, t) placing a skinned shape's own positions on the head: the head bone's skin transform, then that
+    bone's node (another bone when it has no head bone: its first). Measured on the game's heads, 30 Nov 2026: every
+    part's own positions are in one space (Lydia's brows lie within 0.01 of her face's), and the head bone places them
+    all alike; the face and hair also name NPC Spine2 first, whose transforms put them 3-4 units off the brows."""
+    skin = blocks[shape.f['skin']] if shape.f.get('skin', -1) >= 0 else None
+    if skin is None or not skin.f.get('bones') or skin.f.get('data', -1) < 0:
+        return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [0.0, 0.0, 0.0]
+    names = [blocks[b].f.get('name') for b in skin.f['bones']]
+    k = names.index(HEAD_BONE) if HEAD_BONE in names else 0
+    xf = blocks[skin.f['data']].f['bones'][k]['xf']
+    bone = blocks[skin.f['bones'][k]].f
+    bR, bt, bs = [xf[0:3], xf[3:6], xf[6:9]], xf[9:12], xf[12]
+    wR, wt, ws = [bone['R'][0:3], bone['R'][3:6], bone['R'][6:9]], bone['t'], bone['s']
+    A = [[ws * bs * sum(wR[i][k] * bR[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+    t = [wt[i] + ws * sum(wR[i][k] * bt[k] for k in range(3)) for i in range(3)]
+    return A, t
+
+
+def _inv3(A):
+    (a, b, c), (d, e, f), (g, h, i) = A
+    det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+    if abs(det) < 1e-12:
+        raise FaceGenError("a part's bone has no size")
+    return [[(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det],
+            [(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det],
+            [(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det]]
+
+
+def _placed(A, t, dyn):
+    return [[t[r] + A[r][0] * dyn[4 * v] + A[r][1] * dyn[4 * v + 1] + A[r][2] * dyn[4 * v + 2] for r in range(3)]
+            for v in range(len(dyn) // 4)]
+
+
+def follow_map(face_pts, pts, radius=FOLLOW):
+    """For each point, the nearest of face_pts within radius (its index), else -1: a grid of radius-sized cells."""
+    grid = {}
+    for n, p in enumerate(face_pts):
+        grid.setdefault((int(p[0] // radius), int(p[1] // radius), int(p[2] // radius)), []).append(n)
+    out, r2 = [], radius * radius
+    for p in pts:
+        cx, cy, cz = int(p[0] // radius), int(p[1] // radius), int(p[2] // radius)
+        best, bd = -1, r2
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    for n in grid.get((cx + dx, cy + dy, cz + dz), ()):
+                        q = face_pts[n]
+                        d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2
+                        if d <= bd:
+                            best, bd = n, d
+        out.append(best)
+    return out
+
+
+def followers(blocks, shapes):
+    """(the face's block, {block: [face vertex or -1, a vertex]}) for the shapes that follow the face's sculpt."""
+    face = next((b for b, _e, t in shapes if t == TYPE_FACE and blocks[b].type == 'BSDynamicTriShape'), None)
+    if face is None:
+        return None, {}
+    A, t = frame(blocks, blocks[face])
+    face_pts = _placed(A, t, blocks[face].f['dyn'])
+    out = {}
+    for b, _e, ptype in shapes:
+        if b == face or ptype == TYPE_EYES or blocks[b].type != 'BSDynamicTriShape':
+            continue
+        A2, t2 = frame(blocks, blocks[b])
+        out[b] = follow_map(face_pts, _placed(A2, t2, blocks[b].f['dyn']))
+    return face, out
+
+
+def apply_sculpt(blocks, shapes, sculpt, report):
+    """Lay a sculpt on the head's shapes (blocks changed in place). shapes: [(block, edid, type)]. A sculpt made on
+    another face part (its head part changed since) isn't laid on: report['sculpt'] says why."""
+    face, follow = followers(blocks, shapes)
+    if face is None:
+        report['sculpt'] = 'it has no face part to sculpt'
+        return False
+    fb = blocks[face]
+    edid = next(e for b, e, _t in shapes if b == face)
+    nv = len(fb.f['dyn']) // 4
+    if sculpt.get('part') != edid or int(sculpt.get('nv', -1)) != nv:
+        report['sculpt'] = 'it was sculpted on %s (%s vertices), its face is now %s (%d)' % (
+            sculpt.get('part'), sculpt.get('nv'), edid, nv)
+        return False
+    idx, d = list(sculpt.get('i') or []), list(sculpt.get('d') or [])
+    off = {}
+    for n, v in enumerate(idx):
+        v = int(v)
+        if 0 <= v < nv and 3 * n + 2 < len(d):
+            off[v] = (float(d[3 * n]), float(d[3 * n + 1]), float(d[3 * n + 2]))
+    A, _t = frame(blocks, fb)
+    pos = list(fb.f['dyn'])
+    view = {}
+    for v, (x, y, z) in off.items():
+        pos[4 * v] += x
+        pos[4 * v + 1] += y
+        pos[4 * v + 2] += z
+        view[v] = [A[r][0] * x + A[r][1] * y + A[r][2] * z for r in range(3)]
+    fb.f['dyn'] = pos
+    for b, near in follow.items():
+        Ai = _inv3(frame(blocks, blocks[b])[0])
+        p = list(blocks[b].f['dyn'])
+        for k, v in enumerate(near):
+            if v in view:
+                q = view[v]
+                for r in range(3):
+                    p[4 * k + r] += Ai[r][0] * q[0] + Ai[r][1] * q[1] + Ai[r][2] * q[2]
+        blocks[b].f['dyn'] = p
+    report['sculpt'] = 'ok'
+    return True
+
+
+# ---------- the Face window's preview: the head as it stands, and what each slider moves ----------
+
+def _sparse(scale, d):
+    """A .tri morph as {i: [vertex], d: [dx, dy, dz, ...]}: only the vertices it moves."""
+    i, out = [], []
+    for v in range(len(d) // 3):
+        x, y, z = d[3 * v], d[3 * v + 1], d[3 * v + 2]
+        if x or y or z:
+            i.append(v)
+            out += [round(x * scale, 5), round(y * scale, 5), round(z * scale, 5)]
+    return {'i': i, 'd': out}
+
+
+def preview(src, npc, fields, fn, plugin='Skyrim.esm'):
+    """What the Face window draws: the head made as Save makes it but with no sliders and no thinness (the page lays
+    those on as they move): each shape's own positions, where its bone puts it (m, column-major 4x4), what each slider
+    end ('<k>+' / '<k>-') and thinness ('skinny') move, which face vertex it follows when sculpted; the race's tint
+    masks {layer index: path}; the preset numbers the parts' chargen .tri have."""
+    import nif
+    base = []
+    for t, b in fields:
+        if t == 'NAM9':
+            b = bytes(4 * len(SLIDERS)) + b[4 * len(SLIDERS):]
+        elif t == 'NAM7':
+            b = struct.pack('<f', 100.0) + b[4:]
+        base.append((t, b))
+    report = {}
+    mesh, _tint = build(src, npc, base, fn, plugin, report, tint_too=False)
+    head = nifwrite.read(mesh)
+    view = nif.mesh_from_nif(mesh)
+    parts = report.get('_parts', [])
+    face, follow = followers(head.blocks, [(b, e, t) for b, e, t, _s, _f in parts])
+    cache, shapes, at = {}, [], 0
+    presets = {'nose': set(), 'eyes': set(), 'lips': set()}
+    for b, edid, ptype, psubs, pfn in parts:
+        blk = head.blocks[b]
+        nv = blk.f['nverts']
+        while at < len(view) and len(view[at]['p']) // 3 != nv:
+            at += 1                         # (a shape the view leaves out: refraction cards)
+        if at >= len(view):
+            break
+        got = dict(view[at])
+        at += 1
+        A, t = frame(head.blocks, blk)
+        dyn = blk.f.get('dyn') or []
+        got.update({'name': edid, 'type': ptype, 'face': b == face,
+                    'm': [A[0][0], A[1][0], A[2][0], 0, A[0][1], A[1][1], A[2][1], 0, A[0][2], A[1][2], A[2][2], 0,
+                          t[0], t[1], t[2], 1],
+                    'base': [round(dyn[4 * v + c], 5) for v in range(len(dyn) // 4) for c in range(3)] if dyn else None,
+                    'follow': follow.get(b)})
+        morphs = {}
+        for vals, sign in (([1.0] * len(SLIDERS), 1), ([-1.0] * len(SLIDERS), -1)):
+            for (tnv, tm), name, _w in _morphs_for(src, psubs, pfn, report.get('_race_names', []), vals, [], 1.0, cache):
+                if tnv != nv:
+                    continue
+                if name == 'SkinnyMorph':
+                    morphs['skinny'] = _sparse(*tm[name])
+                for k, pair in enumerate(SLIDERS):
+                    if name == pair[0 if sign < 0 else 1]:
+                        morphs['%d%s' % (k, '+' if sign > 0 else '-')] = _sparse(*tm[name])
+        got['morphs'] = morphs
+        for n, (t2, b2) in enumerate(psubs):
+            if t2 == 'NAM0' and _u32(b2) == 2 and n + 1 < len(psubs) and psubs[n + 1][0] == 'NAM1':
+                tri = cache.get(_path(psubs[n + 1][1]).lower())
+                for name in (tri[1] if tri else ()):
+                    for key, word in (('nose', 'NoseType'), ('eyes', 'EyesType'), ('lips', 'LipType')):
+                        if name.startswith(word) and name[len(word):].isdigit():
+                            presets[key].add(int(name[len(word):]))
+        shapes.append(got)
+    return {'shapes': shapes, 'masks': {str(k): v for k, v in report.get('_masks', {}).items()},
+            'presets': {k: sorted(v) for k, v in presets.items()}, 'skipped': report.get('skipped', [])}
+
+
+def sculpt_from_head(src, npc, fields, fn, head_bytes, plugin='Skyrim.esm'):
+    """A sculpt that makes the face part look as in another head mesh (a FaceGeom .nif made elsewhere): its shape named
+    as the face part (else the one with as many vertices) minus the head made here from the record. ValueError when it
+    can't fit (another face part, another vertex count)."""
+    report = {}
+    mesh, _t = build(src, npc, fields, fn, plugin, report, tint_too=False)
+    mine = nifwrite.read(mesh)
+    face = next(((b, e) for b, e, t, _s, _f in report.get('_parts', []) if t == TYPE_FACE), None)
+    if face is None:
+        raise ValueError('This character has no face part to fit.')
+    want = mine.blocks[face[0]]
+    try:
+        other = nifwrite.read(head_bytes)
+    except (nifwrite.NifError, struct.error, IndexError) as e:
+        raise ValueError('That isn\'t a Skyrim SE head mesh (%s).' % e)
+    nv = len(want.f['dyn']) // 4
+    cand = [b for b in other.blocks if b.type == 'BSDynamicTriShape' and len(b.f.get('dyn') or []) // 4 == nv]
+    got = next((b for b in cand if b.f.get('name') == face[1]), cand[0] if cand else None)
+    if got is None:
+        names = ', '.join('%s (%d)' % (b.f.get('name'), len(b.f.get('dyn') or []) // 4) for b in other.blocks
+                          if b.type == 'BSDynamicTriShape')
+        raise ValueError('No shape in it has the %d vertices of %s: it has %s.' % (nv, face[1], names or 'no head shapes'))
+    # (both in the face shape's own coordinates; a different bone in the other file is carried over to this one's)
+    A1, t1 = frame(other.blocks, got)
+    A2, t2 = frame(mine.blocks, want)
+    Ai = _inv3(A2)
+    there = _placed(A1, t1, got.f['dyn'])
+    here = want.f['dyn']
+    idx, d = [], []
+    for v in range(nv):
+        q = [there[v][r] - t2[r] for r in range(3)]
+        own = [Ai[r][0] * q[0] + Ai[r][1] * q[1] + Ai[r][2] * q[2] for r in range(3)]
+        off = [own[r] - here[4 * v + r] for r in range(3)]
+        if max(abs(x) for x in off) > 1e-4:
+            idx.append(v)
+            d += [round(x, 5) for x in off]
+    return {'part': face[1], 'nv': nv, 'i': idx, 'd': d}
 
 
 # ---------- the tint ----------

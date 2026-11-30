@@ -1,0 +1,66 @@
+/* the Face window (face.js): over the Render Window, the head on the left, the Character Gen choices on the right */
+#facewin{position:absolute;left:330px;top:44px;width:760px;height:560px;display:none;flex-direction:column;gap:6px;z-index:8;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;box-shadow:var(--shadow);font-size:12.5px;min-width:520px;min-height:340px}
+#facewin.on{display:flex}
+#facewin.fw-top{z-index:17}   /* (above the character sheet (16) when used last; below menus and pop-ups) */
+#facewin.cardwin{overflow:hidden;max-width:calc(100% - 16px)}
+#facewin .gb-h{display:flex;align-items:center;gap:7px;flex:none}
+#facewin .gb-h .ico{color:var(--accent)}
+#facewin .sp{flex:1}
+#facewin .fw-who{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.fw-load{flex:1;display:flex;align-items:center;justify-content:center}
+.fw-busy{display:flex;flex-direction:column;gap:6px;align-items:center;color:var(--muted);font-size:12px}
+.fw-busy i{display:block;width:160px;height:3px;background:var(--line);border-radius:2px;overflow:hidden}
+.fw-busy b{display:block;height:100%;width:40%;background:var(--accent);animation:fw-slide 1.1s ease-in-out infinite}
+@keyframes fw-slide{0%{margin-left:-40%}100%{margin-left:100%}}
+.fw-body{flex:1;display:flex;gap:10px;min-height:0}
+.fw-view{flex:1;position:relative;min-width:200px;border-radius:6px;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,rgba(255,255,255,.07),rgba(0,0,0,.25))}
+.fw-view canvas{position:absolute;left:0;top:0;display:block;touch-action:none}
+.fw-tools{position:absolute;left:6px;top:6px;right:6px;display:flex;flex-wrap:wrap;align-items:center;gap:3px;pointer-events:none}
+.fw-tools>*{pointer-events:auto}
+.fw-tools button{padding:2px 7px;font-size:11.5px;display:flex;align-items:center;gap:4px;white-space:nowrap;background:var(--panel2)}
+.fw-tools button .ico{width:13px;height:13px}
+.fw-tools button.on{border-color:var(--accent);color:var(--accent)}
+.fw-brush{flex-basis:100%;max-width:max-content;display:flex;align-items:center;gap:6px;padding:2px 6px;border-radius:5px;background:var(--panel2);border:1px solid var(--line);font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.fw-brush[hidden]{display:none}
+.fw-brush label{display:flex;align-items:center;gap:3px}
+.fw-brush input[type=range]{width:58px}
+.fw-note{position:absolute;left:8px;right:8px;bottom:6px;color:var(--muted);font-size:11.5px;text-align:center;pointer-events:none}
+.fw-side{width:300px;flex:none;display:flex;flex-direction:column;min-height:0}
+.fw-tabs{display:flex;gap:2px;flex:none;border-bottom:1px solid var(--line);margin-bottom:6px}
+.fw-tab{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:4px;padding:4px 2px;font-size:12px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);white-space:nowrap}
+.fw-tab .ico{width:13px;height:13px;flex:none}
+.fw-tab.on{color:var(--text);border-bottom-color:var(--accent)}
+.fw-pane{flex:1;overflow:auto;min-height:0;padding-right:4px}
+.fw-sub{display:flex;align-items:center;gap:6px;margin:8px 0 4px;font-weight:600;color:var(--text);font-size:12px}
+.fw-sub:first-child{margin-top:0}
+.fw-sub em{font-style:normal;color:var(--muted);font-weight:400}
+.fw-link{margin-left:auto;border:0;background:none;padding:0 2px;color:var(--accent);font-size:11.5px;font-weight:400}
+.fw-row{display:flex;align-items:center;gap:6px;min-height:26px;color:var(--muted)}
+.fw-row>span:first-child{width:96px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fw-row select,.fw-row>b{flex:1;min-width:0}
+.fw-row>b{font-weight:400;color:var(--text)}
+.fw-sl{display:grid;grid-template-columns:114px 1fr 34px;align-items:center;gap:6px;min-height:22px;color:var(--muted)}
+.fw-sl>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fw-sl input{width:100%;min-width:0}
+.fw-sl output,.fw-tint output{text-align:right;font-variant-numeric:tabular-nums;color:var(--text);font-size:11.5px}
+.fw-tint{display:grid;grid-template-columns:1fr 26px 84px 52px 24px 22px;align-items:center;gap:4px;min-height:26px}
+.fw-tint b{font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.fw-tint select{min-width:0;font-size:11.5px}
+.fw-tint input[type=range]{width:100%;min-width:0}
+.fw-pane input[type=color]{width:26px;height:20px;padding:0;border:1px solid var(--line2);border-radius:4px;background:none}
+.fw-row input[type=color]{width:40px}
+.fw-add{width:100%;margin-top:6px}
+.fw-btns{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
+.fw-btns button{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.fw-btns button .ico{width:14px;height:14px}
+.fw-check{display:flex;align-items:center;gap:6px;margin:4px 0;color:var(--text)}
+.fw-pane .note{margin:2px 0 6px;font-size:11.5px}
+.fw-warn{color:var(--text);display:flex;gap:6px;align-items:flex-start}
+.fw-open{margin:0 0 6px}
+.fw-open button{display:flex;align-items:center;gap:5px}
+/* docked: the head over the choices */
+#facewin.cw-docked{position:static;width:auto!important;height:100%!important;padding:6px 8px;min-width:0;min-height:0;box-sizing:border-box;border:0;border-radius:0;box-shadow:none;resize:none}
+#facewin.cw-docked .fw-body{flex-direction:column}
+#facewin.cw-docked .fw-view{flex:none;height:280px}
+#facewin.cw-docked .fw-side{width:auto;flex:1}
+#facewin.cw-docked .fw-brush input[type=range]{width:40px}

@@ -561,8 +561,15 @@ def mesh_from_nif(data, max_verts=200000, placed=True):
         v = d['verts']
         si = nif.block(b.get('skin', -1)) if b.get('skin', -1) >= 0 else None
         sd = nif.block(si['data']) if si and si.get('data', -1) >= 0 else None
-        if si and sd and si['bones'] and sd['bones'] and si['bones'][0] in world:
-            (bR, bt, bs), (wR, wt, ws) = sd['bones'][0], world[si['bones'][0]]
+        # (placed by its head bone when it has one, else its first: in FaceGen heads (FaceGeom) the spine bones' nodes
+        # and skin transforms disagree, putting the face and hair up to 4 units off the eyes and brows; in every
+        # other character mesh measured (1,580 shapes, 30 Nov 2026) either bone places it the same)
+        bk = 0
+        if si and sd and si['bones']:
+            names = [(nif.block(x) or {}).get('name') for x in si['bones']]
+            bk = names.index('NPC Head [Head]') if 'NPC Head [Head]' in names and len(sd['bones']) == len(names) else 0
+        if si and sd and si['bones'] and sd['bones'] and si['bones'][bk] in world:
+            (bR, bt, bs), (wR, wt, ws) = sd['bones'][bk], world[si['bones'][bk]]
             moved = []
             for k in range(0, len(v), 3):
                 p = _apply(bR, v[k:k + 3])

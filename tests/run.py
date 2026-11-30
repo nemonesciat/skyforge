@@ -401,47 +401,214 @@ def test_height_map_round_trip():
     assert abs(south[0]) < 5 and abs(north[32 * 33] - 3000) < 5, (south[0], north[32 * 33])
 
 
+class _GameSettingsCopy:
+    """Skyrim's settings pointed at made-up files in a temporary folder (never Documents\\My Games): the three ini
+    files, a made-up game folder with its default files, an SKSE\\Plugins folder, backups of their own."""
+    def __init__(self, prefs='', main='', custom=None, configs=None):
+        import tempfile
+        import gamesettings
+        import home
+        self.g, self.home = gamesettings, home
+        self.out = out = tempfile.mkdtemp(prefix='skyforge-test-')
+        self.ini, game, self.skse = (os.path.join(out, x) for x in ('ini', 'game', 'skse'))
+        for d in (self.ini, os.path.join(game, 'Data'), os.path.join(game, 'Skyrim'), self.skse):
+            os.makedirs(d)
+        self.put('Skyrim_Default.ini', '[General]\nsLanguage=ENGLISH\nuExterior Cell Buffer=36\n[Display]\n'
+                 'bAllowScreenshot=1\n[Papyrus]\nbEnableLogging=0\n', game)
+        self.put('SkyrimPrefs.ini', '[Display]\nfShadowDistance=8000.0000\niShadowMapResolution=2048\n'
+                 '[Controls]\nbInvertYValues=0\n', os.path.join(game, 'Skyrim'))
+        self.put('Low.ini', '[Display]\niShadowMapResolution=1024\n', game)
+        self.put('Ultra.ini', '[Display]\niShadowMapResolution=4096\n', game)
+        self.put('SkyrimPrefs.ini', prefs)
+        self.put('Skyrim.ini', main)
+        if custom is not None:
+            self.put('SkyrimCustom.ini', custom)
+        for name, text in (configs or {}).items():
+            self.put(name, text, self.skse)
+        self.was = (home.BACKUPS, gamesettings.busy_reason, gamesettings.data_dir,
+                    os.environ.get('SKYFORGE_INI_FOLDER'), os.environ.get('SKYFORGE_SKSE_FOLDER'))
+        home.BACKUPS = os.path.join(out, 'backups')
+        gamesettings.busy_reason = lambda: None
+        gamesettings.data_dir = lambda: os.path.join(game, 'Data')
+        os.environ['SKYFORGE_INI_FOLDER'], os.environ['SKYFORGE_SKSE_FOLDER'] = self.ini, self.skse
+        real = os.path.normcase(os.path.join(os.path.expanduser('~'), 'Documents'))
+        assert not os.path.normcase(gamesettings.folder()).startswith(real), gamesettings.folder()
+
+    def put(self, name, text, where=None, enc='utf-8'):
+        with open(os.path.join(where or self.ini, name), 'w', encoding=enc, newline='\r\n') as f:
+            f.write(text)
+
+    def text(self, name, where=None, enc='utf-8'):
+        with open(os.path.join(where or self.ini, name), encoding=enc) as f:
+            return f.read()
+
+    def rows(self):
+        return {(r['file'], r['key']): r for r in self.g.read()['settings']}
+
+    def close(self):
+        self.home.BACKUPS, self.g.busy_reason, self.g.data_dir, ini, skse = self.was
+        for k, v in (('SKYFORGE_INI_FOLDER', ini), ('SKYFORGE_SKSE_FOLDER', skse)):
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def test_game_settings_change_in_place():
-    """Skyrim's settings changed on copies of the files (never the real ones): only the changed lines move, floats keep
-    the game's decimals, a missing key joins its section, the old file is kept in backups, the account IDs stay
-    out of sight."""
-    import tempfile
-    import gamesettings
-    import home
-    out = tempfile.mkdtemp(prefix='skyforge-test-')
-    home.BACKUPS = os.path.join(out, 'backups')
-    with open(os.path.join(out, 'SkyrimPrefs.ini'), 'w', encoding='utf-8', newline='\r\n') as f:
-        f.write('[Display]\nfShadowDistance=10000.0000\niSize W=3840\n; a comment\n[Controls]\nbInvertYValues=0\n'
-                '[Bethesda.net]\nuPersistentUuidData0=1\n')
-    with open(os.path.join(out, 'Skyrim.ini'), 'w', encoding='utf-8', newline='\r\n') as f:
-        f.write('[General]\nsLanguage=ENGLISH\n\n[Display]\nbAllowScreenshot=1\n')
-    folder, busy = gamesettings.folder, gamesettings.busy_reason
-    gamesettings.folder, gamesettings.busy_reason = (lambda: out), (lambda: None)
+    """Skyrim's settings changed on made-up copies of the files (never the real ones): only the changed lines move,
+    floats keep the game's decimals, spacing and comments stay, a missing key joins its section, the old file is kept
+    in backups, the account IDs stay out of sight and can't be written, Put back the last save works."""
+    t = _GameSettingsCopy(
+        prefs='[Display]\nfShadowDistance=10000.0000\niSize W=3840\n; a comment\n[Controls]\nbInvertYValues = 0\n'
+              '[Bethesda.net]\nuPersistentUuidData0=1\n',
+        main='[General]\nsLanguage=ENGLISH\n\n[Display]\nbAllowScreenshot=1\n')
+    g = t.g
     try:
-        got = gamesettings.read()
-        assert not any(s['name'] == 'Bethesda.net' for f in got['files'] for s in f['sections'])
-        shown = {i['key']: i for g in got['known'] for i in g['items']}
-        assert shown['fShadowDistance']['value'] == '10000.0000' and shown['fDefaultWorldFOV']['missing']
-        gamesettings.write({'changes': [
+        got = g.read()
+        assert not any(r['section'] == 'Bethesda.net' for r in got['settings'])
+        rows = {r['key']: r for r in got['settings']}
+        sd = rows['fShadowDistance']
+        assert sd['value'] == '10000.0000' and sd['default'] == '8000.0000' and sd['changed'] and sd['help']
+        sm = rows['iShadowMapResolution']
+        assert sm['presets'] == {'Low': '1024', 'Ultra': '4096'} and sm['default'] == '2048' and sm['missing']
+        assert rows['fDefaultWorldFOV']['missing'] and rows['fDefaultWorldFOV']['popular']
+        assert rows['bAllowScreenshot']['default_from'] == 'Skyrim_Default.ini' and not rows['bAllowScreenshot']['changed']
+        assert rows['uExterior Cell Buffer']['value'] == '36' and rows['uExterior Cell Buffer']['src'] is None
+        assert rows['bMouseAcceleration']['default'] == '1' and rows['bMouseAcceleration']['default_from'] == 'built in'
+        assert rows['iSize W']['group'] == 'Display' and not rows['iSize W']['changed']    # (no default here: not "changed")
+        assert got['groups'][:3] == ['Display', 'Graphics', 'Water'] and got['presets'] == ['Low', 'Ultra']
+        g.write({'changes': [
             {'file': 'SkyrimPrefs.ini', 'section': 'Display', 'key': 'fShadowDistance', 'value': '8000'},
             {'file': 'SkyrimPrefs.ini', 'section': 'Controls', 'key': 'bInvertYValues', 'value': '1'},
-            {'file': 'Skyrim.ini', 'section': 'Display', 'key': 'fDefaultWorldFOV', 'value': '85'}]})
-        prefs = open(os.path.join(out, 'SkyrimPrefs.ini'), encoding='utf-8').read()
-        assert 'fShadowDistance=8000.0000' in prefs and 'bInvertYValues=1' in prefs and '; a comment' in prefs
+            {'file': 'Skyrim.ini', 'section': 'Display', 'key': 'fDefaultWorldFOV', 'value': '85'},
+            {'file': 'Skyrim.ini', 'section': 'Camera', 'key': 'fOverShoulderPosX', 'value': '30'}]})
+        prefs = t.text('SkyrimPrefs.ini')
+        assert 'fShadowDistance=8000.0000' in prefs and 'bInvertYValues = 1' in prefs and '; a comment' in prefs
         assert 'iSize W=3840' in prefs and 'uPersistentUuidData0=1' in prefs
-        sk = open(os.path.join(out, 'Skyrim.ini'), encoding='utf-8').read().split('\n')
+        sk = t.text('Skyrim.ini').split('\n')
         assert sk.index('fDefaultWorldFOV=85') == sk.index('bAllowScreenshot=1') + 1
-        assert len(os.listdir(os.path.join(out, 'backups', 'ini'))) == 2
+        assert sk[-3:] == ['[Camera]', 'fOverShoulderPosX=30', ''], sk
+        assert open(os.path.join(t.ini, 'Skyrim.ini'), 'rb').read().count(b'\r\n') == len(sk) - 1
+        assert len(os.listdir(os.path.join(t.out, 'backups', 'ini'))) == 2
+        for bad in ({'file': 'SkyrimPrefs.ini', 'section': 'Bethesda.net', 'key': 'uPersistentUuidData0', 'value': '2'},
+                    {'file': 'Skyrim.ini', 'section': 'General', 'key': 'sLanguage', 'value': 'A\nB'},
+                    {'file': 'Fallout.ini', 'section': 'General', 'key': 'x', 'value': '1'}):
+            try:
+                g.write({'changes': [bad]})
+                raise AssertionError('written: %r' % bad)
+            except ValueError:
+                pass
+        # (refused while Skyrim runs or Play here has the files changed)
+        g.busy_reason = lambda: 'Skyrim is running'
+        try:
+            g.write({'changes': [{'file': 'Skyrim.ini', 'section': 'General', 'key': 'sLanguage', 'value': 'GERMAN'}]})
+            raise AssertionError('written while the game runs')
+        except ValueError:
+            pass
+        g.busy_reason = lambda: None
+        assert 'sLanguage=ENGLISH' in t.text('Skyrim.ini')
         # (Put back: the files as they were before that save; the ones put back over kept too)
-        ls = gamesettings.read()['last_saved']
+        ls = g.read()['last_saved']
         assert ls and ls['files'] == ['Skyrim.ini', 'SkyrimPrefs.ini'], ls
-        gamesettings.put_back()
-        prefs = open(os.path.join(out, 'SkyrimPrefs.ini'), encoding='utf-8').read()
-        assert 'fShadowDistance=10000.0000' in prefs and 'bInvertYValues=0' in prefs
-        assert 'fDefaultWorldFOV' not in open(os.path.join(out, 'Skyrim.ini'), encoding='utf-8').read()
-        assert sum(1 for n in os.listdir(os.path.join(out, 'backups', 'ini')) if 'before put back' in n) == 2
+        g.put_back()
+        prefs = t.text('SkyrimPrefs.ini')
+        assert 'fShadowDistance=10000.0000' in prefs and 'bInvertYValues = 0' in prefs
+        assert 'fDefaultWorldFOV' not in t.text('Skyrim.ini')
+        assert sum(1 for n in os.listdir(os.path.join(t.out, 'backups', 'ini')) if 'before put back' in n) == 2
     finally:
-        gamesettings.folder, gamesettings.busy_reason = folder, busy
+        t.close()
+
+
+def test_game_settings_custom_ini_wins():
+    """SkyrimCustom.ini: a line there wins over Skyrim.ini's, is changed there, and going back takes it out (Skyrim.ini's
+    value counts again); a Skyrim.ini line with no documented default is taken out to go back to the game's own
+    value; a file in the Windows code page stays in it; a file Save made is taken away again by Put back."""
+    t = _GameSettingsCopy(prefs='[Display]\nfShadowDistance=8000.0000\n',
+                          custom='[Display]\nfDefaultWorldFOV=95\n[Papyrus]\nbEnableLogging=1\n')
+    g = t.g
+    t.put('Skyrim.ini', '[Display]\nfDefaultWorldFOV=80\n[GeneralWarnings]\nSGeneralMasterMismatchWarning=Fichiers maîtres\n',
+          enc='cp1252')
+    try:
+        rows = t.rows()
+        fov = rows[('SkyrimCustom.ini', 'fDefaultWorldFOV')]
+        assert fov['value'] == '95' and fov['src'] == 'SkyrimCustom.ini' and fov['home'] == 'Skyrim.ini' and fov['changed']
+        assert 'wins over Skyrim.ini (80)' in fov['over'], fov['over']
+        assert ('Skyrim.ini', 'fDefaultWorldFOV') not in rows
+        log = rows[('SkyrimCustom.ini', 'bEnableLogging')]
+        assert log['default'] == '0' and log['changed']
+        g.write({'changes': [{'file': 'SkyrimCustom.ini', 'section': 'Display', 'key': 'fDefaultWorldFOV', 'value': '100'}]})
+        assert 'fDefaultWorldFOV=100' in t.text('SkyrimCustom.ini') and 'fDefaultWorldFOV=80' in t.text('Skyrim.ini', enc='cp1252')
+        g.write({'changes': [{'file': 'SkyrimCustom.ini', 'section': 'Display', 'key': 'fDefaultWorldFOV', 'value': None}]})
+        assert 'fDefaultWorldFOV' not in t.text('SkyrimCustom.ini') and '[Papyrus]' in t.text('SkyrimCustom.ini')
+        fov = t.rows()[('Skyrim.ini', 'fDefaultWorldFOV')]
+        assert fov['value'] == '80' and fov['src'] == 'Skyrim.ini' and not fov['over']
+        g.write({'changes': [{'file': 'Skyrim.ini', 'section': 'Display', 'key': 'fDefaultWorldFOV', 'value': None}]})
+        sk = t.text('Skyrim.ini', enc='cp1252')
+        assert 'fDefaultWorldFOV' not in sk and 'Fichiers maîtres' in sk, sk
+        # (a file that wasn't there: made by Save, taken away by Put back and kept in backups)
+        os.remove(os.path.join(t.ini, 'SkyrimCustom.ini'))
+        time.sleep(1.1)                     # (backups are named by the second)
+        g.write({'changes': [{'file': 'SkyrimCustom.ini', 'section': 'Display', 'key': 'fGamma', 'value': '1.1'}]})
+        assert t.text('SkyrimCustom.ini').split('\n')[:2] == ['[Display]', 'fGamma=1.1']
+        ls = g.read()['last_saved']
+        assert ls['files'] == ['SkyrimCustom.ini'] and ls['new'] == ['SkyrimCustom.ini'], ls
+        g.put_back()
+        assert not os.path.exists(os.path.join(t.ini, 'SkyrimCustom.ini'))
+    finally:
+        t.close()
+
+
+def test_game_settings_skse_plugins():
+    """SKSE plugins' own settings files (SSE Engine Fixes' EngineFixes.toml, SSE Display Tweaks' SSEDisplayTweaks.ini)
+    shown as their own groups, what each does from the comments above it, changed with the same care: inline comments,
+    true/false, quotes and decimals kept; a line can't be removed or made up; one not installed isn't shown."""
+    toml = ('# SSE Engine Fixes\n[EngineFixes]\nVerboseLogging = false\n\n[Patches]\n# Makes the game wait less\n'
+            '# when sleeping.\nSleepWaitTime = false  # off by default\nSleepWaitTimeModifier = 0.3\n'
+            'MaxStdio = 8192\n[Fixes]\nArcheryDownwardAiming = true\nLogFile = "EngineFixes.log"\n')
+    t = _GameSettingsCopy(prefs='[Display]\nfGamma=1.0000\n', main='[General]\nsLanguage=ENGLISH\n',
+                          configs={'EngineFixes.toml': toml})
+    g = t.g
+    try:
+        got = g.read()
+        assert 'SSE Engine Fixes' in got['groups'] and 'SSE Display Tweaks' not in got['groups']
+        assert [f['name'] for f in got['files'] if f['kind'] == 'plugin'] == ['EngineFixes.toml']
+        rows = t.rows()
+        sw = rows[('EngineFixes.toml', 'SleepWaitTime')]
+        assert sw['kind'] == 'bool' and sw['value'] == 'false' and sw['help'] == 'Makes the game wait less when sleeping.'
+        assert sw['group'] == 'SSE Engine Fixes' and sw['section'] == 'Patches' and not rows[('EngineFixes.toml', 'MaxStdio')]['help']
+        assert rows[('EngineFixes.toml', 'LogFile')]['value'] == 'EngineFixes.log' and rows[('EngineFixes.toml', 'LogFile')]['kind'] == 'text'
+        assert rows[('EngineFixes.toml', 'SleepWaitTimeModifier')]['kind'] == 'float'
+        g.write({'changes': [
+            {'file': 'EngineFixes.toml', 'section': 'Patches', 'key': 'SleepWaitTime', 'value': '1'},
+            {'file': 'EngineFixes.toml', 'section': 'Patches', 'key': 'SleepWaitTimeModifier', 'value': '0.5'},
+            {'file': 'EngineFixes.toml', 'section': 'Fixes', 'key': 'LogFile', 'value': 'my "log".txt'}]})
+        new = t.text('EngineFixes.toml', t.skse)
+        assert 'SleepWaitTime = true  # off by default' in new and 'SleepWaitTimeModifier = 0.5' in new, new
+        assert 'LogFile = "my \\"log\\".txt"' in new and new.count('\n') == toml.count('\n'), new
+        assert t.rows()[('EngineFixes.toml', 'LogFile')]['value'] == 'my "log".txt'
+        for bad in ({'file': 'EngineFixes.toml', 'section': 'Patches', 'key': 'MaxStdio', 'value': None},
+                    {'file': 'EngineFixes.toml', 'section': 'Patches', 'key': 'MadeUp', 'value': '1'},
+                    {'file': 'SSEDisplayTweaks.ini', 'section': 'Render', 'key': 'FramerateLimit', 'value': '60'}):
+            try:
+                g.write({'changes': [bad]})
+                raise AssertionError('written: %r' % bad)
+            except ValueError:
+                pass
+        assert t.text('EngineFixes.toml', t.skse) == new
+        g.put_back()
+        assert t.text('EngineFixes.toml', t.skse) == toml
+        # (SSE Display Tweaks' ini: ; comments above, a ; after the value kept)
+        t.put('SSEDisplayTweaks.ini', '[Render]\n; Frame rate limit (0 = off)\nFramerateLimit=0 ; in frames a second\n'
+              'EnableVSync=true\n', t.skse)
+        rows = t.rows()
+        fr = rows[('SSEDisplayTweaks.ini', 'FramerateLimit')]
+        assert fr['value'] == '0' and fr['kind'] == 'int' and fr['help'] == 'Frame rate limit (0 = off)', fr
+        g.write({'changes': [{'file': 'SSEDisplayTweaks.ini', 'section': 'Render', 'key': 'FramerateLimit', 'value': '60'},
+                             {'file': 'SSEDisplayTweaks.ini', 'section': 'Render', 'key': 'EnableVSync', 'value': '0'}]})
+        assert t.text('SSEDisplayTweaks.ini', t.skse) == ('[Render]\n; Frame rate limit (0 = off)\nFramerateLimit=60 ; in '
+                                                          'frames a second\nEnableVSync=false\n')
+    finally:
+        t.close()
 
 
 def test_record_changes_round_trip():

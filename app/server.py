@@ -6614,9 +6614,9 @@ class Handler(BaseHTTPRequestHandler):
                 if got is not None:
                     keep_recovery()
                     return self.send(got)
-                if u.path in ('/api/gamesettings', '/api/gamesettings/putback'):
+                if u.path in ('/api/gamesettings', '/api/gamesettings/putback', '/api/gamesettings/open'):
                     try:
-                        return self.send(gamesettings.write(body) if u.path == '/api/gamesettings' else gamesettings.put_back())
+                        return self.send(gamesettings.post(u.path, body))
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/play':

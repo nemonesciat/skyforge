@@ -78,8 +78,9 @@ class Tray : ApplicationContext
         ui = new WindowsFormsSynchronizationContext();
         SynchronizationContext.SetSynchronizationContext(ui);
         string root = Launcher.Root;
-        logPath = Path.Combine(root, "skyforge.log");
-        try { if (File.Exists(logPath)) File.Copy(logPath, Path.Combine(root, "skyforge.previous.log"), true); } catch { }
+        string home = Common.Home(root);       // (its own folder, or %LOCALAPPDATA%\Skyforge when that's read-only)
+        logPath = Path.Combine(home, "skyforge.log");
+        try { if (File.Exists(logPath)) File.Copy(logPath, Path.Combine(home, "skyforge.previous.log"), true); } catch { }
         logw = new StreamWriter(new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false));
         logw.AutoFlush = true;
         logw.WriteLine("Skyforge " + BuildInfo.Version + " started " + DateTime.Now);

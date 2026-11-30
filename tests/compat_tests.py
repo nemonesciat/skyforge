@@ -258,6 +258,10 @@ def test_compat_home_not_writable():
         with _env(SKYFORGE_HOME=None, LOCALAPPDATA=os.path.join(out, 'Local')):
             got, moved = home._home()
         assert got == os.path.join(out, 'Local', 'Skyforge') and moved and os.path.isabs(moved)
+        # (and the folder is there: settings, the running file and recovery are written straight into it; in the
+        # first test15 build it wasn't made, and they failed without a word)
+        assert os.path.isdir(got)
+        home.write_json(os.path.join(got, 'skyforge_settings.json'), {'x': 1})
     finally:
         home._writable = keep
     with _env(SKYFORGE_HOME=None):

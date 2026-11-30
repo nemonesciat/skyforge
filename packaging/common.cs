@@ -55,7 +55,25 @@ static class Common
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", Name);
     }
 
-    public static string RunningFile(string root) { return Path.Combine(root, "skyforge_running.json"); }
+    // Where Skyforge keeps its own files (settings, log, running file, backups): its folder, or when that can't be
+    // written (a portable copy in Program Files) %LOCALAPPDATA%\Skyforge: the same rule as app/home.py, so the
+    // launcher and the server agree without telling each other.
+    public static string Home(string root)
+    {
+        try
+        {
+            string probe = Path.Combine(root, ".skyforge-write-test-" + Process.GetCurrentProcess().Id);
+            File.WriteAllText(probe, "x");
+            File.Delete(probe);
+            return root;
+        }
+        catch { }
+        string alt = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Skyforge");
+        try { Directory.CreateDirectory(alt); } catch { }
+        return alt;
+    }
+
+    public static string RunningFile(string root) { return Path.Combine(Home(root), "skyforge_running.json"); }
 
     // The address of a Skyforge that is running from this folder, or null. A busy one counts (its process there and
     // listening on its port): asked with a 2 s limit, a busy Skyforge looked gone (PIN2's "could not start", 2026-11-02)

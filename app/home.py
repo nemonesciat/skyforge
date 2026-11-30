@@ -28,7 +28,12 @@ def _home():
     if _writable(own):
         return own, ''
     base = os.environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), '.local', 'share')
-    return os.path.join(base, 'Skyforge'), own
+    alt = os.path.join(base, 'Skyforge')
+    try:
+        os.makedirs(alt, exist_ok=True)     # (made here: settings, the running file and recovery are written into it
+    except OSError:                         # with no folder made first, and those writes fail quietly)
+        pass
+    return alt, own
 
 
 HOME, MOVED_FROM = _home()

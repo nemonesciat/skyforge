@@ -32,6 +32,7 @@ import home
 import hostos
 import land
 import localize
+import mergein
 import navmesh
 import navgame
 import plugintree
@@ -100,6 +101,9 @@ class Writer:
         self.retitle = {}           # {global CELL: name} likewise
         self.cell_props = {}        # {global CELL: cellprops changes} (the Cell properties card)
         self.loc = None             # (a localized active file: localize.Saving)
+        # (File › Merge another plugin in: the plugins merged at this Save (load-order indexes), every form they have
+        # a record for, and their own forms' new form IDs here: mergein.py)
+        self.merging, self.merged_forms, self.merged_own, self.merge_map = [], set(), {}, {}
 
     # ---------- which files this plugin needs ----------
 
@@ -264,6 +268,10 @@ class Writer:
             if not self._ours(g):
                 self._copy_fields(g, record)
         self.navs = navs
+        try:
+            mergein.plan_need(self, need)
+        except mergein.CantMerge as e:
+            raise CantSave(str(e))
         need.discard(self.ai)
         self.changed, self.new, self.cells, self.worlds, self.persistent_of = changed, new, cells, worlds, persistent_of
         self.places, self.renamed, self.grounds = places, renamed, grounds
@@ -471,13 +479,20 @@ class Writer:
         return bool(entry.get('tel')) or (bool(props['persistent']) if 'persistent' in props else was)
 
     def _ours(self, g):
-        """Whether the record that wins for form g is the active file's own copy (it's in the tree already)."""
-        return self.ai is not None and self.gd.forms[g][0] == self.ai
+        """Whether the record that wins for form g is the active file's own copy (it's in the tree already), or a
+        merged plugin's (copied into the tree before the edits are written)."""
+        return (self.ai is not None and self.gd.forms[g][0] == self.ai) or g in self.merged_forms
 
     # ---------- form IDs as this plugin writes them ----------
 
     def local(self, g):
+        m = self.merge_map.get(g)
+        if m is not None:
+            return m
         o = self._owner(g)
+        if o in self.merging:
+            raise CantSave('%s points at %s, which isn\'t in %s: merging can\'t give it a form ID.'
+                           % (self.name, self.gd.key(g), os.path.basename(self.gd.plugins[o].path)))
         if o == self.ai:
             return (len(self.masters) << 24) | (g & 0xFFFFFF)
         name = self.gd.names[o]
@@ -869,12 +884,24 @@ class Writer:
             self.masters = [tes4.zstr(b) for t, b in old_head if t == 'MAST']
             have = {m.lower() for m in self.masters}
             missing = [gd.plugins[o].path for o in need if gd.names[o] not in have]
-            if missing:
-                raise CantSave('%s would need %s as a master, and Skyforge can\'t add masters to an existing '
-                               'plugin yet. Save these edits in a new plugin instead (File > Data, No Active File).'
-                               % (self.name, ', '.join(os.path.basename(m) for m in missing)))
             hedr = next((b for t, b in old_head if t == 'HEDR'), b'')
             next_id = struct.unpack_from('<I', hedr, 8)[0] if len(hedr) >= 12 else 0x800
+            if missing and self.ai is None:
+                raise CantSave('%s would need %s as a master, and it isn\'t loaded to be given new ones: load it as '
+                               'the active file first.' % (self.name, ', '.join(os.path.basename(m) for m in missing)))
+            try:
+                # (masters it needs now, less the plugins merged into it: every form ID in it re-pointed to match)
+                now = mergein.masters_after(self, self.masters, need)
+                if now is not None:
+                    was, old_own = self.masters, len(self.masters)
+                    self.masters = now
+                    self.master_index = {m.lower(): n for n, m in enumerate(self.masters)}
+                    ids = [r.formid & 0xFFFFFF for r, _p, _g in self.tree.records() if r.formid >> 24 == old_own]
+                    next_id = max([next_id, LIGHT_FIRST] + [x + 1 for x in ids])
+                    next_id = self._merge_next = mergein.allocate(self, len(self.masters) << 24, next_id)
+                    old_head = mergein.remaster(self, old_head, was)
+            except mergein.CantMerge as e:
+                raise CantSave(str(e))
             flags = self.tree.header.flags
             if flags & tes4.LOCALIZED:
                 # (its text comes back from its strings files into the tree, and goes out again at the end with its
@@ -891,6 +918,8 @@ class Writer:
         own = len(self.masters) << 24
         ids = [f & 0xFFFFFF for f in self.byform if f >> 24 == len(self.masters)]
         next_id = max([next_id, LIGHT_FIRST] + [x + 1 for x in ids])
+        if getattr(self, '_merge_next', None) is None:
+            next_id = mergein.allocate(self, own, next_id)
 
         # form IDs for what's new, first: links may point at a door placed in these same edits
         made, self.place_fid, self.world_cell_kids = {}, {}, {}
@@ -927,6 +956,10 @@ class Writer:
             self.nav_fid[ck] = own | next_id
             next_id += 1
         self.made = made
+        try:
+            mergein.write(self, ORDER)              # (the merged plugins' records, before edits that may change them)
+        except mergein.CantMerge as e:
+            raise CantSave(str(e))
 
         # renamed places of the load order: their record with the new editor ID and name
         for g, v in self.renamed:
@@ -1339,12 +1372,13 @@ class Writer:
         seq = self._write_seq()
         voices = self._write_voices() + self._write_game_voices()
         faces = self._write_facegen()
+        merged = mergein.copy_files(self) if self.merging else None
         # (sounds and music brought in from files: copied from the cache where their records name them)
         sounds = _sound.write_files(os.path.dirname(self.path), [e['_sound'] for e in self.edits.records.values()
                                                                  if isinstance(e, dict) and e.get('_sound')], self.warnings)
         return {'path': self.path, 'backup': backup, 'masters': self.masters, 'new': len(self.made),
                 'changed': len(self.changed), 'warnings': self.warnings, 'seq': seq, 'voices': voices,
-                'facegen': faces, 'strings': strings_got, 'sounds': sounds}
+                'facegen': faces, 'strings': strings_got, 'sounds': sounds, 'merged': merged}
 
     # ---------- FaceGen: the head the game draws for a character whose looks changed (the CK's Ctrl+F4) ----------
     facegen_play = False        # (Play here's plugin: what it writes over is kept to put back, nothing goes on the list)

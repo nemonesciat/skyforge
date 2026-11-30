@@ -92,6 +92,7 @@ ACTORS = {'NPC_'}
 views.bind(sys.modules[__name__])          # (views.py: dialogue views, region objects, previews)
 import landserve  # noqa: E402
 landserve.bind(sys.modules[__name__])      # (landserve.py: land generation and shaping)
+import patchserve  # noqa: E402  (File › Make patch, File › Merge another plugin in: bound before main)
 # The Object Window's tree, as the Creation Kit groups records (a subset to start with)
 OBJECT_TREE = [
     ('Actors', [('Actor', 'NPC_'), ('Class', 'CLAS'), ('Faction', 'FACT'), ('Race', 'RACE'), ('Package', 'PACK'),
@@ -1647,7 +1648,7 @@ def save(body):
     if new_mod:
         got['mo2'] = {'mod': os.path.basename(new_mod), 'profile': LOADOUT.title, 'lists_backup': mo2.list_mod(LOADOUT, new_mod, name)}
     NEW_NAME = None
-    loaded = [fname(i) for i in range(len(GD.plugins))]
+    loaded = patchserve.after_save([fname(i) for i in range(len(GD.plugins))], ED)   # (less any plugin merged in)
     if name not in loaded:
         loaded.append(name)
     ED = edits.Edits()
@@ -1801,7 +1802,7 @@ def save_as(body):
         got['warnings'] = list(got.get('warnings') or []) + ['Its scripts weren\'t copied beside it: %s' % e]
     if new_mod:
         got['mo2'] = {'mod': os.path.basename(new_mod), 'profile': LOADOUT.title, 'lists_backup': mo2.list_mod(LOADOUT, new_mod, new)}
-    loaded = [new if fname(i).lower() == low else fname(i) for i in range(len(GD.plugins))]
+    loaded = patchserve.after_save([new if fname(i).lower() == low else fname(i) for i in range(len(GD.plugins))], ED)
     ED = edits.Edits()
     keep_recovery()
     STATE['loading'] = True
@@ -5503,6 +5504,9 @@ def texture_file(path, gd=None):
 GONE = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)    # (the page dropped a request)
 
 
+patchserve.bind(sys.modules[__name__])     # (after changes_list / changes_drop, which it adds to)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *a):
         pass
@@ -5609,6 +5613,8 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 if u.path in views.GET:
                     return self.send(views.GET[u.path](q))
+                if u.path in patchserve.GET:
+                    return self.send(patchserve.GET[u.path](q))
                 if u.path in landserve.GET:
                     try:
                         return self.send(landserve.GET[u.path](q))
@@ -5947,6 +5953,7 @@ class Handler(BaseHTTPRequestHandler):
                             '/api/relationship/add': relationship_add, '/api/relationship/remove': relationship_remove,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 changing.update(views.POST)
+                changing.update(patchserve.POST)
                 if u.path in changing:
                     got = changing[u.path](body)
                     keep_recovery()

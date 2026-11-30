@@ -66,6 +66,7 @@ import land
 import localize
 import prefabs          # (prefabs, static collections, merged meshes: prefabs.py, madeforms.py)
 import madeforms
+import takeapart         # (Take apart: a static collection or merged mesh back into its pieces)
 import nif
 import lodserve
 import outside
@@ -5760,6 +5761,9 @@ class Handler(BaseHTTPRequestHandler):
                 got = prefabs.get(sys.modules[__name__], u.path, q)
                 if got is not None:
                     return self.send(got)
+                got = takeapart.get(sys.modules[__name__], u.path, q)
+                if got is not None:
+                    return self.send(got)
                 if u.path == '/api/actor':
                     if q['key'] not in _actors:
                         try:
@@ -5958,6 +5962,10 @@ class Handler(BaseHTTPRequestHandler):
                 if got is not None:
                     keep_recovery()
                     return self.send(got, code=400 if got.get('error') and got['error'] != 'exists' else 200)
+                got = takeapart.post(sys.modules[__name__], u.path, body)
+                if got is not None:
+                    keep_recovery()
+                    return self.send(got)
                 if u.path == '/api/gamesettings':
                     try:
                         return self.send(gamesettings.write(body))

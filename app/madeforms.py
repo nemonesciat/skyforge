@@ -225,6 +225,13 @@ def make(S, body, kind):
     else:
         dn = {bytes(S.GD.fields(p['base']).get('DNAM', b'')).hex() for p in pcs}
         e['_dnam'] = dn.pop() if len(dn) == 1 and '' not in dn else '0000b44200000000'
+        # (its pieces, so it can be taken apart again: in the edits until Save, and kept per plugin after: takeapart.py)
+        kept = {}
+        for p, r in zip(pcs, rel):
+            kept.setdefault(p['bkey'], []).append([float(v) for v in r['p']] + [p['s']])
+        e['_pieces'] = [[k, v] for k, v in kept.items()]
+        import takeapart
+        takeapart.remember(_stem(S), model, edid, e['_pieces'])
     rkey = S.ED.new_record_key()
     ref = S.ED.new_key()
     changes = {'%' + rkey: e,

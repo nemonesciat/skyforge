@@ -1053,11 +1053,18 @@ def is_marker(btype, edid, model):
             or (btype in ('STAT', 'IDLM', 'TXST') and 'marker' in edid.lower()))
 
 
-def light_of(fid):
+def light_of(fid, rkey=None):
+    """A light's radius, colour and flags as the Render Window draws it, with the unsaved changes to its record (or
+    to the new record rkey made from it) laid over: a changed light shows at once, not only after Save."""
     data = GD.fields(fid).get('DATA', b'')
     if len(data) < 32:
         return None
     _t, radius, r, g, b, _x, flags = struct.unpack_from('<iIBBBBI', data)
+    for ch in (ED.records.get('%' + GD.key(fid)) if ED else None, ED.records.get('%' + rkey) if ED and rkey else None):
+        if ch:
+            radius, r, g, b, flags = (ch.get('DATA.radius', radius), ch.get('DATA.r', r), ch.get('DATA.g', g),
+                                      ch.get('DATA.b', b), ch.get('DATA.flags', flags))
+    flags = int(flags or 0)
     return {'radius': radius, 'color': [r, g, b], 'off': bool(flags & 0x20), 'negative': bool(flags & 0x4)}
 
 
@@ -1149,6 +1156,8 @@ def cell_things(fid):
             t = thing(key, _base_fid(e['base']) if e.get('base') else r['base'], e['p'], e['s'], 'removed' if e.get('removed') else 'moved', leads, ckey)
             if e.get('base', '').startswith('+R'):       # (replaced by a new record: named as itself)
                 t.update(bkey=e['base'], base=ED.records['%' + e['base']]['EDID'], name=_rec_name(_rfid(e['base'])))
+                if t.get('light'):
+                    t['light'] = light_of(_base_fid(e['base']), e['base'])
             out.append(t)
         else:
             out.append(thing(key, r['base'], list(r['pos']) + list(r['rot']), r['scale'], '', r['leads'], ckey))
@@ -3032,6 +3041,226 @@ def relationship_add(body):
          'DATA.child': child, 'DATA.rank': rank, 'DATA.flags': 0x80 if body.get('secret') else 0, 'DATA.assoc': assoc}
     ED.apply('Relationship: %s and %s' % (_rec_name(_rfid(parent)), _rec_name(_rfid(child))), {'%' + key: e})
     return {'edits': ED.summary(), 'key': key}
+
+
+# ---------- Player home (right-click in an interior › Make it a player home…) ----------
+# As the game's own houses are (measured over Breezehome, Honeyside, Proudspire, Vlindrel Hall, Hjerim, 30 Nov 2026):
+# the encounter zone NoResetZone (never resets: what's left there stays); a location of its own with LocTypeDwelling,
+# LocTypeHouse and LocTypePlayerHouse (spouses move to such a place; the game's lines about the player's house look for
+# it), inside the location the cell had; the cell Public (no trespassing) with no owner; the player's bed owned by
+# PlayerBedOwnership (the bed of the player and a spouse), a housecarl's by PlayerHousecarlFaction; the doors leading
+# out owned by PlayerFaction (their locks are the player's).
+HOME = {'zone': 'Skyrim.esm:0F90B1', 'like': 'Skyrim.esm:01F86F', 'bed': 'PlayerBedOwnership',
+        'housecarl': 'PlayerHousecarlFaction', 'doors': 'PlayerFaction',
+        'keywords': ('LocTypeDwelling', 'LocTypeHouse', 'LocTypePlayerHouse')}
+PUBLIC_AREA = 0x20
+
+
+def _by_edid(edid, rtype=None):
+    for fid in _edid_all().get(edid.lower(), ()):
+        if rtype is None or GD.forms[fid][1].tag == rtype:
+            return GD.key(fid)
+    return None
+
+
+def _home_things(ck):
+    things = cell(ck)['things'] if ck.startswith('+C') else cell_things(GD.from_key(ck))
+    return [t for t in things if t.get('state') != 'removed']
+
+
+def _beds(things):
+    """The beds placed here, biggest first (a double before a single, a child's bed last; bedrolls left out)."""
+    out = []
+    for t in things:
+        e = (t.get('base') or '').lower()
+        if t.get('type') != 'FURN' or 'bed' not in e or 'bedroll' in e:
+            continue
+        ob = _obnd(t.get('bkey')) if t.get('bkey') else None
+        area = abs((ob[3] - ob[0]) * (ob[4] - ob[1])) if ob else 0
+        out.append((('child' in e), -area, t['key'], t))
+    return [x[3] for x in sorted(out, key=lambda x: x[:3])]
+
+
+def home_info(ck):
+    """{cell, name, home (it is one already), location, beds: [[key, name]], doors, respawns: [names of containers that
+    respawn: what's put in them can go]}."""
+    if not (ck.startswith('+C') or GD.from_key(ck) in GD.interiors):
+        raise ValueError('A player home is an interior: open one.')
+    cp = cellprops.current(GD, ED, ck)
+    loc = cp.get('location')
+    kws = set()
+    if loc:
+        try:
+            kws = {(k[0] if isinstance(k, list) else k) for k in (_plain_of(loc).get('KWDA') or [])}
+        except (KeyError, ValueError):
+            pass
+    ph = _by_edid('LocTypePlayerHouse', 'KYWD')
+    things = _home_things(ck)
+    respawns = []
+    for t in things:
+        if t.get('type') == 'CONT' and t.get('bkey'):
+            try:
+                i, rec = GD.forms[_base_fid(t['bkey'])]
+                d = GD.plugins[i].fields(rec).get('DATA', b'\0')
+                if d[0] & 2:
+                    respawns.append(t.get('name') or t.get('base'))
+            except (KeyError, ValueError):
+                pass
+    name = ED.places[ck].get('name') if ck.startswith('+C') else (ED.cellinfo.get('@' + ck) or {}).get('name', GD.name(GD.from_key(ck)))
+    return {'cell': ck, 'name': name or '', 'home': bool(ph and ph in kws and cp.get('zone') == HOME['zone']),
+            'location': [loc, _label(loc)] if loc else None, 'zone': cp.get('zone'),
+            'beds': [[t['key'], t.get('name') or t.get('base')] for t in _beds(things)],
+            'doors': sum(1 for t in things if t.get('door')), 'respawns': sorted(set(respawns))}
+
+
+def home_make(body):
+    """{cell, housecarl (a second bed for a housecarl), name}: the cell made a player home as the game's are. One Undo."""
+    ck = body['cell']
+    info = home_info(ck)
+    name = (body.get('name') or info['name'] or 'Home').strip()
+    label = 'Player home: %s' % name
+    start = len(ED.undo)
+    cp = cellprops.current(GD, ED, ck)
+    # (a location of its own, inside the one the cell had, unless it has a player house location already)
+    loc = cp.get('location')
+    ph = _by_edid('LocTypePlayerHouse', 'KYWD')
+    kws = set()
+    if loc:
+        try:
+            kws = {(k[0] if isinstance(k, list) else k) for k in (_plain_of(loc).get('KWDA') or [])}
+        except (KeyError, ValueError):
+            pass
+    if ph not in kws:
+        stem = re.sub(r'[^A-Za-z0-9]', '', name)[:40] or 'Home'
+        edid, n = stem + 'Location', 1
+        while _edid_taken(edid):
+            n += 1
+            edid = '%sLocation%d' % (stem, n)
+        key = ED.new_record_key()
+        e = {'_from': HOME['like'], '_type': 'LCTN', 'EDID': edid, '_only': ['EDID', 'FULL', 'KWDA'] + (['PNAM'] if loc else []),
+             'FULL': name, 'KWDA': [k for k in (_by_edid(w, 'KYWD') for w in HOME['keywords']) if k]}
+        if loc:
+            e['PNAM'] = loc
+        ED.apply(label, {'%' + key: e})
+        loc = key
+    props = {'zone': HOME['zone'], 'location': loc, 'flags': (cp.get('flags') or 0) | PUBLIC_AREA}
+    if cp.get('owner'):
+        props['owner'] = None
+    cellprops.set_props(GD, ED, {'id': ck, 'props': props}, lambda *a: None)
+    # (the player's bed; a housecarl's when asked and there's another; the doors out)
+    beds = _beds(_home_things(ck))
+    own = []
+    if beds:
+        own.append((beds[0]['key'], _by_edid(HOME['bed'], 'FACT')))
+    if body.get('housecarl') and len(beds) > 1:
+        own.append((beds[1]['key'], _by_edid(HOME['housecarl'], 'FACT')))
+    for t in _home_things(ck):
+        if t.get('door'):
+            own.append((t['key'], _by_edid(HOME['doors'], 'FACT')))
+    for k, fac in own:
+        if fac:
+            ref_props_set({'key': k, 'set': {'owner': {'owner': fac, 'rank': None}}})
+    if len(ED.undo) - start > 1:
+        ED.merge_last(len(ED.undo) - start, label)
+    return {'edits': ED.summary(), 'home': home_info(ck), 'bed': beds[0]['key'] if beds else None,
+            'doors': sum(1 for k, f in own if f and f == _by_edid(HOME['doors'], 'FACT'))}
+
+
+# ---------- Companions (right-click a person › Companion…): follower, spouse, friend of the player ----------
+# As the game's own followers and spouses are made (measured from its records, 30 Nov 2026): the generic "Follow me.
+# I need your help." line asks PotentialFollowerFaction (the game's followers rank 0, CurrentFollowerFaction -1),
+# not a Hireling, a voice in VoicesFollowerAll and GetRelationshipRank with the player >= 1 (Friend); marriage asks
+# PotentialMarriageFaction, a voice in VoicesMarriageAll and the same friendship. The game's followers behave alike:
+# aggressive, brave, no crimes, helps allies (Uthgerd, Faendal, Jenassa...).
+COMPANION = {'follower': ('Skyrim.esm:05C84D', 0), 'current': ('Skyrim.esm:05C84E', -1),
+             'spouse': ('Skyrim.esm:019809', 0), 'voices_follower': 'Skyrim.esm:0C78E7',
+             'voices_spouse': 'Skyrim.esm:047A00', 'player': 'Skyrim.esm:000007'}
+FOLLOWER_AI = {'AIDT.aggression': 1, 'AIDT.confidence': 3, 'AIDT.morality': 3, 'AIDT.assistance': 1}
+
+
+def _plain_of(key):
+    return {p['path']: p['value'] for p in record_plain(key if key.startswith('+R') else GD.from_key(key))}
+
+
+def _flst_keys(key):
+    """The forms in a form list, as keys."""
+    try:
+        got = _plain_of(key).get('LNAM') or []
+    except (KeyError, ValueError):
+        return []
+    return [v[0] if isinstance(v, list) else v for v in got]
+
+
+def companion_get(npc):
+    """{follower, spouse, friend: the player's relationship (rank name) or None, voice: [key, name], voice_ok:
+    {follower, spouse}, voices: {follower, spouse: [[key, name]] of this person's sex}, behaves (as the game's
+    followers), unique}."""
+    npc = _npc_key(npc)
+    p = _plain_of(npc)
+    facs = {r['faction'][0]: r['rank'] for r in p.get('SNAM') or []}
+    voice = p.get('VTCK') or ['', '']
+    voice = voice[0] if isinstance(voice, list) else voice
+    female = bool((p.get('ACBS.flags') or 0) & 1)
+    rel = next((r for r in relationships(npc)['relationships'] if r['other'][0] == COMPANION['player']), None)
+
+    def voices(lst):
+        out = []
+        for k in _flst_keys(COMPANION[lst]):
+            e = _edid_of(k)
+            if e.lower().startswith('female') == female:
+                out.append([k, e])
+        return sorted(out, key=lambda v: v[1])
+    vf, vs = voices('voices_follower'), voices('voices_spouse')
+    return {'npc': npc, 'name': _rec_name(_rfid(npc)), 'follower': COMPANION['follower'][0] in facs,
+            'spouse': COMPANION['spouse'][0] in facs,
+            'friend': rel['rank_name'] if rel and rel['rank'] <= 3 else None,
+            'friend_key': rel['key'] if rel else None,
+            'voice': [voice, _edid_of(voice) if voice else ''],
+            'voice_ok': {'follower': any(v[0] == voice for v in vf), 'spouse': any(v[0] == voice for v in vs)},
+            'voices': {'follower': vf, 'spouse': vs},
+            'behaves': all(p.get(k) == v for k, v in FOLLOWER_AI.items()),
+            'unique': bool((p.get('ACBS.flags') or 0) & 0x20)}
+
+
+def companion_set(body):
+    """{npc, follower, spouse, voice (a voice type key, or none to keep), behave (the game's followers' behaviour)}:
+    the person made (or no longer) a follower / someone to marry, as the game's own are; made the player's friend
+    when either is on and they aren't one yet. One Undo."""
+    npc = _npc_key(body['npc'])
+    now = companion_get(npc)
+    p = _plain_of(npc)
+    rows = [dict({'faction': r['faction'][0], 'rank': r['rank']}, **({'_n': r['_n']} if '_n' in r else {}))
+            for r in p.get('SNAM') or []]
+    keep = {COMPANION['follower'][0], COMPANION['current'][0], COMPANION['spouse'][0]}
+    rows = [r for r in rows if r['faction'] not in keep or
+            (r['faction'] == COMPANION['spouse'][0] and body.get('spouse')) or
+            (r['faction'] != COMPANION['spouse'][0] and body.get('follower'))]
+    have = {r['faction'] for r in rows}
+    if body.get('follower'):
+        for k in ('follower', 'current'):
+            if COMPANION[k][0] not in have:
+                rows.append({'faction': COMPANION[k][0], 'rank': COMPANION[k][1]})
+    if body.get('spouse') and COMPANION['spouse'][0] not in have:
+        rows.append({'faction': COMPANION['spouse'][0], 'rank': COMPANION['spouse'][1]})
+    ch = {'SNAM': rows}
+    if body.get('voice'):
+        if _rec_type(body['voice']) != 'VTYP':
+            raise ValueError('A voice is a Voice Type record.')
+        ch['VTCK'] = body['voice']
+    if body.get('behave'):
+        ch.update(FOLLOWER_AI)
+    who = now['name'] or npc
+    label = 'Companion: %s' % who
+    start = len(ED.undo)
+    record_edit({'key': npc, 'set': ch, 'label': label})
+    if (body.get('follower') or body.get('spouse')) and not now['friend']:
+        if now['friend_key']:           # (an acquaintance or worse already: raised to Friend, not a second one made)
+            record_edit({'key': now['friend_key'], 'set': {'DATA.rank': 3}, 'label': label})
+        else:
+            relationship_add({'npc': npc, 'other': COMPANION['player'], 'rank': 3})     # (Friend: rank 1 in game terms)
+    if len(ED.undo) - start > 1:
+        ED.merge_last(len(ED.undo) - start, label)
+    return {'edits': ED.summary(), 'companion': companion_get(npc)}
 
 
 def relationship_remove(body):
@@ -5852,6 +6081,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(game_settings())
                 if u.path == '/api/relationships':
                     return self.send(relationships(q['npc']))
+                if u.path == '/api/companion':
+                    return self.send(companion_get(q['npc']))
+                if u.path == '/api/home':
+                    return self.send(home_info(q['cell']))
                 if u.path == '/api/perk/trees':
                     return self.send(skill_trees_of(q['key']))
                 if u.path == '/api/perk/entrypoints':
@@ -6114,7 +6347,7 @@ class Handler(BaseHTTPRequestHandler):
                             '/api/cell/props': cell_props_set, '/api/room': room_set,
                             '/api/replace': lambda b: useinfo.replace_apply(sys.modules[__name__], b),
                             '/api/replace/text': lambda b: useinfo.text_apply(sys.modules[__name__], b),
-                            '/api/relationship/add': relationship_add, '/api/relationship/remove': relationship_remove,
+                            '/api/relationship/add': relationship_add, '/api/companion': companion_set, '/api/home': home_make, '/api/relationship/remove': relationship_remove,
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 changing.update(views.POST)
                 changing.update(patchserve.POST)

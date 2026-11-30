@@ -12,6 +12,10 @@
   pelts and candles on the walls. Pick the kind and how full; it's one Undo. **Furnish again** tries another.
   The first time, Skyforge learns from the game's own interiors (**Tools › Learn from the game**, a few minutes,
   in the background).
+- **Make it a player home…** (right-click in an interior › Tools, or the Tools menu): as the game's houses are.
+  It never resets, so what the player leaves stays; it gets a location of its own marked a player house (spouses can
+  move there); it's public with no owner; the biggest bed is the player's (a second for a housecarl if you like) and
+  the doors out are the player's. One Undo.
 - **New dungeon…** (World menu, right-click › Tools, or Ctrl+Shift+U): a new interior with rooms joined by halls,
   built from a kit's own pieces the way the game puts them together, with an entrance door and lights. Pick the
   kit (**Nordic tomb**, **Imperial fort**), small or big rooms where the kit has both, and the size. It opens at

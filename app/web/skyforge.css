@@ -1146,3 +1146,20 @@ table.ver td.win{font-weight:600}
 .tw-ck{display:flex;align-items:center;gap:4px;margin-right:10px;white-space:nowrap}
 .pop-dlg{display:flex;flex-direction:column;gap:10px}
 .pop-what{font-weight:400;line-height:1.4;flex:1;min-width:0}
+/* Companion tab (companion.js): follower, can marry, behaviour, voice */
+.cmp{display:flex;flex-direction:column;gap:8px;padding:10px 12px;max-width:520px}
+.cmp-row{display:flex;align-items:center;gap:8px;cursor:pointer}
+.cmp-voice{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.cmp-voice select{min-width:200px}
+.cmp-l{color:var(--muted);width:104px}
+.cmp-warn{flex-basis:100%;color:var(--muted);font-size:12px}
+.cmp-note{color:var(--muted);font-size:12px}
+.cmp-b{display:flex;gap:8px;margin-top:4px}
+/* Make it a player home (home.js) */
+.home-d{display:flex;flex-direction:column;gap:8px}
+.home-r{display:flex;align-items:center;gap:8px}
+.home-r span{width:60px;color:var(--muted)}
+.home-r input{flex:1}
+.home-c{display:flex;align-items:center;gap:8px;cursor:pointer}
+.home-l{margin:2px 0 0 18px;padding:0;color:var(--muted);font-size:12.5px;line-height:1.55}
+.home-n{color:var(--muted);font-size:12px}

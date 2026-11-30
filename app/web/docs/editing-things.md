@@ -29,6 +29,10 @@
 - **Back to the game's own** takes a record's changes away.
 - Changing a character's race or sex: Save makes their face again for the game, as the Creation Kit's Export
   FaceGen does.
+- **Companion…** (right-click a person, or the character sheet's **Companion** tab): **Follower** and **Can marry**
+  make them one the way the game makes its own: its follower and marriage factions, the player's friendship (the
+  game's lines ask for it), the game's followers' behaviour, and a voice those lines take (offered when theirs
+  isn't: their own recorded lines then play silent). One Undo. **Relationships** beside it: lovers, family, rivals.
 - **Scenes**: open one (a SCEN) and its **Scene** field lists the actors (the quest's aliases), then each phase
   with what happens in it: who **says** which line, who **does** a package, a **timer**. **+ Line** searches for
   the topic, **+ Package** for the package; the arrow opens the rest (phases it runs over, mood, who they look at,

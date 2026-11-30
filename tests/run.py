@@ -2199,6 +2199,110 @@ def test_owner_path():
         p.close()
 
 
+def test_player_home():
+    """Make it a player home, as the game's houses are: Alvor's house gets the NoResetZone, a location
+    of its own (LocTypeDwelling / House / PlayerHouse, inside the one it had), Public and no owner; its biggest bed
+    owned by PlayerBedOwnership, a second by PlayerHousecarlFaction, the doors out by PlayerFaction; one Undo. Saved,
+    the CELL points at the new LCTN, which has the keywords."""
+    import tempfile
+    import cellprops
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    ck = g.key(next(c for c in g.interiors if g.edid(c) == 'RiverwoodAlvorsHouse'))
+    was = cellprops.current(g, server.ED, ck)
+    info = server.home_info(ck)
+    assert not info['home'] and len(info['beds']) >= 2 and info['doors'] >= 1, info
+    r = server.home_make({'cell': ck, 'housecarl': True, 'name': 'Riverwood House'})
+    h = r['home']
+    assert h['home'] and h['zone'] == server.HOME['zone'], h
+    cp = cellprops.current(g, server.ED, ck)
+    loc = cp['location']
+    assert loc.startswith('+R') and cp['flags'] & server.PUBLIC_AREA and not cp.get('owner')
+    lp = server._plain_of(loc)
+    kws = {server._edid_of(k[0] if isinstance(k, list) else k) for k in lp['KWDA']}
+    assert kws == set(server.HOME['keywords']) and lp['FULL'] == 'Riverwood House', lp
+    if was.get('location'):
+        assert (lp['PNAM'][0] if isinstance(lp['PNAM'], list) else lp['PNAM']) == was['location']
+    owners = {}
+    for t in server._home_things(ck):
+        o = ((server._ref_state(t['key']).get('props') or {}).get('owner') or {}).get('owner')
+        if o:
+            owners.setdefault(server._edid_of(o), []).append(t)
+    assert len(owners.get('PlayerBedOwnership', [])) == 1 and len(owners.get('PlayerHousecarlFaction', [])) == 1, owners.keys()
+    assert all(t.get('door') for t in owners.get('PlayerFaction', [])) and owners.get('PlayerFaction')
+    assert server.ED.summary()['undo'] == 'Player home: Riverwood House'
+    server.ED.do_undo()
+    assert not server.home_info(ck)['home'] and not any(k.startswith('%+R') for k in server.ED.records), 'one Undo'
+    server.ED.do_redo()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    espwrite.Writer(g, server.ED, 'Home.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Home.esp')])
+    try:
+        server.GD, server.ED = g2, edits.Edits()
+        h2 = server.home_info(ck)
+        assert h2['home'] and h2['location'][1] == 'Riverwood House', h2
+    finally:
+        for p in g2.plugins:
+            p.close()
+    print('    %s: a home (%d beds, %d doors; %d containers respawn: %s)' % (g.edid(g.from_key(ck)), len(info['beds']),
+          info['doors'], len(info['respawns']), ', '.join(info['respawns'][:4])))
+
+
+def test_companion():
+    """Companion… as the game makes its followers and spouses: Belethor isn't one; made a follower he's in
+    PotentialFollowerFaction (0) and CurrentFollowerFaction (-1), behaves as the game's followers, his voice is one
+    the follower lines take, and he's the player's friend (a new RELA, rank Friend) - all one Undo; made someone to
+    marry as well, PotentialMarriageFaction; neither again: the factions go, his other factions stay. Saved, the
+    plugin holds the NPC_ with those factions and the relationship."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    bel = g.key(next(f for f in g.forms if g.edid(f) == 'Belethor'))
+    c = server.companion_get(bel)
+    assert not c['follower'] and not c['spouse'] and not c['friend'] and c['voices']['follower'], c
+    others = [r['faction'][0] for r in server._plain_of(bel)['SNAM']]
+    voice = c['voice'][0] if c['voice_ok']['follower'] else c['voices']['follower'][0][0]
+    r = server.companion_set({'npc': bel, 'follower': True, 'behave': True, 'voice': voice})
+    c = r['companion']
+    assert c['follower'] and c['friend'] == 'Friend' and c['behaves'] and c['voice_ok']['follower'], c
+    facs = {x['faction'][0]: x['rank'] for x in server._plain_of(bel)['SNAM']}
+    assert facs['Skyrim.esm:05C84D'] == 0 and facs['Skyrim.esm:05C84E'] == -1 and all(o in facs for o in others)
+    assert server.ED.summary()['undo'] == 'Companion: Belethor'
+    server.ED.do_undo()
+    assert not server.companion_get(bel)['follower'] and not server.companion_get(bel)['friend'], 'one Undo'
+    server.ED.do_redo()
+    server.companion_set({'npc': bel, 'follower': True, 'spouse': True})
+    c = server.companion_get(bel)
+    assert c['spouse'] and c['follower'] and c['friend'] == 'Friend'
+    assert len([x for x in server.relationships(bel)['relationships'] if x['other'][0] == 'Skyrim.esm:000007']) == 1
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    espwrite.Writer(g, server.ED, 'Companion.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Companion.esp')])
+    try:
+        server.GD, server.ED = g2, edits.Edits()
+        c2 = server.companion_get(bel)
+        assert c2['follower'] and c2['spouse'] and c2['friend'] == 'Friend', c2
+        server.companion_set({'npc': bel})
+        c3 = server.companion_get(bel)
+        assert not c3['follower'] and not c3['spouse']
+        facs = {x['faction'][0] for x in server._plain_of(bel)['SNAM']}
+        assert all(o in facs for o in others)
+    finally:
+        for p in g2.plugins:
+            p.close()
+    print('    Belethor: follower and spouse, voice %s, friend of the player; saved and read back' % c['voice'][1])
+
+
 def test_script_autofill():
     """Auto-fill (the CK's Auto-Fill All): each Object property not set gets the record whose editor ID is its name
     when its type takes that kind (MQ101 as a Quest; Gold001 as a MiscObject, not as a Quest); one set already and

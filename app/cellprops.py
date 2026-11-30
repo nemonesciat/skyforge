@@ -248,13 +248,30 @@ def stored(ed, key):
     return dict((ed.cellinfo.get('@' + key) or {}).get('props') or {})
 
 
+NEW_TOP = 0xFE     # (a new record not saved yet: '+R000801', the server's stand-in form ID FE000801)
+
+
+def rec_fid(gd, k):
+    """A record key as a form ID: the load order's, or a new record's stand-in."""
+    return (NEW_TOP << 24) | int(k[2:], 16) if k.startswith('+R') else gd.from_key(k)
+
+
+def rec_key(gd, v):
+    """A form ID back as a key: '+R…' for a new record's stand-in."""
+    if not v:
+        return None
+    if v >> 24 == NEW_TOP:
+        return '+R%06X' % (v & 0xFFFFFF)
+    return gd.key(v) if v in gd.forms else '%08X' % v
+
+
 def current(gd, ed, key):
     """The cell's properties as they are now: the load order's, unsaved changes laid over."""
-    to_key = lambda v: gd.key(v) if v and v in gd.forms else (None if not v else '%08X' % v)
+    to_key = lambda v: rec_key(gd, v)
     fields = base_fields(gd, ed, key)
     ch = stored(ed, key)
     if ch:
-        fields = apply(fields, ch, lambda k: gd.from_key(k) if k else 0)
+        fields = apply(fields, ch, lambda k: rec_fid(gd, k) if k else 0)
     return decode(fields, to_key)
 
 
@@ -294,7 +311,11 @@ def set_props(gd, ed, body, edid_ok):
         elif k not in now and k not in ('flags',):
             raise ValueError('No cell property %s' % k)
         if k in FORMS.values() and v:
-            gd.from_key(v)                                  # (a real record)
+            if str(v).startswith('+R'):
+                if '%' + v not in ed.records:               # (a new record, made before Save)
+                    raise ValueError('%s isn\'t a record here.' % v)
+            else:
+                gd.from_key(v)                              # (a real record)
         ch[k] = v
     # (a value set back to the load order's is no change any more; nothing changed at all is no Undo step)
     base = decode(base_fields(gd, ed, key), lambda v: gd.key(v) if v and v in gd.forms else (None if not v else '%08X' % v))

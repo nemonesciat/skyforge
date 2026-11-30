@@ -105,6 +105,7 @@ function recordPlain(box, r){
     if (got.edits) showEdits(got.edits);
     r.plain = got.plain; r.changed = true;
     if (r.type === 'NPC_' && ('HCLF' in set || 'RNAM' in set) && typeof redrawActors === 'function') redrawActors(r.key);   // (hair tinted anew)
+    if (r.type === 'LIGH' && S.openCell) refresh();     // (the lights placed from it drawn as changed, not only after Save)
     draw();
   };
   const draw = () => {

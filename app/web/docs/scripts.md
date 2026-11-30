@@ -23,6 +23,9 @@ Papyrus scripts, kept where the Creation Kit keeps them. **View › Scripts** or
   has a **Scripts** card.
 - **Add a script by name**; its properties are listed from its source (dimmed until set). Type a number or text,
   tick a box, or pin a record picked in the Object Window (or the thing selected in the Render Window).
+- **Auto-fill** (on the card while a property isn't set): each one gets the record whose editor ID is its name,
+  when its type takes that kind, as the Creation Kit's Auto-Fill All. Name your properties like the records they
+  hold (`MQ101`, `Gold001`) and one click fills them.
 - Each change is one Undo; clearing a value leaves the script's own default. Save writes it into your plugin.
 - Scripts with dialogue, package or scene fragments are shown but can't be changed yet.
 

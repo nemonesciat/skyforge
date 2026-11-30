@@ -1,6 +1,10 @@
 # Getting around
 
 - **Right-drag** to look round; **W A S D** to fly, **Q E** down and up. Double-tap and hold a key to sprint.
+- **C**: the free camera, as in the game. The mouse looks round with no button held, **W A S D Q E** fly, the
+  **wheel** sets the speed as you go, **Shift** is faster, a click selects what's under the cross. **V** switches
+  going through walls (or stopping at walls, floors and the ground and sliding along them). **C** or **Esc** gives
+  the mouse back. With **F11** it fills the window. View › Camera has both.
 - **Wheel** moves forward and back.
 - **F** flies to what's selected. **Alt+←** goes back to the last place.
 - **Ctrl+K** opens a place by name; **Ctrl+M** the world map (click to go there).

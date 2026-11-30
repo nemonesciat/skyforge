@@ -55,11 +55,12 @@ const MENU_GROUPS = {
   View: {
     groups: {
       'Layout': ['Left dock', 'Right dock', 'Reset layout'],
+      'Camera': ['Free camera', 'Free camera through walls', null, 'Mouse'],
       'Show': ['Markers', 'Room bounds', 'The game\'s lights', 'Deleted references', 'Effects (smoke, fire, sparks)', 'Navmesh',
         'Draw calls', null, 'Show hidden things'],
     },
     order: ['Panels', ...MENU_TO_VIEW, null, 'Full view', 'Back to the start of this place', 'Layout', null,
-      'Show', 'Mouse', 'Snapping', null, 'Theme'],
+      'Show', 'Camera', 'Snapping', null, 'Theme'],
   },
   File: {
     groups: {

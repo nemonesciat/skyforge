@@ -1163,3 +1163,9 @@ table.ver td.win{font-weight:600}
 .home-c{display:flex;align-items:center;gap:8px;cursor:pointer}
 .home-l{margin:2px 0 0 18px;padding:0;color:var(--muted);font-size:12.5px;line-height:1.55}
 .home-n{color:var(--muted);font-size:12px}
+/* Free camera (freecam.js): the cross in the middle and the line saying how it flies */
+.fc-cross{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;pointer-events:none;z-index:4}
+.fc-cross::before,.fc-cross::after{content:"";position:absolute;background:#fff;box-shadow:0 0 2px #000}
+.fc-cross::before{left:6px;top:0;width:2px;height:14px}
+.fc-cross::after{top:6px;left:0;height:2px;width:14px}
+.fc-note{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);padding:4px 10px;border-radius:var(--r);background:#000a;color:#fff;font-size:12px;pointer-events:none;z-index:4;white-space:nowrap}

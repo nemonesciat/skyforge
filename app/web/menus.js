@@ -37,16 +37,60 @@ function menusSplit(){
   }
   // (the panels' openers at the top of View, then a line)
   const moved = MENU_TO_VIEW.map(take).filter(Boolean);
-  if (moved.length){
-    const at = view[1].findIndex(x => x && x.label === 'Panels');
-    view[1].splice(at >= 0 ? at + 1 : 0, 0, ...moved, sep);
-  }
+  if (moved.length) view[1].push(...moved);           // (viewGroup puts them in their place)
   // (no line at the top or bottom of World, nor two in a row, after the moves; in place: other scripts keep this
   // very list and add to it later)
   const w = world[1];
   for (let i = w.length - 1; i >= 0; i--)
     if (w[i] && w[i].sep && (i === 0 || i === w.length - 1 || (w[i - 1] && w[i - 1].sep))) w.splice(i, 1);
+  viewGroup();
   menusRedraw();
+}
+
+// (View short, the owner, 30 Nov 2026: "you cant let this shit get too long": the docks under Layout ›, what the
+// Render Window draws under Show ›; the panels' openers stay at the top, one click away. Anything not named here
+// keeps its place after these.)
+const VIEW_GROUPS = {
+  'Layout': ['Left dock', 'Right dock', 'Reset layout'],
+  'Show': ['Markers', 'Room bounds', 'The game\'s lights', 'Deleted references', 'Effects (smoke, fire, sparks)', 'Navmesh',
+    'Draw calls', null, 'Show hidden things'],
+};
+const VIEW_ORDER = ['Panels', ...MENU_TO_VIEW, null, 'Full view', 'Back to the start of this place', 'Layout', null,
+  'Show', 'Mouse', 'Snapping', null, 'Theme'];
+const VIEW_SUBS = {};
+function viewGroup(){
+  const view = MENUS.find(m => m[0] === 'View');
+  if (!view) return;
+  const v = view[1], name = x => x && typeof x.label === 'string' ? x.label : null;
+  for (const [g, labels] of Object.entries(VIEW_GROUPS)){
+    const grp = VIEW_SUBS[g] || (VIEW_SUBS[g] = {label: g, items: [], sub: () => grp.items});
+    const got = new Map(grp.items.filter(x => !x.sep).map(x => [x.label, x]));
+    for (const l of labels){
+      if (l === null) continue;
+      const i = v.findIndex(x => name(x) === l);
+      if (i >= 0 && !got.has(l)) got.set(l, v.splice(i, 1)[0]);
+    }
+    // (in the order named, a line where one is asked for between items that are there)
+    grp.items = [];
+    for (const l of labels){
+      if (l === null){ if (grp.items.length && !grp.items[grp.items.length - 1].sep) grp.items.push(sep); continue; }
+      if (got.has(l)) grp.items.push(got.get(l));
+    }
+    for (const [l, it] of got) if (!labels.includes(l)) grp.items.push(it);
+    if (grp.items.length && grp.items[grp.items.length - 1].sep) grp.items.pop();
+  }
+  // (View again in its order, in place: other scripts hold this very list)
+  const rest = v.filter(x => x && !x.sep && !VIEW_ORDER.includes(name(x)) && !VIEW_SUBS[name(x)]);
+  const byName = new Map(v.filter(x => name(x)).map(x => [name(x), x]));
+  for (const g of Object.keys(VIEW_SUBS)) if (VIEW_SUBS[g].items.length) byName.set(g, VIEW_SUBS[g]);
+  const out = [];
+  for (const l of VIEW_ORDER){
+    if (l === null){ if (out.length && !out[out.length - 1].sep) out.push(sep); continue; }
+    if (byName.has(l)) out.push(byName.get(l));
+  }
+  if (rest.length){ if (out.length && !out[out.length - 1].sep) out.push(sep); out.push(...rest); }
+  while (out.length && out[out.length - 1].sep) out.pop();
+  v.splice(0, v.length, ...out);
 }
 
 // (the menu bar's buttons again, for the menus as they now are: index i opens MENUS[i])

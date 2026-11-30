@@ -1006,3 +1006,26 @@ table.ver td.win{font-weight:600}
 .furn-own.on{color:var(--accent)}
 .furn-x{padding:4px 6px}
 .furn-hint{font-style:normal;font-size:12px;color:var(--muted)}
+/* File › Update an old mod… (oldmod.js): one fixed box; the form, the progress and the result card take turns in it */
+.omd{height:430px;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+.omd .fld{margin-bottom:0}
+.omd-found{display:flex;flex-wrap:wrap;gap:5px;align-items:center;max-height:58px;overflow:auto;flex:none}
+.omd-found>.note{margin-right:4px}
+.omd-chip{padding:2px 9px;font-size:12px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.omd-look{min-height:38px;flex:none;line-height:1.5}
+.omd-zip{display:flex;align-items:center;gap:6px;font-size:12.5px;flex:none}
+.omd-run{display:none;align-items:center;gap:10px;flex:none}
+.omd.running .omd-run{display:flex}
+.omd-bar{flex:none;width:200px;height:7px;border-radius:4px;background:var(--bg);border:1px solid var(--line2);overflow:hidden}
+.omd-bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+.omd-what{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.omd-stop{flex:none;padding:2px 10px}
+.omd-card{flex:1 1 auto;min-height:0;overflow:auto}
+.omd.carded>.fld,.omd.carded>.omd-found,.omd.carded>.omd-look,.omd.carded>.omd-zip{display:none}
+.omd-foot{flex:none;margin:0}
+.omd-rt{margin-bottom:8px;display:flex;align-items:center;gap:6px}
+.omd-res .kv{margin-bottom:8px}
+.omd-list{margin:4px 0;font-size:12px} .omd-list summary{cursor:pointer;color:var(--accent2)}
+.omd-list>div{padding:1px 0 1px 14px;overflow-wrap:anywhere}
+.omd-notes{margin:8px 0;padding-left:18px;font-size:12px;color:var(--muted)} .omd-notes li{margin-bottom:3px}
+.omd-acts{display:flex;gap:8px;margin-top:6px}

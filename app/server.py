@@ -69,6 +69,7 @@ import refinfo
 import cellprops
 import rooms
 import tes4
+import updatemod
 from version import VERSION
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web')
@@ -406,6 +407,90 @@ def survey_data():
         _SURVEY['data'] = survey.cached(GD, folder, _survey_skip())
         _SURVEY['name'] = name if _SURVEY['data'] is not None else None
     return _SURVEY['data']
+
+
+# ---------- Update an old mod (updatemod.py): its own low-priority process, like the survey; no game needed ----------
+_OLDMOD = {'proc': None, 'last': None}
+
+
+def _oldmod_files():
+    folder = os.path.join(home.HOME, 'cache')
+    return folder, os.path.join(folder, 'oldmod-job.json'), os.path.join(folder, 'oldmod-status.json')
+
+
+def _oldmod_out():
+    return os.path.join(home.HOME, 'updated')
+
+
+def oldmod_status():
+    """{state: none | running | done | error, done, total, what, report}: the last update asked for in this run."""
+    p = _OLDMOD['proc']
+    if p is None:
+        return {'state': 'none'}
+    try:
+        with open(_oldmod_files()[2], encoding='utf-8') as fh:
+            st = json.load(fh)
+    except (OSError, ValueError):             # (caught mid-write, or not started yet: the last one read)
+        st = dict(_OLDMOD.get('last') or {'state': 'running', 'done': 0, 'total': 0, 'what': 'Starting'})
+    _OLDMOD['last'] = st
+    if p.poll() is not None and st.get('state') == 'running':
+        st = {'state': 'error', 'error': 'It stopped (code %s): the log is cache/oldmod-log.txt.' % p.returncode}
+        if _OLDMOD.get('stopped'):
+            st = {'state': 'stopped'}
+    return st
+
+
+def oldmod_start(body):
+    path = str(body.get('path') or '').strip().strip('"')
+    if not path:
+        raise ValueError('Paste the old mod\'s folder or .zip first.')
+    st = oldmod_status()
+    if st['state'] == 'running':
+        raise ValueError('An update is running already: wait for it, or stop it.')
+    updatemod.Source(path).close()            # (refused here, in a sentence, when it can't be read)
+    folder, job, status = _oldmod_files()
+    os.makedirs(folder, exist_ok=True)
+    with open(job, 'w', encoding='utf-8') as fh:
+        json.dump({'path': path, 'out': _oldmod_out(), 'zip': body.get('zip', True) is not False,
+                   'game_data': gamedata.find_data_dir(), 'status': status}, fh)
+    if os.path.isfile(status):
+        os.remove(status)
+    s = _settings()
+    s['oldmods'] = [path] + [x for x in s.get('oldmods', []) if isinstance(x, str) and x.lower() != path.lower()][:5]
+    home.write_json(home.SETTINGS, s)
+    flags = 0x00004000 | 0x08000000 if os.name == 'nt' else 0      # (below normal priority, no window)
+    _OLDMOD.update(last=None, stopped=False)
+    _OLDMOD['proc'] = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'updatemod.py'), job],
+                                       creationflags=flags, stdout=subprocess.DEVNULL,
+                                       stderr=open(os.path.join(folder, 'oldmod-log.txt'), 'w'))
+    return {'state': 'running', 'done': 0, 'total': 0, 'what': 'Reading the mod'}
+
+
+def oldmod_stop():
+    p = _OLDMOD['proc']
+    if p is not None and p.poll() is None:
+        _OLDMOD['stopped'] = True
+        p.terminate()
+        p.wait(10)
+    return oldmod_status()
+
+
+def oldmod_found():
+    """The old mods asked for before (the paths typed or pasted into the dialog), to pick again."""
+    recent = [x for x in _settings().get('oldmods', []) if isinstance(x, str) and os.path.exists(x)]
+    return {'recent': [{'name': updatemod.mod_name(x), 'path': x} for x in recent], 'out': _oldmod_out()}
+
+
+def oldmod_show(body):
+    """The result in File Explorer: the report or the zip selected in its folder (only Skyforge's updated folder)."""
+    path = os.path.normpath(str(body.get('path') or ''))
+    if not path or not updatemod._inside(path, _oldmod_out()) or not os.path.exists(path):
+        raise ValueError('That isn\'t one of Skyforge\'s updated mods.')
+    if os.name == 'nt':
+        subprocess.Popen(['explorer', '/select,', path] if os.path.isfile(path) else ['explorer', path])
+    else:
+        hostos.detached(['xdg-open', os.path.dirname(path) if os.path.isfile(path) else path])
+    return {'shown': path}
 
 
 # ---------- Furnish this room (furnish.py, from what the survey learnt) ----------
@@ -4860,6 +4945,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(scripts.read(q['name']))
                 except scripts.ScriptError as e:
                     return self.send({'error': str(e)}, code=400)
+            # Update an old mod (updatemod.py): no loaded game needed, nothing locked
+            if u.path == '/api/oldmod':
+                return self.send(oldmod_status())
+            if u.path == '/api/oldmod/found':
+                return self.send(oldmod_found())
+            if u.path == '/api/oldmod/look':
+                try:
+                    return self.send(updatemod.look(q.get('path', '')))
+                except (updatemod.UpdateError, OSError) as e:
+                    return self.send({'error': str(e)}, code=400)
             if u.path == '/api/changes' and 'since' in q:      # (the launcher's "anything unsaved?": answered at once,
                 return self.send({'unsaved': bool(ED)})           # loaded or not, whatever holds the lock)
             if GD is None:
@@ -5072,6 +5167,15 @@ class Handler(BaseHTTPRequestHandler):
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
                 return self.send(mcpserver.status(port))
+            if u.path in ('/api/oldmod/start', '/api/oldmod/stop', '/api/oldmod/show'):     # (no game needed)
+                try:
+                    if u.path == '/api/oldmod/start':
+                        return self.send(oldmod_start(body))
+                    if u.path == '/api/oldmod/stop':
+                        return self.send(oldmod_stop())
+                    return self.send(oldmod_show(body))
+                except (ValueError, OSError) as e:
+                    return self.send({'error': str(e)}, code=400)
             if u.path == '/api/clienterror':         # (the page's own errors, into the log: web/ui.js)
                 print('[page] %s' % str(body.get('text', ''))[:2000], flush=True)
                 return self.send({'ok': True})

@@ -53,10 +53,7 @@ import vmad as _vm
 import schema as _schema               # (items, leveled lists, recipes, containers: schema.py says where)
 for _t, _layout in _schema.FIDS.items():
     LAYOUTS[_t] = _layout
-# head parts (merging another plugin in copies them): every field of the load order's 814; PNAM and NAM0 are a part's
-# type and its files' types (small numbers), the forms are its extra parts, texture set, colour and race list
-LAYOUTS.setdefault('HDPT', {'EDID': None, 'FULL': 'lstring', 'MODL': None, 'MODT': None, 'MODS': 'mods', 'DATA': None,
-                            'PNAM': None, 'HNAM': AT0, 'NAM0': None, 'NAM1': None, 'TNAM': AT0, 'CNAM': AT0, 'RNAM': AT0})
+# (head parts and dialogue views too, since the last six types: schema.FIDS says where theirs are)
 
 
 def _vmad(b, fn):

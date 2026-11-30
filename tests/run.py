@@ -5322,8 +5322,13 @@ def test_new_dungeon():
     got = dungeon.sealed(g, data, 'nordic', os.path.join(out, 'joints.json'), shapes=shapes, size='small', seed=2)
     assert got['sealed'] and got['checked'] > 0
     assert not any(r['new'] for r in dungeon.check_joints(g, data, 'nordic', got, shapes)), 'no new gap'
+    # (pairs walked once are remembered: a second layout walks only pairs the first didn't meet. It needn't be the
+    # same layout: the first one's leaking pairs are left out up front the second time, so the picks differ)
+    known = set(dungeon.read_verdicts(os.path.join(out, 'joints.json'))[0])
+    assert all(j['pair'] in known for j in got['joints'])
     again = dungeon.sealed(g, data, 'nordic', os.path.join(out, 'joints.json'), shapes=shapes, size='small', seed=2)
-    assert again['checked'] == 0, 'pairs walked once are remembered'
+    now = set(dungeon.read_verdicts(os.path.join(out, 'joints.json'))[0])
+    assert known <= now and len(now - known) == again['checked'], (len(known), len(now), again['checked'])
     # (through the server)
     home.BACKUPS = os.path.join(out, 'backups')
     server.RECOVERY = os.path.join(out, 'recovery.json')

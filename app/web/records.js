@@ -378,7 +378,11 @@ async function versionsCard(key, r){
   if (head && !head.querySelector('.rc-vers')){
     const s = document.createElement('div');
     s.className = 'rc-vers';
-    s.innerHTML = `${icon('layers')} ${r.versions.map((p, i) => i === r.versions.length - 1 ? `<b>${esc(p)}</b>` : esc(p)).join(' → ')} <em>(the last one wins)</em>`;
+    // (which file wins and which lose, and which is yours: the active file)
+    const act = (S.state && S.state.active || '').toLowerCase(), n = r.versions.length;
+    s.innerHTML = `${icon('layers')} ${r.versions.map((p, i) => `<span class="${i === n - 1 ? 'rv-win' : 'rv-lose'}${p.toLowerCase() === act ? ' rv-mine' : ''}" ` +
+      `title="${i === n - 1 ? 'Wins: the game uses this version' : 'Loses: a later file changes it again'}${p.toLowerCase() === act ? ' (your active file)' : ''}">${esc(p)}` +
+      `${i === n - 1 ? '<span class="rv-tag">wins</span>' : ''}${p.toLowerCase() === act && i < n - 1 ? '<span class="rv-tag">yours</span>' : ''}</span>`).join(' → ')}`;
     head.after(s);
   }
   let card = body.querySelector('.ver-card');

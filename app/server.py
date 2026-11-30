@@ -94,6 +94,8 @@ views.bind(sys.modules[__name__])          # (views.py: dialogue views, region o
 import landserve  # noqa: E402
 landserve.bind(sys.modules[__name__])      # (landserve.py: land generation and shaping)
 import patchserve  # noqa: E402  (File › Make patch, File › Merge another plugin in: bound before main)
+import checkmod  # noqa: E402
+checkmod.bind(sys.modules[__name__])       # (checkmod.py: Check my mod, Overridden by)
 # The Object Window's tree, as the Creation Kit groups records (a subset to start with)
 OBJECT_TREE = [
     ('Actors', [('Actor', 'NPC_'), ('Class', 'CLAS'), ('Faction', 'FACT'), ('Race', 'RACE'), ('Package', 'PACK'),
@@ -5636,11 +5638,15 @@ class Handler(BaseHTTPRequestHandler):
                 if GD is not gd:
                     return self.send({'error': 'Still loading the game.'}, code=503)
                 return self.send(got)
+            if u.path == '/api/checkmod/warm':      # (the load order's editor IDs gathered ahead, in the background)
+                return self.send(checkmod.warm())
             with _lock:
                 if u.path in views.GET:
                     return self.send(views.GET[u.path](q))
                 if u.path in patchserve.GET:
                     return self.send(patchserve.GET[u.path](q))
+                if u.path in checkmod.GET:
+                    return self.send(checkmod.GET[u.path](q))
                 if u.path in landserve.GET:
                     try:
                         return self.send(landserve.GET[u.path](q))
@@ -5983,6 +5989,8 @@ class Handler(BaseHTTPRequestHandler):
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 changing.update(views.POST)
                 changing.update(patchserve.POST)
+                if u.path in checkmod.POST:          # (reads only: nothing changes)
+                    return self.send(checkmod.POST[u.path](body))
                 if u.path in changing:
                     got = changing[u.path](body)
                     keep_recovery()

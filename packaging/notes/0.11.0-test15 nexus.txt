@@ -1,0 +1,28 @@
+[b]Skyforge 0.11.0-test15[/b]
+
+[b]Works on more PCs[/b]
+[list]
+[*][b]Documents in OneDrive or moved:[/b] Skyrim.ini, saves and the game's language are found wherever Windows keeps Documents. Before, they were missed on most Windows 11 PCs.
+[*][b]GOG and Epic copies:[/b] found, with their own settings and load order. Play here starts them directly. Play here can't start the Game Pass copy, and says so.
+[*][b]Other languages:[/b] names typed in Russian, Polish, Czech, Japanese or Chinese show right in the game (they came out as "?"). A file name the game can't read gets a message, not a crash.
+[*][b]Antivirus, OneDrive or Dropbox holding a file:[/b] Skyforge waits and tries again everywhere it replaces a file.
+[*][b]Save "held open by another program"[/b] fixed (it was Skyforge's own background helpers), and so is the MO2 load stop.
+[*]If no Skyforge window appears, it opens in your browser.
+[*]A portable copy that can't write its own folder keeps its files in %LOCALAPPDATA%\Skyforge.
+[*]Menus taller than the window scroll, and submenus stay on screen.
+[/list]
+
+[b]New[/b]
+[list]
+[*][b]New house…[/b] (Tools): house interiors laid out room by room on a town's own tiles.
+[*][b]New dungeon:[/b] the vampire castle, Apocrypha and Solstheim's Dwemer ruins build full size.
+[*][b]Free camera[/b] (C), [b]Tools › Gameplay[/b] (skills and perks, magic, arms and armour), rebuilt [b]Skyrim settings[/b] in plain words, File › Data [b]tabs[/b], a [b]Groups[/b] tab.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Play here works as the game itself does (SkyrimCustom.ini; Skyrim.ini isn't touched).
+[*]Local axes, the Markers list, Scatter on meshes.
+[/list]
+
+If your setup isn't plain Steam + English, please try the steps for it in tester-checklist.md and tell us what you see. Not yet tried in the game. Keep backups of plugins you care about.

@@ -24,6 +24,7 @@ from land_tests import *           # noqa: E402,F401,F403  (land generation and 
 from people_tests import *         # noqa: E402,F401,F403  (hair tint, faces in plain words, animations)
 from oldmod_tests import *         # noqa: E402,F401,F403  (Update an old mod: old plugins, archives, meshes)
 from folders_tests import *        # noqa: E402,F401,F403  (extra data folders, as OpenMW's data= lines)
+from snap_tests import *           # noqa: E402,F401,F403  (snapping while moving: vertices, edges, surfaces)
 
 GD = None
 

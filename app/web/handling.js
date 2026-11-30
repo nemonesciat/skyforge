@@ -136,7 +136,8 @@ function grbNote(){
   const ax = G.axis ? (G.others ? 'not ' : '') + G.axis.toUpperCase() : (G.kind === 'turn' ? 'about Z' : 'along the ground');
   viewHint(`<b>${G.kind === 'turn' ? 'Turning' : 'Moving'} ${ax}${G.num ? ': ' + esc(G.num) + (G.kind === 'turn' ? '°' : '') : ''}</b> · ` +
     (G.how === 'drag' ? 'let go to set it down · ' : 'click or <kbd>Enter</kbd> sets it · ') +
-    '<kbd>Esc</kbd> puts it back · <kbd>X</kbd><kbd>Y</kbd><kbd>Z</kbd> keep to an axis · type a number', 0);
+    '<kbd>Esc</kbd> puts it back · <kbd>X</kbd><kbd>Y</kbd><kbd>Z</kbd> keep to an axis · type a number' +
+    (G.kind === 'move' && typeof snapHintKeys === 'function' ? snapHintKeys() : ''), 0);
 }
 function grbUpdate(){
   const G = GRB.on; if (!G) return;
@@ -185,7 +186,7 @@ function grbEnd(keep){
   GRB.on = null; W.grabbing = false;
   viewHintOff();
   if (keep){
-    if (G.kind === 'move' && W.landAfter && W.dragAxis !== 'Z') landSelected();
+    if (G.kind === 'move' && W.landAfter && W.dragAxis !== 'Z' && !W.snapLast) landSelected();
     W.dragging = false;
     commitSelected(G.kind === 'turn' ? 'Turn' : 'Move');
   } else {
@@ -197,6 +198,7 @@ function grbEnd(keep){
     toast('Put back');
   }
   W.dragFrom = null; W.snapBoxes = null;
+  if (W.snapEnd) W.snapEnd();
 }
 $('view').addEventListener('mouseenter', () => { GRB.over = true; });
 $('view').addEventListener('mouseleave', () => { GRB.over = false; });
@@ -206,6 +208,7 @@ addEventListener('keydown', e => {
   const k = (e.key || '').toLowerCase();
   if (['x', 'y', 'z'].includes(k) && !e.ctrlKey) CK_HELD[k] = true;
   const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+  if (typeof snapKey === 'function' && snapKey(e)){ stop(); return; }     // (V, E, T, O while moving: snap.js)
   if (GRB.on){
     const G = GRB.on;
     if (e.key === 'Escape'){ stop(); grbEnd(false); return; }

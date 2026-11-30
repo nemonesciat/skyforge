@@ -245,8 +245,10 @@ function worldInit(box){
   W.gizmo.addEventListener('dragging-changed', e => {
     W.dragging = e.value;
     if (e.value) return;
+    // (snapped onto a vertex, an edge or a surface: it stays where it snapped, not landed again)
+    const snapped = W.snapLast; if (W.snapEnd) W.snapEnd();
     if (W.cancelled){ W.cancelled = false; return; }
-    if (W.mode === 'translate' && W.landAfter && W.dragAxis !== 'Z') landSelected();
+    if (W.mode === 'translate' && W.landAfter && W.dragAxis !== 'Z' && !snapped) landSelected();
     commitSelected(W.mode === 'rotate' ? 'Turn' : W.mode === 'scale' ? 'Scale' : 'Move');
   });
   W.gizmo.addEventListener('objectChange', gizmoFollow);
@@ -764,6 +766,7 @@ function gizmoStart(){
   W.dragAxis = W.gizmo.axis; W.cancelled = false;
   snapPrepare();
   W.dragFrom = {pivot: W.pivot.matrixWorld.clone(), each: W.sel.map(g => { g.updateMatrixWorld(true); return g.matrixWorld.clone(); })};
+  if (W.snapStart) W.snapStart();                              // (vertices, edges, surfaces: snap.js)
 }
 
 // ---------- snapping pieces together ----------
@@ -848,8 +851,10 @@ function gizmoFollow(){
     g.scale.setScalar(Math.max(0.01 * b, Math.min(10 * b, v)));
     refreshSel(); return;
   }
-  if (W.sel.length === 1 && W.snapBoxes) snapApply();
-  if (W.sel.length > 1 && W.snapBoxes && W.dragFrom) snapApply();
+  // (snapping to vertices, edges or surfaces, when asked for, places it instead of lining up with pieces: snap.js)
+  const own = W.mode === 'translate' && W.dragging && W.snapMove ? W.snapMove() : false;
+  if (!own && W.sel.length === 1 && W.snapBoxes) snapApply();
+  if (!own && W.sel.length > 1 && W.snapBoxes && W.dragFrom) snapApply();
   if (W.sel.length > 1 && W.dragFrom){
     W.pivot.updateMatrixWorld(true);
     const delta = W.pivot.matrixWorld.clone().multiply(new T.Matrix4().copy(W.dragFrom.pivot).invert()), s = new T.Vector3();

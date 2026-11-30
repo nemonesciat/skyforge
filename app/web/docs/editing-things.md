@@ -9,6 +9,10 @@
 - **Right-click** anything for everything that applies to it: doors (go through, link), people (character
   sheet), containers (contents), and more. **Shift+F** shows your favourite right-click entries.
 - Snapping to the grid and to angles is on the toolbar; it can be switched off.
+- **While moving** (handles or **G**), hold **Shift** to stick to the surface under the mouse (ground, rocks, cliffs,
+  walls, tables): it rests on it, turned to match (**T**: kept upright). Hold **V** to snap its nearest corner to a
+  vertex near the mouse, **E** to an edge (**O**: its origin instead). The toolbar keeps any of them on
+  (**Shift+Tab** for surfaces); View › Snapping and right-click have them too.
 
 ## Changing records
 

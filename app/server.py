@@ -98,6 +98,8 @@ import checkmod  # noqa: E402
 checkmod.bind(sys.modules[__name__])       # (checkmod.py: Check my mod, Overridden by)
 import townserve  # noqa: E402
 townserve.bind(sys.modules[__name__])      # (townserve.py: New town and Populate, on landserve's routes)
+import faceserve  # noqa: E402
+faceserve.bind(sys.modules[__name__])      # (faceserve.py: the Face window, sculpting, face presets)
 # The Object Window's tree, as the Creation Kit groups records (a subset to start with)
 OBJECT_TREE = [
     ('Actors', [('Actor', 'NPC_'), ('Class', 'CLAS'), ('Faction', 'FACT'), ('Race', 'RACE'), ('Package', 'PACK'),
@@ -5764,6 +5766,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(patchserve.GET[u.path](q))
                 if u.path in checkmod.GET:
                     return self.send(checkmod.GET[u.path](q))
+                if u.path in faceserve.GET:
+                    try:
+                        return self.send(faceserve.GET[u.path](q))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path in landserve.GET:
                     try:
                         return self.send(landserve.GET[u.path](q))
@@ -6118,6 +6125,13 @@ class Handler(BaseHTTPRequestHandler):
                             '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
                 changing.update(views.POST)
                 changing.update(patchserve.POST)
+                if u.path in faceserve.POST:         # (the Face window: one Undo each)
+                    try:
+                        got = faceserve.POST[u.path](body)
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
+                    keep_recovery()
+                    return self.send(got)
                 if u.path in checkmod.POST:          # (reads only: nothing changes)
                     return self.send(checkmod.POST[u.path](body))
                 if u.path in changing:

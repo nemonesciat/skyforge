@@ -1425,6 +1425,17 @@ class Writer:
                 out.append((self._global(lf), lf))
         return out
 
+    def _sculpt_of(self, g, lf):
+        """The Face window's sculpt of a character being saved ('_sculpt' beside its changes), or None."""
+        for key, e in self.fresh:
+            if self.new_records.get(key) == lf:
+                return e.get('_sculpt')
+        try:
+            e = self.edits.records.get('%' + self.gd.key(g))
+        except (KeyError, ValueError, IndexError):
+            e = None
+        return (e or {}).get('_sculpt')
+
     def _write_facegen(self):
         """Each target's head mesh and face tint where the game looks for them: Meshes\\...\\FaceGeom\\<the plugin
         that made the form>\\<form ID>.nif and Textures\\...\\FaceTint\\<plugin>\\<form ID>.dds, beside this plugin.
@@ -1462,11 +1473,14 @@ class Writer:
             acbs = dict(fields).get('ACBS', b'')
             if dict(fields).get('TPLT') and len(acbs) >= 24 and struct.unpack_from('<H', acbs, 22)[0] & facegen.USE_TRAITS:
                 continue                                # (its looks are its template's: the game draws that face)
+            report = {}
             try:
-                got = facegen.build(src, g, fields, self._global, plugin)
+                got = facegen.build(src, g, fields, self._global, plugin, report, sculpt=self._sculpt_of(g, lf))
             except (facegen.FaceGenError, nifwrite.NifError, FileNotFoundError, struct.error, KeyError, ValueError) as e:
                 self.warnings.append('%s\'s face wasn\'t made: %s.' % (who, e))
                 continue
+            if report.get('sculpt') not in (None, 'ok'):
+                self.warnings.append('%s\'s sculpting wasn\'t laid on: %s.' % (who, report['sculpt']))
             for p, rel, data in zip(paths, rels, got):
                 old = None
                 if os.path.exists(p):

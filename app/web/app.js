@@ -206,14 +206,49 @@ async function offerRecovery(r){
   const when = r.when ? new Date(r.when * 1000).toLocaleString() : 'last time';
   const keep = await dialog({title: 'Unsaved edits from last time',
     body: `<p>Skyforge closed with edits that weren't saved (${when}): ${r.changed} changed, ${r.new} new` +
-          `${r.active ? ', for ' + esc(r.active) : ''}.</p><p class="note">Bring them back to carry on, or throw them away.</p>`,
+          `${r.plugin || r.active ? ', for ' + esc(r.plugin || r.active) : ''}.</p><p class="note">Bring them back to carry on, or throw them away ` +
+          `(kept in Skyforge's backups all the same). Later: the start card's Unsaved work.</p>`,
     buttons: [['Throw away', false], ['Bring back', true, true]]});
-  if (keep === null) { S.recoveryAsked = false; return; }
-  const got = await post('/api/recover', {keep});
-  if (got.error) return fail(got.error);
-  showEdits(got.edits);
-  if (keep) toast('Edits brought back' + (got.lost ? ' (' + got.lost + ' could not be: their files aren\'t loaded)' : ''), 'ok');
+  if (keep === null) return;          // (not now: it stays on the start card's Unsaved work, not asked again)
+  await recoveryTake('recovery.json', keep);
+}
+
+// ---------- Unsaved work (the start card; after MWWS 3.1.5): any copy Skyforge kept, got back or thrown away ----------
+// Get it back opens the plugin the work belonged to first when something else is loaded (a new plugin not saved yet
+// too), then puts the work back as one Undo. Throw it away moves the copy into backups, never deletes it.
+async function recoveryTake(id, keep){
+  let r = await post('/api/recovery/take', {id, keep});
+  if (r.error === 'unsaved'){ fail('Save or undo the changes you have now first, then get it back'); return; }
+  if (r.error) return fail(r.error);
+  if (r.load){
+    const go = await ask('Get it back', `That work belongs to ${r.load.title}. Skyforge opens it first, then puts the work back.`, 'Open it', 'Cancel');
+    if (!go) return;
+    const l = await post('/api/load', r.load);
+    if (l.error) return fail(l.error === 'unsaved' ? 'Save or undo the changes you have now first, then get it back' : l.error);
+    await busy('Opening ' + r.load.title, async () => {
+      for (let i = 0; i < 900; i++){ await new Promise(res => setTimeout(res, 700)); const s = await get('/api/state'); if (!s.loading) break; }
+    });
+    r = await post('/api/recovery/take', {id: r.id || id, keep: true, here: true});
+    if (r.error) return fail(r.error === 'unsaved' ? 'Something changed while it opened: get it back again from the start card' : r.error);
+  }
+  if (S.state) S.state.recoveries = r.recoveries || [];
+  showEdits(r.edits);
+  if (keep) toast('Unsaved work brought back' + (r.lost ? ' (' + r.lost + ' things could not be: their files aren\'t loaded)' : '') + ': one Undo', 'ok');
+  else toast('Thrown away (a copy stays in Skyforge\'s backups folder)');
   if (S.openCell) refresh();
+  if (!$('welcome').classList.contains('gone')) showWelcome(true);
+}
+
+function unsavedWorkHtml(){
+  const list = (S.state && S.state.recoveries) || [];
+  if (!list.length) return '';
+  const when = t => new Date(t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+  return `<h4>Unsaved work</h4><div class="wun-list">` + list.slice(0, 4).map(r =>
+    `<div class="wun-row" data-rid="${esc(r.id)}"><span class="wun-what">${icon('warn')}<span><b>${esc(r.plugin || 'No plugin yet')}</b>` +
+    `<small>${r.changed} changed, ${r.new} new · ${when(r.when)}${r.last ? ' · when Skyforge last closed' : ''}</small></span></span>` +
+    `<button class="primary" data-take="1" title="Open what it belongs to and put the work back (one Undo)">Get it back</button>` +
+    `<button data-take="0" title="Throw it away (a copy stays in Skyforge's backups folder)">${icon('x')}</button></div>`).join('') +
+    (list.length > 4 ? `<small class="wun-more">${list.length - 4} older copies too: the newest first</small>` : '') + `</div>`;
 }
 async function afterLoad(){
   const [tree, worlds] = await Promise.all([get('/api/objects'), get('/api/worlds')]);
@@ -784,6 +819,7 @@ function showWelcome(force){
     `<p class="wsub">${act ? 'Working on <b>' + esc(act) + '</b>' : S.state && S.state.new_name ? 'Working on <b>' + esc(S.state.new_name) + '</b> (new: Save writes it)' : 'No active file yet'} · ${n} change${n === 1 ? '' : 's'}</p></div></div>` +
     `<button class="wopen" id="w-goto">${icon('search')}Open a place: Whiterun, Riverwood, 4, -2… (Ctrl+K)</button>` +
     `<div class="wrow"><button id="w-new">${icon('plus')}New plugin</button><button id="w-data">${icon('folder')}Choose files</button><button id="w-map">${icon('map')}World map</button></div>` +
+    unsavedWorkHtml() +
     `<h4>${places.length ? 'Recent places' : 'Try'}</h4><div class="wgrid">` +
     picks.slice(0, 6).map(p => `<button class="wbtn" data-id="${esc(p.id)}">${icon('map')}<span>${esc(p.name)}<small class="mono">${esc(sub(p))}</small></span></button>`).join('') +
     `</div>` +
@@ -802,6 +838,7 @@ function showWelcome(force){
   $('w-goto').onclick = gotoPlace;
   $('w-map').onclick = () => mapOpen();
   for (const b of w.querySelectorAll('[data-id]')) b.onclick = () => openCellView(b.dataset.id);
+  for (const b of w.querySelectorAll('[data-take]')) b.onclick = () => pressing(b, () => recoveryTake(b.closest('[data-rid]').dataset.rid, b.dataset.take === '1'));
 }
 
 // ---------- Preferences ----------

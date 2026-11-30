@@ -1023,6 +1023,7 @@ def state():
             'loaded': [fname(i) for i in range(len(GD.plugins))] if GD else [],
             'active': ACTIVE, 'new_name': None if ACTIVE else NEW_NAME, 'new_light': NEW_LIGHT, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(),
             'recovery': recovery_found() if GD and not STATE['loading'] else None,
+            'recoveries': recoveries() if GD and not STATE['loading'] else [],
             'mo2': LOADOUT.title if LOADOUT and LOADOUT.kind == 'mo2' else None,     # (through MO2 a plugin is saved as a mod, not into Data)
             'folders': _folders_state(),     # (with extra folders: where a new plugin goes)
             'play': dict(playtest.STATE), **STATE}
@@ -1307,8 +1308,7 @@ def keep_recovery():
     Last time's copy, while the page hasn't answered for it yet, is never written over: it's put in backups/ first."""
     try:
         if _recovery_waiting[0] and os.path.exists(RECOVERY):
-            os.makedirs(home.BACKUPS, exist_ok=True)
-            shutil.copy2(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S.json')))
+            shutil.copy2(RECOVERY, _aside_name())      # (listed on the start card: Unsaved work)
         _recovery_waiting[0] = False
         ed = prefabs.main_edits(ED)        # (an open prefab workspace is never kept: the plugin's edits are)
         if not ed:
@@ -1317,7 +1317,7 @@ def keep_recovery():
             return
         tmp = RECOVERY + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump({'active': ACTIVE, 'when': time.time(), 'edits': ed.to_json()}, f)
+            json.dump({'active': ACTIVE, 'when': time.time(), 'load': _recovery_load(), 'edits': ed.to_json()}, f)
         os.replace(tmp, RECOVERY)
     except OSError as e:
         print('recovery copy not kept: %s' % e, flush=True)
@@ -1340,6 +1340,7 @@ def recovery_found():
             d = json.load(f)
         e = d['edits']
         return {'active': d.get('active'), 'when': d.get('when'),
+                'plugin': d.get('active') or (d.get('load') or {}).get('new_name'),
                 'changed': len(e.get('refs', {})) + len(e.get('cellinfo', {})) + len(e.get('land', {})) +
                 len(e.get('records', {})),
                 'new': len(e.get('new', {})) + len(e.get('places', {})) + len(e.get('nav', {}))}
@@ -1389,6 +1390,136 @@ def recover(body):
     ED = got
     keep_recovery()
     return {'edits': ED.summary(), 'lost': lost, 'active': d.get('active')}
+
+
+# ---------- Unsaved work on the start card (after MWWS 3.1.5, 29 Nov 2026: a tester lost an hour's work there) ----------
+# Every copy of unsaved work Skyforge holds: last time's (left by a crash, or a close with no answer) and the ones set
+# aside in backups/ so a new session's copy wouldn't write over them (recovery-<date>-<time>.json; '-found' ones were
+# brought back, '-thrown' ones thrown away: neither is listed). Each remembers what was loaded, so Get it back opens
+# that first (the plugins, the active file, or a new plugin not saved yet), then puts the work back as one Undo.
+_SET_ASIDE = re.compile(r'^recovery-\d{8}-\d{6}(-\d+)?\.json$')
+_REC_SEEN = {}
+
+
+def _recovery_load():
+    """What's loaded, for Get it back to open again."""
+    if GD is None:
+        return None
+    return {'plugins': [fname(i) for i in range(len(GD.plugins))], 'active': ACTIVE,
+            'new_name': None if ACTIVE else NEW_NAME, 'new_light': bool(NEW_LIGHT)}
+
+
+def _recovery_summary(path):
+    """{when, plugin, load, changed, new} of a kept copy (read once a version of the file), or None."""
+    try:
+        st = os.stat(path)
+        key = (path, st.st_mtime_ns, st.st_size)
+        if key not in _REC_SEEN:
+            with open(path, encoding='utf-8') as f:
+                d = json.load(f)
+            e = d['edits']
+            load = d.get('load') or {}
+            _REC_SEEN[key] = {'when': d.get('when') or st.st_mtime, 'load': d.get('load'),
+                              'plugin': d.get('active') or load.get('new_name'),
+                              'changed': len(e.get('refs', {})) + len(e.get('cellinfo', {})) + len(e.get('land', {})) +
+                              len(e.get('records', {})),
+                              'new': len(e.get('new', {})) + len(e.get('places', {})) + len(e.get('nav', {}))}
+        return _REC_SEEN[key]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def recoveries(limit=12):
+    """Unsaved work kept on disk, newest first: [{id, when, plugin, changed, new, last}]. The session's own live copy
+    isn't one (it's the work in hand)."""
+    out = []
+    if _recovery_waiting[0] and os.path.exists(RECOVERY):
+        s = _recovery_summary(RECOVERY)
+        if s and s['changed'] + s['new']:
+            out.append(dict(s, id='recovery.json', last=True))
+    try:
+        names = [n for n in os.listdir(home.BACKUPS) if _SET_ASIDE.match(n)]
+    except OSError:
+        names = []
+    for n in names:
+        s = _recovery_summary(os.path.join(home.BACKUPS, n))
+        if s and s['changed'] + s['new']:
+            out.append(dict(s, id=n, last=False))
+    out.sort(key=lambda r: -r['when'])
+    return [{k: r[k] for k in ('id', 'when', 'plugin', 'changed', 'new', 'last')} for r in out[:limit]]
+
+
+def _recovery_path(rid):
+    if rid == 'recovery.json':
+        return RECOVERY
+    if not isinstance(rid, str) or not _SET_ASIDE.match(rid):
+        raise ValueError('That copy of unsaved work isn\'t one of Skyforge\'s.')
+    p = os.path.join(home.BACKUPS, rid)
+    if not os.path.isfile(p):
+        raise ValueError('That copy of unsaved work is gone.')
+    return p
+
+
+def _aside_name(why=''):
+    """A free name in backups/ for a copy set aside (or thrown away, brought back: why)."""
+    os.makedirs(home.BACKUPS, exist_ok=True)
+    stem = time.strftime('recovery-%Y%m%d-%H%M%S')
+    for n in range(100):
+        p = os.path.join(home.BACKUPS, stem + ('-%d' % n if n else '') + why + '.json')
+        if not os.path.exists(p):
+            return p
+    return os.path.join(home.BACKUPS, stem + '-%d' % int(time.time() * 1000) + why + '.json')
+
+
+def _recovery_needs(load):
+    """What /api/load needs to open the plugin a copy belongs to, or None when that's what is loaded now."""
+    if not load or GD is None:
+        return None
+    loaded = {fname(i).lower() for i in range(len(GD.plugins))}
+    same_active = (load.get('active') or '').lower() == (ACTIVE or '').lower()
+    same_new = (load.get('new_name') or '').lower() == ((None if ACTIVE else NEW_NAME) or '').lower()
+    have = all(p.lower() in loaded for p in load.get('plugins') or [])
+    if same_active and same_new and have:
+        return None
+    official = {n.lower() for n in gamedata.official_plugins(gamedata.find_data_dir())}
+    return {'plugins': [p for p in load.get('plugins') or [] if p.lower() not in official], 'active': load.get('active'),
+            'new_name': load.get('new_name'), 'new_light': load.get('new_light'),
+            'title': load.get('active') or load.get('new_name') or 'what was loaded'}
+
+
+def recovery_take(body):
+    """{id, keep}: Get it back (keep) or Throw it away. Throwing away moves the copy to backups/ as '-thrown' (never
+    deleted). Getting it back needs no unsaved edits now ({error: 'unsaved'}); when the copy belongs to another plugin
+    than what's loaded, {load: …} says what to open first (the page loads it and asks again)."""
+    rid = body.get('id')
+    path = _recovery_path(rid)
+    if not body.get('keep'):
+        os.replace(path, _aside_name('-thrown'))
+        if rid == 'recovery.json':
+            _recovery_waiting[0] = False
+        return {'edits': ED.summary(), 'recoveries': recoveries()}
+    if ED:
+        return {'error': 'unsaved', 'edits': ED.summary()}
+    s = _recovery_summary(path) or {}
+    need = _recovery_needs(s.get('load'))
+    if need and not body.get('here'):
+        if rid == 'recovery.json':
+            # (loading writes a fresh copy of its own: last time's is set aside first, under the name the page then
+            # asks for)
+            aside = _aside_name()
+            os.replace(RECOVERY, aside)
+            _recovery_waiting[0] = False
+            rid = os.path.basename(aside)
+        return {'load': need, 'id': rid}
+    if rid != 'recovery.json':
+        # (last time's copy, still unanswered, is set aside first: it stays on the list, never written over)
+        if _recovery_waiting[0] and os.path.exists(RECOVERY):
+            os.replace(RECOVERY, _aside_name())
+        os.replace(path, RECOVERY)
+        _recovery_waiting[0] = True
+    got = recover({'keep': True})
+    got['recoveries'] = recoveries()
+    return got
 
 
 def save(body):
@@ -5718,6 +5849,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(got, code=400 if got.get('error') else 200)
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
+                            '/api/recovery/take': recovery_take,
                             '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/refprops': ref_props_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/doors/pair': door_pair, '/api/voice': voice_set, '/api/sound/import': sound_import,

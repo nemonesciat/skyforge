@@ -43,11 +43,20 @@ async function fmShow(){ const r = await post('/api/file/show', {}); if (r.error
   file.splice(at + 1, 0,
     {label: 'Open recent', sub: () => FM.recent.length ? FM.recent.map(r => ({label: r.active, run: () => fmLoad({plugins: r.plugins, active: r.active}, 'Opening ' + r.active)}))
       : [{label: 'Nothing yet', run: () => {}, off: () => true}]},
-    {label: 'Close', run: fmClose, off: () => !active()});
+    {label: 'Close', run: fmClose, off: () => !active()},
+    // (copies of unsaved work a crash or a close left: listed on the start card, with Get it back / Throw it away)
+    {label: 'Unsaved work…', run: () => showWelcome(true), off: () => !(S.state && S.state.recoveries && S.state.recoveries.length)});
   const sa = file.findIndex(x => x.label === 'Save As…');
   file.splice(sa + 1, 0,
     {label: 'Earlier versions…', run: fmVersions, off: () => !S.state || !S.state.active},
     {label: 'Show in folder', run: fmShow, off: () => !S.state || !S.state.active});
+  const _entries = viewEntries;
+  viewEntries = (key, point) => {
+    const E = _entries(key, point);
+    if (S.state && S.state.recoveries && S.state.recoveries.length)
+      E.push({label: 'Unsaved work…', icon: 'warn', group: 'Tools', run: () => showWelcome(true)});
+    return E;
+  };
   const _after = afterLoad;
   afterLoad = async (...a) => { const r = await _after(...a); fmRecent(); return r; };
   fmRecent();

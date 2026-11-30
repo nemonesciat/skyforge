@@ -2186,6 +2186,77 @@ def test_owner_path():
         p.close()
 
 
+def test_unsaved_work():
+    """Unsaved work on the start card (after MWWS 3.1.5): a crash leaves last time's copy and an earlier one set aside
+    (a new session's change once wrote over it); both are listed, newest first, with what they belong to. Get it back
+    is refused over edits in hand; a copy of another plugin says what to open first; brought back it is one Undo and
+    off the list, and last time's copy, unanswered, is set aside (still listed), never written over. Throw it away
+    moves a copy to backups as -thrown, never deletes it."""
+    import tempfile
+    import time
+    import edits
+    import home
+    import server
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED, server.ACTIVE, server.NEW_NAME = g, edits.Edits(), None, 'Mine.esp'
+    server._recovery_waiting[0] = False
+    chair = g.key(next(f for f in g.forms if g.edid(f) == 'CommonChair01'))
+    inn = g.key(next(c for c in g.interiors if g.edid(c) == 'RiverwoodSleepingGiantInn'))
+    # (an earlier session's work, set aside: one chair; then last time's, unanswered: two chairs)
+    server.place({'label': 'Place', 'cell': inn, 'items': [{'base': chair, 'p': [0, 0, 0, 0, 0, 0], 's': 1}]})
+    server.keep_recovery()
+    with open(server.RECOVERY, encoding='utf-8') as f:
+        assert json.load(f)['load']['new_name'] == 'Mine.esp', 'the copy remembers the new plugin'
+    os.makedirs(home.BACKUPS)
+    older = os.path.join(home.BACKUPS, 'recovery-20261129-100000.json')
+    os.replace(server.RECOVERY, older)
+    server.place({'label': 'Place', 'cell': inn, 'items': [{'base': chair, 'p': [50, 0, 0, 0, 0, 0], 's': 1}]})
+    server.keep_recovery()
+    server.ED, server._recovery_waiting[0] = edits.Edits(), True          # (a restart)
+    rs = server.recoveries()
+    assert [r['id'] for r in rs] == ['recovery.json', 'recovery-20261129-100000.json'], rs
+    assert rs[0]['last'] and rs[0]['plugin'] == 'Mine.esp' and rs[0]['new'] == 2 and rs[1]['new'] == 1
+    # (edits in hand: refused)
+    server.place({'label': 'Place', 'cell': inn, 'items': [{'base': chair, 'p': [90, 0, 0, 0, 0, 0], 's': 1}]})
+    assert server.recovery_take({'id': rs[1]['id'], 'keep': True})['error'] == 'unsaved'
+    server.ED = edits.Edits()
+    server._recovery_waiting[0] = True
+    # (another plugin loaded now: says what to open first)
+    server.NEW_NAME = 'Other.esp'
+    need = server.recovery_take({'id': rs[1]['id'], 'keep': True})['load']
+    assert need['new_name'] == 'Mine.esp' and not need['active'], need
+    server.NEW_NAME = 'Mine.esp'
+    got = server.recovery_take({'id': rs[1]['id'], 'keep': True})
+    assert len(server.ED.new) == 1 and server.ED.undo[-1][0] == 'Recovered edits', got
+    left = [r['id'] for r in got['recoveries']]
+    assert 'recovery-20261129-100000.json' not in left and len(left) == 1 and left[0] != 'recovery.json', left
+    # (throw it away: into backups as -thrown)
+    server.ED = edits.Edits()
+    server.recovery_take({'id': left[0], 'keep': False})
+    assert not server.recoveries() and any(n.endswith('-thrown.json') for n in os.listdir(home.BACKUPS))
+    assert not any(n == left[0] for n in os.listdir(home.BACKUPS))
+    # (last time's copy of another plugin: set aside before the load (which writes a copy of its own), under the
+    # name the page asks for next; once in the page it came back as nothing found)
+    server.NEW_NAME = 'Mine.esp'
+    server.place({'label': 'Place', 'cell': inn, 'items': [{'base': chair, 'p': [0, 0, 0, 0, 0, 0], 's': 1}]})
+    server.keep_recovery()
+    server.ED, server._recovery_waiting[0], server.NEW_NAME = edits.Edits(), True, 'Other.esp'
+    r = server.recovery_take({'id': 'recovery.json', 'keep': True})
+    assert r['load']['new_name'] == 'Mine.esp' and r['id'] != 'recovery.json', r
+    assert not os.path.exists(server.RECOVERY) and os.path.exists(os.path.join(home.BACKUPS, r['id']))
+    server.NEW_NAME = 'Mine.esp'
+    assert len(server.recovery_take({'id': r['id'], 'keep': True, 'here': True})['edits']) and len(server.ED.new) == 1
+    try:
+        server.recovery_take({'id': '..\\secrets.json', 'keep': False})
+        assert False, 'a path not of Skyforge refused'
+    except ValueError:
+        pass
+    server.NEW_NAME = None
+
+
 def test_delete_world_takes_its_cells():
     """Deleting a world of one's own takes what was placed in it, its cells' navmeshes and ground with it (left behind,
     they named a world Save no longer had); Undo puts all of it back."""

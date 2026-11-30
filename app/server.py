@@ -570,7 +570,7 @@ def _stop_helpers():
     with whatever it started (the survey runs shares of its own): Save's last resort when the plugin is still held.
     They start again when next needed. Returns how many were running."""
     procs = [_SURVEY.get('proc'), _DUN.get('proc')] + list(_DUN.get('prover') or [])
-    for mod in ('landserve', 'townserve'):
+    for mod in ('landserve', 'townserve', 'houseserve'):
         m = sys.modules.get(mod)
         if m is not None and getattr(m, '_LEARN', None):
             procs.append(m._LEARN.get('proc'))

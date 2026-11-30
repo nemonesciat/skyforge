@@ -1,0 +1,19 @@
+[b]Skyforge 0.11.0-test10[/b]
+
+[b]New[/b]
+[list]
+[*][b]New dungeon, made again[/b]: built from the game's own rooms and passages in all ten dungeon styles (Nordic tomb, Dwemer ruin, Imperial fort, Cave, Ice cave, Mine, Ratway, Vampire castle, Apocrypha, Solstheim Dwemer). Rooms join only where the game joins the same two pieces, and every joint is checked for gaps into the void. Size, sprawl, complexity, climb, loot, danger and water; a map of the rooms by kind before you make it. The small styles still make small dungeons.
+[*][b]Update an old mod[/b] (File menu): Oldrim (LE) mods to Special Edition: plugins, archives, meshes. Animations and SKSE plugins can't be converted and are listed. Your game and the original mod aren't touched; sharing a port needs the author's permission.
+[*][b]Extra data folders[/b], as OpenMW's: folders laid over Skyrim's Data.
+[*][b]Draw calls[/b] in the status bar, with the game's own places to compare.
+[*][b]Markers by kind[/b]: show or hide each kind of marker on its own (M still does them all).
+[*][b]Changes › In the plugin[/b]: everything your saved plugin holds.
+[*]The Object Window's kinds fold into groups.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Things placed while a cell was still drawing showed up to a minute later: now at once.
+[/list]
+
+Most of this hasn't been tried in the game yet. Keep backups of plugins you care about.

@@ -3802,6 +3802,76 @@ def own_rel(p, base):
     return os.path.relpath(p, base).replace('\\', '/')
 
 
+def test_archives_and_seq_as_the_game():
+    """As SkyrimSE.exe does it (docs/exe-research.md): archives are the ini's sResourceArchiveList and List2
+    (SkyrimCustom.ini winning over Skyrim.ini, else the built-in list), Update.bsa, then each plugin's '<plugin>.bsa'
+    and '<plugin> - Textures.bsa' only ('- Meshes.bsa' isn't loaded); a SEQ file is named by the plugin's name cut
+    at its first dot. The real game's archives are the same 92 as before."""
+    import tempfile
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    keep = os.environ.get('SKYFORGE_INI_FOLDER')
+    try:
+        os.environ['SKYFORGE_INI_FOLDER'] = out
+        with open(os.path.join(out, 'Skyrim.ini'), 'w') as f:
+            f.write('[Archive]\nsResourceArchiveList=A.bsa, B.bsa\nsResourceArchiveList2=C.bsa\n')
+        with open(os.path.join(out, 'SkyrimCustom.ini'), 'w') as f:
+            f.write('[Archive]\nsResourceArchiveList2=D.bsa, C.bsa\n')
+        got = gamedata.archive_names(out, ['Mod.esp', 'Other.esm'])
+        assert got == ['A.bsa', 'B.bsa', 'D.bsa', 'C.bsa', 'Update.bsa', 'Mod.bsa', 'Mod - Textures.bsa', 'Other.bsa',
+                       'Other - Textures.bsa'], got
+        os.remove(os.path.join(out, 'Skyrim.ini'))          # (no Skyrim.ini: the game folder's Skyrim_default.ini)
+        assert gamedata.archive_names(os.path.join(out, 'Data'), [])[0] == 'Skyrim - Misc.bsa'
+    finally:
+        if keep is None:
+            os.environ.pop('SKYFORGE_INI_FOLDER', None)
+        else:
+            os.environ['SKYFORGE_INI_FOLDER'] = keep
+    assert gamedata.seq_name('My.Mod.esp') == 'My.seq' and gamedata.seq_name('Plain.esp') == 'Plain.seq'
+    g = game()
+    assert all(not os.path.basename(a.path).lower().startswith(('skyrim.esm - ', 'update.esm - ')) for a in g.archives())
+
+
+def test_play_here_custom_ini():
+    """Play here's keys go in SkyrimCustom.ini (read after Skyrim.ini, its keys win), never Skyrim.ini: with none there,
+    the one made is taken away after; with the owner's own there, it comes back byte for byte (other lines and
+    non-English bytes kept). Made-up files in a temp folder only."""
+    import tempfile
+    import home
+    import playtest
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    keep = (playtest.ini_path, playtest.plugins_txt, playtest.RESTORE, home.BACKUPS)
+    try:
+        mg = os.path.join(out, 'My Games')
+        os.makedirs(mg)
+        playtest.ini_path = lambda: os.path.join(mg, 'Skyrim.ini')
+        playtest.plugins_txt = lambda: os.path.join(out, 'plugins.txt')
+        playtest.RESTORE = os.path.join(out, 'play-restore.json')
+        home.BACKUPS = os.path.join(out, 'backups')
+        ini = b'[General]\r\nsLanguage=ENGLISH\r\n'
+        with open(playtest.ini_path(), 'wb') as f:
+            f.write(ini)
+        custom = playtest.custom_ini_path()
+        # (none there: made, then taken away)
+        playtest._keep([], out, out)
+        playtest._set_ini({'sStartingCell': 'WhiterunBanneredMare'})
+        assert b'sStartingCell=WhiterunBanneredMare' in open(custom, 'rb').read()
+        assert open(playtest.ini_path(), 'rb').read() == ini, 'Skyrim.ini untouched'
+        playtest.restore()
+        assert not os.path.exists(custom) and open(playtest.ini_path(), 'rb').read() == ini
+        # (the owner's own: back byte for byte)
+        own = b'[Display]\r\nfGamma=1.1\r\n; caf\xe9\r\n[General]\r\nsStartingCell=Somewhere\r\nbFoo=1\r\n'
+        with open(custom, 'wb') as f:
+            f.write(own)
+        playtest._keep([], out, out)
+        playtest._set_ini({'sStartingCell': 'Riverwood'})
+        now = open(custom, 'rb').read()
+        assert b'sStartingCell=Riverwood' in now and b'Somewhere' not in now and b'caf\xe9' in now and b'bFoo=1' in now
+        playtest.restore()
+        assert open(custom, 'rb').read() == own
+    finally:
+        playtest.ini_path, playtest.plugins_txt, playtest.RESTORE, home.BACKUPS = keep
+
+
 def test_play_here_start_settings():
     """Play here always names where to start (a new character: sStartingCell; a saved one: coc), whatever else the
     play plugin holds: once only a plugin with dialogue (a voice folder) got its start lines."""
@@ -3810,7 +3880,9 @@ def test_play_here_start_settings():
     import playtest
     assert playtest.start_settings('NewShart', {}) == ({'sStartingCell': 'NewShart'}, [])
     keys, lines = playtest.start_settings('NewShart', {'save': 'x', 'god': True})
-    assert keys == {} and lines[-1] == 'coc NewShart' and 'tgm' in lines
+    assert keys == {} and lines[0] == 'coc NewShart' and 'tgm' in lines       # (console lines for the player, coc first)
+    # (no start-up command: the game reads sStartingConsoleCommand only while shutting down, docs/exe-research.md)
+    assert "['sStartingConsoleCommand']" not in inspect.getsource(playtest.start)
     # (in start(), the call sits right in the Play here branch, not under some other condition)
     tree = ast.parse(inspect.getsource(playtest.start).lstrip())
     for node in ast.walk(tree):

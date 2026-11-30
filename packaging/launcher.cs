@@ -194,14 +194,32 @@ class Tray : ApplicationContext
     {
         string url = Common.RunningUrl(Launcher.Root);
         if (url == null) { icon.ShowBalloonTip(4000, "Skyforge", "Still starting up, one moment…", ToolTipIcon.Info); return; }
-        bool ok = false;
-        try { ok = AppWindow.Show(url); } catch { }
-        if (!ok)
+        if (inBrowser) { Common.OpenUrl(url); return; }
+        bool ok = false, launched = false;
+        try { ok = AppWindow.Show(url, out launched); } catch (Exception e) { Log("Opening Skyforge's window failed: " + e.Message); }
+        if (!ok) { InBrowser(url, "It's open in your web browser. Right-click this icon to quit."); return; }
+        if (!launched) return;
+        // (Edge can take the request and show nothing, without an error: if no Skyforge window has come after a few
+        // seconds, the browser instead, and why in the log)
+        new Thread(() =>
         {
-            inBrowser = true;
-            Common.OpenUrl(url);
-            icon.ShowBalloonTip(6000, "Skyforge", "It's open in your web browser. Right-click this icon to quit.", ToolTipIcon.Info);
-        }
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 12000)
+            {
+                Thread.Sleep(500);
+                try { if (AppWindow.Windows().Count > 0) return; } catch { }
+            }
+            Log("Edge's app window didn't appear within 12 s (Edge: " + (AppWindow.FindEdge() ?? "not found") +
+                (AppWindow.UnderMO2() ? "; started from Mod Organizer 2" : "") + "): opening Skyforge in the web browser.");
+            ui.Post(_ => InBrowser(url, "Skyforge's own window didn't open, so it's in your web browser. Right-click this icon to quit."), null);
+        }) { IsBackground = true }.Start();
+    }
+
+    void InBrowser(string url, string note)
+    {
+        inBrowser = true;
+        Common.OpenUrl(url);
+        icon.ShowBalloonTip(6000, "Skyforge", note, ToolTipIcon.Info);
     }
 
     void ShowLog()

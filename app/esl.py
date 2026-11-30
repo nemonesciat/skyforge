@@ -23,6 +23,7 @@ import struct
 import time
 
 import fidmap
+import gamedata
 import navmesh
 import plugintree
 import tes4
@@ -453,7 +454,7 @@ def compact_file(path, backups, cache_dir=None):
     shutil.copy2(path, backup)
     os.replace(tmp, path)
     # SEQ: the start-game quests' form IDs, as this plugin numbers them
-    seq = os.path.join(folder, 'SEQ', stem + '.seq')
+    seq = os.path.join(folder, 'SEQ', gamedata.seq_name(name))        # (cut at the first dot, as the game reads it)
     seq_done = None
     if os.path.isfile(seq):
         raw = open(seq, 'rb').read()

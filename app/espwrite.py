@@ -28,6 +28,7 @@ import time
 
 import cellprops
 import fidmap
+import gamedata
 import home
 import hostos
 import land
@@ -1772,7 +1773,7 @@ class Writer:
             return None
         folder = hostos.ci_join(os.path.dirname(self.path), 'SEQ')
         os.makedirs(folder, exist_ok=True)
-        path = os.path.join(folder, os.path.splitext(self.name)[0] + '.seq')
+        path = os.path.join(folder, gamedata.seq_name(self.name))       # (cut at the first dot, as the game reads it)
         data = struct.pack('<%dI' % len(ids), *ids)
         if os.path.exists(path):
             if open(path, 'rb').read() == data:

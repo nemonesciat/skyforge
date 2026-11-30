@@ -1197,3 +1197,6 @@ table.ver td.win{font-weight:600}
 .cs-merch>*{flex:none}
 .gm-row.unused .gm-name{opacity:.55}
 .gm-name small b{font-weight:600}
+/* Play here's console lines (play.js playConsole) */
+.pcon p{margin:0 0 8px}
+.pcon-l{margin:0 0 8px;padding:8px 10px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);font-family:var(--mono, monospace);font-size:13px;white-space:pre-wrap;user-select:all}

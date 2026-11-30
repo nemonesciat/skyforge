@@ -23,11 +23,28 @@ async function playStart(body, label){
   await busy(label, async () => {
     const r = await post('/api/play', body);
     if (r.error){ fail(r.error); return; }
-    toast(label + ': Skyrim is starting through ' + r.via + (r.saved ? '. Load your save from its menu: you go to the spot then.' :
+    toast(label + ': Skyrim is starting through ' + r.via + (r.saved ? '. Load your save from its menu.' :
       '. It goes straight in, past the title screen.') + (r.unsaved ? ' Your unsaved edits come too, as a test copy: Save keeps them.' : '') +
       (r.laid ? ` Your extra data folders are laid into Data for it (${r.laid.files.toLocaleString()} files${r.laid.copied ? ', ' + r.laid.copied.toLocaleString() + ' copied from another drive' : ''}).` : '') +
       ' Skyforge puts things back when it closes.', 'ok', 10000);
+    if (r.console && r.console.length) playConsole(r.console, r.saved);
   });
+}
+
+// (what the game can't be told before it starts: lines for its console (the ~ key), one to copy; Skyrim runs no
+// start-up command (it reads sStartingConsoleCommand only as it closes: docs/exe-research.md))
+async function playConsole(lines, saved){
+  const body = document.createElement('div');
+  body.className = 'pcon';
+  const text = lines.join('\n');
+  body.innerHTML = `<p>${saved ? 'Once your save has loaded, open' : 'Once you\'re in, open'} the console with <b>~</b> and type:</p>` +
+    `<pre class="pcon-l">${esc(text)}</pre>` +
+    `<p class="note">One line at a time, Enter after each. ${saved ? 'The first one takes you to the spot.' : ''}</p>`;
+  const go = await dialog({title: 'In the game\'s console', body, width: 420, buttons: [['Copy', 'copy'], ['Close', true, true]]});
+  if (go === 'copy'){
+    try { await navigator.clipboard.writeText(text); toast('Copied: paste it into the console line by line'); }
+    catch (e){ toast('Couldn\'t copy: type them as shown'); }
+  }
 }
 
 async function playHere(point, give){
@@ -55,7 +72,7 @@ async function playOptions(then){
     tick('map', 'Whole map', 'tmm 1: every map marker shown') + `</div>` +
     `<span class="lab">Hour</span><div class="hourrow"><input type="range" id="po-hour" min="0" max="24" step="0.5" value="${PLAY.hour === '' ? 12 : PLAY.hour}" ${PLAY.hour === '' ? 'disabled' : ''}>` +
     `<label><input type="checkbox" id="po-hourset" ${PLAY.hour !== '' ? 'checked' : ''}> set</label><span id="po-hourv" class="mono">${PLAY.hour === '' ? 'as it is' : PLAY.hour + ':00'}</span></div>` +
-    `</div><p class="note">A new character goes straight in, past the title screen (the game's default prisoner, no quests started). A saved one: load it from Skyrim's menu and you're taken here. Skyrim.ini and plugins.txt go back as they were when the game closes.</p>`;
+    `</div><p class="note">A new character goes straight in, past the title screen (the game's default prisoner, no quests started). A saved one: load it from Skyrim's menu, then type the line Skyforge shows you in the console (~) to come here. The toggles and the hour are console lines too: Skyrim runs no start-up command. Your Skyrim.ini isn't touched; SkyrimCustom.ini and plugins.txt go back as they were when the game closes.</p>`;
   box.querySelector('#po-save').value = PLAY.save || '';
   const hr = box.querySelector('#po-hour'), hs = box.querySelector('#po-hourset'), hv = box.querySelector('#po-hourv');
   const hourShow = () => { hv.textContent = hs.checked ? Math.floor(hr.value) + ':' + (hr.value % 1 ? '30' : '00') : 'as it is'; hr.disabled = !hs.checked; };

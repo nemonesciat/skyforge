@@ -157,6 +157,71 @@ def official_plugins(data_dir):
     return [present[n.lower()] for n in dict.fromkeys(names) if n.lower() in present]
 
 
+# SkyrimSE.exe's own sResourceArchiveList (read from the program, docs/exe-research.md: cache/exe-tables/ini.json);
+# used when no ini sets it
+BUILTIN_ARCHIVES = ('Skyrim - Misc.bsa, Skyrim - Shaders.bsa, Skyrim - Textures.bsa, Skyrim - Meshes.bsa, '
+                    'Skyrim - Animations.bsa, Skyrim - Voices.bsa, Skyrim - VoicesExtra.bsa, Skyrim - Interface.bsa, '
+                    'Skyrim - Sounds.bsa, MarketplaceTextures.bsa, Skyrim - Patch.bsa')
+
+
+def seq_name(plugin):
+    """A plugin's SEQ file name as the game and the CK look for it: the name cut at its FIRST dot ('My.Mod.esp' ->
+    'My.seq'), not its last (docs/exe-research.md)."""
+    return os.path.basename(plugin).split('.', 1)[0] + '.seq'
+
+
+def _ini_folder(data_dir):
+    if os.environ.get('SKYFORGE_INI_FOLDER'):
+        return os.environ['SKYFORGE_INI_FOLDER']
+    if hostos.windows():
+        return os.path.join(os.path.expanduser('~'), 'Documents', 'My Games', 'Skyrim Special Edition')
+    return hostos.my_games(data_dir)
+
+
+def _ini_archive_lists(path):
+    """{key lower: value} of an ini's [Archive] sResourceArchiveList / List2, or {} (no file, no such keys)."""
+    got, sect = {}, ''
+    try:
+        with open(path, encoding='latin-1') as f:
+            for ln in f:
+                st = ln.strip()
+                if st.startswith('['):
+                    sect = st.strip('[]').strip().lower()
+                elif sect == 'archive' and '=' in st and not st.startswith(';'):
+                    k, v = st.split('=', 1)
+                    if k.strip().lower() in ('sresourcearchivelist', 'sresourcearchivelist2'):
+                        got[k.strip().lower()] = v.strip()
+    except OSError:
+        pass
+    return got
+
+
+def archive_names(data_dir, plugins):
+    """The archives the game opens, in its order (SkyrimSE.exe 1.7.104, docs/exe-research.md): sResourceArchiveList
+    then sResourceArchiveList2 (Skyrim.ini, SkyrimCustom.ini winning; else the game folder's Skyrim_default.ini,
+    which the game copies when there's no Skyrim.ini; else its built-in list), Update.bsa, then for each plugin in
+    load order '<plugin>.bsa' and '<plugin> - Textures.bsa', each once."""
+    folder = _ini_folder(data_dir)
+    lists = {}
+    if folder and os.path.isfile(os.path.join(folder, 'Skyrim.ini')):
+        for name in ('Skyrim.ini', 'SkyrimCustom.ini'):
+            lists.update(_ini_archive_lists(os.path.join(folder, name)))
+    else:
+        lists.update(_ini_archive_lists(os.path.join(os.path.dirname(data_dir.rstrip('\\/')), 'Skyrim_default.ini')))
+    first = lists.get('sresourcearchivelist', BUILTIN_ARCHIVES)
+    second = lists.get('sresourcearchivelist2', '')
+    names = [a.strip() for a in (first + ',' + second).split(',') if a.strip()] + ['Update.bsa']
+    for n in plugins:
+        stem = os.path.splitext(n)[0]
+        names += [stem + '.bsa', stem + ' - Textures.bsa']
+    seen, out = set(), []
+    for a in names:
+        if a.lower() not in seen:
+            seen.add(a.lower())
+            out.append(a)
+    return out
+
+
 class GameData:
     """Plugins in load order with every form indexed by its load-order form ID (last plugin wins).
 
@@ -422,12 +487,14 @@ class GameData:
         with _ARCHIVES_LOCK:
             if self._archives is not None:
                 return self._archives
+            # (as SkyrimSE.exe opens them (docs/exe-research.md): the ini's sResourceArchiveList and List2, Update.bsa,
+            # then each plugin's '<plugin>.bsa' and '<plugin> - Textures.bsa', no other name: '<plugin> - Meshes.bsa'
+            # isn't loaded by the game unless an ini names it, so it isn't here either)
+            names = archive_names(self.data_dir, self.names)
             if self.view:
-                found = self.view.archives_like('skyrim - *.bsa')
-                for n in self.names:
-                    stem = os.path.splitext(n)[0]
-                    found += self.view.archives_like(glob.escape(stem) + '.bsa') + self.view.archives_like(glob.escape(stem) + ' - *.bsa')
-                found += self.view.archives_like('update.bsa')
+                found = []
+                for a in names:
+                    found += self.view.archives_like(glob.escape(a))
                 made = []
                 for p in dict.fromkeys(found):
                     try:                    # (one mod's broken archive mustn't stop the rest of a loadout loading)
@@ -435,14 +502,11 @@ class GameData:
                     except (OSError, ValueError, struct.error) as e:
                         print('archive left out: %s: %s' % (p, e), flush=True)
             else:
-                found = sorted(glob.glob(os.path.join(self.data_dir, 'Skyrim - *.bsa')))
-                for n in self.names:
-                    stem = os.path.splitext(n)[0]
-                    # (a plugin's own archive is '<plugin>.bsa' and '<plugin> - Textures.bsa' and the like: every
-                    # Creation Club plugin keeps its meshes, textures and strings in the first, as most mods do)
-                    found += glob.glob(os.path.join(glob.escape(self.data_dir), glob.escape(stem) + '.bsa'))
-                    found += sorted(glob.glob(os.path.join(glob.escape(self.data_dir), glob.escape(stem) + ' - *.bsa')))
-                found += glob.glob(os.path.join(self.data_dir, 'Update.bsa'))
+                found = []
+                for a in names:
+                    p = hostos.ci_path(self.data_dir, a) if not hostos.windows() else os.path.join(self.data_dir, a)
+                    if p and os.path.isfile(p):
+                        found.append(p)
                 made = [bsa.Archive(p) for p in dict.fromkeys(found)]
             self._archives = made
         return made

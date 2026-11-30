@@ -76,20 +76,56 @@ static class AppWindow
         return found;
     }
 
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int ht, uint flags);
+
     // Show Skyforge: bring its window to the front, or open it. False when Edge isn't there
-    // (the caller then uses the default browser).
-    public static bool Show(string url)
+    // (the caller then uses the default browser). launched: true when a new window was asked of Edge
+    // (the caller checks it really came: Edge can fail without a word, e.g. under Mod Organizer 2's hooks).
+    public static bool Show(string url, out bool launched)
     {
+        launched = false;
         foreach (var h in Windows())
         {
             if (IsIconic(h)) ShowWindow(h, 9);              // (restore if minimised)
+            OnScreen(h);
             SetForegroundWindow(h);
             return true;
         }
         string edge = FindEdge();
         if (edge == null) return false;
         Process.Start(new ProcessStartInfo(edge, "--app=\"" + url + "?launcher=1\" --window-size=1440,900") { UseShellExecute = false });
+        launched = true;
         return true;
+    }
+
+    // (a window left where no screen is any more, e.g. on a monitor since unplugged, comes back onto the main one:
+    // otherwise "Open Skyforge" seems to do nothing)
+    static void OnScreen(IntPtr h)
+    {
+        RECT r;
+        if (!GetWindowRect(h, out r)) return;
+        var screen = System.Windows.Forms.SystemInformation.VirtualScreen;
+        int w = r.Right - r.Left, ht = r.Bottom - r.Top;
+        bool seen = r.Right > screen.Left + 80 && r.Left < screen.Right - 80 && r.Top >= screen.Top - 20 && r.Top < screen.Bottom - 60;
+        if (seen) return;
+        var work = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
+        SetWindowPos(h, IntPtr.Zero, work.Left + 40, work.Top + 40, Math.Min(w, work.Width - 80), Math.Min(ht, work.Height - 80),
+                     0x0004 | 0x0010);              // (SWP_NOZORDER | SWP_NOACTIVATE)
+    }
+
+    // Started from Mod Organizer 2 (its file hooks, usvfs, are in this process): only noted in the log when the window
+    // fails to come (a tester, 30 Nov 2026: "Open Skyforge does nothing"; the owner's MO2 opens it fine)
+    public static bool UnderMO2()
+    {
+        try
+        {
+            foreach (ProcessModule m in Process.GetCurrentProcess().Modules)
+                if (m.ModuleName.IndexOf("usvfs", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+        }
+        catch { }
+        return false;
     }
 
     // Skyforge's windows get its own taskbar button (Common.BrandWindow), each once

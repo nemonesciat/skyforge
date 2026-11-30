@@ -257,7 +257,7 @@ def look(gd, i, active=None, new_name=None, edits=None):
         strings_files = [rel for rel, _w in _archived_under(gd, 'strings').items() if os.path.basename(rel).startswith(stem + '_')]
         strings_files += [rel for rel, _p in _loose_under(gd, 'strings', [os.path.dirname(p.path)])
                           if os.path.basename(rel).startswith(stem + '_')]
-    seq = gd.find_file('seq\\%s.seq' % stem)
+    seq = gd.find_file('seq\\' + gamedata.seq_name(name).lower())     # (cut at the first dot, as the game reads it)
     if p.localized:
         notes.append('%s is localized: its text is copied in as plain text.' % name)
     if dependents:

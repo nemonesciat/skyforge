@@ -1,22 +1,22 @@
 """Play here, Open in game, Give it to me: starting Skyrim where you're working.
 
-No scripts. Skyrim runs one console command at its main menu (Skyrim.ini, [General] sStartingConsoleCommand), and
-`bat <file>` runs a text file of them, so Play here writes:
+No scripts, and no start-up command: SkyrimSE.exe 1.7.104 reads sStartingConsoleCommand only in its shutdown routine
+(docs/exe-research.md, 30 Nov 2026), so a `coc` there fired as the game closed. Play here writes:
 - Skyforge Play.esp (a regular plugin), beside your plugin in Data: the edits you haven't saved yet (a test copy: your plugin
   isn't touched until you Save), the open cell's arrival marker (COCMarkerHeading) moved to the spot you chose, or one
   added there; an outside cell without an editor ID gets one, so `coc` can find it; for Give it to me, the item lying
   where you arrive.
-- Skyrim.ini [General]: a new character: sStartingCell=<cell> (the game's developer setting: a new game starts in
-  that cell, at its arrival marker, past the title screen and the opening; tried 28 Nov 2026: sStartingConsoleCommand
-  alone did nothing at the title). A saved character: you load it, and the start-up command takes you there.
-- skyforgeplay.txt (in the game's folder and in Data: Skyrim looks in one or the other), run as the start-up
-  command (sStartingConsoleCommand=bat skyforgeplay): the toggles you ticked (tgm, tdetect, tcl, tai, tmm 1), `coc
-  <cell>` for a saved character, the hour.
+- SkyrimCustom.ini [General] (read after Skyrim.ini, its keys win; Skyrim.ini itself is never touched): a new
+  character: sStartingCell=<cell> (the game's developer setting: a new game starts in that cell, at its arrival
+  marker, past the title screen and the opening; works, 28 Nov 2026). The file is put back as it was, or taken away
+  if there was none.
+- A saved character, the toggles (tgm, tdetect, tcl, tai, tmm 1) and the hour: console lines handed back to the page
+  for the player to type (start()'s 'console').
 - plugins.txt with your plugin and the play plugin on.
 - With extra data folders (File › Data › Folders…): their files laid into Data for this one game, as junctions
   and hard links (datafolders.lay), whatever of Data's own they cover set aside; taken away again after (datafolders.take_back).
 Then it starts the game: through skse64_loader.exe when the SKSE there matches the game's version, else Steam.
-When the game closes, Skyrim.ini and plugins.txt are put back exactly as they were and the files above removed.
+When the game closes, SkyrimCustom.ini and plugins.txt are put back exactly as they were and the files above removed.
 Nothing runs meanwhile but a check every few seconds for whether the game's still open.
 What to put back is kept on disk (play-restore.json), so a Skyforge closed meanwhile tidies up next time it starts.
 
@@ -56,6 +56,14 @@ def ini_path():
     if not hostos.windows():                # (Linux: inside the game's Proton prefix, hostos.my_games)
         return hostos.ci_join(hostos.my_games(), 'Skyrim.ini')
     return os.path.join(os.path.expanduser('~'), 'Documents', 'My Games', 'Skyrim Special Edition', 'Skyrim.ini')
+
+
+def custom_ini_path():
+    """SkyrimCustom.ini beside Skyrim.ini: read after it, and its [General] keys win (docs/exe-research.md)."""
+    folder = os.path.dirname(ini_path())
+    if not hostos.windows():
+        return hostos.ci_join(folder, 'SkyrimCustom.ini')
+    return os.path.join(folder, 'SkyrimCustom.ini')
 
 
 def saves_dir():
@@ -207,10 +215,12 @@ def _read(path):
 
 def _keep(paths_made, gdir, data_dir):
     """Write down what to put back before changing anything."""
-    keep = {'ini': ini_path(), 'plugins': plugins_txt(), 'made': paths_made}
+    # (SkyrimCustom.ini is what Play here changes now; Skyrim.ini is no longer touched, so not put back either: a
+    # change the player makes in the game's own settings meanwhile stays)
+    keep = {'custom': custom_ini_path(), 'plugins': plugins_txt(), 'made': paths_made}
     folder = os.path.join(home.BACKUPS, 'play')
     os.makedirs(folder, exist_ok=True)
-    for k in ('ini', 'plugins'):
+    for k in ('custom', 'plugins'):
         b = _read(keep[k])
         keep[k + '_had'] = b is not None
         if b is not None:
@@ -227,10 +237,17 @@ def restore():
     with open(RESTORE, encoding='utf-8') as f:
         keep = json.load(f)
     folder = os.path.join(home.BACKUPS, 'play')
-    for k in ('ini', 'plugins'):
+    for k in ('ini', 'custom', 'plugins'):          # ('ini': Skyrim.ini, from a Play here of an older Skyforge)
+        if k not in keep:
+            continue
         src = os.path.join(folder, k)
         if keep.get(k + '_had') and os.path.exists(src):
             shutil.copyfile(src, keep[k])
+        elif k == 'custom' and not keep.get(k + '_had') and os.path.exists(keep[k]):
+            try:
+                os.remove(keep[k])                  # (there was none before: the one Play here made goes)
+            except OSError:
+                pass
     for p in keep.get('made', []):
         try:
             if os.path.isdir(p):
@@ -260,10 +277,12 @@ def restore_if_left():
 
 # ---------- writing the start ----------
 
-def _set_ini(keys):
-    """Skyrim.ini's [General] keys set (added when missing): {'sStartingCell': 'WhiterunBanneredMare', ...}."""
-    path = ini_path()
-    lines = (_read(path) or b'').decode('utf-8', 'replace').splitlines()
+def _set_ini(keys, path=None):
+    """[General] keys set (added when missing) in SkyrimCustom.ini, which the game reads after Skyrim.ini and lets
+    win over it, so the owner's own Skyrim.ini is never touched: {'sStartingCell': 'WhiterunBanneredMare', ...}."""
+    path = path or custom_ini_path()
+    # (latin-1 reads any byte and writes it back the same: an existing file's other lines stay exactly as they were)
+    lines = (_read(path) or b'').decode('latin-1').splitlines()
     low = {k.lower(): k for k in keys}
     out, in_general, done = [], False, set()
 
@@ -289,7 +308,7 @@ def _set_ini(keys):
         rest()
     if len(done) < len(keys):
         out = ['[General]'] + ['%s=%s' % (k, v) for k, v in keys.items() if k.lower() not in done] + out
-    home.write_text(path, '\n'.join(out) + '\n', newline='\r\n')
+    home.write_text(path, '\n'.join(out) + '\n', encoding='latin-1', newline='\r\n')
 
 
 def _set_plugins(on):
@@ -383,16 +402,18 @@ def _watch():
 
 
 def start_settings(edid, options):
-    """What Play here tells the game: (Skyrim.ini [General] keys, start-up command lines). A new character: the game's
-    own developer setting starts a new game in that cell, past the title screen and the opening (sStartingCell, at the
-    cell's arrival marker the play plugin put at the spot). A saved one: you load it from the menu; the start-up
-    command then takes you there."""
-    lines = [TOGGLES[k] for k in ('god', 'unseen', 'noclip', 'noai', 'map') if options.get(k)]
+    """What Play here tells the game: (SkyrimCustom.ini [General] keys, console lines for the player to type). A new
+    character: the game's own developer setting starts a new game in that cell, past the title screen and the opening
+    (sStartingCell, at the cell's arrival marker the play plugin put at the spot). A saved one, the toggles and the
+    hour: Skyrim has no start-up command that runs (SkyrimSE.exe 1.7.104 reads sStartingConsoleCommand only while
+    shutting down: docs/exe-research.md), so they are lines to type in the game's console."""
+    lines = []
     keys = {}
     if options.get('save'):
         lines.append('coc ' + edid)
     else:
         keys['sStartingCell'] = edid
+    lines += [TOGGLES[k] for k in ('god', 'unseen', 'noclip', 'noai', 'map') if options.get(k)]
     if options.get('hour') not in (None, ''):
         lines.append('set gamehour to %s' % float(options['hour']))
     return keys, lines
@@ -447,7 +468,8 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
                 raise CantPlay(str(e))
         on = [active] if active and os.path.exists(os.path.join(data_dir, active)) else []
         command = ''
-        seq = hostos.ci_join(data_dir, os.path.join('SEQ', os.path.splitext(PLAY_PLUGIN)[0] + '.seq'))
+        console = []
+        seq = hostos.ci_join(data_dir, os.path.join('SEQ', gamedata.seq_name(PLAY_PLUGIN)))
         if mode != 'here' and unsaved:
             play_plugin(gd, data_dir, unsaved=unsaved)
             made.append(os.path.join(data_dir, PLAY_PLUGIN))
@@ -456,15 +478,10 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
             edid = play_plugin(gd, data_dir, cell, p, give, unsaved)
             made.append(os.path.join(data_dir, PLAY_PLUGIN))
             on.append(PLAY_PLUGIN)
-            keys, lines = start_settings(edid, options)
-            if lines:
-                text = '\r\n'.join(lines) + '\r\n'
-                for folder in (gdir, data_dir):          # (Skyrim looks for it in one or the other)
-                    path = os.path.join(folder, BAT)
-                    with open(path, 'w', encoding='cp1252', newline='') as f:
-                        f.write(text)
-                    made.append(path)
-                keys['sStartingConsoleCommand'] = 'bat ' + os.path.splitext(BAT)[0]
+            # (no start-up command and no batch file any more: the game runs sStartingConsoleCommand only as it shuts
+            # down, so a `coc` there fired into the exit; what can't be set before the game starts is for the player
+            # to type in the console)
+            keys, console = start_settings(edid, options)
             command = keys
         # (made with the play plugin, taken away with it: its quests' SEQ file, its lines' silent voice files. These
         # checks once sat above the start lines and swallowed them: no voice folder, no start cell; 28 Nov 2026)
@@ -489,4 +506,5 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
     STATE.update(running=True, phase='starting', started=time.time())
     threading.Thread(target=_watch, daemon=True).start()
     return {'via': via, 'saved': bool(options.get('save')) and mode == 'here', 'unsaved': bool(unsaved),
+            'console': console,
             'laid': {'files': len(laid['laid']), 'copied': laid['copied']} if laid else None}

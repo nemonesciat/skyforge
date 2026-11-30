@@ -23,6 +23,7 @@ own masters, which should come out nearly clean.
 Also here: overridden(), the later plugins that change a form after the active file (the 'Overridden by' badges)."""
 import json
 import os
+import gamedata
 import struct
 import tempfile
 import time
@@ -662,6 +663,13 @@ def check_plugin(gd, pf, name, self_index=None, keys=None, light=None, progress=
             out.append(_finding('info' if len(own_ids) < room * 0.9 else 'look', 'light', 'Light plugin',
                                 '%s of the %s new records a light plugin can hold.' % ('{:,}'.format(len(own_ids)),
                                                                                      '{:,}'.format(room))))
+
+    # a name with more than one dot: the game finds its SEQ file by the name cut at the FIRST dot (docs/exe-research.md)
+    if os.path.basename(name).count('.') > 1:
+        out.append(_finding('look', 'name', 'A plugin name with more than one dot', 'The game looks for this plugin\'s '
+                            'start-game quests in SEQ\\%s, the name cut at its first dot, so another plugin starting '
+                            'with the same words could share it. Skyforge writes it there; a name with one dot is '
+                            'safer.' % gamedata.seq_name(name)))
 
     # new things nothing uses
     lonely = []

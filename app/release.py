@@ -91,9 +91,9 @@ def files(data_dir, name, scripts, assets=(), script_dirs=()):
             if p and os.path.isfile(p):
                 out.append((p, x.replace('\\', '/')))
                 break
-    seq = os.path.join(data_dir, 'SEQ', stem + '.seq')
+    seq = os.path.join(data_dir, 'SEQ', gamedata.seq_name(name))      # (cut at the first dot, as the game reads it)
     if os.path.isfile(seq):
-        out.append((seq, 'SEQ/' + stem + '.seq'))
+        out.append((seq, 'SEQ/' + gamedata.seq_name(name)))
     voice = os.path.join(data_dir, 'Sound', 'Voice', name)
     for root, _dirs, fs in os.walk(voice):
         for f in fs:

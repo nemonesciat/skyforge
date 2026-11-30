@@ -1351,6 +1351,197 @@ def test_perk_conditions_and_fragments():
         p.close()
 
 
+def test_every_vmad_lays_back():
+    """Every VMAD in the game's own plugins (scripts, quest / response / package / scene / perk fragments, aliases'
+    scripts) reads and lays back byte for byte."""
+    import vmad
+    data = game().data_dir
+    n = 0
+    kinds = {}
+    for name in gamedata.official_plugins(data):
+        p = tes4.PluginFile(os.path.join(data, name))
+        try:
+            for rec, _grp in p.walk():
+                if rec.flags & tes4.DELETED or rec.tag in ('GRUP',):
+                    continue
+                for t, b in tes4.iter_subrecords(p.data(rec)):
+                    if t != 'VMAD':
+                        continue
+                    d = vmad.decode(b, lambda v: v, lambda v: '', rec.tag)
+                    assert d is not None, (name, rec.tag, hex(rec.formid))
+                    assert vmad.encode(d, lambda k: k) == b, (name, rec.tag, hex(rec.formid))
+                    n += 1
+                    for k in ('quest', 'info', 'scene', 'perk'):
+                        if k in d:
+                            kinds[rec.tag] = kinds.get(rec.tag, 0) + 1
+        finally:
+            p.close()
+    assert n >= 27000 and kinds.get('PACK', 0) >= 458 and kinds.get('SCEN', 0) >= 700, (n, kinds)
+    print('    %d VMADs lay back byte for byte (with fragments: %s)' % (n, ', '.join('%s %d' % kv for kv in sorted(kinds.items()))))
+
+
+def test_scene_phase_fragments_follow():
+    """A scene whose phases have script fragments: a phase taken out (through the Record panel's rows, which say
+    where each stood) takes its fragments with it and later ones move up one, in one Undo; a phase added at the end
+    keeps every number. Laid over by _n alone (another caller), schema.py renumbers them the same way. Saved and
+    read back, the VMAD names the phases as they now are."""
+    import tempfile
+    import copy
+    import edits
+    import espwrite
+    import home
+    import schema
+    import server
+    import vmad
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    tmp = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(tmp, 'backups')
+    sc_key = g.key(next(f for f in g.forms if g.edid(f) == 'BardSongsInstrumentalWedding02'))
+    before = server.vmad_get(sc_key)['vmad']['scene']['phases']
+    was = {f['phase']: f['function'] for f in before}
+    assert len(was) == len(before) and 2 in was and 3 in was
+    plain = lambda: next(x for x in server.record_plain(sc_key) if x['kind'] == 'scene')
+    p = plain()
+    assert [ph['_at'] for ph in p['value']['phases']] == list(range(len(p['value']['phases'])))
+    assert p['frags']['phases'][2] == ['end']
+    v = copy.deepcopy(p['value'])
+    v['actions'] = [a for a in v['actions'] if a['start'] != 2]
+    for a in v['actions']:
+        a['start'] -= a['start'] > 2
+        a['end'] = max(a['start'], a['end'] - (a['end'] > 2))
+    del v['phases'][2]
+    v['phases'].append({'name': 'Added', 'start': [], 'done': []})
+    steps = len(server.ED.undo)
+    server.record_edit({'key': sc_key, 'set': {'HNAM': v}, 'label': 'Take out phase 3'})
+    assert len(server.ED.undo) == steps + 1
+    after = {f['phase']: f['function'] for f in server.vmad_get(sc_key)['vmad']['scene']['phases']}
+    want = {(k - (k > 2)): fn for k, fn in was.items() if k != 2}
+    assert after == want, (after, want)
+    assert '_at' not in server.ED.records['%' + sc_key]['HNAM']['phases'][0]
+    fr = server.scene_fragments(sc_key)
+    assert fr['phases'][2]['end']['function'] == was[3] and fr['other'] == 0
+    # (by _n alone, straight through schema.py: the same renumbering)
+    i, rec = g.forms[g.from_key(sc_key)]
+    fields = list(tes4.iter_subrecords(g.plugins[i].data(rec)))
+    raw = next(x for x in schema.decode('SCEN', fields, lambda v_: '', lambda v_: '%08X' % v_, tes4.zstr) if x['path'] == 'HNAM')['value']
+    raw['phases'] = raw['phases'][:2] + raw['phases'][3:]
+    got = schema.apply('SCEN', fields, {'HNAM': raw}, lambda k: int(k, 16) if k else 0, lambda t: t.encode('cp1252') + b'\0')
+    d = vmad.decode(next(b for t, b in got if t == 'VMAD'), lambda v_: v_, lambda v_: '', 'SCEN')
+    assert {f['phase']: f['function'] for f in d['scene']['phases']} == want
+    espwrite.Writer(g, server.ED, 'ScenePhases.esp', tmp).write()
+    g2 = gamedata.GameData(g.data_dir, [p_.path for p_ in g.plugins] + [os.path.join(tmp, 'ScenePhases.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    v2 = server.vmad_get(sc_key)['vmad']['scene']['phases']
+    assert {f['phase']: f['function'] for f in v2} == want
+    assert [ph['name'] for ph in plain()['value']['phases']][-1] == 'Added'
+    server.GD, server.ED = g, edits.Edits()
+    for p_ in g2.plugins:
+        p_.close()
+
+
+def test_package_and_scene_fragments():
+    """Package and scene fragments the CK's way (when it's installed), compiled in temporary folders only: a game
+    package's On Begin changed and an On End added (its PF_ script rebuilt with its On Change kept), a copy of it
+    given its own PF_<editor ID> script; a game scene's Begin changed and a phase given a start fragment (SF_ script,
+    its properties kept), a copy of it forked to SF_<editor ID>; a fragment that doesn't compile changes nothing.
+    Saved and read back, each VMAD names its script and functions."""
+    import tempfile
+    import zipfile
+    import edits
+    import espwrite
+    import home
+    import scripts
+    import server
+    import fragments
+    if not (scripts.status()['compiler'] and scripts.status()['zip']):
+        print('      (no Creation Kit: skipped)')
+        return
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    tmp = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(tmp, 'backups')
+    src, mine, out = (os.path.join(tmp, d) for d in ('src', 'mine', 'out'))
+    for d in (mine, out):
+        os.makedirs(d)
+    with zipfile.ZipFile(scripts.where()['zip']) as z:
+        z.extractall(src, [n for n in z.namelist() if n.startswith(scripts.ZIP_DIR)])
+    vanilla = os.path.join(src, 'Source', 'Scripts')
+    kw = dict(folder=mine, extra_imports=[vanilla], out_dir=out)
+    by = lambda e: g.key(next(f for f in g.forms if g.edid(f) == e))
+    # (a package: On Begin changed, On End added; On Change kept)
+    pk = by('AbeloneCarryFirewood11x2')
+    fr = server.package_fragments(pk)
+    assert fr['script'] == 'PF_AbeloneCarryFirewood11x2_0010F5D6' and fr['begin'] and fr['change'] and not fr['end']
+    got = server.package_fragment_set(dict(key=pk, which='begin', code=fr['begin']['code'] + '\nDebug.Trace("Skyforge")'), **kw)
+    assert got['ok'], got.get('log')
+    got = server.package_fragment_set(dict(key=pk, which='end', code='akActor.EvaluatePackage()'), **kw)
+    assert got['ok'], got.get('log')
+    assert os.path.isfile(os.path.join(out, fr['script'] + '.pex'))
+    parsed = fragments.parse(open(os.path.join(mine, fr['script'] + '.psc')).read())['fragments']
+    v = server.vmad_get(pk)['vmad']['info']
+    assert 'Debug.Trace("Skyforge")' in parsed[v['begin']['function']]['code']
+    assert parsed[v['change']['function']]['code'] == fr['change']['code'] and v['end']['function'] == 'Fragment_3'
+    steps = len(server.ED.undo)
+    bad = server.package_fragment_set(dict(key=pk, which='end', code='this isn\'t Papyrus'), **kw)
+    assert not bad['ok'] and bad['errors'] and len(server.ED.undo) == steps
+    assert 'EvaluatePackage' in open(os.path.join(mine, fr['script'] + '.psc')).read()     # (its source put back)
+    # (a copy of a package with fragments gets PF_<its editor ID>; the original's stays as it was)
+    cp = server.record_new({'from': pk})['key']
+    server.record_edit({'key': cp, 'set': {'EDID': 'SkyforgePackFrag'}})
+    assert server.package_fragments(cp)['script'] == 'PF_SkyforgePackFrag'
+    got = server.package_fragment_set(dict(key=cp, which='change', code='akActor.StopCombat()'), **kw)
+    assert got['ok'] and got['script'] == 'PF_SkyforgePackFrag', got.get('log')
+    vc = server.vmad_get(cp)['vmad']
+    assert vc['info']['file'] == 'PF_SkyforgePackFrag' and vc['scripts'][0]['name'] == 'PF_SkyforgePackFrag'
+    assert all(vc['info'][w]['script'] == 'PF_SkyforgePackFrag' for w in ('begin', 'end', 'change'))
+    # (a scene: Begin changed, phase 3 given a start fragment; the script's own properties kept)
+    sc = by('BardSongsBallad01Scene')
+    fr = server.scene_fragments(sc)
+    assert fr['script'] == 'SF_BardSongsBallad01Scene_00083DA2' and fr['begin'] and not fr['phases'][2]['start']
+    got = server.scene_fragment_set(dict(key=sc, which='begin', code=fr['begin']['code'] + '\nDebug.Trace("begun")'), **kw)
+    assert got['ok'], got.get('log')
+    got = server.scene_fragment_set(dict(key=sc, which='start', phase=2, code='BardAudienceQuest.SetStage(15)'), **kw)
+    assert got['ok'], got.get('log')
+    text = open(os.path.join(mine, fr['script'] + '.psc')).read()
+    assert 'Quest Property BardAudienceQuest' in text and 'Function Fragment_5()' in text
+    f2 = server.scene_fragments(sc, mine)
+    assert f2['phases'][2]['start']['code'] == 'BardAudienceQuest.SetStage(15)'
+    assert f2['phases'][1]['end']['code'] == fr['phases'][1]['end']['code']
+    vs = server.vmad_get(sc)['vmad']['scene']
+    p2 = next(f for f in vs['phases'] if f['phase'] == 2)
+    assert p2['flags'] == 1 and p2['function'] == 'Fragment_5' and (p2['unknown'], p2['unknown2'], p2['unknown3']) == (0, 0, 1)
+    try:
+        server.scene_fragment_set(dict(key=sc, which='start', phase=99, code='x'), **kw)
+        raise AssertionError('a fragment on a phase the scene hasn\'t got')
+    except ValueError:
+        pass
+    # (a copy of the scene forks its script)
+    cs = server.record_new({'from': sc})['key']
+    server.record_edit({'key': cs, 'set': {'EDID': 'SkyforgeSceneFrag'}})
+    got = server.scene_fragment_set(dict(key=cs, which='end', phase=0, code='Debug.Trace("copy")'), **kw)
+    assert got['ok'] and got['script'] == 'SF_SkyforgeSceneFrag', got.get('log')
+    # (a fragment taken away)
+    got = server.scene_fragment_set(dict(key=cs, which='begin', code=''), **kw)
+    assert got['ok'] and not server.vmad_get(cs)['vmad']['scene'].get('begin')
+    espwrite.Writer(g, server.ED, 'PackSceneFrags.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'PackSceneFrags.esp')])
+    server.GD, server.ED = g2, edits.Edits()
+    v1 = server.vmad_get(pk)['vmad']['info']
+    assert v1['file'] == 'PF_AbeloneCarryFirewood11x2_0010F5D6' and v1['end']['function'] == 'Fragment_3'
+    v2 = server.vmad_get(sc)['vmad']['scene']
+    assert any(f['phase'] == 2 and f['flags'] == 1 and f['function'] == 'Fragment_5' for f in v2['phases'])
+    me = len(g2.plugins) - 1
+    mine_ = {g2.edid(f): f for f in g2.forms if f >> 24 == me}
+    assert server.vmad_get(g2.key(mine_['SkyforgePackFrag']))['vmad']['info']['file'] == 'PF_SkyforgePackFrag'
+    v3 = server.vmad_get(g2.key(mine_['SkyforgeSceneFrag']))['vmad']['scene']
+    assert v3['file'] == 'SF_SkyforgeSceneFrag' and not v3.get('begin')
+    assert any(f['phase'] == 0 and f['flags'] == 2 for f in v3['phases'])
+    server.GD, server.ED = g, edits.Edits()
+    for p in g2.plugins:
+        p.close()
+
+
 def test_package_changes_round_trip():
     """An AI package's schedule and flags changed, saved and read back; its procedure (locations, targets, data
     inputs) and scripts unchanged."""
@@ -4461,9 +4652,10 @@ def test_scenes_lay_back():
     """Every scene of the game's own plugins lays back byte for byte (phases, actors, actions and its own conditions
     laid over it give the same fields) and copies; a scene edited (a phase, an actor, a line, a package and a timer
     added, an action taken out, conditions on a phase) reads back as edited, the rest as it was; a scene with scripts
-    refuses phases added."""
+    has its first phase taken out: its phase fragments follow (renumbered; the taken-out phase's go)."""
     import fidmap
     import schema
+    import vmad
     data = game().data_dir
     fid_of = lambda k: int(k, 16) if k else 0
     text_bytes = lambda t: t.encode('cp1252') + b'\0'
@@ -4487,13 +4679,18 @@ def test_scenes_lay_back():
                 acts = sc['actions']
                 kinds = {a['type'] for a in acts}
                 if sc['fragments']:
-                    if refused < 20:
-                        try:
-                            schema.apply('SCEN', fields, {'HNAM': dict(sc, phases=sc['phases'] + [{'name': 'x', 'start': [], 'done': []}])},
-                                         fid_of, text_bytes)
-                            raise AssertionError('phases added to a scene with scripts')
-                        except ValueError:
-                            refused += 1
+                    if refused < 200 and len(sc['phases']) > 1:
+                        # (the first phase taken out, one added at the end: phase fragments follow by number)
+                        vm = lambda fs: vmad.decode(next(b for t, b in fs if t == 'VMAD'), lambda v: v, lambda v: '', 'SCEN')
+                        d0 = vm(fields)
+                        out = schema.apply('SCEN', fields, {'HNAM': dict(sc, phases=sc['phases'][1:] + [{'name': 'x', 'start': [], 'done': []}])},
+                                           fid_of, text_bytes)
+                        d1 = vm(out)
+                        if d0.get('scene'):
+                            want = [(f['phase'] - 1, f['flags'], f['function']) for f in d0['scene']['phases'] if f['phase'] != 0]
+                            assert [(f['phase'], f['flags'], f['function']) for f in d1['scene']['phases']] == want, (name, hex(rec.formid))
+                            assert {k: v for k, v in d1['scene'].items() if k != 'phases'} == {k: v for k, v in d0['scene'].items() if k != 'phases'}
+                        refused += 1
                     continue
                 if edited >= 300 or not acts or not sc['actors']:
                     continue
@@ -4533,8 +4730,9 @@ def test_scenes_lay_back():
                 edited += 1
         finally:
             p.close()
-    assert n == 2161 and edited >= 300 and refused >= 20, (n, edited, refused)
-    print('    %d scenes lay back; %d edited and read back; %d with scripts refused new phases' % (n, edited, refused))
+    assert n == 2161 and edited >= 300 and refused >= 200, (n, edited, refused)
+    print('    %d scenes lay back; %d edited and read back; %d with scripts had a phase taken out, their fragments '
+          'following' % (n, edited, refused))
 
 
 def test_scene_round_trip():

@@ -1,8 +1,9 @@
 // ---------- scenes in the Record panel (schema.py's SCEN 'scene'): actors, phases with what happens in each (lines,
 // packages, timers), conditions. Each change is one Undo, sent as the whole scene; what a row doesn't show (old
-// script data, editor widths) stays as it was on the server. A scene with scripts keeps its phases by number: they
-// can be changed, not added or taken out (the server refuses it too).
-RP_KINDS.scene = (el, f, r, send) => {
+// script data, editor widths) stays as it was on the server. Script fragments: the scene's Begin / End and each phase's
+// start / end (the CK's SF_ script, packages.js fragBox); a phase's go with it when phases are taken out (each row's _at
+// says where it stood: the server renumbers them in the same Undo). Skyrim's scene actions have no fragments.
+RP_KINDS.scene = (el, f, r, send, draw) => {
   r._scopen = r._scopen || new Set();
   const sc = f.value, aliases = f.aliases || [];
   const save = (v, label) => send({[f.path]: v}, label);
@@ -12,7 +13,7 @@ RP_KINDS.scene = (el, f, r, send) => {
     (sel >= 0 && !sc.actors.some(a => a.alias === sel) ? `<option selected value="${sel}">${esc(aname(sel))}</option>` : '') + '</select>';
   const phaseSel = (sel, at) => `<select ${at}>${sc.phases.map((ph, k) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${k + 1}${ph.name ? ' ' + esc(ph.name) : ''}</option>`).join('')}</select>`;
   const KIND = {0: 'says', 1: 'does', 2: 'waits'};
-  const fixed = sc.fragments;
+  const fr = f.frags || {begin: false, end: false, phases: sc.phases.map(() => [])};
   const what = a => {
     if (a.type === 0) return a.topic ? `<a data-go="${esc(a.topic[0])}" title="${esc(a.topic[1] || a.topic[0])}">${esc(a.says || a.topic[1] || a.topic[0])}</a>` : '<em>no topic</em>';
     if (a.type === 1) return a.packages.map(p => `<a data-go="${esc(p[0])}">${esc(p[1] || p[0])}</a>`).join(', ') || '<em>no package</em>';
@@ -51,17 +52,21 @@ RP_KINDS.scene = (el, f, r, send) => {
       `<input class="qs-t" data-pf="name" value="${esc(ph.name)}" placeholder="(no name)" title="The phase's name">` +
       `<a class="rp-if" data-act="ifstart" title="Starts only when these hold">${ph.start.length ? 'if ' + ph.start.length : '+ if'}</a>` +
       `<a class="rp-if" data-act="ifdone" title="Ends when these hold (else when its actions are done)">${ph.done.length ? 'ends ' + ph.done.length : '+ ends'}</a>` +
-      (fixed ? '' : `<button class="ib" data-act="rmp" title="Take the phase out, with what starts in it">${icon('x')}</button>`) + `</div>` +
+      `<a class="rp-if" data-act="pfr" title="Papyrus run when the phase starts and when it ends">${(fr.phases[pi] || []).length ? 'Papyrus ' + fr.phases[pi].length : '+ Papyrus'}</a>` +
+      `<button class="ib" data-act="rmp" title="Take the phase out, with what starts in it and its fragments">${icon('x')}</button></div>` +
+      (r._scopen.has('f' + pi) ? `<div class="sce-fr" data-fp="${pi}"><div class="ifr" data-w="start"></div><div class="ifr" data-w="end"></div></div>` : '') +
       (r._scopen.has('s' + pi) ? `<div class="rp-conds" data-pi="${pi}" data-c="start"></div>` : '') +
       (r._scopen.has('d' + pi) ? `<div class="rp-conds" data-pi="${pi}" data-c="done"></div>` : '') +
       sc.actions.map((a, ai) => a.start === pi ? actionHtml(a, ai) : '').join('') +
       `<div class="rp-cl"><button class="rp-add" data-act="addline" title="Someone says a line: search for its topic">${icon('plus')} Line</button>` +
       `<button class="rp-add" data-act="addpack" title="Someone does something: search for a package">${icon('plus')} Package</button>` +
       `<button class="rp-add" data-act="addtimer" title="A pause">${icon('plus')} Timer</button></div></div>`).join('') +
-    (fixed ? `<div class="empty-note">This scene has scripts tied to its phases by number: phases can be changed here, not added or taken out.</div>`
-      : `<button class="rp-add" data-act="addp">${icon('plus')} Phase</button>`) +
+    `<button class="rp-add" data-act="addp">${icon('plus')} Phase</button>` +
+    `<div class="sce-h">Fragments</div><div class="rp-cl"><a class="rp-if" data-act="sfr" title="Papyrus run when the scene begins and when it ends">` +
+      `${fr.begin || fr.end ? [fr.begin && 'Begin', fr.end && 'End'].filter(Boolean).join(' · ') : '+ Begin / End'}</a></div>` +
+    (r._scopen.has('sf') ? `<div class="sce-fr" data-fp="-1"><div class="ifr" data-w="begin"></div><div class="ifr" data-w="end"></div></div>` : '') +
     `<div class="sce-h">Only when</div><div class="rp-conds" data-c="scene"></div>`;
-  const redraw = () => RP_KINDS.scene(el, f, r, send);
+  const redraw = () => RP_KINDS.scene(el, f, r, send, draw);
   const nextIndex = () => sc.actions.length ? Math.max(...sc.actions.map(a => a.index)) + 1 : 1;
   const firstActor = () => sc.actors.length ? sc.actors[0].alias : -1;
   for (const a of el.querySelectorAll('[data-go]')) a.onclick = e => { e.stopPropagation(); showRecord(a.dataset.go); };
@@ -112,6 +117,8 @@ RP_KINDS.scene = (el, f, r, send) => {
       if (act === 'openk') return flip('k' + ki);
       if (act === 'ifstart') return flip('s' + pi);
       if (act === 'ifdone') return flip('d' + pi);
+      if (act === 'pfr') return flip('f' + pi);
+      if (act === 'sfr') return flip('sf');
       if (act === 'rmk'){
         const id = sc.actors[ki].alias;
         if (sc.actions.some(a => a.actor === id)) toast(aname(id) + ' still has actions here: give them to someone else');
@@ -127,12 +134,12 @@ RP_KINDS.scene = (el, f, r, send) => {
       if (act === 'addp'){ v.phases.push({name: '', start: [], done: []}); return save(v, 'Add phase ' + v.phases.length); }
       if (act === 'rmp'){
         // (what starts in it goes with it; later phases move up one, and so do the actions in them)
-        const gone = v.actions.filter(a => a.start === pi).length;
+        const gone = v.actions.filter(a => a.start === pi).length, scripts = (fr.phases[pi] || []).length;
         v.actions = v.actions.filter(a => a.start !== pi).map(a => Object.assign(a, {start: a.start > pi ? a.start - 1 : a.start,
           end: Math.max(a.start > pi ? a.start - 1 : a.start, a.end > pi ? a.end - 1 : a.end)}));
         v.phases.splice(pi, 1);
         r._scopen.clear();
-        if (gone) toast(gone + ' action' + (gone === 1 ? '' : 's') + ' went with it (Undo brings them back)');
+        if (gone || scripts) toast([gone && gone + ' action' + (gone === 1 ? '' : 's'), scripts && 'its fragment' + (scripts === 1 ? '' : 's')].filter(Boolean).join(' and ') + ' went with it (Undo brings them back)');
         return save(v, 'Take out phase ' + (pi + 1));
       }
     };
@@ -146,4 +153,27 @@ RP_KINDS.scene = (el, f, r, send) => {
       return save(v, which === 'scene' ? 'Scene conditions' : 'Phase ' + (pi + 1) + (which === 'start' ? ' start' : ' end') + ' conditions');
     });
   }
+  if (el.querySelector('.sce-fr')) sceneFrags(el, r, draw || redraw);
 };
+
+// (the open fragment boxes filled from the scene's SF_ script: GET /api/scene/fragments)
+async function sceneFrags(el, r, draw){
+  const fr = await get('/api/scene/fragments?key=' + encodeURIComponent(r.key)).catch(e => ({error: e.message}));
+  for (const box of el.querySelectorAll('.sce-fr')){
+    if (!fr || fr.error){ box.innerHTML = `<div class="empty-note">${esc((fr && fr.error) || '')}</div>`; continue; }
+    const pi = +box.dataset.fp;
+    if (fr.missing && !box.querySelector('.sc-note'))
+      box.insertAdjacentHTML('afterbegin', `<div class="sc-note">${icon('info')} ${esc(fr.script)}'s source isn't here: unpack the game's sources (Scripts panel) to change it.</div>`);
+    for (const b of box.querySelectorAll('.ifr')){
+      const w = b.dataset.w, ph = pi >= 0 ? fr.phases[pi] : null;
+      if (pi >= 0 && !ph) continue;
+      const when = pi < 0 ? (w === 'begin' ? 'when the scene begins' : 'when the scene ends') : (w === 'start' ? 'when phase ' + (pi + 1) + ' starts' : 'when phase ' + (pi + 1) + ' ends');
+      fragBox(b, {id: r.key + ':' + (pi < 0 ? w : pi + ':' + w), script: fr.script, what: 'scene', when,
+        title: pi < 0 ? (w === 'begin' ? 'Begin' : 'End') : (w === 'start' ? 'Phase start' : 'Phase end'), tip: 'Papyrus run ' + when,
+        frag: pi < 0 ? fr[w] : ph[w], placeholder: '; Papyrus run ' + when + ', e.g. GetOwningQuest().SetStage(20)',
+        url: '/api/scene/fragment', body: pi < 0 ? {key: r.key, which: w} : {key: r.key, which: w, phase: pi},
+        done: got => { r.plain = got.plain; r.changed = true; draw(); }});
+    }
+  }
+}
+

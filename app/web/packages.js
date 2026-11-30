@@ -111,3 +111,72 @@ RP_KINDS.pktree = (el, f, r, send1, redraw) => {
     rows.splice(end, 0, ...copy); r._pkopen.clear(); save('Copy a branch');
   };
 };
+
+// ---------- a package's and a scene's script fragments (server package_fragments / scene_fragments): the CK's PF_ /
+// SF_ script. Compile saves the script and compiles it with the CK's compiler; only when it compiles does the record
+// change (one Undo). Empty code and Compile takes the fragment away. fragBox draws one fragment, as quests.js's
+// fragEditor and dialogue.js's response fragments do; what's typed and not compiled yet is kept in FRAG_DRAFT.
+const FRAG_DRAFT = {};
+function fragBox(box, o){
+  const code = FRAG_DRAFT[o.id] !== undefined ? FRAG_DRAFT[o.id] : (o.frag && o.frag.code) || '';
+  box.innerHTML = `<div class="qf-h"><span title="${esc(o.tip || o.title)}">${esc(o.title)}${o.frag ? ' · ' + esc(o.frag.function) : ''}</span>` +
+    `<button data-fa="compile" title="Save the script and compile it (F7)">${icon('play')} Compile</button></div>` +
+    `<textarea class="qf-ta" spellcheck="false" wrap="off" rows="${Math.min(10, Math.max(2, code.split('\n').length + 1))}" placeholder="${esc(o.placeholder || '')}">${esc(code)}</textarea><div class="sc-errs"></div>`;
+  const ta = box.querySelector('textarea'), errs = box.querySelector('.sc-errs'), btn = box.querySelector('[data-fa=compile]');
+  ta.oninput = () => { FRAG_DRAFT[o.id] = ta.value; };
+  const run = () => pressing(btn, async () => {
+    const got = await busy('Compiling ' + o.script, () => post(o.url, Object.assign({code: ta.value}, o.body)));
+    if (got.error) return fail(got.error);
+    if (!got.ok){
+      errs.innerHTML = (got.errors || []).map(e => `<div class="sc-err">${icon('x')}<span class="mono">${e.line}:${e.col}</span> ${esc(e.text)}</div>`).join('') ||
+        `<div class="sc-err">${icon('x')} ${esc((got.log || 'The compiler made nothing').trim().split('\n').slice(-2).join(' '))}</div>`;
+      return toast('It didn\'t compile: the ' + o.what + ' is unchanged');
+    }
+    delete FRAG_DRAFT[o.id];
+    showEdits(got.edits);
+    toast(ta.value.trim() ? 'Compiled: it runs ' + o.when : 'The fragment is taken away', 'ok');
+    o.done(got);
+  });
+  btn.onclick = e => { e.stopPropagation(); run(); };
+  ta.onkeydown = e => {
+    if (e.key === 'F7'){ e.preventDefault(); run(); }
+    else if (e.key === 'Tab'){ e.preventDefault(); ta.setRangeText('\t', ta.selectionStart, ta.selectionEnd, 'end'); ta.oninput(); }
+  };
+}
+
+const PK_FRAGS = [['begin', 'On Begin', 'when the package starts'], ['end', 'On End', 'when the package ends'],
+                  ['change', 'On Change', 'when the actor changes from this package to another']];
+// (into: the character sheet's Fragments tab; else a card in the Record panel, before the Scripts card)
+async function packFragCard(key, into){
+  const fr = await get('/api/package/fragments?key=' + encodeURIComponent(key)).catch(e => ({error: e.message}));
+  if (!fr || fr.error){ if (into) into.innerHTML = `<div class="empty-note">${esc((fr && fr.error) || 'No fragments here')}</div>`; return; }
+  let card = into ? into.querySelector('.pkf-card') : $('rec-body') && $('rec-body').querySelector('.pkf-card');
+  if (!card){
+    card = document.createElement('div');
+    card.className = 'card ifr-card pkf-card';
+    const body = into || $('rec-body');
+    if (!body) return;
+    const after = !into && (body.querySelector('.sca') || body.querySelector('details.card'));
+    after ? body.insertBefore(card, after) : body.appendChild(card);
+  }
+  card.innerHTML = `<h5>${icon('file')}Fragments <em class="mono">${esc(fr.script)}</em></h5><div class="cb">` +
+    (fr.missing ? `<div class="sc-note">${icon('info')} ${esc(fr.script)}'s source isn't here: unpack the game's sources (Scripts panel) to change it.</div>` : '') +
+    PK_FRAGS.map(([w]) => `<div class="ifr" data-w="${w}"></div>`).join('') + `</div>`;
+  for (const [w, title, when] of PK_FRAGS) fragBox(card.querySelector(`.ifr[data-w="${w}"]`), {
+    id: key + ':' + w, title, tip: 'Papyrus run ' + when, frag: fr[w], script: fr.script, what: 'package', when,
+    placeholder: '; akActor runs the package, e.g. akActor.EvaluatePackage()',
+    url: '/api/package/fragment', body: {key, which: w},
+    done: got => { if (into && typeof CS !== 'undefined' && CS.rec && CS.key === key) CS.rec.plain = got.plain; packFragCard(key, into); }});
+}
+{
+  const _show = showRecord;
+  showRecord = async (key, thing) => {
+    await _show(key, thing);
+    const b = $('rec-body') && $('rec-body').querySelector('.rc-head .badge');
+    if (key && b && b.textContent === 'PACK') packFragCard(key);
+  };
+}
+if (typeof SHEETS !== 'undefined' && SHEETS.PACK){
+  SHEETS.PACK.push(['pkfrags', 'Fragments', 'file', null]);
+  CS_DRAW.pkfrags = box => packFragCard(CS.key, box);
+}

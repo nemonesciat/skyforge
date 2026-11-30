@@ -20,7 +20,7 @@ OFFICIAL = ['Skyrim.esm', 'Update.esm', 'Dawnguard.esm', 'HearthFires.esm', 'Dra
 # Base record types that are drawn from a mesh (MODL)
 MODEL_TYPES = {'STAT', 'MSTT', 'FURN', 'CONT', 'DOOR', 'LIGH', 'MISC', 'ACTI', 'TACT', 'IDLM', 'BOOK', 'WEAP',
                'ARMO', 'ALCH', 'AMMO', 'KEYM', 'SCRL', 'SLGM', 'INGR', 'TREE', 'FLOR', 'GRAS', 'ADDN', 'ARTO',
-               'HAZD', 'BPTD', 'MOVS'}
+               'HAZD', 'BPTD', 'MOVS', 'SCOL'}     # (SCOL: static collections, drawn by their MODL)
 REF_TYPES = {'REFR', 'ACHR', 'PGRE', 'PMIS', 'PARW', 'PBAR', 'PBEA', 'PCON', 'PFLA', 'PHZD', 'NAVM'}
 # Form IDs below this are made by the game itself, not by any plugin (markers such as 0x20)
 BUILTIN_LIMIT = 0x800

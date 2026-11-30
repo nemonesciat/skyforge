@@ -37,6 +37,8 @@ def _fresh(g):
     prefabs.DIR = os.path.join(out, 'prefabs')
     madeforms.STAGE = os.path.join(out, 'cache', 'made-meshes')
     madeforms.MADE = os.path.join(out, 'cache', 'made-meshes.json')
+    import takeapart
+    takeapart.DIR = os.path.join(out, 'made')
     prefabs.WS = None
     server.GD, server.ED = g, edits.Edits()
     server.ACTIVE, server.NEW_NAME = None, 'PrefabTest.esp'

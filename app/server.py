@@ -652,7 +652,7 @@ def furnish_room(body):
     (the rented bed's key), navmesh (stats, or why not), edits}."""
     sv = survey_data()
     if sv is None:
-        raise ValueError('Skyforge hasn\'t learnt from the game yet (World \u203a Learn from the game).')
+        raise ValueError('Skyforge hasn\'t learnt from the game yet (Tools \u203a Learn from the game).')
     ck = body['cell']
     if not ck.startswith('+C') and GD.from_key(ck) not in GD.interiors:
         raise ValueError('Furnish works inside: open an interior.')

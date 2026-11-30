@@ -10,7 +10,7 @@
   clicked in with what the game puts in that kind of place (an inn, a house, a store…), where the game puts it:
   furniture against the walls or out in the room, chairs at tables, plates and bottles on tables and shelves,
   pelts and candles on the walls. Pick the kind and how full; it's one Undo. **Furnish again** tries another.
-  The first time, Skyforge learns from the game's own interiors (**World › Learn from the game**, a few minutes,
+  The first time, Skyforge learns from the game's own interiors (**Tools › Learn from the game**, a few minutes,
   in the background).
 - **New dungeon…** (World menu, right-click › Tools, or Ctrl+Shift+U): a new interior with rooms joined by halls,
   built from a kit's own pieces the way the game puts them together, with an entrance door and lights. Pick the

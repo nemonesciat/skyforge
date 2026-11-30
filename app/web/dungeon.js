@@ -15,7 +15,7 @@ const DUN_SLIDERS = [
   ['danger', 'Danger', 0, 2, 1, '0: nobody. 1: as the game has it, with a boss chamber at the far end. 2: more traps and people'],
   ['water', 'Water', 0, 2, 0, '0: dry. 1: the deepest parts flooded. 2: most of it']];
 const DUN_CONTENTS = [['game', 'As the game had it', 'Each section keeps what stood in it in the game: furniture, containers, people'],
-  ['furnish', 'Furnish each room', 'Each room furnished as the kind of place it came from (needs World › Learn from the game)'],
+  ['furnish', 'Furnish each room', 'Each room furnished as the kind of place it came from (needs Tools › Learn from the game)'],
   ['empty', 'Empty', 'Walls, doors and lights only']];
 const DUN_COLOURS = {entrance: '#e0c060', boss: '#c4503f', treasure: '#9bc25a', burial: '#9a82c8', trap: '#d9813a',
   flooded: '#4a8cc4', shaft: '#4fb3a0', chamber: '#8592a8', passage: '#59606c', 'dead end': '#59606c'};

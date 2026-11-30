@@ -1,6 +1,6 @@
 # Scripts
 
-Papyrus scripts, kept where the Creation Kit keeps them. **World › Scripts** or **Ctrl+Shift+P**.
+Papyrus scripts, kept where the Creation Kit keeps them. **View › Scripts** or **Ctrl+Shift+P**.
 
 ## The list
 

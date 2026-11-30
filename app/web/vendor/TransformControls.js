@@ -958,7 +958,10 @@
 
 		updateMatrixWorld( force ) {
 
-			const space = this.mode === 'scale' ? this.space : 'local'; // scale always oriented to local rotation
+			// scale always oriented to local rotation; move and turn as the space asks. (Skyforge: this line had it the
+			// other way round, so the move and turn handles were always drawn on the thing's own axes and only scale
+			// followed Local axes: a tester, 30 Nov 2026. three.js's own: space = this.space; scale -> 'local'.)
+			const space = this.mode === 'scale' ? 'local' : this.space;
 
 			const quaternion = space === 'local' ? this.worldQuaternion : _identityQuaternion; // Show only gizmos for current transform mode
 

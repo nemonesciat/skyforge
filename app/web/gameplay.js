@@ -82,8 +82,16 @@ async function gpSkLoad(){
 async function gpSkRead(){
   const list = gpSkBox.querySelector('.gp-skl');
   if (!GP.sk.list) list.innerHTML = '<div class="empty-note">Reading the skills…</div>';
-  try { GP.sk.list = (await get('/api/gameplay/skills')).skills; }
+  let got;
+  try { got = await get('/api/gameplay/skills'); }
   catch (e){ list.innerHTML = `<div class="empty-note">${esc(e.message)}</div>`; return; }
+  if (!got || !Array.isArray(got.skills)){
+    // (reopened as Skyforge starts, before the game has loaded: wait for it rather than stop on an empty answer)
+    list.innerHTML = '<div class="empty-note">Waiting for the game to load…</div>';
+    setTimeout(() => { if (gpSkBox.isConnected) gpSkLoad(); }, 2000);
+    return;
+  }
+  GP.sk.list = got.skills;
   if (!GP.sk.list.some(s => s.key === GP.sk.key)) GP.sk.key = GP.sk.list.length ? GP.sk.list[0].key : '';
   gpSkList();
   await gpSkShow(GP.sk.key);
@@ -105,7 +113,7 @@ async function gpSkShow(key){
   try { rec = await get('/api/record?key=' + encodeURIComponent(key)); } catch (e){ return fail(e); }
   if (GP.sk.key !== key) return;
   if (changing) ST.sel = null, ST.connect = false;
-  const s = GP.sk.list.find(x => x.key === key) || {name: rec.name};
+  const s = (GP.sk.list || []).find(x => x.key === key) || {name: rec.name};   // (the list may have been reset meanwhile: a new load)
   const head = gpSkBox.querySelector('.gp-skh');
   head.innerHTML = `${icon('star')}<b>${esc(s.name || rec.edid)}</b><span title="${esc(s.desc || '')}">${esc(rec.edid)}${s.abbr ? ' · ' + esc(s.abbr) : ''}</span>` +
     `<button data-a="new" title="A new perk: a copy of the picked star's perk (or one you search for), put in this tree led to from the picked star. Its sheet opens to name it">${icon('dup')} New perk</button>` +

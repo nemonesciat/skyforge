@@ -14,7 +14,8 @@ const GB_TOOLS = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], 
                   ['erode', 'Erosion'], ['terrace', 'Terrace'], ['paint', 'Paint'], ['tint', 'Tint'], ['scatter', 'Scatter']];
 const GB_SHAPING = ['raise', 'lower', 'smooth', 'flatten', 'erode', 'terrace'];
 function gbSave(){ localStorage.setItem('skyforge-ground', JSON.stringify({tool: GB.tool, size: GB.size, strength: GB.strength, follow: GB.follow,
-  tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step, like: GB.like, rdens: GB.rdens, rarea: GB.rarea})); }
+  tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step, like: GB.like, rdens: GB.rdens, rarea: GB.rarea,
+  meshes: GB.meshes})); }
 
 // ---------- the card ----------
 function groundToggle(){ GB.on ? groundOff() : groundOn(); }
@@ -66,6 +67,7 @@ function gbDraw(){
       `<label class="gb-row" title="1: as thick as the game has the region, slope by slope"><span>How thick</span><input type="range" min="0.25" max="2" step="0.05" value="${GB.rdens}" data-gb="rdens"><b class="gb-v">${GB.rdens}</b></label>` +
       `<div class="gb-row gb-said" id="gb-said">${GB.said ? esc(GB.said) : ''}</div>` : '') +
     (GB.tool === 'scatter' && !GB.like ? `<label class="gb-row"><span>How thick</span><input type="range" min="1" max="10" value="${GB.density}" data-gb="density"><b class="gb-v">${GB.density}</b></label>` +
+      `<label class="gb-row" title="On: what you scatter stands on whatever is highest there: the ground, or rocks, cliffs, ground and cave meshes (steep faces skipped). Off: the landscape only"><span>On meshes</span><input type="checkbox" data-gb="meshes" ${GB.meshes !== false ? 'checked' : ''}></label>` +
       `<div class="gb-list">${GB.scatter.map((s, n) => `<div class="wm-row"><span>${esc(s.edid)}</span>${s.w ? `<em class="gb-w">${s.w}</em>` : ''}<button class="ib" data-scdel="${n}">${icon('x')}</button></div>`).join('') || '<div class="empty-note">Nothing to scatter yet</div>'}</div>` +
       `<div class="gb-btns"><button data-gb="scgrow" title="The trees, plants and rocks placed in the cells round you, as often as they grow there">What grows here</button>` +
       `<button data-gb="scadd" title="The record picked in the Object Window">${icon('plus')} Picked record</button></div>` : '') +
@@ -93,6 +95,7 @@ function gbDraw(){
   on('stepn', e => { GB.step = Math.max(16, Math.min(4096, +e.target.value || 16)); box.querySelector('[data-gb="step"]').value = GB.step; gbSave(); });
   on('density', e => { GB.density = +e.target.value; e.target.nextElementSibling.textContent = GB.density; gbSave(); });
   on('rdens', e => { GB.rdens = +e.target.value; e.target.nextElementSibling.textContent = GB.rdens; gbSave(); });
+  on('meshes', e => { GB.meshes = e.target.checked; gbSave(); });
   const like = box.querySelector('[data-gb="like"]');
   if (like) like.onchange = () => { GB.like = like.value; GB.said = ''; gbSave(); gbDraw(); };
   const learn = box.querySelector('[data-gb="learn"]');
@@ -159,9 +162,45 @@ function gbPointsQuarter(c, q, px, py, R){
 // ---------- strokes ----------
 // (the brush looks at the ground alone, through whatever stands on it)
 function gbHit(e){
+  if (gbOnMeshes()){                      // (Scatter on meshes: the brush follows rocks, cliffs, cave floors too)
+    const hit = ray(e).intersectObjects(gbSurfaces(), true).find(h => gbSolid(h.object));
+    return hit ? {point: hit.point} : null;
+  }
   if (!W.lands || !W.lands.size) return null;
   const hit = ray(e).intersectObjects([...W.lands], true)[0];
   return hit ? {point: hit.point} : null;
+}
+// ---------- Scatter on meshes (a tester, 30 Nov 2026: "can be used on mesh like mesh ground or cliff?") ----------
+// With On meshes (Scatter only, on by default), what's scattered stands on whatever is highest at its spot: the
+// landscape, or a solid placed thing (rocks, cliffs, ground and cave meshes); steep faces are skipped.
+const GB_STEEP = 0.57;                    // (cos 55°: a face steeper than this isn't stood on)
+function gbOnMeshes(){ return GB.tool === 'scatter' && !GB.like && GB.meshes !== false; }
+function gbSurfaces(){
+  // (statics only: rocks, cliffs, ground, street and building meshes. Not trees, shrubs and plants (TREE, FLOR: a
+  // fern on a tree's crown, measured in Whiterun), not furniture, containers or things that move)
+  const things = (typeof visibleGroups === 'function' ? visibleGroups() : []).filter(g => {
+    const t = g.userData.thing;
+    return t && t.type === 'STAT' && !t.marker && !t.fx && t.state !== 'removed';
+  });
+  return things.concat(W.lands ? [...W.lands] : []);
+}
+function gbSolid(o){
+  const m = o.material;
+  return !(m && (m.transparent || (m.userData && m.userData.fx)));
+}
+// (the highest solid, not-too-steep surface under (x, y) that is at most GB_REACH above the brush's own point (near):
+// rocks, steps and ground meshes the stroke passes over, not a roof towering above it; null when there is none)
+const GB_REACH = 400;
+function gbTopZ(x, y, near){
+  const from = new T.Vector3(x, y, near === undefined ? 100000 : near + GB_REACH);
+  const hits = new T.Raycaster(from, new T.Vector3(0, 0, -1), 0, 8000).intersectObjects(GB.surfaces || gbSurfaces(), true);
+  for (const h of hits){
+    if (!h.face || !gbSolid(h.object)) continue;
+    const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+    if (Math.abs(n.z) < GB_STEEP) continue;
+    return h.point.z;
+  }
+  return null;
 }
 const GROUND_TOOL = {
   down(e){
@@ -178,6 +217,7 @@ const GROUND_TOOL = {
     if (GB.tool === 'scatter'){
       if (!GB.scatter.length){ toast('Add something to scatter first: pick it in the Object Window, then + Add'); return true; }
       GB.stroke = {scatter: true, items: [], last: 0, lastAt: null};
+      GB.surfaces = gbOnMeshes() ? gbSurfaces() : null;        // (gathered once a stroke)
       gbScatter(h.point);
       return true;
     }
@@ -384,7 +424,8 @@ function gbScatter(at){
   const n = Math.max(1, Math.round(GB.density * GB.size * GB.size / (1024 * 1024)));
   for (let k = 0; k < n; k++){
     const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * GB.size;
-    const x = at.x + Math.cos(a) * d, y = at.y + Math.sin(a) * d, z = gbHeight(x, y);
+    const x = at.x + Math.cos(a) * d, y = at.y + Math.sin(a) * d;
+    const z = gbOnMeshes() ? gbTopZ(x, y, at.z) : gbHeight(x, y);
     if (z === null) continue;
     const pick = gbScatterPick();
     s.items.push({base: pick.key, p: [x, y, z - 4, 0, 0, Math.random() * Math.PI * 2].map(v => Math.round(v * 100) / 100),
@@ -394,7 +435,7 @@ function gbScatter(at){
 }
 
 async function gbCommit(){
-  const s = GB.stroke; GB.stroke = null;
+  const s = GB.stroke; GB.stroke = null; GB.surfaces = null;
   if (!s) return;
   if (s.region){ gbRegionFill({kind: 'brush', pts: s.pts, r: GB.size}); return; }
   if (s.scatter){
@@ -453,7 +494,7 @@ function gbRing(e){
   const pts = [], R = GB.tool === 'ramp' ? GB.size / 2 : GB.size;
   for (let i = 0; i < 64; i++){
     const a = i / 64 * Math.PI * 2, x = h.point.x + Math.cos(a) * R, y = h.point.y + Math.sin(a) * R;
-    pts.push(x, y, (gbHeight(x, y) ?? h.point.z) + 8);
+    pts.push(x, y, (gbOnMeshes() ? h.point.z : (gbHeight(x, y) ?? h.point.z)) + 8);   // (on meshes: flat, at the mouse)
   }
   GB.ring.geometry.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
   GB.ring.geometry.computeBoundingSphere();

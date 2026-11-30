@@ -1200,3 +1200,17 @@ table.ver td.win{font-weight:600}
 /* Play here's console lines (play.js playConsole) */
 .pcon p{margin:0 0 8px}
 .pcon-l{margin:0 0 8px;padding:8px 10px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);font-family:var(--mono, monospace);font-size:13px;white-space:pre-wrap;user-select:all}
+/* Groups tab (groups.js) */
+.grp-pane{padding:6px 8px}
+.grp-g{border:1px solid var(--line);border-radius:var(--r);margin-bottom:6px;background:var(--panel2)}
+.grp-g.on{border-color:var(--gold)}
+.grp-h{display:flex;align-items:center;gap:4px;padding:3px 4px}
+.grp-name{flex:1;min-width:0;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grp-name:hover{color:var(--gold)}
+.grp-c{font-style:normal;color:var(--muted);font-size:11.5px}
+.grp-m{border-top:1px solid var(--line);padding:2px 4px 4px 26px;max-height:260px;overflow:auto}
+.grp-r{display:flex;align-items:center;gap:6px;padding:2px 2px;cursor:pointer;border-radius:4px}
+.grp-r:hover{background:var(--sel)}
+.grp-r.on{color:var(--gold)}
+.grp-rn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grp-r em{font-style:normal;color:var(--muted);font-size:11px;max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

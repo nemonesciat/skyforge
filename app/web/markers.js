@@ -62,12 +62,24 @@ function mkMenu(){
 (() => {
   const b = $('t-markers');
   b.title = 'Markers (M) · right-click: by kind';
+  const open = at => {
+    // (it stays open while ticking: each entry redraws the list where it was)
+    const again = () => {
+      const list = CM.el && CM.el.querySelector('.cm-list'), top = list ? list.scrollTop : 0;
+      open(at);
+      const now = CM.el && CM.el.querySelector('.cm-list');
+      if (now) now.scrollTop = top;               // (scrolled where it was: the list is long)
+    };
+    const quick = mkItems(false).map(en => Object.assign(en, {quick: true, group: undefined, stay: true, reopen: again}));
+    cmShow(at, [{label: 'All markers', icon: 'marker', quick: true, key: 'M', checked: !!W.show.markers, stay: true, reopen: again,
+                 run: () => toggleShow('markers')}]
+      .concat(quick, [{label: 'Every kind', icon: 'eye', quick: true, stay: true, reopen: again,
+                       disabled: !mkKinds().some(([id]) => !mkShown(id)), run: mkEvery}]),
+      {title: 'Markers'});
+  };
   b.oncontextmenu = e => {
     e.preventDefault();
-    const quick = mkItems(false).map(en => Object.assign(en, {quick: true, group: undefined}));
-    cmShow(e, [{label: 'All markers', icon: 'marker', quick: true, key: 'M', checked: !!W.show.markers, run: () => toggleShow('markers')}]
-      .concat(quick, [{label: 'Every kind', icon: 'eye', quick: true, disabled: !mkKinds().some(([id]) => !mkShown(id)), run: mkEvery}]),
-      {title: 'Markers'});
+    open({clientX: e.clientX, clientY: e.clientY, preventDefault(){}, target: b});
   };
 })();
 

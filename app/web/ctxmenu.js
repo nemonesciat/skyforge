@@ -35,6 +35,14 @@ function cmRow(en, fav){
   r.onclick = e => {
     if (e.target.closest('.cm-star')){ e.stopPropagation(); cmToggleFav(en.label); e.target.closest('.cm-star').classList.toggle('on'); return; }
     if (en.disabled) return;
+    if (en.stay){
+      // (an on/off entry in a list of them (the Markers list): the menu stays open and is drawn again as it now
+      // stands, so several can be ticked in a row. A tester, 30 Nov 2026: "closing the windows ... each time")
+      e.stopPropagation(); cmUsed(en.label);
+      try { const p = en.run(); if (p && p.catch) p.catch(fail); } catch (err) { fail(err); }
+      if (en.reopen) en.reopen();
+      return;
+    }
     cmClose(); cmUsed(en.label);
     try { const p = en.run(); if (p && p.catch) p.catch(fail); } catch (err) { fail(err); }
   };

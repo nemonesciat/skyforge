@@ -979,7 +979,7 @@ table.ver td.win{font-weight:600}
 .gm-row{padding:3px 2px;border-bottom:1px solid var(--line2);min-height:30px}
 .gm-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gm-row.ch .gm-name{color:var(--gold)}
-.gm-name small{display:block;color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis}
+.gm-name small{display:block;color:var(--muted);font-size:11.5px;white-space:normal;line-height:1.35}
 .gm-grps{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
 .gm-grp{height:24px;padding:0 8px;font-size:12px}
 .gm-grp em{font-style:normal;color:var(--muted);margin-left:5px}
@@ -1195,3 +1195,5 @@ table.ver td.win{font-weight:600}
 .cs-merch .mc-btns [data-m=close]{display:none!important}
 .cs-merch{display:flex;flex-direction:column;gap:6px;font-size:12.5px}
 .cs-merch>*{flex:none}
+.gm-row.unused .gm-name{opacity:.55}
+.gm-name small b{font-weight:600}

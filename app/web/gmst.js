@@ -33,7 +33,7 @@ async function gameSettings(){
   try { data = await busy('Reading game settings', () => get('/api/gmst')); } catch (e){ fail(e); return; }
   let q = localStorage.getItem('skyforge-gm-q') || '', only = localStorage.getItem('skyforge-gm-only') === '1';
   let grp = localStorage.getItem('skyforge-gm-grp') || '';
-  for (const s of data.settings){ s.group = gmGroup(s); s.words = gmWords(s.edid); }
+  for (const s of data.settings){ s.group = gmGroup(s); s.words = gmWords(s.edid); s.desc = GM_DESC[s.edid] || ''; s.unused = gmUnused(s.edid); }
   const counts = {};
   for (const s of data.settings) counts[s.group] = (counts[s.group] || 0) + 1;
   const order = GM_GROUPS.map(g => g[0]).concat(['Other', 'Words in menus']).filter(g => counts[g]);
@@ -45,7 +45,7 @@ async function gameSettings(){
     `<label class="gm-only" title="Only those whose value differs from the game's own"><input type="checkbox" ${only ? 'checked' : ''}>Only changed</label></div>` +
     `<div class="gm-grps">${['', ...order].map(g => `<button class="gm-grp${g === grp ? ' on' : ''}" data-g="${esc(g)}">${esc(g || 'All')}<em>${g ? counts[g] : data.settings.length}</em></button>`).join('')}</div>` +
     `<div class="gm-head"><span>Setting</span><span>Value</span><span>Game's</span><span></span></div><div class="gm-list"></div>` +
-    `<div class="gm-foot"><span class="note">Each change is one Undo, saved into your plugin as an override</span><span class="gm-count"></span></div>`;
+    `<div class="gm-foot"><span class="note">One Undo each, saved into your plugin · what they do: after the CK wiki (ck.uesp.net)</span><span class="gm-count"></span></div>`;
   const list = box.querySelector('.gm-list');
   const show = (s, v) => v === null || v === undefined ? '' : s.kind === 'float' ? String(+(+v).toPrecision(7)) : s.kind === 'bool' ? (+v ? 'True' : 'False') : String(v);
   const control = (s, n) => s.kind === 'bool'
@@ -55,10 +55,10 @@ async function gameSettings(){
   const draw = () => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = data.settings.filter(s => (!only || s.changed) && (!grp || s.group === grp) &&
-      words.every(w => s.edid.toLowerCase().includes(w) || s.words.toLowerCase().includes(w) || (s.kind === 'text' && String(s.value).toLowerCase().includes(w))));
+      words.every(w => s.edid.toLowerCase().includes(w) || s.words.toLowerCase().includes(w) || s.desc.toLowerCase().includes(w) || (s.kind === 'text' && String(s.value).toLowerCase().includes(w))));
     shown = hits.slice(0, LIMIT);
-    list.innerHTML = shown.map((s, n) => `<div class="gm-row${s.changed ? ' ch' : ''}" title="${esc(s.edid)} · ${esc(s.kind)} · from ${esc(s.plugin)}">` +
-      `<span class="gm-name">${esc(s.edid)}<small>${esc(s.words)}</small></span><span class="gm-v">${control(s, n)}</span>` +
+    list.innerHTML = shown.map((s, n) => `<div class="gm-row${s.changed ? ' ch' : ''}${s.unused ? ' unused' : ''}" title="${esc(s.edid)} · ${esc(s.kind)} · from ${esc(s.plugin)}">` +
+      `<span class="gm-name">${esc(s.edid)}<small>${s.unused ? '<b>Not used in Skyrim</b> · ' : ''}${esc(s.desc || s.words)}</small></span><span class="gm-v">${control(s, n)}</span>` +
       `<span class="gm-game" title="The game's own value">${esc(show(s, s.game))}</span>` +
       `<span>${s.edited ? `<button class="ib" data-back="${n}" title="Back to how it was before your changes">${icon('revert')}</button>` : ''}</span></div>`).join('') ||
       `<div class="empty-note">${only ? 'No setting differs from the game\'s' : 'Nothing found'}</div>`;

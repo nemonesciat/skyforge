@@ -98,6 +98,8 @@ import checkmod  # noqa: E402
 checkmod.bind(sys.modules[__name__])       # (checkmod.py: Check my mod, Overridden by)
 import townserve  # noqa: E402
 townserve.bind(sys.modules[__name__])      # (townserve.py: New town and Populate, on landserve's routes)
+import houseserve  # noqa: E402
+houseserve.bind(sys.modules[__name__])     # (houseserve.py: New house, on landserve's routes)
 import merchants  # noqa: E402  (right-click a person › Merchant…: bound before main)
 import faceserve  # noqa: E402
 faceserve.bind(sys.modules[__name__])      # (faceserve.py: the Face window, sculpting, face presets)

@@ -33,6 +33,7 @@ from town_tests import *           # noqa: E402,F401,F403  (New town and Populat
 from merchant_tests import *       # noqa: E402,F401,F403  (right-click a person › Merchant…)
 from gameplay_tests import *       # noqa: E402,F401,F403  (Tools › Gameplay: skills, magic, arms and armour)
 from lastsix_tests import *        # noqa: E402,F401,F403  (head parts, footstep sets, body parts, debris, default objects, views)
+from house_tests import *          # noqa: E402,F401,F403  (New house: the game's houses as tiles, laid out, Make)
 
 GD = None
 

@@ -1111,4 +1111,7 @@ table.ver td.win{font-weight:600}
 .wun-what small{display:block;color:var(--muted);font-size:10.5px;overflow:hidden;text-overflow:ellipsis}
 .wun-row button{flex:none;padding:3px 10px;font-size:12px}
 .wun-row button:not(.primary){padding:3px 6px}
-.wun-more{color:var(--muted);font-size:10.5px;padding-left:2px}
+.wun-more{color:var(--muted);font-size:10.5px;padding-left:2px}/* New town and Populate (town.js); the dialog itself is New dungeon's (.dun-*) */
+.tw-ck{display:flex;align-items:center;gap:4px;margin-right:10px;white-space:nowrap}
+.pop-dlg{display:flex;flex-direction:column;gap:10px}
+.pop-what{font-weight:400;line-height:1.4;flex:1;min-width:0}

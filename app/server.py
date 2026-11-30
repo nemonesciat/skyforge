@@ -92,6 +92,8 @@ ACTORS = {'NPC_'}
 views.bind(sys.modules[__name__])          # (views.py: dialogue views, region objects, previews)
 import landserve  # noqa: E402
 landserve.bind(sys.modules[__name__])      # (landserve.py: land generation and shaping)
+import townserve  # noqa: E402
+townserve.bind(sys.modules[__name__])      # (townserve.py: New town and Populate, on landserve's routes)
 # The Object Window's tree, as the Creation Kit groups records (a subset to start with)
 OBJECT_TREE = [
     ('Actors', [('Actor', 'NPC_'), ('Class', 'CLAS'), ('Faction', 'FACT'), ('Race', 'RACE'), ('Package', 'PACK'),

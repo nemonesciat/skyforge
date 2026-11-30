@@ -51,7 +51,7 @@ function download(name, text, type){
 async function exportTranslation(){
   const info = await stringsInfo();
   if (!info) return;
-  if (!info.localized) return fail(`${info.active} isn't localized: File › Localization › Localize first.`);
+  if (!info.localized) return fail(`${info.active} isn't localized: File › Plugin tools › Localization › Localize first.`);
   const other = info.have.find(l => l !== info.lang) || (info.lang === 'french' ? 'german' : 'french');
   const body = document.createElement('div');
   body.innerHTML = `<label class="fld"><span>From</span>${langSelect('tr-src', info.languages, info.lang)}</label>` +
@@ -71,7 +71,7 @@ async function exportTranslation(){
 async function importTranslation(){
   const info = await stringsInfo();
   if (!info) return;
-  if (!info.localized) return fail(`${info.active} isn't localized: File › Localization › Localize first.`);
+  if (!info.localized) return fail(`${info.active} isn't localized: File › Plugin tools › Localization › Localize first.`);
   const body = document.createElement('div');
   body.innerHTML = `<label class="fld"><span>File</span><input type="file" class="tr-file" accept=".xml,.csv,.txt"></label>` +
     `<label class="fld"><span>Language</span>${langSelect('tr-dst', info.languages, info.have.find(l => l !== info.lang) || 'french')}</label>` +

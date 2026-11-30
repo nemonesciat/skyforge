@@ -98,7 +98,7 @@ async function makePatch(){
       const what = await dialog({title: 'Unsaved changes', body: `<p>${esc(st.active || 'Your work')} has unsaved changes. A new plugin starts from what's saved.</p>`,
         buttons: [['Cancel', null], ['Throw them away', 'discard'], ['Save first', 'save', true]]});
       if (!what) return;
-      if (what === 'save'){ await save(); return toast('Saved. Choose File › Make patch again for the patch.'); }
+      if (what === 'save'){ await save(); return toast('Saved. Choose File › Plugin tools › Make patch again for the patch.'); }
       r = await post('/api/newplugin', {name, discard: true});
     }
     if (r.error) return fail(r.error);

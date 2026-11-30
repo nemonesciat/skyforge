@@ -43,7 +43,7 @@ async function wipSave(){
   const d = new Date(), two = n => String(n).padStart(2, '0');      // (the local time, not UTC)
   const stamp = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}`;
   let name = await askText('Save work in progress', 'Name', plugin.replace(/\.es[mpl]$/i, '') + ' ' + stamp,
-    'Your unsaved changes go into a file of Skyforge\'s (its work folder); the plugin isn\'t written. File › Open work in progress… brings them back.');
+    'Your unsaved changes go into a file of Skyforge\'s (its work folder); the plugin isn\'t written. File › Work in progress › Open work in progress… brings them back.');
   if (!name) return;
   let r = await post('/api/wip/save', {name});
   if (r.error === 'exists'){
@@ -56,7 +56,7 @@ async function wipSave(){
 
 async function wipOpen(){
   const list = await get('/api/wip');
-  if (!list.length){ toast('No work in progress kept yet (File › Save work in progress…)'); return; }
+  if (!list.length){ toast('No work in progress kept yet (File › Work in progress › Save work in progress…)'); return; }
   const when = t => new Date(t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
   const body = document.createElement('div');
   const draw = items => {

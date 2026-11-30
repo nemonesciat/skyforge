@@ -490,7 +490,7 @@ def export_table(path, read_file, source_lang, dest_lang, fmt='xml'):
     import plugintree
     tree = plugintree.Plugin.read(path)
     if not tree.header.flags & LOCALIZED:
-        raise ValueError('%s isn\'t localized: localize it first (File › Localize).' % os.path.basename(path))
+        raise ValueError('%s isn\'t localized: localize it first (File › Plugin tools › Localization › Localize…).' % os.path.basename(path))
     src, read = read_tables(read_file, path, source_lang)
     if not any(read.values()):
         raise ValueError('%s has no strings files.' % os.path.basename(path))
@@ -513,7 +513,7 @@ def import_table(path, read_file, text, lang, source_lang, backups):
     table, meta = parse_table(text)
     src, read = read_tables(read_file, path, source_lang)
     if not any(read.values()):
-        raise ValueError('%s has no strings files: localize it first (File › Localize).' % os.path.basename(path))
+        raise ValueError('%s has no strings files: localize it first (File › Plugin tools › Localization › Localize…).' % os.path.basename(path))
     tables, done, left, unknown = translated(src, table)
     pend = Pending(os.path.dirname(path), path, os.path.join(backups, 'strings'))
     try:

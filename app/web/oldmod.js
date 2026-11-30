@@ -184,7 +184,7 @@ async function oldModWatch(){
   }
   if (OLDM.busy){
     OLDM.busy = false; busyEnd();
-    if (st.state === 'done') toast(`Updated ${st.report.name}` + (OLDM.box ? '' : ': File › Update an old mod… shows what was done'), 'ok', 6000);
+    if (st.state === 'done') toast(`Updated ${st.report.name}` + (OLDM.box ? '' : ': File › Plugin tools › Update an old mod… shows what was done'), 'ok', 6000);
     else if (st.state === 'error') fail('The update stopped: ' + (st.error || 'unknown'));
     const upd = OLDM.box && OLDM.box.closest('.dlg') && OLDM.box.closest('.dlg').querySelector('.dlg-f .primary');
     if (upd) upd.disabled = false;

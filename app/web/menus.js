@@ -47,23 +47,41 @@ function menusSplit(){
   menusRedraw();
 }
 
-// (View short, the owner, 30 Nov 2026: "you cant let this shit get too long": the docks under Layout ›, what the
-// Render Window draws under Show ›; the panels' openers stay at the top, one click away. Anything not named here
-// keeps its place after these.)
-const VIEW_GROUPS = {
-  'Layout': ['Left dock', 'Right dock', 'Reset layout'],
-  'Show': ['Markers', 'Room bounds', 'The game\'s lights', 'Deleted references', 'Effects (smoke, fire, sparks)', 'Navmesh',
-    'Draw calls', null, 'Show hidden things'],
+// (Menus short, the owner, 30 Nov 2026: "you cant let this shit get too long". View: the docks under Layout ›, what
+// the Render Window draws under Show ›; the panels' openers stay at the top, one click away. File: saving aside and
+// ways back under Work in progress ›, the plugin's jobs under Plugin tools ›, sounds and music under Import ›.
+// Anything not named here keeps going, after these. Keys are unchanged; a submenu shows them too.)
+const MENU_GROUPS = {
+  View: {
+    groups: {
+      'Layout': ['Left dock', 'Right dock', 'Reset layout'],
+      'Show': ['Markers', 'Room bounds', 'The game\'s lights', 'Deleted references', 'Effects (smoke, fire, sparks)', 'Navmesh',
+        'Draw calls', null, 'Show hidden things'],
+    },
+    order: ['Panels', ...MENU_TO_VIEW, null, 'Full view', 'Back to the start of this place', 'Layout', null,
+      'Show', 'Mouse', 'Snapping', null, 'Theme'],
+  },
+  File: {
+    groups: {
+      'Work in progress': ['Save work in progress…', 'Open work in progress…', null, 'Unsaved work…', 'Earlier versions…'],
+      'Plugin tools': ['Light plugin (ESL)…', 'Clean plugin…', 'Update an old mod…', 'Make patch…', 'Merge another plugin in…',
+        null, 'Localization'],
+      'Import': ['New sound from a file…', 'New music track from a file…'],
+    },
+    order: ['New plugin…', 'Data…', 'Open recent', 'Close', null, 'Save', 'Save As…', 'Work in progress', null,
+      'Check my mod', 'Load order…', 'Plugin details…', 'Get ready to share…', 'Plugin tools', 'Import', null,
+      'Show in folder', 'Show Data folder path'],
+  },
 };
-const VIEW_ORDER = ['Panels', ...MENU_TO_VIEW, null, 'Full view', 'Back to the start of this place', 'Layout', null,
-  'Show', 'Mouse', 'Snapping', null, 'Theme'];
-const VIEW_SUBS = {};
-function viewGroup(){
-  const view = MENUS.find(m => m[0] === 'View');
-  if (!view) return;
-  const v = view[1], name = x => x && typeof x.label === 'string' ? x.label : null;
-  for (const [g, labels] of Object.entries(VIEW_GROUPS)){
-    const grp = VIEW_SUBS[g] || (VIEW_SUBS[g] = {label: g, items: [], sub: () => grp.items});
+const MENU_SUBS = {};
+function viewGroup(){ for (const m of Object.keys(MENU_GROUPS)) menuGroup(m); }
+function menuGroup(menu){
+  const found = MENUS.find(m => m[0] === menu), spec = MENU_GROUPS[menu];
+  if (!found) return;
+  const subs = MENU_SUBS[menu] || (MENU_SUBS[menu] = {});
+  const v = found[1], name = x => x && typeof x.label === 'string' ? x.label : null;
+  for (const [g, labels] of Object.entries(spec.groups)){
+    const grp = subs[g] || (subs[g] = {label: g, items: [], sub: () => grp.items});
     const got = new Map(grp.items.filter(x => !x.sep).map(x => [x.label, x]));
     for (const l of labels){
       if (l === null) continue;
@@ -79,12 +97,12 @@ function viewGroup(){
     for (const [l, it] of got) if (!labels.includes(l)) grp.items.push(it);
     if (grp.items.length && grp.items[grp.items.length - 1].sep) grp.items.pop();
   }
-  // (View again in its order, in place: other scripts hold this very list)
-  const rest = v.filter(x => x && !x.sep && !VIEW_ORDER.includes(name(x)) && !VIEW_SUBS[name(x)]);
+  // (the menu again in its order, in place: other scripts hold this very list)
+  const rest = v.filter(x => x && !x.sep && !spec.order.includes(name(x)) && !subs[name(x)]);
   const byName = new Map(v.filter(x => name(x)).map(x => [name(x), x]));
-  for (const g of Object.keys(VIEW_SUBS)) if (VIEW_SUBS[g].items.length) byName.set(g, VIEW_SUBS[g]);
+  for (const g of Object.keys(subs)) if (subs[g].items.length) byName.set(g, subs[g]);
   const out = [];
-  for (const l of VIEW_ORDER){
+  for (const l of spec.order){
     if (l === null){ if (out.length && !out[out.length - 1].sep) out.push(sep); continue; }
     if (byName.has(l)) out.push(byName.get(l));
   }

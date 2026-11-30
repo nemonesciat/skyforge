@@ -1,0 +1,22 @@
+[b]Skyforge 0.11.0-test14[/b]
+
+[b]New[/b]
+[list]
+[*][b]Face…[/b] (right-click a person, Shift+J): sliders, presets, head parts, skin and tints with a live head. Sculpt with push, pull and smooth brushes. Copy a face from anyone, save or load face files, bring in a head mesh. The game's head is made again at Save.
+[*][b]Merchant…[/b] (right-click a person): a vendor made the way the game makes its own: faction, merchant chest, what they buy, hours and stock. It suggests the kind that suits them (blacksmith, apothecary, innkeeper, fence…) or copies an existing vendor.
+[*][b]Companion…[/b] (right-click a person): Follower and Can marry, set up as the game's own, with the player's friendship and a voice the game's lines can use. Relationships are beside it.
+[*][b]Make it a player home…[/b] (right-click in an interior): it never resets, gets a player house location (spouses can move in), and becomes public. The player gets their bed, a housecarl's bed if you want one, and the doors.
+[*][b]Script fragments[/b] for AI packages and scenes, compiled as the Creation Kit does. Scenes with fragments can now gain and lose phases.
+[*][b]Auto-fill[/b] for script properties, like the Creation Kit's Auto-Fill All.
+[/list]
+
+[b]Changed and fixed[/b]
+[list]
+[*]Shorter menus: World and Tools; panels open from View; File and View use submenus. Submenus open beside their row. Shortcuts unchanged.
+[*]A changed light shows straight away in the Render Window.
+[*]Low mist and smoke are see-through again.
+[*]Furnish no longer stacks furniture; an owned cell owns what's placed, as in the game.
+[*]Unsaved work reopens through the place it was made from (Data, MO2, extra folders).
+[/list]
+
+Not yet tried in the game. Keep backups of plugins you care about.

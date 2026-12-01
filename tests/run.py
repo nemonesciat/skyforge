@@ -38,6 +38,7 @@ from house_tests import *          # noqa: E402,F401,F403  (New house: the game'
 from compat_tests import *         # noqa: E402,F401,F403  (other PCs, faked: OneDrive Documents, GOG/Epic, languages, locks)
 from shelf_tests import *          # noqa: E402,F401,F403  (the shelf: things to place by group, with pictures)
 from vfsplay_tests import *        # noqa: E402,F401,F403  (Play through an MO2 profile's layers, MO2 not needed)
+from quietpc import quiet_pc       # noqa: E402  (what's running on this PC faked: MO2, Skyrim, Steam)
 from flow_tests import *           # noqa: E402,F401,F403  (the quest flow: steps to the CK's records, shipped scripts)
 
 GD = None
@@ -2198,6 +2199,7 @@ def test_load_order():
         loadorder.BACKUPS, loadorder.busy_reason = keep[1], keep[2]
 
 
+@quiet_pc
 def test_mo2_profile():
     """A made-up Mod Organizer 2 instance (never the real one): its profile read as MO2 lays it over Data (a mod's
     plugin and loose file found in its folder, the profile's order and '*'s), the game loaded through it, and Save of
@@ -2267,6 +2269,7 @@ def test_mo2_profile():
         gd.plugins[-1].close()
 
 
+@quiet_pc
 def test_mo2_scripts():
     """Scripts through a made-up MO2 profile (never the real one; the real Data only read, for the CK's compiler and
     Scripts.zip): a new plugin's script and a stage fragment saved and compiled into its own mod folder (mods\\<stem>

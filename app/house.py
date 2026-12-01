@@ -199,10 +199,18 @@ def plan(cat, kit, size='medium', kind='home', seed=0):
 def pieces(gd, cell, contents=True):
     """What's copied from a game cell into the new house: [{base, p, s, type}]. Architecture, doors (their links
     left: a load door leads nowhere until linked), lights and light effects; with contents, its furniture and things,
-    but nothing persistent, linked, enabled by something, owned by a quest's alias, a person, or a key."""
+    but nothing persistent, scripted or activated by something (a quest's).
+
+    Things enabled by something (XESP): a player home's upgrades are markers that enable their pieces when bought,
+    the building's own walls among them (Breezehome's alchemy lab and the children's bedroom are different walls in
+    the same place: copying both put a wall across a doorway, the owner, 1 Dec 2026). So: what shows only until an
+    upgrade is bought (XESP's 'opposite' flag) is left out, anything else initially disabled without a parent too
+    (a script enables it); and of upgrades whose pieces stand in the same place, only the one with the most pieces
+    is kept, whole."""
+    import struct
     import viewserve
     c = gd.from_key(cell)
-    out = []
+    rows = []
     for r in gd.refs(c):
         b = r['base']
         if b not in gd.forms or not r['pos'] or not r['rot']:
@@ -211,24 +219,42 @@ def pieces(gd, cell, contents=True):
         m = survey._norm(model)
         if t in ('NPC_', 'LVLN', 'CREA', 'NAVM', 'KEYM', 'TXST', 'SOUN') or r['type'] != 'REFR':
             continue
-        if t == 'IDLM' or (t != 'LIGH' and model and viewserve.S and viewserve.S.is_marker(t, edid, model)):
+        if t == 'IDLM' or (t != 'LIGH' and model and viewserve.is_marker(t, edid, model)):
             continue
+        entry = gd.cell_refs.get(c, {}).get(r['ref'])
+        _i, f = gd.ref_fields(entry) if entry else (None, {})
+        x = f.get('XESP')
+        parent, opposite = (struct.unpack_from('<II', x) if x and len(x) >= 8 else (struct.unpack_from('<I', x)[0], 0)
+                            if x and len(x) >= 4 else (0, 0))
+        if opposite & 1:
+            continue                        # (shows only until its upgrade is bought)
+        if not parent and entry and entry[1].flags & 0x800:
+            continue                        # (initially disabled, nothing in the plugin enables it: a script does)
         arch = t in ARCH_TYPES and bool(kit_of(model) or m.startswith(survey.ARCH_FOLDERS))
-        effect = m.startswith('meshes\\effects\\') or (edid[:2].lower() == 'fx' and t in ARCH_TYPES)
+        effect = m.startswith('effects\\') or (edid[:2].lower() == 'fx' and t in ARCH_TYPES)
         keep = arch or t == 'DOOR' or t in LIGHT_TYPES or effect
         if not keep and contents and t in CONTENT_TYPES:
-            keep = not r['persistent']
-            if keep:
-                # (scripted or activated by something: a quest's. Enabled by something: a player home's decoration
-                # (Breezehome's furniture is enabled by markers when bought) is kept as it stands once bought; what
-                # shows only until then (XESP's 'opposite' flag: the crates and junk) is left out. Ownership isn't
-                # copied, so owned things stay.)
-                _i, f = gd.ref_fields(gd.cell_refs[c][r['ref']]) if r['ref'] in gd.cell_refs.get(c, {}) else (None, {})
-                if any(k in f for k in ('XAPR', 'VMAD', 'XLRT')):
-                    keep = False
-                elif 'XESP' in f and len(f['XESP']) >= 5 and f['XESP'][4] & 1:
-                    keep = False
+            keep = not r['persistent'] and not any(k in f for k in ('XAPR', 'VMAD', 'XLRT'))
         if keep:
-            out.append({'base': gd.key(b), 'p': [round(v, 3) for v in list(r['pos']) + list(r['rot'])],
-                        's': r['scale'] or 1.0, 'type': t})
-    return out
+            rows.append({'base': gd.key(b), 'p': [round(v, 3) for v in list(r['pos']) + list(r['rot'])],
+                         's': r['scale'] or 1.0, 'type': t, '_parent': parent, '_arch': arch or t == 'DOOR'})
+    # (upgrades that would stand in each other's place: the biggest kept; the building without upgrades always is)
+    groups = {}
+    for row in rows:
+        if row['_parent']:
+            groups.setdefault(row['_parent'], []).append(row)
+    kept = [row for row in rows if not row['_parent']]
+
+    def clash(a, b):
+        # (two pieces of the building in one place (40), or two things nearly on top of each other (12): the game's
+        # physics throws loose things that start inside each other across the room, the owner saw it, 1 Dec 2026)
+        d = 40 if a['_arch'] and b['_arch'] else 12
+        return abs(a['p'][0] - b['p'][0]) < d and abs(a['p'][1] - b['p'][1]) < d and abs(a['p'][2] - b['p'][2]) < d
+    dropped = set()
+    for parent in sorted(groups, key=lambda k: -len(groups[k])):
+        mine = groups[parent]
+        if any(clash(a, b) for a in mine for b in kept):
+            dropped.add(parent)
+            continue
+        kept += mine
+    return [{k: v for k, v in row.items() if not k.startswith('_')} for row in rows if row['_parent'] not in dropped]

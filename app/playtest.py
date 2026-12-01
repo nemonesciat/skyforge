@@ -157,6 +157,17 @@ def no_game_check(exe=None, gdir=None):
         raise CantPlay('Not started: Skyforge is being tested (SKYFORGE_NO_GAME), and tests never start the game.')
 
 
+def need_steam(data_dir):
+    """Steam's copy started by SKSE (or inside an MO2 profile's layers) needs Steam already running: with Steam closed
+    the game asks Windows for steam://run/489830 and Steam starts it its own way, through the old launcher, without
+    SKSE, the mods or the play plugin (the owner, 1 Dec 2026: "play here is trying to start default game launcher";
+    MO2 asks to start Steam first for the same reason). Said before anything is changed."""
+    if hostos.windows() and hostos.edition(data_dir) == 'steam' and not hostos.running('steam.exe'):
+        raise CantPlay('Steam isn\'t running: start Steam (and sign in), then press Play again. Started without it, '
+                       'Skyrim restarts itself through Steam\'s own launcher and leaves SKSE, your mods and the test '
+                       'plugin behind.')
+
+
 def launch(gdir, data_dir=None):
     """Start the game (see launch_plan). Returns how, for the page: 'SKSE' or 'Steam (why not SKSE)'."""
     no_game_check(None)
@@ -424,6 +435,7 @@ def start_vfs(gd, data_dir, lo, exe, active=None, active_path=None, mode='here',
     import vfsplay
     if STATE['running'] or game_running():
         raise CantPlay('Skyrim is running already: close it first.')
+    need_steam(data_dir)
     usvfs = vfsplay.find_usvfs(lo.instance)
     if not usvfs:
         raise CantPlay('Mod Organizer 2\'s usvfs_x64.dll wasn\'t found beside it: Skyforge uses it to lay the '
@@ -577,6 +589,8 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
     if os.path.exists(RESTORE):
         restore()
     gdir = game_dir(data_dir)
+    if launch_plan(gdir, data_dir)[0] == 'skse':
+        need_steam(data_dir)
     options = options or {}
     made = []
     _keep(made, gdir, data_dir)                  # (nothing's changed yet: what's there now is what goes back)

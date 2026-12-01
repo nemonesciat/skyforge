@@ -4,6 +4,8 @@ Everything is a made-up instance, game folder, Documents and AppData in a temp f
 untouched. Needs MO2's usvfs_x64.dll on this PC (skipped, saying so, when there's none)."""
 import json
 import os
+
+from quietpc import quiet_pc
 os.environ['SKYFORGE_NO_GAME'] = '1'      # (nothing in the tests may start the game: playtest.no_game_check)
 import sys
 import tempfile
@@ -92,6 +94,7 @@ def test_vfs_links_and_executables():
     assert ex and ex[0]['title'] == 'Look' and ex[0]['binary'].lower().endswith('cmd.exe')
 
 
+@quiet_pc
 def test_play_here_through_mo2_layers():
     """Play here through the profile, MO2 not running and not needed: the program (a command window standing in for
     SKSE) sees the profile's mods in Data (the higher one winning), Skyforge Play.esp there too, the profile's
@@ -155,3 +158,35 @@ def test_play_here_through_mo2_layers():
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+
+
+def test_play_needs_steam_running():
+    """Steam's copy started by SKSE or in an MO2 profile's layers needs Steam running first: with it closed the game
+    restarts through Steam's own launcher, without SKSE, the mods or the play plugin (the owner, 1 Dec 2026). Play
+    says so before changing anything; both starts ask it; Steam caught in the layers doesn't keep Play locked."""
+    import inspect
+    import hostos
+    import playtest
+    import vfsplay
+    real, ed = hostos.running, os.environ.get('SKYFORGE_EDITION')
+    try:
+        os.environ['SKYFORGE_EDITION'] = 'steam'
+        hostos.running = lambda exe: False
+        try:
+            playtest.need_steam(None)
+            raise AssertionError('started without Steam')
+        except playtest.CantPlay as e:
+            assert 'Steam' in str(e)
+        hostos.running = lambda exe: exe == 'steam.exe'
+        playtest.need_steam(None)
+        os.environ['SKYFORGE_EDITION'] = 'gog'
+        hostos.running = lambda exe: False
+        playtest.need_steam(None)                   # (GOG's and Epic's copies don't need Steam)
+    finally:
+        hostos.running = real
+        if ed is None:
+            os.environ.pop('SKYFORGE_EDITION', None)
+        else:
+            os.environ['SKYFORGE_EDITION'] = ed
+    assert 'need_steam(' in inspect.getsource(playtest.start_vfs) and 'need_steam(' in inspect.getsource(playtest.start)
+    assert 'steam.exe' in vfsplay.NOT_GAME and vfsplay._is_game(os.getpid())

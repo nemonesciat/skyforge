@@ -86,8 +86,11 @@ def main():
 
     # ---------- the people: copies of Ysolda (a plain townsperson; copies carry no quest of the game's) ----------
     ys = g.key(by_edid(g, 'Ysolda', 'NPC_'))
-    a = server.record_new({'from': ys, 'set': {'EDID': 'SkyforgeCheckFriend', 'FULL': 'Tova the Tester'}})['key']
-    b = server.record_new({'from': ys, 'set': {'EDID': 'SkyforgeCheckTrader', 'FULL': 'Brand the Trader'}})['key']
+    # (their own routine: stay round where they're placed. A copy keeps Ysolda's (her market stall, the Bannered Mare,
+    # her house): in the game both walked off to Whiterun, the owner, 1 Dec 2026)
+    stay = g.key(by_edid(g, 'DefaultSandboxEditorLocation512', 'PACK'))
+    a = server.record_new({'from': ys, 'set': {'EDID': 'SkyforgeCheckFriend', 'FULL': 'Tova the Tester', 'PKID': [stay]}})['key']
+    b = server.record_new({'from': ys, 'set': {'EDID': 'SkyforgeCheckTrader', 'FULL': 'Brand the Trader', 'PKID': [stay]}})['key']
     server.place({'label': 'Place', 'cell': house, 'items': [{'base': a, 'p': stand(-80, 0), 's': 1},
                                                              {'base': b, 'p': stand(80, 0), 's': 1}]})
 

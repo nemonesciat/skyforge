@@ -141,6 +141,29 @@ class PROCESS_INFORMATION(ctypes.Structure):
                 ('dwThreadId', wintypes.DWORD)]
 
 
+NOT_GAME = ('steam.exe', 'steamwebhelper.exe', 'steamservice.exe', 'steamerrorreporter.exe', 'gameoverlayui.exe')
+
+
+def _is_game(pid):
+    """Is this process in the layers part of the game (not Steam and its helpers)? Unknown names count as the game."""
+    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    h = k32.OpenProcess(0x1000, False, pid)             # (PROCESS_QUERY_LIMITED_INFORMATION)
+    if not h:
+        return True
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        size = wintypes.DWORD(1024)
+        if not k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+            return True
+        return os.path.basename(buf.value).lower() not in NOT_GAME
+    finally:
+        k32.CloseHandle(h)
+
+
 def _put(path, **kw):
     import home
     home.write_json(path, kw, None)         # (whole or not at all, retried while the server is reading it)
@@ -205,7 +228,9 @@ def run(job):
         n = ctypes.c_size_t(256)
         ids = (wintypes.DWORD * 256)()
         alive = u.usvfsGetVFSProcessList(ctypes.byref(n), ids)
-        others = [ids[i] for i in range(n.value) if ids[i] != os.getpid()] if alive else []
+        # (only the game's own programs keep the layers up: Steam, started from inside them when the game restarts
+        # through it, lives on for hours and once kept Play saying "Skyrim is running already", 1 Dec 2026)
+        others = [ids[i] for i in range(n.value) if ids[i] != os.getpid() and _is_game(ids[i])] if alive else []
         quiet = 0 if others else quiet + 1
         time.sleep(1.0)
     u.usvfsDisconnectVFS()

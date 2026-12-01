@@ -302,6 +302,10 @@ function toggleBorders(){
   const _open = openCellView;
   openCellView = async (id, opts) => {
     opts = opts || {};
+    // (a place opened now wins over the one a Save or File › Data said to reopen after loading: cancelled here, before
+    // anything is waited for, or that reopen lands on top of it: the owner chose the check house in Open a place and
+    // got Whiterun, 1 Dec 2026. afterLoad's own reopen comes through here too, after taking the value)
+    if (S.state && !S.state.loading && S.state.forms) S.reopenAfterLoad = null;
     const info = await get('/api/cellinfo?id=' + encodeURIComponent(id));
     if (info.interior){ leaveOutside(); return _open(id, opts); }
     if (S.openCell && opts.back !== false && W.cam){

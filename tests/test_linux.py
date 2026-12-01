@@ -50,7 +50,10 @@ def linux(which=None):
     _touch(os.path.join(user, 'AppData', 'Local', 'Skyrim Special Edition', 'plugins.txt'), b'*Mine.esp\r\n')
     proc = os.path.join(root, 'proc')
     os.makedirs(proc)
+    import gamedata
     saved = (hostos.SYSTEM, hostos.USER_HOME, hostos.PROC, hostos.shutil.which, os.environ.get('SKYFORGE_DATA'))
+    keep_registry = gamedata._registry
+    gamedata._registry = lambda *k: None     # (Linux has no Windows registry: this PC's real one once named its game here)
     hostos.SYSTEM, hostos.USER_HOME, hostos.PROC = 'linux', home, proc
     hostos.shutil.which = lambda name: (which or {}).get(name)
     os.environ['SKYFORGE_DATA'] = data
@@ -60,6 +63,7 @@ def linux(which=None):
                                     user=user, proc=proc)
     finally:
         hostos.SYSTEM, hostos.USER_HOME, hostos.PROC, hostos.shutil.which, env = saved
+        gamedata._registry = keep_registry
         if env is None:
             os.environ.pop('SKYFORGE_DATA', None)
         else:

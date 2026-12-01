@@ -1331,6 +1331,10 @@ def play_how():
         lo, exe = through
         if not exe:
             return {'how': None, 'say': 'Choose the program to start in Play options (%s has none set up).' % lo.title}
+        import vfsplay
+        if vfsplay.find_usvfs(lo.instance):
+            return {'how': 'mo2', 'say': 'Starts %s with %s: its mods laid over the game as MO2 does, MO2 itself not '
+                                         'opened.' % (exe['title'], lo.title)}
         return {'how': 'mo2', 'say': 'Starts %s with %s, through Mod Organizer 2 itself (MO2 must be closed first; its '
                                      'small window shows while you play).' % (exe['title'], lo.title)}
     d = gamedata.find_data_dir()
@@ -1383,8 +1387,13 @@ def play(body):
     with _lock:
         if through is not None:
             lo, exe = through
-            got = playtest.start_mo2(GD, data_dir, lo, exe, ACTIVE, plugin_path(ACTIVE) if ACTIVE else None,
-                                     body.get('mode', 'here'), cell, p, give, body.get('options'), ED if ED else None)
+            # (the owner's wish from the start, 30 Nov 2026: the profile's mods with MO2 neither opened nor needed:
+            # Skyforge lays them over the game itself with MO2's own library (start_vfs). MO2's own start (start_mo2,
+            # its small window shows) only when that library isn't there)
+            import vfsplay
+            starter = playtest.start_vfs if vfsplay.find_usvfs(lo.instance) else playtest.start_mo2
+            got = starter(GD, data_dir, lo, exe, ACTIVE, plugin_path(ACTIVE) if ACTIVE else None,
+                          body.get('mode', 'here'), cell, p, give, body.get('options'), ED if ED else None)
         else:
             got = playtest.start(GD, data_dir, ACTIVE, body.get('mode', 'here'), cell, p, give, body.get('options'),
                                  ED if ED else None, lay=lay)

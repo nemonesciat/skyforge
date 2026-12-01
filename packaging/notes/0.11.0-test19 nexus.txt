@@ -1,0 +1,8 @@
+[b]Skyforge 0.11.0-test19[/b]
+
+[b]Changed[/b]
+[list]
+[*][b]Play with a Mod Organizer 2 profile no longer opens MO2:[/b] Skyforge lays the profile's mods over the game itself, with MO2's own library, and starts SKSE. Nothing of MO2's or yours is written. MO2 is only started when its library can't be found.
+[/list]
+
+Keep backups of plugins you care about.

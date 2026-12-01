@@ -276,3 +276,15 @@ def test_play_here_through_mo2_itself():
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+
+
+def test_play_through_a_profile_needs_no_mo2():
+    """The owner's wish from the start: a profile's mods with MO2 neither opened nor needed. Play uses Skyforge's own
+    layers (start_vfs) whenever MO2's usvfs library is found, MO2's own start (start_mo2) only when it isn't; and the
+    Play button's tooltip says which (tried in the game, 1 Dec 2026: Play here arrived in the test house)."""
+    import inspect
+    import server
+    src = inspect.getsource(server.play)
+    assert 'playtest.start_vfs if vfsplay.find_usvfs(lo.instance) else playtest.start_mo2' in src, src
+    how = inspect.getsource(server.play_how)
+    assert 'MO2 itself not' in how and 'find_usvfs' in how

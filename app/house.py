@@ -52,6 +52,10 @@ LIGHT_TYPES = ('LIGH',)
 CONTENT_TYPES = ('FURN', 'CONT', 'STAT', 'MSTT', 'MISC', 'BOOK', 'ALCH', 'INGR', 'WEAP', 'ARMO', 'AMMO', 'SLGM',
                  'FLOR', 'ACTI', 'IDLM', 'SCRL', 'APPA', 'LIGH')
 MIN_PIECES = 20
+# (where `coc <cell>` puts the player: without one the game drops them anywhere, under the floor of a copied house
+# (the owner fell through it, 1 Dec 2026); kept from the house copied)
+COC_EDID = 'COCMarkerHeading'
+COC_BASE = 'Skyrim.esm:000032'
 BS = '\\'
 
 
@@ -219,7 +223,8 @@ def pieces(gd, cell, contents=True):
         m = survey._norm(model)
         if t in ('NPC_', 'LVLN', 'CREA', 'NAVM', 'KEYM', 'TXST', 'SOUN') or r['type'] != 'REFR':
             continue
-        if t == 'IDLM' or (t != 'LIGH' and model and viewserve.is_marker(t, edid, model)):
+        coc = edid == COC_EDID
+        if not coc and (t == 'IDLM' or (t != 'LIGH' and model and viewserve.is_marker(t, edid, model))):
             continue
         entry = gd.cell_refs.get(c, {}).get(r['ref'])
         _i, f = gd.ref_fields(entry) if entry else (None, {})
@@ -232,7 +237,7 @@ def pieces(gd, cell, contents=True):
             continue                        # (initially disabled, nothing in the plugin enables it: a script does)
         arch = t in ARCH_TYPES and bool(kit_of(model) or m.startswith(survey.ARCH_FOLDERS))
         effect = m.startswith('effects\\') or (edid[:2].lower() == 'fx' and t in ARCH_TYPES)
-        keep = arch or t == 'DOOR' or t in LIGHT_TYPES or effect
+        keep = arch or t == 'DOOR' or t in LIGHT_TYPES or effect or coc
         if not keep and contents and t in CONTENT_TYPES:
             keep = not r['persistent'] and not any(k in f for k in ('XAPR', 'VMAD', 'XLRT'))
         if keep:

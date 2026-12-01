@@ -5365,6 +5365,7 @@ def test_new_dungeon():
     room = next(m for m in place['rooms'] if not m['passage'])
     assert server.dungeon_room_at(made['key'], room['floor'])['id'] in [m['id'] for m in place['rooms']]
     n = made['placed']
+    assert any(e['base'] == 'Skyrim.esm:000032' for e in server.ED.new.values()), 'an arrival marker for coc'
     assert len(server.ED.new) == n
     espwrite.Writer(g, server.ED, 'TestTomb.esp', out).write()
     g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'TestTomb.esp')])

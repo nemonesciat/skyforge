@@ -143,6 +143,9 @@ def new_place(body):
         changes[inner] = {'base': base, 'cell': key, 'p': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 's': 1.0,
                           'tel': {'door': outer, 'p': [float(x) for x in body['arrive']]}}
         changes[outer] = dict(o, tel={'door': inner, 'p': [0.0, 96.0, 0.0, 0.0, 0.0, 0.0]})
+        # (where `coc` puts the player: where the door brings them in; without one the game drops them anywhere)
+        import house
+        changes[S.ED.new_key()] = {'base': house.COC_BASE, 'cell': key, 'p': [0.0, 96.0, 0.0, 0.0, 0.0, 0.0], 's': 1.0}
     S.ED.apply('New interior: ' + name, changes)
     return {'key': key, 'door': inner, 'edits': S.ED.summary()}
 

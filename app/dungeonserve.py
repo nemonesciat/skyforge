@@ -214,6 +214,14 @@ def dungeon_make(body):
         changes[S.ED.new_key()] = {'base': it['base'], 'cell': key, 'p': [float(v) for v in it['p']],
                                  's': float(it.get('s', 1.0))}
         n += 1
+    # (where `coc` puts the player: a step in from the entrance, on its floor, facing in; without one the game drops
+    # them anywhere, under the floor (a copied house, 1 Dec 2026))
+    import math
+    import house as _house
+    ex, ey, ez = got['entrance'][:3]
+    changes[S.ED.new_key()] = {'base': _house.COC_BASE, 'cell': key, 's': 1.0,
+                               'p': [float(ex), float(ey), float(ez), 0.0, 0.0, round(math.pi / 2 - got.get('look', 0.0), 4)]}
+    n += 1
     title = 'New dungeon: %s (%d rooms)' % (name, got['rooms_n'])
     n0 = len(S.ED.undo)
     S.ED.apply(title, changes)

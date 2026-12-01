@@ -76,6 +76,10 @@ def test_house_pieces():
     stairs = [n for n in names if 'stair' in n.lower() or 'ladder' in n.lower()]     # (WRIntLadder01: the kit's stairs)
     assert stairs, 'Breezehome has stairs'
     assert max(it['p'][2] for it in bare) - min(it['p'][2] for it in bare) > 200, 'an upstairs'
+    # (its arrival marker, where `coc` puts the player: Breezehome's own on its floor; without one the game dropped the
+    # owner under the floor, 1 Dec 2026)
+    coc = [it for it in bare if it['base'] == house.COC_BASE]
+    assert len(coc) == 1 and 50 < coc[0]['p'][2] < 80, coc
 
 
 def test_new_house_make():

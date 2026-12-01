@@ -1,0 +1,18 @@
+[b]Skyforge 0.11.0-test17[/b]
+
+[b]New[/b]
+[list]
+[*][b]New quest[/b] (Tools › New quest…): a quest is a list of steps on its sheet's Flow tab. Each step says what moves it on (talk to someone, give them something, pick up, kill, read or use a placed thing, or with the game) and what happens then (journal, objective with its marker, give or take an item, gold, make something appear or disappear, friendship), and whether it ends the quest. Skyforge makes the quest, stages, objectives, aliases and dialogue; no Creation Kit needed on your PC.
+[*][b]New house[/b] builds one of the game's own houses of the style, kind and size you choose: stairs, upper floors, doors, lights and its own look, furnished if ticked. Choose a house shows it from above, floor by floor.
+[*][b]Snapping:[/b] None and Other… in the grid and turn step lists.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Play and Play here wait for Steam: with Steam closed, Skyrim restarted through Steam's launcher without SKSE, your mods or your plugin.
+[*]Open a place right after a Save or File › Data no longer jumps back to the place open before.
+[*]Compiled scripts no longer carry your Windows user name and computer name.
+[*]The learning steps check free memory first and say why when there's too little.
+[/list]
+
+Quests made with the flow haven't been tried in the game yet. Keep backups of plugins you care about.

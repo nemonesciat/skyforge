@@ -1,0 +1,20 @@
+[b]Skyforge 0.11.0-test16[/b]
+
+[b]New[/b]
+[list]
+[*][b]Play with your Mod Organizer 2 mods, MO2 not open:[/b] Play options › Start with picks a profile, Program picks SKSE or another of its tools. The profile's mods are laid over the game as MO2 does, with MO2's own library; nothing of yours is written.
+[*][b]Play[/b] (Shift+F5, was Open in game) and [b]Play here[/b] (F5). The Play button's tooltip says how it will start.
+[*][b]The shelf[/b] (I): pictures of things to place, grouped by what places like this one hold (furniture, rugs, lights…; outside, trees, rocks, plants), or every kind with a search. Click to place, or drag into the view.
+[*][b]Select only my plugin's things[/b] (P): clicks and box selection pick only what your plugin places or changes.
+[*][b]Changes › In the plugin:[/b] a cell opens to your plugin's things in it.
+[*][b]Ground:[/b] an eyedropper for Paint's texture and Tint's colour.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Changes, Groups and Check my mod no longer jump to the Record tab.
+[*]Whiterun's canals and pools show as water.
+[*]Groups made before a Save keep their pieces.
+[/list]
+
+Starting through MO2 hasn't been tried in the game yet. Keep backups of plugins you care about.

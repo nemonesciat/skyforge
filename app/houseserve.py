@@ -1,26 +1,20 @@
-"""The server's side of New house (houselearn.py learns the game's houses as tiles, house.py lays one out): learning
-as its own low-priority process, once a load order (cache/houselearn-<hash>.json); a layout made in a thread (GET
-/api/house/plan says how far, then the preview: rooms, doorways, the entrance, what the check found); Make puts the
-one previewed into a new interior as one Undo: the place (its look, XCLL and lighting template, copied from the game
-house most of its tiles came from), every piece, door, light and light effect, the entrance door at the front, the
-rooms kept with the place; then, as asked, each room furnished as the kind of house, the place made a player home,
-a navmesh. Routes go on landserve's (GET in the lock, FREE before it), as townserve's do."""
-import json
-import os
-import subprocess
-import sys
+"""The server's side of New house (house.py: one of the game's own houses of a style, kind and size, rebuilt as a new
+interior). The game's houses are listed once a load in a thread (~6 s; GET /api/house says 'learning' meanwhile);
+POST /api/house/plan picks the house (the seed chooses among those of the size) and GET /api/house/plan gives its
+preview (an outline of its pieces by floor); Make (POST /api/house) puts it into a new interior as one Undo: the place
+with the house's own look (like = its cell: lighting, image space, music), every piece of its shell (walls, floors,
+stairs, upper floors), doors, lights and light effects; with contents, its furniture and things too (nothing a quest,
+person or script uses); then, as asked, a player home and a navmesh. Routes go on landserve's (GET in the lock, FREE
+before it), as townserve's do."""
 import threading
 
-import dunshell
-import home
-import hostos
 import house
-import houselearn
 import landserve
 
 S = None
-_LEARN = {'proc': None, 'data': None, 'name': None, 'last': None}
-_JOB = {'job': None, 'shapes': None}
+_CAT = {'gd': None, 'cat': None, 'state': 'none', 'error': ''}
+_JOB = {'job': None}
+_LEARN = {'proc': None}            # (kept for _stop_helpers: no process any more)
 
 
 def bind(server):
@@ -30,171 +24,147 @@ def bind(server):
     landserve.FREE.update(FREE)
 
 
-def _skip():
-    return S.ACTIVE or S.NEW_NAME
+def _catalogue():
+    """The game's houses for the load order now, or None while they're being listed (started here if need be)."""
+    gd = S.GD
+    if _CAT['gd'] is gd and _CAT['cat'] is not None:
+        return _CAT['cat']
+    if _CAT['gd'] is not gd:                            # (a failed listing waits for learn_start to be asked again)
+        _CAT.update(gd=gd, cat=None, state='learning', error='')
 
-
-def _files():
-    folder = os.path.join(home.HOME, 'cache')
-    return folder, os.path.join(folder, 'houselearn-job.json'), os.path.join(folder, 'houselearn-status.json')
+        def run():
+            try:
+                cat = house.catalogue(gd)
+                if _CAT['gd'] is gd:
+                    _CAT.update(cat=cat, state='ready')
+            except Exception as e:                      # (said in the dialog, not swallowed)
+                if _CAT['gd'] is gd:
+                    _CAT.update(state='error', error=str(e) or type(e).__name__)
+        threading.Thread(target=run, name='house-list', daemon=True).start()
+    return None
 
 
 def learnt():
-    """What was learnt (read once a load order, kept), or None."""
-    name = houselearn.cache_name(S.GD, _skip())
-    if _LEARN['name'] != name:
-        _LEARN['data'] = houselearn.cached(S.GD, _files()[0], _skip())
-        _LEARN['name'] = name if _LEARN['data'] is not None else None
-    return _LEARN['data']
+    return _catalogue()
 
 
 def status(q=None):
-    """GET /api/house: {state: none | learning | ready | error, done, total, what; ready: kits, sizes, kinds}."""
-    folder, _job, st_path = _files()
-    if os.path.isfile(os.path.join(folder, houselearn.cache_name(S.GD, _skip()))) and learnt() is not None:
-        return {'state': 'ready', 'kits': house.kits(learnt()), 'sizes': list(house.SIZES),
+    """GET /api/house: {state: learning | ready | error, what; ready: kits, sizes, kinds}."""
+    cat = _catalogue()
+    if cat is not None:
+        return {'state': 'ready', 'kits': house.kits(cat), 'sizes': list(house.SIZES),
                 'kinds': [[k, v['label']] for k, v in house.KINDS.items()]}
-    p = _LEARN['proc']
-    if p is None:
-        return {'state': 'none'}
-    try:
-        with open(st_path, encoding='utf-8') as fh:
-            st = json.load(fh)
-    except (OSError, ValueError):             # (caught mid-write: the last one read)
-        st = dict(_LEARN.get('last') or {'state': 'running', 'done': 0, 'total': 0, 'what': 'Starting'})
-    _LEARN['last'] = st
-    if p.poll() is not None and st.get('state') == 'running':
-        st = {'state': 'error', 'error': 'Learning stopped (code %s).' % p.returncode}
-    if st.get('state') == 'running':
-        st['state'] = 'learning'
-    return st
+    if _CAT['state'] == 'error':
+        return {'state': 'error', 'error': 'Listing the game\'s houses failed: ' + _CAT['error']}
+    return {'state': 'learning', 'done': 0, 'total': 0, 'what': "Listing the game's houses"}
 
 
 def learn_start(body=None):
-    """POST /api/house/learn: start learning the game's houses (nothing happens if learnt or learning already)."""
-    st = status()
-    if st['state'] in ('ready', 'learning'):
-        return st
-    hostos.need_memory('houses', "Learning the game's houses")         # (measured needs: hostos.NEEDS_MB)
-    folder, job, st_path = _files()
-    os.makedirs(folder, exist_ok=True)
-    lo = getattr(S, 'LOADOUT', None)
-    home.write_json(job, {'data': S.GD.data_dir, 'plugins': [x.path for x in S.GD.plugins], 'skip': _skip(),
-                          'mo2': lo.spec() if lo and hasattr(lo, 'spec') else
-                          ([lo.instance.folder, lo.profile] if lo else None),
-                          'out': folder, 'status': st_path, 'limit': (body or {}).get('limit')})
-    if os.path.isfile(st_path):
-        os.remove(st_path)
-    flags = 0x00004000 | 0x08000000 if os.name == 'nt' else 0      # (below normal priority, no window)
-    _LEARN['last'] = None
-    _LEARN['proc'] = subprocess.Popen(
-        [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'houselearn.py'), job],
-        creationflags=flags, stdout=subprocess.DEVNULL, stderr=open(os.path.join(folder, 'houselearn-log.txt'), 'w'))
-    return {'state': 'learning', 'done': 0, 'total': 0, 'what': 'Starting'}
+    """POST /api/house/learn: start listing the game's houses (seconds; nothing to do when listed)."""
+    if _CAT['state'] == 'error' and _CAT['gd'] is S.GD:
+        _CAT.update(gd=None)                            # (asked again: try again)
+    return status()
 
 
-OPTS = ('kit', 'size', 'kind', 'seed', 'wings', 'rooms')
+OPTS = ('kit', 'size', 'kind', 'seed')
+
+
+def _outline(h):
+    """The house's pieces for the preview: [x, y, floor] with x, y rounded, floors numbered from the lowest."""
+    pts = h['outline']
+    if not pts:
+        return [], []
+    levels = h.get('levels') or [min(p[2] for p in pts)]      # (house.catalogue's: heights with 6+ pieces)
+    out = []
+    for x, y, z in pts:
+        f = max([i for i, lz in enumerate(levels) if z >= lz - 32] or [0])
+        out.append([x, y, f])
+    return out, levels
 
 
 def plan_start(body):
-    """POST /api/house/plan {kit, size, kind, seed, wings}: a layout made in a thread, each try checked for leaks."""
-    data = learnt()
-    if data is None:
-        raise ValueError("Skyforge hasn't learnt the game's houses yet.")
+    """POST /api/house/plan {kit, size, kind, seed}: which house to build, and its preview."""
+    cat = _catalogue()
+    if cat is None:
+        raise ValueError("Skyforge is still listing the game's houses: try again in a few seconds.")
     kit = body.get('kit')
-    if kit not in data['kits']:
-        raise ValueError('Skyforge has not learnt that kit of houses.')
+    if kit not in cat:
+        raise ValueError('The game has no houses built from that style of pieces.')
     old = _JOB['job']
-    if old and old['state'] == 'working':
-        raise ValueError('A house is being laid out already.')
     opts = {k: body[k] for k in OPTS if k in body}
     opts['seed'] = int(opts.get('seed', 0))
     job = {'id': (old['id'] + 1) if old else 1, 'state': 'working', 'done': 0, 'total': 0,
-           'what': 'Laying it out', 'opts': opts, 'got': None, 'error': ''}
+           'what': 'Choosing a house', 'opts': opts, 'got': None, 'error': ''}
     _JOB['job'] = job
-    gd = S.GD
-    if _JOB['shapes'] is None or _JOB['shapes'].gd is not gd:
-        _JOB['shapes'] = dunshell.Shapes(gd)
-    shapes = _JOB['shapes']
-
-    def progress(done, total, what):
-        job.update(done=done, total=total, what=what)
-
-    def run():
-        try:
-            job['got'] = house.plan(data, opts['kit'], opts.get('size', 'medium'), opts.get('kind', 'home'),
-                                    opts['seed'], bool(opts.get('wings', True)), shapes, gd, rooms=opts.get('rooms'),
-                                    progress=progress)
-            job['state'] = 'ready'
-        except Exception as e:
-            job.update(state='error', error=str(e) or type(e).__name__)
-    threading.Thread(target=run, name='house-plan', daemon=True).start()
+    try:
+        job['got'] = house.plan(cat, kit, opts.get('size', 'medium'), opts.get('kind', 'home'), opts['seed'])
+        job['state'] = 'ready'
+    except ValueError as e:
+        job.update(state='error', error=str(e))
     return plan_job()
 
 
 def plan_job(q=None):
-    """GET /api/house/plan: how the layout is getting on; when ready, its preview."""
+    """GET /api/house/plan: the chosen house's preview."""
     job = _JOB['job']
     if not job:
         return {'state': 'none'}
     out = {k: job[k] for k in ('id', 'state', 'done', 'total', 'what', 'error', 'opts')}
-    got = job['got']
-    if job['state'] == 'ready' and got:
-        out['preview'] = {'rooms': got['rooms'], 'doors': got['doors'], 'entrance': got['entrance'],
-                          'door': got['door'], 'tiles': got['tiles'], 'counts': got['counts'],
-                          'report': {k: v for k, v in got['report'].items() if k not in ('leak_at', 'wrong_at')},
-                          'leak_at': got['report'].get('leak_at', [])[:20]}
+    h = job['got']
+    if job['state'] == 'ready' and h:
+        pts, levels = _outline(h)
+        name = h['edid']
+        try:
+            name = S.GD.name(S.GD.from_key(h['cell'])) or name
+        except (KeyError, ValueError):
+            pass
+        out['preview'] = {'source': h['cell'], 'edid': h['edid'], 'name': name, 'floors': len(levels) or 1,
+                          'pieces': h['pieces'], 'others': h['others'], 'outline': pts, 'entrance': h['entrance']}
     return out
 
 
+def _view_from(h):
+    """Where the camera starts: a step in from the entrance door towards the middle of the ground floor, at eye height,
+    looking in. ([x, y, z], yaw as the Render Window's: radians from +x, anticlockwise.)"""
+    import math
+    low = h['levels'][0] if h.get('levels') else 0
+    ground = [p for p in h['outline'] if p[2] < low + 192] or h['outline'] or [[0, 0, 0]]
+    cx = sum(p[0] for p in ground) / len(ground)
+    cy = sum(p[1] for p in ground) / len(ground)
+    ent = h.get('entrance')
+    if not ent:
+        return [cx, cy, low + 160], 0.0
+    x, y, z = ent[:3]
+    d = math.hypot(cx - x, cy - y) or 1.0
+    step = min(220.0, d * 0.5)
+    return [x + (cx - x) * step / d, y + (cy - y) * step / d, z + 110], math.atan2(cy - y, cx - x)
+
+
 def make(body):
-    """POST /api/house {job, name, furnish, fullness, home, housecarl, navmesh}: the previewed layout into a new
-    interior, as one Undo. {key, entrance, look, rooms, counts, furnished, home, navmesh, edits}."""
+    """POST /api/house {job, name, furnish, home, housecarl, navmesh}: the chosen house into a new interior, as one
+    Undo. furnish: true = the house's own furniture and things. {key, entrance, look, placed, home, navmesh, edits}."""
     job = _JOB['job']
     if not job or job['state'] != 'ready' or int(body.get('job', 0)) != job['id']:
-        raise ValueError('That layout is gone: lay it out again.')
-    got, data = job['got'], learnt()
-    opts = job['opts']
-    K = data['kits'][opts['kit']]
+        raise ValueError('That house is gone: choose it again.')
+    h, opts = job['got'], job['opts']
     kind = opts.get('kind', 'home')
     GD, ED = S.GD, S.ED
     with S._lock:
-        like = next((c for c in got['like'] if S._known_cell(c)), None) or \
-            next((h['cell'] for h in K['houses'] if h.get('ok') and S._known_cell(h['cell'])), None)
-        name = (body.get('name') or '').strip() or '%s %s' % (K.get('label', 'New').split(' (')[0], house.KINDS[kind]['label'])
+        if not S._known_cell(h['cell']):
+            raise ValueError("The house this was to be built from isn't in the load order now.")
+        name = (body.get('name') or '').strip() or '%s %s' % (house.KITS.get(opts['kit'], 'New').split(' (')[0],
+                                                              house.KINDS[kind]['label'])
         key = ED.new_place_key()
-        rooms_kept = [{k: r[k] for k in ('id', 'kind', 'label', 'rects', 'z', 'mid', 'floor', 'passage')}
-                      for r in got['rooms']]
-        for r in rooms_kept:
-            r['cell'] = None
-        changes = {key: {'kind': 'interior', 'edid': S.edid_from(body.get('edid') or name), 'name': name, 'like': like,
-                         'house': {'kit': opts['kit'], 'opts': opts, 'kind': kind}, 'rooms': rooms_kept}}
+        changes = {key: {'kind': 'interior', 'edid': S.edid_from(body.get('edid') or name), 'name': name,
+                         'like': h['cell'], 'house': {'kit': opts['kit'], 'opts': opts, 'kind': kind, 'from': h['cell']}}}
         n = 0
-        for it in got['items']:
-            try:
-                if S._base_fid(it['base']) not in GD.forms:
-                    continue
-            except (KeyError, ValueError):
-                continue
+        for it in house.pieces(GD, h['cell'], contents=bool(body.get('furnish', True))):
             changes[ED.new_key()] = {'base': it['base'], 'cell': key, 'p': [float(v) for v in it['p']],
                                      's': float(it.get('s', 1.0))}
             n += 1
-        title = 'New house: %s (%d rooms)' % (name, len(got['rooms']))
+        title = 'New house: %s (from %s)' % (name, h['edid'])
         n0 = len(ED.undo)
         ED.apply(title, changes)
-        furnished, fails = 0, []
-        if body.get('furnish') and S.survey_data() is not None:
-            place = house.KINDS[kind]['place']
-            sv = S.survey_data()
-            if place not in sv.get('contents', {}):
-                place = next((k for k in sv['contents'] if place.split('+')[-1] in k), place)
-            for r in got['rooms']:
-                try:
-                    S.furnish_room({'cell': key, 'point': r['floor'], 'kind': place,
-                                    'fullness': body.get('fullness', 'normal'), 'seed': opts['seed'] + furnished})
-                    furnished += 1
-                except (ValueError, KeyError) as e:
-                    fails.append(str(e))
         made_home = None
         if body.get('home'):
             try:
@@ -212,11 +182,9 @@ def make(body):
         if hasattr(S, 'keep_recovery'):
             S.keep_recovery()
         job['state'] = 'used'
-        return {'key': key, 'entrance': got['entrance'], 'look': got.get('look', 0.0), 'rooms': rooms_kept,
-                'counts': got['counts'], 'placed': n, 'furnished': furnished, 'furnish_fails': fails[:5],
-                'home': made_home, 'navmesh': nav, 'report': {k: v for k, v in got['report'].items()
-                                                              if k not in ('leak_at', 'wrong_at')},
-                'edits': ED.summary()}
+        at, look = _view_from(h)
+        return {'key': key, 'entrance': at, 'look': look,
+                'from': h['edid'], 'placed': n, 'home': made_home, 'navmesh': nav, 'edits': ED.summary()}
 
 
 GET = {'/api/house': status, '/api/house/plan': plan_job}

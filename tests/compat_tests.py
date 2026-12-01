@@ -399,7 +399,7 @@ def test_learners_check_memory_first():
     with _env(SKYFORGE_MEMORY_MB='64000'):
         for what in hostos.NEEDS_MB:
             hostos.need_memory(what, what)
-    for fn in (learnserve.survey_start, dungeonserve.dungeon_learn, landserve.learn_start, houseserve.learn_start,
+    for fn in (learnserve.survey_start, dungeonserve.dungeon_learn, landserve.learn_start,
                townserve.learn_start):
         body = inspect.getsource(fn)
         assert 0 <= body.find('need_memory') < body.find('Popen') if 'Popen' in body else 'need_memory' in body, fn.__qualname__

@@ -61,33 +61,25 @@ def main():
     say('Loaded the game: %d plugins, %.0f s' % (len(g.plugins), time.time() - t0))
 
     # ---------- a house, as New house makes them (its navmesh with it) ----------
-    import houselearn
+    import house as housemod
     import houseserve
-    import dunshell
     kit = 'architecture\\whiterun\\wrinteriors'
-    say('Learning Whiterun\'s houses (a minute)...')
-    houseserve._LEARN.update(data=houselearn.learn(g, only=(kit,)), name=houselearn.cache_name(g, houseserve._skip()))
-    houseserve._JOB.update(job=None, shapes=dunshell.Shapes(g))
-    r = houseserve.plan_start({'kit': kit, 'size': 'small', 'kind': 'home', 'seed': 1})
-    for _ in range(3000):
-        r = houseserve.plan_job()
-        if r['state'] != 'working':
-            break
-        time.sleep(0.1)
+    houseserve._CAT.update(gd=g, cat=housemod.catalogue(g), state='ready')
+    size, pick = next((z, s) for z in housemod.SIZES for s in range(20)
+                      if housemod.plan(houseserve._CAT['cat'], kit, z, 'home', s)['edid'] == 'WhiterunBreezehome')
+    r = houseserve.plan_start({'kit': kit, 'size': size, 'kind': 'home', 'seed': pick})
     if r['state'] != 'ready':
-        raise SystemExit('The house could not be planned: %s' % r)
-    made = houseserve.make({'job': r['id'], 'name': 'Skyforge Check House', 'navmesh': True})
+        raise SystemExit('The house could not be chosen: %s' % r)
+    made = houseserve.make({'job': r['id'], 'name': 'Skyforge Check House', 'furnish': True, 'navmesh': True})
     house = made['key']
     place = server.ED.places[house]
     edid = place.get('edid') or 'SkyforgeCheckHouse'
-    say('House: %s, %d rooms, %d pieces, navmesh %s' % (edid, len(place['rooms']), made['placed'], bool(made.get('navmesh'))))
+    say('House: %s from %s, %d things, navmesh %s' % (edid, made['from'], made['placed'], bool(made.get('navmesh'))))
     STEPS.append(('The house', 'Open the console (~) and type `coc %s`.' % edid,
-                  'You arrive inside a house built by New house from Whiterun\'s own pieces: walls, floor and roof with '
-                  'no gaps to the void, lit like a Whiterun house. Walk through every room.'))
-    # (a spot on the floor of the biggest room, for the people)
-    room = max(place['rooms'], key=lambda rm: rm.get('area', 0) or len(rm.get('tiles', [])))
-    say('Room: %s' % {k: room[k] for k in room if k not in ('tiles', 'cells')})
-    cx, cy, cz = room['floor']                  # (a point on its floor: house.py's rooms)
+                  'You arrive inside Breezehome rebuilt by New house as a place of its own: its walls, stairs and '
+                  'upstairs, its furniture as when bought, lit like Breezehome. Walk upstairs and through every room.'))
+    # (a spot on the floor a step in from the front door, for the people: make's camera point is 110 over it)
+    cx, cy, cz = made['entrance'][0], made['entrance'][1], made['entrance'][2] - 110
 
     def stand(dx, dy):
         return [round(cx + dx, 1), round(cy + dy, 1), round(cz, 1), 0.0, 0.0, 0.0]

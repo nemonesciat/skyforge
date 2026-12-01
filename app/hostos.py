@@ -625,7 +625,7 @@ def pick_folder(title='Choose a folder', start=''):
 # ---------- memory: what the background learners need before they start ----------
 # Measured 30 Nov 2026 from an empty home (packaging/check/measure.py): peak memory of each learner's processes,
 # rounded up. Editing itself is about 1 GB.
-NEEDS_MB = {'survey': 2800, 'dungeons': 2000, 'land': 1800, 'houses': 3200, 'towns': 1100}
+NEEDS_MB = {'survey': 2800, 'dungeons': 2000, 'land': 1800, 'towns': 1100}
 RESERVE_MB = 700            # (left for Windows, the page and Skyforge itself while a learner runs)
 
 

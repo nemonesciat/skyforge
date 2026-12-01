@@ -4,7 +4,7 @@
 
 Runs with an empty home of its own (as a new user's first start: nothing learnt yet), the game and DLC loaded:
 the load, the record lists, the shelf's index, a big outdoor area; then each background learner the page starts
-(survey, dungeons, land, houses, towns), one at a time, each to its end, as the page starts them (the server's own
+(survey, dungeons, land, towns), one at a time, each to its end, as the page starts them (the server's own
 start functions), with the peak memory of its processes (a learner may start helpers of its own). Writes
 <out>\\measure.json and prints a table. Never starts the game."""
 import ctypes
@@ -146,12 +146,10 @@ def main():
     step('Outside: 9 x 9 cells round Riverwood', lambda: outside.cells(g, tam, [(x, y) for x in range(1, 10) for y in range(-15, -6)], server.cell_things))
     step('Who uses what (Use info)', lambda: __import__('useinfo').usage_info(server, 'Skyrim.esm:012E49'))
     import landserve
-    import houseserve
     import townserve
     helper('Learn: survey of interiors', server.survey_start, lambda: server._SURVEY.get('proc'))
     helper('Learn: dungeons', server.dungeon_learn, lambda: server._DUN.get('proc'))
     helper('Learn: land', lambda: landserve.learn_start({}), lambda: landserve._LEARN.get('proc'))
-    helper('Learn: houses', lambda: houseserve.learn_start({}), lambda: houseserve._LEARN.get('proc'))
     helper('Learn: towns', lambda: townserve.learn_start({}), lambda: townserve._LEARN.get('proc'))
     with open(os.path.join(OUT, 'measure.json'), 'w', encoding='utf-8') as f:
         json.dump({'pc': {'memory_gb': round(total / 1024, 1), 'free_gb': round(avail / 1024, 1), 'cpus': os.cpu_count()},

@@ -30,7 +30,7 @@ setInterval(learnWatch, 1500);
 async function learnReady(){
   const st = await get('/api/survey');
   if (st.state === 'ready') return true;
-  if (st.state !== 'running') await post('/api/survey', {});
+  if (st.state !== 'running'){ const r = await post('/api/survey', {}); if (r.error){ fail(r.error); return false; } }
   learnWatch();
   return new Promise(done => LEARN.waiters.push(done));
 }
@@ -39,7 +39,8 @@ async function learnStart(){
   const st = await get('/api/survey');
   if (st.state === 'ready'){ toast('Already learnt for this load order'); return; }
   if (st.state === 'running'){ toast('Learning already: the line at the bottom says how far'); return; }
-  await post('/api/survey', {});
+  const r = await post('/api/survey', {});
+  if (r.error){ fail(r.error); return; }
   toast('Learning from the game’s interiors: a few minutes, in the background');
   learnWatch();
 }

@@ -265,7 +265,8 @@ addEventListener('keydown', e => {
 
 // ---------- learning the game's land (once a load order, its own process) ----------
 async function lgLearn(){
-  await post('/api/landgen/learn', {});
+  const r = await post('/api/landgen/learn', {});
+  if (r.error){ fail(r.error); return; }
   if (LG.regions) LG.regions.state = 'running';
   LG.learn = {text: 'Learning… starting'};
   lgDraw();

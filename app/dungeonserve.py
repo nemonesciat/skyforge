@@ -13,6 +13,7 @@ import dunlearn
 import dunprove
 import dunshell
 import home
+import hostos
 import survey
 
 S = None            # (server.py)
@@ -73,6 +74,7 @@ def dungeon_learn():
     st = S.dungeon_status()
     if st['state'] in ('ready', 'learning'):
         return st
+    hostos.need_memory('dungeons', "Learning the game's dungeons")         # (measured needs: hostos.NEEDS_MB)
     folder, job, status = S._dun_files()
     os.makedirs(folder, exist_ok=True)
     lo = S.LOADOUT

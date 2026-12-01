@@ -13,6 +13,7 @@ import threading
 
 import dunshell
 import home
+import hostos
 import house
 import houselearn
 import landserve
@@ -74,6 +75,7 @@ def learn_start(body=None):
     st = status()
     if st['state'] in ('ready', 'learning'):
         return st
+    hostos.need_memory('houses', "Learning the game's houses")         # (measured needs: hostos.NEEDS_MB)
     folder, job, st_path = _files()
     os.makedirs(folder, exist_ok=True)
     lo = getattr(S, 'LOADOUT', None)

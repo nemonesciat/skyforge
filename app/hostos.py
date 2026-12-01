@@ -620,3 +620,52 @@ def pick_folder(title='Choose a folder', start=''):
         return out.stdout.decode('utf-8', 'replace').strip() if out.returncode == 0 else ''
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+# ---------- memory: what the background learners need before they start ----------
+# Measured 30 Nov 2026 from an empty home (packaging/check/measure.py): peak memory of each learner's processes,
+# rounded up. Editing itself is about 1 GB.
+NEEDS_MB = {'survey': 2800, 'dungeons': 2000, 'land': 1800, 'houses': 3200, 'towns': 1100}
+RESERVE_MB = 700            # (left for Windows, the page and Skyforge itself while a learner runs)
+
+
+def memory():
+    """(total, free) memory in MB, or (0, 0) when it can't be read (then nothing is refused)."""
+    if windows():
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class MS(ctypes.Structure):
+                _fields_ = [('len', wintypes.DWORD), ('load', wintypes.DWORD), ('total', ctypes.c_ulonglong),
+                            ('avail', ctypes.c_ulonglong), ('tp', ctypes.c_ulonglong), ('ap', ctypes.c_ulonglong),
+                            ('tv', ctypes.c_ulonglong), ('av', ctypes.c_ulonglong), ('ext', ctypes.c_ulonglong)]
+            m = MS()
+            m.len = ctypes.sizeof(MS)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+                return m.total // 2**20, m.avail // 2**20
+        except Exception:
+            pass
+        return 0, 0
+    try:
+        got = {}
+        with open('/proc/meminfo') as f:
+            for line in f:
+                k, _, v = line.partition(':')
+                got[k] = int(v.split()[0]) // 1024
+        return got.get('MemTotal', 0), got.get('MemAvailable', 0)
+    except (OSError, ValueError):
+        return 0, 0
+
+
+def need_memory(what, title):
+    """Refuse (ValueError, a sentence for the page) to start a learner that would push this PC into swapping, which
+    freezes everything rather than failing: NEEDS_MB[what] plus a reserve must be free. SKYFORGE_MEMORY_MB pretends
+    so much is free (tests)."""
+    total, free = memory()
+    if os.environ.get('SKYFORGE_MEMORY_MB'):
+        free = int(os.environ['SKYFORGE_MEMORY_MB'])
+    need = NEEDS_MB.get(what, 0) + RESERVE_MB
+    if free and free < need:
+        raise ValueError('%s needs about %.1f GB of free memory; %.1f GB is free now. Close other programs (Skyrim, '
+                         'a browser with many tabs) and try again.' % (title, need / 1024.0, free / 1024.0))

@@ -20,6 +20,7 @@ async function houseReady(){
       'stands on them. It takes a few minutes, once for this load order, and runs in the background while you work.', 'Learn them', 'Not now');
     if (!ok) return null;
     st = await post('/api/house/learn', {});
+    if (st.error){ fail(st.error); return null; }
   }
   return busy('Learning the game’s houses', async () => {
     while (st.state === 'learning'){

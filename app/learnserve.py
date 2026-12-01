@@ -59,6 +59,7 @@ def survey_start():
     st = S.survey_status()
     if st['state'] == 'ready' or (st['state'] == 'running' and S._SURVEY['proc'] is not None and S._SURVEY['proc'].poll() is None):
         return st
+    hostos.need_memory('survey', 'Learning from the game')         # (measured needs: hostos.NEEDS_MB)
     folder, job, status = S._survey_files()
     os.makedirs(folder, exist_ok=True)
     lo = S.LOADOUT

@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 import home
+import hostos
 import landlearn
 import landserve
 import town
@@ -61,6 +62,7 @@ def learn_start(body=None):
     st = learn_status()
     if st['state'] == 'ready' or (st['state'] == 'running' and _LEARN['proc'] is not None and _LEARN['proc'].poll() is None):
         return st
+    hostos.need_memory('towns', "Learning the game's towns")         # (measured needs: hostos.NEEDS_MB)
     folder, job, status = _files()
     os.makedirs(folder, exist_ok=True)
     lo = getattr(S, 'LOADOUT', None)

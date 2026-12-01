@@ -375,3 +375,31 @@ def test_tests_never_start_the_game():
         body = inspect.getsource(fn)
         first_start = min(i for i in (body.find('Popen'), body.find('startfile'), body.find('detached(')) if i >= 0)
         assert 0 <= body.find('no_game_check') < first_start, fn.__name__
+
+
+def test_learners_check_memory_first():
+    """A PC with too little free memory: a background learner isn't started (it would push the PC into swapping,
+    freezing everything) and the page is told why in a sentence; with enough, nothing is refused. Every learner
+    asks before it starts its process (checked from the code: no learner is started here)."""
+    import inspect
+    import dungeonserve
+    import houseserve
+    import landserve
+    import learnserve
+    import townserve
+    total, free = hostos.memory()
+    assert total > 0 and 0 < free <= total
+    with _env(SKYFORGE_MEMORY_MB='1500'):
+        for what in hostos.NEEDS_MB:
+            try:
+                hostos.need_memory(what, 'Learning ' + what)
+                raise AssertionError('started with too little memory: ' + what)
+            except ValueError as e:
+                assert 'needs about' in str(e) and '1.5 GB is free now' in str(e), e
+    with _env(SKYFORGE_MEMORY_MB='64000'):
+        for what in hostos.NEEDS_MB:
+            hostos.need_memory(what, what)
+    for fn in (learnserve.survey_start, dungeonserve.dungeon_learn, landserve.learn_start, houseserve.learn_start,
+               townserve.learn_start):
+        body = inspect.getsource(fn)
+        assert 0 <= body.find('need_memory') < body.find('Popen') if 'Popen' in body else 'need_memory' in body, fn.__qualname__

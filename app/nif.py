@@ -588,6 +588,10 @@ def mesh_from_nif(data, max_verts=200000, placed=True):
         tex, glow, blend, test, double, vcol, fx = _looks(nif, b)
         got = {'p': pos, 'uv': [round(u, 4) for u in d['uv']], 'i': idx, 'tex': tex,
                'alpha': 'fx' if fx else 'blend' if blend else 'test' if test else '', 'double': double}
+        if 0 <= b.get('shader', -1) < len(nif.types) and nif.types[b['shader']] == 'BSWaterShaderProperty':
+            # (water drawn by the game's water shader: no texture of its own; Whiterun's canals and pools, Water1024.
+            # It was drawn as untextured sand: a tester's screenshot, 30 Nov 2026)
+            got.update(tex='', alpha='water', double=True)
         if glow:
             got['glow'] = glow
         if sh and sh.get('shader_type') == HAIR_TINT and sh.get('tint'):

@@ -76,6 +76,9 @@ function texture(path, urgent){
 function material(tex, alpha, double, shaded, glow, tint, urgent){
   const k = tex + '|' + alpha + '|' + double + (shaded ? (shaded === 'a' ? '|ca' : '|c') : '') + (glow ? '|g' + glow : '') + (tint ? '|t' + tint.join(',') : '');
   if (!tex && alpha === 'skin') return W.mats[k] = W.mats[k] || new T.MeshLambertMaterial({color: 0xc8a888});
+  // (a shape drawn by the game's water shader (nif.py: Whiterun's canals and pools): see-through water, as the cells' own)
+  if (alpha === 'water') return W.mats[k] = W.mats[k] || new T.MeshLambertMaterial({color: 0x335a6c, transparent: true,
+    opacity: 0.8, depthWrite: false, side: T.DoubleSide});
   if (urgent){ if (tex) texture(tex, true); if (glow) texture(glow, true); }
   if (W.mats[k]) return W.mats[k];
   if (alpha === 'fx' || alpha === 'fx:mix'){
@@ -87,7 +90,7 @@ function material(tex, alpha, double, shaded, glow, tint, urgent){
                                        blending: mix ? T.NormalBlending : T.AdditiveBlending, side: T.DoubleSide,
                                        vertexColors: !!shaded});
     if (shaded === 'a') m.vertexAlphas = true;
-    if (tex) texture(tex).then(t => { if (t){ m.map = t; m.needsUpdate = true; } });
+    if (tex) m.userData.ready = texture(tex).then(t => { if (t){ m.map = t; m.needsUpdate = true; } });
     m.userData.fx = true;
     return W.mats[k] = m;
   }
@@ -96,7 +99,9 @@ function material(tex, alpha, double, shaded, glow, tint, urgent){
   if (shaded) m.vertexColors = true;          // (the shade baked into a model's corners: the game multiplies by it)
   if (alpha === 'test') m.alphaTest = 0.5;
   if (alpha === 'blend'){ m.transparent = true; m.depthWrite = false; if (!tex) m.opacity = 0.25; }
-  if (tex) texture(tex).then(t => { if (t){ m.map = t; if (tint) m.color.setRGB(tint[0], tint[1], tint[2]); else m.color.set(0xffffff); m.needsUpdate = true; } });
+  // (ready: when its picture is on it, and tex: which, for the shelf's pictures: shelf.js hurries and waits for it)
+  if (tex) m.userData.tex = tex;
+  if (tex) m.userData.ready = texture(tex).then(t => { if (t){ m.map = t; if (tint) m.color.setRGB(tint[0], tint[1], tint[2]); else m.color.set(0xffffff); m.needsUpdate = true; } });
   if (glow){                                  // (lit by its glow picture as the game lights it: brighter at night, nightview.js)
     m.emissiveIntensity = W.glowLevel || 0.35; (W.glowMats = W.glowMats || []).push(m);
     texture(glow).then(t => { if (t){ m.emissiveMap = t; m.emissive.set(0xffffff); m.needsUpdate = true; } });
@@ -141,7 +146,7 @@ function model(path, tex, hair, urgent){
       g.setIndex(s.i);
       g.computeVertexNormals();
       g.computeBoundingBox();
-      parts.push([g, material(s.tex, s.alpha, s.double, shaded, s.glow, s.hair ? hair || s.hair : null, urgent), s.alpha === 'blend' || s.alpha === 'fx' || s.alpha === 'fx:mix']);
+      parts.push([g, material(s.tex, s.alpha, s.double, shaded, s.glow, s.hair ? hair || s.hair : null, urgent), s.alpha === 'blend' || s.alpha === 'fx' || s.alpha === 'fx:mix' || s.alpha === 'water']);
     }
     return parts;
   }).catch(() => { delete W.models[key]; return []; });

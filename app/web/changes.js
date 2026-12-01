@@ -44,12 +44,28 @@ async function chPlugin(){
   for (const h of chList.querySelectorAll('.chg-h')) h.onclick = () => chFold(h, CH.pfold, 'skyforge-contents-fold');
   for (const gEl of chList.querySelectorAll('.chg-g')){
     const g = d.groups.find(x => x.group === gEl.dataset.g);
-    for (const r of gEl.querySelectorAll('.chg-r')) r.onclick = () => {
+    for (const r of gEl.querySelectorAll('.chg-r')){
       const go = g.rows[+r.dataset.i].go;
-      if (go.kind === 'record'){ openPanel('record'); showRecord(go.key); }
-      else if (go.kind === 'place' && go.key) openCellView(go.key);
-    };
+      r.onclick = () => {
+        if (go.kind === 'record') showRecord(go.key);         // (shown behind: this list stays in front)
+        else if (go.kind === 'place' && go.key) openCellView(go.key);
+      };
+      r.oncontextmenu = e => { e.preventDefault(); cmShow(e, chEntries(g.rows[+r.dataset.i], null)); };
+    }
   }
+}
+// (a row's right-click: a left click keeps Changes in front, as a tester asked; Open the record brings Record forward)
+function chEntries(row, drop){
+  const go = row.go || {}, E = [];
+  if (go.kind === 'thing') E.push({label: 'Go to it', icon: 'focus', quick: true, run: async () => {
+    if (go.cell && S.openCell !== go.cell && !(OUT.world && W.byKey.has(go.key))) await openCellView(go.cell);
+    if (W.byKey.has(go.key)){ select([go.key]); focusSel(); }
+  }});
+  if (go.kind === 'place' && go.key) E.push({label: 'Open the place', icon: 'door', quick: true, run: () => openCellView(go.key)});
+  if (go.kind === 'thing' || go.kind === 'record')
+    E.push({label: 'Open the record', icon: 'record', quick: true, run: () => { openPanel('record'); showRecord(go.key); }});
+  if (drop) E.push({label: 'Take this change back', icon: 'x', run: () => drop.click()});
+  return E;
 }
 async function chDraw(){
   if (!chBox.isConnected) return;
@@ -67,10 +83,13 @@ async function chDraw(){
   for (const h of chList.querySelectorAll('.chg-h')) h.onclick = () => chFold(h, CH.fold, 'skyforge-changes-fold');
   for (const gEl of chList.querySelectorAll('.chg-g')){
     const g = d.groups.find(x => x.group === gEl.dataset.g);
+    for (const r of gEl.querySelectorAll('.chg-r')) r.oncontextmenu = e => {
+      e.preventDefault(); cmShow(e, chEntries(g.rows[+r.dataset.i], r.querySelector('[data-drop]')));
+    };
     for (const r of gEl.querySelectorAll('.chg-r')) r.onclick = async e => {
       if (e.target.closest('[data-drop]')) return;
       const row = g.rows[+r.dataset.i], go = row.go;
-      if (go.kind === 'record'){ openPanel('record'); showRecord(go.key); }
+      if (go.kind === 'record') showRecord(go.key);           // (shown behind: Changes stays in front)
       else if (go.kind === 'place') openCellView(go.key);
       else if (go.kind === 'thing'){
         if (go.cell && S.openCell !== go.cell && !(OUT.world && W.byKey.has(go.key))) await openCellView(go.cell);

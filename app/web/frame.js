@@ -143,11 +143,25 @@ function otTrim(){
 }
 
 // ---------- showing a record brings its tab forward (a dock of tabs on Changes or Health would hide it) ----------
+// (but not when the click that led to it was in another panel of the dock: picking rows in Changes, Groups or Health
+// selected the thing and then took the user away from the list they were working down. A tester, 30 Nov 2026: "left
+// click select item the change windows will stay ... right click will move to record window". The record is still
+// shown behind; Open the record (right-click) brings it forward)
+let FR_DOWN = {el: null, t: 0};
+addEventListener('pointerdown', e => { FR_DOWN = {el: e.target, t: performance.now()}; }, true);
+function frFromOtherPanel(){
+  // (a panel in the same tab strip as Record: switching would hide what was clicked. The Object Window in the other
+  // dock still brings the Record tab forward, as it hides nothing)
+  const el = FR_DOWN.el;
+  if (!el || performance.now() - FR_DOWN.t > 15000 || !el.closest) return false;   // (a row may open its place first)
+  const pan = el.closest('section.panel');
+  return !!pan && pan.dataset.id !== 'record' && !!sideOf(pan.dataset.id) && sideOf(pan.dataset.id) === sideOf('record');
+}
 {
   const _show = showRecord;
   showRecord = async (key, ...rest) => {
     const s = key && sideOf('record'), L = DOCK.layout;
-    if (s && L[s].tabs && L[s].active !== 'record'){ L[s].active = 'record'; dockPlace(); dockSave(); }
+    if (s && L[s].tabs && L[s].active !== 'record' && !frFromOtherPanel()){ L[s].active = 'record'; dockPlace(); dockSave(); }
     return _show(key, ...rest);
   };
 }

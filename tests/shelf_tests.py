@@ -1,0 +1,122 @@
+"""The shelf (shelfserve.py): what places like the open one hold, by group, learnt from the load order; Everything by
+kind; the pictures kept and given back. Reads the game; writes only into a temp folder."""
+import os
+os.environ['SKYFORGE_NO_GAME'] = '1'      # (nothing in the tests may start the game: playtest.no_game_check)
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'app'))
+
+
+def _shelf_server():
+    import edits
+    import gamedata
+    import server
+    import shelfserve
+    # (a GameData of its own: one left by an earlier test may have its files closed, and the index can't be read)
+    if not getattr(_shelf_server, 'gd', None):
+        _shelf_server.gd = gamedata.GameData(plugins=['Skyrim.esm', 'Update.esm'])
+    server.GD = _shelf_server.gd
+    server.ED = edits.Edits()
+    t0 = time.time()
+    while shelfserve.index() is None:
+        assert time.time() - t0 < 120, 'the index took too long'
+        time.sleep(0.3)
+    return server, shelfserve
+
+
+def _bases(group):
+    return [i['base'] for i in group['items']] + [v['base'] for i in group['items'] for v in i.get('variants', [])]
+
+
+def test_shelf_here():
+    """Breezehome's shelf holds Whiterun's own furniture, rugs and pieces, grouped; Bleak Falls Barrow's the Nordic
+    ruin's; outside Riverwood, its pines and rocks. No markers, no person the game stands in one place only, no
+    placeholder 'Dummy' things; records sharing a mesh folded under one."""
+    server, shelfserve = _shelf_server()
+    gd = server.GD
+    r = shelfserve.here('Skyrim.esm:0165A8')
+    g = {x['name']: x for x in r['groups']}
+    assert r['similar'] >= 10 and not r['outside']
+    for name in ('Furniture', 'Wall', 'Rugs', 'Containers', 'Lights', 'Books', 'Clutter', 'Pieces'):
+        assert name in g, (name, list(g))
+    assert any(b.startswith('CommonChair') for b in _bases(g['Furniture']))
+    assert any(b.startswith('Rug') for b in _bases(g['Rugs']))
+    assert any(b.startswith('WRInt') for b in _bases(g['Pieces']))      # (Whiterun's own interior kit)
+    assert any(i.get('variants') for i in g['Furniture']['items']), 'variants folded under one'
+    every = [b for x in r['groups'] for b in _bases(x)]
+    assert not [b for b in every if 'marker' in b.lower() or b.lower().startswith('dummy')], 'no markers, no placeholders'
+    for x in r['groups']:
+        for it in x['items']:
+            assert it['key'] and it['type'] and ('model' in it or it['type'] == 'LIGH' or it.get('actor')), it
+    # (a person stood in one cell only is left out)
+    if 'People' in g:
+        ix = shelfserve.index()
+        for it in g['People']['items']:
+            assert len(ix['base_cells'][gd.from_key(it['key'])]) >= 2, it['base']
+    bfb = next(c for c in gd.interiors if gd.edid(c) == 'BleakFallsBarrow01')
+    g2 = {x['name']: x for x in shelfserve.here(gd.key(bfb))['groups']}
+    assert any(b.startswith('Nor') for b in _bases(g2['Pieces'])) and any('Draugr' in b for b in _bases(g2['Containers']))
+    rw = next(c for c in gd.ext_cells if gd.cell_grid(c) == (5, -11) and gd.edid(gd.ext_cells[c]) == 'Tamriel')
+    r3 = shelfserve.here(gd.key(rw))
+    g3 = {x['name']: x for x in r3['groups']}
+    assert r3['outside'] and r3['groups'][0]['name'] == 'Trees'
+    assert any('Pine' in b for b in _bases(g3['Trees'])) and any(b.startswith('Rock') for b in _bases(g3['Rocks']))
+
+
+def test_shelf_everything_and_pictures():
+    """Everything: the most placed first, markers left out, a search; pictures kept by the server for the load
+    order and given back, anything but a small PNG refused."""
+    import home
+    server, shelfserve = _shelf_server()
+    e = shelfserve.everything('FURN')
+    names = [i['base'] for i in e['items']]
+    assert e['total'] > 100 and not [n for n in names if 'marker' in n.lower()]
+    uses = [i['uses'] for i in e['items']]
+    assert uses == sorted(uses, reverse=True) or uses[0] >= uses[-1]
+    assert 'FoodSweetroll' in [i['base'] for i in shelfserve.everything('ALCH', 'sweet')['items']]
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    keep = home.HOME
+    home.HOME = out
+    try:
+        assert shelfserve.thumb_get({'id': 'm:meshes\\x.nif|1'}) is None
+        png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+        assert shelfserve.thumb_put({'id': 'm:meshes\\x.nif|1', 'png': png})['ok']
+        got = shelfserve.thumb_get({'id': 'm:meshes\\x.nif|1'})
+        assert got and got.startswith(b'\x89PNG')
+        assert os.path.dirname(shelfserve._thumb_path('a')).startswith(os.path.join(out, 'cache', 'thumbs'))
+        for bad in ({'id': 'x', 'png': 'data:image/jpeg;base64,AAAA'}, {'id': 'x', 'png': 'data:image/png;base64,AAAA'},
+                    {'id': '', 'png': png}):
+            try:
+                shelfserve.thumb_put(bad)
+                raise AssertionError('kept a bad picture')
+            except ValueError:
+                pass
+    finally:
+        home.HOME = keep
+
+
+def test_shelf_index_failure_said():
+    """If the index can't be made (here: a GameData whose files were closed), the shelf says why and tries again,
+    rather than "Learning…" for ever."""
+    import edits
+    import gamedata
+    import server
+    import shelfserve
+    g = gamedata.GameData(plugins=['Skyrim.esm'])
+    for p in g.plugins:
+        p.close()
+    keep = server.GD
+    server.GD, server.ED = g, edits.Edits()
+    try:
+        t0 = time.time()
+        r = shelfserve.everything('STAT')
+        while shelfserve._IX.get('state') == 'building' and time.time() - t0 < 60:
+            time.sleep(0.2)
+        r = shelfserve.everything('STAT')
+        assert r.get('building') and 'Could not learn' in r['what'], r
+    finally:
+        server.GD = keep
+        shelfserve._IX.update(gd=None, state='none')

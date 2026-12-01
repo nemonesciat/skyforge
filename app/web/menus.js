@@ -59,7 +59,7 @@ const MENU_GROUPS = {
       'Show': ['Markers', 'Room bounds', 'The game\'s lights', 'Deleted references', 'Effects (smoke, fire, sparks)', 'Navmesh',
         'Draw calls', null, 'Show hidden things'],
     },
-    order: ['Panels', ...MENU_TO_VIEW, null, 'Full view', 'Back to the start of this place', 'Layout', null,
+    order: ['Panels', ...MENU_TO_VIEW, 'Shelf', null, 'Full view', 'Back to the start of this place', 'Layout', null,
       'Show', 'Camera', 'Snapping', null, 'Theme'],
   },
   File: {

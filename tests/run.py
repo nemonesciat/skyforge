@@ -1,6 +1,7 @@
 """Skyforge's tests: py -3 tests/run.py. They read the game's own files (Skyrim SE must be installed) and never
 write anything into the game."""
 import os
+os.environ['SKYFORGE_NO_GAME'] = '1'      # (nothing in the tests may start the game: playtest.no_game_check)
 import random
 import struct
 import sys
@@ -35,6 +36,8 @@ from gameplay_tests import *       # noqa: E402,F401,F403  (Tools › Gameplay: 
 from lastsix_tests import *        # noqa: E402,F401,F403  (head parts, footstep sets, body parts, debris, default objects, views)
 from house_tests import *          # noqa: E402,F401,F403  (New house: the game's houses as tiles, laid out, Make)
 from compat_tests import *         # noqa: E402,F401,F403  (other PCs, faked: OneDrive Documents, GOG/Epic, languages, locks)
+from shelf_tests import *          # noqa: E402,F401,F403  (the shelf: things to place by group, with pictures)
+from vfsplay_tests import *        # noqa: E402,F401,F403  (Play through an MO2 profile's layers, MO2 not needed)
 
 GD = None
 

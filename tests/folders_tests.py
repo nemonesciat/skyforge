@@ -1,6 +1,7 @@
 """Extra data folders (datafolders.py; File › Data's "Data and extra folders"), on made-up folders in a temp directory
 only: the real Data folder is read, never written. Imported by tests/run.py."""
 import os
+os.environ['SKYFORGE_NO_GAME'] = '1'      # (nothing in the tests may start the game: playtest.no_game_check)
 import struct
 import sys
 

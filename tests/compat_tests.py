@@ -6,6 +6,7 @@ import contextlib
 import errno
 import json
 import os
+os.environ['SKYFORGE_NO_GAME'] = '1'      # (nothing in the tests may start the game: playtest.no_game_check)
 import subprocess
 import sys
 import tempfile
@@ -323,3 +324,54 @@ def test_compat_no_creation_kit():
         raise AssertionError('lip sync without LipGenerator')
     except voice.VoiceError as e:
         assert 'LipGenerator' in str(e) and 'installed' in str(e), e
+
+
+def test_compat_play_how():
+    """The Play button says how it would start Skyrim before it's pressed (never starting it): through SKSE when its
+    loader is there, else through Steam with why not; a GOG copy directly; and that MO2's mods need MO2 to start it."""
+    import mo2
+    import server
+    out = tempfile.mkdtemp(prefix='skyforge-compat-')
+    keep = mo2.choices, server.LOADOUT, mo2.find_instances
+    try:
+        server.LOADOUT = None
+        mo2.choices = lambda: []
+        mo2.find_instances = lambda *a, **k: []        # (this PC's own MO2 left out: the game-as-installed answers)
+        data = _game(os.path.join(out, 'steam', 'Skyrim Special Edition'))
+        with _env(SKYFORGE_DATA=data, SKYFORGE_EDITION=None):
+            r = server.play_how()
+            assert r['how'] == 'steam' and 'without SKSE' in r['say'] and "isn't installed" in r['say'], r
+            _tree(os.path.dirname(data), {'skse64_loader.exe': b'MZ'})
+            r = server.play_how()
+            assert r['how'] == 'skse' and 'through SKSE' in r['say'], r
+            mo2.choices = lambda: [{'title': 'x'}]
+            assert 'Mod Organizer 2' in server.play_how()['say']
+        mo2.choices = lambda: []
+        gog = _game(os.path.join(out, 'gog', 'Skyrim'), 'Galaxy64.dll')
+        with _env(SKYFORGE_DATA=gog, SKYFORGE_EDITION=None):
+            r = server.play_how()
+            if hostos.windows():
+                assert r['how'] == 'exe' and 'GOG' in r['say'], r
+    finally:
+        mo2.choices, server.LOADOUT, mo2.find_instances = keep
+
+
+def test_tests_never_start_the_game():
+    """While tested (SKYFORGE_NO_GAME, set at the top of the test files), Skyforge refuses to start the game, SKSE,
+    the launcher or Steam by any route; a harmless program (the layered-play tests' command window) still runs. Checked
+    without trying a real start: the check itself, and that both ways of starting call it before anything else."""
+    import inspect
+    assert os.environ.get('SKYFORGE_NO_GAME') == '1'
+    gdir = os.path.join(tempfile.gettempdir(), 'SomeGame')
+    for exe in (None, os.path.join(gdir, 'skse64_loader.exe'), r'C:\x\SkyrimSE.exe', r'C:\Steam\steam.exe',
+                os.path.join(gdir, 'Tools', 'anything.exe')):
+        try:
+            playtest.no_game_check(exe, gdir)
+            raise AssertionError('allowed %s' % exe)
+        except playtest.CantPlay:
+            pass
+    playtest.no_game_check(os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'cmd.exe'), gdir)
+    for fn in (playtest.launch, playtest.start_vfs):
+        body = inspect.getsource(fn)
+        first_start = min(i for i in (body.find('Popen'), body.find('startfile'), body.find('detached(')) if i >= 0)
+        assert 0 <= body.find('no_game_check') < first_start, fn.__name__

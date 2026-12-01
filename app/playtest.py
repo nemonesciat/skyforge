@@ -143,8 +143,23 @@ def launch_plan(gdir, data_dir=None):
     return 'steam', hostos.steam_command(gamedata.STEAM_APP), why
 
 
+# (while the tests run (SKYFORGE_NO_GAME, set by tests/run.py and the test files), nothing may start the game, SKSE,
+# the launcher or Steam, whatever route asks: 30 Nov 2026 a test whose stand-in for start() was passed by a new
+# route started the owner's Skyrim through MO2. The refusal is here, where things are started, not in each test)
+GAME_PROGRAMS = ('skyrimse.exe', 'skse64_loader.exe', 'skyrimselauncher.exe', 'steam.exe', 'tesv.exe')
+
+
+def no_game_check(exe=None, gdir=None):
+    if not os.environ.get('SKYFORGE_NO_GAME'):
+        return
+    low = os.path.normpath(exe or '').lower()
+    if exe is None or os.path.basename(low) in GAME_PROGRAMS or (gdir and low.startswith(os.path.normpath(gdir).lower() + os.sep)):
+        raise CantPlay('Not started: Skyforge is being tested (SKYFORGE_NO_GAME), and tests never start the game.')
+
+
 def launch(gdir, data_dir=None):
     """Start the game (see launch_plan). Returns how, for the page: 'SKSE' or 'Steam (why not SKSE)'."""
+    no_game_check(None)
     how, cmd, extra = launch_plan(gdir, data_dir)
     if how == 'skse':
         if hostos.windows():
@@ -388,6 +403,113 @@ def play_plugin(gd, data_dir, cell=None, p=None, give=None, unsaved=None):
 
 
 FACEGEN_MADE = []       # [(path, its old copy or None)]: the play plugin's FaceGen, for start() to take away after
+
+
+# ---------- through a Mod Organizer 2 profile's layers, MO2 not needed (vfsplay.py) ----------
+
+def vfs_folder():
+    return os.path.join(home.HOME, 'cache', 'play-vfs')
+
+
+def start_vfs(gd, data_dir, lo, exe, active=None, active_path=None, mode='here', cell=None, p=None, give=None,
+              options=None, unsaved=None):
+    """Start Skyrim with a MO2 profile's mods (lo, a mo2.Loadout) laid over Data by usvfs, as MO2 would, without MO2:
+    exe = one of the instance's configured executables ({title, binary, arguments, cwd}: SKSE, the game…). What
+    Play here adds (the play plugin and what comes with it, the profile's plugins.txt with it switched on, the start
+    settings in a copy of SkyrimCustom.ini) is laid on from a folder of Skyforge's own: nothing of the user's,
+    the game's or MO2's is written, and nothing needs putting back. Returns {via, console, saved, unsaved}."""
+    import shutil
+    import subprocess
+    import sys
+    import vfsplay
+    if STATE['running'] or game_running():
+        raise CantPlay('Skyrim is running already: close it first.')
+    usvfs = vfsplay.find_usvfs(lo.instance)
+    if not usvfs:
+        raise CantPlay('Mod Organizer 2\'s usvfs_x64.dll wasn\'t found beside it: Skyforge uses it to lay the '
+                       'profile\'s mods over the game.')
+    no_game_check(exe.get('binary') if exe else None, game_dir(data_dir))
+    if not exe or not os.path.isfile(exe.get('binary', '')):
+        raise CantPlay('The program to start (%s) isn\'t there.' % ((exe or {}).get('binary') or 'none chosen'))
+    options = options or {}
+    base = vfs_folder()
+    for old in (os.listdir(base) if os.path.isdir(base) else ()):      # (earlier starts' leftovers)
+        shutil.rmtree(os.path.join(base, old), ignore_errors=True)
+    work = os.path.join(base, time.strftime('%Y%m%d-%H%M%S'))
+    mine = os.path.join(work, 'Data')
+    os.makedirs(mine, exist_ok=True)
+    on, console, keys = [], [], {}
+    extra = []
+    if active and active_path and os.path.isfile(active_path):
+        extra.append((active_path, os.path.join(data_dir, active)))     # (wherever it's saved: Data or a mod)
+        on.append(active)
+    del FACEGEN_MADE[:]
+    if mode == 'here':
+        edid = play_plugin(gd, mine, cell, p, give, unsaved)
+        on.append(PLAY_PLUGIN)
+        keys, console = start_settings(edid, options)
+    elif unsaved:
+        play_plugin(gd, mine, unsaved=unsaved)
+        on.append(PLAY_PLUGIN)
+    # (the profile's plugins.txt with these switched on at the end)
+    prof = os.path.join(lo.folder, 'plugins.txt')
+    lines = (_read(prof) or b'').decode('utf-8', 'replace').splitlines()
+    lines = [ln for ln in lines if ln.strip().lstrip('*').lower() not in {n.lower() for n in on}]
+    lines += ['*' + n for n in on]
+    ptxt = os.path.join(work, 'plugins.txt')
+    with open(ptxt, 'w', encoding='utf-8', newline='\r\n') as f:
+        f.write('\n'.join(lines) + '\n')
+    my_games = hostos.my_games(data_dir)
+    custom = None
+    if keys:
+        import mo2
+        local = str(mo2.read_ini(os.path.join(lo.folder, 'settings.ini')).get('General', {}).get('LocalSettings', 'false')).lower() == 'true'
+        src = os.path.join(lo.folder, 'skyrimcustom.ini') if local else os.path.join(my_games, 'SkyrimCustom.ini')
+        custom = os.path.join(work, 'SkyrimCustom.ini')
+        if os.path.isfile(src):
+            shutil.copy2(src, custom)
+        _set_ini(keys, custom)
+    links = vfsplay.links(lo, data_dir, hostos.local_appdata(data_dir), my_games, extra, ptxt, custom)
+    links.append((mine, data_dir, vfsplay.LINKFLAG_RECURSIVE, True))      # (what Play here made: on top of all)
+    job = {'usvfs': usvfs, 'name': 'skyforge-play-%d' % os.getpid(), 'links': links, 'exe': exe['binary'],
+           'args': exe.get('arguments') or '', 'cwd': exe.get('cwd') or os.path.dirname(exe['binary']),
+           'status': os.path.join(work, 'status.json')}
+    jp = os.path.join(work, 'job.json')
+    home.write_json(jp, job)
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'DETACHED_PROCESS', 0)
+    subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vfsplay.py'), jp],
+                     creationflags=flags, cwd=work)
+    got = {}
+    t0 = time.time()
+    while time.time() - t0 < 30:
+        try:
+            with open(job['status'], encoding='utf-8') as f:
+                got = json.load(f)
+        except (OSError, ValueError):
+            got = {}
+        if got.get('state') in ('running', 'done', 'error'):
+            break
+        time.sleep(0.2)
+    if got.get('state') == 'error':
+        raise CantPlay('Skyrim didn\'t start: ' + got.get('error', ''))
+    if got.get('state') not in ('running', 'done'):
+        raise CantPlay('Skyrim didn\'t start within 30 seconds (the helper that lays the mods said nothing).')
+    STATE.update(running=True, phase='starting', started=time.time())
+
+    def watch():                            # (running until the helper says the game and its children are gone)
+        while True:
+            try:
+                with open(job['status'], encoding='utf-8') as f:
+                    if json.load(f).get('state') in ('done', 'error'):
+                        break
+            except (OSError, ValueError):
+                pass
+            time.sleep(2)
+        STATE.update(running=False, phase='')
+    threading.Thread(target=watch, daemon=True).start()
+    return {'via': '%s with %s (its mods laid over the game, as MO2 does)' % (exe['title'], lo.title),
+            'saved': bool(options.get('save')) and mode == 'here', 'unsaved': bool(unsaved), 'console': console,
+            'laid': None}
 
 
 def _watch():

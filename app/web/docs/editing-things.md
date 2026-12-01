@@ -6,6 +6,11 @@
 - **Arrows** and **PgUp / PgDn** nudge (Shift for bigger steps). **End** drops things onto what's below.
 - **Ctrl+D** duplicates, **Del** deletes, **Ctrl+C / Ctrl+V** copies and pastes at the mouse.
 - **Place something new**: double-click a record in the **Object Window**, then click where it goes.
+- **The shelf** (**I**, View › Shelf): pictures of things to place along the bottom of the view. **Here** shows what
+  places like this one hold, by what it's for (furniture, wall hangings, rugs, lights, food…; outside, trees, rocks
+  and plants), learnt from the game's own places; **Everything** is one kind at a time, the most placed first, with
+  a search. Click a picture to have it in hand, or drag it into the view; **+3** shows the other records that share
+  its look. Drag the shelf's top edge to make it taller.
 - **Right-click** anything for everything that applies to it: doors (go through, link), people (character
   sheet), containers (contents), and more. **Shift+F** shows your favourite right-click entries.
 - Snapping to the grid and to angles is on the toolbar; it can be switched off.

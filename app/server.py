@@ -163,6 +163,8 @@ import questserve  # noqa: E402
 questserve.bind(sys.modules[__name__])
 from questserve import (  # noqa: E402,F401
     _placed, _placed_people, _where_ref, story_tree, story_quests, quest_map, scene_outline)
+import shelfserve  # noqa: E402
+shelfserve.bind(sys.modules[__name__])     # (shelfserve.py: the shelf, View › Shelf)
 import navserve  # noqa: E402
 navserve.bind(sys.modules[__name__])
 from navserve import (  # noqa: E402,F401
@@ -1242,18 +1244,104 @@ def save_as(body):
     return got
 
 
+def play_with_choices():
+    """What Play can start with: the game as installed, or each MO2 profile found (its mods laid over the game by
+    usvfs, MO2 itself not needed), each with the programs that instance has (SKSE, the game…); and what's chosen.
+    Default: the profile being worked in, else the instance's own selected profile, with SKSE when it's there."""
+    import vfsplay
+    out = [{'id': 'game', 'title': 'The game as installed', 'exes': []}]
+    selected = []                           # (each instance's own selected profile, the default after the one in use)
+    for inst in mo2.find_instances():
+        if not inst.is_skyrim:
+            continue
+        exes = [e['title'] for e in vfsplay.executables(inst) if e['binary'].lower().endswith('.exe')]
+        for prof in inst.profiles():
+            cid = 'mo2|%s|%s' % (inst.folder, prof)
+            out.append({'id': cid, 'title': 'MO2: %s › %s' % (inst.name, prof), 'exes': exes,
+                        'usvfs': bool(vfsplay.find_usvfs(inst))})
+            if prof == inst.selected:
+                selected.append(cid)
+    saved = _settings().get('play_with') or {}
+    ids = {c['id'] for c in out}
+    chosen = saved.get('id') if saved.get('id') in ids else None
+    if chosen is None:
+        # (what's worked in: an MO2 profile = that profile; extra data folders = the game with them laid in, as
+        # chosen in File › Data; plain Data = the MO2 instance's own selected profile when there is one)
+        here = 'mo2|%s|%s' % (LOADOUT.instance.folder, LOADOUT.profile) if LOADOUT and LOADOUT.kind == 'mo2' else None
+        if LOADOUT and LOADOUT.kind == 'folders':
+            chosen = 'game'
+        else:
+            chosen = here if here in ids else (selected[0] if selected else 'game')
+    c = next(x for x in out if x['id'] == chosen)
+    exe = saved.get('exe') if saved.get('id') == chosen and saved.get('exe') in c['exes'] else None
+    if exe is None and c['exes']:
+        exe = next((t for t in c['exes'] if 'skse' in t.lower()), c['exes'][0])
+    return {'choices': out, 'chosen': chosen, 'exe': exe}
+
+
+def play_with_set(body):
+    s = _settings()
+    s['play_with'] = {'id': body.get('id') or 'game', 'exe': body.get('exe')}
+    home.write_json(home.SETTINGS, s)
+    return play_with_choices()
+
+
+def _play_mo2():
+    """(Loadout, executable) when Play starts through an MO2 profile's layers, else None."""
+    import vfsplay
+    w = play_with_choices()
+    if not w['chosen'].startswith('mo2|'):
+        return None
+    _m, folder, prof = w['chosen'].split('|', 2)
+    lo = mo2.open_loadout(folder, prof)
+    exe = next((e for e in vfsplay.executables(lo.instance) if e['title'] == w['exe']), None)
+    return lo, exe
+
+
+def play_how():
+    """How Play here would start Skyrim, in a sentence, without starting it (the Play button's tooltip; a tester, 30 Nov
+    2026: "is it possible to make it launch with SKSE instead?" then "it doesn't load any of my mods"): SKSE or not
+    and why not, and that mods kept in Mod Organizer 2 are only there when MO2 starts the game."""
+    try:
+        through = _play_mo2()
+    except (OSError, ValueError) as e:
+        return {'how': None, 'say': str(e)}
+    if through is not None:
+        lo, exe = through
+        if not exe:
+            return {'how': None, 'say': 'Choose the program to start in Play options (%s has none set up).' % lo.title}
+        return {'how': 'mo2', 'say': 'Starts %s with %s: its mods laid over the game as MO2 does, MO2 itself not '
+                                     'needed.' % (exe['title'], lo.title)}
+    d = gamedata.find_data_dir()
+    if not d:
+        return {'how': None, 'say': ''}
+    try:
+        how, _cmd, why = playtest.launch_plan(playtest.game_dir(d), d)
+    except playtest.CantPlay as e:
+        return {'how': None, 'say': str(e)}
+    say = {'skse': 'Starts Skyrim through SKSE.',
+           'exe': 'Starts Skyrim directly (%s).' % why}.get(how) or \
+        ('Starts Skyrim through Steam, without SKSE: %s.' % why if why else 'Starts Skyrim through Steam.')
+    try:
+        mo2_here = bool(mo2.choices()) and not mo2.under_mo2()
+    except Exception:
+        mo2_here = False
+    if mo2_here:
+        say += ' Your Mod Organizer 2 mods aren\'t loaded this way: choose a profile in Play options › Start with.'
+    return {'how': how, 'say': say}
+
+
 def play(body):
     """Play here (at a point of the open cell, maybe giving an item), or Open in game. Edits not saved yet are played
     from a test copy (the play plugin); the active file stays as it was saved."""
     lay = None
-    if LOADOUT and LOADOUT.kind == 'folders':
+    # (Play's "Start with" (play_with_choices): an MO2 profile's mods laid over the game by usvfs, MO2 not needed,
+    # whatever Skyforge has loaded for editing; or the game as installed)
+    through = _play_mo2()
+    if through is None and LOADOUT and LOADOUT.kind == 'folders':
         # (the game sees only Data: the folders are laid into it for this one game, read afresh so a plugin saved
         # into one since File › Data loaded comes too; taken away when the game closes)
         lay = datafolders.reopen(LOADOUT.spec())
-    elif LOADOUT:
-        # (Skyrim started by Skyforge wouldn't see the profile's mods: only MO2 lays them over Data)
-        raise playtest.CantPlay('You\'re working in the MO2 profile %s, whose mods only Skyrim started from MO2 sees. '
-                                'Save, then start Skyrim from Mod Organizer 2.' % LOADOUT.title)
     data_dir = gamedata.find_data_dir()
     cell = p = None
     if body.get('mode') == 'here':
@@ -1272,8 +1360,13 @@ def play(body):
         if fid not in GD.forms:
             raise playtest.CantPlay('%s isn\'t loaded' % give['key'])
     with _lock:
-        got = playtest.start(GD, data_dir, ACTIVE, body.get('mode', 'here'), cell, p, give, body.get('options'),
-                             ED if ED else None, lay=lay)
+        if through is not None:
+            lo, exe = through
+            got = playtest.start_vfs(GD, data_dir, lo, exe, ACTIVE, plugin_path(ACTIVE) if ACTIVE else None,
+                                     body.get('mode', 'here'), cell, p, give, body.get('options'), ED if ED else None)
+        else:
+            got = playtest.start(GD, data_dir, ACTIVE, body.get('mode', 'here'), cell, p, give, body.get('options'),
+                                 ED if ED else None, lay=lay)
     return dict(got, play=dict(playtest.STATE))
 
 
@@ -1339,6 +1432,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(lodserve.PROGRESS)
             if u.path == '/api/saves':
                 return self.send(playtest.saves())
+            if u.path == '/api/playhow':           # (how Play here would start Skyrim: read only, never starts it)
+                return self.send(play_how())
+            if u.path == '/api/playwith':           # (Play options › Start with: the choices and what's chosen)
+                return self.send(play_with_choices())
             if u.path == '/api/data':
                 return self.send({'files': data_files(gamedata.find_data_dir()), 'plugins_txt': plugins_txt_path(),
                                   'source': source_summary()})
@@ -1393,6 +1490,9 @@ class Handler(BaseHTTPRequestHandler):
                 if GD is not gd:
                     return self.send({'error': 'Still loading the game.'}, code=503)
                 return self.send(got)
+            if u.path == '/api/thumb':              # (the shelf's pictures, kept on disk: shelfserve.py; no lock)
+                got = shelfserve.thumb_get(q)
+                return self.send(got, 'image/png', cache=True) if got else self.send({'error': 'not drawn yet'}, code=404)
             if u.path == '/api/checkmod/warm':      # (the load order's editor IDs gathered ahead, in the background)
                 return self.send(checkmod.warm())
             with _lock:
@@ -1402,6 +1502,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(merchants.GET[u.path](q))
                 if u.path in gameplay.GET:
                     return self.send(gameplay.GET[u.path](q))
+                if u.path in shelfserve.GET:
+                    return self.send(shelfserve.GET[u.path](q))
                 if u.path in patchserve.GET:
                     return self.send(patchserve.GET[u.path](q))
                 if u.path in checkmod.GET:
@@ -1749,6 +1851,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(state())
             if GD is None or STATE['loading']:
                 return self.send({'error': 'Still loading the game.'}, code=503)
+            if u.path == '/api/playwith':           # (Play options › Start with, remembered)
+                return self.send(play_with_set(body))
+            if u.path == '/api/thumb':              # (a picture the page drew for the shelf, kept: no lock)
+                try:
+                    return self.send(shelfserve.thumb_put(body))
+                except ValueError as e:
+                    return self.send({'error': str(e)}, code=400)
             if u.path in landserve.FREE:            # (land generation: worked out outside the lock, laid on inside it)
                 try:
                     return self.send(landserve.FREE[u.path](body))

@@ -927,7 +927,7 @@ const KEY_SHEET = [
     ['[ ]', 'Brush size'], ['U', 'Show / hide the ground here in game'], ['Esc', 'Drop a half-made ramp']]],
   ['Showing', [['H / Shift+H', 'Hide / show hidden things'], ['M', 'Markers (all; by kind: View › Markers, or right-click the button)']]],
   ['Everything else', [['Right-click', 'Everything for what\'s under the mouse'], ['Shift+F', 'Your favourite right-click entries'],
-    ['F5', 'Play here'], ['F1', 'This sheet']]],
+    ['F5', 'Play here'], ['Shift+F5', 'Play: the game as usual, with your plugin'], ['F1', 'This sheet']]],
 ];
 function keysHelp(){
   dialog({title: 'Keys and mouse', width: innerWidth >= 1240 ? 1120 : 760, body: '<div class="keysheet">' + KEY_SHEET.map(([g, rows]) =>

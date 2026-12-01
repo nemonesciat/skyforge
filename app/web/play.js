@@ -1,7 +1,7 @@
-// ---------- Play here, Open in game, Give it to me ----------
+// ---------- Play here, Play, Give it to me ----------
 // Play here starts Skyrim where the view looks (or where you right-clicked), facing the way the camera faces: as a
 // fresh character or one of your saved ones, with the toggles you chose (invulnerable, unseen, through walls, AI
-// off, the whole map, the hour). Give it to me does the same with an item lying at your feet. Open in game starts
+// off, the whole map, the hour). Give it to me does the same with an item lying at your feet. Play (Shift+F5; was Open in game) starts
 // Skyrim with your plugin switched on, to load your own save. Skyforge puts Skyrim.ini and plugins.txt back as they
 // were when the game closes. Unsaved edits are saved first (the game plays what's in Data).
 const PLAY = Object.assign({save: '', god: false, unseen: false, noclip: false, noai: false, map: false, hour: ''},
@@ -53,15 +53,22 @@ async function playHere(point, give){
   const options = Object.assign({}, PLAY);
   await playStart({mode: 'here', cell: S.openCell, p, give, options}, give ? 'Give it to me' : 'Play here');
 }
-async function openInGame(){ await playStart({mode: 'open'}, 'Open in game'); }
+// (Play: the game as usual with what Start with says (an MO2 profile's mods, SKSE…) and your plugin, no starting
+// spot; Play here starts at the view)
+async function openInGame(){ await playStart({mode: 'open'}, 'Play'); }
 function giveItem(key, count){ return playHere(null, {key, count: count || 1}); }
 
 // the options, before playing (from the toolbar's arrow, or World › Play here options)
 async function playOptions(then){
   const saves = await get('/api/saves').catch(() => []);
+  const W8 = await get('/api/playwith').catch(() => ({choices: [{id: 'game', title: 'The game as installed', exes: []}], chosen: 'game', exe: null}));
   const box = document.createElement('div');
   const tick = (k, label, tip) => `<label class="pt" title="${esc(tip)}"><input type="checkbox" data-k="${k}" ${PLAY[k] ? 'checked' : ''}> ${label}</label>`;
   box.innerHTML = `<div class="prefs">` +
+    // (Start with: an MO2 profile's mods laid over the game, MO2 itself not needed; or the game as installed)
+    `<span class="lab">Start with</span><select id="po-with" title="Whose mods the game starts with: a Mod Organizer 2 profile (laid over the game as MO2 does, MO2 not needed), or the game as installed">` +
+    W8.choices.map(c => `<option value="${esc(c.id)}">${esc(c.title)}</option>`).join('') + `</select>` +
+    `<span class="lab">Program</span><select id="po-exe" title="Which of the profile's programs starts the game: SKSE, the game itself…"></select>` +
     `<span class="lab">Character</span><select id="po-save"><option value="">A new one (the game's default)</option>` +
     saves.map(s => `<option value="${esc(s.file)}">${esc(s.name)}, level ${s.level} · ${esc(s.place)} · ${new Date(s.when * 1000).toLocaleDateString()}</option>`).join('') + `</select>` +
     `<span class="lab">While testing</span><div class="ptoggles">` +
@@ -72,18 +79,30 @@ async function playOptions(then){
     tick('map', 'Whole map', 'tmm 1: every map marker shown') + `</div>` +
     `<span class="lab">Hour</span><div class="hourrow"><input type="range" id="po-hour" min="0" max="24" step="0.5" value="${PLAY.hour === '' ? 12 : PLAY.hour}" ${PLAY.hour === '' ? 'disabled' : ''}>` +
     `<label><input type="checkbox" id="po-hourset" ${PLAY.hour !== '' ? 'checked' : ''}> set</label><span id="po-hourv" class="mono">${PLAY.hour === '' ? 'as it is' : PLAY.hour + ':00'}</span></div>` +
-    `</div><p class="note">A new character goes straight in, past the title screen (the game's default prisoner, no quests started). A saved one: load it from Skyrim's menu, then type the line Skyforge shows you in the console (~) to come here. The toggles and the hour are console lines too: Skyrim runs no start-up command. Your Skyrim.ini isn't touched; SkyrimCustom.ini and plugins.txt go back as they were when the game closes.</p>`;
+    `</div><p class="note">A new character goes straight in, past the title screen (the game's default prisoner, no quests started). A saved one: load it from Skyrim's menu, then type the line Skyforge shows you in the console (~) to come here. The toggles and the hour are console lines too: Skyrim runs no start-up command. Your Skyrim.ini isn't touched; with an MO2 profile nothing of yours is written at all, otherwise SkyrimCustom.ini and plugins.txt go back as they were when the game closes.</p>`;
   box.querySelector('#po-save').value = PLAY.save || '';
+  const pw = box.querySelector('#po-with'), pe = box.querySelector('#po-exe');
+  const exesShow = keep => {
+    const c = W8.choices.find(x => x.id === pw.value) || W8.choices[0];
+    pe.innerHTML = c.exes.length ? c.exes.map(t => `<option>${esc(t)}</option>`).join('') : '<option value="">SKSE if it is there, else the game</option>';
+    pe.disabled = !c.exes.length;
+    if (keep && c.exes.includes(keep)) pe.value = keep;
+    else if (c.exes.length) pe.value = c.exes.find(t => /skse/i.test(t)) || c.exes[0];
+  };
+  pw.value = W8.chosen; exesShow(W8.exe);
+  pw.onchange = () => exesShow(null);
   const hr = box.querySelector('#po-hour'), hs = box.querySelector('#po-hourset'), hv = box.querySelector('#po-hourv');
   const hourShow = () => { hv.textContent = hs.checked ? Math.floor(hr.value) + ':' + (hr.value % 1 ? '30' : '00') : 'as it is'; hr.disabled = !hs.checked; };
   hr.oninput = hourShow; hs.onchange = hourShow;
-  const go = await dialog({title: 'Play here', body: box, width: 560, buttons: [['Cancel', null], ['Keep', 'keep'], ['Play here', 'play', true]]});
+  const go = await dialog({title: 'Play here', body: box, width: 560, buttons: [['Cancel', null], ['Keep', 'keep'], ['Play', 'open'], ['Play here', 'play', true]]});
   if (!go) return;
+  await post('/api/playwith', {id: pw.value, exe: pe.value || null}).catch(fail);
   PLAY.save = box.querySelector('#po-save').value;
   for (const c of box.querySelectorAll('[data-k]')) PLAY[c.dataset.k] = c.checked;
   PLAY.hour = hs.checked ? +hr.value : '';
   playSave();
   if (go === 'play') (then || playHere)();
+  else if (go === 'open') openInGame();
 }
 
 // ---------- the toolbar, the menus, the right-click menu, the record panel ----------
@@ -91,18 +110,23 @@ async function playOptions(then){
   const grp = document.createElement('div');
   grp.className = 'tgrp keep tgrp-play';
   grp.innerHTML = `<button class="tb tplay" id="t-play" title="Play here: start Skyrim where the view looks">${icon('play')}<span>Play</span></button>` +
-    `<button class="tb" id="t-playopt" title="Play here options: character, invulnerable, unseen…">${icon('down')}</button>`;
+    `<button class="tb" id="t-playopt" title="Play here options: start with (an MO2 profile, SKSE…), character, invulnerable, unseen…">${icon('down')}</button>`;
   $('toolbar').appendChild(grp);
   $('t-play').onclick = () => playHere();
+  // (the tooltip says how it will start: through SKSE or not and why, and that MO2's mods need MO2 to start it)
+  const PLAY_TIP = 'Play here: start Skyrim where the view looks';
+  const howTip = () => get('/api/playhow').then(r => { $('t-play').title = PLAY_TIP + (r && r.say ? '. ' + r.say : ''); }).catch(() => {});
+  $('t-play').addEventListener('mouseenter', howTip);
+  howTip();
   $('t-playopt').onclick = () => playOptions();
   const world = MENUS.find(m => m[0] === 'World')[1];
   world.push(sep,
     {label: 'Play here', key: 'F5', run: () => playHere()},
-    {label: 'Play here options…', run: () => playOptions()},
-    {label: 'Open in game', run: openInGame});
+    {label: 'Play', key: 'Shift+F5', run: openInGame},
+    {label: 'Play here options…', run: () => playOptions()});
   addEventListener('keydown', e => {
     if (typing(e) || document.querySelector('.dlg-back')) return;
-    if (e.key === 'F5'){ e.preventDefault(); playHere(); }
+    if (e.key === 'F5'){ e.preventDefault(); e.shiftKey ? openInGame() : playHere(); }
   });
 })();
 (() => {

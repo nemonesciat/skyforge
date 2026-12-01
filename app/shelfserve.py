@@ -1,0 +1,404 @@
+"""The shelf (View › Shelf, I): things to place, grouped by what they're for, with pictures.
+
+"Here" is what places like the open one hold, learnt from the load order itself (no learning step first, after
+Morrowind Workshop's palette, mapdata.palette): an interior's similar cells are the ones built from the same
+architecture pieces (the more pieces shared, the more they count); outside, the cells round the open one (seven
+by seven). What stands in them is counted once a cell, weighted, most first, sorted into groups by what it's for
+(Furniture, Wall, Rugs, Containers, Lights, Food, Plants, Books, Weapons and armour, Clutter, Doors, People,
+Pieces; outside Trees, Rocks, Plants…), and records that share a mesh fold under the most used of them. People
+only when the game stands them in more than one cell (a named person placed once would be a second of them).
+
+"Everything" is one kind of record at a time, the most placed first, with a search.
+
+Both rest on one index made once a load in the background (~5 s over the game and DLC's 930,000 placed things):
+which cells each base stands in, how often. The pictures are drawn in the page from the real meshes and kept here
+(cache/thumbs/<load order>/), so a shelf opens with them the second time.
+
+Part of the server (bound like the others: `S` is server.py as it runs)."""
+import base64
+import hashlib
+import os
+import re
+import struct
+import threading
+import time
+
+import home
+import survey
+
+S = None            # (server.py)
+
+
+def bind(server):
+    global S
+    S = server
+
+
+# ---------- the index: which cells each base stands in ----------
+_IX = {'gd': None, 'state': 'none', 'base_cells': None, 'cell_bases': None, 'uses': None, 'grid': None,
+       'seconds': 0.0, 'error': ''}
+_IX_LOCK = threading.Lock()
+
+
+def _build(gd):
+    import time
+    t0 = time.time()
+    base_cells, cell_bases, uses = {}, {}, {}
+    grid = {}
+    try:
+        for cell, entries in list(gd.cell_refs.items()):
+            here = {}
+            for _rfid, entry in entries.items():
+                if entry[1].tag == 'NAVM' or entry[1].flags & 0x20:     # (navmeshes; deleted references)
+                    continue
+                i, f = gd.ref_fields(entry)
+                nm = f.get('NAME')
+                if not nm or len(nm) < 4:
+                    continue
+                b = gd.to_global(i, struct.unpack_from('<I', nm)[0])
+                here[b] = here.get(b, 0) + 1
+            if not here:
+                continue
+            cell_bases[cell] = here
+            for b, n in here.items():
+                base_cells.setdefault(b, {})[cell] = n
+                uses[b] = uses.get(b, 0) + n
+        for c, w in gd.ext_cells.items():
+            xy = gd.cell_grid(c)
+            if xy:
+                grid[(w, xy[0], xy[1])] = c
+    except Exception as e:                  # (said on the shelf, and tried again at most every 20 s: never "Learning…"
+        import traceback                    # for ever with the cause swallowed)
+        traceback.print_exc()
+        with _IX_LOCK:
+            if _IX['gd'] is gd:
+                _IX.update(state='failed', error='%s: %s' % (type(e).__name__, e), failed_at=time.time())
+        return
+    with _IX_LOCK:
+        if _IX['gd'] is gd:
+            _IX.update(state='ready', base_cells=base_cells, cell_bases=cell_bases, uses=uses, grid=grid,
+                       seconds=round(time.time() - t0, 1), error='')
+
+
+def waiting():
+    """What the shelf says while there's no index: learning, or why it couldn't."""
+    if _IX.get('state') == 'failed':
+        return {'building': True, 'what': 'Could not learn what stands where (%s): trying again shortly.' % _IX['error']}
+    return {'building': True, 'what': 'Learning what stands where in the game (a few seconds, once a load)…'}
+
+
+def index():
+    """The index for the game as loaded now, or None while it's being made (started on the first ask)."""
+    gd = S.GD
+    with _IX_LOCK:
+        if _IX['gd'] is not gd:
+            _IX.update(gd=gd, state='none', base_cells=None, cell_bases=None, uses=None, grid=None)
+        if _IX['state'] == 'ready':
+            return _IX
+        if _IX['state'] == 'failed' and time.time() - _IX.get('failed_at', 0) > 20:
+            _IX['state'] = 'none'
+        if _IX['state'] == 'none':
+            _IX['state'] = 'building'
+            threading.Thread(target=_build, args=(gd,), daemon=True).start()
+    return None
+
+
+# ---------- what a thing is for ----------
+GROUPS_IN = ['Furniture', 'Wall', 'Rugs', 'Containers', 'Lights', 'Food', 'Plants', 'Books', 'Weapons and armour',
+             'Clutter', 'Doors', 'People', 'Things that work', 'Pieces', 'Effects']
+GROUPS_OUT = ['Trees', 'Rocks', 'Plants', 'Fences and walls', 'Furniture', 'Containers', 'Lights', 'Clutter', 'Doors',
+              'People', 'Things that work', 'Buildings', 'Pieces', 'Effects']
+_WALL = re.compile(r'tapestr|banner|painting|plaque|trophy|mounted|wallshelf|wall_?shelf|weaponrack|weapon_?rack|'
+                   r'shieldrack|shield_?plaque|mapwall|wallmap|wallhang|hanging|clothesline|antler|skull_?wall')
+_LIGHT = re.compile(r'candle|lantern|brazier|torch|chandelier|firepit|fire_?pit|campfire|lamp|sconce|lightbeam')
+_RUG = re.compile(r'rug|carpet|runner|peltfloor|pelt_?floor|linensheet|mat(_|\d|\.)|bearskin|hide_?rug')
+_PLANT = re.compile(r'plants?\\|planter|flowerpot|pot_?plant|garden|herb|mushroom|vine|ivy|shrub|bush|fern|flower')
+_FOOD = re.compile(r'food|bread|cheese|meat|fish|salmon|apple|cabbage|potato|leek|carrot|tomato|gourd|cake|'
+                   r'wine|sweetroll|soup|stew|basket')    # (not 'pie', 'ale', 'mead': piece, scale, meadow)
+_ROCK = re.compile(r'landscape\\(rocks|mountains|cliffs?|boulders?)\\|rock|boulder|cliff')
+_FENCE = re.compile(r'fence|wall|palisade|railing|gate')
+_TREEDIR = re.compile(r'landscape\\trees\\|\\trees?\\|tree')
+
+
+def _box(fid):
+    try:
+        b = S.GD.fields(fid).get('OBND')
+    except (KeyError, ValueError):
+        return None
+    return struct.unpack('<6h', b) if b and len(b) == 12 else None
+
+
+def is_arch(btype, model):
+    m = survey._norm(model)
+    return btype in survey.ARCH_TYPES and m.startswith(survey.ARCH_FOLDERS)
+
+
+def group_of(fid, outside):
+    """The shelf group a base goes in, or None when it isn't one to offer (markers, sounds, navmesh)."""
+    btype, edid, _name, model = S.GD.describe(fid)
+    low = survey._norm(model)
+    words = (low + ' ' + edid.lower())
+    if btype in ('NAVM', 'IDLM', 'SOUN', 'ASPC', 'TXST', 'LVLN', 'LVLC', 'LVLI', 'HAZD', 'EXPL', 'PROJ', 'ARMA'):
+        return None
+    if btype not in ('LIGH',) and (S.is_marker(btype, edid, model) or 'marker' in edid.lower() or 'invisible' in words):
+        return None
+    if edid.lower().startswith('dummy'):
+        return None                         # (the game's placeholders: DummyHelmet, DummyPotion…)
+    if low.startswith('meshes\\effects\\') or (edid[:2].lower() == 'fx' and btype in ('STAT', 'MSTT', 'ACTI')):
+        return 'Effects'                    # (mist, motes, splashes, birds: the game's effects, last)
+    if btype in ('STAT', 'MSTT', 'SCOL', 'ACTI', 'FURN', 'DOOR', 'CONT', 'FLOR', 'TREE', 'MISC') and not model:
+        return None
+    if btype == 'NPC_':
+        return 'People'
+    if btype == 'DOOR':
+        return 'Doors'
+    if btype == 'CONT':
+        return 'Containers'
+    if btype == 'LIGH':
+        return 'Lights'
+    if btype == 'TREE' or (outside and _TREEDIR.search(low) and btype in ('STAT', 'MSTT')):
+        return 'Trees' if outside else 'Plants'
+    if btype == 'FLOR':                     # (in Skyrim: whatever is picked, herbs, but coin purses and fish too)
+        if _FOOD.search(words) or 'deadanimals' in low or 'fish' in words:
+            return 'Food' if not outside else 'Plants'
+        return 'Clutter' if 'coin' in words else 'Plants'
+    if btype == 'BOOK':
+        return 'Books'
+    if btype in ('WEAP', 'ARMO', 'AMMO'):
+        return 'Weapons and armour'
+    if btype in ('ALCH', 'INGR'):
+        return 'Food' if _FOOD.search(words) and not outside else ('Plants' if _PLANT.search(words) else 'Clutter')
+    if btype in ('MISC', 'SLGM', 'KEYM', 'SCRL'):
+        return 'Food' if (_FOOD.search(words) and not outside) else 'Clutter'
+    if btype == 'FURN':                     # (an ambush is furniture to the game: a spider's or a draugr's spot)
+        return 'Things that work' if 'ambush' in words else 'Furniture'
+    if btype in ('ACTI', 'TACT'):
+        return 'Lights' if _LIGHT.search(words) else ('Things that work' if not low.startswith('meshes\\clutter') else 'Clutter')
+    # (statics and movable statics)
+    if is_arch(btype, model):
+        if outside:
+            if _ROCK.search(low):
+                return 'Rocks'
+            if _PLANT.search(low) or 'landscape\\grass' in low:
+                return 'Plants'
+            if _FENCE.search(low):
+                return 'Fences and walls'
+            return 'Buildings' if low.startswith('meshes\\architecture') else 'Pieces'
+        return 'Pieces'
+    if _LIGHT.search(words):
+        return 'Lights'
+    if _PLANT.search(words):
+        return 'Plants'
+    if outside and _ROCK.search(low):
+        return 'Rocks'
+    if outside and _FENCE.search(low):
+        return 'Fences and walls'
+    if not outside and _RUG.search(words):  # (by name: a flat box alone also caught a broken shelf lying down)
+        return 'Rugs'
+    if not outside and _WALL.search(words):
+        return 'Wall'
+    if 'meshes\\furniture' in low:
+        return 'Furniture'
+    if _FOOD.search(words) and not outside:
+        return 'Food'
+    return 'Clutter'
+
+
+def item(fid, uses=None):
+    """A base as a shelf tile: what to draw it with (the same as the Render Window's: model, type, light, actor)."""
+    key = S.GD.key(fid)
+    t = S.thing(key, fid, [0, 0, 0, 0, 0, 0], 1.0)
+    b = _box(fid)
+    out = {k: t[k] for k in ('bkey', 'base', 'type', 'name', 'model', 'light', 'actor', 'prim', 'box', 'marker') if k in t}
+    out['key'] = key
+    if b:
+        out['size'] = [abs(b[3] - b[0]), abs(b[4] - b[1]), abs(b[5] - b[2])]
+    if uses is not None:
+        out['uses'] = uses
+    return out
+
+
+def _fold(fids, scores, limit):
+    """[(fid, [variant fids])]: bases sharing a mesh folded under the one most used, in score order."""
+    by_model, out = {}, []
+    for f in sorted(fids, key=lambda f: -scores[f]):
+        m = survey._norm(S.GD.describe(f)[3])
+        if m and m in by_model:
+            by_model[m][1].append(f)
+            continue
+        e = [f, []]
+        out.append(e)
+        if m:
+            by_model[m] = e
+        if len(out) >= limit:
+            break
+    return out
+
+
+# ---------- Here ----------
+
+def _cell_now(cell_key):
+    """[(base fid, model, type)] of what stands in the open cell now (its unsaved changes too)."""
+    if cell_key.startswith('+C'):
+        things = S.cell(cell_key)['things']
+    else:
+        things = S.cell_things(S.GD.from_key(cell_key))
+    out = []
+    for t in things:
+        if t.get('state') == 'removed':
+            continue
+        try:
+            fid = S._base_fid(t['bkey'])
+        except (KeyError, ValueError):
+            continue
+        out.append((fid, t.get('model') or '', t.get('type')))
+    return out
+
+
+def here(cell_key, per_group=48):
+    """The groups for the open cell: {groups: [{name, items}], similar, outside} or {building: true}."""
+    ix = index()
+    if ix is None:
+        return waiting()
+    gd = S.GD
+    now = _cell_now(cell_key)
+    outside = False
+    weights = {}
+    own = {f for f, _m, _t in now}
+    if cell_key.startswith('+C'):
+        place = S.ED.places.get(cell_key) or {}
+        like = place.get('like')
+        if place.get('kind') == 'world' or '|' in cell_key:
+            outside = True
+        if like:
+            try:
+                weights[gd.from_key(like)] = 3.0     # (a new interior: the cell it copies its look from)
+            except (KeyError, ValueError):
+                pass
+        seed = None
+    else:
+        seed = gd.from_key(cell_key)
+        outside = seed in gd.ext_cells
+    if outside and seed is not None:
+        w, xy = gd.ext_cells[seed], gd.cell_grid(seed)
+        if xy:
+            for dx in range(-3, 4):
+                for dy in range(-3, 4):
+                    c = ix['grid'].get((w, xy[0] + dx, xy[1] + dy))
+                    if c is not None:
+                        weights[c] = 3.0 if (dx, dy) == (0, 0) else 1.0 + (1.0 if abs(dx) <= 1 and abs(dy) <= 1 else 0)
+    elif not outside:
+        # (an interior: the cells built from its own pieces, the more shared the more they count)
+        arch = {f for f, m, t in now if is_arch(t, m)}
+        overlap = {}
+        for a in arch:
+            for c in ix['base_cells'].get(a, ()):
+                if c != seed and c not in gd.ext_cells:
+                    overlap[c] = overlap.get(c, 0) + 1
+        for c in sorted(overlap, key=overlap.get, reverse=True)[:30]:
+            weights[c] = weights.get(c, 0) + overlap[c]
+        if seed is not None:
+            weights[seed] = max(len(arch), 1)
+    scores = {}
+    for c, wt in weights.items():
+        for b in ix['cell_bases'].get(c, ()):
+            scores[b] = scores.get(b, 0) + wt
+    for f in own:                           # (what's here already counts as at home here too)
+        scores[f] = scores.get(f, 0) + 1
+    groups = {}
+    for b in scores:
+        if b not in gd.forms:
+            continue
+        if gd.forms[b][1].tag == 'NPC_' and len(ix['base_cells'].get(b, ())) < 2:
+            continue                        # (a person the game stands in one place only: a second of them)
+        g = group_of(b, outside)
+        if g:
+            groups.setdefault(g, []).append(b)
+    order = GROUPS_OUT if outside else GROUPS_IN
+    out = []
+    for name in order:
+        fids = groups.get(name)
+        if not fids:
+            continue
+        rows = []
+        for f, var in _fold(fids, scores, per_group):
+            it = item(f, ix['uses'].get(f, 0))
+            if var:
+                it['variants'] = [item(v, ix['uses'].get(v, 0)) for v in var[:30]]
+            rows.append(it)
+        out.append({'name': name, 'items': rows})
+    return {'groups': out, 'similar': len(weights), 'outside': outside}
+
+
+# ---------- Everything ----------
+KINDS = [('STAT', 'Statics'), ('FURN', 'Furniture'), ('CONT', 'Containers'), ('LIGH', 'Lights'), ('MISC', 'Clutter'),
+         ('MSTT', 'Movable'), ('SCOL', 'Collections'), ('ACTI', 'Activators'), ('DOOR', 'Doors'), ('FLOR', 'Flora'),
+         ('TREE', 'Trees'), ('BOOK', 'Books'), ('ALCH', 'Potions and food'), ('INGR', 'Ingredients'),
+         ('WEAP', 'Weapons'), ('ARMO', 'Armour'), ('AMMO', 'Ammunition'), ('SLGM', 'Soul gems'), ('KEYM', 'Keys'),
+         ('NPC_', 'People'), ('TACT', 'Talking activators')]
+
+
+def everything(rtype, q='', limit=240):
+    ix = index()
+    if ix is None:
+        return waiting()
+    by, _words = S._types()
+    q = (q or '').strip().lower()
+    uses = ix['uses']
+    fids = by.get(rtype, [])
+    if q:
+        fids = [f for f in fids if q in S.GD.edid(f).lower() or q in (S.GD.name(f) or '').lower()]
+    fids = [f for f in fids if (rtype == 'LIGH' or S.drawable(f)) and group_of(f, False)]
+    total = len(fids)
+    scores = {f: uses.get(f, 0) for f in fids}
+    rows = []
+    for f, var in _fold(fids, scores, limit):
+        it = item(f, uses.get(f, 0))
+        if var:
+            it['variants'] = [item(v, uses.get(v, 0)) for v in var[:30]]
+        rows.append(it)
+    return {'items': rows, 'total': total, 'kinds': [{'type': t, 'label': l} for t, l in KINDS]}
+
+
+# ---------- pictures ----------
+
+def _thumb_dir():
+    names = '|'.join(S.GD.names) if S.GD else ''
+    d = os.path.join(home.HOME, 'cache', 'thumbs', hashlib.sha1(names.encode('utf-8')).hexdigest()[:12])
+    return d
+
+
+def _thumb_path(tid):
+    return os.path.join(_thumb_dir(), hashlib.sha1((tid or '').encode('utf-8')).hexdigest() + '.png')
+
+
+def thumb_get(q):
+    """A kept picture's bytes, or None."""
+    if not S.GD or not q.get('id'):
+        return None
+    try:
+        with open(_thumb_path(q['id']), 'rb') as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def thumb_put(body):
+    """Keep a picture the page drew ({id, png: a data: URL}). Refused when it isn't a small PNG."""
+    tid, data = body.get('id') or '', body.get('png') or ''
+    if not tid or not data.startswith('data:image/png;base64,'):
+        raise ValueError('Not a picture.')
+    raw = base64.b64decode(data.split(',', 1)[1])
+    if not raw.startswith(b'\x89PNG') or len(raw) > 400000:
+        raise ValueError('Not a small PNG picture.')
+    p = _thumb_path(tid)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = '%s.%d.tmp' % (p, os.getpid())
+    with open(tmp, 'wb') as f:
+        f.write(raw)
+    home.replace(tmp, p)
+    return {'ok': True}
+
+
+GET = {'/api/shelf': lambda q: here(q['cell']) if q.get('mode', 'here') == 'here'
+       else everything(q.get('type') or 'STAT', q.get('q', ''))}

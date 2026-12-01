@@ -1,0 +1,165 @@
+"""The quest flow (flowserve.py, flowscripts.py): a quest said as steps becomes the CK's records; Save writes them
+and the helper scripts into a temp folder (never the game's Data). Imported by tests/run.py."""
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
+
+
+def _game():
+    main = sys.modules.get('__main__')
+    if not hasattr(main, 'game'):
+        import run as main
+    return main.game()
+
+
+def _by_edid(g, edid, tag):
+    return next(f for f in g.forms if g.forms[f][1].tag == tag and g.edid(f) == edid)
+
+
+def _placed(g, tag, near_cell_edid=None):
+    """A placed thing whose base is of this kind, not persistent, in an interior: something to pick up."""
+    for c in sorted(g.interiors):
+        if near_cell_edid and g.edid(c) != near_cell_edid:
+            continue
+        for r in g.refs(c):
+            if r['base'] in g.forms and g.forms[r['base']][1].tag == tag and r['type'] == 'REFR' and not r['persistent']:
+                return g.key(r['ref']), g.key(r['base'])
+    raise AssertionError('no placed ' + tag)
+
+
+def _server():
+    import edits
+    import home
+    import server
+    g = _game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED = g, edits.Edits()
+    return server, g, out
+
+
+def test_flow_scripts_shipped():
+    """Skyforge's two helper scripts are shipped compiled (app/data/scripts), with their sources; the quest one has a
+    Fragment_<k> for every step the flow allows and the actions' properties."""
+    import flowscripts
+    got = flowscripts.shipped()
+    assert set(got) == set(flowscripts.NAMES), got
+    for name, (pex, psc) in got.items():
+        b = open(pex, 'rb').read()
+        assert b[:4] == b'\xfa\x57\xc0\xde', name           # (a Papyrus .pex)
+        assert b[8:16] == bytes(8) and b'Skyforge\x00\x08Skyforge' in b[:80], 'no maker names, no time'
+        import getpass
+        import platform
+        for who in (getpass.getuser(), platform.node()):
+            assert who.encode('latin-1', 'replace') not in b, 'the PC\'s names in a shipped script'
+        assert os.path.isfile(psc)
+    src = flowscripts.quest_source()
+    assert 'Function Fragment_%d()' % (flowscripts.STEPS - 1) in src
+    for p in ('Steps', 'Kinds', 'Numbers', 'Things', 'Flow'):
+        assert '%s Auto' % p in src.replace('Property ' + p, p), p
+    assert open(got[flowscripts.QUEST][1], encoding='latin-1').read().replace('\r\n', '\n') == src
+
+
+def test_flow_quest_made_and_saved():
+    """A quest of three steps (talk to Ysolda; pick up a thing; give it to her, which ends it) made from the flow:
+    one Undo; the quest starts with the game, a stage a step, the journal, objectives shown then done, a role on the
+    thing with the game's own script that fires once the step before is done, a line said only by Ysolda while its
+    step is next (and, for the give, only while the player has the thing) that sets the stage. Saved: the plugin
+    reads back with all of it, the flow comes back from the plugin, and the two helper scripts lie in Scripts."""
+    import espwrite
+    import flowserve
+    import gamedata
+    import vmad
+    server, g, out = _server()
+    ysolda = g.key(_by_edid(g, 'Ysolda', 'NPC_'))
+    thing, base = _placed(g, 'MISC')
+    made = flowserve.flow_new({'title': 'The Lost Thing'})
+    key = made['key']
+    assert len(server.ED.undo) == 1
+    flow = made['flow']
+    flow['steps'] = [
+        {'id': 1, 'stage': 10, 'when': {'kind': 'talk', 'who': ysolda, 'player': 'Need any help?',
+                                         'says': 'I lost something by the river.'},
+         'then': [{'kind': 'journal', 'text': 'Ysolda lost something.'}, {'kind': 'objective', 'text': 'Find it', 'target': thing}],
+         'ends': ''},
+        {'id': 2, 'stage': 20, 'when': {'kind': 'pickup', 'thing': thing},
+         'then': [{'kind': 'objective', 'text': 'Bring it to Ysolda'}], 'ends': ''},
+        {'id': 3, 'stage': 30, 'when': {'kind': 'give', 'who': ysolda, 'item': base, 'count': 1, 'player': 'I found it.',
+                                         'says': 'Thank you!'},
+         'then': [{'kind': 'gold', 'count': 100}, {'kind': 'journal', 'text': 'I gave it back.'}], 'ends': 'done'}]
+    got = flowserve.flow_set({'key': key, 'flow': flow})
+    assert got['problems'] == [], got['problems']
+    assert len(server.ED.undo) == 2
+    # (what it made, before Save)
+    plain = {p['path']: p['value'] for p in server.record_plain(key)}
+    assert [s['index'] for s in plain['INDX']] == [10, 20, 30]
+    assert plain['INDX'][2]['logs'][0]['flags'] == flowserve.LOG_DONE
+    assert [o['text'] for o in plain['QOBJ']] == ['Find it', 'Bring it to Ysolda']
+    assert len(plain['ALST']) == 1 and plain['ALST'][0]['fill'] == 'forced'
+    assert server.ED.get(thing)['props']['persistent'] is True, "the role's thing made persistent, as the CK does"
+    infos = [k for k, e in server.ED.records.items() if e.get('_type') == 'INFO']
+    assert len(infos) == 2, infos
+    assert flowserve.flow_of(key)['title'] == 'The Lost Thing'
+    # (a step taken out: its line goes too)
+    fewer = dict(got['flow'], steps=got['flow']['steps'][1:])
+    flowserve.flow_set({'key': key, 'flow': fewer})
+    assert len([e for e in server.ED.records.values() if e.get('_type') == 'INFO']) == 1
+    server.ED.do_undo()
+    assert len([e for e in server.ED.records.values() if e.get('_type') == 'INFO']) == 2
+    # (Save, into a temp folder)
+    w = espwrite.Writer(g, server.ED, 'FlowTest.esp', out)
+    w.build()
+    done = w.finish()
+    assert sorted(done['flow_scripts']) == ['SkyforgeFlowLine1', 'SkyforgeFlowQuest1'], done
+    for n in done['flow_scripts']:
+        assert os.path.isfile(os.path.join(out, 'Scripts', n + '.pex'))
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'FlowTest.esp')])
+    ai = g2.names.index('flowtest.esp')
+    q = next(f for f, (i, rec) in g2.forms.items() if i == ai and rec.tag == 'QUST')
+    v = vmad.decode(g2.fields(q)['VMAD'], g2.key, g2.edid, 'QUST')
+    sc = v['scripts'][0]
+    assert sc['name'] == 'SkyforgeFlowQuest1'
+    props = {p['name']: p['value'] for p in sc['props']}
+    assert len(props['Steps']) == len(props['Kinds']) == len(props['Numbers']) == len(props['Things']) >= 4
+    assert [f['stage'] for f in v['quest']['fragments']] == [10, 20, 30]
+    al = v['quest']['aliases']
+    assert al and al[0]['scripts'][0]['name'] == 'defaultsetStageAliasScript'
+    ap = {p['name']: p['value'] for p in al[0]['scripts'][0]['props']}
+    assert ap == {'stage': 20, 'prereqStageOPT': 10, 'TriggerType': 7}, ap
+    import json
+    assert json.loads(props['Flow'])['title'] == 'The Lost Thing'
+    assert g2.fields(q)['DNAM'][0] & 1, 'starts with the game'
+    import struct
+    assert struct.unpack('<I', g2.fields(q)['ANAM'][:4])[0] >= len(al), 'the next alias ID covers the roles'
+    # (the lines: in the quest, said by Ysolda only)
+    own = [f for f, (i, rec) in g2.forms.items() if i == ai and rec.tag == 'INFO']
+    assert len(own) == 2
+    for f in own:
+        iv = vmad.decode(g2.fields(f)['VMAD'], g2.key, g2.edid, 'INFO')
+        assert iv['scripts'][0]['name'] == 'SkyforgeFlowLine1' and iv['info']['end']['function'] == 'Fragment_0', iv
+    seq = os.path.join(out, 'SEQ', 'FlowTest.seq')
+    assert os.path.isfile(seq) and os.path.getsize(seq) == 4, 'the start-game quest in SEQ'
+
+
+def test_compiled_scripts_carry_no_names():
+    """Every script Skyforge compiles loses the Windows user and computer names the CK's compiler writes into the
+    .pex header (a published mod shares them with everyone): the header's text after the source name becomes
+    'Skyforge'; the rest of the file is untouched; what isn't a .pex is left alone."""
+    import struct
+    import scripts
+
+    def w(s):
+        return struct.pack('>H', len(s)) + s
+    head = bytes([0xFA, 0x57, 0xC0, 0xDE, 3, 2, 0, 1]) + struct.pack('>Q', 1234) + w(b'Mine.psc') + w(b'Jane Doe') + w(b'JANES-PC')
+    body = bytes([0, 1]) + b'rest of the script'
+    got = scripts.anonymous(head + body)
+    assert b'Jane' not in got and b'JANES' not in got
+    assert got.endswith(body) and b'Mine.psc' in got and got.count(b'Skyforge') == 2
+    assert got[8:16] == struct.pack('>Q', 1234), 'the compile time kept'
+    assert scripts.anonymous(head + body, when=0)[8:16] == bytes(8)
+    assert scripts.anonymous(b'not a pex') == b'not a pex'
+    import inspect
+    assert 'anonymous(' in inspect.getsource(scripts.compile), 'every compile goes through it'

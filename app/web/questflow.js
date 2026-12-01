@@ -1,0 +1,246 @@
+// ---------- the quest flow: a quest as steps, each a When and its Thens (flowserve.py makes the records) ----------
+// The Flow tab of a quest's sheet (charsheet.js SHEETS.QUST): a fixed list of steps top to bottom (no dragging, no
+// arrows); each step: what moves the quest on (When: talk to someone, give them something, pick up, kill, read or use
+// a placed thing, or with the game) and what happens then (journal, objective, give / take, gold, make appear or
+// disappear, friendship), and whether it ends the quest. People and items come from the search picker; a placed thing
+// from what's selected in the Render Window ("Selected"). Every change is sent whole and the quest made again from
+// it: one Undo. Tools › New quest… and right-click › Tools › New quest… start one (docs/questflow.md).
+const FL = {key: null, flow: null, problems: [], when: {}, then: {}, types: {}, box: null, sending: null};
+const FL_ITEMS = ['MISC', 'WEAP', 'ARMO', 'BOOK', 'ALCH', 'INGR', 'KEYM', 'SLGM', 'AMMO', 'SCRL', 'APPA'];
+const FL_RANKS = [[4, 'Lover'], [3, 'Ally'], [2, 'Confidant'], [1, 'Friend'], [0, 'Acquaintance'], [-1, 'Rival'], [-2, 'Foe'],
+  [-3, 'Enemy'], [-4, 'Archnemesis']];
+const FL_WHEN_TIP = {start: 'The quest starts with the game at this step (its first step only)',
+  talk: 'The player talks to them: what the player says, and their answer. Said only while this step is next',
+  give: 'The player gives them an item (it is taken): said only while the player has it',
+  pickup: 'The player picks up this placed thing (select it in the Render Window, then Selected)',
+  kill: 'This placed person dies (select them in the Render Window, then Selected)',
+  read: 'The player reads this placed book or note', use: 'The player uses this placed thing (a lever, a shrine, a door)'};
+
+SHEETS.QUST = [
+  ['flow', 'Flow', 'layers', null],
+  ['stages', 'Stages', 'record', ['INDX']],
+  ['objectives', 'Objectives', 'pin', ['QOBJ']],
+  ['aliases', 'Aliases', 'person', ['ALST']],
+  ['details', 'Details', 'info', ['FULL', 'DNAM.flags', 'DNAM.priority', 'DNAM.type']],
+];
+CS_DRAW.flow = box => flowDraw(box, CS.key);
+
+(function(){
+  const st = document.createElement('style');
+  st.textContent = `
+  .fl{display:flex;flex-direction:column;gap:8px}
+  .fl-top{display:flex;align-items:center;gap:8px}
+  .fl-top input{flex:1;min-width:0}
+  .fl-steps{position:relative;display:flex;flex-direction:column;gap:2px}
+  .fl-step{display:grid;grid-template-columns:42px 1fr;padding:6px 4px 6px 0;border-radius:6px;position:relative}
+  .fl-step:hover{background:var(--hover)}
+  .fl-step.bad{box-shadow:inset 2px 0 0 #c4503f}
+  .fl-step::before{content:"";position:absolute;left:16px;top:0;bottom:0;width:2px;background:var(--line2)}
+  .fl-step:first-child::before{top:14px}.fl-step:last-child::before{bottom:calc(100% - 14px)}
+  .fl-num{position:relative;z-index:1;width:32px;height:22px;border:2px solid var(--accent);border-radius:11px;text-align:center;
+    line-height:18px;font-size:11.5px;font-weight:600;background:var(--panel)}
+  .fl-step.end .fl-num{background:var(--gold);border-color:var(--gold);color:#1a1408}
+  .fl-line{display:flex;align-items:center;gap:6px;min-height:28px;flex-wrap:nowrap;min-width:0}
+  .fl-k{width:40px;flex:none;color:var(--muted);font-size:12px}
+  .fl-line select,.fl-line input{height:26px;padding:2px 6px;min-width:0}
+  .fl-line input.fl-t{flex:1 1 120px;width:0;min-width:80px}
+  .fl-line input.fl-n{width:56px;flex:none}
+  .fl-pick{height:26px;max-width:190px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 8px;
+    border:1px solid var(--line2);border-radius:5px;background:var(--panel2);color:var(--text);cursor:pointer}
+  .fl-pick.none{color:var(--muted);font-style:italic}
+  .fl-sel{height:26px;flex:none;padding:0 6px;font-size:11.5px}
+  .fl-x{flex:none;opacity:.6}.fl-x:hover{opacity:1}
+  .fl-acts{display:flex;align-items:center;gap:6px;margin-top:2px;opacity:.75}
+  .fl-step:hover .fl-acts{opacity:1}
+  .fl-acts .sp{flex:1}
+  .fl-foot{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:4px}
+  .fl-prob{font-size:12px;color:#d98b7e;cursor:pointer}.fl-prob.ok{color:#8fc98a;cursor:default}
+  .fl-note{font-size:12px;color:var(--muted)}
+  .fl{container-type:inline-size}
+  @container (max-width:540px){.fl-line{flex-wrap:wrap;row-gap:4px}.fl-line .fl-k{width:100%}.fl-line input.fl-t{flex-basis:100%}}`;
+  document.head.appendChild(st);
+})();
+
+async function flowDraw(box, key){
+  FL.box = box; FL.key = key;
+  box.innerHTML = '<div class="empty-note">Reading the quest…</div>';
+  const got = await get('/api/flow?key=' + encodeURIComponent(key)).catch(e => ({error: e.message}));
+  if (FL.box !== box) return;
+  if (got.error){
+    box.innerHTML = `<div class="empty-note">${esc(got.error)}</div>`;
+    return;
+  }
+  Object.assign(FL, {flow: got.flow, problems: got.problems, when: got.when, then: got.then, types: got.types});
+  flowRender();
+}
+
+function flowName(v){ return Array.isArray(v) ? (v[1] || v[0]) : (v || ''); }
+
+function flowRender(){
+  const box = FL.box, f = FL.flow;
+  if (!box || !f) return;
+  const bad = new Set(FL.problems.map(p => p.step));
+  const opt = (map, on) => Object.entries(map).map(([k, l]) => `<option value="${k}"${String(k) === String(on) ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  const pick = (path, v, what) => `<button class="fl-pick${v ? '' : ' none'}" data-pick="${path}" data-what="${what}" title="${esc(flowName(v) || 'Pick')}">${esc(flowName(v) || {who: 'Who?', item: 'Which item?', thing: 'Which thing?', target: 'Marker on…'}[what.split(':')[0]] || 'Pick')}</button>`;
+  const sel = path => `<button class="fl-sel" data-sel="${path}" title="Take the thing selected in the Render Window">Selected</button>`;
+  // (what the player says and the answer: a line each under the step, wide enough to read what's typed)
+  const sayLines = (w, p) => `<div class="fl-line fl-say"><span class="fl-k">Says</span><input class="fl-t" data-f="${p}.player" value="${esc(w.player || '')}" placeholder="The player says…" title="What the player says (the topic in the dialogue menu)"></div>` +
+    `<div class="fl-line fl-say"><span class="fl-k">Answer</span><input class="fl-t" data-f="${p}.says" value="${esc(w.says || '')}" placeholder="They answer…" title="What they answer (voiced with Windows' voice or your own recording on their Dialogue card)"></div>`;
+  const whenFields = (s, i) => {
+    const w = s.when || {}, p = `s${i}.when`;
+    switch (w.kind){
+      case 'talk': return pick(p + '.who', w.who, 'who:NPC_') + sel(p + '.who:base');
+      case 'give': return pick(p + '.item', w.item, 'item') + `<input class="fl-n" type="number" min="1" data-f="${p}.count" value="${w.count || 1}" title="How many">` +
+        `<span>to</span>` + pick(p + '.who', w.who, 'who:NPC_') + sel(p + '.who:base');
+      case 'kill': return pick(p + '.who', w.who, 'thing') + sel(p + '.who');
+      case 'pickup': case 'read': case 'use': return pick(p + '.thing', w.thing, 'thing') + sel(p + '.thing');
+      default: return '';
+    }
+  };
+  const thenFields = (t, i, j) => {
+    const p = `s${i}.then.${j}`;
+    switch (t.kind){
+      case 'journal': return `<input class="fl-t" data-f="${p}.text" value="${esc(t.text || '')}" placeholder="What the journal says">`;
+      case 'objective': return `<input class="fl-t" data-f="${p}.text" value="${esc(t.text || '')}" placeholder="What the player is to do">` +
+        pick(p + '.target', t.target, 'target') + sel(p + '.target');
+      case 'give': case 'take': return pick(p + '.item', t.item, 'item') + `<input class="fl-n" type="number" min="1" data-f="${p}.count" value="${t.count || 1}" title="How many">`;
+      case 'gold': return `<input class="fl-n" type="number" min="1" data-f="${p}.count" value="${t.count || 100}" title="How much">`;
+      case 'enable': case 'disable': return pick(p + '.thing', t.thing, 'thing') + sel(p + '.thing');
+      case 'friendship': return pick(p + '.thing', t.thing, 'thing') + sel(p + '.thing') +
+        `<select data-f="${p}.rank" title="What they become to the player">${opt(Object.fromEntries(FL_RANKS), t.rank === undefined ? 1 : t.rank)}</select>`;
+      default: return '';
+    }
+  };
+  const steps = (f.steps || []).map((s, i) => `<div class="fl-step${s.ends ? ' end' : ''}${bad.has(s.id) ? ' bad' : ''}" data-i="${i}">
+      <div class="fl-num" title="Stage ${s.stage}">${s.stage}</div><div>
+      <div class="fl-line"><span class="fl-k">When</span><select data-f="s${i}.when.kind" title="${esc(FL_WHEN_TIP[(s.when || {}).kind] || '')}">${opt(FL.when, (s.when || {}).kind)}</select>${whenFields(s, i)}</div>
+      ${['talk', 'give'].includes((s.when || {}).kind) ? sayLines(s.when, `s${i}.when`) : ''}
+      ${(s.then || []).map((t, j) => `<div class="fl-line"><span class="fl-k">${j ? '' : 'Then'}</span><select data-f="s${i}.then.${j}.kind">${opt(FL.then, t.kind)}</select>${thenFields(t, i, j)}<button class="ib fl-x" data-a="unthen" data-j="${j}" title="Take this away">${icon('x')}</button></div>`).join('')}
+      <div class="fl-acts"><button class="sm" data-a="then" title="Something that happens when this step is reached">+ Then</button>
+        <select data-f="s${i}.ends" title="Does this step end the quest?">${opt({'': 'Goes on', done: 'Ends it: done', failed: 'Ends it: failed'}, s.ends || '')}</select>
+        <span class="sp"></span>
+        <button class="ib" data-a="up" title="Earlier"${i ? '' : ' disabled'}>${icon('up')}</button>
+        <button class="ib" data-a="down" title="Later"${i < f.steps.length - 1 ? '' : ' disabled'}>${icon('down')}</button>
+        <button class="ib" data-a="unstep" title="Take this step away">${icon('x')}</button></div>
+      </div></div>`).join('');
+  const probs = FL.problems.length ? FL.problems.map(p => `<div class="fl-prob" data-go="${p.step === null ? '' : p.step}">${esc(p.text)}</div>`).join('')
+    : '<div class="fl-prob ok">No problems: Save, then Play to try it in the game.</div>';
+  box.innerHTML = `<div class="fl">
+    <div class="fl-top"><input class="dlg-in" data-f="title" value="${esc(f.title || '')}" placeholder="The quest's name" title="Its name in the journal">
+      <select data-f="type" title="Where the journal lists it">${opt(FL.types, f.type || 8)}</select></div>
+    <div class="fl-steps">${steps}</div>
+    <div><button class="sm" data-a="step">+ Step</button></div>
+    <div class="fl-foot">${probs}<div class="fl-note">Each step is said only once the one before it is done. Objectives show when their step is reached and are done when the next one is.</div></div></div>`;
+  flowWire(box);
+}
+
+// (a path like 's2.then.0.text' into the flow: the step's object and the last name)
+function flowAt(path){
+  const parts = path.split('.');
+  let o = FL.flow;
+  const first = parts.shift();
+  if (first[0] === 's' && /^s\d+$/.test(first)) o = FL.flow.steps[+first.slice(1)];
+  else return [FL.flow, first];
+  while (parts.length > 1){ const k = parts.shift(); o = o[/^\d+$/.test(k) ? +k : k] = o[/^\d+$/.test(k) ? +k : k] || {}; }
+  return [o, parts[0]];
+}
+
+function flowWire(box){
+  for (const el of box.querySelectorAll('[data-f]')) el.onchange = () => {
+    const [o, k] = flowAt(el.dataset.f);
+    o[k] = el.type === 'number' ? Math.max(1, parseInt(el.value, 10) || 1) : el.dataset.f.endsWith('.rank') ? +el.value
+      : el.dataset.f === 'type' ? +el.value : el.value;
+    const structural = k === 'kind' || k === 'ends';
+    flowSend(structural ? 'Quest: ' + (k === 'kind' ? 'what happens' : 'how it ends') : 'Quest: words', structural);
+  };
+  for (const el of box.querySelectorAll('[data-pick]')) el.onclick = async () => {
+    const [what, type] = el.dataset.what.split(':');
+    const types = type ? [type] : what === 'item' ? FL_ITEMS : null;
+    if (!types){ toast('Select it in the Render Window, then press Selected'); return; }
+    const k = await pickRecord(el, types, what === 'who' ? 'Who' : 'Which item');
+    if (!k) return;
+    const rec = await get('/api/record?key=' + encodeURIComponent(k)).catch(() => null);
+    const [o, f] = flowAt(el.dataset.pick);
+    o[f] = [k, rec ? (rec.name || rec.edid) : k];
+    flowSend('Quest: ' + (what === 'who' ? 'who' : 'which item'), true);
+  };
+  for (const el of box.querySelectorAll('[data-sel]')) el.onclick = () => {
+    const t = W.sel.length === 1 ? W.sel[0].userData.thing : null;
+    if (!t){ toast('Select one thing in the Render Window first'); return; }
+    const [path, base] = el.dataset.sel.split(':');
+    const [o, f] = flowAt(path);
+    if (base){
+      if (t.type !== 'NPC_'){ toast('That isn\'t a person'); return; }
+      o[f] = [t.bkey, t.name || t.base];
+    } else o[f] = [t.key, t.name || t.base || t.key];
+    flowSend('Quest: picked in the view', true);
+  };
+  for (const el of box.querySelectorAll('[data-a]')) el.onclick = () => {
+    const a = el.dataset.a, stepEl = el.closest('.fl-step'), i = stepEl ? +stepEl.dataset.i : -1, steps = FL.flow.steps;
+    if (a === 'step'){
+      const stage = Math.max(0, ...steps.map(s => +s.stage || 0)) + 10;
+      steps.push({id: null, stage, name: '', when: {kind: 'talk'}, then: [], ends: ''});
+      return flowSend('Quest: a step', true);
+    }
+    if (a === 'unstep'){ steps.splice(i, 1); return flowSend('Quest: a step taken away', true); }
+    if (a === 'up' || a === 'down'){
+      const j = a === 'up' ? i - 1 : i + 1;
+      [steps[i], steps[j]] = [steps[j], steps[i]];
+      return flowSend('Quest: a step moved', true);
+    }
+    if (a === 'then'){ (steps[i].then = steps[i].then || []).push({kind: 'journal', text: ''}); return flowSend('Quest: something happens', true); }
+    if (a === 'unthen'){ steps[i].then.splice(+el.dataset.j, 1); return flowSend('Quest: taken away', true); }
+  };
+  for (const el of box.querySelectorAll('.fl-prob[data-go]')) el.onclick = () => {
+    const at = FL.flow.steps.findIndex(s => String(s.id) === el.dataset.go);
+    const s = at >= 0 && box.querySelector(`.fl-step[data-i="${at}"]`);
+    if (s){ s.scrollIntoView({block: 'nearest'}); const inp = s.querySelector('input,button.fl-pick.none'); if (inp) inp.focus(); }
+  };
+}
+
+// (the whole flow sent, the quest made again: one Undo; the page keeps what it shows, only redrawn for new parts)
+async function flowSend(label, redraw){
+  const key = FL.key;
+  const job = FL.sending = (FL.sending || Promise.resolve()).then(async () => {
+    const got = await post('/api/flow', {key, flow: FL.flow, label});
+    if (got.error){ fail(got.error); return flowDraw(FL.box, key); }
+    if (got.edits) showEdits(got.edits);
+    if (FL.key !== key) return;
+    FL.flow = got.flow; FL.problems = got.problems;
+    if (redraw) flowRender();
+    else {
+      const foot = FL.box.querySelector('.fl-foot');
+      const bad = new Set(FL.problems.map(p => p.step));
+      FL.box.querySelectorAll('.fl-step').forEach((el, i) => el.classList.toggle('bad', bad.has(FL.flow.steps[i] && FL.flow.steps[i].id)));
+      if (foot){ const tmp = document.createElement('div'); flowRenderProblems(tmp); foot.querySelectorAll('.fl-prob').forEach(x => x.remove()); foot.prepend(...tmp.children); flowWire(FL.box); }
+    }
+  });
+  return job;
+}
+function flowRenderProblems(into){
+  into.innerHTML = FL.problems.length ? FL.problems.map(p => `<div class="fl-prob" data-go="${p.step === null ? '' : p.step}">${esc(p.text)}</div>`).join('')
+    : '<div class="fl-prob ok">No problems: Save, then Play to try it in the game.</div>';
+}
+
+async function flowNewQuest(){
+  if (!S.state || !S.state.forms){ toast('Still reading the game'); return; }
+  const title = await askText('New quest', 'Its name in the journal', '');
+  if (!title || !title.trim()) return;
+  const got = await post('/api/flow/new', {title: title.trim()});
+  if (got.error){ fail(got.error); return; }
+  if (got.edits) showEdits(got.edits);
+  CS.tab.QUST = 'flow';
+  await characterSheet(got.key);
+  toast('A new quest: say what moves it on, step by step (one Undo each change)', 'ok', 6000);
+}
+
+{
+  const world = MENUS.find(m => m[0] === 'World')[1];
+  world.push({label: 'New quest…', run: flowNewQuest});
+  const _entries = viewEntries;
+  viewEntries = (key, point) => {
+    const E = _entries(key, point);
+    E.push({label: 'New quest…', icon: 'plus', group: 'Tools', run: flowNewQuest});
+    return E;
+  };
+}

@@ -38,6 +38,7 @@ from house_tests import *          # noqa: E402,F401,F403  (New house: the game'
 from compat_tests import *         # noqa: E402,F401,F403  (other PCs, faked: OneDrive Documents, GOG/Epic, languages, locks)
 from shelf_tests import *          # noqa: E402,F401,F403  (the shelf: things to place by group, with pictures)
 from vfsplay_tests import *        # noqa: E402,F401,F403  (Play through an MO2 profile's layers, MO2 not needed)
+from flow_tests import *           # noqa: E402,F401,F403  (the quest flow: steps to the CK's records, shipped scripts)
 
 GD = None
 

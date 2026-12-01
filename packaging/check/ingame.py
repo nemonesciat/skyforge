@@ -150,6 +150,38 @@ def main():
                   'He trades (%s): he has goods to sell and gold to buy with, and buys what that kind of merchant buys.'
                   % kind.get('label', kind['id'])))
 
+    # (a quest made in the quest flow: talk to Tova, pick up the wooden bowl in the game's own Breezehome, give it
+    # to her; no Creation Kit needed: Skyforge's shipped scripts and the game's own)
+    import flowserve
+    bowl_ref = by_edid(g, 'WhiterunBreezehome', 'CELL')
+    bowl = next(r for r in g.refs(bowl_ref) if r['base'] in g.forms and g.forms[r['base']][1].tag == 'MISC'
+                and g.name(r['base']) == 'Wooden Bowl' and not r['persistent'])
+    made = flowserve.flow_new({'title': 'Skyforge Check: The Wooden Bowl'})
+    fl = made['flow']
+    tova = [a, 'Tova the Tester']
+    fl['steps'] = [
+        {'id': 1, 'stage': 10, 'when': {'kind': 'talk', 'who': tova, 'player': 'Need anything?',
+                                         'says': 'My wooden bowl. I left it in Breezehome.'},
+         'then': [{'kind': 'journal', 'text': 'Tova the Tester left her wooden bowl in Breezehome.'},
+                  {'kind': 'objective', 'text': 'Find Tova\'s bowl in Breezehome', 'target': [g.key(bowl['ref']), 'Wooden Bowl']}],
+         'ends': ''},
+        {'id': 2, 'stage': 20, 'when': {'kind': 'pickup', 'thing': [g.key(bowl['ref']), 'Wooden Bowl']},
+         'then': [{'kind': 'objective', 'text': 'Bring the bowl to Tova'}], 'ends': ''},
+        {'id': 3, 'stage': 30, 'when': {'kind': 'give', 'who': tova, 'item': [g.key(bowl['base']), 'Wooden Bowl'], 'count': 1,
+                                         'player': 'Here is your bowl.', 'says': 'You found it! Take this for your trouble.'},
+         'then': [{'kind': 'gold', 'count': 50}, {'kind': 'journal', 'text': 'I gave Tova her bowl back.'}], 'ends': 'done'}]
+    got = flowserve.flow_set({'key': made['key'], 'flow': fl})
+    if got['problems']:
+        LEFT.append('The quest flow check has problems: %s' % '; '.join(p['text'] for p in got['problems']))
+    STEPS.append(('A quest made in the quest flow', 'Open the journal (J): Miscellaneous or Quests. Talk to Tova and pick '
+                  '"Need anything?". Then go to Breezehome (console: `coc WhiterunBreezehome`), pick up the wooden bowl the '
+                  'quest marker shows, come back (`coc %s`), talk to Tova and pick "Here is your bowl."' % edid,
+                  'After her answer, "Skyforge Check: The Wooden Bowl" is in the journal with "Find Tova\'s bowl in '
+                  'Breezehome" and a quest marker on the bowl. Picking it up completes that objective and shows "Bring the '
+                  'bowl to Tova". "Here is your bowl." is offered only while you carry it; after her answer the bowl is '
+                  'gone from your inventory, you have 50 gold more, and the quest is completed. No Creation Kit was '
+                  'used: the quest runs on two small scripts Skyforge ships and one of the game\'s own.'))
+
     # (the house is the player's)
     try:
         server.home_make({'cell': house, 'name': 'Skyforge Check House'})

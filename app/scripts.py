@@ -324,6 +324,27 @@ def ready(data_dir=None, extra_imports=(), place=None):
     return imp
 
 
+def anonymous(pex, when=None):
+    """A compiled script without its maker's names: the CK's compiler writes the Windows user name and the computer's
+    name into every .pex header (magic FA57C0DE, version, game, compile time u64, then source file, user and machine
+    as big-endian u16-length text), and a mod shares them with everyone who downloads it. Both become 'Skyforge';
+    when: a compile time to write instead (0 for Skyforge's shipped scripts, so a rebuild is byte for byte the same).
+    The game reads none of them. Anything not a .pex is returned as it was."""
+    import struct
+    if len(pex) < 18 or pex[:4] != b'\xfa\x57\xc0\xde':
+        return pex
+    p = 16
+    out = bytearray(pex[:8]) + (struct.pack('>Q', when) if when is not None else pex[8:16])
+    n = struct.unpack_from('>H', pex, p)[0]
+    out += pex[p:p + 2 + n]                 # (the source file's name stays)
+    p += 2 + n
+    for _ in range(2):                      # (user, then machine)
+        n = struct.unpack_from('>H', pex, p)[0]
+        p += 2 + n
+        out += struct.pack('>H', 8) + b'Skyforge'
+    return bytes(out) + pex[p:]
+
+
 def compiler_args(name, imp, out):
     """The compiler's arguments; folders as the program sees them (Z:\\… under Wine)."""
     return [name + '.psc', '-f=TESV_Papyrus_Flags.flg', '-i=' + ';'.join(hostos.win_path(d) for d in imp),
@@ -373,6 +394,10 @@ def compile(name, data_dir=None, extra_imports=(), out_dir=None, timeout=180, pl
         if old:
             _backup(old, 'pex')
             os.remove(old)
+        with open(made, 'rb') as f:
+            pex = f.read()
+        with open(made, 'wb') as f:
+            f.write(anonymous(pex))
         home.replace(made, dest)
         return {'ok': True, 'errors': errors, 'log': log, 'pex': dest}
     finally:

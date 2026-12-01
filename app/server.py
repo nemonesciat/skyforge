@@ -181,6 +181,8 @@ import townserve  # noqa: E402
 townserve.bind(sys.modules[__name__])      # (townserve.py: New town and Populate, on landserve's routes)
 import houseserve  # noqa: E402
 houseserve.bind(sys.modules[__name__])     # (houseserve.py: New house, on landserve's routes)
+import flowserve  # noqa: E402
+flowserve.bind(sys.modules[__name__])      # (flowserve.py: the quest flow; its routes below)
 import merchants  # noqa: E402  (right-click a person › Merchant…: bound before main)
 import faceserve  # noqa: E402
 faceserve.bind(sys.modules[__name__])      # (faceserve.py: the Face window, sculpting, face presets)
@@ -1530,6 +1532,11 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(landserve.GET[u.path](q))
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path in flowserve.GET:
+                    try:
+                        return self.send(flowserve.GET[u.path](q))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/worlds':
                     return self.send(worlds())
                 if u.path == '/api/cells':
@@ -1895,6 +1902,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing.update(views.POST)
                 changing.update(merchants.POST)
                 changing.update(patchserve.POST)
+                changing.update(flowserve.POST)
                 if u.path in faceserve.POST:         # (the Face window: one Undo each)
                     try:
                         got = faceserve.POST[u.path](body)

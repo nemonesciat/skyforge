@@ -1388,9 +1388,42 @@ class Writer:
         # (sounds and music brought in from files: copied from the cache where their records name them)
         sounds = _sound.write_files(os.path.dirname(self.path), [e['_sound'] for e in self.edits.records.values()
                                                                  if isinstance(e, dict) and e.get('_sound')], self.warnings)
-        return {'path': self.path, 'backup': backup, 'masters': self.masters, 'new': len(self.made),
+        flow = self._write_flow_scripts()
+        return {'flow_scripts': flow, 'path': self.path, 'backup': backup, 'masters': self.masters, 'new': len(self.made),
                 'changed': len(self.changed), 'warnings': self.warnings, 'seq': seq, 'voices': voices,
                 'facegen': faces, 'strings': strings_got, 'sounds': sounds, 'merged': merged}
+
+    def _write_flow_scripts(self):
+        """Skyforge's quest-flow scripts (flowscripts.py), copied into Scripts beside the plugin when a record of these
+        edits uses them: the same file in every mod, so one already there is left (a different one is said, never
+        written over). Returns the names copied."""
+        import flowscripts
+        used = set()
+        for e in self.edits.records.values():
+            v = e.get('VMAD') if isinstance(e, dict) else None
+            for sc in (v or {}).get('scripts', []) if isinstance(v, dict) else []:
+                if sc.get('name') in flowscripts.NAMES:
+                    used.add(sc['name'])
+        got = []
+        have = flowscripts.shipped()
+        out = os.path.join(os.path.dirname(self.path), 'Scripts')
+        for n in sorted(used):
+            if n not in have:
+                self.warnings.append("%s.pex is missing from this copy of Skyforge: the quest won't run in the game." % n)
+                continue
+            dest = os.path.join(out, n + '.pex')
+            src_bytes = open(have[n][0], 'rb').read()
+            if os.path.isfile(dest):
+                if open(dest, 'rb').read() != src_bytes:
+                    self.warnings.append("Scripts\\%s.pex is there already and isn't Skyforge's: it was left as it is." % n)
+                continue
+            os.makedirs(out, exist_ok=True)
+            tmp = dest + '.skyforge-tmp'
+            with open(tmp, 'wb') as f:
+                f.write(src_bytes)
+            home.replace(tmp, dest)
+            got.append(n)
+        return got
 
     # ---------- FaceGen: the head the game draws for a character whose looks changed (the CK's Ctrl+F4) ----------
     facegen_play = False        # (Play here's plugin: what it writes over is kept to put back, nothing goes on the list)

@@ -1214,3 +1214,12 @@ table.ver td.win{font-weight:600}
 .grp-r.on{color:var(--gold)}
 .grp-rn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .grp-r em{font-style:normal;color:var(--muted);font-size:11px;max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Changes › In the plugin: a cell opened to its own things (changes.js chCellThings) */
+.chg-r .chg-tw{position:absolute;margin-left:-16px;display:inline-flex;color:var(--muted)}
+.chg-r .chg-tw:hover{color:var(--text)}
+.chg-r.chg-r2{position:relative}
+.chg-sub .chg-r3{padding-left:34px}
+.chg-sub .chg-more{padding-left:34px}
+/* the Ground card's eyedropper (ground.js: Paint's texture, Tint's colour) */
+#gb .gb-row>button.gb-drop{padding:2px;margin-left:auto;display:inline-flex}
+#gb .gb-row>button.gb-drop.on{color:var(--accent);border-color:var(--accent);background:var(--hover)}

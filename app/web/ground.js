@@ -47,7 +47,8 @@ function gbDraw(){
   const strengthy = [...GB_SHAPING, 'paint', 'tint'].includes(GB.tool);
   const notes = {raise: 'Ctrl: lower instead', lower: 'Ctrl: raise instead', flatten: 'To the height where the stroke began',
     ramp: GB.ramp ? 'Now click where the slope ends' : 'Click where the slope starts, then where it ends',
-    tint: 'Ctrl: back to plain · Shift+click: take the ground\'s colour', paint: 'Shift+click: take the texture under the brush',
+    tint: 'Ctrl: back to plain · the eyedropper (or Shift+click) takes the ground\'s colour',
+    paint: GB.picking === 'paint' ? 'Click the ground: its texture is taken' : 'The eyedropper (or Shift+click) takes the texture under the brush',
     smooth: '', scatter: !GB.like ? 'Pick records in the Object Window, then + Add' : GB.rarea === 'brush' ? 'Drag over the ground' : 'Click the ground: the cells round it', erode: 'Steep ground slumps, hollows deepen',
     terrace: 'Steps of this height'};
   if (!CARDWIN.gb) cardWindow(box, 'gb', 'Ground', 'terrain', groundOff);
@@ -55,12 +56,16 @@ function gbDraw(){
     `<div class="gb-tools">${GB_TOOLS.map(([k, l]) => `<button class="${GB.tool === k ? 'on' : ''}" data-tool="${k}">${l}</button>`).join('')}</div>` +
     `<label class="gb-row"><span>Size</span><input type="range" min="128" max="4096" step="64" value="${GB.size}" data-gb="size"><input type="number" value="${GB.size}" data-gb="sizen"></label>` +
     (strengthy ? `<label class="gb-row"><span>Strength</span><input type="range" min="1" max="10" value="${GB.strength}" data-gb="strength"><b class="gb-v">${GB.strength}</b></label>` : '') +
-    (GB.tool === 'paint' ? `<div class="gb-row"><span>Texture</span><b class="gb-tex" title="${esc(tex ? tex.tex : '')}">${esc(tex ? tex.edid : 'pick one')}</b></div>` +
+    // (the eyedropper, as Morrowind Workshop's 💧 Pick: the next click on the ground takes its texture or colour;
+    // Shift+click does it any time. A tester asked for one, 30 Nov 2026: Shift+click alone wasn't found)
+    (GB.tool === 'paint' ? `<div class="gb-row"><span>Texture</span><b class="gb-tex" title="${esc(tex ? tex.tex : '')}">${esc(tex ? tex.edid : 'pick one')}</b>` +
+      `<button class="ib gb-drop${GB.picking === 'paint' ? ' on' : ''}" data-gb="pick" title="Eyedropper: click the ground to paint with its texture (or Shift+click it any time)">${icon('dropper')}</button></div>` +
       `<div class="filter">${icon('search')}<input data-gb="find" placeholder="Landscape textures…" value="${esc(GB.q)}" spellcheck="false"></div>` +
       `<div class="gb-list">${(GB.texes || []).filter(t => !GB.q || (t.edid + ' ' + t.tex).toLowerCase().includes(GB.q)).slice(0, 250).map(t =>
         `<div class="wm-row${t.key === GB.tex ? ' on' : ''}" data-tex="${esc(t.key)}" title="${esc(t.edid + ' · ' + t.tex)}"><span>${esc(t.edid)}</span></div>`).join('') || '<div class="empty-note">Loading…</div>'}</div>` : '') +
     (GB.tool === 'terrace' ? `<label class="gb-row"><span>Step</span><input type="range" min="32" max="1024" step="16" value="${GB.step}" data-gb="step"><input type="number" value="${GB.step}" data-gb="stepn"></label>` : '') +
-    (GB.tool === 'tint' ? `<label class="gb-row"><span>Colour</span><input type="color" value="${GB.color}" data-gb="color"></label>` : '') +
+    (GB.tool === 'tint' ? `<div class="gb-row"><span>Colour</span><input type="color" value="${GB.color}" data-gb="color">` +
+      `<button class="ib gb-drop${GB.picking === 'tint' ? ' on' : ''}" data-gb="pick" title="Eyedropper: click the ground to take its colour (or Shift+click it any time)">${icon('dropper')}</button></div>` : '') +
     (GB.tool === 'scatter' ? gbLikeRow() : '') +
     (GB.tool === 'scatter' && GB.like ? `<div class="gb-row"><span>Area</span><div class="gb-areas">${GB_AREAS.map(([k, l, t]) =>
         `<button class="${GB.rarea === k ? 'on' : ''}" data-ra="${k}" title="${esc(t)}">${l}</button>`).join('')}</div></div>` +
@@ -78,6 +83,8 @@ function gbDraw(){
   for (const b of box.querySelectorAll('[data-tool]')) b.onclick = () => { GB.tool = b.dataset.tool; gbRampClear(); gbSave(); gbDraw(); };
   for (const r of box.querySelectorAll('[data-tex]')) r.onclick = () => { GB.tex = r.dataset.tex; gbSave(); gbDraw(); };
   for (const b of box.querySelectorAll('[data-scdel]')) b.onclick = () => { GB.scatter.splice(+b.dataset.scdel, 1); gbSave(); gbDraw(); };
+  const drop = box.querySelector('[data-gb="pick"]');
+  if (drop) drop.onclick = () => { GB.picking = GB.picking === GB.tool ? null : GB.tool; gbDraw(); };
   const grow = box.querySelector('[data-gb="scgrow"]');
   if (grow) grow.onclick = () => gbWhatGrows();
   const add = box.querySelector('[data-gb="scadd"]');
@@ -205,7 +212,7 @@ function gbTopZ(x, y, near){
 const GROUND_TOOL = {
   down(e){
     const h = gbHit(e); if (!h) return false;
-    if (e.shiftKey && (GB.tool === 'paint' || GB.tool === 'tint')){ gbPick(h.point); return true; }
+    if ((e.shiftKey || GB.picking === GB.tool) && (GB.tool === 'paint' || GB.tool === 'tint')){ GB.picking = null; gbPick(h.point); return true; }
     if (GB.tool === 'ramp'){ gbRampClick(h.point); return true; }
     if (GB.tool === 'scatter' && GB.like){
       if (GB.filling){ toast('Still scattering the last one'); return true; }
@@ -366,6 +373,7 @@ function gbPick(at){
   if (GB.tool === 'tint'){
     const i = Math.round(ly / 128) * 33 + Math.round(lx / 128), L = c.data.land;
     GB.color = L.c ? '#' + L.c.substr(i * 6, 6) : '#ffffff';
+    toast('Tinting with ' + GB.color);
   } else {
     const q = (lx >= 2048 ? 1 : 0) + (ly >= 2048 ? 2 : 0), quarter = c.data.land.q[q];
     const i = Math.min(16, Math.round((ly - (q >> 1) * 2048) / 128)) * 17 + Math.min(16, Math.round((lx - (q & 1) * 2048) / 128));
@@ -557,6 +565,9 @@ async function gbHideToggle(c, q){
                 group: 'Ground', gicon: 'terrain', key: GB.on ? 'U' : undefined, quick: hidden ? true : undefined,
                 run: () => gbHideToggle(at.c, at.q)});
       }
+      if (GB.on && (GB.tool === 'paint' || GB.tool === 'tint'))
+        E.unshift({label: GB.tool === 'paint' ? 'Take the texture here' : 'Take the colour here', icon: 'dropper', quick: true,
+                   group: 'Ground', gicon: 'terrain', run: () => gbPick(point)});
       E.push({label: 'Export height map', icon: 'download', group: 'Ground', gicon: 'terrain', run: () => heightmapExport()});
       E.push({label: 'Import height map…', icon: 'upload', group: 'Ground', run: () => heightmapImport()});
     }

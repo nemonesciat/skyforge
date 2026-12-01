@@ -512,7 +512,8 @@ class GameData:
                 pos, rot = v[:3], v[3:]
             scale = struct.unpack_from('<f', f['XSCL'])[0] if 'XSCL' in f else 1.0
             out.append({'ref': rfid, 'type': entry[1].tag, 'base': base, 'pos': pos, 'rot': rot, 'scale': scale,
-                        'persistent': bool(entry[1].flags & tes4.PERSISTENT), 'leads': 'XTEL' in f})
+                        'persistent': bool(entry[1].flags & tes4.PERSISTENT), 'leads': 'XTEL' in f,
+                        'plugin': i})           # (the plugin whose record wins: the active file's own are "mine")
         return out
 
     # --- archives and loose files ---

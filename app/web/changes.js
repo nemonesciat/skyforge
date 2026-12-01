@@ -12,6 +12,7 @@ if (!['left', 'right'].some(s => DOCK.layout[s].panels.includes('changes')) && !
     !DOCK.layout.closed.includes('changes')) DOCK.layout.right.panels.push('changes');
 const CH = {fold: new Set(JSON.parse(localStorage.getItem('skyforge-changes-fold') || '[]')),
             pfold: new Set(JSON.parse(localStorage.getItem('skyforge-contents-fold') || 'null') || ['*']),
+            popen: new Set(),         // (cells opened in In the plugin, to their own things)
             view: localStorage.getItem('skyforge-changes-view') === 'plugin' ? 'plugin' : 'unsaved'};
 for (const b of chBox.querySelectorAll('.chg-sw button')) b.onclick = () => {
   CH.view = b.dataset.v; localStorage.setItem('skyforge-changes-view', CH.view); chDraw();
@@ -51,8 +52,33 @@ async function chPlugin(){
         else if (go.kind === 'place' && go.key) openCellView(go.key);
       };
       r.oncontextmenu = e => { e.preventDefault(); cmShow(e, chEntries(g.rows[+r.dataset.i], null)); };
+      // (a cell: ▸ opens the plugin's own things in it under the row, a tester's ask; each goes to its thing)
+      if (go.kind === 'place' && go.key){
+        const t = document.createElement('span');
+        t.className = 'chg-tw'; t.title = 'What the plugin places or changes here';
+        t.innerHTML = icon(CH.popen.has(go.key) ? 'down' : 'chev');
+        t.onclick = e => { e.stopPropagation(); CH.popen.has(go.key) ? CH.popen.delete(go.key) : CH.popen.add(go.key); chPlugin(); };
+        r.prepend(t);
+        if (CH.popen.has(go.key)) chCellThings(r, go.key);
+      }
     }
   }
+}
+// (one cell's own things, under its row: from the saved plugin, as the rest of In the plugin)
+async function chCellThings(row, cell){
+  let d;
+  try { d = await get('/api/plugin/cell?cell=' + encodeURIComponent(cell)); } catch (e) { return; }
+  if (!row.isConnected) return;
+  const box = document.createElement('div');
+  box.className = 'chg-sub';
+  box.innerHTML = (d.rows || []).map((r, i) => `<div class="chg-r chg-r3" data-i="${i}" title="${esc(r.key)}"><span class="chg-l">${esc(r.label)}</span><span class="chg-s">${esc(r.sub)}</span></div>`).join('') +
+    (d.more ? `<div class="chg-more">… ${d.more.toLocaleString()} more</div>` : '') + (d.rows && d.rows.length ? '' : '<div class="chg-more">Nothing of its own here.</div>');
+  row.after(box);
+  box.querySelectorAll('.chg-r').forEach(el => {
+    const r = d.rows[+el.dataset.i];
+    el.onclick = () => chEntries(r, null)[0].run();          // (Go to it)
+    el.oncontextmenu = e => { e.preventDefault(); cmShow(e, chEntries(r, null)); };
+  });
 }
 // (a row's right-click: a left click keeps Changes in front, as a tester asked; Open the record brings Record forward)
 function chEntries(row, drop){

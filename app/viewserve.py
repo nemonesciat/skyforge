@@ -125,6 +125,8 @@ def cell_things(fid):
     """The cell's references with the unsaved edits laid over them, and the ones placed since."""
     out = []
     ckey = S.GD.key(fid)
+    # (things whose record the active plugin makes or changes: "mine", for View › Select only my plugin's things)
+    mine_i = S.GD.names.index(S.ACTIVE.lower()) if S.ACTIVE and S.ACTIVE.lower() in S.GD.names else -1
     for r in S.GD.refs(fid):
         if r['base'] not in S.GD.forms or not r['pos'] or not S.drawable(r['base']):
             continue
@@ -140,6 +142,8 @@ def cell_things(fid):
             out.append(t)
         else:
             out.append(S.thing(key, r['base'], list(r['pos']) + list(r['rot']), r['scale'], '', r['leads'], ckey))
+        if r.get('plugin') == mine_i:
+            out[-1]['mine'] = True
     for key, e in S.ED.new.items():
         if e['cell'] == ckey:
             t = S.new_thing(key, e, ckey)

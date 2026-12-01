@@ -111,7 +111,7 @@ import fileserve  # noqa: E402
 fileserve.bind(sys.modules[__name__])
 from fileserve import (  # noqa: E402,F401
     file_recent, _BACKUP, file_versions, file_restore, file_show, _clean_target, clean_choices, clean_preview,
-    clean_fix, _cell_label, changes_list, changes_drop, _contents, _CONTENT_ROWS, _CELL_GROUPS, plugin_contents,
+    clean_fix, _cell_label, changes_list, changes_drop, _contents, _CONTENT_ROWS, _CELL_GROUPS, plugin_contents, plugin_cell,
     _new_changed, plugin_details, _esl_path, esl_info, _esl_reload, esl_compact, esl_light)
 import viewserve  # noqa: E402
 viewserve.bind(sys.modules[__name__])
@@ -1085,6 +1085,10 @@ def save(body):
     threading.Thread(target=load, args=(loaded, name), daemon=True).start()
     # (where each new place went: the page opens it again by its lasting key)
     got['places'] = {k: '%s:%06X' % (name, f & 0xFFFFFF) for k, f in w.place_fid.items()}
+    # (and each thing placed since the last Save: its '+…' key is gone after it, so the page renames what it keeps
+    # by key (groups): a tester's "Not found: +0008F8" after saving)
+    got['things'] = {k: '%s:%06X' % (name, f & 0xFFFFFF) for k, f in (getattr(w, 'made', None) or {}).items()
+                     if k.startswith('+') and not k.startswith(('+C', '+R'))}
     return dict(got, active=name)
 
 
@@ -1240,7 +1244,9 @@ def save_as(body):
     STATE['loading'] = True
     threading.Thread(target=load, args=(loaded, new), daemon=True).start()
     got.update(active=new, path=new_path, backup=None,
-               places={k: '%s:%06X' % (new, f & 0xFFFFFF) for k, f in w.place_fid.items()})
+               places={k: '%s:%06X' % (new, f & 0xFFFFFF) for k, f in w.place_fid.items()},
+               things={k: '%s:%06X' % (new, f & 0xFFFFFF) for k, f in (getattr(w, 'made', None) or {}).items()
+                       if k.startswith('+') and not k.startswith(('+C', '+R'))})
     return got
 
 
@@ -1487,6 +1493,12 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == '/api/plugin/contents':     # (reads the saved file only: a big plugin takes seconds, so not
                 gd = GD                               # under the editing lock; a load in between = ask again)
                 got = plugin_contents()
+                if GD is not gd:
+                    return self.send({'error': 'Still loading the game.'}, code=503)
+                return self.send(got)
+            if u.path == '/api/plugin/cell':         # (one cell's own things in the saved plugin: the same, unlocked)
+                gd = GD
+                got = plugin_cell(q['cell'])
                 if GD is not gd:
                     return self.send({'error': 'Still loading the game.'}, code=503)
                 return self.send(got)

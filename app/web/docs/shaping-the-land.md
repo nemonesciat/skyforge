@@ -4,7 +4,7 @@ Open an outside cell, then the **Ground** card (toolbar, or **World › Ground b
 
 - **Raise / Lower** (Ctrl: the other way), **Smooth**, **Flatten** (to where the stroke began).
 - **Ramp**: click where it starts, click where it ends.
-- **Paint** with Skyrim's landscape textures (Shift+click takes the one under the brush). **Tint** colours the
+- **Paint** with Skyrim's landscape textures (the eyedropper beside the texture, or Shift+click, takes the one under the brush; right-click › Take the texture here too). **Tint** colours the
   ground.
 - **Scatter** places records along the stroke. **What grows here** fills the list with the trees, plants and rocks
   round you, as often as they grow there. Or set **Like** to a region (see below; **This region** is the one the

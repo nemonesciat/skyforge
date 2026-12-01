@@ -320,7 +320,9 @@ function visibleGroups(except){
 }
 
 // (locked kinds can't be clicked in the view: they're picked from the Objects list instead)
-function pickable(except){ return visibleGroups(except).filter(g => !(W.locked && W.locked.has(thingKind(g.userData.thing)))); }
+// (View › Select only my plugin's things: what the active plugin places or changes, saved ('mine') or not (a state))
+function thingMine(t){ return !!(t && (t.mine || t.state === 'new' || t.state === 'moved' || t.state === 'removed')); }
+function pickable(except){ return visibleGroups(except).filter(g => !(W.locked && W.locked.has(thingKind(g.userData.thing))) && (!W.mineOnly || thingMine(g.userData.thing))); }
 function hitThing(e, except){
   const r = ray(e), lands = W.lands ? [...W.lands] : [];
   const hit = r.intersectObjects(pickable(except).concat(lands), true)[0];
@@ -546,7 +548,8 @@ function boxSelect(x0, y0, x1, y1, how){
   if (how === 'add') keys = was.concat(inBox.filter(k => !was.includes(k)));
   if (how === 'take'){ const out = new Set(inBox); keys = was.filter(k => !out.has(k)); }
   if (W.onNote){
-    if (!inBox.length) W.onNote('Nothing you can see inside the box' + (W.locked && W.locked.size ? ' (some kinds are locked against clicks: see the View tab).' : '.'));
+    if (!inBox.length) W.onNote('Nothing you can see inside the box' + (W.mineOnly ? ' (only your plugin\'s things can be picked now: P switches that off).'
+      : W.locked && W.locked.size ? ' (some kinds are locked against clicks: see the View tab).' : '.'));
     else if (hid && how !== 'take') W.onNote(`${inBox.length} selected. ${hid} more behind other things were left: a box takes what you can see.`);
   }
   if (!inBox.length && how) return;

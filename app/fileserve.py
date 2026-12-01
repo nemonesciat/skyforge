@@ -233,6 +233,41 @@ _CONTENT_ROWS = 300         # rows a kind shows at most (the rest are counted)
 _CELL_GROUPS = (tes4.G_CELL_CHILDREN, tes4.G_CELL_PERSISTENT, tes4.G_CELL_TEMPORARY, tes4.G_CELL_VWD)
 
 
+def plugin_cell(cell_key, limit=600):
+    """The saved active plugin's own things in one cell (Changes › In the plugin, a cell opened: a tester, 30 Nov 2026:
+    "how do I see the objects that I added or changed"): [{key, label, sub, go}], placed first."""
+    if not S.ACTIVE or S.ACTIVE.lower() not in S.GD.names:
+        return {'rows': []}
+    ai = S.GD.names.index(S.ACTIVE.lower())
+    p = S.GD.plugins[ai]
+    cell = S.GD.from_key(cell_key)
+    rows = []
+    for rec, path in p.walk():
+        if rec.tag not in gamedata.REF_TYPES or rec.tag == 'NAVM':
+            continue
+        label = next((lab for gt, lab, _o in reversed(path) if gt in S._CELL_GROUPS), None)
+        if label is None or S.GD.to_global(ai, label) != cell:
+            continue
+        fid = S.GD.to_global(ai, rec.formid)
+        f = p.fields(rec)
+        what = 'placed' if fid >> 24 == ai else 'changed'
+        if rec.flags & 0x20:
+            what = 'removed'
+        elif what == 'changed' and rec.flags & 0x800:
+            d = f.get('DATA')
+            if d and len(d) >= 12 and struct.unpack_from('<f', d, 8)[0] <= -29999:
+                what = 'removed'            # (sunk out of sight and disabled: how Skyforge removes one)
+        name = edid = ''
+        if 'NAME' in f and len(f['NAME']) >= 4:
+            base = S.GD.to_global(ai, struct.unpack_from('<I', f['NAME'])[0])
+            if base in S.GD.forms:
+                _t, edid, name, _m = S.GD.describe(base)
+        rows.append({'key': S.GD.key(fid), 'label': name or edid or S.GD.key(fid), 'sub': what + (' · ' + edid if edid and name else ''),
+                     'go': {'kind': 'thing', 'key': S.GD.key(fid), 'cell': cell_key}, '_o': ('placed', 'changed', 'removed').index(what)})
+    rows.sort(key=lambda r: (r.pop('_o'), r['label'].lower()))
+    return {'rows': rows[:limit], 'more': max(0, len(rows) - limit), 'n': len(rows)}
+
+
 def plugin_contents():
     """What the active plugin holds as saved (the Changes panel's "In the plugin"), read from the file through GD,
     not from the edits: its worldspaces, its cells with what each holds (things placed, changed, removed, ground,

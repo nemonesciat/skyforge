@@ -750,9 +750,11 @@ async function save(){
     body = {name};
   }
   await busy('Saving', async () => {
+    const was = S.state && S.state.active;
     const r = await post('/api/save', body);
     if (r.error){ fail('Not saved: ' + r.error); return; }
     S.lastSave = r;
+    if (typeof groupsRemap === 'function') groupsRemap(was, r.active, r.things || {});
     toast('Saved ' + r.active + ': ' + r.changed + ' changed, ' + r.new + ' new' + (r.facegen ? ', ' + r.facegen + (r.facegen === 1 ? ' face' : ' faces') + ' made' : '') +
       (r.backup ? '. The previous copy is in backups' : '') +
       (r.mo2 ? `. In MO2 it's the mod "${r.mo2.mod}", switched on in ${r.mo2.profile}` : ''), 'ok', r.mo2 ? 9000 : 4000);
@@ -806,9 +808,11 @@ async function saveAs(){
   const name = await askText('Save As', 'New plugin name', base, S.state.active ? S.state.active + ' stays as it was; the new file has it and your edits, and becomes the active file.' : 'End it in .esl for a light plugin.');
   if (!name) return;
   await busy('Saving', async () => {
+    const was = S.state && S.state.active;
     const r = await post('/api/save', {as: true, name});
     if (r.error){ fail('Not saved: ' + r.error); return; }
     S.lastSave = r;
+    if (typeof groupsRemap === 'function') groupsRemap(was, r.active, r.things || {});
     const n = (r.scripts_copied || []).length;
     toast('Saved as ' + r.active + (n ? ` (${n} script file${n === 1 ? '' : 's'} copied beside it)` : '') +
       (r.mo2 ? `. In MO2 it's the mod "${r.mo2.mod}", switched on in ${r.mo2.profile}` : ''), 'ok', r.mo2 ? 9000 : 4000);

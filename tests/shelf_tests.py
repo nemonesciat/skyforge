@@ -120,3 +120,42 @@ def test_shelf_index_failure_said():
     finally:
         server.GD = keep
         shelfserve._IX.update(gd=None, state='none')
+
+
+def test_plugin_cell_and_mine():
+    """A saved plugin's own things in a cell (Changes › In the plugin, a cell opened), and the same things marked
+    'mine' in the Render Window's list (Select only my plugin's things); Save's map of new keys to saved ones."""
+    import edits
+    import espwrite
+    import gamedata
+    import home
+    import server
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    keep = home.BACKUPS, server.GD, server.ED, server.ACTIVE
+    home.BACKUPS = os.path.join(out, 'backups')
+    g = gamedata.GameData(plugins=['Skyrim.esm'])
+    try:
+        ed = edits.Edits()
+        made = []
+        for x in (0, 60):
+            k = ed.new_key()
+            made.append(k)
+            ed.apply('Place', {k: {'base': 'Skyrim.esm:0B9E00', 'cell': 'Skyrim.esm:0165A8', 'p': [x, 0, 64, 0, 0, 0], 's': 1.0}})
+        w = espwrite.Writer(g, ed, 'CellTest.esp', out)
+        w.write()
+        assert set(made) <= set(w.made), 'Save knows what each new thing became'
+        for p in g.plugins:
+            p.close()
+        g2 = gamedata.GameData(plugins=['Skyrim.esm', os.path.join(out, 'CellTest.esp')])
+        server.GD, server.ED, server.ACTIVE = g2, edits.Edits(), 'CellTest.esp'
+        r = server.plugin_cell('Skyrim.esm:0165A8')
+        assert r['n'] == 2 and all(x['sub'].startswith('placed') and x['label'] == 'Chair' for x in r['rows']), r
+        assert all(x['go']['kind'] == 'thing' and x['key'].startswith('CellTest.esp:') for x in r['rows'])
+        things = server.cell_things(g2.from_key('Skyrim.esm:0165A8'))
+        mine = [t['key'] for t in things if t.get('mine')]
+        assert sorted(mine) == sorted(x['key'] for x in r['rows']), (mine, r['rows'])
+        assert len(things) > 300 and len(mine) == 2, 'only the plugin\'s own are mine'
+        for p in g2.plugins:
+            p.close()
+    finally:
+        home.BACKUPS, server.GD, server.ED, server.ACTIVE = keep

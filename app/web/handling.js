@@ -311,6 +311,20 @@ async function settleEach(){
 const GROUPS = {opening: false};
 function groupsKey(){ return 'skyforge-groups:' + ((S.state && S.state.active) || 'none'); }
 function groupsAll(){ try { return JSON.parse(localStorage.getItem(groupsKey())) || []; } catch (e) { return []; } }
+// (after Save: a thing placed since the last one has a lasting key now; groups kept under the old keys (and, for a
+// first Save, under no plugin's name) follow it. map: {'+0008F8': 'MyMod.esp:0008F8'})
+function groupsRemap(oldActive, newActive, map){
+  const from = 'skyforge-groups:' + (oldActive || 'none'), to = 'skyforge-groups:' + (newActive || 'none');
+  let all; try { all = JSON.parse(localStorage.getItem(from)) || []; } catch (e) { all = []; }
+  if (!all.length) return;
+  // (Save As: the plugin's own things are keyed by its new name too)
+  const ren = k => map[k] || (oldActive && newActive && oldActive !== newActive && k.toLowerCase().startsWith(oldActive.toLowerCase() + ':')
+    ? newActive + k.slice(oldActive.length) : k);
+  const out = all.map(g => Object.assign({}, g, {keys: g.keys.map(ren).filter(k => !k.startsWith('+') || k.startsWith('+C'))}))
+    .filter(g => g.keys.length > 1);
+  localStorage.setItem(to, JSON.stringify(out));
+  if (from !== to) localStorage.removeItem(from);
+}
 function groupsOf(keys){ return groupsAll().filter(g => g.keys.some(k => keys.includes(k))); }
 function groupSel(){
   const keys = W.sel.map(g => g.userData.thing.key);
@@ -408,3 +422,34 @@ addEventListener('keydown', e => {
   };
 })();
 (function initLocal(){ if (W.gizmo) setLocalAxes(HP.local); else setTimeout(initLocal, 200); })();
+
+
+// ---------- Select only my plugin's things (a tester, 30 Nov 2026: "a toggle select of only objects that we added or
+// changed on plugin so it won't touch any objects that are not on plugin data") ----------
+// P, View › Select only my plugin's things, right-click › Select. Clicks and box selection then pick only what the
+// active plugin places or changes (saved or not); the rest stays drawn, and can't be picked or moved by accident.
+function setMineOnly(on){
+  W.mineOnly = !!on; HP.mineOnly = W.mineOnly; hpSave();
+  const st = $('status');
+  let el = $('st-mine');
+  if (!el && st){ el = document.createElement('span'); el.id = 'st-mine'; el.style.color = 'var(--accent)'; st.insertBefore(el, st.firstChild); }
+  if (el){ el.textContent = W.mineOnly ? "Selecting only your plugin's things (P)" : ''; el.title = "P or View › Select only my plugin's things switches it off"; }
+  if (W.mineOnly && W.sel.length){ const keep = W.sel.filter(g => thingMine(g.userData.thing)).map(g => g.userData.thing.key); select(keep); }
+}
+(() => {
+  const view = MENUS.find(m => m[0] === 'View');
+  if (view) view[1].push({label: "Select only my plugin's things", key: 'P', checked: () => !!W.mineOnly, run: () => setMineOnly(!W.mineOnly)});
+  const _entries = viewEntries;
+  viewEntries = (key, point) => {
+    const E = _entries(key, point);
+    E.push({label: "Select only my plugin's things", icon: 'lock', group: 'Select', key: 'P', checked: !!W.mineOnly, run: () => setMineOnly(!W.mineOnly)});
+    return E;
+  };
+  const sheet = typeof KEY_SHEET !== 'undefined' && KEY_SHEET.find(g => g[0] === 'Selecting and moving');
+  if (sheet) sheet[1].push(['P', "Select only your plugin's things (placed or changed)"]);
+  addEventListener('keydown', e => {
+    if (typing(e) || document.querySelector('.dlg-back') || CM.el || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    if ((e.key || '').toLowerCase() === 'p'){ e.preventDefault(); setMineOnly(!W.mineOnly); toast(W.mineOnly ? "Selecting only your plugin's things" : 'Selecting everything'); }
+  });
+  if (HP.mineOnly) setTimeout(() => setMineOnly(true), 0);
+})();

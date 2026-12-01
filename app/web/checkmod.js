@@ -62,12 +62,13 @@ function cmmDraw(){
 // a row clicked: its record, the thing in its place (selected and looked at), or the place
 async function cmmGo(go){
   if (!go) return;
-  if (go.kind === 'record'){ openPanel('record'); return showRecord(go.key); }
+  // (the record shown; its tab brought forward only when that hides no list being worked down: frame.js)
+  if (go.kind === 'record'){ if (!sideOf('record')) openPanel('record'); return showRecord(go.key); }
   if (go.kind === 'place') return openCellView(go.key);
   if (go.kind === 'thing'){
     if (go.cell && S.openCell !== go.cell && !(typeof OUT !== 'undefined' && OUT.world && W.byKey.has(go.key))) await openCellView(go.cell);
     if (W.byKey.has(go.key)){ select([go.key]); focusSel(); }
-    else { openPanel('record'); showRecord(go.key); }
+    else { if (!sideOf('record')) openPanel('record'); showRecord(go.key); }
   }
 }
 

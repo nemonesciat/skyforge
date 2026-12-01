@@ -907,6 +907,22 @@ function showWelcome(force){
   for (const b of w.querySelectorAll('[data-take]')) b.onclick = () => pressing(b, () => recoveryTake(b.closest('[data-rid]').dataset.rid, b.dataset.take === '1'));
 }
 
+// ---------- Reset all settings (Preferences; a tester, 1 Dec 2026: deleting the folder left the window's settings) ----------
+// The window's settings live in this browser's storage for Skyforge's address, Skyforge's own in skyforge_settings.json:
+// both set back (the file moved into backups, not deleted). Named groups are work, not settings: kept.
+async function resetAllSettings(){
+  const go = await ask('Reset all settings',
+    'This window\'s layout, theme, text size, snapping and recent lists, and Skyforge\'s own settings (the game folder, ' +
+    'Mod Organizer 2 profile, Play options and what was loaded last) go back to how they were the first time. ' +
+    'Your plugins, backups, work in progress, groups and what was learnt from the game are kept; the old settings file ' +
+    'is kept in backups. The page starts again.', 'Reset them', 'Keep them');
+  if (!go) return;
+  const r = await post('/api/settings/reset', {});
+  if (r.error){ fail(r.error); return; }
+  for (const k of Object.keys(localStorage)) if (!k.startsWith('skyforge-groups:')) localStorage.removeItem(k);
+  location.reload();
+}
+
 // ---------- Preferences ----------
 // (rows other scripts add: {html: () => '<span class="lab">…</span>…', wire: box => {}}, drawn after the rest)
 const PREF_ROWS = [];
@@ -927,6 +943,7 @@ async function preferences(){
     (typeof AS !== 'undefined' ? `<span class="lab">Auto-save</span><div class="pf-r" title="Unsaved changes are always kept in a recovery copy as you work. This also saves the plugin itself, as File › Save does (the previous copy kept in backups), once you've left it alone for a moment"><label><input type="checkbox" id="pf-auto" ${AS.on ? 'checked' : ''}> Save the plugin every</label>` +
       `<select id="pf-auto-every" ${AS.on ? '' : 'disabled'}>${[5, 10, 15, 30].map(m => `<option value="${m}" ${AS.every === m ? 'selected' : ''}>${m} minutes</option>`).join('')}</select></div>` : '') +
     PREF_ROWS.map(r => r.html()).join('') +
+    `<span class="lab">Start afresh</span><div class="pf-r"><button id="pf-reset" title="Everything Skyforge remembers set back to how it was the first time: this window's layout, theme, text size, snapping and recents, and Skyforge's own settings (game folder, Mod Organizer 2 profile, Play options, what was loaded last). Your plugins, backups, work in progress, groups and what was learnt from the game are kept">Reset all settings…</button></div>` +
     `</div>`;
   for (const r of PREF_ROWS) r.wire(box);
   for (const b of box.querySelectorAll('.sw')) b.onclick = () => {
@@ -942,6 +959,7 @@ async function preferences(){
     box.querySelector('#pf-auto').onchange = e => { autosaveSet(e.target.checked); box.querySelector('#pf-auto-every').disabled = !e.target.checked; };
     box.querySelector('#pf-auto-every').onchange = e => autosaveSet(undefined, e.target.value);
   }
+  box.querySelector('#pf-reset').onclick = resetAllSettings;
   box.querySelector('#pf-mouse').value = HP.mouse;
   box.querySelector('#pf-mouse').onchange = e => { HP.mouse = e.target.value; hpSave(); };
   box.querySelector('#pf-speed').oninput = e => { HP.speed = W.speed = +e.target.value; hpSave(); box.querySelector('#pf-speed-v').textContent = e.target.value + '×'; };

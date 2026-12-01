@@ -1,0 +1,18 @@
+[b]Skyforge 0.11.0-test18[/b]
+
+[b]Fixed[/b]
+[list]
+[*][b]Play here starts at the spot again[/b] (since test15 it stopped at the title screen).
+[*][b]Play with a Mod Organizer 2 profile[/b] goes through MO2 itself, the same as MO2's Run button: Steam, SKSE and your mods load as they do from MO2. Close MO2 first. Everything Play here adds is put back afterwards.
+[*][b]Play waits for Steam[/b]: started without it, Skyrim went through Steam's launcher without your mods.
+[*][b]Missing buildings are back[/b] in the Render Window (Whiterun's guard house and 15 other game meshes; the view only, never a plugin). Siege barricades show too.
+[*]Places Skyforge makes get an arrival marker: [b]coc[/b] no longer drops you under the floor.
+[*]New house copies one set of a home's upgrades; Open a place right after a Save keeps the place you chose.
+[/list]
+
+[b]New[/b]
+[list]
+[*][b]Preferences › Reset all settings[/b]: a clean start, your plugins and work kept.
+[/list]
+
+Keep backups of plugins you care about.

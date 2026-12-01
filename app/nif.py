@@ -12,6 +12,7 @@ What changed since New Vegas:
   16-bit triangles. A skinned SE shape keeps its vertices in its NiSkinPartition instead (data size 0).
 - Textures come from BSLightingShaderProperty (a texture set: diffuse, normal, glow/skin, height, environment,
   environment mask, multilayer, specular) or BSEffectShaderProperty (one source texture)."""
+import math
 import struct
 
 VERSION = 0x14020007
@@ -531,7 +532,13 @@ def mesh_from_nif(data, max_verts=200000, placed=True):
             return
         seen.add(i)
         b = nif.block(i)
-        if not b or b['flags'] & APP_CULLED:
+        if not b:
+            return
+        # (a damage stage is stored hidden, every one: the game shows the stage the object is in. The first is the
+        # whole, undamaged thing, so it's drawn; the later, broken ones aren't. Skipped as hidden, the siege barricade
+        # StockadeBarricade01 had nothing in the view, 1 Dec 2026)
+        first_stage = nif.types[i] == 'BSDamageStage' and b.get('name', '').endswith('0')
+        if b['flags'] & APP_CULLED and not first_stage:
             return
         lR, lt, ls = b['R'], b['t'], b['s']
         if i == 0 and placed:
@@ -624,6 +631,14 @@ def mesh_from_nif(data, max_verts=200000, placed=True):
                 place(c, *world[i])
         place(0, I3, [0.0, 0.0, 0.0], 1.0)
         visit(0, I3, [0.0, 0.0, 0.0], 1.0)
+    # (numbers that aren't numbers: some of the game's meshes hold half-float texture coordinates that read as NaN or
+    # -Infinity (Whiterun's guard house WRGuardHouse01, WRScafGuardTowerLarge01). The game shrugs them off; JSON can't
+    # carry them, the page refused the whole mesh and the building was left out of the view (a tester, 1 Dec 2026))
+    for s in shapes:
+        for k in ('p', 'uv', 'c', 'a'):
+            v = s.get(k)
+            if v and not all(math.isfinite(x) for x in v):
+                s[k] = [x if math.isfinite(x) else 0.0 for x in v]
     return shapes
 
 

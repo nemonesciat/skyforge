@@ -46,6 +46,7 @@ def _made_up(out, cmd_args):
     _put(out, 'MO2/profiles/P/settings.ini', '[General]\nLocalSaves=false\nLocalSettings=false\n')
     _put(out, 'AppData/Skyrim Special Edition/plugins.txt', '*RealOne.esp\n')
     _put(out, 'Docs/My Games/Skyrim Special Edition/SkyrimCustom.ini', '[Display]\nfGamma=1.0\n')
+    _put(out, 'Docs/My Games/Skyrim Special Edition/Skyrim.ini', '[Display]\nfShadow=2.0\n')
     return game, data, inst
 
 
@@ -75,11 +76,11 @@ def test_vfs_links_and_executables():
         assert files['plugins.txt'].endswith(os.path.join('P', 'plugins.txt')) and 'loadorder.txt' in files
         assert not [d for s, d, f, isdir in L if 'My Games' in d], 'no INIs: the profile keeps none of its own'
         mine = _put(out, 'mine/plugins.txt', '*x\n')
-        ini = _put(out, 'mine/SkyrimCustom.ini', '[General]\n')
+        ini = _put(out, 'mine/Skyrim.ini', '[General]\n')
         L2 = vfsplay.links(lo, data, la, mg, [(ini, os.path.join(data, 'z.esp'))], mine, ini)
         f2 = {d: s for s, d, f, isdir in L2 if not isdir}
         assert f2[os.path.join(la, 'Skyrim Special Edition', 'plugins.txt')] == mine
-        assert f2[os.path.join(mg, 'SkyrimCustom.ini')] == ini and f2[os.path.join(data, 'z.esp')] == ini
+        assert f2[os.path.join(mg, 'Skyrim.ini')] == ini and f2[os.path.join(data, 'z.esp')] == ini
         _put(out, 'MO2/profiles/P/settings.ini', '[General]\nLocalSaves=true\nLocalSettings=true\n')
         _put(out, 'MO2/profiles/P/skyrim.ini', '[General]\n')
         L3 = vfsplay.links(lo, data, la, mg)
@@ -116,7 +117,7 @@ def test_play_here_through_mo2_layers():
     docs = os.path.join(out, 'Docs')
     mg = os.path.join(docs, 'My Games', 'Skyrim Special Edition')
     args = ('/c dir /b /s "%s" > "%s" & type "%s\\meshes\\a.nif" >> "%s" & echo. >> "%s" & '
-            'type "%s\\Skyrim Special Edition\\plugins.txt" >> "%s" & type "%s\\SkyrimCustom.ini" >> "%s" & '
+            'type "%s\\Skyrim Special Edition\\plugins.txt" >> "%s" & type "%s\\Skyrim.ini" >> "%s" & '
             'echo made> "%s\\made.txt"') % (data, seen, data, seen, seen, la, seen, mg, seen, data)
     lo = mo2.Loadout(mo2.Instance(inst), 'P')
     lo.data_dir = data
@@ -144,11 +145,12 @@ def test_play_here_through_mo2_layers():
         lines = [ln.strip() for ln in text.splitlines()]
         assert '*ModA.esp' in lines and '*Skyforge Play.esp' in lines
         assert lines.index('*Skyforge Play.esp') > lines.index('*ModA.esp')
-        assert 'sStartingCell=WhiterunBreezehome' in text and 'fGamma=1.0' in text, text
+        assert 'sStartingCell=WhiterunBreezehome' in text and 'fShadow=2.0' in text, text
         assert os.path.isfile(os.path.join(inst, 'overwrite', 'made.txt'))
         assert sorted(os.listdir(data)) == ['Skyrim.esm', 'meshes']
         assert open(os.path.join(la, 'Skyrim Special Edition', 'plugins.txt')).read() == '*RealOne.esp\n'
         assert open(os.path.join(mg, 'SkyrimCustom.ini')).read() == '[Display]\nfGamma=1.0\n'
+        assert open(os.path.join(mg, 'Skyrim.ini')).read() == '[Display]\nfShadow=2.0\n', 'the real Skyrim.ini untouched'
     finally:
         for p in gd.plugins:
             p.close()
@@ -190,3 +192,87 @@ def test_play_needs_steam_running():
             os.environ['SKYFORGE_EDITION'] = ed
     assert 'need_steam(' in inspect.getsource(playtest.start_vfs) and 'need_steam(' in inspect.getsource(playtest.start)
     assert 'steam.exe' in vfsplay.NOT_GAME and vfsplay._is_game(os.getpid())
+
+
+@quiet_pc
+def test_play_here_through_mo2_itself():
+    """Play here with an MO2 profile goes through MO2's own start (`ModOrganizer.exe -i <instance> -p <profile> run -e
+    <executable>`, MO2 2.5's command line): the play plugin is laid in the instance's overwrite, the profile's
+    plugins.txt and loadorder.txt get the active file and the play plugin switched on, sStartingCell goes into the INI
+    the profile hands the game; everything is written down first and put back byte for byte afterwards (overwrite
+    itself kept). Refused, saying why, while MO2 is open or when the plugin's mod is switched off. A made-up instance;
+    nothing is started (the start is caught)."""
+    import edits
+    import gamedata
+    import home
+    import mo2
+    import playtest
+    import vfsplay
+    out = tempfile.mkdtemp(prefix='skyforge-mo2run-')
+    game, data, inst = _made_up(out, '')
+    la, docs = os.path.join(out, 'AppData'), os.path.join(out, 'Docs')
+    mg = os.path.join(docs, 'My Games', 'Skyrim Special Edition')
+    lo = mo2.Loadout(mo2.Instance(inst), 'P')
+    exe = vfsplay.executables(lo.instance)[0]
+    prog = _put(out, 'MO2prog/ModOrganizer.exe', 'MZ')
+    started = []
+    keep = (playtest.mo2_program, playtest.subprocess.Popen, playtest._watch_mo2, home.HOME,
+            {k: os.environ.get(k) for k in ('SKYFORGE_DOCUMENTS', 'SKYFORGE_LOCALAPPDATA', 'SKYFORGE_EDITION')})
+    playtest.mo2_program = lambda instance: prog
+    playtest.subprocess.Popen = lambda cmd, **kw: started.append(cmd)
+    playtest._watch_mo2 = lambda: None
+    home.HOME = os.path.join(out, 'home')
+    os.environ.update(SKYFORGE_DOCUMENTS=docs, SKYFORGE_LOCALAPPDATA=la, SKYFORGE_EDITION='steam')
+    playtest.RESTORE, keep_restore = os.path.join(out, 'home', 'play-restore.json'), playtest.RESTORE
+    os.makedirs(os.path.join(out, 'home'), exist_ok=True)
+    _put(out, 'Docs/My Games/Skyrim Special Edition/Skyrim.ini', '[Display]\nfGamma=1.0\n')
+    before = {p: open(p, 'rb').read() for p in (os.path.join(inst, 'profiles', 'P', 'plugins.txt'),
+                                                os.path.join(inst, 'profiles', 'P', 'loadorder.txt'),
+                                                os.path.join(mg, 'Skyrim.ini'), os.path.join(mg, 'SkyrimCustom.ini'))}
+    gd = gamedata.GameData(plugins=['Skyrim.esm', 'Update.esm'])
+    try:
+        cell = next(c for c in gd.interiors if gd.edid(c) == 'WhiterunBreezehome')
+        active = os.path.join(inst, 'mods', 'ModA', 'ModA.esp')
+        got = playtest.start_mo2(gd, data, lo, exe, 'ModA.esp', active, 'here', cell, [0.0, 0.0, 64.0, 0.0], None,
+                                 {}, edits.Edits())
+        assert started == [[prog, '-i', 'MO2', '-p', 'P', 'run', '-e', 'Look']], started
+        assert 'Mod Organizer 2' in got['via']
+        over = os.path.join(inst, 'overwrite')
+        assert os.path.isfile(os.path.join(over, 'Skyforge Play.esp'))
+        pl = open(os.path.join(inst, 'profiles', 'P', 'plugins.txt'), encoding='utf-8').read().splitlines()
+        assert pl == ['*ModA.esp', '*Skyforge Play.esp'], pl
+        lo2 = open(os.path.join(inst, 'profiles', 'P', 'loadorder.txt'), encoding='utf-8').read().splitlines()
+        assert lo2 == ['ModA.esp', 'Skyforge Play.esp'], lo2
+        ini = open(os.path.join(mg, 'Skyrim.ini'), encoding='latin-1').read()
+        assert 'sStartingCell=WhiterunBreezehome' in ini and 'fGamma=1.0' in ini, ini
+        assert os.path.isfile(playtest.RESTORE)
+        playtest.restore()
+        for p, b in before.items():
+            assert open(p, 'rb').read() == b, p
+        assert os.path.isdir(over) and not os.listdir(over), os.listdir(over)
+        # (refused while MO2 is open, and when the plugin's mod is switched off)
+        mo2.mo2_running = lambda: True
+        try:
+            playtest.start_mo2(gd, data, lo, exe, None, None, 'here', cell, [0.0, 0.0, 64.0, 0.0], None, {}, None)
+            raise AssertionError('started with MO2 open')
+        except playtest.CantPlay as e:
+            assert 'Mod Organizer 2 is open' in str(e)
+        mo2.mo2_running = lambda: False
+        off = _put(out, 'MO2/mods/Off/Off.esp', 'esp')
+        try:
+            playtest.start_mo2(gd, data, lo, exe, 'Off.esp', off, 'here', cell, [0.0, 0.0, 64.0, 0.0], None, {}, None)
+            raise AssertionError('started without the plugin')
+        except playtest.CantPlay as e:
+            assert "isn't switched on" in str(e)
+        assert not started[1:] and not os.path.exists(playtest.RESTORE)
+    finally:
+        for p in gd.plugins:
+            p.close()
+        playtest.mo2_program, playtest.subprocess.Popen, playtest._watch_mo2, home.HOME, env = keep
+        playtest.RESTORE = keep_restore
+        playtest.STATE.update(running=False, phase='')
+        for k, v in env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v

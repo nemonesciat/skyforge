@@ -263,6 +263,19 @@ def _settings():
         return {}
 
 
+def settings_reset(body=None):
+    """Preferences › Reset all settings (a tester asked how, 1 Dec 2026): skyforge_settings.json (game folder, MO2
+    profile, Play options, what was loaded last, recent places) moved into backups as 'settings <date time>.json', never
+    deleted, so Skyforge starts with its defaults next time; what's loaded now stays loaded. Plugins, backups, work in
+    progress and what was learnt from the game (cache) are kept. {moved: where it went, or None when there was none}."""
+    if not os.path.isfile(home.SETTINGS):
+        return {'moved': None}
+    os.makedirs(home.BACKUPS, exist_ok=True)
+    dest = os.path.join(home.BACKUPS, 'settings %s.json' % time.strftime('%Y-%m-%d %H%M%S'))
+    home.replace(home.SETTINGS, dest)
+    return {'moved': dest}
+
+
 def _saved_folders():
     """File › Data's extra folders as last listed (kept while another source is chosen): {list, write, on}."""
     f = _settings().get('folders')
@@ -1318,8 +1331,8 @@ def play_how():
         lo, exe = through
         if not exe:
             return {'how': None, 'say': 'Choose the program to start in Play options (%s has none set up).' % lo.title}
-        return {'how': 'mo2', 'say': 'Starts %s with %s: its mods laid over the game as MO2 does, MO2 itself not '
-                                     'needed.' % (exe['title'], lo.title)}
+        return {'how': 'mo2', 'say': 'Starts %s with %s, through Mod Organizer 2 itself (MO2 must be closed first; its '
+                                     'small window shows while you play).' % (exe['title'], lo.title)}
     d = gamedata.find_data_dir()
     if not d:
         return {'how': None, 'say': ''}
@@ -1370,7 +1383,7 @@ def play(body):
     with _lock:
         if through is not None:
             lo, exe = through
-            got = playtest.start_vfs(GD, data_dir, lo, exe, ACTIVE, plugin_path(ACTIVE) if ACTIVE else None,
+            got = playtest.start_mo2(GD, data_dir, lo, exe, ACTIVE, plugin_path(ACTIVE) if ACTIVE else None,
                                      body.get('mode', 'here'), cell, p, give, body.get('options'), ED if ED else None)
         else:
             got = playtest.start(GD, data_dir, ACTIVE, body.get('mode', 'here'), cell, p, give, body.get('options'),
@@ -1397,7 +1410,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def send(self, body, ctype='application/json', code=200, cache=False, headers=None):
         if not isinstance(body, (bytes, bytearray)):
-            body = json.dumps(body).encode()
+            try:
+                body = json.dumps(body, allow_nan=False).encode()
+            except ValueError:
+                # (NaN or Infinity somewhere: JSON has no such numbers and the page refuses the whole answer (a mesh
+                # with one NaN left a Whiterun building out of the view, 1 Dec 2026); sent as 0 instead)
+                body = json.dumps(_finite(body), allow_nan=False).encode()
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         for k, v in (headers or {}).items():
@@ -1870,6 +1888,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(state())
             if GD is None or STATE['loading']:
                 return self.send({'error': 'Still loading the game.'}, code=503)
+            if u.path == '/api/settings/reset':     # (Preferences › Reset all settings: the file moved to backups)
+                return self.send(settings_reset(body))
             if u.path == '/api/playwith':           # (Play options › Start with, remembered)
                 return self.send(play_with_set(body))
             if u.path == '/api/thumb':              # (a picture the page drew for the shelf, kept: no lock)
@@ -2027,6 +2047,17 @@ class Handler(BaseHTTPRequestHandler):
 
 
 RUNNING = os.path.join(home.HOME, 'skyforge_running.json')
+
+
+def _finite(v):
+    """v with every NaN / Infinity float made 0.0, for JSON (which has no such numbers)."""
+    if isinstance(v, float):
+        return v if math.isfinite(v) else 0.0
+    if isinstance(v, dict):
+        return {k: _finite(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_finite(x) for x in v]
+    return v
 
 
 def _error_answer(e):

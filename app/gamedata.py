@@ -18,6 +18,11 @@ OFFICIAL = ['Skyrim.esm', 'Update.esm', 'Dawnguard.esm', 'HearthFires.esm', 'Dra
 # (then the Creation Club content the game lists in Skyrim.ccc beside SkyrimSE.exe, in that order, those present)
 
 # Base record types that are drawn from a mesh (MODL)
+class NotLoaded(KeyError, ValueError):
+    """A form key of a plugin that isn't loaded: a KeyError (not found) that's also a ValueError, which is what the code
+    catching from_key's failures has always caught."""
+
+
 MODEL_TYPES = {'STAT', 'MSTT', 'FURN', 'CONT', 'DOOR', 'LIGH', 'MISC', 'ACTI', 'TACT', 'IDLM', 'BOOK', 'WEAP',
                'ARMO', 'ALCH', 'AMMO', 'KEYM', 'SCRL', 'SLGM', 'INGR', 'TREE', 'FLOR', 'GRAS', 'ADDN', 'ARTO',
                'HAZD', 'BPTD', 'MOVS', 'SCOL'}     # (SCOL: static collections, drawn by their MODL)
@@ -319,7 +324,13 @@ class GameData:
 
     def from_key(self, key):
         name, low = key.rsplit(':', 1)
-        return (self.names.index(name.lower()) << 24) | int(low, 16)
+        try:
+            i = self.names.index(name.lower())
+        except ValueError:
+            # (a key of a plugin that isn't loaded now (the page still showing a place from before File › Data): said
+            # in words, as a KeyError like any form not found, instead of "'x.esp' is not in list")
+            raise NotLoaded('%s (%s isn\'t loaded)' % (key, name)) from None
+        return (i << 24) | int(low, 16)
 
     def source(self, fid):
         """(plugin index, Record) of the winning record for a form, as the game would load it."""

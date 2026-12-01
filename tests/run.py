@@ -38,6 +38,8 @@ from house_tests import *          # noqa: E402,F401,F403  (New house: the game'
 from compat_tests import *         # noqa: E402,F401,F403  (other PCs, faked: OneDrive Documents, GOG/Epic, languages, locks)
 from shelf_tests import *          # noqa: E402,F401,F403  (the shelf: things to place by group, with pictures)
 from vfsplay_tests import *        # noqa: E402,F401,F403  (Play through an MO2 profile's layers, MO2 not needed)
+from settings_tests import *       # noqa: E402,F401,F403  (Preferences › Reset all settings)
+from mesh_reply_tests import *     # noqa: E402,F401,F403  (mesh replies always valid JSON: no NaN in them)
 from quietpc import quiet_pc       # noqa: E402  (what's running on this PC faked: MO2, Skyrim, Steam)
 from flow_tests import *           # noqa: E402,F401,F403  (the quest flow: steps to the CK's records, shipped scripts)
 
@@ -3917,9 +3919,10 @@ def test_archives_and_seq_as_the_game():
 
 
 def test_play_here_custom_ini():
-    """Play here's keys go in SkyrimCustom.ini (read after Skyrim.ini, its keys win), never Skyrim.ini: with none there,
-    the one made is taken away after; with the owner's own there, it comes back byte for byte (other lines and
-    non-English bytes kept). Made-up files in a temp folder only."""
+    """Play here's start cell goes in Skyrim.ini, as on 28 Nov 2026 when a new character started at the spot (from
+    SkyrimCustom.ini, 30 Nov - 1 Dec, the game stopped at the title screen every time): the owner's Skyrim.ini comes
+    back byte for byte (other lines and non-English bytes kept), SkyrimCustom.ini isn't touched. Made-up files in a
+    temp folder only."""
     import tempfile
     import home
     import playtest
@@ -3932,27 +3935,24 @@ def test_play_here_custom_ini():
         playtest.plugins_txt = lambda: os.path.join(out, 'plugins.txt')
         playtest.RESTORE = os.path.join(out, 'play-restore.json')
         home.BACKUPS = os.path.join(out, 'backups')
-        ini = b'[General]\r\nsLanguage=ENGLISH\r\n'
+        own = b'[Display]\r\nfGamma=1.1\r\n; caf\xe9\r\n[General]\r\nsLanguage=ENGLISH\r\nsStartingCell=Somewhere\r\nbFoo=1\r\n'
         with open(playtest.ini_path(), 'wb') as f:
-            f.write(ini)
-        custom = playtest.custom_ini_path()
-        # (none there: made, then taken away)
-        playtest._keep([], out, out)
-        playtest._set_ini({'sStartingCell': 'WhiterunBanneredMare'})
-        assert b'sStartingCell=WhiterunBanneredMare' in open(custom, 'rb').read()
-        assert open(playtest.ini_path(), 'rb').read() == ini, 'Skyrim.ini untouched'
-        playtest.restore()
-        assert not os.path.exists(custom) and open(playtest.ini_path(), 'rb').read() == ini
-        # (the owner's own: back byte for byte)
-        own = b'[Display]\r\nfGamma=1.1\r\n; caf\xe9\r\n[General]\r\nsStartingCell=Somewhere\r\nbFoo=1\r\n'
-        with open(custom, 'wb') as f:
             f.write(own)
+        custom = playtest.custom_ini_path()
         playtest._keep([], out, out)
         playtest._set_ini({'sStartingCell': 'Riverwood'})
-        now = open(custom, 'rb').read()
+        now = open(playtest.ini_path(), 'rb').read()
         assert b'sStartingCell=Riverwood' in now and b'Somewhere' not in now and b'caf\xe9' in now and b'bFoo=1' in now
+        assert not os.path.exists(custom), 'SkyrimCustom.ini not made'
         playtest.restore()
-        assert open(custom, 'rb').read() == own
+        assert open(playtest.ini_path(), 'rb').read() == own, 'Skyrim.ini back byte for byte'
+        # (no Skyrim.ini there at all: made for the game, then taken away)
+        os.remove(playtest.ini_path())
+        playtest._keep([], out, out)
+        playtest._set_ini({'sStartingCell': 'WhiterunBanneredMare'})
+        assert b'sStartingCell=WhiterunBanneredMare' in open(playtest.ini_path(), 'rb').read()
+        playtest.restore()
+        assert not os.path.exists(playtest.ini_path())
     finally:
         playtest.ini_path, playtest.plugins_txt, playtest.RESTORE, home.BACKUPS = keep
 

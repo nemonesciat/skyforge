@@ -44,10 +44,11 @@ def edition_folder(data_dir):
     return hostos.game_folder_name(data_dir)
 
 
-def links(lo, data_dir, local_appdata, my_games, extra_files=(), plugins_txt=None, custom_ini=None):
+def links(lo, data_dir, local_appdata, my_games, extra_files=(), plugins_txt=None, start_ini=None):
     """[(source, destination, flags, is_folder)] for a mo2.Loadout, in the order usvfs is given them (later wins).
-    extra_files: [(source file, destination)] laid on last (Play here's plugin); plugins_txt / custom_ini: files to
-    lay over the game's own instead of the profile's (Play here's copies)."""
+    extra_files: [(source file, destination)] laid on last (Play here's plugin); plugins_txt / start_ini: files to
+    lay over the game's own instead of the profile's (Play here's copies: start_ini is a Skyrim.ini with the start
+    cell, as the game takes sStartingCell only from Skyrim.ini, not SkyrimCustom.ini: 1 Dec 2026)."""
     import mo2
     out = []
     for name, folder in lo.layers():
@@ -68,12 +69,12 @@ def links(lo, data_dir, local_appdata, my_games, extra_files=(), plugins_txt=Non
             src = os.path.join(lo.folder, fn.lower())
             if not os.path.isfile(src):
                 src = os.path.join(lo.folder, fn)
-            if fn == 'SkyrimCustom.ini' and custom_ini:
-                src = custom_ini
+            if fn == 'Skyrim.ini' and start_ini:
+                src = start_ini
             if os.path.isfile(src):
                 out.append((src, os.path.join(my_games, fn), 0, False))
-    elif custom_ini:
-        out.append((custom_ini, os.path.join(my_games, 'SkyrimCustom.ini'), 0, False))
+    elif start_ini:
+        out.append((start_ini, os.path.join(my_games, 'Skyrim.ini'), 0, False))
     if str(settings.get('LocalSaves', 'false')).lower() == 'true':
         saves = os.path.join(lo.folder, 'saves')
         os.makedirs(saves, exist_ok=True)

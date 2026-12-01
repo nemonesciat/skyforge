@@ -113,7 +113,9 @@ function material(tex, alpha, double, shaded, glow, tint, urgent){
 // (tex: a texture to use instead of the mesh's own, for a race's skin)
 // (a request that fails is asked again, and if it never gets through it isn't remembered: that piece isn't left invisible for good)
 function askMesh(path, tries, urgent){
-  return asset('m:' + path, priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&path=' + encodeURIComponent(path), priority), urgent).catch(e => {
+  // (&f: the mesh reply's form; raised when what the server sends changes, so the browser's 10-minute copies of the
+  // old one aren't used: 2 = no NaN / Infinity, 1 Dec 2026, when a NaN in a mesh hid Whiterun's guard house)
+  return asset('m:' + path, priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&f=2&path=' + encodeURIComponent(path), priority), urgent).catch(e => {
     if (tries <= 1) throw e;
     return new Promise(r => setTimeout(r, 400)).then(() => askMesh(path, tries - 1, urgent));
   });

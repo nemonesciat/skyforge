@@ -85,6 +85,38 @@ for n in range(rounds):
             print(tag, deep)
             if any(x.startswith('toasts ') and len(x) > 7 for x in deep):
                 problems.append('%s: error toasts %s' % (tag, deep[-1]))
+            if n == 0:
+                # (what users see first: places opened and every thing in them drawn, none empty, no mesh request refused.
+                # 1 Dec 2026: Whiterun's guard house and 15 other buildings were missing from the view and no check looked)
+                view = b.js(W + '''const fails = [];
+                  const api0 = api; api = (path, pr) => api0(path, pr).catch(e => { if (path.startsWith('/api/mesh')) fails.push(decodeURIComponent(path).split('path=')[1] + ' ' + String(e.message || e).slice(-40)); throw e; });
+                  const empty = () => { const o = []; for (const g of W.byKey.values()){ const t = g.userData.thing; if (t.tree || t.box || t.marker || t.type === 'LIGH') continue; let c = 0; g.traverse(m => { if (m.isMesh && !m.userData.standin) c++; }); if (!c) o.push(t.base || t.key); } return o; };
+                  const out = {};
+                  const cell = async q => ((await get('/api/find?q=' + q + '&types=CELL&limit=5')).find(c => c.edid === q) || {}).key;
+                  for (const q of ['WhiterunDragonsreach', 'WhiterunBreezehome', 'WindhelmPalaceoftheKings']){
+                    const k = await cell(q); if (!k){ out[q] = 'not found'; continue; }
+                    await openCellView(k); await until(() => W.drawing && W.drawing.of > 20 && W.drawing.n >= W.drawing.of, 240); await wait(1500);
+                    out[q] = {things: W.byKey.size, empty: [...new Set(empty())]};
+                  }
+                  for (const [q, k, at] of [['Whiterun outside', 'Skyrim.esm:01A27F', [20330, -7300, -3300]], ['Riverwood', null, null], ['Solitude outside', null, null]]){
+                    let key = k;
+                    if (!key){ const hit = (await get('/api/find?q=' + q.split(' ')[0] + '&types=CELL&limit=10')).find(c => !/[a-z]+[A-Z]/.test(c.edid || '') || c.edid === q.split(' ')[0]); key = hit && hit.key; }
+                    if (!key){ out[q] = 'not found'; continue; }
+                    await openCellView(key, at ? {view: {p: at, yaw: Math.PI / 2, pitch: -0.1}} : undefined); await wait(30000);
+                    out[q] = {things: W.byKey.size, empty: [...new Set(empty())]};
+                  }
+                  out.fails = fails.slice(0, 10);
+                  return out;''', timeout=600)
+                print(tag, 'view', view)
+                for k, v in view.items():
+                    if k == 'fails':
+                        if v:
+                            problems.append('%s: mesh requests refused %s' % (tag, v))
+                    elif isinstance(v, dict):
+                        if v['empty']:
+                            problems.append('%s: %s drew things empty: %s' % (tag, k, v['empty'][:8]))
+                        if v['things'] < 30:
+                            problems.append('%s: %s drew only %d things' % (tag, k, v['things']))
         else:
             print(tag, got)
     except Exception as e:

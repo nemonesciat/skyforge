@@ -243,12 +243,13 @@ def _read(path):
 
 def _keep(paths_made, gdir, data_dir):
     """Write down what to put back before changing anything."""
-    # (SkyrimCustom.ini is what Play here changes now; Skyrim.ini is no longer touched, so not put back either: a
-    # change the player makes in the game's own settings meanwhile stays)
-    keep = {'custom': custom_ini_path(), 'plugins': plugins_txt(), 'made': paths_made}
+    # (Skyrim.ini is where the start cell goes: 28 Nov 2026 it started a new character at the spot from there; moved
+    # to SkyrimCustom.ini on 30 Nov after reading SkyrimSE.exe, every Play here stopped at the title screen (the owner,
+    # 1 Dec 2026): the game doesn't take sStartingCell from SkyrimCustom.ini. Backed up here, put back exactly)
+    keep = {'ini': ini_path(), 'plugins': plugins_txt(), 'made': paths_made}
     folder = os.path.join(home.BACKUPS, 'play')
     os.makedirs(folder, exist_ok=True)
-    for k in ('custom', 'plugins'):
+    for k in ('ini', 'plugins'):
         b = _read(keep[k])
         keep[k + '_had'] = b is not None
         if b is not None:
@@ -271,11 +272,20 @@ def restore():
         src = os.path.join(folder, k)
         if keep.get(k + '_had') and os.path.exists(src):
             shutil.copyfile(src, keep[k])
-        elif k == 'custom' and not keep.get(k + '_had') and os.path.exists(keep[k]):
+        elif k in ('custom', 'ini') and not keep.get(k + '_had') and os.path.exists(keep[k]):
             try:
                 os.remove(keep[k])                  # (there was none before: the one Play here made goes)
             except OSError:
                 pass
+    for f in keep.get('files', []):                  # (a start through MO2: the profile's lists, the INI it hands over)
+        try:
+            if f['had'] and os.path.exists(f['backup']):
+                shutil.copyfile(f['backup'], f['path'])
+            elif not f['had'] and os.path.exists(f['path']):
+                os.remove(f['path'])
+        except OSError:
+            pass
+    root = keep.get('root')
     for p in keep.get('made', []):
         try:
             if os.path.isdir(p):
@@ -284,6 +294,11 @@ def restore():
                 os.remove(p)
         except OSError:
             pass
+        if root:                                    # (folders made in MO2's overwrite for it, if now empty; never overwrite)
+            d = os.path.dirname(p)
+            while os.path.normcase(d).startswith(os.path.normcase(root) + os.sep) and os.path.isdir(d) and not os.listdir(d):
+                os.rmdir(d)
+                d = os.path.dirname(d)
     for p, old in keep.get('putback', []):          # (FaceGen the play plugin wrote over: Skyforge's own, from a Save)
         try:
             shutil.copy2(old, p)
@@ -300,15 +315,24 @@ def restore():
 def restore_if_left():
     """At start: a Play here left unfinished (Skyforge closed while the game ran) is tidied once the game's gone."""
     if os.path.exists(RESTORE) and not game_running():
+        try:
+            with open(RESTORE, encoding='utf-8') as f:
+                through_mo2 = json.load(f).get('mo2')
+        except (OSError, ValueError):
+            through_mo2 = False
+        import mo2
+        if through_mo2 and mo2.mo2_running():
+            return                                  # (MO2 still open would write its lists over what's put back)
         restore()
 
 
 # ---------- writing the start ----------
 
 def _set_ini(keys, path=None):
-    """[General] keys set (added when missing) in SkyrimCustom.ini, which the game reads after Skyrim.ini and lets
-    win over it, so the owner's own Skyrim.ini is never touched: {'sStartingCell': 'WhiterunBanneredMare', ...}."""
-    path = path or custom_ini_path()
+    """[General] keys set (added when missing) in Skyrim.ini, every other line kept byte for byte (the file is backed
+    up before and put back after the game): {'sStartingCell': 'WhiterunBanneredMare', ...}. Not SkyrimCustom.ini: the
+    game didn't start in the cell from there (see _keep)."""
+    path = path or ini_path()
     # (latin-1 reads any byte and writes it back the same: an existing file's other lines stay exactly as they were)
     lines = (_read(path) or b'').decode('latin-1').splitlines()
     low = {k.lower(): k for k in keys}
@@ -476,8 +500,10 @@ def start_vfs(gd, data_dir, lo, exe, active=None, active_path=None, mode='here',
     if keys:
         import mo2
         local = str(mo2.read_ini(os.path.join(lo.folder, 'settings.ini')).get('General', {}).get('LocalSettings', 'false')).lower() == 'true'
-        src = os.path.join(lo.folder, 'skyrimcustom.ini') if local else os.path.join(my_games, 'SkyrimCustom.ini')
-        custom = os.path.join(work, 'SkyrimCustom.ini')
+        # (a copy of the Skyrim.ini the profile hands the game, with the start cell: the game takes sStartingCell
+        # only from Skyrim.ini; from SkyrimCustom.ini it sat on the title screen, 1 Dec 2026)
+        src = hostos.ci_join(lo.folder, 'skyrim.ini') if local else os.path.join(my_games, 'Skyrim.ini')
+        custom = os.path.join(work, 'Skyrim.ini')
         if os.path.isfile(src):
             shutil.copy2(src, custom)
         _set_ini(keys, custom)
@@ -523,6 +549,168 @@ def start_vfs(gd, data_dir, lo, exe, active=None, active_path=None, mode='here',
             'saved': bool(options.get('save')) and mode == 'here', 'unsaved': bool(unsaved), 'console': console,
             'laid': None}
 
+
+# ---------- Play through an MO2 profile: MO2's own start ----------
+# (the owner, 1 Dec 2026: "just make it work. work CORRECTLY". Skyforge's own imitation of MO2's layers (start_vfs)
+# had never been run with Skyrim and hung on the title screen; MO2 2.5's command line starts a program of an instance
+# and profile itself: `ModOrganizer.exe -i <instance> -p <profile> run -e <executable>`, the same start as MO2's Run
+# button, so Steam, SKSE and the layers are MO2's own. What Play here adds goes where MO2 lays it: the play plugin
+# (and its SEQ, voices, FaceGen) into the instance's overwrite folder, which is always on top; the profile's plugins.txt
+# and loadorder.txt with the active file and the play plugin switched on; the start cell in the INI MO2 hands the game
+# (the profile's own with local INIs, else My Games). Each file is written down and backed up before anything
+# changes (play-restore.json), and put back once both the game and MO2 have closed (MO2 writes its lists as it closes).
+
+def mo2_program(instance):
+    """ModOrganizer.exe of the user's MO2 (the folder its usvfs library is in), or None."""
+    import vfsplay
+    d = vfsplay.find_usvfs(instance)
+    p = os.path.join(d, 'ModOrganizer.exe') if d else None
+    return p if p and os.path.isfile(p) else None
+
+
+def mo2_command(prog, lo, exe):
+    """The command line that has MO2 start exe of profile lo: a portable instance (its ModOrganizer.ini beside the
+    program) is MO2's own, so it isn't named; another one is named by its folder's name, as MO2 names them."""
+    cmd = [prog]
+    if os.path.normcase(os.path.normpath(lo.instance.folder)) != os.path.normcase(os.path.normpath(os.path.dirname(prog))):
+        cmd += ['-i', lo.instance.name]
+    return cmd + ['-p', lo.profile, 'run', '-e', exe['title']]
+
+
+def _profile_ini(lo):
+    """The Skyrim.ini MO2 hands the game for this profile: the profile's own when it keeps its INIs, else My Games'."""
+    import mo2
+    local = str(mo2.read_ini(os.path.join(lo.folder, 'settings.ini')).get('General', {}).get('LocalSettings', 'false')).lower() == 'true'
+    return hostos.ci_join(lo.folder, 'Skyrim.ini') if local else ini_path()
+
+
+def _list_on(path, on, star):
+    """A plugins.txt (star) or loadorder.txt with these plugins switched on / listed, added at the end when missing."""
+    lines = (_read(path) or b'').decode('utf-8', 'replace').splitlines()
+    want = {n.lower(): n for n in on}
+    out = []
+    for ln in lines:
+        name = ln.strip().lstrip('*')
+        if name.lower() in want:
+            out.append(('*' if star else '') + name)
+            want.pop(name.lower())
+        else:
+            out.append(ln)
+    out += [('*' if star else '') + n for n in on if n.lower() in want]
+    home.write_text(path, '\n'.join(out) + '\n', newline='\r\n')
+
+
+def start_mo2(gd, data_dir, lo, exe, active=None, active_path=None, mode='here', cell=None, p=None, give=None,
+              options=None, unsaved=None):
+    """Start Skyrim through MO2 itself with profile lo (a mo2.Loadout) and its executable exe ({title, binary…}),
+    Play here's additions laid where MO2 lays them and put back afterwards. Returns {via, console, saved, unsaved}."""
+    import tempfile
+    import mo2
+    if STATE['running'] or game_running():
+        raise CantPlay('Skyrim is running already: close it first.')
+    if mo2.mo2_running():
+        raise CantPlay('Mod Organizer 2 is open: close it, then press Play again. Skyforge starts the game through MO2 '
+                       'itself, and an MO2 already open wouldn\'t see the test plugin (and would write its lists over '
+                       'the ones put back).')
+    if not exe:
+        raise CantPlay('Choose the program to start in Play options (%s has none set up).' % lo.title)
+    no_game_check(exe.get('binary'), game_dir(data_dir))
+    need_steam(data_dir)
+    prog = mo2_program(lo.instance)
+    if not prog:
+        raise CantPlay('Mod Organizer 2\'s program (ModOrganizer.exe) wasn\'t found: Skyforge starts the game through it.')
+    if os.path.exists(RESTORE):
+        restore()
+    options = options or {}
+    stage = tempfile.mkdtemp(prefix='skyforge-play-')
+    try:
+        on, keys, console = [], {}, []
+        if active and active_path and os.path.isfile(active_path):
+            # (MO2 shows the game a plugin only from Data or a mod switched on in the profile: else the game would
+            # start without the one being worked on)
+            where = os.path.normcase(os.path.dirname(os.path.abspath(active_path)))
+            seen = [os.path.normcase(os.path.abspath(data_dir)), os.path.normcase(os.path.abspath(lo.instance.overwrite_dir))]
+            seen += [os.path.normcase(os.path.join(lo.instance.mods_dir, m['name'])) for m in lo.modlist if m['on']]
+            if where not in seen:
+                raise CantPlay('%s is in a mod that isn\'t switched on in %s (%s): switch it on in MO2, then press Play '
+                               'again.' % (active, lo.title, os.path.basename(os.path.dirname(active_path))))
+            on.append(active)
+        del FACEGEN_MADE[:]
+        if mode == 'here':
+            edid = play_plugin(gd, stage, cell, p, give, unsaved)
+            on.append(PLAY_PLUGIN)
+            keys, console = start_settings(edid, options)
+        elif unsaved:
+            play_plugin(gd, stage, unsaved=unsaved)
+            on.append(PLAY_PLUGIN)
+        # (what will change, written down before any of it does)
+        files = [os.path.join(lo.folder, 'plugins.txt'), os.path.join(lo.folder, 'loadorder.txt')]
+        if keys:
+            files.append(_profile_ini(lo))
+        folder = os.path.join(home.BACKUPS, 'play', 'mo2')
+        if os.path.isdir(folder):
+            shutil.rmtree(folder, ignore_errors=True)
+        os.makedirs(folder, exist_ok=True)
+        keep = {'mo2': True, 'when': time.time(), 'files': [], 'made': [], 'putback': [], 'root': lo.instance.overwrite_dir}
+        for n, path in enumerate(files):
+            b = _read(path)
+            bk = os.path.join(folder, 'file%d' % n)
+            if b is not None:
+                with open(bk, 'wb') as f:
+                    f.write(b)
+            keep['files'].append({'path': path, 'had': b is not None, 'backup': bk})
+        moves = []
+        for root, _d, names in os.walk(stage):
+            for nm in names:
+                src = os.path.join(root, nm)
+                dest = os.path.join(lo.instance.overwrite_dir, os.path.relpath(src, stage))
+                if os.path.exists(dest):
+                    bk = os.path.join(folder, 'over%d' % len(keep['putback']))
+                    shutil.copy2(dest, bk)
+                    keep['putback'].append([dest, bk])
+                else:
+                    keep['made'].append(dest)
+                moves.append((src, dest))
+        home.write_json(RESTORE, keep, None)
+        # (now the changes)
+        for src, dest in moves:
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.copy2(src, dest)
+        if on:
+            _list_on(files[0], on, True)
+            _list_on(files[1], on, False)
+        if keys:
+            _set_ini(keys, files[2])
+        cmd = mo2_command(prog, lo, exe)
+        subprocess.Popen(cmd, cwd=os.path.dirname(prog), creationflags=getattr(subprocess, 'DETACHED_PROCESS', 0))
+    except Exception:
+        restore()
+        raise
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    STATE.update(running=True, phase='starting', started=time.time())
+    threading.Thread(target=_watch_mo2, daemon=True).start()
+    return {'via': '%s, started by Mod Organizer 2 (%s)' % (exe['title'], lo.title),
+            'saved': bool(options.get('save')) and mode == 'here', 'unsaved': bool(unsaved), 'console': console,
+            'laid': None}
+
+
+def _watch_mo2():
+    """Wait for the game to start and close, then for MO2 to close too (it writes its lists as it closes), then put
+    everything back. MO2 not seen to start the game within three minutes: put back at once."""
+    import mo2
+    t0 = time.time()
+    STATE['phase'] = 'starting'
+    while time.time() - t0 < 180 and not game_running():
+        time.sleep(2)
+    if game_running():
+        STATE['phase'] = 'running'
+        while game_running():
+            time.sleep(3)
+    STATE['phase'] = 'closing'
+    while mo2.mo2_running():
+        time.sleep(2)
+    restore()
 
 def _watch():
     """Wait for the game to start and then to close; then put everything back."""

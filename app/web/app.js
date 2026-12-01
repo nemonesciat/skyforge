@@ -601,14 +601,43 @@ function snapToggles(){
   setSnap(SNAPS.grid ? SNAPS.gstep : 0, SNAPS.angle ? SNAPS.astep : 0);
   $('t-grid').classList.toggle('on', SNAPS.grid); $('t-angle').classList.toggle('on', SNAPS.angle);
   W.snapPieces = SNAPS.pieces; $('t-pieces').classList.toggle('on', SNAPS.pieces);
-  $('t-grid-step').value = SNAPS.gstep; $('t-angle-step').value = SNAPS.astep;
+  snapStepList('t-grid-step', [8, 16, 32, 64, 128, 256], SNAPS.gmine, SNAPS.grid ? SNAPS.gstep : 'off');
+  snapStepList('t-angle-step', [5, 15, 45, 90], SNAPS.amine, SNAPS.angle ? SNAPS.astep : 'off');
   localStorage.setItem('skyforge-snap', JSON.stringify(SNAPS));
+}
+// (a step list: None (snapping off), the usual steps, your own (Other…, remembered), Other…: a tester, 30 Nov 2026,
+// "is it possible to make it customizable instead?", and the owner: "there should be a None there at least")
+function snapStepList(id, usual, mine, value){
+  const sel = $(id);
+  const steps = [...new Set([...usual, ...(mine || [])].map(Number))].sort((a, b) => a - b);
+  sel.innerHTML = '<option value="off">None</option>' + steps.map(v => `<option value="${v}">${v}</option>`).join('') + '<option value="other">Other…</option>';
+  sel.value = String(value);
+}
+async function snapStepOther(which){
+  const grid = which === 'grid';
+  const v = await askText(grid ? 'Grid step' : 'Turn step', grid ? 'Units (1 to 4096)' : 'Degrees (0.1 to 180)', String(grid ? SNAPS.gstep : SNAPS.astep));
+  const n = Math.round(parseFloat(String(v || '').replace(',', '.')) * 10) / 10;
+  if (!v || !(n >= (grid ? 1 : 0.1) && n <= (grid ? 4096 : 180))){ if (v) toast(grid ? 'A grid step is 1 to 4096 units' : 'A turn step is 0.1 to 180 degrees'); snapToggles(); return; }
+  const key = grid ? 'gmine' : 'amine';
+  SNAPS[key] = [...new Set([...(SNAPS[key] || []), n])].slice(-6);
+  if (grid){ SNAPS.gstep = n; SNAPS.grid = true; } else { SNAPS.astep = n; SNAPS.angle = true; }
+  snapToggles();
 }
 $('t-grid').onclick = () => { SNAPS.grid = !SNAPS.grid; snapToggles(); };
 $('t-pieces').onclick = () => { SNAPS.pieces = !SNAPS.pieces; snapToggles(); toast(SNAPS.pieces ? 'Building pieces line up with their neighbours' : 'Pieces move freely'); };
 $('t-angle').onclick = () => { SNAPS.angle = !SNAPS.angle; snapToggles(); };
-$('t-grid-step').onchange = () => { SNAPS.gstep = +$('t-grid-step').value; SNAPS.grid = true; snapToggles(); };
-$('t-angle-step').onchange = () => { SNAPS.astep = +$('t-angle-step').value; SNAPS.angle = true; snapToggles(); };
+$('t-grid-step').onchange = () => {
+  const v = $('t-grid-step').value;
+  if (v === 'other') return snapStepOther('grid');
+  if (v === 'off') SNAPS.grid = false; else { SNAPS.gstep = +v; SNAPS.grid = true; }
+  snapToggles();
+};
+$('t-angle-step').onchange = () => {
+  const v = $('t-angle-step').value;
+  if (v === 'other') return snapStepOther('angle');
+  if (v === 'off') SNAPS.angle = false; else { SNAPS.astep = +v; SNAPS.angle = true; }
+  snapToggles();
+};
 snapToggles();
 $('t-drop').onclick = dropSelected;
 $('t-undo').onclick = () => undoRedo('undo');

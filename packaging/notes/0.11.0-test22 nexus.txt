@@ -1,0 +1,13 @@
+[b]Skyforge 0.11.0-test22[/b]
+
+[b]Fixed[/b]
+[list]
+[*]Panels in the left dock no longer lose their title bars, so they can always be dragged, folded and closed.
+[/list]
+
+[b]New[/b]
+[list]
+[*]Cell View: a divider between its two lists, and "In this cell" folds the objects list.
+[/list]
+
+Keep backups of plugins you care about.

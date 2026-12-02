@@ -68,10 +68,11 @@ function otDraw(){
   const cur = S.kind ? otLabel(S.kind) : null;
   bar.innerHTML = `<button class="ot-pick" id="ot-pick" title="All kinds of record">${icon('cube')}<b>${cur ? esc(cur.name) : 'Choose a kind'}</b>` +
     `${cur && cur.n ? `<em>${esc(cur.n)}</em>` : ''}${icon('down')}</button>` +
+    (S.kind ? '<button class="ot-chip" data-all="1" title="Search every kind of record with the filter">All kinds</button>' : '') +
     otRecent().filter(t => t !== S.kind && $('obj-tree').querySelector(`.kind[data-type="${t}"]`)).slice(0, 8)
       .map(t => `<button class="ot-chip" data-type="${t}">${esc(otLabel(t).name)}</button>`).join('');
   $('ot-pick').onclick = e => { e.stopPropagation(); otOpen(!$('obj-tree').classList.contains('open')); };
-  for (const c of bar.querySelectorAll('.ot-chip')) c.onclick = () => showKind(c.dataset.type);
+  for (const c of bar.querySelectorAll('.ot-chip')) c.onclick = () => c.dataset.all ? showAllKinds() : showKind(c.dataset.type);
   otTrim();
 }
 // the picker's groups fold by their header (a tester, 29 Nov 2026: "much cleaner under drop downs"), which ones are

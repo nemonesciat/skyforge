@@ -127,7 +127,8 @@ def find_records(q, types=None, limit=60):
             if '_from' in e and (not q or q in (e.get('EDID') or '').lower()):
                 out.append({'key': k[1:], 'edid': e.get('EDID'), 'name': S._rec_name(S._rfid(k[1:])), 'type': e['_type'], 'plugin': 'new'})
         # (by editor ID only here, best first; names are read for the ones kept)
-        hits = sorted((h for h in S._types()[1] if q in h[0]), key=lambda h: (h[0] != q, not h[0].startswith(q), len(h[0])))
+        qq = q.replace(' ', '')             # (typed as words: "iron sword" finds IronSword)
+        hits = sorted((h for h in S._types()[1] if qq in h[0]), key=lambda h: (h[0] != qq, not h[0].startswith(qq), len(h[0])))
         for e, fid, tag in hits[:limit]:
             out.append({'key': S.GD.key(fid), 'edid': S.GD.edid(fid), 'name': S.GD.name(fid), 'type': tag,
                         'plugin': S.fname(S.GD.forms[fid][0])})

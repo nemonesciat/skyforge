@@ -300,9 +300,43 @@ function drawTree(tree){
     `<div class="otg" data-g="${esc(g.group)}"><div class="grp" title="Show or fold ${esc(g.group)}">${icon('down')}<span>${esc(g.group)}</span><em>${ks.length}</em></div><div class="otk">` + ks.map(k =>
     `<div class="kind${S.kind === k.type ? ' on' : ''}" data-type="${k.type}" title="${esc(k.label)} (${k.type})"><span>${esc(k.label)}</span><span class="n">${k.count}</span></div>`).join('') + '</div></div>'; }).join('');
   for (const el of $('obj-tree').querySelectorAll('.kind')) el.onclick = () => showKind(el.dataset.type);
+  // (*All first, as the Creation Kit's Object Window has it: the filter then searches every kind)
+  $('obj-kinds').insertAdjacentHTML('afterbegin', `<div class="kind kind-all${S.kind ? '' : ' on'}" title="Every kind: the filter searches them all"><span>*All</span><span class="n"></span></div>`);
+  $('obj-kinds').querySelector('.kind-all').onclick = () => showAllKinds();
 }
 let objTimer;
-$('obj-filter').oninput = () => { clearTimeout(objTimer); objTimer = setTimeout(() => S.kind && showKind(S.kind), 220); };
+$('obj-filter').oninput = () => { clearTimeout(objTimer); objTimer = setTimeout(() => S.kind ? showKind(S.kind) : searchAll(), 220); };
+// No kind chosen: the filter searches every kind (the owner, 2 Dec 2026: "if i search something, i dont want to HAVE to
+// choose a type first"). Each row keeps its own kind, so its right-click offers what that kind has.
+async function searchAll(){
+  const q = $('obj-filter').value.trim();
+  if (!q){ $('obj-list').innerHTML = '<div class="empty-note">Choose a kind of record, or type above to search every kind</div>'; return; }
+  const d = await get('/api/find?limit=300&q=' + encodeURIComponent(q));
+  if (S.kind || $('obj-filter').value.trim() !== q) return;          // (a kind was chosen, or more was typed, meanwhile)
+  $('obj-list').innerHTML = d.length ? '<table><colgroup><col style="width:42%"><col><col style="width:86px"></colgroup><tr><th>Editor ID</th><th>Name</th><th>Kind</th></tr>' + d.map(r =>
+    `<tr class="row" draggable="true" data-key="${esc(r.key)}" data-type="${esc(r.type)}"><td title="${esc(r.edid)}">${esc(r.edid)}</td><td title="${esc(r.name)}">${esc(r.name)}</td><td title="${esc(r.type)} · ${esc(r.key)}">${esc(otLabel(r.type).name)}</td></tr>`).join('') + '</table>' +
+    (d.length >= 300 ? '<div class="empty-note">The first 300: type more to narrow it</div>' : '')
+    : '<div class="empty-note">No editor ID matches "' + esc(q) + '"</div>';
+  for (const tr of $('obj-list').querySelectorAll('tr.row')){
+    tr.onclick = () => { mark($('obj-list'), tr); showRecord(tr.dataset.key); };
+    tr.ondblclick = () => startPlace(tr.dataset.key);
+    tr.ondragstart = e => { e.dataTransfer.setData('text/x-folab', tr.dataset.key); e.dataTransfer.effectAllowed = 'copy'; };
+    tr.oncontextmenu = e => {
+      e.preventDefault(); mark($('obj-list'), tr);
+      const was = S.kind; S.kind = tr.dataset.type;
+      try { cmShow(e, recordEntries(tr.dataset.key, tr.cells[0].textContent)); } finally { S.kind = was; }
+    };
+  }
+}
+// back to every kind (the picker's All kinds)
+function showAllKinds(){
+  S.kind = null;
+  for (const el of $('obj-tree').querySelectorAll('.kind')) el.classList.toggle('on', el.classList.contains('kind-all'));
+  $('obj-tree').classList.remove('open');
+  if (typeof otDraw === 'function') otDraw();
+  if (typeof newSync === 'function') newSync();
+  return searchAll();
+}
 async function showKind(type){
   S.kind = type;
   for (const el of $('obj-tree').querySelectorAll('.kind')) el.classList.toggle('on', el.dataset.type === type);

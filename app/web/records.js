@@ -300,7 +300,8 @@ const NEW_NOT = ['INFO', 'DIAL', 'DLBR', 'SCEN'];
 function newKindOk(type){ return !!type && (NEW_ELSEWHERE[type] || (EDITABLE.has(type) && !NEW_NOT.includes(type))); }
 function newEntry(){
   if (!newKindOk(S.kind)) return null;
-  return {label: 'New ' + otLabel(S.kind).name + '…', icon: 'plus', quick: true, run: () => newRecord(S.kind)};
+  const t = S.kind;                       // (kept: a search's row sets the kind only while its menu is made)
+  return {label: 'New ' + otLabel(t).name + '…', icon: 'plus', quick: true, run: () => newRecord(t)};
 }
 async function newRecord(type){
   type = type || S.kind;
@@ -321,11 +322,12 @@ async function newRecord(type){
   toast('New ' + kind.toLowerCase() + ' ' + edid + ', started from the game\'s ' + got.from_edid);
 }
 // the + button beside the filter, there for kinds New can make
+let newSync = null;
 (() => {
   const f = $('obj-filter'); if (!f) return;
   f.insertAdjacentHTML('afterend', `<button id="obj-new" title="New record of this kind">${icon('plus')}<span>New</span></button>`);
   $('obj-new').onclick = () => newRecord(S.kind);
-  const sync = () => {
+  const sync = newSync = () => {
     const ok = newKindOk(S.kind), b = $('obj-new');
     b.disabled = !ok;
     b.title = ok ? 'New ' + otLabel(S.kind).name + '…' : S.kind ? 'New isn\'t offered for this kind: Duplicate one instead' : 'Choose a kind of record first';

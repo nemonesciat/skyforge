@@ -581,7 +581,9 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 .ot-find{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--line);flex:none}
 .ot-find .ico{width:13px;height:13px;color:var(--muted);flex:none}
 .ot-find input{flex:1;min-width:0}
-.ot-cols{flex:1;min-height:0;overflow:auto;column-width:150px;column-gap:6px;padding:2px 0 4px}
+/* (one column that scrolls down: newspaper columns overflowed sideways, so in the dock the rest sat off to the right behind a
+   thin sideways scrollbar and couldn't be reached; the owner, 2 Dec 2026) */
+.ot-cols{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;padding:2px 0 4px}
 .ot-cols .otg.gone,.ot-cols .kind.gone{display:none}
 .ot-cols .grp{display:flex;align-items:center;gap:5px;padding:6px 8px 3px;cursor:pointer;break-after:avoid;user-select:none}
 .ot-cols .grp:hover{color:var(--accent2)}

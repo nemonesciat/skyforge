@@ -18,7 +18,7 @@ const WT_CARDS = [
   ['#t-angle', {t: 'Turn snap', c: 'Switch', b: 'Turning goes in steps of the angle beside it.'}],
   ['#t-angle-step', {t: 'Turn step', c: 'Choice', b: 'Degrees per step of turning while Turn snap is on.'}],
   ['#t-pieces', {t: 'Line up with pieces', c: 'Switch', b: 'Building pieces (walls, floors, halls) join the edges of their neighbours as they are moved, as the Creation Kit\'s snapping does.'}],
-  ['#t-land', {t: 'Land after a move', c: 'Switch', b: 'What was moved comes to rest on what\'s below it when the move ends.\nSeveral selected come down together, keeping their shape, unless *Land each piece on its own* is ticked (right-click › Transform). *Lean with the ground* tilts each to the slope under it.'}],
+  ['#t-land', {t: 'Land after a move', c: 'Switch', b: 'What was moved comes to rest on what\'s below it when the move ends.\nSeveral selected come down together, keeping their shape, unless *Land each piece on its own* is ticked (right-click › Transform): then each piece lands under itself, moved or placed, a prefab\'s pieces too, and one resting on another rides with it. *Lean with the ground* tilts each to the slope under it.'}],
   ['#t-pivot', {t: 'Pivot', c: 'Choice', b: 'What several selected things turn about: the middle of them, each its own middle, or the active one (the last clicked).'}],
   ['#t-drop', {t: 'Drop to what\'s below', c: 'Button', k: 'End', b: 'Brings the selection straight down onto the first thing under it: a floor, a table, the ground.'}],
   ['#t-dup', {t: 'Duplicate', c: 'Button', k: 'Ctrl+D', b: 'A copy of the selection in the same spot, selected, ready to move. It is a new reference in your plugin.'}],

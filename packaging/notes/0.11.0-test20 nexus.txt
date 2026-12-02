@@ -6,7 +6,7 @@
 [*][b]Group[/b] beside Undo/Redo: everything done while it's on becomes one Undo.
 [*][b]What's this?[/b] (the ? in the menu bar, Shift+F1): long tips on every control and on things in the Render Window.
 [*][b]Up/down arrows[/b] on Place / Turn / Scale.
-[*][b]Land each piece on its own[/b] and [b]Lean with the ground[/b] for groups and prefabs (right-click › Transform).
+[*][b]Land each piece on its own[/b] and [b]Lean with the ground[/b] for one thing, several, groups and prefabs, moved or placed (right-click › Transform).
 [*][b]Scatter › Not on each other[/b].
 [*][b]Back / Forward[/b] in the Record panel and the character sheet.
 [/list]

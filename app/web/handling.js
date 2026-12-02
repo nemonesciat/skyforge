@@ -367,43 +367,107 @@ function selectOnTop(){
 })();
 function landSync(){ W.landAfter = HP.land; $('t-land').classList.toggle('on', HP.land); }
 
-// Landing several (a tester, 2 Dec 2026: a prefab dragged over hills): as one (all by what the lowest needs: a building
-// in pieces keeps its shape), or each on its own, optionally leaning with what's under it (rocks, carts, tents).
-// HP.landEach / HP.landTilt; off = as before.
+// Landing (a tester, 2 Dec 2026: a prefab dragged over hills; "it should work regardless of single object, multiple
+// objects, grouped objects or prefab objects"): HP.landEach = each piece comes down onto the ground under it (off: all
+// by what the lowest needs, so a building in pieces keeps its shape); HP.landTilt = each leans with the slope under it.
+// Works after a move or a grab (with Land after a move), and while placing: one thing leans in hand, a prefab's pieces
+// each land and lean before it goes down. A piece resting on another piece of the same set (a plate on a table) isn't
+// dropped through it: it rides with the one under it.
 const LEAN_MAX = 35;       // degrees: steeper than this (a cliff, a wall) and it stays upright
-function surfaceUnder(g){
-  g.updateMatrixWorld(true);
-  const b = new T.Box3().setFromObject(g); if (b.isEmpty()) return null;
+const UP = new T.Vector3(0, 0, 1);
+// the surface under the middle of world box b: {z, n} (n the face's normal, up when it has none) or null.
+// (pieces being placed have raycast switched off, and except: things not to land on)
+function surfaceBelow(b, except){
   const c = b.getCenter(new T.Vector3());
   const r = new T.Raycaster(new T.Vector3(c.x, c.y, b.max.z + 2), new T.Vector3(0, 0, -1), 0, 20000);
-  const hit = r.intersectObjects(visibleGroups(W.sel).concat(W.lands ? [...W.lands] : []), true)[0];
-  if (!hit || !hit.face) return hit ? {n: new T.Vector3(0, 0, 1)} : null;
-  const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+  const hit = r.intersectObjects(visibleGroups(except).concat(W.lands ? [...W.lands] : []), true)[0];
+  if (!hit) return null;
+  const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : UP.clone();
   if (n.z < 0) n.negate();
-  return {n};
+  return {z: hit.point.z, n};
 }
-function leanWith(g){
-  const s = surfaceUnder(g); if (!s) return;
-  const up = new T.Vector3(0, 0, 1);
-  if (s.n.angleTo(up) > LEAN_MAX * Math.PI / 180) s.n.copy(up);
-  const now = up.clone().applyQuaternion(g.quaternion);
-  g.quaternion.premultiply(new T.Quaternion().setFromUnitVectors(now, s.n));
-  g.updateMatrixWorld(true);
+// node's world turn made to stand on a face with normal n (its own heading kept), within LEAN_MAX
+function leanTo(node, n){
+  const to = n.angleTo(UP) > LEAN_MAX * Math.PI / 180 ? UP : n;
+  node.updateMatrixWorld(true);
+  const wq = node.getWorldQuaternion(new T.Quaternion());
+  const now = UP.clone().applyQuaternion(wq);
+  wq.premultiply(new T.Quaternion().setFromUnitVectors(now, to));
+  const pq = node.parent ? node.parent.getWorldQuaternion(new T.Quaternion()) : new T.Quaternion();
+  node.quaternion.copy(pq.invert().multiply(wq));
+  node.updateMatrixWorld(true);
+}
+function raiseWorld(node, dz){
+  const wp = node.getWorldPosition(new T.Vector3()); wp.z += dz;
+  node.position.copy(node.parent ? node.parent.worldToLocal(wp) : wp);
+  node.updateMatrixWorld(true);
+}
+// each of nodes onto what's below it; lean: tilted to the slope too. except: what the rays go through.
+function landEach(nodes, lean, except){
+  const box = n => { n.updateMatrixWorld(true); const b = new T.Box3().setFromObject(n); return b.isEmpty() ? null : b; };
+  const all = nodes.map(n => ({n, b: box(n)})).filter(x => x.b).sort((a, c) => a.b.min.z - c.b.min.z);
+  const lap = (a, c) => a.min.x < c.max.x && a.max.x > c.min.x && a.min.y < c.max.y && a.max.y > c.min.y;
+  for (const x of all){
+    // (resting on another of the set: its top within 12 of this one's bottom, under it)
+    const on = all.filter(y => y !== x && y.done && lap(x.b, y.b) && Math.abs(y.b0.max.z - x.b.min.z) <= 12)
+      .sort((a, c) => c.b0.max.z - a.b0.max.z)[0];
+    x.b0 = x.b.clone();
+    if (on){ raiseWorld(x.n, on.dz); x.dz = on.dz; x.done = true; continue; }
+    const s0 = surfaceBelow(x.b, except);
+    if (lean && s0) leanTo(x.n, s0.n);
+    const b = box(x.n), s = b && surfaceBelow(b, except);
+    x.dz = s ? s.z - b.min.z : 0;
+    if (s) raiseWorld(x.n, x.dz);
+    x.done = true;
+  }
 }
 (() => {
   const _land = landSelected;
   landSelected = () => {
-    if (!HP.landEach || W.sel.length < 2 && !HP.landTilt) return _land();
-    for (const g of W.sel){
-      if (HP.landTilt) leanWith(g);
-      const z = dropDown(g, true);
-      if (z !== null) g.position.z = z;
-    }
+    if (!HP.landEach && !HP.landTilt) return _land();
+    landEach(W.sel, HP.landTilt, W.sel);
     refreshSel();
   };
+  // placing: one thing leans in hand; a prefab's pieces land each (as the ghost moves, a few times a second)
+  const _ghost = placeGhost;
+  let last = 0;
+  placeGhost = function(e){
+    _ghost(e);
+    const g = W.ghost;
+    if (!g || !g.visible || !W.placing || (!HP.landEach && !HP.landTilt)) return;
+    if (W.placing.items){
+      const now = performance.now(); if (now - last < 80) return; last = now;
+      for (const c of g.children){ if (!c.userData.home) c.userData.home = [c.position.clone(), c.quaternion.clone()]; c.position.copy(c.userData.home[0]); c.quaternion.copy(c.userData.home[1]); }
+      g.updateMatrixWorld(true);          // (where the ghost is now, before its pieces are measured)
+      landEach(g.children, HP.landTilt, []);
+    } else if (HP.landTilt){
+      g.rotation.set(0, 0, -W.place.yaw);
+      g.updateMatrixWorld(true);
+      const b = new T.Box3().setFromObject(g); if (b.isEmpty()) return;
+      const s = surfaceBelow(b, []); if (s) leanTo(g, s.n);
+    }
+  };
+  const _at = placeAt;
+  placeAt = function(e){
+    if (!W.placing || (!HP.landEach && !HP.landTilt)) return _at(e);
+    last = 0; placeGhost(e);
+    const g = W.ghost; if (!g || !g.visible) return;
+    const p = gameP(g);
+    if (W.placing.items){
+      // (the pieces as they now stand in the prefab's own frame; the prefab put down unturned at the ghost's turn)
+      const items = W.placing.items.map((it, n) => { const c = g.children[n]; return c ? Object.assign({}, it, {p: gameP(c)}) : it; });
+      W.onPlace(Object.assign({}, W.placing, {items}), [p[0], p[1], p[2], 0, 0, Math.round(W.place.yaw * 10000) / 10000].map(v => Math.round(v * 100) / 100), W.place.scale);
+    } else W.onPlace(W.placing, [p[0], p[1], p[2], p[3], p[4], p[5]].map((v, i) => i < 3 ? Math.round(v * 100) / 100 : v), W.place.scale);
+  };
 })();
-function setLandEach(on){ HP.landEach = on; hpSave(); toast(on ? 'Several land each on its own' : 'Several land together, keeping their shape'); }
-function setLandTilt(on){ HP.landTilt = on; if (on) HP.landEach = true; hpSave(); toast(on ? 'Landed things lean with the ground (up to ' + LEAN_MAX + '°)' : 'Landed things stay upright'); }
+function setLandEach(on){
+  HP.landEach = on; if (!on) HP.landTilt = false; else HP.land = true;
+  hpSave(); landSync(); toast(on ? 'Each piece lands on its own: moved, grouped, placed or a prefab' : 'Several land together, keeping their shape');
+}
+function setLandTilt(on){
+  HP.landTilt = on; if (on){ HP.landEach = true; HP.land = true; }
+  hpSave(); landSync(); toast(on ? 'Landed and placed things lean with the ground (up to ' + LEAN_MAX + '°)' : 'Landed things stay upright');
+}
 landSync();
 W.speed = HP.speed;
 
@@ -418,9 +482,9 @@ W.speed = HP.speed;
       E.push({label: 'Settle each onto what\'s below', icon: 'ground', group: 'Transform', run: settleEach});
       E.push({label: 'Land after a move', icon: 'ground', group: 'Transform', checked: !!HP.land, run: () => $('t-land').click()});
       E.push({label: 'Land each piece on its own', icon: 'ground', group: 'Transform', checked: !!HP.landEach, run: () => setLandEach(!HP.landEach),
-        hint: 'Several selected (a group, a prefab) each come down onto the ground under it, instead of all by the same amount'});
+        hint: 'Each piece (several selected, a group, a prefab being placed) comes down onto the ground under it, instead of all by the same amount; one resting on another rides with it'});
       E.push({label: 'Lean with the ground', icon: 'ground', group: 'Transform', checked: !!HP.landTilt, run: () => setLandTilt(!HP.landTilt),
-        hint: 'Landed things tilt to the slope under them (up to ' + LEAN_MAX + '°; steeper stays upright)'});
+        hint: 'Landed and placed things tilt to the slope under them, one thing or a prefab’s pieces (up to ' + LEAN_MAX + '°; steeper stays upright)'});
       E.push({label: 'Select it and what\'s on it', icon: 'layers', group: 'Select', run: selectOnTop, disabled: n !== 1});
     }
     if (n > 1){

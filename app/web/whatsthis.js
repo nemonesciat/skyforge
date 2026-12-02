@@ -59,8 +59,7 @@ function wtCss(){
   #t-help{box-sizing:border-box;width:28px;height:28px;padding:0;margin-left:2px;display:inline-flex;align-items:center;justify-content:center;
     line-height:1;border-radius:5px;font-size:13px;font-weight:600;color:var(--text);background:none;border:1px solid transparent;cursor:pointer}
   #t-help:hover{background:var(--hover);border-color:var(--line)}
-  #t-help.on{color:var(--gold);border-color:var(--gold);background:color-mix(in srgb,var(--gold) 18%,transparent)}
-  body.wt-on button, body.wt-on input, body.wt-on select, body.wt-on label{cursor:help}`;
+  #t-help.on{color:var(--gold);border-color:var(--gold);background:color-mix(in srgb,var(--gold) 18%,transparent)}`;
   document.head.appendChild(c);
 }
 

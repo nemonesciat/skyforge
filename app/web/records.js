@@ -323,7 +323,7 @@ async function newRecord(type){
 // the + button beside the filter, there for kinds New can make
 (() => {
   const f = $('obj-filter'); if (!f) return;
-  f.insertAdjacentHTML('afterend', `<button class="ib" id="obj-new" title="New record of this kind">${icon('plus')}</button>`);
+  f.insertAdjacentHTML('afterend', `<button id="obj-new" title="New record of this kind">${icon('plus')}<span>New</span></button>`);
   $('obj-new').onclick = () => newRecord(S.kind);
   const sync = () => {
     const ok = newKindOk(S.kind), b = $('obj-new');

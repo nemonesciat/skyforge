@@ -1238,3 +1238,9 @@ table.ver td.win{font-weight:600}
 /* Record panel Back / Forward (rechistory.js) */
 .rh-nav{display:inline-flex;gap:2px;flex:none;margin-top:1px}
 .rh-nav .ib:disabled,.cs-h .ib:disabled{opacity:.35;cursor:default}
+/* the Object Window's New (records.js): a real button, not a faint icon; plainly dimmed when the kind can't be made */
+#obj-new{flex:none;display:inline-flex;align-items:center;gap:4px;height:28px;box-sizing:border-box;padding:0 9px 0 7px;
+  border:1px solid var(--line2);border-radius:5px;background:var(--panel2);color:var(--text);font-size:12.5px;cursor:pointer}
+#obj-new .ico{width:14px;height:14px}
+#obj-new:hover:not(:disabled){background:var(--hover);border-color:var(--accent)}
+#obj-new:disabled{opacity:.4;cursor:default}

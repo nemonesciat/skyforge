@@ -1,0 +1,20 @@
+[b]Skyforge 0.11.0-test20[/b]
+
+[b]New[/b]
+[list]
+[*][b]New record[/b], as the Creation Kit's New: the + in the Object Window, right-click its list, or Edit › New record…. Starts as a typical record of the kind from the game.
+[*][b]Group[/b] beside Undo/Redo: everything done while it's on becomes one Undo.
+[*][b]What's this?[/b] (the ? in the menu bar, Shift+F1): long tips on every control and on things in the Render Window.
+[*][b]Up/down arrows[/b] on Place / Turn / Scale.
+[*][b]Land each piece on its own[/b] and [b]Lean with the ground[/b] for groups and prefabs (right-click › Transform).
+[*][b]Scatter › Not on each other[/b].
+[*][b]Back / Forward[/b] in the Record panel and the character sheet.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]One piece of a group can be moved on its own again.
+[*]The character sheet's Back and Alt+←.
+[/list]
+
+Keep backups of plugins you care about.

@@ -48,7 +48,12 @@ W.pivotAt = () => {
     const added = list.filter(k => !before.has(k));
     if (added.length === 1 || list.length === 1) PV.active = added.length === 1 ? added[0] : list[0];
     else if (!list.includes(PV.active)) PV.active = list[list.length - 1] || null;
-    if (list.length && !GROUPS.opening){
+    // (one piece of a group picked on its own (Groups tab, Select just this piece) stays on its own until something
+    // else is chosen: a move redraws the cell and selects what moved again, and that brought the whole group back, so
+    // the piece had to be picked again after every move (a tester, 2 Dec 2026). Nothing selected keeps the choice.)
+    if (GROUPS.opening) GROUPS.solo = new Set(list);
+    else if (list.length && !(GROUPS.solo && list.length === GROUPS.solo.size && list.every(k => GROUPS.solo.has(k)))) GROUPS.solo = null;
+    if (list.length && !GROUPS.opening && !GROUPS.solo){
       const more = groupsOf(list).flatMap(g => g.keys).filter(k => W.byKey.has(k) && !list.includes(k));
       if (more.length) list = list.concat(more);
     }

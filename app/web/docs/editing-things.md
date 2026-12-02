@@ -35,6 +35,23 @@
   record of the kind shown from scratch: it starts as a typical one of the game's (a plain sword, a chair), named
   "New …", so it's one the game reads; change what you like. Quests come from Tools › New quest…; topics and
   responses from a person's Dialogue.
+- **Model** (in the Record panel of statics, items, weapons, armour, doors, furniture, lights…): **Choose…** searches
+  every mesh the game and Data have, with a picture; **Import…** takes a .nif from anywhere on your PC: choose it
+  together with its .dds textures (Ctrl+click them). Skyforge keeps them and draws them at once, and Save copies them
+  into your plugin's folder (meshes under meshes\<plugin>\, textures where the mesh names them). The record's
+  bounds are worked out from the new mesh, as the Creation Kit does.
+- **Cut** (Ctrl+X) and **Paste in place** (Ctrl+Shift+V), as the Creation Kit's: Paste in place puts copies exactly
+  where the copied things stood (in another interior, the same spot there).
+- The **Object Window**'s list sorts by any column (click its header): **Count** is how many are placed, **Users**
+  how many records use it. The filter takes * for anything (NorRmSm*Ex). Over the list: Insert = New, Delete =
+  delete (your own records), F1 = Use info.
+- The **Cell View** lists the open cell's objects under its cells (outside: the cell under the camera): filter,
+  sort, click to select (Ctrl / Shift for more), double-click to go to one, right-click for its menu.
+- **Run Havok Sim** (Alt+H, the toolbar, World menu or right-click › Transform), as the Creation Kit's: loose things
+  fall and settle on the game's own collision, so they don't spring when the cell loads in the game. With something
+  selected only that moves; otherwise everything loose near where you look. What counts as loose is the game's say:
+  items whose mesh is a physics object (not statics, furniture or things hung on hooks). **Keep where they lie** saves
+  what moved as one Undo, **Put back** (Esc) changes nothing; drag a loose thing to push the others.
 - **Back to the game's own** takes a record's changes away.
 - Changing a character's race or sex: Save makes their face again for the game, as the Creation Kit's Export
   FaceGen does.

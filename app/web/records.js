@@ -4,7 +4,7 @@
 // through a search box (pickRecord: only the kinds the field takes). Revert puts the record back as the game has it.
 function pickedRecord(){
   const tr = $('obj-list') && $('obj-list').querySelector('tr.on');
-  return tr ? {key: tr.dataset.key, name: (tr.cells[1] && tr.cells[1].textContent) || tr.cells[0].textContent} : null;
+  return tr ? {key: tr.dataset.key, name: (tr.dataset.name !== undefined ? tr.dataset.name : tr.cells[1] && tr.cells[1].textContent) || tr.cells[0].textContent} : null;
 }
 function needPicked(){
   const p = pickedRecord();
@@ -21,7 +21,11 @@ const FIELD_TYPES = {
          CRIF: ['FACT'], INAM: ['LVLI'], HCLF: ['CLFM'], TPLT: ['NPC_', 'LVLN'], SNAM: ['FACT'], ATKR: ['RACE'], PNAM: ['HDPT']},
   OTFT: {INAM: ['ARMO', 'LVLI']}, LVLI: {LVLO: ITEM_TYPES}, LVLN: {LVLO: ['NPC_', 'LVLN']}, LVSP: {LVLO: ['SPEL', 'LVSP']},
   COBJ: {CNAM: ITEM_TYPES, BNAM: ['KYWD'], CNTO: ITEM_TYPES}, CONT: {CNTO: ITEM_TYPES},
-  ARMO: {RNAM: ['RACE'], EITM: ['ENCH']}, WEAP: {EITM: ['ENCH']},
+  ARMO: {RNAM: ['RACE'], EITM: ['ENCH'], TNAM: ['ARMO'], YNAM: ['SNDR'], ZNAM: ['SNDR']},
+  WEAP: {EITM: ['ENCH'], CNAM: ['WEAP'], YNAM: ['SNDR'], ZNAM: ['SNDR']},
+  MISC: {YNAM: ['SNDR'], ZNAM: ['SNDR']}, KEYM: {YNAM: ['SNDR'], ZNAM: ['SNDR']}, SLGM: {YNAM: ['SNDR'], ZNAM: ['SNDR']},
+  BOOK: {YNAM: ['SNDR'], ZNAM: ['SNDR']}, AMMO: {YNAM: ['SNDR'], ZNAM: ['SNDR']}, ALCH: {YNAM: ['SNDR'], ZNAM: ['SNDR']},
+  INGR: {YNAM: ['SNDR'], ZNAM: ['SNDR']}, SCRL: {YNAM: ['SNDR'], ZNAM: ['SNDR']}, APPA: {YNAM: ['SNDR'], ZNAM: ['SNDR']},
   PERK: {NNAM: ['PERK']},
   PACK: {QNAM: ['QUST'], PKCU: ['PACK'], CNAM: ['CSTY']},
   RELA: {'DATA.parent': ['NPC_'], 'DATA.child': ['NPC_'], 'DATA.assoc': ['ASTP']},     // (by the whole path where one field holds several forms)
@@ -134,7 +138,7 @@ function recordPlain(box, r){
       if (f.kind === 'fids') return `<div class="rp-row long"><span>${esc(f.label)}</span><div class="rp-chips">` +
         f.value.map(([k, nm], j) => `<span class="chip"><a data-go="${esc(k)}">${esc(nm || k)}</a><button class="ib" ${id} data-act="rm" data-j="${j}">${icon('x')}</button></span>`).join('') +
         `<button class="ib" ${id} data-act="add" title="Add one: search for it">${icon('plus')}</button></div></div>`;
-      if (RP_KINDS[f.kind]) return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length || ''}</em></span><div class="rp-x" ${id}></div></div>`;
+      if (RP_KINDS[f.kind]) return `<div class="rp-row long"><span>${esc(f.label)} <em>${Array.isArray(f.value) ? f.value.length || '' : ''}</em></span><div class="rp-x" ${id}></div></div>`;
       if (f.kind === 'conds') return `<div class="rp-row long"><span>${esc(f.label)} <em>${f.value.length || ''}</em></span><div class="rp-conds" ${id}></div></div>`;
       // (a list entry is two lines: what it is, across the card, with its if and ×; then its numbers under short
       // headers, so neither a name nor a number is ever cut in a 300px dock)
@@ -479,3 +483,16 @@ async function versionsCard(key, r){
     try { versionsCard(k, await get('/api/record?key=' + encodeURIComponent(k))); } catch (e) {}
   };
 }
+
+// the CK's keys over the Object Window's list (the CK audit, 2 Dec 2026): Insert = New, Delete = delete (a record of
+// your own; the game's can't be deleted here yet), F1 = Use Info of the record marked in the list
+addEventListener('keydown', e => {
+  const list = $('obj-list');
+  if (!list || !list.matches(':hover') || typing(e) || document.querySelector('.dlg-back') || e.ctrlKey || e.altKey || e.metaKey) return;
+  const tr = list.querySelector('tr.row.on'), key = tr && tr.dataset.key;
+  if (e.key === 'Insert'){ e.preventDefault(); e.stopPropagation(); newRecord(S.kind); }
+  else if (e.key === 'Delete' && key){
+    e.preventDefault(); e.stopPropagation();
+    if (key.startsWith('+R')) deleteRecord(key); else toast('A record of the load order can’t be deleted here yet: Delete takes away records of your own');
+  } else if (e.key === 'F1' && key && typeof useInfo === 'function'){ e.preventDefault(); e.stopPropagation(); useInfo(key); }
+}, true);

@@ -5,7 +5,8 @@
 // usual placing controls (wheel turns, Ctrl+wheel size, Stamp) and is one Undo. Edit opens the prefab in a workspace
 // of its own (an empty interior that is never saved into the plugin), with Save / Save as / Close on a bar.
 // Also here: Make a static collection (SCOL, untested in game) and Merge into one mesh, each one Undo.
-const PF = {list: [], sugg: null, tab: 'mine', q: '', fav: false, ws: null};
+const PF = {list: [], sugg: null, tab: 'mine', q: '', fav: false, ws: null,
+  view: localStorage.getItem('skyforge-prefab-view') === 'list' ? 'list' : 'grid'};   // (Pictures or List, the owner, 2 Dec 2026)
 const pfBox = document.createElement('div');
 pfBox.className = 'pfb';
 panel('prefabs', 'Prefabs', 'cube', pfBox, [['plus', 'Save the selection as a prefab (Shift+B)', () => pfSaveSel().catch(fail)]]);
@@ -20,6 +21,20 @@ if (!['left', 'right'].some(s => DOCK.layout[s].panels.includes('prefabs')) && !
 .pfb-tabs{display:flex;gap:4px}
 .pfb-tabs button{padding:3px 9px;font-size:12px}
 .pfb-tabs button.on{border-color:var(--accent);color:var(--accent)}
+.pfb-tabs .sp{flex:1}
+.pfb-t .pfb-n{position:absolute;top:3px;left:3px;min-width:18px;height:18px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.55);color:var(--text);font:600 11px/18px var(--mono);text-align:center}
+.pfb-list .pfb-t .pfb-n{position:static;flex:none;background:var(--bg);margin-left:4px}
+.pfb-grid .pfb-n0{display:none}
+.pfb-list .pfb-n0{visibility:hidden}
+.pfb-tabs .ib{padding:3px;width:26px;height:26px;justify-content:center}
+.pfb-tabs .ib.on{color:var(--accent);border-color:var(--accent)}
+/* List: a row a prefab, a small picture, its name and how many things (the star at the end) */
+.pfb-list{display:flex;flex-direction:column;gap:3px}
+.pfb-list .pfb-t{flex-direction:row;align-items:center;gap:8px;height:42px;padding-right:30px}
+.pfb-list .pfb-t img,.pfb-list .pfb-t svg.pfb-plan{width:52px;height:40px;aspect-ratio:auto;flex:none}
+.pfb-list .pfb-t span{flex:1;min-width:0;padding:0;font-size:12.5px}
+.pfb-list .pfb-t em{flex:none;padding:0;font-size:11px}
+.pfb-list .pfb-t .pfb-star{top:50%;transform:translateY(-50%);right:5px;background:none}
 .pfb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px}
 .pfb-t{position:relative;border:1px solid var(--line);border-radius:6px;background:var(--panel2);cursor:pointer;overflow:hidden;display:flex;flex-direction:column}
 .pfb-t:hover{border-color:var(--accent)}
@@ -63,17 +78,29 @@ function pfPlan(items){
 function pfShown(){
   const q = PF.q.toLowerCase();
   const src = PF.tab === 'mine' ? PF.list : (PF.sugg || []);
-  return src.filter(p => (!PF.fav || p.fav) && (!q || p.name.toLowerCase().includes(q) || p.items.some(i => (i.edid || '').toLowerCase().includes(q))));
+  const got = src.filter(p => (!PF.fav || p.fav) && (!q || p.name.toLowerCase().includes(q) || p.items.some(i => (i.edid || '').toLowerCase().includes(q))));
+  // (favourites first, so the numbers 1-9 (Alt+1…9 places one) go to them: a tester, 2 Dec 2026)
+  return got.filter(p => p.fav).concat(got.filter(p => !p.fav));
 }
+// Alt+1…9: the prefab numbered so in the panel, in hand, wherever the mouse is (plain 1 2 3 are move / turn / scale)
+addEventListener('keydown', e => {
+  if (!e.altKey || e.ctrlKey || e.metaKey || !/^Digit[1-9]$/.test(e.code) || typing(e) || document.querySelector('.dlg-back')) return;
+  const p = pfShown()[+e.code.slice(5) - 1];
+  e.preventDefault(); e.stopPropagation();
+  if (!p) return toast('No prefab numbered ' + e.code.slice(5) + ' in the Prefabs panel (as it\'s searched now)');
+  pfPlace(p);
+}, true);
 function pfDraw(){
   const mine = PF.tab === 'mine';
   const shown = pfShown();
   pfBox.innerHTML = `<div class="pfb-top"><input id="pfb-q" placeholder="Search prefabs" value="${esc(PF.q)}">` +
     `<button class="ib${PF.fav ? ' on' : ''}" id="pfb-fav" title="Favourites only">${icon('star')}</button></div>` +
-    `<div class="pfb-tabs"><button data-tab="mine" class="${mine ? 'on' : ''}">Mine</button><button data-tab="sugg" class="${mine ? '' : 'on'}" title="Furniture groups the game's own cells keep putting together">Suggested</button></div>` +
-    (shown.length ? `<div class="pfb-grid">${shown.map((p, n) => `<div class="pfb-t" data-n="${n}" title="${esc(p.name)}: ${p.items.length} thing${p.items.length === 1 ? '' : 's'}${p.missing ? ', ' + p.missing + ' not in this load order' : ''}${p.cellname ? ' (as in ' + esc(p.cellname) + ')' : ''}">` +
+    `<div class="pfb-tabs"><button data-tab="mine" class="${mine ? 'on' : ''}">Mine</button><button data-tab="sugg" class="${mine ? '' : 'on'}" title="Furniture groups the game's own cells keep putting together">Suggested</button>` +
+    `<span class="sp"></span><button class="ib${PF.view === 'grid' ? ' on' : ''}" data-view="grid" title="Pictures">${icon('grid')}</button><button class="ib${PF.view === 'list' ? ' on' : ''}" data-view="list" title="List: a small picture, the name and how many things, one a row">${icon('list')}</button></div>` +
+    (shown.length ? `<div class="${PF.view === 'list' ? 'pfb-list' : 'pfb-grid'}">${shown.map((p, n) => `<div class="pfb-t" data-n="${n}" title="${esc(p.name)}: ${p.items.length} thing${p.items.length === 1 ? '' : 's'}${p.missing ? ', ' + p.missing + ' not in this load order' : ''}${p.cellname ? ' (as in ' + esc(p.cellname) + ')' : ''}">` +
       (p.picture ? `<img src="/api/prefab/picture?file=${encodeURIComponent(p.file)}&v=${encodeURIComponent(p.saved || '')}" alt="">` : pfPlan(p.items)) +
       (mine ? `<button class="ib pfb-star${p.fav ? ' on' : ''}" data-fav="${n}" title="Favourite">${icon('star')}</button>` : '') +
+      (n < 9 ? `<b class="pfb-n" title="Alt+${n + 1} places it">${n + 1}</b>` : '<b class="pfb-n pfb-n0"></b>') +
       `<span>${esc(p.name)}</span><em>${p.items.length} thing${p.items.length === 1 ? '' : 's'}${p.seen ? ' · seen ' + p.seen + '×' : ''}</em></div>`).join('')}</div>`
       : `<div class="empty-note">${mine ? (PF.list.length ? 'Nothing matches.' : 'No prefabs yet: select a few things and press Shift+B (or right-click › Save as a prefab).') : PF.sugg ? 'Nothing matches.' : 'Looking through the game\'s cells…'}</div>`) +
     `<div class="pfb-acts"><button id="pfb-save" title="Shift+B">Save selection</button><button id="pfb-scol" title="One SCOL record for the selected statics (untested in game)">Static collection</button>` +
@@ -82,6 +109,7 @@ function pfDraw(){
   q.oninput = () => { PF.q = q.value; const at = q.selectionStart; pfDraw(); const nq = $('pfb-q'); nq.focus(); nq.setSelectionRange(at, at); };
   $('pfb-fav').onclick = () => { PF.fav = !PF.fav; pfDraw(); };
   for (const b of pfBox.querySelectorAll('[data-tab]')) b.onclick = () => { PF.tab = b.dataset.tab; pfDraw(); if (PF.tab === 'sugg' && !PF.sugg) pfSuggest(); };
+  for (const b of pfBox.querySelectorAll('[data-view]')) b.onclick = () => { PF.view = b.dataset.view; localStorage.setItem('skyforge-prefab-view', PF.view); pfDraw(); };
   for (const t of pfBox.querySelectorAll('.pfb-t')){
     const p = shown[+t.dataset.n];
     t.onclick = e => { if (!e.target.closest('[data-fav]')) pfPlace(p); };

@@ -2203,6 +2203,7 @@ def _keep_counts(rtype, fields, changes):
 
 
 LIST_COUNT ={'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SPLO': 'SPCT'}
+COED_LISTS = ('LVLO', 'CNTO')      # (lists whose entries may carry a COED (extra data) right after them)
 LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8, 'XNAM': 12, ('SHOU', 'SNAM'): 12, ('IPDS', 'PNAM'): 8}   # (by type where it differs)
 ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL', 'TCLT', 'TNAM')
 ONE_EACH_IN = {('LTEX', 'GNAM'), ('CPTH', 'SNAM'), ('HDPT', 'HNAM'), ('DLVW', 'BNAM')}     # (one form ID a field in these types only)
@@ -2900,6 +2901,10 @@ def decode(rtype, fields, name_of, key_of, text_of, show=None):
                 out.append(item)
             continue
         label, kind = spec[1], spec[2]
+        if kind == 'model':                 # (a model's path under meshes: Choose… and Import… in the page, models.js)
+            out.append({'path': tag, 'label': label, 'kind': 'model',
+                        'value': (by.get(tag) or [b''])[0].rstrip(b'\0').decode('cp1252', 'replace')})
+            continue
         if kind == 'str':
             out.append({'path': tag, 'label': label, 'kind': 'text',
                         'value': (by.get(tag) or [b''])[0].rstrip(b'\0').decode('cp1252', 'replace')})
@@ -2926,11 +2931,13 @@ def decode(rtype, fields, name_of, key_of, text_of, show=None):
         elif kind == 'list':
             members = spec[3]
             rows = []
-            for b in by.get(tag, []):
+            for j, b in enumerate(by.get(tag, [])):
                 row = {}
                 for name, fmt, off, _lab, mk in members:
                     v = struct.unpack_from(fmt, b, off)[0] if off + struct.calcsize(fmt) <= len(b) else 0
                     row[name] = [key_of(v), name_of(v)] if mk == 'fid' else v
+                if tag in COED_LISTS:
+                    row['_n'] = j               # (which entry it is: its owner and health data stay with it)
                 rows.append(row)
             out.append({'path': tag, 'label': label, 'kind': 'list', 'value': rows,
                         'columns': [[n, lab, mk] for n, _f, _o, lab, mk in members]})
@@ -3116,6 +3123,23 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
             if value == '' and not any(t == tag for t, _b in fields):
                 continue                    # (no text, and none there before: a name it never had isn't added)
             put(tag, text_bytes(str(value)))
+        elif spec[2] == 'model':
+            # (a new model: its path, and the bounds worked out from it (record_edit); the old model's texture list
+            # and alternate textures go, being the old mesh's. The same path laid back changes nothing, byte for byte)
+            to = value.get('path', '') if isinstance(value, dict) else (value or '')
+            cur = next((b for t, b in fields if t == tag), None)
+            now = cur.rstrip(b'\0').decode('cp1252', 'replace') if cur else ''
+            if str(to) == now:
+                continue
+            if to:
+                put(tag, str(to).encode('cp1252', 'replace') + b'\0')
+            else:
+                fields = [(t, b) for t, b in fields if t != tag]
+            drop = MODEL_DATA.get(tag, ())
+            fields = [(t, b) for t, b in fields if t not in drop]
+            ob = value.get('obnd') if isinstance(value, dict) else None
+            if ob and any(t == 'OBND' for t, _b in fields):
+                fields = [(t, struct.pack('<6h', *ob) if t == 'OBND' else b) for t, b in fields]
         elif spec[2] == 'str':
             if value:
                 put(tag, str(value).encode('cp1252', 'replace') + b'\0')
@@ -3236,15 +3260,27 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
                 new = [(tag, x) for x in ids] if (tag in ONE_EACH and (rtype, tag) not in PACKED) or (rtype, tag) in ONE_EACH_IN else ([(tag, b''.join(ids))] if rows or keep_empty else [])
             else:
                 size = LIST_SIZE.get((rtype, tag)) or LIST_SIZE[tag]
-                old = [b for t, b in fields if t == tag]
+                old, coed = [], {}
+                for n, (t, b) in enumerate(fields):
+                    if t == tag:
+                        old.append(b)
+                    elif t == 'COED' and tag in COED_LISTS and n and fields[n - 1][0] == tag:
+                        coed[len(old) - 1] = b
+                # (rows that say which entry they came from (_n) take its bytes and its COED (owner, global, rank,
+                # health %) wherever they now stand: until 2 Dec 2026 editing a container's contents, an inventory or a
+                # leveled list dropped every entry's COED. Rows without one: by position, as before; new rows: plain)
+                by_n = any(isinstance(r, dict) and isinstance(r.get('_n'), int) for r in rows)
                 new = []
                 for j, row in enumerate(rows):
-                    # (a row starts from the one that stood there, so bytes no column covers stay as they were)
-                    b = bytearray(old[j]) if j < len(old) and len(old[j]) == size else bytearray(size)
+                    src = row.get('_n') if by_n else j
+                    src = src if isinstance(src, int) and 0 <= src < len(old) else None
+                    b = bytearray(old[src]) if src is not None and len(old[src]) == size else bytearray(size)
                     for name, fmt, off, _lab, mk in spec[3]:
                         v = row.get(name, 0)
                         struct.pack_into(fmt, b, off, fid_of(v) if mk == 'fid' else float(v) if mk == 'float' else int(v))
                     new.append((tag, bytes(b)))
+                    if src is not None and src in coed:
+                        new.append(('COED', coed[src]))
             count_tag = LIST_COUNT.get(tag)
             # (the list replaces the old one where it stood, its count field just before it; else where it goes)
             at = next((n for n, (t, _b) in enumerate(fields) if t in (tag, count_tag)), None)
@@ -3264,3 +3300,66 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
     if rtype == 'IMAD' or any((rtype, t) in COUNTED for t in changes):
         fields = _keep_counts(rtype, fields, changes)
     return fields
+
+
+# ---------- Model on the object kinds (2 Dec 2026, a tester: "lack of import data model.nif like how it works in the CK")
+# The CK's object windows all have Model + Edit…; Skyforge showed it on a few kinds only. A changed model drops its
+# texture list (MODT…) and alternate textures (MODS…), which name the old mesh's parts, and gets new bounds (OBND).
+MODEL_DATA = {'MODL': ('MODT', 'MODS'), 'MOD2': ('MO2T', 'MO2S'), 'MOD3': ('MO3T', 'MO3S'), 'MOD4': ('MO4T', 'MO4S'),
+              'MOD5': ('MO5T', 'MO5S')}
+MODEL_KINDS = ('STAT', 'MSTT', 'MISC', 'WEAP', 'AMMO', 'BOOK', 'KEYM', 'ALCH', 'INGR', 'SLGM', 'SCRL', 'ACTI', 'CONT',
+               'DOOR', 'FURN', 'FLOR', 'TREE', 'LIGH', 'APPA')
+for _t in MODEL_KINDS:
+    if _t in SHOW and not any(sp[0] == 'MODL' for sp in SHOW[_t]):
+        SHOW[_t].insert(1 if SHOW[_t] and SHOW[_t][0][0] == 'FULL' else 0, ('MODL', 'Model', 'model'))
+for _t in ('TACT', 'ARTO', 'GRAS'):
+    SHOW[_t] = [('MODL', sp[1], 'model') if sp[0] == 'MODL' and sp[2] == 'str' else sp for sp in SHOW[_t]]
+SHOW['ARMA'] = [(sp[0], sp[1], 'model') if sp[0] in ('MOD2', 'MOD3', 'MOD4', 'MOD5') and sp[2] == 'str' else sp
+                for sp in SHOW['ARMA']]
+if 'ARMO' in SHOW and not any(sp[0] == 'MOD2' for sp in SHOW['ARMO']):
+    _at = 1 if SHOW['ARMO'] and SHOW['ARMO'][0][0] == 'FULL' else 0
+    SHOW['ARMO'][_at:_at] = [('MOD2', 'World model (male)', 'model'), ('MOD4', 'World model (female)', 'model')]
+# which of a kind's model fields its bounds follow (an armour's are its world model's)
+BOUNDS_FROM = {'ARMO': 'MOD2'}
+
+
+# ---------- more of the CK's record-window fields (the record-window audit, 2 Dec 2026) ----------
+# Where a field a record lacked goes: the order of xEdit's definitions, which the game's own records keep (learnt over
+# Skyrim + DLC: MISC 1,015 records, KEYM 377, BOOK 1,042, AMMO 54, SCRL 99 with no record out of it; WEAP, ARMO,
+# ALCH, INGR with a handful of rare fields only).
+_DEST = 'DEST DSTD DMDL DMDT DSTF'
+ORDER.update({
+    'MISC': ('EDID VMAD OBND FULL MODL MODT MODS ICON MICO ' + _DEST + ' YNAM ZNAM KSIZ KWDA DATA').split(),
+    'KEYM': ('EDID VMAD OBND FULL MODL MODT MODS ICON MICO ' + _DEST + ' YNAM ZNAM KSIZ KWDA DATA').split(),
+    'SLGM': ('EDID OBND FULL MODL MODT MODS ICON MICO ' + _DEST + ' YNAM ZNAM KSIZ KWDA DATA SOUL SLCP NAM0').split(),
+    'BOOK': ('EDID VMAD OBND FULL MODL MODT MODS ICON MICO DESC ' + _DEST + ' YNAM ZNAM KSIZ KWDA DATA INAM CNAM').split(),
+    'AMMO': ('EDID OBND FULL MODL MODT MODS ICON MICO ' + _DEST + ' YNAM ZNAM DESC KSIZ KWDA DATA ONAM').split(),
+    'ALCH': 'EDID OBND FULL KSIZ KWDA DESC MODL MODT MODS ICON MICO YNAM ZNAM ETYP DATA ENIT EFID EFIT CTDA'.split(),
+    'INGR': ('EDID VMAD OBND FULL KSIZ KWDA MODL MODT MODS ICON MICO ' + _DEST + ' ETYP YNAM ZNAM DATA ENIT EFID EFIT CTDA').split(),
+    'SCRL': ('EDID OBND FULL KSIZ KWDA MDOB ETYP DESC MODL MODT ' + _DEST + ' YNAM ZNAM DATA SPIT EFID EFIT CTDA').split(),
+    'WEAP': ('EDID VMAD OBND FULL MODL MODT MODS ICON MICO EITM EAMT ' + _DEST + ' ETYP BIDS BAMT YNAM ZNAM KSIZ KWDA DESC '
+             'NNAM INAM WNAM TNAM UNAM NAM9 NAM8 SNAM XNAM NAM7 DATA DNAM CRDT VNAM CNAM').split(),
+    'ARMO': ('EDID VMAD OBND FULL EITM EAMT MOD2 MO2T MO2S ICON MICO MOD4 MO4T MO4S ICO2 MIC2 BODT BOD2 ' + _DEST +
+             ' YNAM ZNAM BMCT ETYP BIDS BAMT RNAM KSIZ KWDA DESC MODL DATA DNAM TNAM').split(),
+    'FLOR': ('EDID VMAD OBND FULL MODL MODT MODS ' + _DEST + ' KSIZ KWDA PNAM RNAM FNAM PFIG SNAM PFPC').split(),
+})
+
+
+def _add_fields(rtype, specs, after=None):
+    """Fields added to a kind's Record panel, after the field 'after' (else at the end), each once."""
+    have = {sp[0] for sp in SHOW[rtype]}
+    new = [sp for sp in specs if sp[0] not in have]
+    at = next((n + 1 for n, sp in enumerate(SHOW[rtype]) if sp[0] == after), len(SHOW[rtype]))
+    SHOW[rtype][at:at] = new
+
+
+_SOUNDS = [('YNAM', 'Pick-up sound', 'fid'), ('ZNAM', 'Put-down sound', 'fid')]
+for _t in ('MISC', 'KEYM', 'SLGM', 'BOOK', 'AMMO', 'ALCH', 'INGR', 'SCRL', 'WEAP', 'ARMO', 'APPA'):
+    if _t in SHOW:
+        _add_fields(_t, _SOUNDS)
+_add_fields('WEAP', [('ETYP', 'Equip type', 'fid'), ('CNAM', 'Template', 'fid')])
+_add_fields('ARMO', [('RNAM', 'Race', 'fid'), ('TNAM', 'Template armour', 'fid')])
+for _t in ('ALCH', 'INGR'):
+    _add_fields(_t, [('ETYP', 'Equip type', 'fid')])
+for _t in ('FLOR', 'SLGM'):
+    _add_fields(_t, [('KWDA', 'Keywords', 'fids')])

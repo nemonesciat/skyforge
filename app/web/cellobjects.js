@@ -1,0 +1,105 @@
+// The Cell View's list of the open cell's objects, as the Creation Kit's Cell View has it beside its cell list (the CK
+// audit, 2 Dec 2026: its main way of finding things in a cell). A filter, columns that sort by a click on their
+// header, click selects (Ctrl / Shift add), double-click brings the camera to it, right-click is the Render Window's
+// menu for it. Hidden ones show in light blue, deleted ones struck through. Outside: the cell under the camera.
+const CO = {sort: 'base', desc: false, q: '', last: null};
+const CO_COLS = [['base', 'Editor ID'], ['name', 'Name'], ['type', 'Kind'], ['id', 'Form ID']];
+
+(() => {
+  const host = $('p-cellview');
+  host.insertAdjacentHTML('beforeend', `<div class="co-head"><b>In this cell</b><em id="co-n"></em>` +
+    `<div class="filter co-filter">${icon('search')}<input id="co-q" placeholder="Filter: editor ID, name, kind" spellcheck="false"></div></div>` +
+    `<div class="list co-list" id="co-list"><div class="empty-note">Open a cell: its objects are listed here</div></div>`);
+  $('co-q').oninput = () => { CO.q = $('co-q').value.toLowerCase(); coDraw(); };
+  const css = document.createElement('style');
+  css.textContent = `#p-cellview{display:flex;flex-direction:column}
+  #p-cellview #cell-list{flex:1 1 50%}
+  .co-head{display:flex;align-items:center;gap:6px;padding:6px 8px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+  .co-head b{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--gold)}
+  .co-head em{font-style:normal;color:var(--muted);font-size:11.5px}
+  .co-filter{flex:1 0 100%;padding:5px 0 6px;border-bottom:0}
+  #co-list{flex:1 1 50%}
+  #co-list th{cursor:pointer;user-select:none}
+  #co-list th.on{color:var(--accent)}
+  #co-list tr.hid td{color:#7fb3e6}
+  #co-list tr.off td{opacity:.55}
+  #co-list tr.del td{text-decoration:line-through;color:var(--muted)}`;
+  document.head.appendChild(css);
+})();
+
+function coThings(){
+  const cell = S.openCell;
+  if (!cell || !W.byKey) return [];
+  const out = [];
+  for (const g of W.byKey.values()){
+    const t = g.userData.thing;
+    if (!t || (t.cell && t.cell !== cell)) continue;
+    out.push({key: t.key, base: t.base || '', name: t.name || '', type: (typeof otLabel === 'function' && otLabel(t.type).name) || t.type || '',
+              id: t.key.startsWith('+') ? 'new' : t.key.split(':')[1] || t.key, hid: W.hidden && W.hidden.has(t.key), del: t.state === 'removed',
+              off: !g.visible && !(W.hidden && W.hidden.has(t.key)), marker: !!t.marker});
+  }
+  return out;
+}
+function coDraw(){
+  const box = $('co-list'); if (!box) return;
+  let rows = coThings();
+  const total = rows.length;
+  if (CO.q) rows = rows.filter(r => (r.base + ' ' + r.name + ' ' + r.type + ' ' + r.id).toLowerCase().includes(CO.q));
+  const k = CO.sort, d = CO.desc ? -1 : 1;
+  rows.sort((a, b) => (a[k] < b[k] ? -d : a[k] > b[k] ? d : 0) || (a.key < b.key ? -1 : 1));
+  $('co-n').textContent = S.openCell ? (CO.q ? rows.length + ' of ' + total : total.toLocaleString()) : '';
+  if (!S.openCell){ box.innerHTML = '<div class="empty-note">Open a cell: its objects are listed here</div>'; return; }
+  const sel = new Set((W.sel || []).map(g => g.userData.thing.key));
+  const shown = rows.slice(0, 3000);
+  box.innerHTML = '<table><colgroup><col style="width:38%"><col><col style="width:22%"><col style="width:62px"></colgroup><tr>' +
+    CO_COLS.map(([c, l]) => `<th data-sort="${c}" class="${CO.sort === c ? 'on' : ''}" title="Sort by ${l.toLowerCase()} (again: the other way)">${l}${CO.sort === c ? (CO.desc ? ' ↓' : ' ↑') : ''}</th>`).join('') + '</tr>' +
+    shown.map(r => `<tr class="row${sel.has(r.key) ? ' on' : ''}${r.hid ? ' hid' : ''}${r.del ? ' del' : ''}${r.off ? ' off' : ''}" data-key="${esc(r.key)}"${r.off ? ` title="Not shown in the Render Window: ${r.marker ? 'markers are hidden (M shows them)' : 'View › Show'}"` : ''}>` +
+      `<td title="${esc(r.base)}">${esc(r.base)}</td><td title="${esc(r.name)}">${esc(r.name)}</td><td title="${esc(r.type)}">${esc(r.type)}</td><td class="mono" title="${esc(r.key)}">${esc(r.id)}</td></tr>`).join('') + '</table>' +
+    (rows.length > shown.length ? `<div class="empty-note">The first ${shown.length.toLocaleString()} of ${rows.length.toLocaleString()}: filter to find the rest</div>` : '') +
+    (!rows.length ? '<div class="empty-note">Nothing here matches</div>' : '');
+  for (const th of box.querySelectorAll('th[data-sort]')) th.onclick = () => { CO.desc = CO.sort === th.dataset.sort ? !CO.desc : false; CO.sort = th.dataset.sort; coDraw(); };
+  for (const tr of box.querySelectorAll('tr.row')){
+    const key = tr.dataset.key;
+    tr.onclick = e => {
+      let keys = [key];
+      if (e.ctrlKey || e.metaKey){ const now = new Set(W.sel.map(g => g.userData.thing.key)); now.has(key) ? now.delete(key) : now.add(key); keys = [...now]; }
+      else if (e.shiftKey && CO.last){
+        const order = [...box.querySelectorAll('tr.row')].map(x => x.dataset.key), a = order.indexOf(CO.last), b = order.indexOf(key);
+        if (a >= 0 && b >= 0) keys = order.slice(Math.min(a, b), Math.max(a, b) + 1);
+      }
+      CO.last = key;
+      const g0 = W.byKey.get(key);
+      if (keys.length === 1 && g0 && !g0.visible){
+        const t0 = g0.userData.thing;
+        toast(W.hidden.has(key) ? 'It’s hidden: Shift+H shows hidden things' : t0.marker ? 'It’s a marker: markers are hidden (M shows them)' : 'It isn’t shown in the Render Window (View › Show)');
+        if (typeof showRecord === 'function') showRecord(key, t0);
+        return;
+      }
+      if (keys.length === 1 && typeof selectOnly === 'function') selectOnly(keys); else select(keys);
+      if (keys.length === 1){ const g = W.byKey.get(key); if (g && typeof showRecord === 'function') showRecord(key, g.userData.thing); }
+    };
+    tr.ondblclick = () => { if (typeof selectOnly === 'function') selectOnly([key]); else select([key]); focusSel(); };
+    tr.oncontextmenu = e => { e.preventDefault(); if (!W.sel.some(g => g.userData.thing.key === key)) select([key]); cmShow(e, viewEntries(key, null)); };
+  }
+}
+// kept in step with the Render Window: a cell opened or redrawn, the selection changed, things hidden or shown
+(() => {
+  let t = 0;
+  const soon = () => { clearTimeout(t); t = setTimeout(coDraw, 120); };
+  const wrap = name => {
+    const f = window[name]; if (typeof f !== 'function') return;
+    window[name] = function(){ const r = f.apply(this, arguments); Promise.resolve(r).then(soon, soon); return r; };
+  };
+  for (const n of ['openCellView', 'refresh', 'hideKeys', 'showHidden', 'restyle']) wrap(n);
+  // (the selection: just the rows' marks, not a whole redraw)
+  const _sel = select;
+  select = function(keys){
+    const r = _sel.apply(this, arguments);
+    const box = $('co-list');
+    if (box){ const on = new Set((W.sel || []).map(g => g.userData.thing.key)); for (const tr of box.querySelectorAll('tr.row')) tr.classList.toggle('on', on.has(tr.dataset.key)); }
+    return r;
+  };
+  // outside, the cell under the camera changes as you fly
+  let lastCell = null;
+  setInterval(() => { if (S.openCell !== lastCell){ lastCell = S.openCell; coDraw(); } }, 1000);
+})();

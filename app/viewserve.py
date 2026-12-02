@@ -2,12 +2,15 @@
 
 Part of the server (server.py binds it at start: `S` is server.py as it runs, and every name of the
 server's own here is read through it, as a bare name in server.py was)."""
+import os
 import struct
 import threading
 
 import actors
+import assets
 import bsa
 import dds
+import havok
 import madeforms
 import markers
 import nif
@@ -65,6 +68,15 @@ def thing(key, base, p, s, state='', leads=False, cell=None):
             t['marker'] = True              # (a light with no lamp: its bulb shows with the markers, as in the Creation Kit)
     if leads:
         t['door'] = True
+    # (the reference's "Don't Havok Settle" (record flag 0x20000000, the CK's Reference window): Run Havok Sim leaves it
+    # where it was put, as the game does)
+    if not key.startswith('+'):
+        try:
+            if S.GD.forms[S.GD.from_key(key)][1].flags & 0x20000000:
+                t['nosettle'] = True
+        except (KeyError, ValueError):
+            pass
+    S._edited_model(t)
     if edid in rooms.BASES:
         rooms.annotate(t, S.GD, S.ED)       # (room bounds, portals, occlusion planes: drawn as see-through boxes)
     elif not model and btype != 'LIGH' and btype not in S.ACTORS:
@@ -105,6 +117,7 @@ def new_thing(key, e, cell):
         return None
     t = S.thing(key, S.GD.from_key(rec['_from']), e['p'], e['s'], 'new', bool(e.get('tel')), cell)
     t.update(bkey=b, base=rec['EDID'], name=S._rec_name(S._rfid(b)))
+    S._edited_model(t)
     if rec.get('_model'):                   # (a static collection or merged static: its own made mesh)
         t['model'] = 'meshes\\' + rec['_model']
     return t
@@ -177,6 +190,56 @@ def cell(key):
             'world': S.GD.key(world) if world is not None else None, 'things': things}
 
 
+def model_bytes(path, gd=None):
+    """A mesh's bytes by its path ('meshes\\…'): one imported this session (assets.py) or made (madeforms), else the
+    load order's. FileNotFoundError when there's none."""
+    return assets.staged(path) or madeforms.staged(path) or (gd or S.GD).read_file(path)
+
+
+def _edited_model(t):
+    """A placed thing drawn with its base record's model as edited (Model field, Choose… / Import…), not the saved one."""
+    e = S.ED.records.get('%' + t.get('bkey', ''))
+    if not e:
+        return
+    for tag in ('MODL', 'MOD2'):
+        v = e.get(tag)
+        if v is not None and (tag == 'MODL' or t.get('type') == 'ARMO'):
+            p = v.get('path', '') if isinstance(v, dict) else v
+            if isinstance(p, str):
+                t['model'] = 'meshes' + chr(92) + p.lstrip(chr(92) + '/') if p else ''
+            return
+
+
+def mesh_find(q):
+    """Choose…'s list: mesh paths (as MODL has them) with every word of q."""
+    return {'meshes': assets.find_meshes(S.GD, q)}
+
+
+def model_import(body):
+    """Import… ({name, data: base64 .nif, textures: [{name, data}]}): kept in Skyforge's cache until Save (assets.py),
+    drawn from there at once; one Undo (ED.meta '$assets'). Returns {model: the MODL path, missing: textures}."""
+    import base64
+    plugin = S.ACTIVE or S.NEW_NAME
+    if not plugin:
+        raise ValueError('Start a plugin first (File › New plugin…): its models go in a folder named after it.')
+    data = base64.b64decode(body.get('data') or '')
+
+    def exists(p):
+        try:
+            S.GD.read_file(p)
+            return True
+        except (FileNotFoundError, OSError):
+            return False
+    got = assets.import_model(plugin, body.get('name') or 'model.nif', data, assets.decode_files(body.get('textures')), exists)
+    have = dict(S.ED.meta.get('$assets') or {})
+    have.update({p: True for p in got['paths']})
+    S.ED.apply('Import ' + os.path.basename(got['model']), {'$assets': have})
+    assets._MESHES.clear()
+    S._meshes.pop('meshes' + chr(92) + got['model'], None)
+    S._collisions.pop('meshes' + chr(92) + got['model'], None)
+    return {'edits': S.ED.summary(), 'model': got['model'], 'missing': got['missing'], 'kept': got['paths']}
+
+
 def mesh(path, gd=None):
     """A mesh's shapes for the view (kept once read). gd: the GameData read from when asked without the lock
     (/api/mesh); what an older load read isn't kept once another load has taken its place."""
@@ -184,13 +247,51 @@ def mesh(path, gd=None):
     got = S._meshes.get(path)
     if got is None:
         try:
-            got = {'shapes': nif.mesh_from_nif(madeforms.staged(path) or gd.read_file(path))}
+            got = {'shapes': nif.mesh_from_nif(S.model_bytes(path, gd))}
         except FileNotFoundError:
             got = {'shapes': [], 'error': 'not found'}
         except Exception as e:
             got = {'shapes': [], 'error': str(e)}
         if gd is S.GD:
             S._meshes[path] = got
+    return got
+
+
+def _round(v):
+    return [round(x, 2) for x in v]
+
+
+def collision(path, gd=None):
+    """A mesh's Havok collision for the page's physics (havok.py: bodies, shapes in game units in the model's space),
+    numbers rounded to a hundredth of a unit, kept once read like the view's meshes."""
+    gd = gd or S.GD
+    got = S._collisions.get(path)
+    if got is None:
+        try:
+            c = havok.collision(S.model_bytes(path, gd))
+            for b in c['bodies']:
+                b['center'] = _round(b['center'])
+                for s in b['shapes']:
+                    s['R'] = [[round(x, 5) for x in r] for r in s['R']]
+                    s['t'] = _round(s['t'])
+                    if 'box' in s:
+                        s['box'] = _round(s['box'])
+                    elif 'hull' in s:
+                        s['hull'] = [_round(v) for v in s['hull']]
+                    elif 'capsule' in s:
+                        a, b2, r = s['capsule']
+                        s['capsule'] = [_round(a), _round(b2), round(r, 2)]
+                    elif 'mesh' in s:
+                        s['mesh']['v'] = _round(s['mesh']['v'])
+                    if 'radius' in s:
+                        s['radius'] = round(s['radius'], 2)
+            got = c
+        except FileNotFoundError:
+            got = {'bodies': [], 'error': 'not found'}
+        except Exception as e:
+            got = {'bodies': [], 'error': str(e)}
+        if gd is S.GD:
+            S._collisions[path] = got
     return got
 
 
@@ -221,6 +322,8 @@ def asset_answer(route, path, gd):
     with S._asset_lock:
         if route == '/api/mesh':
             return S.mesh(path, gd), 'application/json'
+        if route == '/api/collision':
+            return S.collision(path, gd), 'application/json'
         path = bsa.norm(path)
         if path.endswith('.dds') and not path.startswith('textures\\'):
             path = 'textures\\' + path         # (some meshes name their textures without the folder)
@@ -230,7 +333,7 @@ def asset_answer(route, path, gd):
 def texture_file(path, gd=None):
     """A texture as the page's DDS loader can read it: DXT1/3/5 as they are; BC7, BC4, BC5 and the rest decoded
     and sent as a plain 32-bit DDS (at most 512 across: the view needs no more)."""
-    data = (gd or S.GD).read_file(path)
+    data = assets.staged(path) or (gd or S.GD).read_file(path)
     info = dds.info(data)
     if info and info['format'] in ('DXT1', 'DXT3', 'DXT5') and data[84:88] != b'DX10':
         return data

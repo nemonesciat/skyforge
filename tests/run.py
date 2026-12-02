@@ -41,6 +41,10 @@ from vfsplay_tests import *        # noqa: E402,F401,F403  (Play through an MO2 
 from settings_tests import *       # noqa: E402,F401,F403  (Preferences › Reset all settings)
 from editgroup_tests import *      # noqa: E402,F401,F403  (the toolbar's Group: a run of changes as one Undo)
 from newrecord_tests import *      # noqa: E402,F401,F403  (New: a record of every kind, saved and read back)
+from havok_tests import *         # noqa: E402,F401,F403  (Havok collision from the game's meshes, for Run Havok Sim)
+from model_tests import *         # noqa: E402,F401,F403  (a record's Model: choose a mesh, import a .nif with textures)
+from coed_tests import *          # noqa: E402,F401,F403  (list entries keep their owner and health data when edited)
+from fields_tests import *        # noqa: E402,F401,F403  (the new record fields lay back byte for byte)
 from mesh_reply_tests import *     # noqa: E402,F401,F403  (mesh replies always valid JSON: no NaN in them)
 from quietpc import quiet_pc       # noqa: E402  (what's running on this PC faked: MO2, Skyrim, Steam)
 from flow_tests import *           # noqa: E402,F401,F403  (the quest flow: steps to the CK's records, shipped scripts)
@@ -4920,7 +4924,8 @@ def test_search_and_replace_saved():
     refs = [r for r in pv['rows'] if r['kind'] == 'ref' and r['ok']]
     recs = {r['label']: r for r in pv['rows'] if r['kind'] == 'record'}
     assert len(refs) > 50 and recs['LItemWeaponSwordTown']['ok'] and recs['RecipeWeaponIronSword']['ok']
-    assert not recs['EnchIronSwordFire01']['ok']            # (a template: not a field Skyforge changes)
+    # (a weapon's Template (CNAM): since 2 Dec 2026 a field the Record panel edits, so Search and replace changes it too)
+    assert recs['EnchIronSwordFire01']['ok']
     skip = refs[0]['id']
     got = useinfo.replace_apply(server, dict(body, only=[r['id'] for r in pv['rows'] if r['ok'] and r['id'] != skip]))
     assert server.ED.undo[-1][0].startswith('Replace IronSword with SteelSword') and len(server.ED.undo) == 1

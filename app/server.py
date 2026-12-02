@@ -21,6 +21,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import actors
+import assets
 import bsa
 import dds
 import edits
@@ -87,6 +88,7 @@ ED = edits.Edits()          # what's changed since the last Save
 STATE = {'loading': False, 'error': '', 'progress': ''}
 _lock = threading.RLock()
 _meshes = {}
+_collisions = {}          # (Havok collision by mesh path, for Run Havok Sim: viewserve.collision)
 _actors = {}
 
 ACTORS = {'NPC_'}
@@ -117,7 +119,7 @@ import viewserve  # noqa: E402
 viewserve.bind(sys.modules[__name__])
 from viewserve import (  # noqa: E402,F401
     is_marker, light_of, thing, _meshless_marker, new_thing, _base_fid, drawable, cell_things, cell_block, cell,
-    mesh, actor_now, _asset_lock, asset_answer, texture_file)
+    mesh, collision, model_bytes, _edited_model, mesh_find, model_import, actor_now, _asset_lock, asset_answer, texture_file)
 import placeserve  # noqa: E402
 placeserve.bind(sys.modules[__name__])
 from placeserve import (  # noqa: E402,F401
@@ -511,6 +513,7 @@ def load(names, active=None):
             GD, ACTIVE, LOADOUT, LOADED_SOURCE = gd, active, lo, (json.loads(json.dumps(src)) if src else None)
             ED = edits.Edits()
             _meshes.clear()
+            _collisions.clear()
             _actors.clear()
             _landtex.clear()
         STATE.update(progress='Loaded %d files, %d forms in %.0fs' % (len(order), len(gd.forms), time.time() - t))
@@ -1096,6 +1099,7 @@ def save(body):
         mo2.new_mod_folder(LOADOUT, name)
     got = _finish(w)
     got['meshes'], mesh_warn = madeforms.write_meshes(ED.records, data_dir)
+    got['imported'] = assets.write_files(ED.meta.get('$assets'), data_dir, mesh_warn)   # (models and textures imported)
     if mesh_warn:
         got['warnings'] = list(got.get('warnings') or []) + mesh_warn
     if new_mod:
@@ -1520,7 +1524,7 @@ class Handler(BaseHTTPRequestHandler):
             # (meshes and textures are read without the editing lock: they only read the game's archives and loose
             # files, and a cell's hundreds of them once made a Place, an Undo or the cell asked again wait behind the
             # whole cell: 13 s in Dragonsreach. Read from the GameData of the moment; a load in between = ask again)
-            if u.path in ('/api/mesh', '/api/file'):
+            if u.path in ('/api/mesh', '/api/file', '/api/collision'):
                 gd = GD
                 try:
                     got, kind = asset_answer(u.path, q['path'], gd)
@@ -1688,6 +1692,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(file_recent())
                 if u.path == '/api/file/versions':
                     return self.send(file_versions())
+                if u.path == '/api/meshes':
+                    return self.send(mesh_find(q.get('q', '')))
                 if u.path == '/api/find':
                     return self.send(find_records(q.get('q', ''), [t for t in q.get('types', '').split(',') if t] or None,
                                                   int(q.get('limit') or 60)))
@@ -1932,7 +1938,7 @@ class Handler(BaseHTTPRequestHandler):
                             '/api/recovery/take': recovery_take, '/api/wip/open': wip_open,
                             '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/blank': record_blank, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/script/autofill': script_autofill,'/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/package/fragment': package_fragment_set, '/api/scene/fragment': scene_fragment_set, '/api/refprops': ref_props_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
-                            '/api/doors/pair': door_pair, '/api/voice': voice_set, '/api/sound/import': sound_import,
+                            '/api/doors/pair': door_pair, '/api/voice': voice_set, '/api/sound/import': sound_import, '/api/model/import': model_import,
                             '/api/cell/props': cell_props_set, '/api/room': room_set,
                             '/api/replace': lambda b: useinfo.replace_apply(sys.modules[__name__], b),
                             '/api/replace/text': lambda b: useinfo.text_apply(sys.modules[__name__], b),

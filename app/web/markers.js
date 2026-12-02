@@ -35,6 +35,11 @@ function mkEvery(){
   if (!W.show.markers) setShow('markers', true); else restyle();
   syncToggles(); toast('Every kind of marker shown');
 }
+// (Select all / Deselect all, at the top of the list: a tester, 2 Dec 2026; "Every kind" at its foot was easy to miss)
+function mkNone(){
+  W.show.mk = Object.fromEntries(mkKinds().map(([id]) => [id, false])); mkSave();
+  restyle(); syncToggles(); toast('Every kind of marker hidden');
+}
 // (one entry a kind; for the menu bar (checked: a function) or the right-click (checked: a value))
 function mkItems(menu){
   const n = S.openCell ? mkCounts() : {};
@@ -48,7 +53,8 @@ function mkItems(menu){
 function mkMenu(){
   const anyOff = mkKinds().some(([id]) => !mkShown(id));
   return [{label: 'All', key: 'M', checked: () => !!W.show.markers, run: () => toggleShow('markers')},
-    {label: 'Every kind', run: mkEvery, off: () => !anyOff}, {sep: true}].concat(mkItems(true));
+    {label: 'Select all', run: mkEvery, off: () => !anyOff}, {label: 'Deselect all', run: mkNone, off: () => !mkKinds().some(([id]) => mkShown(id))},
+    {sep: true}].concat(mkItems(true));
 }
 
 // View › Markers becomes the list of kinds (All = M, as before)
@@ -72,9 +78,12 @@ function mkMenu(){
     };
     const quick = mkItems(false).map(en => Object.assign(en, {quick: true, group: undefined, stay: true, reopen: again}));
     cmShow(at, [{label: 'All markers', icon: 'marker', quick: true, key: 'M', checked: !!W.show.markers, stay: true, reopen: again,
-                 run: () => toggleShow('markers')}]
-      .concat(quick, [{label: 'Every kind', icon: 'eye', quick: true, stay: true, reopen: again,
-                       disabled: !mkKinds().some(([id]) => !mkShown(id)), run: mkEvery}]),
+                 run: () => toggleShow('markers')},
+                {label: 'Select all', icon: 'eye', quick: true, stay: true, reopen: again,
+                 disabled: !mkKinds().some(([id]) => !mkShown(id)), run: mkEvery},
+                {label: 'Deselect all', icon: 'eyeoff', quick: true, stay: true, reopen: again,
+                 disabled: !mkKinds().some(([id]) => mkShown(id)), run: mkNone}]
+      .concat(quick),
       {title: 'Markers'});
   };
   b.oncontextmenu = e => {
@@ -92,7 +101,8 @@ function mkMenu(){
     if (t && t.mk) E.push({label: 'Hide ' + mkLower(mkLabel(t.mk)), icon: 'eyeoff', quick: true,
       hint: 'Hides every one of them; View › Markers brings them back', run: () => mkSet(t.mk, false)});
     E.push(...mkItems(false));
-    E.push({label: 'Every kind of marker', icon: 'eye', group: 'Markers', disabled: !mkKinds().some(([id]) => !mkShown(id)), run: mkEvery});
+    E.push({label: 'Show every kind of marker', icon: 'eye', group: 'Markers', disabled: !mkKinds().some(([id]) => !mkShown(id)), run: mkEvery});
+    E.push({label: 'Hide every kind of marker', icon: 'eyeoff', group: 'Markers', disabled: !mkKinds().some(([id]) => mkShown(id)), run: mkNone});
     return E;
   };
 })();

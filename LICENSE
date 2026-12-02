@@ -11,6 +11,8 @@ Mods that people make with Skyforge belong to them; this licence doesn't cover t
 Third-party files keep their own licences:
   app/web/vendor/three.min.js, DDSLoader.js, TransformControls.js
       three.js r128, MIT License (app/web/vendor/licenses/three.js-LICENSE.txt)
+  app/web/vendor/rapier.es.js
+      Rapier (rapier3d-compat), Apache License 2.0 (app/web/vendor/licenses/rapier3d-compat-LICENSE.txt)
   app/web/vendor/font-cinzel-*.woff2
       Cinzel, SIL Open Font License 1.1 (app/web/vendor/licenses/Cinzel-OFL.txt)
   app/web/vendor/font-inter-*.woff2

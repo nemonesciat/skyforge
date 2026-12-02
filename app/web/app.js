@@ -60,7 +60,9 @@ const MENUS = [
     {label: 'Group changes', checked: () => !!(S.edits && S.edits.group), run: groupToggle},
     sep,
     {label: 'Copy', key: 'Ctrl+C', run: copySel, off: () => !W.sel.length},
+    {label: 'Cut', key: 'Ctrl+X', run: cutSel, off: () => !W.sel.length},
     {label: 'Paste', key: 'Ctrl+V', run: () => pasteHere(), off: () => !S.clip || !S.openCell},
+    {label: 'Paste in place', key: 'Ctrl+Shift+V', run: pasteInPlace, off: () => !S.clip || !S.openCell},
     {label: 'Duplicate', key: 'Ctrl+D', run: duplicateSelected, off: () => !W.sel.length},
     {label: 'Delete', key: 'Del', run: removeSelected, off: () => !W.sel.length},
     {label: 'Revert to the game', run: () => revertSel(), off: () => !W.sel.some(g => g.userData.thing.state)},
@@ -340,10 +342,39 @@ function showAllKinds(){
 async function showKind(type){
   S.kind = type;
   for (const el of $('obj-tree').querySelectorAll('.kind')) el.classList.toggle('on', el.dataset.type === type);
-  const d = await get('/api/records?type=' + type + '&q=' + encodeURIComponent($('obj-filter').value));
-  $('obj-list').innerHTML = '<table><colgroup><col style="width:46%"><col><col style="width:62px"></colgroup><tr><th>Editor ID</th><th>Name</th><th>Form ID</th></tr>' + d.records.map(r =>
-    `<tr class="row" draggable="true" data-key="${esc(r.key)}"><td title="${esc(r.edid)}">${esc(r.edid)}</td><td title="${esc(r.name)}">${esc(r.name)}</td><td class="mono" title="${esc(r.plugin)}">${esc(r.key.split(':')[1] || 'new')}</td></tr>`).join('') + '</table>' +
-    (d.total > d.records.length ? `<div class="empty-note">${d.records.length} of ${d.total.toLocaleString()}: filter to find the rest</div>` : '');
+  const q = $('obj-filter').value;
+  const d = await get('/api/records?type=' + type + '&q=' + encodeURIComponent(q));
+  if (S.kind !== type) return;
+  S.okData = d;
+  okDraw();
+  // (Count and Users come from indexes made in the background once a load: asked again until they're in)
+  clearTimeout(S.okAgain);
+  if (!d.counts || !d.users){ S.okTries = (S.okTries || 0) + 1; if (S.okTries < 8) S.okAgain = setTimeout(() => { if (S.kind === type && $('obj-filter').value === q) showKind(type); }, 4000); }
+  else S.okTries = 0;
+}
+// the CK's columns: Editor ID, Name, Count (placed), Users (records naming it), Form ID; a click on a header sorts
+// by it, again the other way (the CK audit, 2 Dec 2026)
+const OK_COLS = [['edid', 'Editor ID', 'The record’s editor ID'], ['name', 'Name', 'Its name in the game'],
+  ['count', 'Count', 'How many are placed in the load order'], ['users', 'Users', 'How many records use it (lists, outfits, recipes…)'],
+  ['id', 'Form ID', 'Its form ID (the plugin: hover the row’s)']];
+function okDraw(){
+  const d = S.okData; if (!d) return;
+  const srt = S.okSort || {col: 'edid', desc: false}, k = srt.col, dir = srt.desc ? -1 : 1;
+  const val = r => k === 'id' ? (r.key.split(':')[1] || '') : k === 'count' || k === 'users' ? (r[k] ?? -1) : (r[k] || '').toLowerCase();
+  const rows = d.records.slice();
+  if (k !== 'edid' || srt.desc) rows.sort((a, b) => (val(a) < val(b) ? -dir : val(a) > val(b) ? dir : 0));
+  // (no record of this kind has a name (statics, keywords…): no Name column, so the editor IDs have the room)
+  const named = rows.some(r => r.name);
+  const cols = OK_COLS.filter(([c]) => c !== 'name' || named);
+  const num = (r, c) => r[c] === undefined ? '<span class="mutedv" title="Still counting (a few seconds after loading)">…</span>' : r[c] ? r[c].toLocaleString() : '<span class="mutedv">0</span>';
+  $('obj-list').innerHTML = '<table class="ok-t"><colgroup>' + (named ? '<col style="width:38%"><col>' : '<col>') + '<col style="width:50px"><col style="width:46px"><col style="width:58px"></colgroup><tr>' +
+    cols.map(([c, l, t]) => `<th data-ok="${c}" class="${k === c ? 'on' : ''}" title="${esc(t)}: click to sort">${l}${k === c ? (srt.desc ? ' ↓' : ' ↑') : ''}</th>`).join('') + '</tr>' + rows.map(r =>
+    `<tr class="row" draggable="true" data-key="${esc(r.key)}" data-name="${esc(r.name || '')}"><td title="${esc(r.edid)}">${esc(r.edid)}</td>${named ? `<td title="${esc(r.name)}">${esc(r.name)}</td>` : ''}` +
+    `<td class="num">${num(r, 'count')}</td><td class="num">${num(r, 'users')}</td><td class="mono" title="${esc(r.plugin)}">${esc(r.key.split(':')[1] || 'new')}</td></tr>`).join('') + '</table>' +
+    (d.total > d.records.length ? `<div class="empty-note">${d.records.length} of ${d.total.toLocaleString()}: filter to find the rest (* matches anything: NorRmSm*Ex)</div>` : '');
+  for (const th of $('obj-list').querySelectorAll('th[data-ok]')) th.onclick = () => {
+    const c = th.dataset.ok; S.okSort = {col: c, desc: srt.col === c ? !srt.desc : (c === 'count' || c === 'users')}; okDraw();
+  };
   for (const tr of $('obj-list').querySelectorAll('tr.row')){
     tr.onclick = () => { mark($('obj-list'), tr); showRecord(tr.dataset.key); };
     tr.ondblclick = () => startPlace(tr.dataset.key);
@@ -514,8 +545,24 @@ function copySel(){
   const ts = selThingsNow(); if (!ts.length) return;
   const c = [0, 1, 2].map(i => ts.reduce((a, t) => a + t.p[i], 0) / ts.length);
   const lowZ = Math.min(...ts.map(t => t.p[2]));
-  S.clip = ts.map(t => ({base: t.bkey, d: [t.p[0] - c[0], t.p[1] - c[1], t.p[2] - lowZ], r: t.p.slice(3), s: t.s}));
+  S.clip = ts.map(t => ({base: t.bkey, d: [t.p[0] - c[0], t.p[1] - c[1], t.p[2] - lowZ], r: t.p.slice(3), s: t.s, at: t.p.slice()}));
   toast('Copied ' + ts.length + (ts.length > 1 ? ' things' : ' thing'));
+}
+// Cut (Ctrl+X) and Paste in Place (Ctrl+Shift+V), as the Creation Kit's Edit menu has them (the CK audit, 2 Dec 2026):
+// Cut copies and deletes (one Undo); Paste in Place puts the copies exactly where the originals stood, in the open
+// cell (from another interior: the same spot in this one)
+async function cutSel(){
+  if (!W.sel.length) return;
+  copySel();
+  const n = W.sel.length;
+  await removeSelected();
+  toast('Cut ' + n + (n > 1 ? ' things' : ' thing') + ': Ctrl+V pastes at the mouse, Ctrl+Shift+V where they were');
+}
+async function pasteInPlace(){
+  if (!S.clip || !S.openCell) return;
+  const items = S.clip.map(c => ({base: c.base, p: (c.at || [0, 0, 0].concat(c.r)).map(v => Math.round(v * 100) / 100), s: c.s}));
+  const r = await send('/api/place', {label: 'Paste in place', cell: S.openCell, items});
+  await refresh(r.keys);
 }
 async function pasteHere(e){
   if (!S.clip || !S.openCell) return;
@@ -634,6 +681,9 @@ function viewEntries(key, point){
     }
   }
   if (S.clip) E.push({label: 'Paste here', icon: 'paste', quick: !any, group: any ? 'Edit' : undefined, key: 'Ctrl+V', run: () => pasteHere(S.mouse)});
+  if (S.clip) E.push({label: 'Paste in place', icon: 'paste', group: 'Edit', key: 'Ctrl+Shift+V', run: pasteInPlace,
+    hint: 'Where the copied things stood, exactly'});
+  if (any) E.push({label: 'Cut', icon: 'copy', group: 'Edit', key: 'Ctrl+X', run: cutSel});
   if (S.edits && S.edits.undo) E.push({label: 'Undo ' + S.edits.undo, icon: 'undo', group: 'Edit', gicon: 'undo', key: 'Ctrl+Z', run: () => undoRedo('undo')});
   if (S.edits && S.edits.redo) E.push({label: 'Redo ' + S.edits.redo, icon: 'redo', group: 'Edit', key: 'Ctrl+Y', run: () => undoRedo('redo')});
   E.push({label: 'Group changes', icon: 'group', group: 'Edit', checked: !!(S.edits && S.edits.group), run: groupToggle,
@@ -728,7 +778,9 @@ addEventListener('keydown', e => {
   else if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) run(() => undoRedo('redo'));
   else if (ctrl && k === 'd') run(duplicateSelected);
   else if (ctrl && k === 'c') run(copySel);
+  else if (ctrl && k === 'v' && e.shiftKey) run(pasteInPlace);
   else if (ctrl && k === 'v') run(() => pasteHere(S.mouse));
+  else if (ctrl && k === 'x') run(cutSel);
   else if (ctrl && k === 'a') run(() => select([...W.byKey.keys()].filter(x => thingVisible(W.byKey.get(x).userData.thing))));
   else if (e.key === 'Delete') run(removeSelected);
   else if (e.key === 'End') run(dropSelected);
@@ -1051,7 +1103,7 @@ const KEY_SHEET = [
     ['[ ]', 'Brush size'], ['U', 'Show / hide the ground here in game'], ['Esc', 'Drop a half-made ramp']]],
   ['Showing', [['H / Shift+H', 'Hide / show hidden things'], ['M', 'Markers (all; by kind: View › Markers, or right-click the button)']]],
   ['Everything else', [['Right-click', 'Everything for what\'s under the mouse'], ['Shift+F', 'Your favourite right-click entries'],
-    ['F5', 'Play here'], ['Shift+F5', 'Play: the game as usual, with your plugin'], ['F1', 'This sheet'], ['Shift+F1', "What's this? (long tips on everything)"]]],
+    ['F5', 'Play here'], ['Shift+F5', 'Play: the game as usual, with your plugin'], ['F1', 'This sheet'], ['Shift+F1', "What's this? (long tips on everything)"], ['Alt+H', 'Run Havok Sim: loose things settle (Esc puts back, Alt+H keeps)']]],
 ];
 function keysHelp(){
   dialog({title: 'Keys and mouse', width: innerWidth >= 1240 ? 1120 : 760, body: '<div class="keysheet">' + KEY_SHEET.map(([g, rows]) =>
@@ -1065,6 +1117,7 @@ function about(){
   const built = [
     ['Python', st.python || '', 'Python Software Foundation', 'PSF License', '', 'https://www.python.org/'],
     ['three.js', 'r128', 'three.js authors', 'MIT', lic('three.js-LICENSE.txt'), 'https://threejs.org/'],
+    ['Rapier (physics)', '', 'Dimforge', 'Apache License 2.0', lic('rapier3d-compat-LICENSE.txt'), 'https://rapier.rs/'],
     ['Cinzel (font)', '', 'The Cinzel Project Authors', 'SIL Open Font License 1.1', lic('Cinzel-OFL.txt'), 'https://github.com/NDISCOVER/Cinzel'],
     ['Inter (font)', '', 'The Inter Project Authors', 'SIL Open Font License 1.1', lic('Inter-OFL.txt'), 'https://rsms.me/inter/'],
   ];

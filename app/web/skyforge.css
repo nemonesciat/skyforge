@@ -1246,3 +1246,7 @@ table.ver td.win{font-weight:600}
 #obj-new .ico{width:14px;height:14px}
 #obj-new:hover:not(:disabled){background:var(--hover);border-color:var(--accent)}
 #obj-new:disabled{opacity:.4;cursor:default}
+/* the Object Window's columns (app.js okDraw): headers sort, numbers right */
+#obj-list .ok-t th{cursor:pointer;user-select:none;white-space:nowrap;overflow:hidden;text-overflow:clip}
+#obj-list .ok-t th.on{color:var(--accent)}
+#obj-list .ok-t td.num{text-align:right;font-variant-numeric:tabular-nums;padding-right:6px}

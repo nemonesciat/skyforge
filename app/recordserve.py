@@ -6,6 +6,7 @@ import re
 import struct
 import threading
 
+import assets
 import condfuncs
 import fidmap
 import gamedata
@@ -94,8 +95,18 @@ def _types():
         return S.TYPE_INDEX[1], S.TYPE_INDEX[2]
 
 
-def records(rtype, q='', limit=3000):
+def _matcher(q):
+    """The Object Window's filter: words found anywhere, or with * a wildcard over the whole editor ID or name, as the
+    CK's (NorRmSm*Ex finds NorRmSmWallSideEx01)."""
     q = q.lower()
+    if '*' in q:
+        rx = re.compile('.*'.join(re.escape(part) for part in q.split('*')))     # (anywhere in it, as the CK's)
+        return lambda *texts: any(rx.search(t.lower()) for t in texts if t)
+    return lambda *texts: not q or any(q in (t or '').lower() for t in texts)
+
+
+def records(rtype, q='', limit=3000):
+    ok = _matcher(q)
     out = []
     for fid in S._types()[0].get(rtype, ()):
         i, rec = S.GD.forms[fid]
@@ -103,15 +114,34 @@ def records(rtype, q='', limit=3000):
             continue
         edid = S.GD.edid(fid)
         name = S.GD.name(fid) if rtype not in ('GMST', 'KYWD', 'GLOB') else ''
-        if q and q not in edid.lower() and q not in name.lower():
+        if not ok(edid, name):
             continue
-        out.append({'key': S.GD.key(fid), 'edid': edid, 'name': name, 'plugin': S.fname(i)})
+        out.append({'key': S.GD.key(fid), 'edid': edid, 'name': name, 'plugin': S.fname(i), '_f': fid})
     out.sort(key=lambda r: r['edid'].lower())
     mine = [{'key': k[1:], 'edid': e['EDID'], 'name': S._rec_name(S._rfid(k[1:])), 'plugin': 'new'}
             for k, e in S.ED.records.items() if '_from' in e and e['_type'] == rtype]
-    mine = [r for r in mine if not q or q in r['edid'].lower() or q in (r['name'] or '').lower()]
+    mine = [r for r in mine if ok(r['edid'], r['name'] or '')]
     out = sorted(mine, key=lambda r: r['edid'].lower()) + out
-    return {'total': len(out), 'records': out[:limit]}
+    # (the CK's Count, how many are placed, and Users, how many records name it: from the shelf's and Use info's
+    # indexes, made once a load in the background; 'counts' says whether they're in yet, so the page asks again)
+    import shelfserve
+    ix = shelfserve.index()
+    import usage
+    if usage.status(S.GD)['state'] == 'none':
+        usage.start(S.GD)
+    ux = usage.current(S.GD) if usage.status(S.GD)['state'] == 'ready' else None
+    shown = out[:limit]
+    for r in shown:
+        f = r.pop('_f', None)
+        if f is None:
+            continue
+        if ix:
+            r['count'] = ix['uses'].get(f, 0)
+        if ux:
+            r['users'] = sum(1 for u in ux.of(f) if u not in S.GD.ref_cell)
+    for r in out[limit:]:
+        r.pop('_f', None)
+    return {'total': len(out), 'records': shown, 'counts': bool(ix), 'users': bool(ux)}
 
 
 def find_records(q, types=None, limit=60):
@@ -1106,6 +1136,11 @@ def record_edit(body):
         body['set']['EDID'] = edid
     if rec.tag == 'SCEN':
         S._scene_follow(key, body['set'])             # (phase fragments follow the phases)
+    for path, v in list(body['set'].items()):   # (a new model: the record's bounds from the mesh, as the CK does)
+        spec = next((sp for sp in schema.SHOW.get(rec.tag, []) if sp[0] == path), None)
+        if spec and spec[2] == 'model' and isinstance(v, str) and path == schema.BOUNDS_FROM.get(rec.tag, 'MODL'):
+            data = S.model_bytes('meshes' + chr(92) + v) if v else None
+            body['set'][path] = {'path': v, 'obnd': assets.bounds(data)} if data else v
     now = dict(S.ED.records.get('%' + key, {}))
     now.update(body['set'])
     schema.apply(rec.tag, S._global_fields(fid), now, lambda k: S._rfid(k) if k else 0, lambda t: t.encode('utf-8') + b'\0')

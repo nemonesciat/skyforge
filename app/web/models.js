@@ -1,0 +1,131 @@
+// A record's Model, as the Creation Kit's object windows have it (a tester, 2 Dec 2026: "lack of import data model.nif
+// like how it works in the CK"): the path under meshes\, Choose… (every mesh Data and the archives hold, searched,
+// with a picture of the one pointed at) and Import… (a .nif from anywhere on the PC, chosen together with the .dds
+// textures it names: kept in Skyforge's cache, drawn at once, copied into the plugin's folder at Save; assets.py).
+// A new model gets the record's bounds worked out from the mesh, as the CK does (recordserve.record_edit).
+RP_KINDS.model = (el, f, r, send1) => {
+  const has = !!f.value;
+  // (the path on a line of its own, whole, wrapping at its folders; the buttons under it: beside them it was cut to "Weapons\I…")
+  el.innerHTML = `<div class="md-path mono" title="${esc(f.value ? 'meshes\\' + f.value : 'no model')}">${esc(f.value || 'none').replace(/\\/g, '\\<wbr>')}</div>` +
+    `<div class="md-row"><button class="md-b" data-md="choose" title="Choose a mesh the game or Data already has">${icon('search')}Choose…</button>` +
+    `<button class="md-b" data-md="import" title="Import a .nif from your PC, with its .dds textures (choose them together)">${icon('plus')}Import…</button>` +
+    (has ? `<button class="ib" data-md="clear" title="No model">${icon('x')}</button>` : '') + `</div>`;
+  el.querySelector('[data-md="choose"]').onclick = async () => {
+    const p = await modelChoose(f.value);
+    if (p != null && p !== f.value) send1({[f.path]: p}, 'Model');
+  };
+  el.querySelector('[data-md="import"]').onclick = async () => {
+    const got = await modelImport();
+    if (got) send1({[f.path]: got.model}, 'Model');
+  };
+  const c = el.querySelector('[data-md="clear"]');
+  if (c) c.onclick = () => send1({[f.path]: ''}, 'No model');
+};
+
+// Choose…: a dialog with a search box over every mesh, a list and a picture of the one under the mouse
+async function modelChoose(current){
+  return new Promise(resolve => {
+    const back = document.createElement('div'); back.className = 'dlg-back';
+    back.innerHTML = `<div class="dlg md-dlg"><div class="dlg-t">Choose a model</div><div class="dlg-b">` +
+      `<div class="filter">${icon('search')}<input class="md-q" placeholder="Words in its path: barrel, nordic chair…" spellcheck="false" value=""></div>` +
+      `<div class="md-wrap"><div class="md-list"><div class="empty-note">Type to search the meshes</div></div><canvas class="md-pic" width="220" height="220" title="The mesh under the mouse"></canvas></div>` +
+      `<p class="note">The game's own meshes and any under Data\\Meshes. A model of your own: Import… instead.</p></div>` +
+      `<div class="dlg-f"><button data-x="0">Cancel</button><button data-x="1" class="primary" disabled>Use it</button></div></div>`;
+    document.body.appendChild(back);
+    let pick = null, timer = null;
+    const q = back.querySelector('.md-q'), list = back.querySelector('.md-list'), ok = back.querySelector('[data-x="1"]');
+    const done = v => { back.remove(); removeEventListener('keydown', key, true); resolve(v); };
+    const key = e => { if (e.key === 'Escape'){ e.stopPropagation(); done(null); } else if (e.key === 'Enter' && pick){ e.stopPropagation(); done(pick); } };
+    addEventListener('keydown', key, true);
+    back.querySelector('[data-x="0"]').onclick = () => done(null);
+    ok.onclick = () => done(pick);
+    const search = async () => {
+      const words = q.value.trim();
+      if (!words){ list.innerHTML = '<div class="empty-note">Type to search the meshes</div>'; return; }
+      const d = await get('/api/meshes?q=' + encodeURIComponent(words)).catch(() => ({meshes: []}));
+      if (q.value.trim() !== words) return;
+      list.innerHTML = d.meshes.length ? d.meshes.map(m => `<div class="md-it" data-m="${esc(m)}" title="${esc(m)}">${esc(m)}</div>`).join('') +
+        (d.meshes.length >= 300 ? '<div class="empty-note">The first 300: more words narrow it</div>' : '') : '<div class="empty-note">No mesh has all of those words in its path</div>';
+      for (const it of list.querySelectorAll('.md-it')){
+        it.onclick = () => { for (const x of list.querySelectorAll('.md-it.on')) x.classList.remove('on'); it.classList.add('on'); pick = it.dataset.m; ok.disabled = false; modelPicture(back.querySelector('.md-pic'), pick); };
+        it.ondblclick = () => done(it.dataset.m);
+        it.onmouseenter = () => modelPicture(back.querySelector('.md-pic'), it.dataset.m);
+      }
+    };
+    q.oninput = () => { clearTimeout(timer); timer = setTimeout(search, 200); };
+    if (current){ q.value = current.split('\\').slice(0, -1).join(' ') || current; search(); }
+    setTimeout(() => q.focus(), 0);
+  });
+}
+
+// a small picture of a mesh: its triangles, flat-shaded, from the front quarter (no textures: quick)
+const MD_PIC = {seq: 0};
+async function modelPicture(cv, path){
+  const seq = ++MD_PIC.seq;
+  const d = await get('/api/mesh?path=' + encodeURIComponent('meshes\\' + path) + '&f=2').catch(() => null);
+  if (seq !== MD_PIC.seq || !d) return;
+  const ctx = cv.getContext('2d'), W2 = cv.width, H2 = cv.height;
+  ctx.clearRect(0, 0, W2, H2);
+  const tris = [];
+  let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const sh of d.shapes || []){ const p = sh.p; for (let i = 0; i < p.length; i += 3) for (let k = 0; k < 3; k++){ lo[k] = Math.min(lo[k], p[i + k]); hi[k] = Math.max(hi[k], p[i + k]); } }
+  if (!isFinite(lo[0])){ ctx.fillStyle = '#888'; ctx.fillText('nothing to draw', 10, 20); return; }
+  const c = lo.map((v, k) => (v + hi[k]) / 2), size = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1;
+  const a = -0.6, b = 0.45, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+  const P = (x, y, z) => { x -= c[0]; y -= c[1]; z -= c[2]; const x1 = x * ca - y * sa, y1 = x * sa + y * ca; const y2 = y1 * cb - z * sb, z2 = y1 * sb + z * cb; return [W2 / 2 + x1 / size * W2 * 0.8, H2 / 2 - z2 / size * H2 * 0.8, y2]; };
+  for (const sh of d.shapes || []){
+    const p = sh.p, ix = sh.i;
+    for (let i = 0; i + 2 < ix.length; i += 3){
+      const A = P(p[ix[i] * 3], p[ix[i] * 3 + 1], p[ix[i] * 3 + 2]), B = P(p[ix[i + 1] * 3], p[ix[i + 1] * 3 + 1], p[ix[i + 1] * 3 + 2]), C = P(p[ix[i + 2] * 3], p[ix[i + 2] * 3 + 1], p[ix[i + 2] * 3 + 2]);
+      const nz = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]);
+      tris.push([A, B, C, (A[2] + B[2] + C[2]) / 3, Math.abs(nz)]);
+      if (tris.length > 60000) break;
+    }
+  }
+  tris.sort((t1, t2) => t2[3] - t1[3]);
+  for (const [A, B, C2, _z, n] of tris){
+    const l = Math.round(90 + 120 * Math.min(1, n / 400));
+    ctx.fillStyle = `rgb(${l},${Math.round(l * 0.93)},${Math.round(l * 0.82)})`;
+    ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.lineTo(C2[0], C2[1]); ctx.closePath(); ctx.fill();
+  }
+}
+
+// Import…: the PC's file picker for a .nif (and its textures, chosen with it); sent to the server, kept until Save
+function modelImport(){
+  return new Promise(resolve => {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.nif,.dds'; inp.multiple = true;
+    inp.onchange = async () => {
+      const files = [...inp.files];
+      const nifs = files.filter(f => /\.nif$/i.test(f.name)), dds = files.filter(f => /\.dds$/i.test(f.name));
+      if (nifs.length !== 1){ toast(nifs.length ? 'Choose one .nif at a time (with its .dds textures)' : 'Choose a .nif (and its .dds textures with it: Ctrl+click them)', 'err'); return resolve(null); }
+      const b64 = f => new Promise(ok => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result).split(',')[1] || ''); rd.readAsDataURL(f); });
+      const got = await busy('Importing ' + nifs[0].name, async () => post('/api/model/import', {name: nifs[0].name, data: await b64(nifs[0]),
+        textures: await Promise.all(dds.map(async f => ({name: f.name, data: await b64(f)})))}));
+      if (!got || got.error){ fail(got && got.error || 'Not imported'); return resolve(null); }
+      if (got.edits) showEdits(got.edits);
+      toast('Imported ' + got.model + (got.kept.length > 1 ? ' and ' + (got.kept.length - 1) + (got.kept.length === 2 ? ' texture' : ' textures') : '') +
+        ': copied into your plugin\'s folder at Save', 'ok');
+      if (got.missing && got.missing.length)
+        toast('It names textures that aren\'t here: ' + got.missing.slice(0, 4).join(', ') + (got.missing.length > 4 ? ' and ' + (got.missing.length - 4) + ' more' : '') +
+          '. Import it again with those .dds chosen too, or it shows purple in the game.', 'err');
+      resolve(got);
+    };
+    inp.click();
+  });
+}
+
+(() => {
+  const css = document.createElement('style');
+  css.textContent = `.md-row{display:flex;align-items:center;gap:6px;min-width:0}
+  .md-path{font-size:11.5px;color:var(--text);overflow-wrap:anywhere;margin:0 0 5px;line-height:1.35}
+  .md-b{flex:none;display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 8px;font-size:12px}
+  .md-b .ico{width:13px;height:13px}
+  .md-dlg{width:min(760px,calc(100vw - 40px))}
+  .md-wrap{display:flex;gap:10px;margin-top:8px;min-height:0}
+  .md-list{flex:1;min-width:0;height:300px;overflow:auto;border:1px solid var(--line);border-radius:6px}
+  .md-it{padding:4px 8px;font:11.5px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+  .md-it:hover{background:var(--hover)} .md-it.on{background:var(--sel)}
+  .md-pic{flex:none;width:220px;height:220px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}`;
+  document.head.appendChild(css);
+})();

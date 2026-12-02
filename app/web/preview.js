@@ -97,7 +97,7 @@ function pvKick(){ if (PVW.live && !PVW.raf) PVW.raf = requestAnimationFrame(pvF
   const owShow = key => {
     PVW.owKey = key;
     const tr = [...list.querySelectorAll('tr.row')].find(x => x.dataset.key === key);
-    box.querySelector('.pv-n').textContent = tr ? (tr.cells[1].textContent || tr.cells[0].textContent) : key;
+    box.querySelector('.pv-n').textContent = tr ? ((tr.dataset.name !== undefined ? tr.dataset.name : tr.cells[1] && tr.cells[1].textContent) || tr.cells[0].textContent) : key;
     box.querySelector('.pv-e').textContent = tr ? tr.cells[0].textContent : '';
     if (PVW.on) previewShow(cv, key);
   };

@@ -1,0 +1,20 @@
+[b]Skyforge 0.11.0-test21[/b]
+
+[b]New[/b]
+[list]
+[*][b]Run Havok Sim[/b] (Alt+H): loose things settle on the game's own collision, so they don't spring in game.
+[*][b]Custom models[/b]: Model › Choose… or Import… (a .nif with its textures), copied into your plugin's folder at Save.
+[*][b]Cell View[/b] lists the open cell's objects.
+[*][b]Object Window[/b]: Count and Users columns, sorting, wildcards, Insert / Delete / F1.
+[*][b]Cut[/b] and [b]Paste in place[/b].
+[*][b]Scatter[/b]: Patterns and Erase. [b]Prefabs[/b]: List view, Alt+1…9.
+[*]Markers: Select all / Deselect all. Records: item sounds, templates, equip types, keywords.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Editing a container, inventory or leveled list keeps each entry's owner and health data.
+[*]A group's piece stays selected after moving it.
+[/list]
+
+Keep backups of plugins you care about.

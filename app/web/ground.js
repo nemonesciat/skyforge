@@ -15,7 +15,7 @@ const GB_TOOLS = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], 
 const GB_SHAPING = ['raise', 'lower', 'smooth', 'flatten', 'erode', 'terrace'];
 function gbSave(){ localStorage.setItem('skyforge-ground', JSON.stringify({tool: GB.tool, size: GB.size, strength: GB.strength, follow: GB.follow,
   tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step, like: GB.like, rdens: GB.rdens, rarea: GB.rarea,
-  meshes: GB.meshes, apart: GB.apart})); }
+  meshes: GB.meshes, apart: GB.apart, pattern: GB.pattern, erase: GB.erase})); }
 
 // ---------- the card ----------
 function groundToggle(){ GB.on ? groundOff() : groundOn(); }
@@ -49,7 +49,7 @@ function gbDraw(){
     ramp: GB.ramp ? 'Now click where the slope ends' : 'Click where the slope starts, then where it ends',
     tint: 'Ctrl: back to plain · the eyedropper (or Shift+click) takes the ground\'s colour',
     paint: GB.picking === 'paint' ? 'Click the ground: its texture is taken' : 'The eyedropper (or Shift+click) takes the texture under the brush',
-    smooth: '', scatter: !GB.like ? 'Pick records in the Object Window, then + Add' : GB.rarea === 'brush' ? 'Drag over the ground' : 'Click the ground: the cells round it', erode: 'Steep ground slumps, hollows deepen',
+    smooth: '', scatter: !GB.like ? (GB.erase ? 'Drag over what to take away: the list’s records' : 'Pick records in the Object Window, then + Add · Ctrl+drag erases') : GB.rarea === 'brush' ? 'Drag over the ground' : 'Click the ground: the cells round it', erode: 'Steep ground slumps, hollows deepen',
     terrace: 'Steps of this height'};
   if (!CARDWIN.gb) cardWindow(box, 'gb', 'Ground', 'terrain', groundOff);
   box.innerHTML = `<div class="gb-h">${icon('terrain')}<b>Ground</b><span class="sp"></span>${cardDockBtn('gb')}<button class="ib" data-gb="close" title="Close">${icon('x')}</button></div>` +
@@ -71,7 +71,9 @@ function gbDraw(){
         `<button class="${GB.rarea === k ? 'on' : ''}" data-ra="${k}" title="${esc(t)}">${l}</button>`).join('')}</div></div>` +
       `<label class="gb-row" title="1: as thick as the game has the region, slope by slope"><span>How thick</span><input type="range" min="0.25" max="2" step="0.05" value="${GB.rdens}" data-gb="rdens"><b class="gb-v">${GB.rdens}</b></label>` +
       `<div class="gb-row gb-said" id="gb-said">${GB.said ? esc(GB.said) : ''}</div>` : '') +
-    (GB.tool === 'scatter' && !GB.like ? `<label class="gb-row"><span>How thick</span><input type="range" min="1" max="10" value="${GB.density}" data-gb="density"><b class="gb-v">${GB.density}</b></label>` +
+    (GB.tool === 'scatter' && !GB.like ? `<div class="gb-row"><span>Brush</span><div class="gb-areas"><button class="${GB.erase ? '' : 'on'}" data-se="0" title="Scatter what's in the list">Scatter</button><button class="${GB.erase ? 'on' : ''}" data-se="1" title="Take away what's in the list under the brush (Ctrl+drag does it too)">Erase</button></div></div>` +
+      `<label class="gb-row"><span>Pattern</span><select data-gb="pattern">${GB_PATTERNS.map(([k, l, t]) => `<option value="${k}" title="${esc(t)}"${(GB.pattern || 'default') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` +
+      `<label class="gb-row"><span>How thick</span><input type="range" min="1" max="10" value="${GB.density}" data-gb="density"><b class="gb-v">${GB.density}</b></label>` +
       `<label class="gb-row" title="On: what you scatter stands on whatever is highest there: the ground, or rocks, cliffs, ground and cave meshes (steep faces skipped). Off: the landscape only"><span>On meshes</span><input type="checkbox" data-gb="meshes" ${GB.meshes !== false ? 'checked' : ''}></label>` +
       `<label class="gb-row" title="On: nothing you scatter lands on another of what's in the list, placed before or in this stroke: the brush fills the gaps instead"><span>Not on each other</span><input type="checkbox" data-gb="apart" ${GB.apart ? 'checked' : ''}></label>` +
       `<div class="gb-list">${GB.scatter.map((s, n) => `<div class="wm-row"><span>${esc(s.edid)}</span>${s.w ? `<em class="gb-w">${s.w}</em>` : ''}<button class="ib" data-scdel="${n}">${icon('x')}</button></div>`).join('') || '<div class="empty-note">Nothing to scatter yet</div>'}</div>` +
@@ -105,6 +107,8 @@ function gbDraw(){
   on('rdens', e => { GB.rdens = +e.target.value; e.target.nextElementSibling.textContent = GB.rdens; gbSave(); });
   on('meshes', e => { GB.meshes = e.target.checked; gbSave(); });
   on('apart', e => { GB.apart = e.target.checked; gbSave(); });
+  on('pattern', e => { GB.pattern = e.target.value; gbSave(); });
+  for (const b of box.querySelectorAll('[data-se]')) b.onclick = () => { GB.erase = b.dataset.se === '1'; gbSave(); gbDraw(); };
   const like = box.querySelector('[data-gb="like"]');
   if (like) like.onchange = () => { GB.like = like.value; GB.said = ''; gbSave(); gbDraw(); };
   const learn = box.querySelector('[data-gb="learn"]');
@@ -223,6 +227,12 @@ const GROUND_TOOL = {
       gbTrail();
       return true;
     }
+    if (GB.tool === 'scatter' && (GB.erase || e.ctrlKey)){
+      if (!GB.scatter.length){ toast('Add what to erase to the list first: pick it in the Object Window, then + Picked record'); return true; }
+      GB.stroke = {erase: true, keys: new Set(), last: 0};
+      gbErase(h.point);
+      return true;
+    }
     if (GB.tool === 'scatter'){
       if (!GB.scatter.length){ toast('Add something to scatter first: pick it in the Object Window, then + Add'); return true; }
       GB.stroke = {scatter: true, items: [], last: 0, lastAt: null};
@@ -246,7 +256,7 @@ const GROUND_TOOL = {
       gbRing(e);
       return;
     }
-    GB.stroke.scatter ? gbScatter(h.point) : gbApply(h.point);
+    GB.stroke.erase ? gbErase(h.point) : GB.stroke.scatter ? gbScatter(h.point) : gbApply(h.point);
   },
   up(){ if (GB.stroke) gbCommit(); },
   hover(e){ gbRing(e); },
@@ -450,26 +460,80 @@ function gbApartNear(at){
   }
   return out;
 }
+// Patterns (a tester, 2 Dec 2026): Default as it always was; Full radius fills the whole circle evenly out to its edge
+// at the How thick spacing, nothing on anything (strokes go on filling the gaps); Random, uneven counts and sizes;
+// Natural, a few clumps thick in the middle thinning to the edge, bigger in the middle, as plants grow.
+const GB_PATTERNS = [['default', 'Default', 'As always: scattered at random in the brush, as thick as How thick says'],
+  ['full', 'Full radius', 'The whole circle filled evenly out to its edge, nothing on anything: a click fills a patch'],
+  ['random', 'Random', 'Uneven: some steps more, some fewer, sizes more varied'],
+  ['natural', 'Natural', 'In clumps: thick in the middle, thinning to the edge, bigger in the middle']];
+function gbSpots(at, n0){
+  const r = GB.size, pat = GB.pattern || 'default', out = [];
+  const inCircle = R => { const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * R; return [at.x + Math.cos(a) * d, at.y + Math.sin(a) * d]; };
+  if (pat === 'default'){
+    for (let k = 0; k < n0; k++){ const [x, y] = inCircle(r); out.push({x, y, sc: 0.8 + Math.random() * 0.45, again: true}); }
+    return out;
+  }
+  // (the new patterns fill by the plants' own size: at How thick 10 their footprints touch, at 1 three times as far
+  // apart; "How thick" alone, made for strokes, put 3 ferns in a circle 1,000 across)
+  const foot = GB.scatter.reduce((a, e) => a + gbFoot(e.key), 0) / Math.max(1, GB.scatter.length);
+  const m = 2 * foot * (1 + (10 - GB.density) * 0.22);
+  const fill = (R, keep) => {             // (dart throwing until the circle is full: 60 misses in a row)
+    for (let miss = 0, guard = 0; miss < 60 && guard < 20000; guard++){
+      const [x, y] = inCircle(R);
+      if (keep && !keep(x, y)){ miss++; continue; }
+      if (out.every(o => Math.hypot(o.x - x, o.y - y) >= m)){ out.push({x, y, sc: 0.85 + Math.random() * 0.3}); miss = 0; } else miss++;
+    }
+  };
+  if (pat === 'full') fill(r);
+  else if (pat === 'random'){
+    fill(r);
+    const keep = 0.2 + Math.random() * 0.6;                 // (some strokes thick, some thin)
+    for (let k = out.length - 1; k >= 0; k--){ if (Math.random() > keep) out.splice(k, 1); else out[k].sc = 0.6 + Math.random() * 0.8; }
+  } else if (pat === 'natural'){
+    // (clumps: thick round a few middles, thinning out with distance, bigger in the middle)
+    const cs = Array.from({length: 1 + Math.floor(Math.random() * 3)}, () => inCircle(r * 0.55));
+    const R0 = r * 0.6;
+    const near = (x, y) => Math.min(...cs.map(c => Math.hypot(x - c[0], y - c[1]))) / R0;
+    fill(r, (x, y) => Math.random() < Math.exp(-1.6 * near(x, y) * near(x, y)));
+    for (const o of out) o.sc = 1.2 - 0.45 * Math.min(1, near(o.x, o.y)) + Math.random() * 0.12;
+  }
+  return out;
+}
 function gbScatter(at){
   const s = GB.stroke;
   if (s.lastAt && Math.hypot(at.x - s.lastAt.x, at.y - s.lastAt.y) < GB.size / 3) return;
   s.lastAt = {x: at.x, y: at.y};
   const n = Math.max(1, Math.round(GB.density * GB.size * GB.size / (1024 * 1024)));
-  const near = GB.apart ? gbApartNear(at) : null;
-  for (let k = 0; k < n; k++){
-    // (Not on each other: a spot touching one already there is tried again elsewhere, a few times, then left)
-    for (let tries = GB.apart ? 8 : 1; tries > 0; tries--){
-      const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * GB.size;
-      const x = at.x + Math.cos(a) * d, y = at.y + Math.sin(a) * d;
-      const pick = gbScatterPick(), sc = Math.round((0.8 + Math.random() * 0.45) * 100) / 100;
-      const r = GB.apart ? gbFoot(pick.key) * sc : 0;
-      if (GB.apart && near.concat(s.items).some(o => Math.hypot(o.p[0] - x, o.p[1] - y) < r + (o.r || 0))) continue;
+  const apart = GB.apart || GB.pattern === 'full';
+  const near = apart ? gbApartNear(at) : null;
+  for (const spot of gbSpots(at, n)){
+    // (Not on each other: a Default spot touching one already there is tried again elsewhere, a few times, then left)
+    for (let tries = apart && spot.again ? 8 : 1; tries > 0; tries--){
+      let x = spot.x, y = spot.y;
+      if (tries < 8 && spot.again){ const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * GB.size; x = at.x + Math.cos(a) * d; y = at.y + Math.sin(a) * d; }
+      const pick = gbScatterPick(), sc = Math.round(spot.sc * 100) / 100;
+      const r = apart ? gbFoot(pick.key) * sc : 0;
+      if (apart && near.concat(s.items).some(o => Math.hypot(o.p[0] - x, o.p[1] - y) < r + (o.r || 0))) continue;
       const z = gbOnMeshes() ? gbTopZ(x, y, at.z) : gbHeight(x, y);
       if (z === null) continue;
       s.items.push({base: pick.key, p: [x, y, z - 4, 0, 0, Math.random() * Math.PI * 2].map(v => Math.round(v * 100) / 100), s: sc});
-      if (GB.apart) Object.defineProperty(s.items[s.items.length - 1], 'r', {value: r, enumerable: false});
+      if (apart) Object.defineProperty(s.items[s.items.length - 1], 'r', {value: r, enumerable: false});
       break;
     }
+  }
+  gbRing({clientX: W.mouse ? W.mouse.clientX : 0, clientY: W.mouse ? W.mouse.clientY : 0});
+}
+
+// Erase (a tester, 2 Dec 2026): the Scatter card's Erase, or Ctrl+drag as every brush's "the other way": what's in
+// the list under the brush goes, one Undo a stroke. A game's own placement is deleted the plugin's way (the CK's).
+function gbErase(at){
+  const s = GB.stroke, bases = new Set(GB.scatter.map(e => e.key));
+  for (const g of W.byKey.values()){
+    const t = g.userData.thing;
+    if (!t || !g.visible || !bases.has(t.bkey) || s.keys.has(t.key)) continue;
+    if (Math.hypot(g.position.x - at.x, g.position.y - at.y) > GB.size) continue;
+    s.keys.add(t.key); g.visible = false;            // (gone at once; the server's answer follows at the stroke's end)
   }
   gbRing({clientX: W.mouse ? W.mouse.clientX : 0, clientY: W.mouse ? W.mouse.clientY : 0});
 }
@@ -478,6 +542,13 @@ async function gbCommit(){
   const s = GB.stroke; GB.stroke = null; GB.surfaces = null;
   if (!s) return;
   if (s.region){ gbRegionFill({kind: 'brush', pts: s.pts, r: GB.size}); return; }
+  if (s.erase){
+    if (!s.keys.size){ toast('Nothing of the list under the brush'); return; }
+    await send('/api/edit', {label: 'Erase ' + s.keys.size, changes: [...s.keys].map(key => ({key, removed: true}))});
+    await refresh();
+    toast('Erased ' + s.keys.size);
+    return;
+  }
   if (s.scatter){
     if (!s.items.length) return;
     const r = await send('/api/place', {label: 'Scatter ' + s.items.length, cell: S.openCell, items: s.items});

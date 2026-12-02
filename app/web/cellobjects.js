@@ -11,14 +11,40 @@ const CO_COLS = [['base', 'Editor ID'], ['name', 'Name'], ['type', 'Kind'], ['id
     `<div class="filter co-filter">${icon('search')}<input id="co-q" placeholder="Filter: editor ID, name, kind" spellcheck="false"></div></div>` +
     `<div class="list co-list" id="co-list"><div class="empty-note">Open a cell: its objects are listed here</div></div>`);
   $('co-q').oninput = () => { CO.q = $('co-q').value.toLowerCase(); coDraw(); };
+  // (the owner, 2 Dec 2026: "no way to adjust the lists": a divider between the cell list and the objects list, dragged,
+  // remembered; a click on "In this cell" folds the objects list away and back)
+  const head = host.querySelector('.co-head');
+  head.insertAdjacentHTML('beforebegin', '<div class="hsplit co-split" title="Drag: more room for one list or the other"></div>');
+  const split = host.querySelector('.co-split'), cells = $('cell-list'), objs = $('co-list');
+  const apply = () => {
+    const share = Math.max(0.1, Math.min(0.9, +(localStorage.getItem('skyforge-co-share') || 0.5)));
+    const folded = localStorage.getItem('skyforge-co-folded') === '1';
+    cells.style.flex = folded ? '1 1 0' : `${1 - share} 1 0`;
+    objs.style.flex = `${share} 1 0`;
+    objs.style.display = folded ? 'none' : '';
+    host.querySelector('.co-filter').style.display = folded ? 'none' : '';
+    head.classList.toggle('folded', folded);
+    split.style.display = folded ? 'none' : '';
+  };
+  split.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const top = cells.getBoundingClientRect().top, bottom = objs.getBoundingClientRect().bottom;
+    const mv = ev => localStorage.setItem('skyforge-co-share', String(Math.max(0.1, Math.min(0.9, (bottom - ev.clientY) / Math.max(1, bottom - top))))) || apply();
+    const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  });
+  head.querySelector('b').title = 'Fold the objects list away, or back';
+  head.querySelector('b').onclick = () => { localStorage.setItem('skyforge-co-folded', localStorage.getItem('skyforge-co-folded') === '1' ? '0' : '1'); apply(); };
+  apply();
   const css = document.createElement('style');
   css.textContent = `#p-cellview{display:flex;flex-direction:column}
-  #p-cellview #cell-list{flex:1 1 50%}
-  .co-head{display:flex;align-items:center;gap:6px;padding:6px 8px 0;border-top:1px solid var(--line);flex-wrap:wrap}
-  .co-head b{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--gold)}
+  .co-head{display:flex;align-items:center;gap:6px;padding:6px 8px 0;flex-wrap:wrap}
+  .co-head b{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--gold);cursor:pointer}
+  .co-head b::before{content:'▾ ';color:var(--muted)}
+  .co-head.folded b::before{content:'▸ '}
+  .co-split{flex:none;cursor:ns-resize}
   .co-head em{font-style:normal;color:var(--muted);font-size:11.5px}
   .co-filter{flex:1 0 100%;padding:5px 0 6px;border-bottom:0}
-  #co-list{flex:1 1 50%}
   #co-list th{cursor:pointer;user-select:none}
   #co-list th.on{color:var(--accent)}
   #co-list tr.hid td{color:#7fb3e6}

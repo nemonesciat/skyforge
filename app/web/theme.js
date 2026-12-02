@@ -1,3 +1,10 @@
+// (classList.toggle(name, force): a force that's undefined or null FLIPS the class instead of setting it, so a setting
+// never stored ("tabs" on the left dock) hid the left dock's title bars on every other redraw (2 Dec 2026). Here any
+// force given counts as on or off, for every script of the page)
+(() => {
+  const t = DOMTokenList.prototype.toggle;
+  DOMTokenList.prototype.toggle = function(token, force){ return arguments.length > 1 ? t.call(this, token, !!force) : t.call(this, token); };
+})();
 // ---------- themes: a few looks of the North, High Contrast, and your own ----------
 // Each theme is a handful of colours; everything on the page (and the line icons) takes them from CSS variables.
 // Chosen in View > Theme or Preferences; kept in this browser. Loaded first, so the page never flashes another look.

@@ -52,7 +52,10 @@ function dockPlace(){
     const d = document.getElementById('dock-' + side);
     d.innerHTML = '';
     const ids = L[side].panels.filter(id => DOCK.panels[id] && !L.closed.includes(id) && !L.float[id]);
-    const tabbed = L[side].tabs && ids.length > 1;
+    // (true or false, never undefined: classList.toggle(name, undefined) FLIPS the class, so a dock with no 'tabs'
+    // setting (the left, by default) hid and showed its panels' title bars on alternate redraws: no title, nothing to
+    // drag a panel by (the owner, 2 Dec 2026))
+    const tabbed = !!(L[side].tabs && ids.length > 1);
     d.classList.toggle('tabbed', tabbed);
     if (tabbed){
       // (tabs: one strip on top, the active panel below it; a tab drags out like a title bar)

@@ -52,6 +52,7 @@ const ICONS = {
   palette: 'M12 3a9 9 0 1 0 0 18c1.1 0 1.5-.9 1-1.8-.6-1-.3-2.2 1-2.2H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10z M7.5 11h.01 M10 7h.01 M15 7h.01',
   keyboard: 'M3 6h18v12H3z M7 10h.01 M11 10h.01 M15 10h.01 M7 14h10',
   axes: 'M6 18V5 M6 18h13 M6 18l9-6 M3.5 7.5L6 5l2.5 2.5 M16.5 15.5L19 18l-2.5 2.5 M12.5 11.5l2.5.5-.7 2.4',
+  group: 'M9 9h11v11H9z M5 15H4V4h11v1',
   lock: 'M6 11h12v10H6z M8.5 11V8a3.5 3.5 0 0 1 7 0v3',
   grip: 'M9 6h.01 M15 6h.01 M9 12h.01 M15 12h.01 M9 18h.01 M15 18h.01',
   order: 'M4 6h11 M4 12h11 M4 18h11 M19 4v16 M16.5 17.5L19 20l2.5-2.5',
@@ -60,6 +61,55 @@ const ICONS = {
 function icon(name, cls){
   const d = ICONS[name] || ICONS.dots;
   return `<svg class="ico${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+}
+
+// ---------- stepper: ▲▼ on a number field, as the Creation Kit's (a tester, 2 Dec 2026) ----------
+// stepper(input, {step, digits, min, max, live}): the arrows (held: repeats) or ↑/↓ in the field add or take a step;
+// Shift ×10, Ctrl ×0.1. live(v) shows each step at once; the field's own 'change' runs once the steps stop, so a run
+// of steps is one Undo. Esc before then puts the value back (live gets the old one).
+function stepper(inp, o){
+  o = o || {};
+  const step = o.step || 1, digits = o.digits == null ? 2 : o.digits, f = 10 ** digits;
+  const box = document.createElement('span'); box.className = 'nstep';
+  inp.parentNode.insertBefore(box, inp); box.appendChild(inp);
+  const btns = document.createElement('span'); btns.className = 'nstep-b';
+  btns.innerHTML = '<i data-d="1" title="Up (↑; Shift ×10, Ctrl ×0.1)"></i><i data-d="-1" title="Down (↓; Shift ×10, Ctrl ×0.1)"></i>';
+  box.appendChild(btns);
+  let timer = null, rep = null, was = null;
+  const finish = () => { timer = null; was = null; inp.dispatchEvent(new Event('change')); };
+  const go = (d, e) => {
+    const v0 = parseFloat(inp.value); if (isNaN(v0)) return;
+    if (was === null) was = inp.value;
+    const k = e && e.shiftKey ? 10 : e && e.ctrlKey ? 0.1 : 1;
+    let v = Math.round((v0 + d * step * k) * f) / f;
+    if (o.min != null) v = Math.max(o.min, v);
+    if (o.max != null) v = Math.min(o.max, v);
+    inp.value = v;
+    if (o.live) o.live(v);
+    clearTimeout(timer); timer = setTimeout(finish, 450);
+  };
+  const stop = () => { clearTimeout(rep); clearInterval(rep); rep = null; };
+  for (const b of btns.children){
+    b.onmousedown = e => {
+      if (e.button !== 0) return;
+      e.preventDefault(); const d = +b.dataset.d; go(d, e);
+      stop(); rep = setTimeout(() => { rep = setInterval(() => go(d, e), 60); }, 400);
+      const up = () => { stop(); removeEventListener('mouseup', up); };
+      addEventListener('mouseup', up);
+    };
+  }
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown'){ e.preventDefault(); go(e.key === 'ArrowUp' ? 1 : -1, e); }
+    else if (e.key === 'Escape' && timer){
+      clearTimeout(timer); timer = null; inp.value = was; inp.defaultValue = was; was = null;
+      if (o.live) o.live(parseFloat(inp.value));
+    }
+  }, true);
+  // (typing, then a step: the step's commit carries both; the browser's own change on leaving the field carries the
+  // steps too, so the waiting one is dropped; a blur with steps still waiting commits them now)
+  inp.addEventListener('change', () => { clearTimeout(timer); timer = null; was = null; }, true);
+  inp.addEventListener('blur', () => { if (timer){ clearTimeout(timer); finish(); } });
+  return box;
 }
 
 // ---------- toasts: short notes that go away by themselves (errors stay until clicked) ----------

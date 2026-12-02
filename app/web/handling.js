@@ -362,10 +362,48 @@ function selectOnTop(){
   $('t-pivot').value = HP.pivot;
   $('t-pivot').onchange = e => setPivot(e.target.value);
   const edit = $('t-drop').parentElement;
-  edit.insertAdjacentHTML('afterbegin', `<button class="tb" id="t-land" title="Land on what's below after a move">${icon('ground')}<i class="dot"></i></button>`);
+  edit.insertAdjacentHTML('afterbegin', `<button class="tb" id="t-land" title="Land on what's below after a move. Right-click › Transform: several each on its own, leaning with the ground">${icon('ground')}<i class="dot"></i></button>`);
   $('t-land').onclick = () => { HP.land = !HP.land; hpSave(); landSync(); toast(HP.land ? 'Moved things land on what\'s below' : 'Moved things stay where they\'re put'); };
 })();
 function landSync(){ W.landAfter = HP.land; $('t-land').classList.toggle('on', HP.land); }
+
+// Landing several (a tester, 2 Dec 2026: a prefab dragged over hills): as one (all by what the lowest needs: a building
+// in pieces keeps its shape), or each on its own, optionally leaning with what's under it (rocks, carts, tents).
+// HP.landEach / HP.landTilt; off = as before.
+const LEAN_MAX = 35;       // degrees: steeper than this (a cliff, a wall) and it stays upright
+function surfaceUnder(g){
+  g.updateMatrixWorld(true);
+  const b = new T.Box3().setFromObject(g); if (b.isEmpty()) return null;
+  const c = b.getCenter(new T.Vector3());
+  const r = new T.Raycaster(new T.Vector3(c.x, c.y, b.max.z + 2), new T.Vector3(0, 0, -1), 0, 20000);
+  const hit = r.intersectObjects(visibleGroups(W.sel).concat(W.lands ? [...W.lands] : []), true)[0];
+  if (!hit || !hit.face) return hit ? {n: new T.Vector3(0, 0, 1)} : null;
+  const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+  if (n.z < 0) n.negate();
+  return {n};
+}
+function leanWith(g){
+  const s = surfaceUnder(g); if (!s) return;
+  const up = new T.Vector3(0, 0, 1);
+  if (s.n.angleTo(up) > LEAN_MAX * Math.PI / 180) s.n.copy(up);
+  const now = up.clone().applyQuaternion(g.quaternion);
+  g.quaternion.premultiply(new T.Quaternion().setFromUnitVectors(now, s.n));
+  g.updateMatrixWorld(true);
+}
+(() => {
+  const _land = landSelected;
+  landSelected = () => {
+    if (!HP.landEach || W.sel.length < 2 && !HP.landTilt) return _land();
+    for (const g of W.sel){
+      if (HP.landTilt) leanWith(g);
+      const z = dropDown(g, true);
+      if (z !== null) g.position.z = z;
+    }
+    refreshSel();
+  };
+})();
+function setLandEach(on){ HP.landEach = on; hpSave(); toast(on ? 'Several land each on its own' : 'Several land together, keeping their shape'); }
+function setLandTilt(on){ HP.landTilt = on; if (on) HP.landEach = true; hpSave(); toast(on ? 'Landed things lean with the ground (up to ' + LEAN_MAX + '°)' : 'Landed things stay upright'); }
 landSync();
 W.speed = HP.speed;
 
@@ -378,6 +416,11 @@ W.speed = HP.speed;
       E.push({label: 'Grab and move', icon: 'move', group: 'Transform', key: 'G', run: () => grbStart('move', 'keys', S.mouse)});
       E.push({label: 'Grab and turn', icon: 'rotate', group: 'Transform', key: 'R', run: () => grbStart('turn', 'keys', S.mouse)});
       E.push({label: 'Settle each onto what\'s below', icon: 'ground', group: 'Transform', run: settleEach});
+      E.push({label: 'Land after a move', icon: 'ground', group: 'Transform', checked: !!HP.land, run: () => $('t-land').click()});
+      E.push({label: 'Land each piece on its own', icon: 'ground', group: 'Transform', checked: !!HP.landEach, run: () => setLandEach(!HP.landEach),
+        hint: 'Several selected (a group, a prefab) each come down onto the ground under it, instead of all by the same amount'});
+      E.push({label: 'Lean with the ground', icon: 'ground', group: 'Transform', checked: !!HP.landTilt, run: () => setLandTilt(!HP.landTilt),
+        hint: 'Landed things tilt to the slope under them (up to ' + LEAN_MAX + '°; steeper stays upright)'});
       E.push({label: 'Select it and what\'s on it', icon: 'layers', group: 'Select', run: selectOnTop, disabled: n !== 1});
     }
     if (n > 1){
@@ -389,6 +432,11 @@ W.speed = HP.speed;
       for (const [k, l] of PIVOTS) if (k !== HP.pivot) E.push({label: 'Pivot: ' + l, icon: 'focus', group: 'Arrange', run: () => { setPivot(k); toast('Pivot: ' + l); }});
     }
     if (n && groupsOf(W.sel.map(g => g.userData.thing.key)).length) E.push({label: 'Ungroup', icon: 'layers', group: 'Select', key: 'Ctrl+Shift+G', run: ungroupSel});
+    // (a click on a grouped piece selects the whole group: this one, to move, turn or scale it alone (a tester, 2 Dec 2026))
+    if (key && n > 1 && W.byKey.has(key) && groupsOf([key]).length)
+      E.unshift({label: 'Select just this piece', icon: 'cube', group: 'Select', quick: true, run: () => {
+        selectOnly([key]); if (typeof showRecord === 'function') showRecord(key, W.byKey.get(key).userData.thing);
+      }});
     return E;
   };
 })();

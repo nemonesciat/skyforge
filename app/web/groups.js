@@ -70,7 +70,9 @@ grBox.onclick = e => {
     const k = t.dataset.key;
     if (!grThing(k)) return toast('That piece is in another place');
     // (just this piece, not its group: a click in the Render Window would bring the rest along)
-    W.sel = [W.byKey.get(k)]; if (typeof refreshSel === 'function') refreshSel(); else select([k]);
+    // (selectOnly, not W.sel set by hand: that left the move/turn/scale handles on the whole group's middle, so the
+    // piece couldn't be moved alone (a tester, 2 Dec 2026))
+    selectOnly([k]);
     if (typeof showRecord === 'function') showRecord(k, grThing(k));
   }
 };

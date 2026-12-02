@@ -287,9 +287,65 @@ async function deleteRecord(key){
       out.push({label: 'Delete', icon: 'trash', quick: true, run: () => deleteRecord(key)});
     }
     if (EDITABLE.has(S.kind)) out.splice(1, 0, {label: 'Duplicate', icon: 'copy', quick: true, run: () => duplicateRecord(key)});
+    const n = newEntry(); if (n) out.splice(1, 0, n);
     return out;
   };
 }
+
+// ---------- New (a tester, 2 Dec 2026: "how do I add a new record like on the Creation Kit"): the Object Window's
+// + New button, right-click on the list (a row or the empty space), Edit › New record. The server starts it from the
+// game's most typical record of the kind (recordserve.record_blank), so it's one the game reads; one Undo. ----------
+const NEW_ELSEWHERE = {QUST: () => typeof flowNewQuest === 'function' && flowNewQuest()};   // (a quest: New quest…)
+const NEW_NOT = ['INFO', 'DIAL', 'DLBR', 'SCEN'];
+function newKindOk(type){ return !!type && (NEW_ELSEWHERE[type] || (EDITABLE.has(type) && !NEW_NOT.includes(type))); }
+function newEntry(){
+  if (!newKindOk(S.kind)) return null;
+  return {label: 'New ' + otLabel(S.kind).name + '…', icon: 'plus', quick: true, run: () => newRecord(S.kind)};
+}
+async function newRecord(type){
+  type = type || S.kind;
+  if (NEW_ELSEWHERE[type]) return NEW_ELSEWHERE[type]();
+  if (!newKindOk(type)) return toast(type ? 'New isn\'t offered for this kind: Duplicate one of the list instead' : 'Choose a kind of record first');
+  const kind = otLabel(type).name;
+  const def = 'New' + kind.replace(/[^A-Za-z0-9]/g, '');
+  const edid = await askText('New ' + kind, 'Editor ID', def,
+    'It starts as a copy of a typical ' + kind.toLowerCase() + ' from the game, named "New ' + kind.toLowerCase() + '": change what you like. Letters, digits and _ only.');
+  if (!edid) return;
+  const got = await post('/api/record/blank', {type, edid, name: 'New ' + kind.toLowerCase()});
+  if (got.error) return fail(got.error);
+  showEdits(got.edits);
+  if (S.kind !== type && typeof showKind === 'function') await showKind(type);
+  await objectsChanged(got.key);
+  if (typeof openPanel === 'function') openPanel('record');
+  await showRecord(got.key);
+  toast('New ' + kind.toLowerCase() + ' ' + edid + ', started from the game\'s ' + got.from_edid);
+}
+// the + button beside the filter, there for kinds New can make
+(() => {
+  const f = $('obj-filter'); if (!f) return;
+  f.insertAdjacentHTML('afterend', `<button class="ib" id="obj-new" title="New record of this kind">${icon('plus')}</button>`);
+  $('obj-new').onclick = () => newRecord(S.kind);
+  const sync = () => {
+    const ok = newKindOk(S.kind), b = $('obj-new');
+    b.disabled = !ok;
+    b.title = ok ? 'New ' + otLabel(S.kind).name + '…' : S.kind ? 'New isn\'t offered for this kind: Duplicate one instead' : 'Choose a kind of record first';
+  };
+  const _kind = showKind;
+  showKind = async function(type){ const r = await _kind.apply(this, arguments); sync(); return r; };
+  sync();
+  get('/api/state').then(sync).catch(() => {});
+  // (right-click below the rows: New there too)
+  $('obj-list').addEventListener('contextmenu', e => {
+    if (e.target.closest('tr.row') || e.defaultPrevented) return;
+    const n = newEntry(); if (!n) return;
+    e.preventDefault(); cmShow(e, [n]);
+  });
+  const edit = MENUS.find(m => m[0] === 'Edit');
+  if (edit){
+    const at = edit[1].findIndex(x => x.label === 'Duplicate');
+    edit[1].splice(at >= 0 ? at + 1 : edit[1].length, 0, {label: 'New record…', run: () => newRecord(S.kind), off: () => !newKindOk(S.kind)});
+  }
+})();
 
 // ---------- conditions ("only when"): the game's own functions, read from SkyrimSE.exe by the server ----------
 // Each row: function, its parameters, what it runs on, the comparison, the value (or a global), and how it joins the

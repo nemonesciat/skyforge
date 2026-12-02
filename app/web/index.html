@@ -51,6 +51,7 @@
       <div class="tgrp">
         <button class="tb" id="t-undo" title="Nothing to undo" disabled>${undo}</button>
         <button class="tb" id="t-redo" title="Nothing to redo" disabled>${redo}</button>
+        <button class="tb" id="t-group" title="Group: every change from now until it's switched off becomes one Undo">${group}<i class="dot"></i></button>
       </div>
       <div class="tgrp">
         <button class="tb" id="t-drop" title="Drop to what's below (End)">${ground}</button>
@@ -258,6 +259,8 @@ else document.body.innerHTML = document.body.innerHTML.replace(/\$\{(\w+)\}/g, (
 <script src="/web/shelf.js"></script>
 <script src="/web/menus.js"></script>
 <script src="/web/frame.js"></script>
+<script src="/web/rechistory.js"></script>
+<script src="/web/whatsthis.js"></script>
 <script>
 // (every script came: the menus, panels and the Render Window are there)
 if (typeof frameReady === 'undefined' && (typeof MENUS === 'undefined' || typeof W === 'undefined' || typeof S === 'undefined'))

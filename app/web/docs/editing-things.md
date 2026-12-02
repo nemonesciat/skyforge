@@ -31,6 +31,10 @@
   with the next one. Pin a record picked in the Object Window, or a thing selected in the Render Window.
 - **Duplicate** (right-click in the Object Window, or the Record panel's button) makes a new record of your own, a
   copy: give it an editor ID and change it. Lists can use it, and you can place it or Give it to me, straight away.
+- **New** (the **+** beside the Object Window's filter, right-click in its list, or Edit › New record…) makes a
+  record of the kind shown from scratch: it starts as a typical one of the game's (a plain sword, a chair), named
+  "New …", so it's one the game reads; change what you like. Quests come from Tools › New quest…; topics and
+  responses from a person's Dialogue.
 - **Back to the game's own** takes a record's changes away.
 - Changing a character's race or sex: Save makes their face again for the game, as the Creation Kit's Export
   FaceGen does.

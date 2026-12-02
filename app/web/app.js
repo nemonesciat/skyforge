@@ -57,6 +57,7 @@ const MENUS = [
   ['Edit', [
     {label: () => 'Undo' + (S.edits && S.edits.undo ? ' ' + S.edits.undo : ''), key: 'Ctrl+Z', run: () => undoRedo('undo'), off: () => !S.edits || !S.edits.undo},
     {label: () => 'Redo' + (S.edits && S.edits.redo ? ' ' + S.edits.redo : ''), key: 'Ctrl+Y', run: () => undoRedo('redo'), off: () => !S.edits || !S.edits.redo},
+    {label: 'Group changes', checked: () => !!(S.edits && S.edits.group), run: groupToggle},
     sep,
     {label: 'Copy', key: 'Ctrl+C', run: copySel, off: () => !W.sel.length},
     {label: 'Paste', key: 'Ctrl+V', run: () => pasteHere(), off: () => !S.clip || !S.openCell},
@@ -548,6 +549,21 @@ function showEdits(e){
   $('st-edits').textContent = e.dirty ? e.changed + ' changed · ' + e.new + ' new' : '';
   $('t-undo').disabled = !e.undo; $('t-undo').title = e.undo ? 'Undo ' + e.undo + ' (Ctrl+Z)' : 'Nothing to undo';
   $('t-redo').disabled = !e.redo; $('t-redo').title = e.redo ? 'Redo ' + e.redo + ' (Ctrl+Y)' : 'Nothing to redo';
+  const g = e.group;
+  $('t-group').classList.toggle('on', !!g);
+  $('t-group').title = g ? 'Group on since ' + g.since + ': ' + g.n + (g.n === 1 ? ' change' : ' changes') + ' so far. Click to end it: they become one Undo'
+    : 'Group: every change from now until it’s switched off becomes one Undo';
+}
+
+// ---------- Group (as Morrowind Workshop's, the owner, 2 Dec 2026): a run of changes made one Undo ----------
+// While it's on, each change is still its own step (Undo works inside it); switched off, what was done meanwhile is one.
+async function groupToggle(){
+  const on = !(S.edits && S.edits.group);
+  const r = await post('/api/group', {on});
+  if (r.error) return fail(r.error);
+  showEdits(r.edits);
+  if (on) toast('Group on: what you do now becomes one Undo when you switch it off');
+  else toast(r.did ? 'Grouped: ' + r.did : 'Group off: nothing was changed meanwhile');
 }
 
 // ---------- the right-click menu in the Render Window ----------
@@ -586,6 +602,8 @@ function viewEntries(key, point){
   if (S.clip) E.push({label: 'Paste here', icon: 'paste', quick: !any, group: any ? 'Edit' : undefined, key: 'Ctrl+V', run: () => pasteHere(S.mouse)});
   if (S.edits && S.edits.undo) E.push({label: 'Undo ' + S.edits.undo, icon: 'undo', group: 'Edit', gicon: 'undo', key: 'Ctrl+Z', run: () => undoRedo('undo')});
   if (S.edits && S.edits.redo) E.push({label: 'Redo ' + S.edits.redo, icon: 'redo', group: 'Edit', key: 'Ctrl+Y', run: () => undoRedo('redo')});
+  E.push({label: 'Group changes', icon: 'group', group: 'Edit', checked: !!(S.edits && S.edits.group), run: groupToggle,
+    hint: 'Every change from now until it’s switched off becomes one Undo'});
   E.push({label: 'Show hidden things', icon: 'eye', group: 'View', gicon: 'eye', run: showHidden});
   E.push({label: 'Markers', icon: 'marker', group: 'View', checked: W.show.markers, run: () => toggleShow('markers')});
   E.push({label: 'Deleted references', icon: 'ghost', group: 'View', checked: !!W.show.removed, run: () => toggleShow('removed')});
@@ -643,6 +661,7 @@ snapToggles();
 $('t-drop').onclick = dropSelected;
 $('t-undo').onclick = () => undoRedo('undo');
 $('t-redo').onclick = () => undoRedo('redo');
+$('t-group').onclick = groupToggle;
 $('t-dup').onclick = duplicateSelected;
 $('t-del').onclick = removeSelected;
 function toggleShow(what){ setShow(what, !W.show[what]); syncToggles(); }
@@ -744,11 +763,30 @@ async function showRecord(key, thing){
       inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape'){ inp.value = inp.defaultValue; inp.blur(); } };
       inp.onchange = async () => {
         const v = parseFloat(inp.value); if (isNaN(v)) { inp.value = inp.defaultValue; return; }
-        const i = inp.dataset.i, p = thing.p.slice();
-        if (i === 's'){ await send('/api/edit', {label: 'Scale', changes: [{key: thing.key, s: Math.max(0.01, Math.min(10, v))}]}); }
-        else { p[+i] = +i >= 3 ? v * Math.PI / 180 : v; await send('/api/edit', {label: +i >= 3 ? 'Turn' : 'Move', changes: [{key: thing.key, p}]}); }
+        const i = inp.dataset.i;
+        // (the whole card's values: steps on another field still waiting go in with this one, never undone by it)
+        const {p, s} = xformValues(inp.closest('.xform'));
+        if (i === 's'){ await send('/api/edit', {label: 'Scale', changes: [{key: thing.key, s: Math.max(0.01, Math.min(10, s)), p}]}); }
+        else await send('/api/edit', {label: +i >= 3 ? 'Turn' : 'Move', changes: [{key: thing.key, p, s: thing.s || 1}]});
         await refresh([thing.key]);
       };
+      // (▲▼ and ↑/↓: Place 1 unit, Turn 1°, Scale 0.01; each step shown at once, the run sent as one Undo)
+      const i = inp.dataset.i;
+      stepper(inp, i === 's' ? {step: 0.01, digits: 3, min: 0.01, max: 10, live: xformLive} : {step: 1, digits: 2, live: xformLive});
+    }
+    function xformValues(card){
+      const p = thing.p.slice(); let s = thing.s || 1;
+      for (const el of card.querySelectorAll('input')){
+        // (only fields changed from what was shown: the rest keep their exact values, not the rounded ones)
+        const v = parseFloat(el.value); if (isNaN(v) || el.value === el.defaultValue) continue;
+        if (el.dataset.i === 's') s = v; else p[+el.dataset.i] = +el.dataset.i >= 3 ? v * Math.PI / 180 : v;
+      }
+      return {p, s};
+    }
+    function xformLive(){
+      const g = W.byKey.get(thing.key), card = body.querySelector('.xform'); if (!g || !card) return;
+      setTransform(g, xformValues(card));
+      if (typeof refreshSel === 'function') refreshSel();
     }
   } catch (e) { body.innerHTML = '<div class="empty-note">' + esc(e.message) + '</div>'; }
 }
@@ -979,7 +1017,7 @@ const KEY_SHEET = [
     ['[ ]', 'Brush size'], ['U', 'Show / hide the ground here in game'], ['Esc', 'Drop a half-made ramp']]],
   ['Showing', [['H / Shift+H', 'Hide / show hidden things'], ['M', 'Markers (all; by kind: View › Markers, or right-click the button)']]],
   ['Everything else', [['Right-click', 'Everything for what\'s under the mouse'], ['Shift+F', 'Your favourite right-click entries'],
-    ['F5', 'Play here'], ['Shift+F5', 'Play: the game as usual, with your plugin'], ['F1', 'This sheet']]],
+    ['F5', 'Play here'], ['Shift+F5', 'Play: the game as usual, with your plugin'], ['F1', 'This sheet'], ['Shift+F1', "What's this? (long tips on everything)"]]],
 ];
 function keysHelp(){
   dialog({title: 'Keys and mouse', width: innerWidth >= 1240 ? 1120 : 760, body: '<div class="keysheet">' + KEY_SHEET.map(([g, rows]) =>

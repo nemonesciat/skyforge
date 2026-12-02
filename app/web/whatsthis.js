@@ -1,0 +1,187 @@
+// What's this? (the ? in the menu bar, or Shift+F1; after Morrowind Workshop's helpmode.js, the owner, 2 Dec 2026):
+// while it's on, pointing at a control shows its entry, a longer card than the usual tip, and pointing at a thing in
+// the Render Window shows what it is, where it comes from and what can be done with it. Clicks, drags and keys work
+// as ever, so nobody has to stop working to read. A control with no entry shows its own short tip, so nothing is blank.
+//
+// An entry: [selector, {t: title, c: kind, b: body, k: keys}] or a function of the control giving one. In the body,
+// *word* is a term and a line starting "• " is a point.
+const WT = {on: false, at: null, card: null, pick: 0};
+
+const WT_CARDS = [
+  ['#t-help', {t: 'What\'s this?', c: 'Switch', k: 'Shift+F1', b: 'While on, pointing at a control shows its entry, and pointing at a thing in the Render Window shows what it is and where it comes from.\nClicks, drags and keys work as usual. *Esc* or the button again ends it.'}],
+  ['#t-undo', {t: 'Undo', c: 'Button', k: 'Ctrl+Z', b: 'Takes back the last change. One press is one change: a drag, a stroke of the ground brush, a whole Make.\nThe tooltip names the change it will take back.'}],
+  ['#t-redo', {t: 'Redo', c: 'Button', k: 'Ctrl+Y', b: 'Puts back what Undo took back, until something new is changed.'}],
+  ['#t-group', {t: 'Group', c: 'Switch', b: 'Starts a *group*: every change made until it is switched off is undone as a single step.\nWhile it is on, each change is still its own step, so Undo works inside it.\nFor a run of small edits that belong together: a room furnished by hand, a row of lamps.'}],
+  ['#t-local', {t: 'Local axes', c: 'Switch', k: 'L', b: 'The move and scale handles follow the selected thing\'s own turn instead of the world\'s north, east and up.\nWith several selected, the world\'s axes are used.'}],
+  ['#t-grid', {t: 'Grid snap', c: 'Switch', b: 'Moves go in steps of the grid size beside it, and the arrow keys nudge by it too.\nSwitched off, things go exactly where they are put.'}],
+  ['#t-grid-step', {t: 'Grid step', c: 'Choice', b: 'How far one grid step is, in game units (a Skyrim unit is about 1.4 cm; a door is about 128 wide).'}],
+  ['#t-angle', {t: 'Turn snap', c: 'Switch', b: 'Turning goes in steps of the angle beside it.'}],
+  ['#t-angle-step', {t: 'Turn step', c: 'Choice', b: 'Degrees per step of turning while Turn snap is on.'}],
+  ['#t-pieces', {t: 'Line up with pieces', c: 'Switch', b: 'Building pieces (walls, floors, halls) join the edges of their neighbours as they are moved, as the Creation Kit\'s snapping does.'}],
+  ['#t-land', {t: 'Land after a move', c: 'Switch', b: 'What was moved comes to rest on what\'s below it when the move ends.\nSeveral selected come down together, keeping their shape, unless *Land each piece on its own* is ticked (right-click › Transform). *Lean with the ground* tilts each to the slope under it.'}],
+  ['#t-pivot', {t: 'Pivot', c: 'Choice', b: 'What several selected things turn about: the middle of them, each its own middle, or the active one (the last clicked).'}],
+  ['#t-drop', {t: 'Drop to what\'s below', c: 'Button', k: 'End', b: 'Brings the selection straight down onto the first thing under it: a floor, a table, the ground.'}],
+  ['#t-dup', {t: 'Duplicate', c: 'Button', k: 'Ctrl+D', b: 'A copy of the selection in the same spot, selected, ready to move. It is a new reference in your plugin.'}],
+  ['#t-del', {t: 'Delete', c: 'Button', k: 'Del', b: 'Takes the selection out of the place.\nA thing from the game or another plugin is not removed from its file: your plugin marks it disabled and sinks it out of sight, as the Creation Kit does. Undo brings it back.'}],
+  ['#t-markers', {t: 'Markers', c: 'Switch', b: 'Shows the game\'s markers: where people sit, sleep and stand, where you arrive through doors (*COC markers*), map markers, lights without a lamp. They are invisible in the game.'}],
+  ['#t-light', {t: 'The game\'s lights', c: 'Switch', b: 'Lights the view with the place\'s own lights and its lighting template instead of an even work light.'}],
+  ['#t-removed', {t: 'Deleted references', c: 'Switch', b: 'Shows the things your plugin has taken out, so one can be selected and reverted.'}],
+  ['#t-map', {t: 'World map', c: 'Button', k: 'Ctrl+M', b: 'The worldspace from above, with its map markers. Click to go there.'}],
+  ['#t-borders', {t: 'Cell borders', c: 'Switch', b: 'Draws the lines between outside cells (4096 units a side). Each cell is loaded and saved on its own.'}],
+  ['#t-full', {t: 'Full view', c: 'Button', k: 'F11', b: 'The Render Window alone, the docks folded away. Again to bring them back.'}],
+  ['#t-ground', {t: 'Ground', c: 'Button', b: 'Shapes, paints and dresses the land outside: raise, lower, smooth, flatten, ramp, erosion, terrace, paint, tint, scatter. Each stroke is one Undo.'}],
+  ['#t-play', {t: 'Play here', c: 'Button', k: 'F5', b: 'Starts Skyrim where the view looks, with your plugin as it is now (unsaved changes too, from a test copy).\nYour plugin in Data is not changed. Skyforge asks before it starts the game.'}],
+  ['#t-playopt', {t: 'Play options', c: 'Button', b: 'What Play starts with (Skyrim, SKSE, an MO2 profile), which character, and switches such as invulnerable and unseen.'}],
+  ['#active', {t: 'Active file', c: 'Button', b: 'The plugin Save writes into. Every change goes into it, as in the Creation Kit.\nFile › Data picks the masters and the active file.'}],
+  ['#unsaved', {t: 'Unsaved', c: 'Note', k: 'Ctrl+S', b: 'There are changes not yet saved into the plugin. A recovery copy is kept after every change, so a crash loses nothing.'}],
+  ['.nstep-b', {t: 'Step up or down', c: 'Arrows', b: 'Adds or takes a step: 1 unit, 1 degree or 0.01 of scale. Held, it repeats.\n*Shift* ten steps, *Ctrl* a tenth. ↑ and ↓ in the field do the same. A run of steps is one Undo.'}],
+  ['.rh-nav', {t: 'Back and Forward', c: 'Buttons', k: 'Alt+← Alt+→', b: 'The records shown here before and after this one, as a browser\'s Back and Forward. The keys work while the mouse is over the panel.'}],
+];
+
+function wtCss(){
+  if (document.getElementById('wt-css')) return;
+  const c = document.createElement('style'); c.id = 'wt-css';
+  c.textContent = `
+  .wtcard{position:fixed;z-index:90;width:330px;max-width:calc(100vw - 16px);pointer-events:none;background:var(--panel2);border:1px solid var(--line2);
+    border-radius:6px;box-shadow:0 10px 32px #000c;color:var(--text);font-size:12.5px;line-height:1.45;display:none}
+  .wtcard.on{display:block}
+  .wtcard .wt-hd{display:flex;align-items:baseline;gap:8px;padding:7px 11px 6px;border-bottom:1px solid var(--line)}
+  .wtcard .wt-t{color:var(--gold);font-weight:600;font-size:13.5px;flex:1}
+  .wtcard .wt-c{color:var(--muted);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase}
+  .wtcard .wt-b{padding:7px 11px 8px}
+  .wtcard .wt-b p{margin:0 0 5px}.wtcard .wt-b p:last-child{margin:0}
+  .wtcard .wt-b ul{margin:0 0 5px;padding-left:16px}
+  .wtcard em{font-style:normal;color:var(--gold)}
+  .wtcard .wt-f{display:flex;flex-wrap:wrap;gap:4px 10px;padding:5px 11px 7px;border-top:1px solid var(--line);color:var(--muted);font-size:11.5px}
+  .wtcard kbd{font:11px var(--mono);color:var(--text);background:var(--bg);border:1px solid var(--line2);border-radius:4px;padding:0 5px}
+  .wtcard .wt-row{display:flex;gap:8px}.wtcard .wt-row span:first-child{color:var(--muted);min-width:72px;flex:none}.wtcard .wt-row span+span{min-width:0;overflow-wrap:anywhere}
+  .wtcard .wt-own{color:var(--muted)}
+  #t-help{width:24px;height:24px;margin-left:4px;border-radius:5px;font-weight:600;font-size:13px;color:var(--muted);background:none;border:1px solid transparent;cursor:pointer}
+  #t-help:hover{color:var(--text);border-color:var(--line2)}
+  #t-help.on{color:var(--gold);border-color:var(--gold);background:color-mix(in srgb,var(--gold) 18%,transparent)}
+  body.wt-on button, body.wt-on input, body.wt-on select, body.wt-on label{cursor:help}`;
+  document.head.appendChild(c);
+}
+
+function wtText(s){
+  const lines = String(s || '').split('\n');
+  let out = '', list = [];
+  const flush = () => { if (list.length){ out += '<ul>' + list.map(x => '<li>' + x + '</li>').join('') + '</ul>'; list = []; } };
+  for (const l of lines){
+    const h = esc(l.replace(/^•\s*/, '')).replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    if (/^•/.test(l)) list.push(h); else { flush(); if (l.trim()) out += '<p>' + h + '</p>'; }
+  }
+  flush();
+  return out;
+}
+function wtShow(html, x, y){
+  const c = WT.card; c.innerHTML = html; c.classList.add('on');
+  const w = c.offsetWidth, h = c.offsetHeight;
+  let l = x + 18, t = y + 20;
+  if (l + w > innerWidth - 8) l = Math.max(8, x - w - 14);
+  if (t + h > innerHeight - 8) t = Math.max(8, y - h - 14);
+  c.style.left = l + 'px'; c.style.top = t + 'px';
+}
+function wtHide(){ if (WT.card) WT.card.classList.remove('on'); WT.at = null; }
+
+// the entry for a control: its own, or its short tip as it stands
+function wtEntry(el){
+  for (let e = el, depth = 0; e && e !== document.body && depth < 6; e = e.parentElement, depth++){
+    for (const [sel, card] of WT_CARDS){
+      try { if (e.matches(sel)){ const c = typeof card === 'function' ? card(e) : card; if (c) return {el: e, card: c}; } } catch (x){}
+    }
+  }
+  const ctl = el.closest('button, input, select, textarea, label, a, [title], .dtab, .mb');
+  if (!ctl || ctl === document.body) return null;
+  const own = ctl.getAttribute('title') || '';
+  let name = '';
+  if (ctl.matches('input, select, textarea')){
+    const lab = ctl.closest('label') || (ctl.id && document.querySelector(`label[for="${CSS.escape(ctl.id)}"]`));
+    name = lab ? lab.textContent.trim() : (ctl.getAttribute('placeholder') || ctl.getAttribute('aria-label') || '');
+  } else name = ctl.textContent.trim();
+  name = name.replace(/\s+/g, ' ').slice(0, 60);
+  if (!own && !name) return null;
+  return {el: ctl, own: true, card: {t: name || own.split(/[.:(]/)[0].slice(0, 60) || 'This', c: ctl.matches('input, textarea') ? 'Field' : ctl.matches('select') ? 'Choice' : '', b: name ? own : ''}};
+}
+function wtCardHtml(card, own){
+  const keys = card.k ? card.k.split(' ').map(k => `<kbd>${esc(k)}</kbd>`).join(' ') : '';
+  return `<div class="wt-hd"><span class="wt-t">${esc(card.t)}</span>${card.c ? `<span class="wt-c">${esc(card.c)}</span>` : ''}</div>` +
+    (card.b ? `<div class="wt-b${own ? ' wt-own' : ''}">${wtText(card.b)}</div>` : '') +
+    (keys ? `<div class="wt-f"><span>Keys ${keys}</span></div>` : '');
+}
+
+// a thing in the Render Window (its kind as one of it: Static, not Statics)
+const WT_KIND = {NPC_: 'Person', STAT: 'Static', MSTT: 'Moving static', DOOR: 'Door', CONT: 'Container', LIGH: 'Light', ACTI: 'Activator',
+  FURN: 'Furniture', FLOR: 'Flora', TREE: 'Tree', MISC: 'Misc item', WEAP: 'Weapon', ARMO: 'Armour', BOOK: 'Book', SCOL: 'Static collection'};
+const WT_WHAT = {NPC_: 'A person. Their sheet (right-click › Character sheet) holds looks, stats, gear, factions and lines.',
+  DOOR: 'A door. A load door leads to another place; its card shows where, and Go to destination takes you there.',
+  CONT: 'A container: what it holds is on its card.', LIGH: 'A light: lights what is round it in the game.',
+  STAT: 'A static: scenery that never moves in the game.', MSTT: 'A moving static: scenery with its own motion (water wheels, banners).',
+  ACTI: 'An activator: something the player can use, often with a script.', FURN: 'Furniture: something to sit, sleep or work at.',
+  FLOR: 'Flora: picked for an ingredient or an item.', TREE: 'A tree or a bush.', MISC: 'A loose item: it can be picked up.',
+  WEAP: 'A weapon lying loose: it can be picked up.', ARMO: 'Armour lying loose: it can be picked up.', BOOK: 'A book or note: it can be read and taken.'};
+function wtThingHtml(t){
+  const kind = (WT_KIND[t.type] || (typeof otLabel === 'function' ? otLabel(t.type).name : '') || t.type || 'Thing').replace(/s$/, '');
+  const rows = [['Reference', t.key], ['Base', t.base || t.bkey || ''], ['Base ID', t.bkey || '']];
+  const from = t.key.startsWith('+') ? 'placed since the last Save' : t.key.split(':')[0];
+  rows.push(['From', from + (t.state ? ' · ' + t.state : '')]);
+  if (t.p) rows.push(['Position', t.p.slice(0, 3).map(v => Math.round(v)).join(', ')]);
+  if (t.s && t.s !== 1) rows.push(['Scale', '×' + t.s]);
+  if (t.model) rows.push(['Mesh', t.model.replace(/^meshes\\/i, '')]);
+  const what = WT_WHAT[t.type] || '';
+  const grouped = typeof groupsOf === 'function' && groupsOf([t.key]).length;
+  return `<div class="wt-hd"><span class="wt-t">${esc(t.name || t.base || t.key)}</span><span class="wt-c">${esc(kind)}</span></div>` +
+    `<div class="wt-b">${what ? `<p>${esc(what)}</p>` : ''}${rows.map(([a, b]) => `<div class="wt-row"><span>${esc(a)}</span><span>${esc(b)}</span></div>`).join('')}` +
+    (grouped ? '<p style="margin-top:5px">In a group: a click selects the group; right-click › Select just this piece.</p>' : '') + '</div>' +
+    '<div class="wt-f"><span>Click: select</span><span>Drag: move</span><span>Right-click: more</span></div>';
+}
+
+function wtMove(e){
+  if (!WT.on) return;
+  if (e.buttons){ wtHide(); return; }
+  if (WT.card && WT.card.contains(e.target)) return;
+  if (e.target && e.target.tagName === 'CANVAS' && W.ren && e.target === W.ren.domElement){
+    const now = performance.now();
+    if (now - WT.pick < 90) return;            // (a ray into the scene is not free: a few times a second)
+    WT.pick = now;
+    const h = typeof hitThing === 'function' ? hitThing(e) : null;
+    const t = h && h.group && h.group.userData.thing;
+    if (t){ WT.at = h.group; wtShow(wtThingHtml(t), e.clientX, e.clientY); } else wtHide();
+    return;
+  }
+  const hit = wtEntry(e.target);
+  if (!hit){ wtHide(); return; }
+  WT.at = hit.el;
+  wtShow(wtCardHtml(hit.card, hit.own), e.clientX, e.clientY);
+}
+
+function wtSet(on){
+  wtCss();
+  WT.on = !!on;
+  if (!WT.card){ WT.card = document.createElement('div'); WT.card.className = 'wtcard'; document.body.appendChild(WT.card); }
+  document.body.classList.toggle('wt-on', WT.on);
+  const b = document.getElementById('t-help'); if (b) b.classList.toggle('on', WT.on);
+  if (!WT.on) wtHide();
+  else toast('What\'s this? is on: point at anything. Esc or Shift+F1 ends it.');
+}
+
+(() => {
+  wtCss();
+  const nav = document.getElementById('menus');
+  if (nav && !document.getElementById('t-help')){
+    nav.insertAdjacentHTML('afterend', '<button id="t-help" title="What\'s this? Long tips on everything (Shift+F1)" aria-label="What\'s this?">?</button>');
+    document.getElementById('t-help').onclick = () => wtSet(!WT.on);
+  }
+  document.addEventListener('pointermove', wtMove, true);
+  document.addEventListener('pointerdown', () => { if (WT.on) wtHide(); }, true);
+  document.addEventListener('wheel', () => { if (WT.on) wtHide(); }, {passive: true, capture: true});
+  // (on the window, ahead of the page's own keys: Esc ends it, Shift+F1 switches it, before F1's key sheet sees it)
+  window.addEventListener('keydown', e => {
+    if (e.key === 'F1' && e.shiftKey){ e.preventDefault(); e.stopImmediatePropagation(); wtSet(!WT.on); return; }
+    if (WT.on && e.key === 'Escape') wtSet(false);
+  }, true);
+  if (typeof MENUS !== 'undefined'){
+    const help = MENUS.find(m => m[0] === 'Help');
+    if (help && !help[1].some(x => x.label === 'What\'s this?')) help[1].unshift({label: 'What\'s this?', key: 'Shift+F1', checked: () => WT.on, run: () => wtSet(!WT.on)});
+  }
+})();

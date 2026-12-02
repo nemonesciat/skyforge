@@ -138,7 +138,8 @@ from recordserve import (  # noqa: E402,F401
     _gmst_value, _same_value, game_settings, _npc_key, _rela_all, relationships, _edid_of, relationship_add,
     _plain_text, record_versions, conditions, _show, record, _global_fields, NEW_TOP, _rfid, _rkey, _new_rec,
     _rec_name, record_plain, _dobj_layered, _scene_plain, _record_fields, _pack_value_words, _pack_words, _edids,
-    _edid_taken, record_new, record_delete, record_edit, record_revert, _RECORD_KEY, _keys_in)
+    _edid_taken, record_new, record_delete, record_edit, record_revert, _RECORD_KEY, _keys_in,
+    BLANK_NOT, BLANK_SKIP, _BLANK, blank_template, record_blank)
 import personserve  # noqa: E402
 personserve.bind(sys.modules[__name__])
 from personserve import (  # noqa: E402,F401
@@ -675,6 +676,15 @@ def place(body):
 def undo_redo(which):
     got = ED.do_undo() if which == 'undo' else ED.do_redo()
     return {'did': got[0] if got else None, 'edits': ED.summary()}
+
+
+def edit_group(body):
+    """The toolbar's Group: {on: true, name?} opens one, {on: false} closes it (what was done meanwhile = one Undo)."""
+    if body.get('on'):
+        ED.group_open(body.get('name') or '')
+        return {'edits': ED.summary()}
+    label = ED.group_close()
+    return {'did': label, 'edits': ED.summary()}
 
 
 def revert(body):
@@ -1920,14 +1930,14 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
                             '/api/recovery/take': recovery_take, '/api/wip/open': wip_open,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/script/autofill': script_autofill,'/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/package/fragment': package_fragment_set, '/api/scene/fragment': scene_fragment_set, '/api/refprops': ref_props_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/blank': record_blank, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/script/autofill': script_autofill,'/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/package/fragment': package_fragment_set, '/api/scene/fragment': scene_fragment_set, '/api/refprops': ref_props_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/doors/pair': door_pair, '/api/voice': voice_set, '/api/sound/import': sound_import,
                             '/api/cell/props': cell_props_set, '/api/room': room_set,
                             '/api/replace': lambda b: useinfo.replace_apply(sys.modules[__name__], b),
                             '/api/replace/text': lambda b: useinfo.text_apply(sys.modules[__name__], b),
                             '/api/relationship/add': relationship_add, '/api/companion': companion_set, '/api/home': home_make, '/api/relationship/remove': relationship_remove,
-                            '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo')}
+                            '/api/undo': lambda b: undo_redo('undo'), '/api/redo': lambda b: undo_redo('redo'), '/api/group': edit_group}
                 changing.update(views.POST)
                 changing.update(merchants.POST)
                 changing.update(patchserve.POST)

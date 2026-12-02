@@ -23,6 +23,7 @@
 A step of undo keeps each key's state before the step (None: it wasn't there). Save writes all of it into the active
 file (espwrite.py), and after the game is loaded again with the new file the edits start empty."""
 import copy
+import time
 
 
 class Edits:
@@ -39,6 +40,7 @@ class Edits:
         self.next = 0x800
         self.undo = []          # (label, {key: state before})
         self.redo = []          # (label, {key: state after undo, i.e. before redo})
+        self.grp = None         # an open group (the toolbar's Group): {start, pre, since, name}
 
     def __bool__(self):
         return bool(self.refs or self.new or self.places or self.cellinfo or self.land or self.records or self.meta or self.nav)
@@ -90,6 +92,8 @@ class Edits:
             self._put(k, copy.deepcopy(v))
         self.undo.append((label, before))
         self.redo.clear()
+        if self.grp:
+            self.grp['pre'] = 0             # (steps from before the group that were undone can't come back now)
 
     def merge_last(self, n, label):
         """The last n undo steps as one (what each key was before the first of them), named label."""
@@ -114,10 +118,50 @@ class Edits:
         return label, list(states)
 
     def do_undo(self):
-        return self._swap(self.undo, self.redo)
+        r = self._swap(self.undo, self.redo)
+        g = self.grp
+        if r and g and len(self.undo) < g['start']:
+            g['start'] -= 1; g['pre'] += 1  # (a step from before the group: not the group's)
+        return r
 
     def do_redo(self):
-        return self._swap(self.redo, self.undo)
+        r = self._swap(self.redo, self.undo)
+        g = self.grp
+        if r and g and g['pre']:
+            g['start'] += 1; g['pre'] -= 1  # (redone in order: the earlier steps come back first, as their own)
+        return r
+
+    # Group (as Morrowind Workshop's, owner 2 Dec 2026): while open, changes are steps like any other (Undo works
+    # inside it); closing makes what was done meanwhile one step. Its start stays below steps from before it, so
+    # Undo past it and Redo don't fold them in (MWWS's two reported faults, 12 Nov 2026).
+    def group_open(self, name=''):
+        if not self.grp:
+            self.grp = {'start': len(self.undo), 'pre': 0, 'since': time.time(), 'name': (name or '').strip()[:80]}
+        elif name:
+            self.grp['name'] = name.strip()[:80]
+        return self.group_state()
+
+    def group_close(self):
+        g, self.grp = self.grp, None
+        if not g:
+            return None
+        n = len(self.undo) - g['start']
+        if n <= 0:
+            return None
+        label = '%s: %d change%s, %s-%s' % (g['name'] or 'Group', n, '' if n == 1 else 's',
+                                            time.strftime('%H:%M', time.localtime(g['since'])), time.strftime('%H:%M'))
+        if n == 1:
+            self.undo[-1] = (label, self.undo[-1][1])
+        else:
+            self.merge_last(n, label)
+        return label
+
+    def group_state(self):
+        g = self.grp
+        if not g:
+            return None
+        return {'name': g['name'], 'since': time.strftime('%H:%M', time.localtime(g['since'])),
+                'n': max(0, len(self.undo) - g['start'])}
 
     def to_json(self):
         return {'refs': self.refs, 'new': self.new, 'places': self.places, 'cellinfo': self.cellinfo, 'land': self.land,
@@ -136,4 +180,5 @@ class Edits:
     def summary(self):
         return {'changed': len(self.refs) + len(self.cellinfo) + len(self.land) + len(self.records), 'new': len(self.new) + len(self.places) + len(self.nav),
                 'places': len(self.places), 'dirty': bool(self),
-                'undo': self.undo[-1][0] if self.undo else None, 'redo': self.redo[-1][0] if self.redo else None}
+                'undo': self.undo[-1][0] if self.undo else None, 'redo': self.redo[-1][0] if self.redo else None,
+                'group': self.group_state()}

@@ -39,6 +39,8 @@ from compat_tests import *         # noqa: E402,F401,F403  (other PCs, faked: On
 from shelf_tests import *          # noqa: E402,F401,F403  (the shelf: things to place by group, with pictures)
 from vfsplay_tests import *        # noqa: E402,F401,F403  (Play through an MO2 profile's layers, MO2 not needed)
 from settings_tests import *       # noqa: E402,F401,F403  (Preferences › Reset all settings)
+from editgroup_tests import *      # noqa: E402,F401,F403  (the toolbar's Group: a run of changes as one Undo)
+from newrecord_tests import *      # noqa: E402,F401,F403  (New: a record of every kind, saved and read back)
 from mesh_reply_tests import *     # noqa: E402,F401,F403  (mesh replies always valid JSON: no NaN in them)
 from quietpc import quiet_pc       # noqa: E402  (what's running on this PC faked: MO2, Skyrim, Steam)
 from flow_tests import *           # noqa: E402,F401,F403  (the quest flow: steps to the CK's records, shipped scripts)

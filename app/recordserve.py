@@ -978,6 +978,86 @@ def record_new(body):
     return {'edits': S.ED.summary(), 'key': key}
 
 
+# New (the Object Window's New…, a tester, 2 Dec 2026: "how do I add a new record like on the Creation Kit"): a
+# record of a kind made from scratch would have to guess which fields the game needs and in what shape. Instead the
+# kind's most typical record in the game's own files is the start: one with the commonest set of fields the kind has,
+# nearest the middle in size, no scripts, nothing marked deleted, not a test, marker, levelled, DLC or quest-named one
+# (BLANK_SKIP); copied as Duplicate copies, with an editor ID of its own and "New <kind>" for a name. Always a record
+# the game reads, as the CK's New gives defaults of its own.
+BLANK_NOT = {'INFO': 'A response belongs to a topic: add it from a person\'s Dialogue, or a topic\'s Responses card.',
+             'DIAL': 'A topic belongs to a branch and a quest: add it from a person\'s Dialogue or Tools › New quest….',
+             'DLBR': 'A branch belongs to a quest: add it from a person\'s Dialogue or Tools › New quest….',
+             'SCEN': 'A scene belongs to a quest: Duplicate one of the quest\'s scenes instead.',
+             'QUST': 'Tools › New quest… makes a quest with its stages, objectives and lines.'}
+BLANK_SKIP = re.compile(r'(?i)test|delete|dummy|unused|^aaa|^zz|^xx|template|^cut|marker|^lvl|^dlc|^cw|^ms\d|^mq\d|^da\d|fake|^fx|^ench|example|^ff')
+_BLANK = {}
+
+
+def blank_template(rtype):
+    """The form ID of the kind's plainest game record (made once a load, per kind), or None."""
+    key = (id(S.GD), rtype)
+    if key in _BLANK:
+        return _BLANK[key]
+    official = {n.lower() for n in gamedata.OFFICIAL}
+    seen = []
+    for fid in S._types()[0].get(rtype, ()):
+        i, rec = S.GD.forms[fid]
+        if rec.tag != rtype or S.fname(i).lower() not in official or rec.flags & 0x1020:
+            continue                        # (deleted 0x20, ignored 0x1000)
+        try:
+            fields = list(tes4.iter_subrecords(S.GD.plugins[i].data(rec)))
+        except Exception:
+            continue
+        seen.append((fid, {t for t, _b in fields}, sum(len(b) + 6 for _t, b in fields)))
+    best = None
+    seen = [x for x in seen if not BLANK_SKIP.search(S.GD.edid(x[0]) or '') and 'VMAD' not in x[1]]
+    if seen:
+        # (the commonest set of fields the kind has: a typical one, not a stub; of those, the one nearest the middle
+        # in size)
+        sets = {}
+        for fid, tags, n in seen:
+            sets.setdefault(frozenset(tags), []).append((n, fid))
+        group = max(sets.values(), key=len)
+        group.sort()
+        mid = group[len(group) // 2][0]
+        best = min(group, key=lambda x: (abs(x[0] - mid), x[1]))[1]
+    _BLANK[key] = best
+    return best
+
+
+def record_blank(body):
+    """{type, edid?, name?}: a new record of a kind to start from (see above): one Undo, as Duplicate."""
+    rtype = body['type']
+    if rtype in BLANK_NOT:
+        raise ValueError(BLANK_NOT[rtype])
+    if not schema.editable(rtype):
+        raise ValueError('%s records can\'t be made here yet.' % rtype)
+    fid = blank_template(rtype)
+    if fid is None:
+        raise ValueError('The game has no %s record to start one from: Duplicate one of the load order\'s instead.' % rtype)
+    edid = (body.get('edid') or '').strip()
+    if edid:
+        if not re.fullmatch(r'[A-Za-z0-9_]+', edid):
+            raise ValueError('An editor ID is letters, digits and _ only (no spaces).')
+        if S._edid_taken(edid):
+            raise ValueError('%s is taken: editor IDs are one a record.' % edid)
+    else:
+        base, n = 'New' + re.sub(r'[^A-Za-z0-9]', '', rtype.title()), 1
+        edid = base
+        while S._edid_taken(edid):
+            n += 1
+            edid = '%s%d' % (base, n)
+    i, rec = S.GD.forms[fid]
+    e = {'_from': S.GD.key(fid), '_type': rtype, 'EDID': edid}
+    name = (body.get('name') or '').strip()
+    has_full = any(t == 'FULL' for t, _b in tes4.iter_subrecords(S.GD.plugins[i].data(rec)))
+    if name and has_full and 'FULL' in [s[0] for s in schema.SHOW.get(rtype, [])]:
+        e['FULL'] = name
+    key = S.ED.new_record_key()
+    S.ED.apply('New %s' % edid, {'%' + key: e})
+    return {'edits': S.ED.summary(), 'key': key, 'from': S.GD.key(fid), 'from_edid': S.GD.edid(fid)}
+
+
 def record_delete(body):
     """A new record taken away (one Undo), unless something in these edits points at it."""
     key = body['key']

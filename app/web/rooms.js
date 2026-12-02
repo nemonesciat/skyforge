@@ -117,9 +117,14 @@ function roomCardWire(box, t){
     inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape'){ inp.value = inp.defaultValue; inp.blur(); } };
     inp.onchange = () => {
       const v = parseFloat(inp.value); if (!(v > 0)){ inp.value = inp.defaultValue; return; }
-      const b = t.prim.b.slice(); b[+inp.dataset.b] = v / 2;
+      // (every size changed on the card, so steps on two fields in a row don't undo each other)
+      const b = t.prim.b.slice();
+      for (const el of inp.closest('.xform').querySelectorAll('[data-b]')){
+        const w = parseFloat(el.value); if (w > 0 && el.value !== el.defaultValue) b[+el.dataset.b] = w / 2;
+      }
       roomSend([{key: t.key, b}], 'Size ' + ROOMS.names[t.prim.kind].toLowerCase()).catch(() => {});
     };
+    stepper(inp, {step: 1, digits: 2, min: 1});
   }
   for (const a of box.querySelectorAll('[data-room]')) a.onclick = () => { if (W.byKey.has(a.dataset.room)){ select([a.dataset.room]); focusSel(); } };
   for (const x of box.querySelectorAll('[data-unlink]')) x.onclick = () =>

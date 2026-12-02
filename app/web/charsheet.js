@@ -7,7 +7,7 @@
 // The same window is a race's sheet (Details, Body, Stats, Skills, Abilities, Looks, Head, Animations, Keywords), a perk's and
 // an AI package's (Details, Schedule, Where, Procedure, Only when): SHEETS by
 // record type; a link to a record that has a sheet opens it in the window (Alt+← goes back).
-const CS = {el: null, key: null, ref: null, tab: {}, back: []};
+const CS = {el: null, key: null, ref: null, tab: {}, back: [], fwd: []};
 try { CS.tab = JSON.parse(localStorage.getItem('skyforge-cs-tabs') || '{}'); } catch (e) {}
 const SKILL_PATHS = [0, 1, 2, 3, 4, 5, 6].flatMap(k => ['DATA.skill' + k, 'DATA.boost' + k]);
 const SHEETS = {};
@@ -64,6 +64,17 @@ function csSave(){
   localStorage.setItem('skyforge-cs-at', JSON.stringify({x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height)}));
 }
 
+function csBack(){ if (CS.back.length) return characterSheet(CS.back.pop(), 'back'); }
+function csFwd(){ if (CS.fwd.length) return characterSheet(CS.fwd.pop(), 'fwd'); }
+// Alt+← / Alt+→ while the mouse is over the sheet or you're in it. Taken before the Render Window's Alt+← (back to the
+// last place), which had it when the keyboard wasn't inside the sheet (a tester, 2 Dec 2026).
+addEventListener('keydown', e => {
+  if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || !CS.el || !CS.el.isConnected) return;
+  if (!(CS.el.matches(':hover') || CS.el.contains(document.activeElement))) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  e.key === 'ArrowLeft' ? csBack() : csFwd();
+}, true);
+
 // key: a placed person (a reference), a character record (NPC_), a race, a perk… (from: keep the one shown now, for Back)
 async function characterSheet(key, from){
   let ref = null, base = key;
@@ -74,7 +85,14 @@ async function characterSheet(key, from){
   }
   const rec = await get('/api/record?key=' + encodeURIComponent(base)).catch(e => ({error: e.message}));
   if (rec.error || !SHEETS[rec.type] || !rec.plain) return fail(rec.error || 'That has no sheet yet');
-  if (from && CS.key && CS.key !== base) CS.back.push(CS.ref || CS.key); else if (!from) CS.back = [];
+  // (Back and Forward as a browser's: going back puts the one shown on Forward; a link clears Forward; opened afresh,
+  // both start empty. Before 2 Dec 2026 Back pushed the one shown onto Back again, so it bounced between two.)
+  const now = CS.ref || CS.key;
+  if (!from){ CS.back = []; CS.fwd = []; }
+  else if (CS.key && CS.key !== base){
+    if (from === 'back') CS.fwd.push(now);
+    else { CS.back.push(now); if (from !== 'fwd') CS.fwd = []; }
+  }
   CS.key = base; CS.ref = ref; CS.rec = rec;
   if (!CS.el){
     CS.el = document.createElement('div');
@@ -137,7 +155,7 @@ function csDraw(){
   const tab = CS.tab[r.type];
   const uses = (r.plain.find(f => f.path === 'ACBS.uses') || {}).value || 0;
   const tpl = (r.plain.find(f => f.path === 'TPLT') || {}).value;
-  CS.el.innerHTML = `<div class="cs-h">${CS.back.length ? `<button class="ib" data-a="back" title="Back (Alt+←)">${icon('left')}</button>` : ''}${icon(r.type === 'NPC_' ? 'person' : 'record')}<b>${esc(r.name || r.edid)}</b><span>${sub}</span>` +
+  CS.el.innerHTML = `<div class="cs-h">${CS.back.length || CS.fwd.length ? `<button class="ib" data-a="back" title="Back (Alt+←)"${CS.back.length ? '' : ' disabled'}>${icon('left')}</button><button class="ib" data-a="fwd" title="Forward (Alt+→)"${CS.fwd.length ? '' : ' disabled'}>${icon('chev')}</button>` : ''}${icon(r.type === 'NPC_' ? 'person' : 'record')}<b>${esc(r.name || r.edid)}</b><span>${sub}</span>` +
     `<button class="ib" data-a="rec" title="The whole record in the Record panel">${icon('record')}</button>` +
     `<button class="ib" data-a="dock" title="${CS.docked ? 'Undock: a window of its own over the view' : 'Dock: into the right dock, as a panel'}">${icon(CS.docked ? 'full' : 'layers')}</button>` +
     (CS.ref ? `<button class="ib" data-a="focus" title="Look at them (F)">${icon('focus')}</button>` : '') +
@@ -156,7 +174,8 @@ function csDraw(){
     const a = btn.dataset.a;
     if (a === 'x') return csClose();
     if (a === 'dock') return csDock(!CS.docked);
-    if (a === 'back') return characterSheet(CS.back.pop(), 'back');
+    if (a === 'back') return csBack();
+    if (a === 'fwd') return csFwd();
     if (a === 'rec'){ openPanel('record'); return showRecord(CS.key); }
     if (a === 'focus' && W.byKey.has(CS.ref)){ select([CS.ref]); focusSel(); }
   };
@@ -224,7 +243,6 @@ async function csTab(box){
     return E;
   };
   addEventListener('keydown', e => {
-    if (e.altKey && e.key === 'ArrowLeft' && CS.el && CS.back.length && CS.el.contains(document.activeElement)){ e.preventDefault(); e.stopPropagation(); return characterSheet(CS.back.pop(), 'back'); }
     if (e.key === 'Escape' && CS.el && !document.querySelector('.dlg-back') && !document.querySelector('.pick-pop') && CS.el.contains(document.activeElement)) csClose();
   });
   // (another record opened elsewhere: the sheet stays as it is; after Undo or Redo it reads its record again)

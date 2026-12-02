@@ -15,7 +15,7 @@ const GB_TOOLS = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], 
 const GB_SHAPING = ['raise', 'lower', 'smooth', 'flatten', 'erode', 'terrace'];
 function gbSave(){ localStorage.setItem('skyforge-ground', JSON.stringify({tool: GB.tool, size: GB.size, strength: GB.strength, follow: GB.follow,
   tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step, like: GB.like, rdens: GB.rdens, rarea: GB.rarea,
-  meshes: GB.meshes})); }
+  meshes: GB.meshes, apart: GB.apart})); }
 
 // ---------- the card ----------
 function groundToggle(){ GB.on ? groundOff() : groundOn(); }
@@ -73,6 +73,7 @@ function gbDraw(){
       `<div class="gb-row gb-said" id="gb-said">${GB.said ? esc(GB.said) : ''}</div>` : '') +
     (GB.tool === 'scatter' && !GB.like ? `<label class="gb-row"><span>How thick</span><input type="range" min="1" max="10" value="${GB.density}" data-gb="density"><b class="gb-v">${GB.density}</b></label>` +
       `<label class="gb-row" title="On: what you scatter stands on whatever is highest there: the ground, or rocks, cliffs, ground and cave meshes (steep faces skipped). Off: the landscape only"><span>On meshes</span><input type="checkbox" data-gb="meshes" ${GB.meshes !== false ? 'checked' : ''}></label>` +
+      `<label class="gb-row" title="On: nothing you scatter lands on another of what's in the list, placed before or in this stroke: the brush fills the gaps instead"><span>Not on each other</span><input type="checkbox" data-gb="apart" ${GB.apart ? 'checked' : ''}></label>` +
       `<div class="gb-list">${GB.scatter.map((s, n) => `<div class="wm-row"><span>${esc(s.edid)}</span>${s.w ? `<em class="gb-w">${s.w}</em>` : ''}<button class="ib" data-scdel="${n}">${icon('x')}</button></div>`).join('') || '<div class="empty-note">Nothing to scatter yet</div>'}</div>` +
       `<div class="gb-btns"><button data-gb="scgrow" title="The trees, plants and rocks placed in the cells round you, as often as they grow there">What grows here</button>` +
       `<button data-gb="scadd" title="The record picked in the Object Window">${icon('plus')} Picked record</button></div>` : '') +
@@ -103,6 +104,7 @@ function gbDraw(){
   on('density', e => { GB.density = +e.target.value; e.target.nextElementSibling.textContent = GB.density; gbSave(); });
   on('rdens', e => { GB.rdens = +e.target.value; e.target.nextElementSibling.textContent = GB.rdens; gbSave(); });
   on('meshes', e => { GB.meshes = e.target.checked; gbSave(); });
+  on('apart', e => { GB.apart = e.target.checked; gbSave(); });
   const like = box.querySelector('[data-gb="like"]');
   if (like) like.onchange = () => { GB.like = like.value; GB.said = ''; gbSave(); gbDraw(); };
   const learn = box.querySelector('[data-gb="learn"]');
@@ -425,19 +427,49 @@ function gbRampClick(p){
 }
 
 // ---------- Scatter: what's picked, along the stroke ----------
+// Not on each other (a tester, 2 Dec 2026: grass filling the brush without landing on grass already there): a thing's
+// footprint = a circle 0.4 of its widest side (a little overlap at the edges looks like the game's own); one not drawn
+// yet counts 32 across. Checked against what's placed of the list's records round the brush and this stroke's own.
+const GB_FOOT = new Map();
+function gbFoot(base){
+  if (GB_FOOT.has(base)) return GB_FOOT.get(base);
+  for (const g of W.byKey.values()){
+    const t = g.userData.thing; if (!t || t.bkey !== base) continue;
+    const b = new T.Box3().setFromObject(g); if (b.isEmpty()) continue;
+    const r = 0.4 * Math.max(b.max.x - b.min.x, b.max.y - b.min.y) / (t.s || 1);
+    GB_FOOT.set(base, r); return r;
+  }
+  return 16;
+}
+function gbApartNear(at){
+  const bases = new Set(GB.scatter.map(e => e.key)), out = [], reach = GB.size + 400;
+  for (const g of W.byKey.values()){
+    const t = g.userData.thing; if (!t || !bases.has(t.bkey) || !g.visible) continue;
+    if (Math.abs(g.position.x - at.x) > reach || Math.abs(g.position.y - at.y) > reach) continue;
+    out.push({p: [g.position.x, g.position.y], r: gbFoot(t.bkey) * (t.s || 1)});
+  }
+  return out;
+}
 function gbScatter(at){
   const s = GB.stroke;
   if (s.lastAt && Math.hypot(at.x - s.lastAt.x, at.y - s.lastAt.y) < GB.size / 3) return;
   s.lastAt = {x: at.x, y: at.y};
   const n = Math.max(1, Math.round(GB.density * GB.size * GB.size / (1024 * 1024)));
+  const near = GB.apart ? gbApartNear(at) : null;
   for (let k = 0; k < n; k++){
-    const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * GB.size;
-    const x = at.x + Math.cos(a) * d, y = at.y + Math.sin(a) * d;
-    const z = gbOnMeshes() ? gbTopZ(x, y, at.z) : gbHeight(x, y);
-    if (z === null) continue;
-    const pick = gbScatterPick();
-    s.items.push({base: pick.key, p: [x, y, z - 4, 0, 0, Math.random() * Math.PI * 2].map(v => Math.round(v * 100) / 100),
-                  s: Math.round((0.8 + Math.random() * 0.45) * 100) / 100});
+    // (Not on each other: a spot touching one already there is tried again elsewhere, a few times, then left)
+    for (let tries = GB.apart ? 8 : 1; tries > 0; tries--){
+      const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * GB.size;
+      const x = at.x + Math.cos(a) * d, y = at.y + Math.sin(a) * d;
+      const pick = gbScatterPick(), sc = Math.round((0.8 + Math.random() * 0.45) * 100) / 100;
+      const r = GB.apart ? gbFoot(pick.key) * sc : 0;
+      if (GB.apart && near.concat(s.items).some(o => Math.hypot(o.p[0] - x, o.p[1] - y) < r + (o.r || 0))) continue;
+      const z = gbOnMeshes() ? gbTopZ(x, y, at.z) : gbHeight(x, y);
+      if (z === null) continue;
+      s.items.push({base: pick.key, p: [x, y, z - 4, 0, 0, Math.random() * Math.PI * 2].map(v => Math.round(v * 100) / 100), s: sc});
+      if (GB.apart) Object.defineProperty(s.items[s.items.length - 1], 'r', {value: r, enumerable: false});
+      break;
+    }
   }
   gbRing({clientX: W.mouse ? W.mouse.clientX : 0, clientY: W.mouse ? W.mouse.clientY : 0});
 }

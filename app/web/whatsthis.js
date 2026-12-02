@@ -56,8 +56,9 @@ function wtCss(){
   .wtcard kbd{font:11px var(--mono);color:var(--text);background:var(--bg);border:1px solid var(--line2);border-radius:4px;padding:0 5px}
   .wtcard .wt-row{display:flex;gap:8px}.wtcard .wt-row span:first-child{color:var(--muted);min-width:72px;flex:none}.wtcard .wt-row span+span{min-width:0;overflow-wrap:anywhere}
   .wtcard .wt-own{color:var(--muted)}
-  #t-help{width:24px;height:24px;margin-left:4px;border-radius:5px;font-weight:600;font-size:13px;color:var(--muted);background:none;border:1px solid transparent;cursor:pointer}
-  #t-help:hover{color:var(--text);border-color:var(--line2)}
+  #t-help{box-sizing:border-box;width:28px;height:28px;padding:0;margin-left:2px;display:inline-flex;align-items:center;justify-content:center;
+    line-height:1;border-radius:5px;font-size:13px;font-weight:600;color:var(--text);background:none;border:1px solid transparent;cursor:pointer}
+  #t-help:hover{background:var(--hover);border-color:var(--line)}
   #t-help.on{color:var(--gold);border-color:var(--gold);background:color-mix(in srgb,var(--gold) 18%,transparent)}
   body.wt-on button, body.wt-on input, body.wt-on select, body.wt-on label{cursor:help}`;
   document.head.appendChild(c);

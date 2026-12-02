@@ -2,6 +2,7 @@
 
 [b]New[/b]
 [list]
+[*][b]*All[/b] in the Object Window: search every kind without choosing one first.
 [*][b]New record[/b], as the Creation Kit's New: the + in the Object Window, right-click its list, or Edit › New record…. Starts as a typical record of the kind from the game.
 [*][b]Group[/b] beside Undo/Redo: everything done while it's on becomes one Undo.
 [*][b]What's this?[/b] (the ? in the menu bar, Shift+F1): long tips on every control and on things in the Render Window.
@@ -13,6 +14,7 @@
 
 [b]Fixed[/b]
 [list]
+[*]The Object Window's kind list scrolls down to every kind.
 [*]One piece of a group can be moved on its own again.
 [*]The character sheet's Back and Alt+←.
 [/list]

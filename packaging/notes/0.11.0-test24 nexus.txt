@@ -1,0 +1,26 @@
+[b]Skyforge 0.11.0-test24[/b]
+
+[b]New: placed things[/b]
+[list]
+[*]Reference flags for each kind of thing (Hidden from local map, Casts shadows…); doors get Open by default.
+[*]Batch Action: press - to edit the whole selection at once.
+[*]Move to another cell, keeping form IDs.
+[*]Snap to reference: a grid laid out from a chosen thing; Turn like it.
+[*]View toggles: collision geometry (F4), light radius, wireframe, fog, land, water, placed things.
+[/list]
+
+[b]New: record windows[/b]
+[list]
+[*]Rename any record's editor ID (for the game's records: rename it in your plugin, or make a new record).
+[*]Record flags for each kind.
+[*]The full weapon window, and a Destructible window on the 16 kinds that can have it.
+[*]More fields on books, ammo, containers, doors, lights, furniture, trees, magic effects, projectiles, explosions, hazards and characters.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Save failed after deleting an interior a thing had been moved into.
+[*]New records' editor IDs are checked like renames.
+[/list]
+
+Not tried in the game yet. Keep backups of plugins you care about.

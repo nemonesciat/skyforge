@@ -65,11 +65,12 @@ Check: File Explorer › Documents › right-click › Properties: does the loca
 
 These are checked in Skyforge but not yet in Skyrim. Use a test plugin and a save you don't mind.
 
-1. **Changes over time** (Tools › Changes over time…): New; stage 1 is "When the player comes near": select a barrel
-   a few steps away, press Selected; then select something else and Add the selected (here from stage 1). Save,
-   Play, walk up to the barrel: does it appear? Try "When the player uses" with a lever too, and "Days after the
-   stage before" with Only while away (wait with T, leave and come back).
-2. **Branching dialogue** (Tools › New quest…): a Talk step with two or three choices under the answer, one ending
-   Moves the quest on, one Back to the choices, one Ends the talk. Save, Play, talk to them: do the choices show,
-   and does each do what it says?
-3. **In the journal** unticked on a quest: no journal entry in the game?
+1. **Reference flags**: select a few things, press - (Batch Action), tick a flag such as "Hidden from local map" or a
+   light's "Casts shadows"; Save, Play: does the game do what it says? Untick **Open by default** on a door: closed?
+2. **Move to another cell** (Edit menu): move a chest from one interior into another; Save, Play: is it in the new
+   place, with what was in it?
+3. **A weapon's window**: change a sword's reach, speed or stagger, or its crit effect; Save, Play: does it feel it?
+4. **Destructible**: on a misc item or a container, Make it destructible; Save, Play: hit it until it breaks.
+5. **Renamed editor IDs**: rename one of the game's records in your plugin (answer "rename it in the plugin");
+   Save, Play: does everything that used it still work?
+6. **Branching dialogue** from the last build, if you haven't yet: see the Help guides.

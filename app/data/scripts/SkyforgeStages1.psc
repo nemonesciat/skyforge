@@ -37,6 +37,7 @@ Function Advance()
 	While Reached < Kinds.Length && Due(Reached) && (!Away[Reached] || PlayerAway())
 		Reached += 1
 		ReachedAt = Utility.GetCurrentGameTime()
+		Debug.Trace("Skyforge changes over time: " + Self + " reached stage " + Reached)
 		Show()
 	EndWhile
 EndFunction
@@ -69,6 +70,7 @@ Function Show()
 	While i < Markers.Length
 		If Markers[i]
 			Bool want = Reached >= From[i] && (Until[i] < 0 || Reached < Until[i])
+			Debug.Trace("Skyforge changes over time: marker " + Markers[i] + " in " + Markers[i].GetParentCell() + " disabled " + Markers[i].IsDisabled() + ", wanted " + want)
 			If want && Markers[i].IsDisabled()
 				Markers[i].Enable()
 			ElseIf !want && !Markers[i].IsDisabled()

@@ -10,7 +10,7 @@ function tcOpen(){
     $('gb').insertAdjacentHTML('afterend', '<div id="tcwin"></div>');
     box = $('tcwin');
     const css = document.createElement('style');
-    css.textContent = `#tcwin{position:absolute;left:330px;top:44px;width:560px;height:600px;display:none;flex-direction:column;gap:7px;z-index:8;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;box-shadow:var(--shadow);font-size:12.5px;min-width:440px;min-height:300px}
+    css.textContent = `#tcwin{position:absolute;right:12px;top:44px;width:min(560px, calc(100% - 24px));height:min(600px, calc(100% - 60px));display:none;flex-direction:column;gap:7px;z-index:8;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;box-shadow:var(--shadow);font-size:12.5px;min-width:min(440px, calc(100% - 24px));min-height:300px}
     #tcwin.on{display:flex}
     #tcwin.cardwin{overflow:hidden;max-width:calc(100% - 16px)}
     #tcwin .gb-h{display:flex;align-items:center;gap:7px;flex:none}
@@ -23,7 +23,9 @@ function tcOpen(){
     .tc-n{border:1px solid var(--line);border-radius:10px;text-align:center;font-size:11.5px;padding:1px 0}
     .tc-cue{grid-column:2 / 4;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
     .tc-cue input[type=number]{width:64px}
-    .tc-cue .tc-q{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .tc-cue .tc-q{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .tc-qline{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+    .tc-q.tc-need{border-color:var(--gold);color:var(--gold)}
     .tc-away{display:flex;align-items:center;gap:4px;color:var(--muted);white-space:nowrap}
     .tc-things table{width:100%;border-collapse:collapse;table-layout:fixed}
     .tc-things td{padding:2px 4px;border-bottom:1px solid var(--line);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -87,17 +89,17 @@ function tcDraw(){
     body += `<div class="empty-note">A place that changes in stages, as the game does it: a ruin rebuilt over the days, a camp that grows once a quest is done. New starts one.</div>`;
   } else {
     body += `<label class="gb-row"><span>Name</span><input data-tc="name" value="${esc(c.name)}" spellcheck="false"></label>`;
-    body += `<div class="tc-sec">Stages</div><div class="tc-st"><span class="tc-n">0</span><span>As the plugin leaves it</span><span></span></div>`;
+    body += `<div class="tc-sec" title="The stages of this change (not a quest's): stage 0 is how the place looks in your plugin">This change's stages</div><div class="tc-st"><span class="tc-n">0</span><span>Stage 0: as the plugin leaves it</span><span></span></div>`;
     c.stages.forEach((st, i) => {
       const cue = st.cue || 'days';
       const q = Array.isArray(st.quest) ? st.quest : st.quest ? [st.quest, TC.names[st.quest] || st.quest] : null;
       body += `<div class="tc-st" data-i="${i}"><span class="tc-n">${i + 1}</span>` +
-        `<input data-f="name" value="${esc(st.name || '')}" placeholder="What it is: walls up" spellcheck="false">` +
+        `<input data-f="name" value="${esc(st.name || '')}" placeholder="Stage ${i + 1}: what it is (walls up)" spellcheck="false">` +
         `<button class="ib" data-a="drop" title="Take this stage away (things set to it move to the one before)">${icon('x')}</button>` +
         `<div class="tc-cue"><select data-f="cue" title="What brings this stage">${Object.entries(TC.cues).map(([k, l]) => opt(k, cue, l)).join('')}</select>` +
         (cue === 'quest'
-          ? `<button class="tc-q" data-a="quest" title="${esc(q ? q[1] : 'Choose the quest')}">${icon('search')} ${esc(q ? q[1] : 'Which quest?')}</button>` +
-            `<span>stage</span><input type="number" data-f="stage" min="0" step="1" value="${+st.stage || 0}" title="It comes once that quest has done this stage">`
+          ? `<div class="tc-qline"><span>When quest</span><button class="tc-q${q ? '' : ' tc-need'}" data-a="quest" title="${esc(q ? q[1] : 'Choose the quest (any of the game’s, or your own)')}">${icon('search')} ${esc(q ? q[1] : 'Which quest?')}</button>` +
+            `<span>reaches its stage</span><input type="number" data-f="stage" min="0" step="1" value="${+st.stage || 0}" title="The quest's own stage number, as its Stages tab lists them"></div>`
           : `<input type="number" data-f="days" min="0.1" step="0.5" value="${+st.days || 1}" title="Game days after the stage before"><span>days</span>`) +
         `<label class="tc-away" title="On: it waits until the player is away from the place, so nothing changes before their eyes"><input type="checkbox" data-f="away"${st.away === false ? '' : ' checked'}> Only while away</label></div></div>`;
     });

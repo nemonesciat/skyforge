@@ -242,7 +242,7 @@ def build(qkey, ch, fresh=False):
         {'name': 'From', 'type': 13, 'status': 1, 'value': [s[0] for s, _m in order]},
         {'name': 'Until', 'type': 13, 'status': 1, 'value': [s[1] for s, _m in order]},
         {'name': 'Kinds', 'type': 13, 'status': 1, 'value': [CUES.get(st.get('cue'), 0) for st in stages]},
-        {'name': 'Quests', 'type': 11, 'status': 1, 'value': [[_obj(st.get('quest')) if st.get('cue') == 'quest' else '', '', -1] for st in stages]},
+        {'name': 'Quests', 'type': 11, 'status': 1, 'value': [[_obj(st.get('quest')) if st.get('cue') == 'quest' and _obj(st.get('quest')) else qkey, '', -1] for st in stages]},
         {'name': 'QuestStages', 'type': 13, 'status': 1, 'value': [int(st.get('stage') or 0) for st in stages]},
         {'name': 'Days', 'type': 14, 'status': 1, 'value': [float(st.get('days') or 0) for st in stages]},
         {'name': 'Away', 'type': 15, 'status': 1, 'value': [st.get('away', True) is not False for st in stages]},

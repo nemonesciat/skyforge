@@ -343,6 +343,13 @@ TYPES = tuple(FIDS)
 BODY = {0x1: 'Head', 0x2: 'Hair', 0x4: 'Body', 0x8: 'Hands', 0x10: 'Forearms', 0x20: 'Amulet', 0x40: 'Ring',
         0x80: 'Feet', 0x100: 'Calves', 0x200: 'Shield', 0x400: 'Tail', 0x800: 'Long hair', 0x1000: 'Circlet',
         0x2000: 'Ears'}
+WEAPON_ANIMS = {0: 'Hand to hand', 1: 'One-handed sword', 2: 'One-handed dagger', 3: 'One-handed axe', 4: 'One-handed mace',
+                5: 'Two-handed sword', 6: 'Two-handed axe', 7: 'Bow', 8: 'Staff', 9: 'Crossbow'}
+ATTACK_ANIMS = {255: 'Default', 26: 'Attack left', 32: 'Attack right', 38: 'Attack 3', 44: 'Attack 4', 50: 'Attack 5', 56: 'Attack 6',
+                62: 'Attack 7', 68: 'Attack 8', 74: 'Attack loop', 80: 'Attack spin', 86: 'Attack spin 2', 97: 'Place mine',
+                103: 'Place mine 2', 109: 'Attack throw', 115: 'Attack throw 2', 121: 'Attack throw 3', 127: 'Attack throw 4',
+                133: 'Attack throw 5'}
+SOUND_LEVELS = {0: 'Loud', 1: 'Normal', 2: 'Silent', 3: 'Very loud'}
 SKILLS = {-1: 'None', 6: 'One-handed', 7: 'Two-handed', 8: 'Archery', 9: 'Block', 10: 'Smithing', 11: 'Heavy armor',
           12: 'Light armor', 13: 'Pickpocket', 14: 'Lockpicking', 15: 'Sneak', 16: 'Alchemy', 17: 'Speech',
           18: 'Alteration', 19: 'Conjuration', 20: 'Destruction', 21: 'Illusion', 22: 'Restoration', 23: 'Enchanting'}
@@ -351,8 +358,25 @@ VALUE_WEIGHT = [('value', '<I', 0, 'Value', 'int'), ('weight', '<f', 4, 'Weight'
 SHOW = {
     'WEAP': [NAME, ('DATA', [('value', '<I', 0, 'Value', 'int'), ('weight', '<f', 4, 'Weight', 'float'),
                              ('damage', '<H', 8, 'Damage', 'int')]),
-             ('DNAM', [('speed', '<f', 4, 'Speed', 'float'), ('reach', '<f', 8, 'Reach', 'float')]),
-             ('CRDT', [('crit', '<H', 0, 'Critical damage', 'int'), ('critmult', '<f', 4, 'Critical chance ×', 'float')]),
+             # (DNAM, 100 bytes in all of the game's 3,267: xEdit's layout, the CK's Weapon window; offsets worked out from it)
+             ('DNAM', [('anim', '<B', 0, 'Animation type', 'enum', WEAPON_ANIMS), ('speed', '<f', 4, 'Speed', 'float'),
+                       ('reach', '<f', 8, 'Reach', 'float'),
+                       ('flags', '<H', 12, 'Flags', 'flags', {0x1: 'Ignores normal weapon resistance', 0x8: "Can't drop",
+                                                              0x20: 'Embedded weapon', 0x80: 'Not playable'}),
+                       ('fov', '<f', 16, 'Sight FOV', 'float'), ('vats', '<B', 24, 'VATS to-hit chance', 'int'),
+                       ('attack', '<B', 25, 'Attack animation', 'enum', ATTACK_ANIMS), ('projectiles', '<B', 26, 'Projectiles', 'int'),
+                       ('rangemin', '<f', 28, 'Range min', 'float'), ('rangemax', '<f', 32, 'Range max', 'float'),
+                       ('onhit', '<I', 36, 'On hit', 'enum', {0: 'No formula behaviour', 1: 'Dismember only', 2: 'Explode only', 3: 'No dismember or explode'}),
+                       ('flags2', '<I', 40, 'More flags', 'flags', {0x1: 'Player only', 0x2: 'NPCs use ammo', 0x10: 'Minor crime',
+                                                                     0x20: 'Range fixed', 0x40: 'Not used in normal combat',
+                                                                     0x1000: 'Non-hostile', 0x2000: 'Bound weapon'}),
+                       ('animmult', '<f', 44, 'Attack animation ×', 'float'), ('rumble_l', '<f', 52, 'Rumble left', 'float'),
+                       ('rumble_r', '<f', 56, 'Rumble right', 'float'), ('rumble_t', '<f', 60, 'Rumble seconds', 'float'),
+                       ('skill', '<i', 76, 'Skill', 'enum', SKILLS), ('resist', '<i', 88, 'Resist (actor value)', 'int'),
+                       ('stagger', '<f', 96, 'Stagger', 'float')]),
+             ('CRDT', [('crit', '<H', 0, 'Critical damage', 'int'), ('critmult', '<f', 4, 'Critical chance ×', 'float'),
+                       ('critdeath', '<B', 8, 'Critical effect on death only', 'enum', {0: 'No', 1: 'Yes'}),
+                       ('critspell', '<I', 16, 'Critical effect', 'fid')]),
              ('EITM', 'Enchantment', 'fid'), ('KWDA', 'Keywords', 'fids'), ('DESC', 'Description', 'lstring')],
     'ARMO': [NAME, ('DATA', [('value', '<i', 0, 'Value', 'int'), ('weight', '<f', 4, 'Weight', 'float')]),
              ('DNAM', [('rating', '<i', 0, 'Armor rating ×100', 'int')]),
@@ -3358,6 +3382,13 @@ for _t in ('MISC', 'KEYM', 'SLGM', 'BOOK', 'AMMO', 'ALCH', 'INGR', 'SCRL', 'WEAP
     if _t in SHOW:
         _add_fields(_t, _SOUNDS)
 _add_fields('WEAP', [('ETYP', 'Equip type', 'fid'), ('CNAM', 'Template', 'fid')])
+# (the CK's Weapon window's sounds, impacts and the rest: xEdit's labels; all the game's weapons lay back, fields_tests)
+_add_fields('WEAP', [('EAMT', [('amount', '<H', 0, 'Enchantment amount', 'int')]),
+                     ('VNAM', [('level', '<I', 0, 'Detection sound level', 'enum', SOUND_LEVELS)]),
+                     ('SNAM', 'Attack sound', 'fid'), ('XNAM', 'Attack sound (2D)', 'fid'), ('TNAM', 'Attack fail sound', 'fid'),
+                     ('UNAM', 'Idle sound', 'fid'), ('NAM9', 'Equip sound', 'fid'), ('NAM8', 'Unequip sound', 'fid'),
+                     ('INAM', 'Impact data set', 'fid'), ('BIDS', 'Block bash impact data set', 'fid'),
+                     ('BAMT', 'Alternate block material', 'fid'), ('WNAM', '1st person model object', 'fid')])
 _add_fields('ARMO', [('RNAM', 'Race', 'fid'), ('TNAM', 'Template armour', 'fid')])
 for _t in ('ALCH', 'INGR'):
     _add_fields(_t, [('ETYP', 'Equip type', 'fid')])

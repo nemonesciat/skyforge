@@ -75,3 +75,25 @@ def test_base_record_flags():
     keep = ~schema.base_flags_mask('STAT') & ~0x40000
     assert after & keep == before & keep, (hex(before), hex(after))
     assert g2.forms[g2.from_key(gem)][1].flags & (1 << 17)
+
+
+def test_weapon_data():
+    """A weapon's CK fields (DNAM's animation, skill, flags, stagger; CRDT's crit effect; sounds): set, saved, read back."""
+    import espwrite
+    import gamedata
+    server, g, out = _server()
+    k = _key(g, 'WEAP', 'IronSword')
+    spell = _key(g, 'SPEL', 'Flames')
+    sound = next(p for p in server.record_plain(_key(g, 'WEAP', 'SteelSword')) if p['path'] == 'NAM9')['value']
+    server.record_edit({'key': k, 'set': {'DNAM.skill': 7, 'DNAM.flags': 0x9, 'DNAM.stagger': 1.5, 'DNAM.anim': 5,
+                                          'CRDT.critspell': spell, 'NAM9': sound[0] if isinstance(sound, list) else sound}})
+    plain = {p['path']: p['value'] for p in server.record_plain(k)}
+    assert plain['DNAM.skill'] == 7 and plain['DNAM.anim'] == 5 and abs(plain['DNAM.stagger'] - 1.5) < 1e-6
+    espwrite.Writer(g, server.ED, 'Weapons.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Weapons.esp')])
+    import struct
+    f = g2.fields(g2.from_key(k))
+    assert len(f['DNAM']) == 100 and f['DNAM'][0] == 5 and struct.unpack_from('<i', f['DNAM'], 76)[0] == 7
+    assert struct.unpack_from('<H', f['DNAM'], 12)[0] == 0x9 and abs(struct.unpack_from('<f', f['DNAM'], 96)[0] - 1.5) < 1e-6
+    ai = g2.names.index('weapons.esp')
+    assert g2.key(g2.to_global(ai, struct.unpack_from('<I', f['CRDT'], 16)[0])) == spell

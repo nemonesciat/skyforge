@@ -363,7 +363,7 @@ SHOW = {
                        ('reach', '<f', 8, 'Reach', 'float'),
                        ('flags', '<H', 12, 'Flags', 'flags', {0x1: 'Ignores normal weapon resistance', 0x8: "Can't drop",
                                                               0x20: 'Embedded weapon', 0x80: 'Not playable'}),
-                       ('fov', '<f', 16, 'Sight FOV', 'float'), ('vats', '<B', 24, 'VATS to-hit chance', 'int'),
+                       ('fov', '<f', 16, 'Sight FOV', 'float'), ('vats', '<B', 24, 'VATS to-hit chance (unused in Skyrim)', 'int'),
                        ('attack', '<B', 25, 'Attack animation', 'enum', ATTACK_ANIMS), ('projectiles', '<B', 26, 'Projectiles', 'int'),
                        ('rangemin', '<f', 28, 'Range min', 'float'), ('rangemax', '<f', 32, 'Range max', 'float'),
                        ('onhit', '<I', 36, 'On hit', 'enum', {0: 'No formula behaviour', 1: 'Dismember only', 2: 'Explode only', 3: 'No dismember or explode'}),

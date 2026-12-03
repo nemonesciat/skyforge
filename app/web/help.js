@@ -12,6 +12,11 @@ const GUIDES = [
 ];
 const TIPS = [
   'Right-click anything: everything that applies to it is there, with a search box.',
+  'F4 shows every thing’s collision: what the player actually bumps into.',
+  'Building at an angle? Right-click a piece › Snap to this one, and the grid turns to match it.',
+  'With several things selected, press - and the Reference card changes all of them at once.',
+  'Tools › Changes over time: make a place change when the player walks up, pulls a lever or comes back days later.',
+  'Any record’s editor ID can be changed: Skyforge asks whether you mean a new record or a rename.',
   'Unsaved edits survive a closed window: Skyforge offers them back when it starts.',
   'Play here takes your unsaved edits with it in a test copy: no need to save first.',
   'In Whiterun\'s middle the game hides its ground under street meshes: press U over it to show it.',

@@ -34,12 +34,17 @@
 ## Changes over time
 
 A place that changes in stages, the way the game rebuilds and wrecks its own: Tools › Changes over time… (or
-right-click › Tools). New names a change. Stage 0 is the place as your plugin leaves it; add stages, each with what
-brings it: **when a quest reaches a stage** (pick the quest, give the stage number) or **days after the stage
-before**. **Only while away** (on by default) waits until the player isn't near, so nothing pops in before their eyes.
+right-click › Tools). **New** names a change. Stage 0 is the place as your plugin leaves it; each later stage has what
+brings it:
+- **When the player comes near** a thing (select it in the Render Window, press **Selected**, say how near), or
+  **uses** one (a lever, a chest, a door): the quickest to try.
+- **When a quest reaches a stage** (pick the quest, give the stage number).
+- **Days after the stage before**: with **Only while away** (on by default) it waits until the player isn't near, so
+  nothing pops in before their eyes.
 
 Select things in the Render Window and **Add the selected**, then say for each when it's **here from** and **until**:
-scaffolding from stage 1 until stage 2, the new walls from stage 2 for good, the old rubble from 0 until 1. **See it**
-shows the place as it will be at a stage. Save writes it as the game does: a marker for each span of stages, each
-thing switched by its marker, and a small Skyforge script that moves the stages on. Things the game already switches
-on and off can't join a change; add their own marker instead.
+scaffolding from stage 1 until stage 2, the new walls from 2 for good, the old rubble from 0 until 1. **See it**
+shows the place as it will be at a stage; the bin button **removes** a change. Save writes it as the game does: a
+marker for each span of stages, each thing switched by its marker, and small Skyforge scripts that move the stages on
+(no Creation Kit needed). Things the game already switches on and off can't join a change; add their own marker
+instead.

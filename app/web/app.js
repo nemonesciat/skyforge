@@ -1104,7 +1104,8 @@ const KEY_SHEET = [
     ['Ctrl+S / Ctrl+Shift+S', 'Save / Save As'], ['F7', 'Check my mod'], ['Ctrl+O', 'File › Data'], ['Dbl-click a record', 'Place it in the Render Window']]],
   ['The Ground card', [['Drag', 'Brush the ground'], ['Ctrl+drag', 'The other way (lower, untint)'], ['Shift+click', 'Take the texture or colour under the brush'],
     ['[ ]', 'Brush size'], ['U', 'Show / hide the ground here in game'], ['Esc', 'Drop a half-made ramp']]],
-  ['Showing', [['H / Shift+H', 'Hide / show hidden things'], ['M', 'Markers (all; by kind: View › Markers, or right-click the button)']]],
+  ['Showing', [['H / Shift+H', 'Hide / show hidden things'], ['M', 'Markers (all; by kind: View › Markers, or right-click the button)'],
+    ['F4', 'Collision geometry (light radius, wireframe, fog, land, water: View › Show)']]],
   ['Everything else', [['Right-click', 'Everything for what\'s under the mouse'], ['Shift+F', 'Your favourite right-click entries'],
     ['F5', 'Play here'], ['Shift+F5', 'Play: the game as usual, with your plugin'], ['F1', 'This sheet'], ['Shift+F1', "What's this? (long tips on everything)"], ['Alt+H', 'Run Havok Sim: loose things settle (Esc puts back, Alt+H keeps)']]],
 ];

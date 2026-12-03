@@ -14,6 +14,18 @@
 - **Right-click** anything for everything that applies to it: doors (go through, link), people (character
   sheet), containers (contents), and more. **Shift+F** shows your favourite right-click entries.
 - Snapping to the grid and to angles is on the toolbar; it can be switched off.
+- **Snap to reference** (right-click a thing › **Snap to this one**): the grid is laid out from that thing, turned as
+  it is, so new pieces line up with something standing at an angle (pick a grid size on the toolbar). **Turn like it**
+  gives the selection its turn; the status bar says what you're snapping to, its × stops.
+- **A placed thing's flags** (its **Reference** card in the Record panel): Persistent and Initially disabled, and the
+  ones for its kind, as the Creation Kit lists them: Hidden from local map, Is Full LOD, No respawn, Don't Havok
+  Settle, Multibound, a door's Inaccessible and **Open by default**, a light's Casts shadows and Never fades, a
+  person's Starts dead…
+- **Batch** (**-**, or right-click › Batch): with several things selected, the Reference card changes all of them at
+  once. A flag goes only to the selected things that have it (bit for bit, a light's flags aren't a static's).
+- **Move to another cell** (Edit menu, right-click): the selection goes into the interior you choose, keeping how its
+  pieces stand to each other and their form IDs, so scripts and links still find them. The cell opens with them
+  selected, in its middle, ready to place.
 - **While moving** (handles or **G**), hold **Shift** to stick to the surface under the mouse (ground, rocks, cliffs,
   walls, tables): it rests on it, turned to match (**T**: kept upright). Hold **V** to snap its nearest corner to a
   vertex near the mouse, **E** to an edge (**O**: its origin instead). The toolbar keeps any of them on
@@ -35,6 +47,15 @@
   record of the kind shown from scratch: it starts as a typical one of the game's (a plain sword, a chair), named
   "New …", so it's one the game reads; change what you like. Quests come from Tools › New quest…; topics and
   responses from a person's Dialogue.
+- **Editor ID**: every record's can be changed. For one from the game or another plugin, you're asked whether you
+  mean a **new record** with that name or to **rename** it in your plugin (some mods look things up by editor ID).
+- **Flags** at the top of a record (Is marker, Obstacle, Has distant LOD, Not playable, Can hold NPC soul…): the
+  record's own flags, the ones its kind has.
+- **Weapons** have the Creation Kit's whole window: animation type, skill, speed, reach, stagger, range, flags, the
+  critical effect, every sound, impact sets, block material and more. **Destruction** (weapons, armour, items,
+  activators, furniture, people…): its health and the stages it goes through as it's damaged, each with an explosion,
+  debris and a damaged model. **Make it destructible** starts one. Fields marked *unused in Skyrim* (VATS) are left
+  over from the engine Fallout shared and change nothing in the game.
 - **Model** (in the Record panel of statics, items, weapons, armour, doors, furniture, lights…): **Choose…** searches
   every mesh the game and Data have, with a picture; **Import…** takes a .nif from anywhere on your PC: choose it
   together with its .dds textures (Ctrl+click them). Skyforge keeps them and draws them at once, and Save copies them
@@ -74,3 +95,12 @@ A Talk or Give step's answer can **branch**: **+ Choice** under it gives the pla
 and that answer can have choices too. Each answer that ends a branch says what happens: **Moves the quest on**,
 **Back to the choices** (the player picks again), or **Ends the talk**. The ▾ beside a choice folds away what follows
 it. At least one choice has to move the quest on.
+
+
+## Seeing more
+
+View › Show, and right-click › View:
+- **Collision geometry** (**F4**): every thing's Havok shapes as the game has them, pink where it never moves, orange
+  where it can be knocked about. What the player bumps into, and what Run Havok Sim uses.
+- **Light radius**: three rings round each light, as far as it reaches (lights with no lamp too).
+- **Wireframe**, and **Fog**, **Land**, **Water** and **Placed things** on and off, to see past what's in the way.

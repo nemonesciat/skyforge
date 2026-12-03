@@ -15,7 +15,7 @@ RP_KINDS.dest = (el, f, r, send1) => {
   const nm = k => k ? (Array.isArray(k) ? k[1] : String(k).split(':').pop()) : 'none';
   el.innerHTML = `<div class="dst">` +
     `<div class="dst-head"><label>Health <input type="number" data-d="health" value="${v.health}" step="1"></label>` +
-    `<label title="It can be targeted in VATS"><input type="checkbox" data-d="vats" ${v.vats ? 'checked' : ''}>VATS targetable</label>` +
+    `<label title="Left over from Fallout's engine: Skyrim has no VATS and ignores it"><input type="checkbox" data-d="vats" ${v.vats ? 'checked' : ''}>VATS targetable (unused in Skyrim)</label>` +
     `<button class="ib" data-d="drop" title="Not destructible any more">${icon('x')}</button></div>` +
     S2.map((s, j) => `<div class="dst-st" data-j="${j}"><div class="dst-r"><b>Stage ${j + 1}</b>` +
       `<label title="This stage comes when its health falls to this">At <input type="number" data-s="health" value="${s.health}" min="0" max="100">%</label>` +

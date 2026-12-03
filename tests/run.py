@@ -2346,7 +2346,12 @@ def test_mo2_scripts():
         at = [imp.index(d) for d in (lib, old, os.path.join(mods, 'Script Sources', 'Source', 'Scripts'))]
         assert at == sorted(at) and off not in imp, imp
         skse = os.path.join(data, 'Scripts', 'Source')
-        if os.path.isdir(skse):                         # (Data's SKSE sources: the lowest layer, last)
+        gsrc = os.path.join(data, 'Source', 'Scripts')
+        if os.path.isdir(skse):                         # (Data's SKSE sources: the lowest layer, after the mods'…)
+            assert imp.index(skse) > max(at), imp
+        if os.path.isdir(gsrc):                         # (…then the game's own, once the CK has unpacked them)
+            assert imp[-1] == gsrc and (not os.path.isdir(skse) or imp.index(skse) < imp.index(gsrc)), imp
+        elif os.path.isdir(skse):
             assert imp[-1] == skse, imp
         text = ('Scriptname SkyforgeMO2Test extends ObjectReference\n\nEvent OnActivate(ObjectReference akActionRef)\n'
                 '\tDebug.Notification("Answer " + SkyforgeLib.Answer())\nEndEvent\n')

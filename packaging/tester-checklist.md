@@ -61,16 +61,16 @@ Check: File Explorer › Documents › right-click › Properties: does the loca
 
 1. On first start, does it say where it keeps its settings instead?
 
-## New in this build: please try in the game
+## New in this build: please try
 
-These are checked in Skyforge but not yet in Skyrim. Use a test plugin and a save you don't mind.
-
-1. **Reference flags**: select a few things, press - (Batch Action), tick a flag such as "Hidden from local map" or a
-   light's "Casts shadows"; Save, Play: does the game do what it says? Untick **Open by default** on a door: closed?
-2. **Move to another cell** (Edit menu): move a chest from one interior into another; Save, Play: is it in the new
-   place, with what was in it?
-3. **A weapon's window**: change a sword's reach, speed or stagger, or its crit effect; Save, Play: does it feel it?
-4. **Destructible**: on a misc item or a container, Make it destructible; Save, Play: hit it until it breaks.
-5. **Renamed editor IDs**: rename one of the game's records in your plugin (answer "rename it in the plugin");
-   Save, Play: does everything that used it still work?
-6. **Branching dialogue** from the last build, if you haven't yet: see the Help guides.
+1. **Dialogue library** (Edit menu): pick someone (Anyone › a person), switch to "With their voice": do their lines
+   show? Press ▶ on a few: is it their voice? ⋯ › Export the file: does the .fuz play in your tools?
+2. **Find Text** (Ctrl+Alt+F): search a book's words, a quest's journal line, a weapon's name.
+3. **Scatter** FieldGrass02 or other grass with Full radius: is every click as thick as the last? (Grass records may
+   not show in the game at all: tell us if they do.)
+4. **Furniture markers** on a chair or bed of your own: change where it's entered from; Save, Play: does the player sit
+   or lie as set?
+5. **Drag a record onto a list**: a weapon onto a container's contents, a keyword onto a keywords list.
+6. **F2** on a record in the Object Window: rename it in place.
+7. From earlier builds, still untried in the game: reference flags, Move to another cell, a weapon's window,
+   Destructible, renamed editor IDs.

@@ -439,3 +439,43 @@ def esl_light(body):
     finally:
         S._esl_reload()
     return got
+
+
+def plugin_take_out(body):
+    """POST /api/plugin/takeout {keys}: records taken out of the saved active plugin (the CK's Ignore; clean.take_out:
+    a file step, the old file in backups/, then the game loaded again as it was). Refused with unsaved changes, and
+    for a record of the plugin's own that anything still points at."""
+    import usage
+    if S.ED:
+        raise clean.CantClean('There are unsaved changes: Save first, then take records out (loading again '
+                              'afterwards would lose them).')
+    if not S.ACTIVE or S.ACTIVE.lower() not in S.GD.names:
+        raise clean.CantClean('The active plugin isn’t saved yet: there is no file to take records out of.')
+    i = S.GD.names.index(S.ACTIVE.lower())
+    path = S.plugin_path(S.ACTIVE)
+    fids = [S.GD.from_key(k) for k in body.get('keys') or []]
+    if not fids:
+        raise clean.CantClean('Choose records to take out.')
+    own = [f for f in fids if f >> 24 == i]
+    if own:
+        st = usage.status(S.GD)
+        if st['state'] == 'none':
+            usage.start(S.GD)
+        if usage.status(S.GD)['state'] != 'ready':
+            raise clean.CantClean('Still gathering what uses what (Use info): try again in a moment.')
+        idx, going = usage.current(S.GD), set(fids)
+        for f in own:
+            users = [u for u in idx.of(f) if u not in going]
+            if users:
+                names = ', '.join(S.GD.edid(u) or S.GD.key(u) for u in users[:3])
+                raise clean.CantClean('%s is still used by %s%s: take that out or change it first.' % (
+                    S.GD.edid(f) or S.GD.key(f), names, ' and %d more' % (len(users) - 3) if len(users) > 3 else ''))
+    let_go = []
+    try:
+        got = clean.take_out(S.GD, i, path, home.BACKUPS, fids, release=lambda: (S.GD.plugins[i].close(), let_go.append(1)))
+    finally:
+        if let_go:
+            loaded = [S.fname(k) for k in range(len(S.GD.plugins))]
+            S.STATE['loading'] = True
+            threading.Thread(target=S.load, args=(loaded, S.ACTIVE), daemon=True).start()
+    return {'removed': [S.GD.key(f) for f in got['removed']], 'backup': got['backup']}

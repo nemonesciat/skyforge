@@ -269,3 +269,55 @@ def fix(gd, i, path, backups, what=('itm', 'udr'), release=None):
     home.replace(tmp, path)
     got['backup'] = backup
     return got
+
+
+def take_out(gd, i, path, backups, fids, release=None):
+    """The Creation Kit's File Details › Ignore, by hand (CK parity, 3 Dec 2026): these records (load-order form IDs)
+    taken out of plugin i's file. The same file step as cleaning: the old file into backups/ first, the new one read
+    back before it replaces it. Cells, worlds and topics hold other records and aren't taken out this way. Returns
+    {'removed': [fid], 'backup'}."""
+    name = os.path.basename(path)
+    refuse_official(gd, name)
+    local = _local_of(gd, i)
+    want = {local(f): f for f in fids}
+    tree = plugintree.Plugin.read(path)
+    removed = []
+
+    def sweep(kids):
+        keep = []
+        for k in kids:
+            if k.__class__ is plugintree.Group:
+                k.kids = sweep(k.kids)
+                if k.kids:
+                    keep.append(k)
+                continue
+            if k.formid in want:
+                if k.tag in PARENTS:
+                    raise CantClean('A %s holds other records: it can’t be taken out on its own.' % k.tag)
+                removed.append(want[k.formid])
+                continue
+            keep.append(k)
+        return keep
+
+    tree.tops = sweep(tree.tops)
+    if not removed:
+        raise CantClean('Those records aren’t in %s as saved.' % name)
+    head = list(tes4.iter_subrecords(tree.header.raw))
+    head = [(t, b[:4] + struct.pack('<i', tree.count()) + b[8:] if t == 'HEDR' and len(b) >= 12 else b) for t, b in head]
+    tree.header.raw = fidmap.encode(head)
+    os.makedirs(backups, exist_ok=True)
+    stem, ext = os.path.splitext(name)
+    backup = os.path.join(backups, '%s %s before taking out%s' % (stem, time.strftime('%Y-%m-%d %H%M%S'), ext))
+    shutil.copy2(path, backup)
+    if release:
+        release()
+    tmp = path + '.skyforge-tmp'
+    with open(tmp, 'wb') as fh:
+        for chunk in tree.chunks():
+            fh.write(chunk)
+    try:
+        espwrite.Writer._check_written(types.SimpleNamespace(tree=tree, name=name), tmp)
+    except espwrite.CantSave as e:
+        raise CantClean(str(e))
+    home.replace(tmp, path)
+    return {'removed': removed, 'backup': backup}

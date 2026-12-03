@@ -139,3 +139,12 @@ View › Show, and right-click › View:
   where it can be knocked about. What the player bumps into, and what Run Havok Sim uses.
 - **Light radius**: three rings round each light, as far as it reaches (lights with no lamp too).
 - **Wireframe**, and **Fog**, **Land**, **Water** and **Placed things** on and off, to see past what's in the way.
+
+## What's in your plugin
+
+The **Changes** tab lists every unsaved change (a click goes to it, its × takes it back). **In the plugin** lists what
+the saved file holds: worldspaces, cells with what each places or changes, then records kind by kind. Right-click a
+record there › **Take out of the plugin…** to drop it from the file, as the Creation Kit's File Details › Ignore does:
+the file is written again (the old one kept in backups, so File › Earlier versions brings it back) and the game is
+loaded again. Save your changes first. A record of your own that something still uses can't be taken out until that
+something is changed; cells, worlds and topics hold other records and aren't taken out this way.

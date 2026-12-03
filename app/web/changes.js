@@ -51,7 +51,14 @@ async function chPlugin(){
         if (go.kind === 'record') showRecord(go.key);         // (shown behind: this list stays in front)
         else if (go.kind === 'place' && go.key) openCellView(go.key);
       };
-      r.oncontextmenu = e => { e.preventDefault(); cmShow(e, chEntries(g.rows[+r.dataset.i], null)); };
+      r.oncontextmenu = e => {
+        e.preventDefault();
+        const row = g.rows[+r.dataset.i], E = chEntries(row, null);
+        // (a record, not a cell or world: the CK's File Details › Ignore)
+        if (go.kind === 'record' && g.group !== 'Worldspaces' && !['CELL', 'WRLD', 'DIAL'].includes(g.type))
+          E.push({label: 'Take out of the plugin…', icon: 'trash', danger: true, run: () => chTakeOut(row, d.name)});
+        cmShow(e, E);
+      };
       // (a cell: ▸ opens the plugin's own things in it under the row, a tester's ask; each goes to its thing)
       if (go.kind === 'place' && go.key){
         const t = document.createElement('span');
@@ -81,6 +88,21 @@ async function chCellThings(row, cell){
   });
 }
 // (a row's right-click: a left click keeps Changes in front, as a tester asked; Open the record brings Record forward)
+// Take out of the plugin (CK parity, 3 Dec 2026: File Details › Ignore): the record leaves the saved file, which is
+// written again (the old one kept in backups, so File › Earlier versions brings it back), then the game loads again.
+async function chTakeOut(row, plugin){
+  if (S.edits && S.edits.dirty) return fail('Save or undo your changes first: the plugin is loaded again afterwards');
+  const go = await ask('Take out of ' + plugin, `${row.label || row.key} leaves ${plugin} (${row.sub}). The file is written again; the old one goes to Skyforge's backups (File › Earlier versions puts it back).`, 'Take it out', 'Cancel');
+  if (!go) return;
+  const r = await post('/api/plugin/takeout', {keys: [row.go.key]});
+  if (r.error) return fail(r.error);
+  await busy('Loading again without ' + (row.label || row.key), async () => {
+    for (let i = 0; i < 900; i++){ await new Promise(res => setTimeout(res, 700)); const st = await get('/api/state'); if (!st.loading) break; }
+  });
+  toast('Taken out of ' + plugin + ' (the old file is in backups)', 'ok');
+  if (typeof afterLoad === 'function') afterLoad();
+  chDraw();
+}
 function chEntries(row, drop){
   const go = row.go || {}, E = [];
   if (go.kind === 'thing') E.push({label: 'Go to it', icon: 'focus', quick: true, run: async () => {

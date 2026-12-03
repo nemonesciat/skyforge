@@ -515,3 +515,45 @@ def test_duplicate_place():
     mine = [f for f in g2.forms if f >> 24 == len(g2.plugins) - 1 and g2.forms[f][1].tag == 'CELL']
     assert len(mine) == 2, len(mine)
     assert all(len(g2.refs(c)) >= got['placed'] for c in mine)
+
+
+def test_take_out_of_plugin():
+    """Take out of the plugin (the CK's Ignore): a saved override taken out of the file, the rest kept, the old file in
+    backups; a cell can't be taken out on its own."""
+    import clean
+    import edits
+    import espwrite
+    import gamedata
+    import tes4
+    server, g, out = _server()
+    sword, bucket = _key(g, 'WEAP', 'IronSword'), _key(g, 'MISC', 'Bucket01')
+    server.record_edit({'key': sword, 'set': {'FULL': 'Taken Out Sword'}})
+    server.record_edit({'key': bucket, 'set': {'FULL': 'Kept Bucket'}})
+    server.new_place({'name': 'Take Out Room', 'like': _key(g, 'CELL', 'WhiterunBreezehome')})
+    espwrite.Writer(g, server.ED, 'TakeOut.esp', out).write()
+    path = os.path.join(out, 'TakeOut.esp')
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [path])
+    i = len(g2.plugins) - 1
+    backups = os.path.join(out, 'backups')
+    got = clean.take_out(g2, i, path, backups, [g2.from_key(sword)], release=lambda: g2.plugins[i].close())
+    assert got['removed'] == [g2.from_key(sword)] and os.path.isfile(got['backup'])
+    p = tes4.PluginFile(path)
+    try:
+        tags = {(r.tag, r.formid & 0xFFFFFF) for r, _g in p.walk()}
+    finally:
+        p.close()
+    assert ('WEAP', g.from_key(sword) & 0xFFFFFF) not in tags and ('MISC', g.from_key(bucket) & 0xFFFFFF) in tags, tags
+    pf = tes4.PluginFile(path)
+    try:
+        cells = [r.formid for r, _g in pf.walk() if r.tag == 'CELL']
+    finally:
+        pf.close()
+    assert cells
+    if cells:
+        g3 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [path])
+        try:
+            clean.take_out(g3, len(g3.plugins) - 1, path, backups, [g3.to_global(len(g3.plugins) - 1, cells[0])],
+                           release=lambda: g3.plugins[-1].close())
+            raise AssertionError('a cell was taken out on its own')
+        except clean.CantClean:
+            pass

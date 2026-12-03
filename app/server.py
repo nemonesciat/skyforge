@@ -114,7 +114,7 @@ fileserve.bind(sys.modules[__name__])
 from fileserve import (  # noqa: E402,F401
     file_recent, _BACKUP, file_versions, file_restore, file_show, _clean_target, clean_choices, clean_preview,
     clean_fix, _cell_label, changes_list, changes_drop, _contents, _CONTENT_ROWS, _CELL_GROUPS, plugin_contents, plugin_cell,
-    _new_changed, plugin_details, _esl_path, esl_info, _esl_reload, esl_compact, esl_light)
+    _new_changed, plugin_details, _esl_path, esl_info, _esl_reload, esl_compact, esl_light, plugin_take_out)
 import viewserve  # noqa: E402
 viewserve.bind(sys.modules[__name__])
 from viewserve import (  # noqa: E402,F401
@@ -2057,6 +2057,11 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == '/api/clean':
                     try:
                         return self.send(clean_fix(body))
+                    except clean.CantClean as e:
+                        return self.send({'error': str(e)}, code=400)
+                if u.path == '/api/plugin/takeout':
+                    try:
+                        return self.send(plugin_take_out(body))
                     except clean.CantClean as e:
                         return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/survey':

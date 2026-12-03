@@ -251,11 +251,29 @@ function panelDrag(id, e){
     removeEventListener('pointermove', mv); removeEventListener('pointerup', up);
     document.body.classList.remove('dragging-panel');
     if (ghost) ghost.remove(); if (line) line.remove();
+    try { hold.releasePointerCapture(e.pointerId); } catch (err) {}
     if (!moving) return;
+    // dropped outside Skyforge's window: a window of its own there, as the Creation Kit's panels come out (the owner,
+    // 3 Dec 2026: dragged off the view it "merely disappeared completely": it had floated off-screen)
+    const outside = ev.clientX < 0 || ev.clientY < 0 || ev.clientX >= innerWidth || ev.clientY >= innerHeight;
+    if (outside && !target && typeof popOut === 'function'){
+      const w = Math.round(Math.max(320, pr.width || 340)), h = Math.round(Math.max(380, Math.min(pr.height || 520, 800)));
+      if (popOut(id, {x: Math.round(ev.screenX - Math.min(Math.max(off.x, 0), 60)), y: Math.round(ev.screenY - Math.min(Math.max(off.y, 0), 20)), w, h})) return;
+      toast('The window didn\'t open: the browser stopped it. Allow pop-ups for Skyforge, or use the panel\'s ⋯ › Pop out', 'warn', 8000);
+    }
+    // (never left where it can't be seen or grabbed)
+    const keep = (x, y) => [Math.min(Math.max(0, x), Math.max(0, innerWidth - 160)), Math.min(Math.max(32, y), Math.max(32, innerHeight - 60))];
     if (target) dockPanel(id, target.side, target.at);
-    else if (!floating) floatPanel(id, ev.clientX - 40, Math.max(32, ev.clientY - 14));
-    else dockSave();
+    else if (!floating){ const [x, y] = keep(ev.clientX - 40, ev.clientY - 14); floatPanel(id, x, y); }
+    else {
+      const f = L.float[id], [x, y] = keep(f.x, f.y);
+      f.x = x; f.y = y; p.style.left = x + 'px'; p.style.top = y + 'px';
+      dockSave();
+    }
   };
+  // (the pointer held by the title while dragging: the release is heard even outside Skyforge's window)
+  const hold = e.currentTarget || e.target;
+  try { hold.setPointerCapture(e.pointerId); } catch (err) {}
   addEventListener('pointermove', mv); addEventListener('pointerup', up);
 }
 

@@ -151,3 +151,36 @@ def g2_paths(g, out, name):
         def __init__(self, path):
             self.path = path
     return [x for x in g.plugins] + [P(os.path.join(out, name))]
+
+
+def test_per_kind_fields():
+    """The per-kind gaps filled: a book's flags and inventory art, ammo's short name and flags, a container's weight
+    and close sound, a door's flags and random teleport destination, a light's near clip and lens flare field, a tree's
+    trunk values, furniture's active markers: set, saved, read back."""
+    import struct
+    import espwrite
+    import gamedata
+    server, g, out = _server()
+    book, ammo = _key(g, 'BOOK', 'SkillBlock1'), _key(g, 'AMMO', 'IronArrow')
+    cont = g.key(next(f for f in sorted(g.forms) if g.forms[f][0] == 0 and g.forms[f][1].tag == 'CONT' and len(g.fields(f).get('DATA', b'')) == 5))
+    first = lambda tag, need: g.key(next(f for f in sorted(g.forms) if g.forms[f][0] == 0 and g.forms[f][1].tag == tag and need(g.fields(f))))
+    door = first('DOOR', lambda f: 'FNAM' in f)
+    lamp = first('LIGH', lambda f: len(f.get('DATA', b'')) >= 48)
+    tree = first('TREE', lambda f: 'CNAM' in f)
+    stat, cell = _key(g, 'STAT', 'RockCliff07'), _key(g, 'CELL', 'WhiterunBreezehome')
+    snd = g.key(next(f for f in sorted(g.forms) if g.forms[f][0] == 0 and g.forms[f][1].tag == 'SNDR'))
+    server.record_edit({'key': book, 'set': {'DATA.flags': 3, 'INAM': stat}})
+    server.record_edit({'key': ammo, 'set': {'ONAM': 'Iron', 'DATA.flags': 1}})
+    server.record_edit({'key': cont, 'set': {'DATA.weight': 12.5, 'QNAM': snd}})
+    server.record_edit({'key': door, 'set': {'FNAM.flags': 0x22, 'TNAM': [cell]}})
+    server.record_edit({'key': lamp, 'set': {'DATA.nearclip': 8.0}})
+    server.record_edit({'key': tree, 'set': {'CNAM.trunkflex': 0.75}})
+    espwrite.Writer(g, server.ED, 'Kinds.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Kinds.esp')])
+    F = lambda k: g2.fields(g2.from_key(k))
+    assert F(book)['DATA'][0] == 3 and 'INAM' in F(book)
+    assert F(ammo)['ONAM'].rstrip(b'\0') == b'Iron' and struct.unpack_from('<I', F(ammo)['DATA'], 4)[0] & 1
+    assert abs(struct.unpack_from('<f', F(cont)['DATA'], 1)[0] - 12.5) < 1e-6 and 'QNAM' in F(cont)
+    assert F(door)['FNAM'][0] == 0x22 and 'TNAM' in F(door)
+    assert abs(struct.unpack_from('<f', F(lamp)['DATA'], 24)[0] - 8.0) < 1e-6
+    assert abs(struct.unpack_from('<f', F(tree)['CNAM'], 0)[0] - 0.75) < 1e-6

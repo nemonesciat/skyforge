@@ -188,8 +188,8 @@ ORDER = {
     'QUST': ('EDID VMAD FULL DNAM ENAM QTGL FLTR CTDA NEXT ANAM').split(),
     'INFO': ('EDID VMAD DATA ENAM TPIC PNAM CNAM TCLT DNAM TRDT NAM1 NAM2 NAM3 SNAM LNAM CTDA CIS1 CIS2 SCHR SCDA '
              'SCTX QNAM SCRO NEXT RNAM ANAM TWAT ONAM').split(),
-    'LIGH': 'EDID VMAD OBND MODL MODT FULL DATA FNAM SNAM'.split(),
-    'DOOR': 'EDID VMAD OBND FULL MODL MODT MODS SNAM ANAM BNAM FNAM'.split(),
+    'LIGH': 'EDID VMAD OBND MODL MODT DEST DSTD DMDL DMDT DSTF FULL ICON MICO DATA FNAM SNAM LNAM'.split(),
+    'DOOR': 'EDID VMAD OBND FULL MODL MODT MODS DEST DSTD DMDL DMDT DSTF SNAM ANAM BNAM FNAM TNAM'.split(),
     'ACTI': 'EDID VMAD OBND FULL MODL MODT MODS DEST DSTD DMDL DMDT DMDS DSTF KSIZ KWDA PNAM SNAM VNAM RNAM WNAM FNAM KNAM'.split(),
     'FLOR': 'EDID VMAD OBND FULL MODL MODT MODS PNAM RNAM FNAM PFIG SNAM PFPC'.split(),
     'TREE': 'EDID OBND MODL MODT PFIG SNAM PFPC FULL CNAM'.split(),
@@ -3545,3 +3545,54 @@ def base_flags(tag, flags, changes):
 for _t in ('ACTI', 'AMMO', 'ARMO', 'BOOK', 'FLOR', 'FURN', 'INGR', 'KEYM', 'MISC', 'MSTT', 'NPC_', 'PROJ', 'SCRL', 'SLGM', 'TACT', 'WEAP'):
     if _t in SHOW:
         _add_fields(_t, [('DEST', 'Destruction', 'dest')])
+
+
+# ---------- the per-kind gaps (CK parity, 3 Dec 2026; xEdit's wbDefinitionsTES5 dev-4.1.6 layouts) ----------
+def _add_members(rtype, tag, members, flags=None):
+    """Members added to a struct field the kind already shows (each once, by name); flags: {member: full flag names}
+    replacing a flags member's list."""
+    for n, sp in enumerate(SHOW[rtype]):
+        if sp[0] == tag and not isinstance(sp[1], str):
+            have = {m[0] for m in sp[1]}
+            mems = list(sp[1]) + [m for m in members if m[0] not in have]
+            if flags:
+                mems = [tuple(m[:5]) + (flags[m[0]],) if m[0] in flags else m for m in mems]
+            SHOW[rtype][n] = (sp[0], mems) + tuple(sp[2:])
+            return
+    raise KeyError((rtype, tag))
+
+
+# books: flags, type, inventory art, the inventory description (the "teaches" union stays shown as the skill)
+_add_members('BOOK', 'DATA', [('flags', '<B', 0, 'Flags', 'flags', {1: 'Teaches a skill', 2: "Can't be taken", 4: 'Teaches a spell'}),
+                              ('type', '<B', 1, 'Type', 'enum', {0: 'Book or tome', 255: 'Note or scroll'})])
+_add_fields('BOOK', [('INAM', 'Inventory art', 'fid'), ('CNAM', 'Inventory description', 'lstring')])
+# ammunition: its flags, short name
+_add_members('AMMO', 'DATA', [('flags', '<I', 4, 'Flags', 'flags', {1: 'Ignores normal weapon resistance', 2: 'Not playable', 4: 'Not a bolt'})])
+_add_fields('AMMO', [('ONAM', 'Short name', 'str')])
+# containers: weight, open and close sounds, every flag
+_add_members('CONT', 'DATA', [('weight', '<f', 1, 'Weight', 'float')],
+             flags={'flags': {1: 'Allow sounds when animating', 2: 'Respawns', 4: 'Show owner'}})
+_add_fields('CONT', [('SNAM', 'Open sound', 'fid'), ('QNAM', 'Close sound', 'fid')])
+# doors: every flag, random teleport destinations
+_add_members('DOOR', 'FNAM', [], flags={'flags': {2: 'Automatic', 4: 'Hidden', 8: 'Minimal use', 16: 'Sliding',
+                                                  32: 'Do not open in combat search'}})
+_add_fields('DOOR', [('TNAM', 'Random teleport destinations', 'fids')])
+# lights: near clip, flicker amplitudes, every flag, lens flare (SSE)
+_add_members('LIGH', 'DATA', [('nearclip', '<f', 24, 'Near clip', 'float'), ('intensity', '<f', 32, 'Flicker intensity amplitude', 'float'),
+                              ('movement', '<f', 36, 'Flicker movement amplitude', 'float')],
+             flags={'flags': {1: 'Dynamic', 2: 'Can be carried', 4: 'Negative', 8: 'Flicker', 32: 'Off by default', 64: 'Flicker slow',
+                              128: 'Pulse', 256: 'Pulse slow', 512: 'Spot light', 1024: 'Shadow spotlight', 2048: 'Shadow hemisphere',
+                              4096: 'Shadow omnidirectional', 8192: 'Portal-strict'}})
+_add_fields('LIGH', [('LNAM', 'Lens flare', 'fid')])
+# furniture: its flags, active markers
+_add_fields('FURN', [('FNAM', [('flags', '<H', 0, 'Flags', 'flags', {2: 'Ignored by sandbox'})]),
+                     ('MNAM', [('markers', '<I', 0, 'Active markers', 'flags', dict(
+                         [(1 << i, 'Sit %d' % i) for i in range(24)] +
+                         [(0x2000000, 'Disables activation'), (0x4000000, 'Is perch'), (0x8000000, 'Must exit to talk'),
+                          (0x10000000, 'Has lean marker'), (0x40000000, 'Has sit marker'), (0x80000000, 'Has sleep marker')]))])])
+# trees: trunk, branch and leaf values
+_add_fields('TREE', [('CNAM', [(k, '<f', 4 * i, l, 'float') for i, (k, l) in enumerate([
+    ('trunkflex', 'Trunk flexibility'), ('branchflex', 'Branch flexibility'), ('trunkamp', 'Trunk amplitude'),
+    ('frontamp', 'Front amplitude'), ('backamp', 'Back amplitude'), ('sideamp', 'Side amplitude'),
+    ('frontfreq', 'Front frequency'), ('backfreq', 'Back frequency'), ('sidefreq', 'Side frequency'),
+    ('leafflex', 'Leaf flexibility'), ('leafamp', 'Leaf amplitude'), ('leaffreq', 'Leaf frequency')])])])

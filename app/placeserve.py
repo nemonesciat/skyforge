@@ -430,3 +430,43 @@ def world_cells(world, xys, things=True):
             hide = e['hide'] if 'hide' in e else (c['land'] or {}).get('hide', 0)
             c['land'], c['changed_land'] = dict(e, hide=hide), True
     return got
+
+
+# ---------- Move to another cell (the CK's Edit › Move to cell; CK parity, 3 Dec 2026) ----------
+def move_to_cell(body):
+    """{keys, cell}: the things moved into another cell, keeping how they stand to each other, their middle put at
+    the middle of what's in that cell (an empty interior: its origin; outside: the middle of the cell). A game
+    placement keeps its form ID (its override goes in the new cell at Save), so scripts and links still find it.
+    One Undo. Returns {keys, cell}."""
+    keys = [k for k in body['keys'] if S._ref_type(k)]
+    cell = body['cell']
+    if not keys:
+        raise ValueError('Select the things to move first.')
+    if cell.startswith('+C'):
+        if cell not in S.ED.places or '|' in cell:
+            raise ValueError('That place is gone, or is a world of its own (move things within it instead).')
+    else:
+        fid = S.GD.from_key(cell)
+        if S.GD.forms.get(fid, (0, None))[1] is None or S.GD.forms[fid][1].tag != 'CELL':
+            raise ValueError('That isn\u2019t a cell.')
+        if fid in S.GD.world_persistent.values():
+            raise ValueError('That\u2019s a world\u2019s persistent cell: choose a cell to stand in.')
+    states = {k: S._ref_state(k) for k in keys}
+    mid = [sum(st['p'][i] for st in states.values()) / len(states) for i in range(3)]
+    there = [t for t in (S.cell(cell)['things'] if cell.startswith('+C') else S.cell_things(S.GD.from_key(cell)))
+             if t.get('key') not in states and t.get('p')]
+    if there:
+        to = [sum(t['p'][i] for t in there) / len(there) for i in range(3)]
+    elif not cell.startswith('+C') and S.GD.from_key(cell) in S.GD.ext_cells:
+        x, y = S.GD.cell_grid(S.GD.from_key(cell))
+        to = [x * S.GD.CELL_SIZE + S.GD.CELL_SIZE / 2, y * S.GD.CELL_SIZE + S.GD.CELL_SIZE / 2, mid[2]]
+    else:
+        to = [0.0, 0.0, 0.0]
+    changes = {}
+    for k, st in states.items():
+        p = list(st['p'])
+        p[:3] = [round(p[i] - mid[i] + to[i], 3) for i in range(3)]
+        changes[k] = dict(st, p=p, cell=cell)
+    S.ED.apply('Move %s to another cell' % ('%d things' % len(keys) if len(keys) > 1 else 'a thing'), changes)
+    S.keep_recovery()
+    return {'keys': keys, 'cell': cell, 'edits': S.ED.summary()}

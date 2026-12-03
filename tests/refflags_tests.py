@@ -105,3 +105,43 @@ def test_reference_flags_batch_mixed():
     assert server.ED.get(stat)['props']['rflags'] & 0x200
     assert server.ED.get(lamp) is None or server.ED.get(lamp).get('props', {}).get('rflags', lamp_before) == lamp_before
     assert server.ED.undo[-1][0] == 'Hidden from local map on'
+
+
+def test_move_to_another_cell():
+    """Move to another cell (CK parity): a game placement and one placed since Save moved from the Bannered Mare to
+    Breezehome as one Undo, keeping how they stand to each other; drawn in Breezehome, not the inn; saved into a temp
+    folder, the game placement keeps its form ID and its override lies in Breezehome."""
+    import edits
+    import espwrite
+    import gamedata
+    import home
+    import server
+    g = _game()
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    cells = {c['edid']: c['id'] for c in server.cells(None)}
+    inn, house = cells['WhiterunBanneredMare'], cells['WhiterunBreezehome']
+    game_ref = next(t['key'] for t in server.cell(inn)['things'] if t['type'] == 'MISC' and t['key'].startswith('Skyrim.esm'))
+    st = server._ref_state(game_ref)
+    new = server.place({'cell': inn, 'items': [{'base': server._ref_base(game_ref)[0], 'p': [st['p'][0] + 50] + st['p'][1:]}]})['keys'][0]
+    n = len(server.ED.undo)
+    server.move_to_cell({'keys': [game_ref, new], 'cell': house})
+    assert len(server.ED.undo) == n + 1
+    a, b = server.ED.get(game_ref), server.ED.get(new)
+    assert a['cell'] == house and b['cell'] == house
+    assert abs((b['p'][0] - a['p'][0]) - 50) < 0.01, 'they keep how they stand to each other'
+    inn_keys = {t['key'] for t in server.cell(inn)['things']}
+    house_keys = {t['key'] for t in server.cell(house)['things']}
+    assert game_ref not in inn_keys and new not in inn_keys
+    assert game_ref in house_keys and new in house_keys
+    try:
+        server.move_to_cell({'keys': [game_ref], 'cell': 'Skyrim.esm:000D74'})
+        raise AssertionError('moved into a world\'s persistent cell')
+    except ValueError:
+        pass
+    espwrite.Writer(g, server.ED, 'Moved.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Moved.esp')])
+    f = g2.from_key(game_ref)
+    assert g2.forms[f][0] == g2.names.index('moved.esp')
+    assert g2.key(g2.ref_cell[f]) == house, g2.key(g2.ref_cell[f])

@@ -235,3 +235,42 @@ addEventListener('keydown', e => {
   css.textContent = '.rp.rfp-flash{outline:2px solid var(--gold);outline-offset:4px;transition:outline-color .8s}';
   document.head.appendChild(css);
 }
+
+// Move to another cell (the CK's Edit › Move to cell): the selection keeps how its things stand to each other and lands
+// in the middle of the chosen interior, keeping their form IDs; the cell opens with them selected (one Undo)
+async function moveToCell(){
+  const keys = (W.sel || []).map(g => g.userData.thing.key).filter(k => k && !k.startsWith('+C'));
+  if (!keys.length) return toast('Select the things to move first');
+  const all = (S.cells && S.cells.length ? S.cells : await get('/api/cells')).filter(c => c.id !== S.openCell);
+  const box = document.createElement('div');
+  box.innerHTML = `<input class="dlg-in" placeholder="Type an interior's name or editor ID" style="width:100%"><div class="list" style="max-height:320px;margin-top:8px"></div>`;
+  const inp = box.querySelector('input'), list = box.querySelector('.list');
+  let hits = [], at = 0;
+  const draw = () => {
+    const q = inp.value.toLowerCase();
+    hits = all.filter(c => !q || (c.edid + ' ' + c.name).toLowerCase().includes(q)).slice(0, 60); at = 0;
+    list.innerHTML = '<table>' + hits.map((c, i) => `<tr class="row${i ? '' : ' on'}" data-i="${i}"><td>${esc(c.name || c.edid || '(wilderness)')}</td><td class="mono">${esc(c.edid)}</td></tr>`).join('') + '</table>';
+    for (const tr of list.querySelectorAll('tr.row')) tr.onclick = () => { at = +tr.dataset.i; list.querySelectorAll('tr.row').forEach(x => x.classList.toggle('on', x === tr)); };
+    for (const tr of list.querySelectorAll('tr.row')) tr.ondblclick = () => document.querySelector('.dlg-back .primary').click();
+  };
+  inp.oninput = draw;
+  const to = await dialog({title: 'Move ' + (keys.length > 1 ? keys.length + ' things' : 'it') + ' to another cell', body: box, width: 520,
+    buttons: [['Cancel', null], ['Move', () => hits[at] && hits[at].id, true]], onOpen: draw});
+  if (!to) return;
+  const got = await post('/api/move/cell', {keys, cell: to});
+  if (got.error) return fail(got.error);
+  showEdits(got.edits);
+  await openCellView(to);
+  setTimeout(() => { const k = got.keys.filter(x => W.byKey.has(x)); if (k.length){ select(k); focusSel(); } }, 600);
+  toast('Moved: they keep their form IDs, so scripts and links still find them', 'ok');
+}
+{
+  const edit = MENUS.find(m => m[0] === 'Edit')[1];
+  edit.push({label: 'Move to another cell…', run: moveToCell, off: () => !(W.sel && W.sel.length)});
+  const _entries = viewEntries;
+  viewEntries = function(key, point){
+    const E = _entries(key, point);
+    if (W.sel && W.sel.length) E.push({label: 'Move to another cell…', icon: 'door', group: 'Edit', run: moveToCell});
+    return E;
+  };
+}

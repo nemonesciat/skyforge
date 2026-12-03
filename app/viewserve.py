@@ -149,6 +149,8 @@ def cell_things(fid):
             continue
         key = S.GD.key(r['ref'])
         e = S.ED.refs.get(key)
+        if e and e.get('cell') and e['cell'] != ckey:
+            continue                                # (moved to another cell: drawn there)
         if e:
             leads = bool(e['tel']) if 'tel' in e else r['leads']
             t = S.thing(key, S._base_fid(e['base']) if e.get('base') else r['base'], e['p'], e['s'], 'removed' if e.get('removed') else 'moved', leads, ckey)
@@ -166,6 +168,24 @@ def cell_things(fid):
             t = S.new_thing(key, e, ckey)
             if t:
                 out.append(t)
+    out += _moved_in(ckey)
+    return out
+
+
+def _moved_in(ckey):
+    """The game's placements moved into this cell from another (Move to another cell): drawn here, not there."""
+    out = []
+    for key, e in S.ED.refs.items():
+        if e.get('cell') != ckey or e.get('removed'):
+            continue
+        try:
+            fid = S.GD.from_key(key)
+            if S.GD.key(S.GD.ref_cell[fid]) == ckey:
+                continue
+            base = S._base_fid(e['base']) if e.get('base') else S._base_of(key)
+        except (KeyError, ValueError):
+            continue
+        out.append(S.thing(key, base, e['p'], e.get('s', 1.0), 'moved', bool(e.get('tel')), ckey))
     return out
 
 
@@ -183,7 +203,7 @@ def cell_block(fid):
 def cell(key):
     if key.startswith('+C'):
         info = S.place_info(key)
-        things = [t for t in (S.new_thing(k, e, key) for k, e in S.ED.new.items() if e['cell'] == key) if t]
+        things = [t for t in (S.new_thing(k, e, key) for k, e in S.ED.new.items() if e['cell'] == key) if t] + _moved_in(key)
         return dict(info, things=things)
     fid = S.GD.from_key(key)
     things = []

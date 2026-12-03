@@ -1014,6 +1014,14 @@ class Writer:
         for g, entry in self.changed:
             i, rec = gd.forms[g]
             persistent = self._persistent(rec.flags, entry)
+            # (moved to another cell (Move to another cell, the CK's way: the same form ID): its override goes in the
+            # new cell's group, so the game finds it there)
+            moved = entry.get('cell') and entry['cell'] != gd.key(gd.ref_cell[g])
+            if moved:
+                mc = self._cell_of(entry['cell'])
+                home = mc if isinstance(mc, str) else self._home_cell(mc, entry, rec.flags)
+            else:
+                home = self._home_cell(gd.ref_cell[g], entry, rec.flags)
             if self._ours(g):
                 r, holder = self.byform[self.local(g)]
                 own_new = (g >> 24) == self.ai
@@ -1021,12 +1029,16 @@ class Writer:
                     holder.kids.remove(r)
                     continue
                 fields = list(tes4.iter_subrecords(r.data()))
+                if moved and holder is not None:
+                    holder.kids.remove(r)
+                    self._ref_group(home, persistent).kids.append(r)
+                    self.byform[self.local(g)] = (r, None)
             else:
                 _i, _rec, fields = self._copy_fields(g, self.local)
                 head = struct.pack('<4sIII', rec.tag.encode(), 0, rec.flags & ~tes4.COMPRESSED, self.local(g)) + \
                     _flags_version(gd, i, rec)
                 r = plugintree.Rec(rec.tag, rec.flags & ~tes4.COMPRESSED, self.local(g), head, b'')
-                self._ref_group(self._home_cell(gd.ref_cell[g], entry, rec.flags), persistent).kids.append(r)
+                self._ref_group(home, persistent).kids.append(r)
                 self.byform[self.local(g)] = (r, None)
             if entry.get('base'):           # (another base put in its place: Search and replace)
                 fields = [(t, struct.pack('<I', self._rec_fid(entry['base'])) if t == 'NAME' else b) for t, b in fields]

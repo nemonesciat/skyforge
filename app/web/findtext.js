@@ -3,7 +3,7 @@
 // ... the .fuz voice file for each line, play, export or replace". textserve.py reads every text the load order shows
 // (names, descriptions, books, lines, prompts, journal, objectives, buttons) once a load; the page searches it.
 // Two tabs: All text (any kind) and Dialogue (lines only, by who says them, voice type, quest; each line's voice can be
-// heard, exported or replaced). A row opens its record. Edit › Find Text… (Ctrl+Alt+F), Edit › Dialogue library….
+// heard, exported or replaced). A row opens its record. Edit › Find Text… (Ctrl+Alt+F), Character › Dialogue library….
 const FT = {player: false, also: true, speakerVt: '', tab: 'all', q: '', kind: '', speaker: null, vt: '', quest: null, rows: [], seq: 0, vts: null, more: false, total: 0};
 const FT_KINDS = [['', 'Every kind'], ['INFO', 'Dialogue lines'], ['DIAL', 'Topics'], ['QUST', 'Quests'], ['BOOK', 'Books'],
   ['MESG', 'Messages'], ['NPC_', 'Characters'], ['WEAP', 'Weapons'], ['ARMO', 'Armour'], ['MISC', 'Misc. items'],

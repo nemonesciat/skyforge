@@ -683,8 +683,7 @@ function faceTarget(){
   };
   const world = MENUS.find(m => m[0] === 'World');
   if (world) world[1].push({label: 'Face…', key: 'Shift+J', run: () => { const k = faceTarget(); if (k) faceOpen(k); else toast('Pick a person first: then Face… opens their face'); }});
-  // (into Tools with the other tools: menus.js loads after this file and sorts the menus again on 'load')
-  addEventListener('load', () => { if (typeof MENU_TOOLS !== 'undefined' && !MENU_TOOLS.includes('Face…')) MENU_TOOLS.push(null, 'Face…'); });
+  // (menus.js puts it in the Character menu: MENU_PLAN)
 }
 
 // (F1's sheet: the Face window's keys, after the Ground card's)

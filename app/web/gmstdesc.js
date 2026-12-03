@@ -1,4 +1,4 @@
-// ---------- What game settings do (Edit › Game settings): plain words, after the Creation Kit wiki ----------
+// ---------- What game settings do (Gameplay › Game settings): plain words, after the Creation Kit wiki ----------
 // Written in Skyforge's own words from what the CK wiki's Category:Settings page documents (ck.uesp.net, a copy of
 // Bethesda's CK wiki kept by UESP; read 30 Nov 2026). Only what it documents is here: the rest show their name in
 // words. GM_UNUSED: settings the wiki marks as leftovers from Fallout or Oblivion that Skyrim doesn't read.

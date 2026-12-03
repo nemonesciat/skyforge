@@ -3,7 +3,7 @@
 // runs from a response to each topic it lets the player say next (TCLT). The CK's saved views (DLVW) are the chips at
 // the top, with its own placing where Scripts.zip has it; the rest is laid out by how far a topic is from its
 // branch's start. Click a box to open it; Topic adds one (into the picked branch, after the picked response); Link
-// makes the picked response lead to a topic you click next. Each change is one Undo. World › Dialogue views,
+// makes the picked response lead to a topic you click next. Each change is one Undo. Character › Dialogue views,
 // Ctrl+Shift+D, right-click › Tools, and a quest's Record panel.
 // (two line icons of its own, drawn like ui.js's)
 ICONS.chat = ICONS.chat || 'M4 5h16v11H10l-4 3.5V16H4z';
@@ -272,7 +272,7 @@ async function dvUnlink(info, topic){
   };
 }
 
-// ---------- reaching it: World › Dialogue views, Ctrl+Shift+D, right-click › Tools, a quest's Record panel ----------
+// ---------- reaching it: Character › Dialogue views, Ctrl+Shift+D, right-click › Tools, a quest's Record panel ----------
 {
   const _entries = viewEntries;
   viewEntries = function(key, point){

@@ -1,8 +1,8 @@
 // ---------- Navmesh: where people can walk, drawn over the Render Window (server navmesh_view, navmesh.py) ----------
 // View › Navmesh (N), or right-click › View. Each open cell's navmeshes, see-through: walkable ground green, door
 // triangles gold, water blue, preferred paths light green; edges as lines. Outside, the cells round the camera.
-// World › Generate navmesh makes one (navgen.py); on a cell with the game's own navmesh it asks first, then replaces
-// it (navgame.py: the same form ID, neighbours re-linked at Save). World › Edit navmesh (Shift+N): the hand tools.
+// NavMesh › Generate navmesh makes one (navgen.py); on a cell with the game's own navmesh it asks first, then replaces
+// it (navgame.py: the same form ID, neighbours re-linked at Save). NavMesh › Edit navmesh (Shift+N): the hand tools.
 const NAV = {on: localStorage.getItem('skyforge-navmesh') === '1', group: null, cells: new Map(), busy: new Set(),
              views: new Map(), edit: false, pick: 'tris', sel: new Set(), selCell: null, hl: null, drag: null, card: null};
 const NAV_COL = {walk: [0.35, 0.85, 0.45], door: [0.95, 0.75, 0.3], water: [0.35, 0.6, 0.95], preferred: [0.7, 1, 0.55],
@@ -101,7 +101,7 @@ function navShow(){
   NAV.group.visible = true;
 }
 
-// World › Generate navmesh: inside, the open cell; outside, the 3 x 3 cells round the camera (or this cell only),
+// NavMesh › Generate navmesh: inside, the open cell; outside, the 3 x 3 cells round the camera (or this cell only),
 // joined to each other and to the navmeshes round them at Save. A cell with the game's own navmesh is shown as a
 // preview and asked about: Replace takes the game's place (the yes reuses the preview), Keep leaves the game's.
 async function navGenerate(only){
@@ -341,7 +341,7 @@ function navEditOff(){
 }
 function navEditToggle(){ NAV.edit ? navEditOff() : navEditOn(); }
 
-// World › Check navmesh (CK parity, 3 Dec 2026: the Creation Kit's Check Navmeshes; navserve.navmesh_check): the open
+// NavMesh › Check navmesh (CK parity, 3 Dec 2026: the Creation Kit's Check Navmeshes; navserve.navmesh_check): the open
 // cell's navmesh problems as warnings; a row flies there with the triangles marked. The game's own interiors have some
 // too (85 of 761 measured), so they are warnings, not faults.
 async function navCheck(){
@@ -349,10 +349,10 @@ async function navCheck(){
   const cell = S.openCell;
   const d = await get('/api/navmesh/check?cell=' + encodeURIComponent(cell)).catch(e => ({error: String(e.message || e)}));
   if (d.error) return fail(d.error);
-  if (!d.navmeshes) return toast('This cell has no navmesh: World › Generate navmesh makes one');
+  if (!d.navmeshes) return toast('This cell has no navmesh: NavMesh › Generate navmesh makes one');
   if (!d.problems.length) return toast(`Navmesh checked: ${d.triangles.toLocaleString()} triangles, nothing wrong`, 'ok');
   const box = document.createElement('div');
-  box.innerHTML = `<p class="note">${d.triangles.toLocaleString()} triangles in ${d.navmeshes} navmesh${d.navmeshes === 1 ? '' : 'es'}. The game's own have a few of these too; a click goes there (World › Check navmesh brings the list back).</p>` +
+  box.innerHTML = `<p class="note">${d.triangles.toLocaleString()} triangles in ${d.navmeshes} navmesh${d.navmeshes === 1 ? '' : 'es'}. The game's own have a few of these too; a click goes there (NavMesh › Check navmesh brings the list back).</p>` +
     `<div class="nck">${d.problems.map((p, i) => `<div class="nck-r" data-i="${i}" title="${p.at ? 'Go there' : ''}">${icon('warn')}<span>${esc(p.text)}</span></div>`).join('')}</div>`;
   for (const r of box.querySelectorAll('.nck-r')) r.onclick = async () => {
     const p = d.problems[+r.dataset.i];

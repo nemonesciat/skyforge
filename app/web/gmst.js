@@ -1,5 +1,5 @@
 // ---------- Game settings (GMST): the game's tuning values, as the CK's Gameplay › Settings ----------
-// Edit › Game settings. Every setting by its name, its value (whole number, decimal, text or true/false: the name's
+// Gameplay › Game settings. Every setting by its name, its value (whole number, decimal, text or true/false: the name's
 // first letter says which, i f s b) and the game's own value beside it. A change is made where it stands: one Undo,
 // an override in your plugin at Save. "Only changed" shows those that differ from the game's.
 // (by subject, from the first word of the name, as the game's own names are grouped: fCombat…, fMagic…, iXP…;

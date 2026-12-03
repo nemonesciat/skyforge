@@ -1,4 +1,4 @@
-"""Gameplay windows (Tools › Gameplay): the game's skills with their perk trees, its magic and its arms and armour,
+"""Gameplay windows (the Gameplay menu): the game's skills with their perk trees, its magic and its arms and armour,
 as lists with the numbers that matter, read from the records with the unsaved edits laid over (server.record_plain).
 The Object Window lists records by name only; these say what each one is and does.
 

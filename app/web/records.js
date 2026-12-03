@@ -621,7 +621,7 @@ RP_KINDS.rflags = (el, f, r, send1) => {
   };
 };
 
-// Edit › Default objects… (the Creation Kit's Gameplay › Default Objects): the game's default object slots, merged over
+// Gameplay › Default objects… (the Creation Kit's Gameplay › Default Objects): the game's default object slots, merged over
 // the load order as the game merges them, in the Record panel
 async function defaultObjectsOpen(){
   const d = await get('/api/find?q=&types=DOBJ&limit=5').catch(() => []);

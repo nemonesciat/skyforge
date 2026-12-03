@@ -121,11 +121,14 @@ function wtShow(html, x, y){
 const WT_PANELS = {cellcard: 'The open cell\'s properties: lighting, water, sound, owner, flags.',
   worldcard: 'The worldspace\'s properties: parent, climate, water, map, bounds, flags.',
   sheet: 'A character, race or perk sheet: the record\'s fields by tab.'};
-const WT_MENUS = {File: 'Loading, saving and sharing the plugin, and tools that work on the whole file.',
-  Edit: 'Undo, copy and paste, records, searching, and Skyforge\'s and the game\'s settings.',
-  View: 'Panels, what the Render Window draws, the camera, snapping and colours.',
-  World: 'Places: cells, worldspaces, doors, ground, navmesh, and playing the game.',
-  Tools: 'Makers and generators: quests, dungeons, houses, towns, people, prefabs.',
+const WT_MENUS = {File: 'The plugin: loading, saving, checking and sharing it, its tools, and Preferences. As the Creation Kit\'s File menu.',
+  Edit: 'Undo, cut, copy and paste, searching, new and changed records. As the Creation Kit\'s Edit menu.',
+  View: 'Panels, what the Render Window draws, the camera, snapping, layout and colours. As the Creation Kit\'s View menu.',
+  World: 'Worldspaces, regions, cells, LOD, the ground, new places and doors, Havok, and playing the game. As the Creation Kit\'s World menu.',
+  NavMesh: 'Where people can walk: generate it, edit it by hand, check it. As the Creation Kit\'s NavMesh menu.',
+  Character: 'People and what they say: actor values and perks, dialogue, the Story Manager, faces, merchants. As the Creation Kit\'s Character menu.',
+  Gameplay: 'The game\'s rules: settings, scripts, magic, arms and armour, default objects. As the Creation Kit\'s Gameplay menu.',
+  Tools: 'Skyforge\'s own makers (not in the Creation Kit): quests, dungeons, houses, towns, furnishing, learning from the game, prefabs.',
   Help: 'What\'s this?, keys, guides and About.'};
 
 function wtHide(){ if (WT.card) WT.card.classList.remove('on'); WT.at = null; }

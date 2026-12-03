@@ -1,4 +1,4 @@
-// ---------- Gameplay (Tools › Gameplay ›): skills and perks, magic, arms and armour ----------
+// ---------- Gameplay (the Gameplay menu ›): skills and perks, magic, arms and armour ----------
 // The owner, 30 Nov 2026: perks, skill trees, spells, shouts, weapons and armour were all editable, but only through
 // the Object Window's kind picker: "nobody can find that". Three panels, floated over the Render Window when first
 // opened (then moved, docked, closed, resized like any panel), each also on right-click › Tools and in its search:
@@ -443,7 +443,7 @@ function armsOpen(){ gpOpen('arms', 1000, 620); }
   };
 }
 
-// ======================= reaching them: Tools › Gameplay ›, right-click › Tools (and its search) =======================
+// ======================= reaching them: the Gameplay menu ›, right-click › Tools (and its search) =======================
 const GP_MENU = [
   {label: 'Skills and perks…', run: () => skillsOpen()},
   {label: 'Magic…', run: () => magicOpen()},
@@ -451,7 +451,7 @@ const GP_MENU = [
 ];
 {
   const world = MENUS.find(m => m[0] === 'World')[1];
-  world.push({label: 'Gameplay', sub: () => GP_MENU});        // (menus.js moves it into Tools: MENU_TOOLS)
+  world.push({label: 'Gameplay', sub: () => GP_MENU});        // (menus.js lays its entries into Character and Gameplay: MENU_PLAN)
   const _entries = viewEntries;
   viewEntries = function(key, point){
     const E = _entries(key, point);

@@ -1,5 +1,5 @@
 // ---------- Papyrus scripts (scripts.py): the list, an editor, compiling with the Creation Kit's compiler ----------
-// A panel of its own (World › Scripts). The list shows yours first, then SKSE's and the game's (read straight out of
+// A panel of its own (Gameplay › Scripts). The list shows yours first, then SKSE's and the game's (read straight out of
 // Scripts.zip until its sources are unpacked, which is asked for once, as the CK does). Open one to edit it: Ctrl+S
 // saves the source into Data\Source\Scripts, F7 saves and compiles into Data\Scripts (through MO2: the plugin's mod
 // folder, SC.dest); an error's line is a click away.
@@ -165,7 +165,7 @@ async function scCompile(){
   else toast(SC.errors.length + ' error' + (SC.errors.length > 1 ? 's' : '') + ': click one to go to its line');
 }
 
-// World › Scripts (Ctrl+Shift+P); right-click anywhere in the view has it under Tools
+// Gameplay › Scripts (Ctrl+Shift+P); right-click anywhere in the view has it under Tools
 {
   const _entries = viewEntries;
   viewEntries = function(key, point){

@@ -366,7 +366,7 @@ class Agent:
         r = self.srv.navmesh_generate({'cell': self._place(place), 'around': bool(around)})
         if r.get('preview'):
             raise ValueError((r.get('why') or 'Those cells have the game\'s own navmesh.') +
-                             ' Replacing it is the user\'s call: World > Generate navmesh in Skyforge asks them.')
+                             ' Replacing it is the user\'s call: NavMesh > Generate navmesh in Skyforge asks them.')
         return {'cells': [v['cell'] for v in r['navmeshes']], 'stats': r['stats'], 'unsaved': r.get('edits')}
 
     def x_list_scripts(self, query=''):

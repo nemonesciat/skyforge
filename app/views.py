@@ -351,7 +351,7 @@ def _columns(tops, start, T, x0, y0):
 
 
 def views_list():
-    """World › Dialogue views: the quests that have dialogue, with how many topics and saved views."""
+    """Character › Dialogue views: the quests that have dialogue, with how many topics and saved views."""
     GD, ED = S.GD, S.ED
     out = []
     for q, got in _quest_index().items():

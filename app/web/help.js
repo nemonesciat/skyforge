@@ -11,7 +11,7 @@ const GUIDES = [
   ['scripting', 'Scripting and automation', 'keyboard'],
 ];
 const TIPS = [
-  'Edit › Dialogue library: every line in the game, by who says it, with its voice to hear or export.',
+  'Character › Dialogue library: every line in the game, by who says it, with its voice to hear or export.',
   'Right-click anything: everything that applies to it is there, with a search box.',
   'F4 shows every thing’s collision: what the player actually bumps into.',
   'Building at an angle? Right-click a piece › Snap to this one, and the grid turns to match it.',

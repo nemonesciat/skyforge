@@ -194,7 +194,7 @@ import merchants  # noqa: E402  (right-click a person › Merchant…: bound bef
 import faceserve  # noqa: E402
 faceserve.bind(sys.modules[__name__])      # (faceserve.py: the Face window, sculpting, face presets)
 import gameplay  # noqa: E402
-gameplay.bind(sys.modules[__name__])       # (gameplay.py: Tools › Gameplay: skills, magic, arms and armour)
+gameplay.bind(sys.modules[__name__])       # (gameplay.py: the Gameplay menu: skills, magic, arms and armour)
 # The Object Window's tree, as the Creation Kit groups records (a subset to start with)
 OBJECT_TREE = [
     ('Actors', [('Actor', 'NPC_'), ('Class', 'CLAS'), ('Faction', 'FACT'), ('Race', 'RACE'), ('Package', 'PACK'),

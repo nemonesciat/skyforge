@@ -617,7 +617,7 @@ def check_plugin(gd, pf, name, self_index=None, keys=None, light=None, progress=
                 for nm, lst in no_script.values() for c, path in lst]
         out.append(_finding('look', 'scripts', 'Scripts that aren\'t there', '%s attached here %s no compiled '
                             '.pex in the game\'s files: nothing runs, and the game logs an error each time. Compile '
-                            'it (View › Scripts), or ship it with the mod.'
+                            'it (Gameplay › Scripts), or ship it with the mod.'
                             % (_plural(len(no_script), 'script'), 'has' if len(no_script) == 1 else 'have'), rows))
     if no_prop:
         out.append(_finding('info', 'scripts', 'Properties the script hasn\'t got', 'Set on the record, but the '

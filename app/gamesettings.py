@@ -2,7 +2,7 @@
 Edition), and the settings files of SKSE plugins that change how the game's program works (SSE Engine Fixes'
 EngineFixes.toml, SSE Display Tweaks' SSEDisplayTweaks.ini) when they're installed; read and changed in place.
 
-The page (web/gamesettings.js, Edit › Skyrim settings) works like Morrowind Workshop's OpenMW settings: Popular, All
+The page (web/gamesettings.js, File › Skyrim settings) works like Morrowind Workshop's OpenMW settings: Popular, All
 settings and Changed, a search over names and what they do, one row a setting with the file it's in, what it does
 written out, the right control, "changed" and a way back to the default.
 

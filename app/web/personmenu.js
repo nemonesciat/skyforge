@@ -35,10 +35,10 @@ function personGroup(E, key){
   E.splice(0, E.length, ...rest, ...mine);
   return E;
 }
-// (Tools › Merchant… for the person selected: the sheet's tab too, not a card of its own)
+// (Character › Merchant… for the person selected: the sheet's tab too, not a card of its own)
 addEventListener('load', () => setTimeout(() => {
-  const t = MENUS.find(m => m[0] === 'Tools');
-  const it = t && t[1].find(x => x && x.label === 'Merchant…');
+  // (wherever menus.js put it: the Character menu)
+  const it = MENUS.map(m => m[1]).flat().find(x => x && x.label === 'Merchant…');
   if (it) it.run = () => {
     const one = W.sel.length === 1 ? W.sel[0].userData.thing : null;
     if (one && (one.actor || one.type === 'NPC_')) return personSheet(one.key, 'merchant');

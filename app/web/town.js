@@ -5,7 +5,7 @@
 // dialog: settings left, Preview draws the plan on the right, Another layout tries the next; Make lays it on as one
 // Undo with an interior behind every building that has one in the game (its look and walls copied, the door linked
 // both ways, furnished by Furnish this room), and optionally a navmesh.
-// Populate (World › Populate…, right-click › Tools, Ctrl+Shift+H): a town of your own, a house, an inn or a New dungeon
+// Populate (Character › Populate…, right-click › Tools, Ctrl+Shift+H): a town of your own, a house, an inn or a New dungeon
 // gets its people as the game has them: households with jobs, homes and owned beds, a day of sleeping, eating and
 // work from the game's own packages, a town and crime faction; a dungeon its style's leveled enemies and a boss.
 const TOWN = {last: null, open: null, set: JSON.parse(localStorage.getItem('skyforge-town') || '{}')};

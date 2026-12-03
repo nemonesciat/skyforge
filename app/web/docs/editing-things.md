@@ -63,7 +63,7 @@
   over from the engine Fallout shared and change nothing in the game.
 - **Furniture markers**: each of the mesh's furniture markers, in order: what it's for (sit, lie down, lean), the
   sides it's entered from, the sides switched off, and a keyword. Which markers are on is the Flags' *Marker N* ticks.
-- **Edit › Default objects…** (the Creation Kit's Gameplay › Default Objects): the game's default slots (gold,
+- **Gameplay › Default objects…** (the Creation Kit's Gameplay › Default Objects): the game's default slots (gold,
   lockpick, the player's faction, music, the werewolf spell…), merged over your load order as the game merges them,
   each saying which file set it. Change one and only that slot is yours; a filter at the top finds a slot.
 - **Magic effects' sounds**: one row a moment (sheathe / draw, charge, ready, release, concentration loop, on hit)
@@ -123,7 +123,7 @@ words as they appear (case doesn't matter); join parts with **+** when each must
 (`bleak + falls`). Narrow it to one kind, click a row to open its record, right-click it for its topic, quest and who
 says it. Unsaved changes count: a renamed sword is found by its new name.
 
-**Edit › Dialogue library…** is the same window's **Dialogue** tab: only lines, with who says them, what the player
+**Character › Dialogue library…** is the same window's **Dialogue** tab: only lines, with who says them, what the player
 said before, and the quest. Narrow it by **who says it** (the lines kept for them by name, or everything their voice
 type says too: most of a person's lines come from their voice type), by **voice** and by **quest**. A line's ▶ plays
 the game's own recording; **⋯** exports its voice file (.fuz), plays it in another voice type, gives it a voice of

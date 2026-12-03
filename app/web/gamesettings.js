@@ -1,5 +1,5 @@
 // ---------- Skyrim settings: Skyrim.ini, SkyrimPrefs.ini, SkyrimCustom.ini and SKSE plugins' settings (gamesettings.py) ----------
-// Edit > Skyrim settings, after Morrowind Workshop's OpenMW settings (the owner liked it): Popular / All settings /
+// File > Skyrim settings, after Morrowind Workshop's OpenMW settings (the owner liked it): Popular / All settings /
 // Changed and a search over names and what they do; one row a setting: its name, the file and [section] it's in, what
 // it does written under it, the right control, "changed", and ↺ back to the game's default. A window: moves by its
 // title, resizes from its corner, closes (× or Esc), comes back where it was, never taller than the page. Save writes

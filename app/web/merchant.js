@@ -5,7 +5,7 @@
 // (general goods, blacksmith, apothecary, inn…), each filled in from one of its vendors, and the one that fits the
 // person (their job, class, the place's owners and kind, the workbench near) is picked first. One of the game's
 // vendors shows (and changes) their own setup. Make / Apply is one Undo. Also: the Object Window's right-click on a
-// character, Tools › Merchant… for the person selected.
+// character, Character › Merchant… for the person selected.
 ICONS.coin = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7v10 M15 9.5c0-1.4-1.3-2-3-2s-3 .8-3 2 1.3 1.8 3 2.2 3 1 3 2.3-1.3 2-3 2-3-.7-3-2';
 const MER = {on: false, key: null, card: null, f: null, busy: false, like: '', box: null};
 // (where the card draws: its own window, or the character sheet's Merchant tab (MER.box, set by the tab))
@@ -209,7 +209,7 @@ async function merMake(){
     if (S.kind === 'NPC_') E.splice(2, 0, {label: 'Merchant…', icon: 'coin', quick: true, run: () => merchantOpen(key)});
     return E;
   };
-  // (Tools › Merchant…: the person selected)
+  // (Character › Merchant…: the person selected)
   const run = () => {
     const one = W.sel.length === 1 ? W.sel[0].userData.thing : null;
     if (one && (one.actor || one.type === 'NPC_')) return merchantOpen(one.key);
@@ -225,15 +225,7 @@ async function merMake(){
   }
   const item = {label: 'Merchant…', run};
   tools[1].push(item);
-  // (last in Tools, after a line, once menus.js has sorted the bar on 'load')
-  addEventListener('load', () => setTimeout(() => {
-    const t = MENUS.find(m => m[0] === 'Tools'); if (!t) return;
-    const i = t[1].indexOf(item); if (i < 0) return;
-    t[1].splice(i, 1);
-    if (t[1].length && !t[1][t[1].length - 1].sep) t[1].push(sep);
-    t[1].push(item);
-    if (typeof menusRedraw === 'function') menusRedraw();
-  }, 0));
+  // (menus.js puts it in the Character menu: MENU_PLAN)
   addEventListener('keydown', e => {
     if (e.key === 'Escape' && MER.on && $('merch') && $('merch').contains(document.activeElement) && !document.querySelector('.pick-pop, .dlg-back')) merchantClose();
   });

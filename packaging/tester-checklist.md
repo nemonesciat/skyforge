@@ -10,7 +10,7 @@ First, every PC: tell us your **Windows version**, **screen size and scaling** (
 ## Your Documents folder is in OneDrive (or on another drive)
 
 Check: File Explorer › Documents › right-click › Properties: does the location say OneDrive or another drive?
-1. Edit › Skyrim settings: are your own settings there (your resolution, not blanks)?
+1. File › Skyrim settings: are your own settings there (your resolution, not blanks)?
 2. Play here once: does the game start where you chose?
 
 ## GOG, Epic or Game Pass copy
@@ -43,7 +43,7 @@ Check: File Explorer › Documents › right-click › Properties: does the loca
 
 ## No Creation Kit installed
 
-1. View › Scripts, open a script, Compile: does it say the Creation Kit is needed (not an error)?
+1. Gameplay › Scripts, open a script, Compile: does it say the Creation Kit is needed (not an error)?
 2. A line's voice in the Dialogue card: does it say lip sync needs the Creation Kit?
 
 ## A small or very large screen (1366x768 laptop, 4K at 200%)
@@ -55,7 +55,7 @@ Check: File Explorer › Documents › right-click › Properties: does the loca
 ## An antivirus other than Windows Security, or Controlled folder access on
 
 1. Does Skyforge start? (Some antiviruses stop a new program the first time.)
-2. Save, File › Load order… › Save, Edit › Skyrim settings › Save: any "wouldn't let Skyforge write" message?
+2. Save, File › Load order… › Save, File › Skyrim settings › Save: any "wouldn't let Skyforge write" message?
 
 ## Portable copy unzipped into Program Files
 

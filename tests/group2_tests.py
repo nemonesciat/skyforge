@@ -365,6 +365,10 @@ def test_find_text_and_dialogue_library():
         by_vt = textserve.find_text({'dialogue': '1', 'vt': 'FemaleEvenToned', 'q': 'my thane'})
 
         assert by_vt['total'] >= also['total'] - 2
+        table, tname = textserve.export_dialogue({'speaker': lydia, 'also': '1', 'vt': 'FemaleEvenToned', 'q': 'my thane'})
+        rows = table.decode('utf-8-sig').strip().split(chr(13) + chr(10))
+        assert rows[0].startswith('Voice type') and len(rows) - 1 >= also['total'] and tname.endswith('.txt'), (len(rows), tname)
+        assert all(r.split(chr(9))[1].lower().endswith('.fuz') for r in rows[1:]), rows[1]
         line = got['rows'][0]
         data, name = textserve.voice_export({'info': line['key'], 'n': line['n'] or 1, 'vt': line['vts'][0]})
         assert len(data) > 1000 and name.endswith(('.fuz', '.xwm', '.wav')), name

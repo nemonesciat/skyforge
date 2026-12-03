@@ -1590,6 +1590,13 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(textserve.GET[u.path](q))
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path == '/api/findtext/export':
+                    try:
+                        data, fname = textserve.export_dialogue(q)
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
+                    return self.send(data, 'text/tab-separated-values; charset=utf-8', headers={'X-File-Name': fname,
+                                     'Content-Disposition': 'attachment; filename="%s"' % fname})
                 if u.path == '/api/voice/file':
                     try:
                         got = textserve.voice_export(q)

@@ -126,7 +126,9 @@ said before, and the quest. Narrow it by **who says it** (the lines kept for the
 type says too: most of a person's lines come from their voice type), by **voice** and by **quest**. A line's ▶ plays
 the game's own recording; **⋯** exports its voice file (.fuz), plays it in another voice type, gives it a voice of
 your own (a recording or Windows' voice, saved at the game's own path), or shows its file names. Switch **They say** to
-**The player says** for every topic and prompt the player speaks (the Creation Kit's Edit Player Dialogue).
+**The player says** for every topic and prompt the player speaks (the Creation Kit's Edit Player Dialogue). **Export**
+writes every line the filters find as a table for voice actors (voice type, file, quest, topic, what the player said,
+the line, emotion, notes), as the Creation Kit's Export Dialogue does; it opens in a spreadsheet.
 
 ## Seeing more
 

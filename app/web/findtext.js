@@ -46,7 +46,8 @@ function ftDraw(){
         `<option value="0" ${FT.also ? '' : 'selected'}>Kept for them</option><option value="1" ${FT.also ? 'selected' : ''}>With their voice${FT.speakerVt ? ' (' + esc(FT.speakerVt) + ')' : ''}</option></select>` : '') +
       `<select class="ft-vt" title="Only lines with this voice type">${['<option value="">Any voice</option>'].concat((FT.vts || []).map(v => `<option ${v === FT.vt ? 'selected' : ''}>${esc(v)}</option>`)).join('')}</select>` +
       `<button class="ft-pick" data-p="quest" title="Only lines of this quest's topics">${icon('file')}${FT.quest ? nm(FT.quest) : 'Any quest'}</button>` +
-      (FT.quest ? `<button class="ib" data-x="quest" title="Any quest">${icon('x')}</button>` : '') + `</div>` : '') +
+      (FT.quest ? `<button class="ib" data-x="quest" title="Any quest">${icon('x')}</button>` : '') +
+      `<button class="ft-exp" title="Every line these filters find, as the Creation Kit's Export Dialogue writes them for voice actors: a table (voice type, file, quest, topic, what the player said, the line, emotion, notes) that opens in a spreadsheet">${icon('save')}Export</button></div>` : '') +
     `<div class="ft-n"></div><div class="ft-list"></div>`;
   for (const b of ftBox.querySelectorAll('[data-t]')) b.onclick = () => { FT.tab = b.dataset.t; ftDraw(); ftBox.querySelector('.ft-q').focus(); };
   const q = ftBox.querySelector('.ft-q');
@@ -55,6 +56,7 @@ function ftDraw(){
   q.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter'){ clearTimeout(timer); FT.q = q.value; ftSearch(); } };
   const k = ftBox.querySelector('.ft-kind'); if (k) k.onchange = () => { FT.kind = k.value; ftSearch(); };
   const v = ftBox.querySelector('.ft-vt'); if (v) v.onchange = () => { FT.vt = v.value; ftSearch(); };
+  const ex = ftBox.querySelector('.ft-exp'); if (ex) ex.onclick = () => pressing(ex, ftExportLines);
   const ws = ftBox.querySelector('.ft-who-says'); if (ws) ws.onchange = () => { FT.player = ws.value === '1'; ftSearch(); };
   const al = ftBox.querySelector('.ft-also'); if (al) al.onchange = () => { FT.also = al.value === '1'; ftSearch(); };
   for (const b of ftBox.querySelectorAll('[data-p]')) b.onclick = async () => {
@@ -96,6 +98,22 @@ async function ftSearch(){
   }
 }
 
+// (Export: the lines the filters find, all of them, as a tab-separated table for voice actors)
+async function ftExportLines(){
+  if (FT.player) return toast('Export takes what people say: switch back to They say');
+  if (!FT.q && !FT.speaker && !FT.quest && !FT.vt) return toast('Choose who says them, a voice, a quest or words first: the whole game is 40,000 lines');
+  const p = new URLSearchParams({q: FT.q});
+  if (FT.speaker){ p.set('speaker', FT.speaker.key); if (FT.also) p.set('also', '1'); }
+  if (FT.vt) p.set('vt', FT.vt); if (FT.quest) p.set('quest', FT.quest.key);
+  const res = await fetch('/api/findtext/export?' + p);
+  if (!res.ok){ const j = await res.json().catch(() => null); return fail((j && j.error) || 'It couldn’t be exported'); }
+  const name = res.headers.get('X-File-Name') || 'Dialogue.txt';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await res.blob()); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('Saved ' + name + ' (your browser’s downloads): opens in a spreadsheet', 'ok');
+}
 function ftMark(text){
   // (what was looked for, marked in the text; the rest as it is)
   const parts = [...(FT.q.match(/"([^"]+)"/g) || []).map(x => x.slice(1, -1)), ...FT.q.replace(/"[^"]*"/g, ' ').split('+')]

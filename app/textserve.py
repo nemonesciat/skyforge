@@ -172,7 +172,7 @@ def find_text(q):
     if dialogue:
         kinds = {'INFO', 'DIAL'} if player else {'INFO'}
     speaker, vt, quest = q.get('speaker') or '', (q.get('vt') or '').lower(), q.get('quest') or ''
-    limit = min(int(q.get('limit') or LIMIT), 2000)
+    limit = min(int(q.get('limit') or LIMIT), 10 ** 6 if q.get('_all') else 2000)
     if not (parts or speaker or vt or quest):
         return {'state': 'ready', 'rows': [], 'more': False, 'total': 0, 'note': 'Type words to look for' + (', or choose who says it' if dialogue else '')}
     gd = S.GD
@@ -337,6 +337,58 @@ def voice_export(q):
         return None
     data, ext = got
     return data, stem.split('\\')[-1] + '.' + ext
+
+
+EMOTIONS = ('Neutral', 'Anger', 'Disgust', 'Fear', 'Sad', 'Happy', 'Surprise', 'Puzzled')
+
+
+def export_dialogue(q):
+    """The Dialogue library's lines as the CK's Export Dialogue writes them for voice actors: one row a line and voice
+    type, tab-separated (opens in a spreadsheet): voice type, the voice file's path, plugin, quest, topic, form ID,
+    response number, what the player said, the line, emotion and how strongly, notes. Same filters as the search,
+    every match (not the first 400). (bytes, file name)."""
+    got = find_text(dict(q, dialogue='1', player='', _all='1', limit=str(10 ** 6)))
+    if got.get('state') != 'ready':
+        raise ValueError('Still reading the load order’s text: try again in a moment.')
+    gd = S.GD
+    want_vt = (q.get('vt') or '').lower()
+    cols = ['Voice type', 'File', 'Plugin', 'Quest', 'Topic', 'Form ID', 'Response', 'Player says', 'Line', 'Emotion',
+            'Value', 'Notes']
+    TAB, NL = chr(9), chr(13) + chr(10)
+    out = [TAB.join(cols)]
+    clean = lambda v: ' '.join(str(v).split())
+    for r in got['rows']:
+        if r['field'] != 'NAM1':
+            continue
+        fid = None if r['key'].startswith('+R') else gd.from_key(r['key'])
+        emo = val = ''
+        notes = ''
+        if fid is not None:
+            i, rec = gd.forms[fid]
+            trdt = [b for t, b in tes4.iter_subrecords(gd.plugins[i].data(rec)) if t in ('TRDT', 'NAM2')]
+            k = 0
+            for t, b in ((t, b) for t, b in tes4.iter_subrecords(gd.plugins[i].data(rec)) if t in ('TRDT', 'NAM2')):
+                if t == 'TRDT':
+                    k += 1
+                    if k == (r['n'] or 1) and len(b) >= 8:
+                        e, v = struct.unpack_from('<II', b, 0)
+                        emo, val = (EMOTIONS[e] if e < len(EMOTIONS) else e), v
+                elif k == (r['n'] or 1):
+                    notes = b.rstrip(bytes(1)).decode('cp1252', 'replace')
+        files = voice.game_line_files(gd, fid) if fid is not None else {}
+        by = files.get(r['n'] or 1) or files.get(1) or {}
+        vts = [(vt, p) for vt, p in sorted(by.items()) if not want_vt or vt.lower() == want_vt]
+        topic = gd.edid(gd.from_key(r['topic'])) if r.get('topic') else ''
+        quest = gd.edid(gd.from_key(r['quest'])) if r.get('quest') else ''
+        plugin = S.fname(fid >> 24) if fid is not None else (S.ACTIVE or S.NEW_NAME or '')
+        for vt, path in vts or [('', '')]:
+            out.append(TAB.join(clean(x) for x in (vt, path + '.fuz' if path else '', plugin, quest, topic,
+                                                      r['key'].split(':')[-1], r['n'] or 1, r.get('prompt', ''), r['text'],
+                                                      emo, val, notes)))
+    bits = [gd.edid(gd.from_key(q['speaker'])) if q.get('speaker') else '', q.get('vt') or '',
+            gd.edid(gd.from_key(q['quest'])) if q.get('quest') else '', q.get('q') or '']
+    name = '-'.join(['Dialogue'] + [re.sub(r'[^A-Za-z0-9_]+', '', b)[:30] for b in bits if b]) + '.txt'
+    return (chr(0xFEFF) + NL.join(out) + NL).encode('utf-8'), name
 
 
 GET = {'/api/findtext': find_text, '/api/findtext/vts': voice_types_list}

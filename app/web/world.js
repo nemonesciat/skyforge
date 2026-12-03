@@ -58,7 +58,7 @@ function ddsTexture(buf){
 }
 function texture(path, urgent){
   if (W.tex[path]){ if (urgent) hurry('t:' + path); return W.tex[path]; }
-  W.tex[path] = asset('t:' + path, priority => fetch('/api/file?path=' + encodeURIComponent(path), {priority})
+  W.tex[path] = asset('t:' + path, priority => fetch('/api/file?path=' + encodeURIComponent(path) + (W.fresh ? '&r=' + W.fresh : ''), {priority})
     .then(r => r.ok ? r.arrayBuffer() : null).then(buf => {
       const tex = buf && ddsTexture(buf);
       if (!tex) return null;
@@ -115,7 +115,7 @@ function material(tex, alpha, double, shaded, glow, tint, urgent){
 function askMesh(path, tries, urgent){
   // (&f: the mesh reply's form; raised when what the server sends changes, so the browser's 10-minute copies of the
   // old one aren't used: 2 = no NaN / Infinity, 1 Dec 2026, when a NaN in a mesh hid Whiterun's guard house)
-  return asset('m:' + path, priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&f=2&path=' + encodeURIComponent(path), priority), urgent).catch(e => {
+  return asset('m:' + path, priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&f=2' + (W.fresh ? '&r=' + W.fresh : '') + '&path=' + encodeURIComponent(path), priority), urgent).catch(e => {
     if (tries <= 1) throw e;
     return new Promise(r => setTimeout(r, 400)).then(() => askMesh(path, tries - 1, urgent));
   });

@@ -119,7 +119,7 @@ import viewserve  # noqa: E402
 viewserve.bind(sys.modules[__name__])
 from viewserve import (  # noqa: E402,F401
     is_marker, light_of, thing, _meshless_marker, new_thing, _base_fid, drawable, cell_things, cell_block, cell,
-    mesh, collision, model_bytes, _edited_model, mesh_find, model_import, actor_now, _asset_lock, asset_answer, texture_file)
+    mesh, collision, model_bytes, _edited_model, mesh_find, model_import, actor_now, _asset_lock, asset_answer, texture_file, sky_here, view_refresh, grass_of)
 import placeserve  # noqa: E402
 placeserve.bind(sys.modules[__name__])
 from placeserve import (  # noqa: E402,F401
@@ -1750,6 +1750,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(cell_props(q['id']))
                 if u.path == '/api/world/props':
                     return self.send(world_props(q['id']))
+                if u.path == '/api/grass':
+                    return self.send(grass_of([k for k in q.get('ltex', '').split(';') if k]))
+                if u.path == '/api/sky':
+                    return self.send(sky_here(q['world'], q.get('x', 0), q.get('y', 0)))
                 if u.path == '/api/cellinfo':
                     return self.send(place_info(q['id']))
                 if u.path == '/api/landtex':
@@ -2003,6 +2007,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send({'error': str(e)}, code=400)
                     keep_recovery()
                     return self.send(got)
+                if u.path == '/api/view/refresh':     # (View › Refresh: meshes read again; nothing changes)
+                    return self.send(view_refresh())
                 if u.path in checkmod.POST:          # (reads only: nothing changes)
                     return self.send(checkmod.POST[u.path](body))
                 if u.path in changing:

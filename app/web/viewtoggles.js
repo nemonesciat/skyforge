@@ -2,13 +2,33 @@
 // shapes as the game has them, from /api/collision, the same reading Run Havok Sim uses: pink where it never moves,
 // orange where it can), light radius (a wire sphere a light's reach), wireframe, and fog / land / water / placed
 // things on and off. View › Show and right-click › View; what's on is remembered.
-const VT = Object.assign({collision: false, radius: false, wire: false, fog: true, land: true, water: true, things: true},
+const VT = Object.assign({collision: false, radius: false, wire: false, fog: true, land: true, water: true, things: true, trees: true, cellOnly: false, grass: false},
   JSON.parse(localStorage.getItem('skyforge-view-toggles') || '{}'));
 const VT_FIXED = new T.LineBasicMaterial({color: 0xff5fd2, transparent: true, opacity: 0.9, depthTest: true});
 const VT_MOVES = new T.LineBasicMaterial({color: 0xffa040, transparent: true, opacity: 0.9, depthTest: true});
 const VT_LIGHT = new T.LineBasicMaterial({color: 0xffe08a, transparent: true, opacity: 0.55});
 const VT_REACH = 9000;                  // (collision drawn for things within this of the camera: the CK's loaded cells)
-function vtSave(){ const {collision, radius, wire, fog, land, water, things} = VT; localStorage.setItem('skyforge-view-toggles', JSON.stringify({collision, radius, wire, fog, land, water, things})); }
+function vtSave(){ const {collision, radius, wire, fog, land, water, things, trees, cellOnly, grass} = VT; localStorage.setItem('skyforge-view-toggles', JSON.stringify({collision, radius, wire, fog, land, water, things, trees, cellOnly, grass})); }
+// (Current cell only, the CK's: outside, only the cell under the camera's things and ground; the keys of its things,
+// made again when the cell or its things change)
+function vtHereKeys(){
+  if (typeof OUT === 'undefined' || !OUT.world || !OUT.here) return null;
+  const c = [...OUT.cells.values()].find(c => c.data && c.data.cell === OUT.here);
+  if (!c) return null;
+  const stamp = OUT.here + '|' + c.keys.length;
+  if (VT._hereStamp !== stamp){ VT._hereStamp = stamp; VT._here = new Set(c.keys); }
+  return VT._here;
+}
+// (Trees, the CK's: SpeedTree trees (and TREE records with a mesh) shown or not)
+{
+  const _visible = thingVisible;
+  thingVisible = function(t){
+    if (!_visible(t)) return false;
+    if (!VT.trees && (t.tree || t.type === 'TREE')) return false;
+    if (VT.cellOnly && W.outdoors){ const here = vtHereKeys(); if (here && !here.has(t.key)) return false; }
+    return true;
+  };
+}
 
 // ---------- collision ----------
 // (a convex hull's faces from its points: every plane through three points with all the rest on one side; the game's
@@ -116,7 +136,7 @@ function vtApply(){
     if (o.isMesh && o.material){
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) if ('wireframe' in m) m.wireframe = VT.wire;
     }
-    if (o.userData && o.userData.land) o.visible = VT.land;
+    if (o.userData && o.userData.land) o.visible = VT.land && !(VT.cellOnly && o.userData.cell && o.userData.cell.data && OUT.here && o.userData.cell.data.cell !== OUT.here);
   });
   if (typeof WATER_MAT !== 'undefined') WATER_MAT.visible = VT.water;
   if (W.scene.fog || VT._fog){
@@ -128,15 +148,20 @@ function vtApply(){
 function vtToggle(k){
   VT[k] = !VT[k]; vtSave();
   vtApply();
+  if (k === 'trees' || k === 'cellOnly'){ VT._hereStamp = null; restyle(); }
+  if (k === 'cellOnly' && VT.cellOnly && !W.outdoors) toast('Current cell only works outside: inside, the place is one cell already', 'info', 4000);
   if (k === 'collision') vtCollision();
   if (k === 'radius') vtRadius();
-  const words = {collision: 'Collision geometry', radius: 'Light radius', wire: 'Wireframe', fog: 'Fog', land: 'Land', water: 'Water', things: 'Placed things'};
-  toast(words[k] + (VT[k] ? ' shown' : ' hidden'));
+  const words = {collision: 'Collision geometry', radius: 'Light radius', wire: 'Wireframe', fog: 'Fog', land: 'Land', water: 'Water', things: 'Placed things', trees: 'Trees', cellOnly: 'Current cell only', grass: 'Grass'};
+  if (k === 'grass' && VT.grass) toast(W.outdoors ? 'Grass: growing on the cells round you from their textures' : 'Grass grows outside, from the ground textures', 'info', 4000);
+  else if (k === 'cellOnly') toast(VT.cellOnly ? 'Current cell only: the other cells hidden' : 'Every cell round you shown');
+  else toast(words[k] + (VT[k] ? ' shown' : ' hidden'));
 }
 {
   const view = MENUS.find(m => m[0] === 'View')[1];
   for (const [k, l, key] of [['collision', 'Collision geometry', 'F4'], ['radius', 'Light radius'], ['wire', 'Wireframe'],
-                              ['fog', 'Fog'], ['land', 'Land'], ['water', 'Water'], ['things', 'Placed things']])
+                              ['fog', 'Fog'], ['land', 'Land'], ['water', 'Water'], ['things', 'Placed things'], ['trees', 'Trees'], ['grass', 'Grass'],
+                              ['cellOnly', 'Current cell only']])
     view.push({label: l, key, checked: () => !!VT[k], run: () => vtToggle(k)});
   addEventListener('keydown', e => { if (e.key === 'F4' && !e.ctrlKey && !e.altKey && !typing(e)){ e.preventDefault(); vtToggle('collision'); } });
   const _entries = viewEntries;
@@ -151,5 +176,7 @@ function vtToggle(k){
   const _open = openCellView;
   openCellView = async function(){ const r = await _open.apply(this, arguments); setTimeout(() => { vtApply(); vtCollision(); vtRadius(); }, 1500); return r; };
   // (outside, things and ground stream in as the camera moves: kept up every few seconds while any of these is on)
-  setInterval(() => { if (VT.wire || !VT.land || !VT.things) vtApply(); if (VT.collision) vtCollision(); if (VT.radius) vtRadius(); }, 5000);
+  // (Current cell only: the camera crossed into another cell, or its things came in)
+  setInterval(() => { if (VT.cellOnly && W.outdoors){ const was = VT._hereStamp; vtHereKeys(); if (VT._hereStamp !== was){ restyle(); vtApply(); } } }, 700);
+  setInterval(() => { if (VT.wire || !VT.land || !VT.things || VT.cellOnly) vtApply(); if (VT.collision) vtCollision(); if (VT.radius) vtRadius(); }, 5000);
 }

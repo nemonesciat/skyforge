@@ -51,6 +51,7 @@ from flow_tests import *           # noqa: E402,F401,F403  (the quest flow: step
 from changes_tests import *        # noqa: E402,F401,F403  (Changes over time)
 from refflags_tests import *       # noqa: E402,F401,F403  (the Reference window's flags)
 from group2_tests import *         # noqa: E402,F401,F403  (CK parity: record windows)
+from view_tests import *           # noqa: E402,F401,F403  (CK parity: the View menu)
 
 GD = None
 

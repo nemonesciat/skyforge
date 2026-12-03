@@ -120,7 +120,9 @@ function wtShow(html, x, y){
 }
 const WT_PANELS = {cellcard: 'The open cell\'s properties: lighting, water, sound, owner, flags.',
   worldcard: 'The worldspace\'s properties: parent, climate, water, map, bounds, flags.',
-  sheet: 'A character, race or perk sheet: the record\'s fields by tab.'};
+  sheet: 'A character, race or perk sheet: the record\'s fields by tab.',
+  sky: 'The time of day, the weather (of those the region under the camera can have) and Sky / Bright light on or off. Outside only, but for Bright light.',
+  minimap: 'A small map that follows the camera, north up. Click: go there · Wheel: zoom · Double-click: zoom back.'};
 const WT_MENUS = {File: 'The plugin: loading, saving, checking and sharing it, its tools, and Preferences. As the Creation Kit\'s File menu.',
   Edit: 'Undo, cut, copy and paste, searching, new and changed records. As the Creation Kit\'s Edit menu.',
   View: 'Panels, what the Render Window draws, the camera, snapping, layout and colours. As the Creation Kit\'s View menu.',

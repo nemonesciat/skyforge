@@ -1160,7 +1160,7 @@ addEventListener('load', () => { W.look = HP.look || 1; W.invertY = !!HP.invertY
 
 const KEY_SHEET = [
   ['Getting around', [['Right-drag', 'Look round'], ['W A S D, Q E', 'Fly; double-tap and hold to sprint'], ['Wheel', 'Forward and back'],
-    ['F', 'Focus on the selection'], ['Alt+←', 'Back to the last place'], ['Ctrl+K', 'Open a place by name'], ['Ctrl+M', 'World map'],
+    ['F', 'Focus on the selection'], ['Alt+←', 'Back to the last place'], ['Ctrl+K', 'Open a place by name'], ['Ctrl+M', 'World map'], ['Alt+M', 'Minimap (click to go there)'], ['T / Alt+T', 'Top view / isometric view'],
     ['F11', 'Full view']]],
   ['Selecting and moving', [['Click / Shift / Ctrl', 'Select, add, take away'], ['Drag', 'Box select'], ['1 2 3', 'Move, rotate, scale handles'], ['L', 'Local axes: the handles follow the thing\'s own turn'],
     ['G / R', 'Grab: move or turn with the mouse (X Y Z axis, type a number)'], ['Arrows, PgUp, PgDn', 'Nudge (Shift ×16)'],
@@ -1170,7 +1170,7 @@ const KEY_SHEET = [
   ['The Ground card', [['Drag', 'Brush the ground'], ['Ctrl+drag', 'The other way (lower, untint)'], ['Shift+click', 'Take the texture or colour under the brush'],
     ['[ ]', 'Brush size'], ['U', 'Show / hide the ground here in game'], ['Esc', 'Drop a half-made ramp']]],
   ['Showing', [['H / Shift+H', 'Hide / show hidden things'], ['M', 'Markers (all; by kind: View › Markers, or right-click the button)'],
-    ['F4', 'Collision geometry (light radius, wireframe, fog, land, water: View › Show)']]],
+    ['F4', 'Collision geometry (light radius, wireframe, fog, land, water, trees, grass: View › Show)'], ['K / Shift+K', 'Sky / Sky and time (the hour, the weather)'], ['J', 'Bright light'], ['Alt+F5', 'Refresh: meshes and textures read again']]],
   ['Everything else', [['Right-click', 'Everything for what\'s under the mouse'], ['Shift+F', 'Your favourite right-click entries'],
     ['F5', 'Play here'], ['Shift+F5', 'Play: the game as usual, with your plugin'], ['F1', 'This sheet'], ['Shift+F1', "What's this? (long tips on everything)"], ['Alt+H', 'Run Havok Sim: loose things settle (Esc puts back, Alt+H keeps)']]],
 ];

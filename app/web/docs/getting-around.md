@@ -19,3 +19,16 @@
 - The **Cell View**'s columns sort on a click (again: the other way). It marks the open cell's row; with Preferences ›
   **Cell View follows the Render Window** it also shows that cell's world and scrolls to it as you fly about outside.
 - **F11**: full view, side panels hidden.
+- **T**: the **Top view**, straight down with north up, on what's selected (inside with nothing selected: the whole
+  place); **Alt+T** the **Isometric view** from the south-west. View › Camera has both.
+- **Alt+M** (View › Minimap): a small map that follows the camera, north up. Outside it shows the world's relief,
+  markers and cells; inside the place's pieces from above. **Click** goes there, the **wheel** zooms, a double-click
+  zooms back. Like any panel it docks, floats or pops out into a window of its own (on another screen, say).
+- **K**: the **Sky** outside, as the game shows it there: the weathers come from the region under the camera (else the
+  world's climate) with the game's own colours for its sky, sun, light and fog. **Shift+K** opens **Sky and time**:
+  the hour (the sun and light move with it) and which weather. Inside, a place keeps its own light.
+- **J**: **Bright light**, every place lit evenly all round, to see into dark corners (the Creation Kit's A; A flies here).
+- View › Show: **Trees**, **Grass** (grown from the ground textures round you as the game grows it; off by default) and
+  **Current cell only** (outside: just the cell under the camera).
+- **Alt+F5**: **Refresh**, every mesh and texture read again from the files, for one changed on disk while Skyforge runs
+  (F5 stays Play here).

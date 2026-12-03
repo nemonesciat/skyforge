@@ -366,3 +366,63 @@ def texture_file(path, gd=None):
         raise FileNotFoundError(path)
     w, h, px = got
     return dds.encode(w, h, px)
+
+
+def sky_here(world, x, y):
+    """The sky over a worldspace's cell x, y (sky.py): the climate from World properties as they now are (unsaved
+    changes and worlds of one's own too; a world that uses its parent's climate takes the parent's)."""
+    import sky
+    import worldprops
+    gd = S.GD
+    props = worldprops.current(gd, S.ED, world)
+    clmt = gd.from_key(props['climate']) if props.get('climate') else None
+    if props.get('use_climate') and props.get('parent'):
+        clmt = sky.climate_of(gd, gd.from_key(props['parent']))
+    cell = None if world.startswith('+C') else gd.grid(gd.from_key(world)).get((int(x), int(y)))
+    return sky.sky(gd, clmt, cell, props.get('no_sky'))
+
+
+def view_refresh():
+    """View › Refresh (the Creation Kit's F5 in its Render Window): meshes and collision read again from the files, for
+    a mesh or texture changed on disk while Skyforge runs (the page asks for them again with a new version)."""
+    n = len(S._meshes)
+    S._meshes.clear()
+    S._collisions.clear()
+    assets._MESHES.clear()
+    return {'meshes': n}
+
+
+def grass_of(keys):
+    """View › Show › Grass: the grass each landscape texture grows (LTEX GNAM -> GRAS), as the game does at run time
+    (no GRAS is ever placed: 0 of the game's 950,610 placements). Per texture key [{model, density (% of the spots),
+    min, max (slope in degrees), pos (how far from its spot), height (size varies by this share), flags (2 uniform
+    scale, 4 fit to slope)}]; measured: every GRAS DATA is 32 bytes."""
+    import tes4
+    gd, out, seen = S.GD, {}, {}
+    for k in keys[:200]:
+        try:
+            fid = gd.from_key(k)
+            i, rec = gd.forms[fid]
+        except (KeyError, ValueError):
+            continue
+        got = []
+        for t, b in tes4.iter_subrecords(gd.plugins[i].data(rec)):
+            if t != 'GNAM' or len(b) < 4:
+                continue
+            g = gd.to_global(i, struct.unpack_from('<I', b)[0])
+            if g not in seen:
+                seen[g] = None
+                try:
+                    gi, gr = gd.forms[g]
+                    f = gd.plugins[gi].fields(gr)
+                    d, m = f.get('DATA', b''), f.get('MODL')
+                    if m and len(d) >= 29:
+                        pos, height = struct.unpack_from('<2f', d, 12)
+                        seen[g] = {'key': gd.key(g), 'model': gd.model_path('GRAS', tes4.zstr(m)), 'density': d[0],
+                                   'min': d[1], 'max': d[2], 'pos': round(pos, 2), 'height': round(height, 3), 'flags': d[28]}
+                except (KeyError, struct.error):
+                    pass
+            if seen[g]:
+                got.append(seen[g])
+        out[k] = got
+    return out

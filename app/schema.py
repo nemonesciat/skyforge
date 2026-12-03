@@ -483,6 +483,83 @@ SHOW['PERK'] = [
 ]
 
 
+# ---------- destructible object data (DEST, then stages DSTD [DMDL DMDT DMDS] DSTF): the CK's Destructible window ----------
+# xEdit's wbDEST (dev-4.1.6): DEST health i32, stage count u8, VATS targetable u8, 2 unknown; DSTD health % u8, index u8,
+# model damage stage u8, flags u8 (1 cap damage, 2 disable, 4 destroy, 8 ignore external damage), self damage a second
+# i32, explosion, debris, debris count i32 (20 bytes); DMDL a damaged model with its data; DSTF ends a stage.
+DEST_TAGS = ('DEST', 'DSTD', 'DMDL', 'DMDT', 'DMDS', 'DSTF')
+DEST_FLAGS = {1: 'Cap damage', 2: 'Disable', 4: 'Destroy', 8: 'Ignore external damage'}
+
+
+def _dest_block(fields):
+    """(start, end, DEST bytes or None, [stage fields]) of a record's destruction block."""
+    start = next((n for n, (t, _b) in enumerate(fields) if t == 'DEST'), None)
+    if start is None:
+        return None, None, None, []
+    end, stages, cur = start + 1, [], None
+    while end < len(fields) and fields[end][0] in DEST_TAGS[1:]:
+        t = fields[end][0]
+        if t == 'DSTD':
+            cur = [fields[end]]
+            stages.append(cur)
+        elif cur is not None:
+            cur.append(fields[end])
+        end += 1
+    return start, end, fields[start][1], stages
+
+
+def _dest_decode(fields, key_of, name_of=None):
+    start, _end, head, stages = _dest_block(fields)
+    if start is None:
+        return None
+    hp, _cnt, vats = struct.unpack_from('<iBB', head, 0) if len(head) >= 6 else (0, 0, 0)
+    rows = []
+    for n, st in enumerate(stages):
+        d = st[0][1]
+        if len(d) < 20:
+            continue
+        pct, idx, mstage, fl, selfd, expl, debr, dcount = struct.unpack_from('<BBBBiIIi', d, 0)
+        model = next((b.split(bytes(1))[0].decode('cp1252', 'replace') for t, b in st if t == 'DMDL'), '')
+        rows.append({'health': pct, 'index': idx, 'stage': mstage, 'flags': fl, 'selfdamage': selfd,
+                     'explosion': _named(expl, key_of, name_of), 'debris': _named(debr, key_of, name_of), 'debriscount': dcount,
+                     'model': model, '_n': n})
+    return {'health': hp, 'vats': bool(vats), 'stages': rows}
+
+
+def _named(v, key_of, name_of):
+    """A form ID as the page shows a link: [key, name] (just the key when no names are to hand), '' for none."""
+    if not v:
+        return ''
+    return [key_of(v), name_of(v)] if name_of else key_of(v)
+
+
+def _dest_encode(value, fields, fid_of):
+    """The destruction block for value (None: none), bytes no value covers kept from the stage each row came from."""
+    _s, _e, head, old = _dest_block(fields)
+    if not value:
+        return []
+    h = bytearray(head or bytes(8))
+    rows = value.get('stages') or []
+    struct.pack_into('<iBB', h, 0, int(value.get('health') or 0), len(rows), 1 if value.get('vats') else 0)
+    out = [('DEST', bytes(h))]
+    for row in rows:
+        was = old[row['_n']] if isinstance(row.get('_n'), int) and 0 <= row['_n'] < len(old) else None
+        d = bytearray(was[0][1] if was else bytes(20))
+        k = lambda v: fid_of(v[0] if isinstance(v, list) else v) if v else 0
+        struct.pack_into('<BBBBiIIi', d, 0, int(row.get('health') or 0) & 0xFF, int(row.get('index') or 0) & 0xFF,
+                         int(row.get('stage') or 0) & 0xFF, int(row.get('flags') or 0) & 0xFF, int(row.get('selfdamage') or 0),
+                         k(row.get('explosion')), k(row.get('debris')), int(row.get('debriscount') or 0))
+        out.append(('DSTD', bytes(d)))
+        model = (row.get('model') or '').strip()
+        old_model = next((b.split(bytes(1))[0].decode('cp1252', 'replace') for t, b in was if t == 'DMDL'), '') if was else ''
+        if model and was and model == old_model:
+            out += [f for f in was[1:] if f[0] in ('DMDL', 'DMDT', 'DMDS')]
+        elif model:
+            out.append(('DMDL', model.encode('cp1252', 'replace') + b'\0'))
+        out.append(('DSTF', b''))
+    return out
+
+
 def _perk_sections(fields):
     """(where the effects start, [[fields of one effect: PRKE .. PRKF]], where they end)."""
     start = next((n for n, (t, _b) in enumerate(fields) if t == 'PRKE'), None)
@@ -2991,6 +3068,9 @@ def decode(rtype, fields, name_of, key_of, text_of, show=None):
         elif kind == 'perktree':
             out.append({'path': tag, 'label': label, 'kind': 'perktree',
                         'value': [_node_decode(nd, n, key_of, name_of) for n, nd in enumerate(_tree_nodes(fields)[1])]})
+        elif kind == 'dest':
+            out.append({'path': tag, 'label': label, 'kind': 'dest', 'value': _dest_decode(fields, key_of, name_of),
+                        'flagnames': [[b, n] for b, n in DEST_FLAGS.items()]})
         elif kind == 'perkfx':
             out.append({'path': tag, 'label': label, 'kind': 'perkfx',
                         'value': [_perkfx_decode(sec, n, key_of, name_of) for n, sec in enumerate(_perk_sections(fields)[1])]})
@@ -3239,6 +3319,15 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
         elif spec[2] == 'perktree':
             start, old = _tree_nodes(fields)
             fields[start:] = [f for row in value for f in _node_encode(row, old, fid_of)]
+        elif spec[2] == 'dest':
+            start, end, _h, _st = _dest_block(fields)
+            new = _dest_encode(value, fields, fid_of)
+            if start is None:
+                if new:
+                    at = where('DEST')
+                    fields[at:at] = new
+            else:
+                fields[start:end] = new
         elif spec[2] == 'perkfx':
             start, secs, end = _perk_sections(fields)
             fields[start:end] = [f for row in value for f in _perkfx_encode(row, secs, fid_of)]
@@ -3451,3 +3540,8 @@ def base_flags(tag, flags, changes):
         return flags
     m = base_flags_mask(tag)
     return (flags & ~m) | (int(changes['_rflags']) & m)
+
+# (the CK's Destructible window on every kind whose records carry it: xEdit's wbDEST)
+for _t in ('ACTI', 'AMMO', 'ARMO', 'BOOK', 'FLOR', 'FURN', 'INGR', 'KEYM', 'MISC', 'MSTT', 'NPC_', 'PROJ', 'SCRL', 'SLGM', 'TACT', 'WEAP'):
+    if _t in SHOW:
+        _add_fields(_t, [('DEST', 'Destruction', 'dest')])

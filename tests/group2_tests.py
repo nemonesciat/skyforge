@@ -97,3 +97,57 @@ def test_weapon_data():
     assert struct.unpack_from('<H', f['DNAM'], 12)[0] == 0x9 and abs(struct.unpack_from('<f', f['DNAM'], 96)[0] - 1.5) < 1e-6
     ai = g2.names.index('weapons.esp')
     assert g2.key(g2.to_global(ai, struct.unpack_from('<I', f['CRDT'], 16)[0])) == spell
+
+
+def test_destruction_lay_back_and_edit():
+    """Destruction data (the CK's Destructible window): every record of the 16 kinds that carry it, in the game's own
+    plugins, laid back through its shown value: the same fields. Then a stage changed and one added on a game record,
+    and a fresh block given to one that had none: saved, read back."""
+    import struct
+    import gamedata
+    import schema
+    import tes4
+    import espwrite
+    g = _game()
+    kinds = [t for t in schema.SHOW if any(sp[0] == 'DEST' for sp in schema.SHOW[t])]
+    n = with_dest = 0
+    for name in gamedata.official_plugins(g.data_dir):
+        p = tes4.PluginFile(os.path.join(g.data_dir, name))
+        try:
+            for rec, _grp in p.walk():
+                if rec.tag not in kinds or rec.flags & tes4.DELETED:
+                    continue
+                fields = list(tes4.iter_subrecords(p.data(rec)))
+                v = schema._dest_decode(fields, lambda x: '%08X' % x)
+                got = schema.apply(rec.tag, fields, {'DEST': v}, lambda k: int(k, 16) if k else 0, lambda t: t.encode() + b'\0')
+                assert got == fields, (name, rec.tag, hex(rec.formid))
+                n += 1
+                with_dest += v is not None
+        finally:
+            p.close()
+    assert with_dest > 100, with_dest
+    print('    %d records, %d with destruction data' % (n, with_dest))
+    server, g, out = _server()
+    k = next(g.key(f) for f, (i, r) in g.forms.items() if r.tag == 'MSTT' and i == 0 and 'DEST' in g.fields(f))
+    v = next(p for p in server.record_plain(k) if p['path'] == 'DEST')['value']
+    v['stages'][0]['health'] = 40
+    v['stages'].append({'health': 0, 'index': len(v['stages']), 'stage': 1, 'flags': 4, 'selfdamage': 0, 'explosion': '',
+                        'debris': '', 'debriscount': 0, 'model': 'clutter\\test.nif'})
+    server.record_edit({'key': k, 'set': {'DEST': v}})
+    plain = _key(g, 'MISC', 'Bucket01')
+    server.record_edit({'key': plain, 'set': {'DEST': {'health': 50, 'vats': True, 'stages': [
+        {'health': 0, 'index': 0, 'stage': 0, 'flags': 4, 'selfdamage': 0, 'explosion': '', 'debris': '', 'debriscount': 0, 'model': ''}]}}})
+    espwrite.Writer(g, server.ED, 'Dest.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g2_paths(g, out, 'Dest.esp')])
+    f2 = list(tes4.iter_subrecords(g2.plugins[g2.forms[g2.from_key(k)][0]].data(g2.forms[g2.from_key(k)][1])))
+    back = schema._dest_decode(f2, g2.key)
+    assert back['stages'][0]['health'] == 40 and len(back['stages']) == len(v['stages']) and back['stages'][-1]['flags'] == 4
+    fb = g2.fields(g2.from_key(plain))
+    assert struct.unpack_from('<iBB', fb['DEST'], 0) == (50, 1, 1)
+
+
+def g2_paths(g, out, name):
+    class P:
+        def __init__(self, path):
+            self.path = path
+    return [x for x in g.plugins] + [P(os.path.join(out, name))]

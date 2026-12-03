@@ -255,9 +255,9 @@ function navHighlight(){
   }
   const T = THREE, g = new T.Group();
   const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-  const m = new T.Mesh(geo, new T.MeshBasicMaterial({color: 0xffa040, transparent: true, opacity: 0.55, side: T.DoubleSide, depthWrite: false,
+  const m = new T.Mesh(geo, new T.MeshBasicMaterial({color: 0xffa040, transparent: true, opacity: 0.55, side: T.DoubleSide, depthWrite: false, depthTest: false,
     polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4}));
-  m.renderOrder = 6; g.add(m);
+  m.renderOrder = 20; g.add(m);           // (seen through what stands in front: a picked or checked triangle is often under something)
   if (pts.length){
     const pg = new T.BufferGeometry(); pg.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
     const p = new T.Points(pg, new T.PointsMaterial({color: 0xffe0a0, size: 7, sizeAttenuation: false, depthTest: false}));
@@ -341,9 +341,45 @@ function navEditOff(){
 }
 function navEditToggle(){ NAV.edit ? navEditOff() : navEditOn(); }
 
+// World › Check navmesh (CK parity, 3 Dec 2026: the Creation Kit's Check Navmeshes; navserve.navmesh_check): the open
+// cell's navmesh problems as warnings; a row flies there with the triangles marked. The game's own interiors have some
+// too (85 of 761 measured), so they are warnings, not faults.
+async function navCheck(){
+  if (!S.openCell) return toast('Open a place first');
+  const cell = S.openCell;
+  const d = await get('/api/navmesh/check?cell=' + encodeURIComponent(cell)).catch(e => ({error: String(e.message || e)}));
+  if (d.error) return fail(d.error);
+  if (!d.navmeshes) return toast('This cell has no navmesh: World › Generate navmesh makes one');
+  if (!d.problems.length) return toast(`Navmesh checked: ${d.triangles.toLocaleString()} triangles, nothing wrong`, 'ok');
+  const box = document.createElement('div');
+  box.innerHTML = `<p class="note">${d.triangles.toLocaleString()} triangles in ${d.navmeshes} navmesh${d.navmeshes === 1 ? '' : 'es'}. The game's own have a few of these too; a click goes there (World › Check navmesh brings the list back).</p>` +
+    `<div class="nck">${d.problems.map((p, i) => `<div class="nck-r" data-i="${i}" title="${p.at ? 'Go there' : ''}">${icon('warn')}<span>${esc(p.text)}</span></div>`).join('')}</div>`;
+  for (const r of box.querySelectorAll('.nck-r')) r.onclick = async () => {
+    const p = d.problems[+r.dataset.i];
+    if (!p.at) return;
+    const close = [...box.closest('.dlg').querySelectorAll('button')].find(b => b.textContent === 'Close'); if (close) close.click();
+    navShow(); navSync();
+    for (let k = 0; k < 30 && !NAV.views.get(cell); k++) await new Promise(res => setTimeout(res, 100));
+    // (looking down at it from close by, facing the way the view already faces: rooms are low, pillars stand about)
+    const at = new THREE.Vector3(...p.at);
+    W.pitch = -0.95;
+    W.cam.position.copy(at).addScaledVector(dir(), -190);
+    const nm = (NAV.views.get(cell) || []).find(x => x.key === p.navmesh) || (NAV.views.get(cell) || [])[0];
+    if (nm && p.tris.length){ NAV.pick = 'tris'; navSelect(p.tris.map(t => t + (nm.toff || 0)), cell); }
+  };
+  dialog({title: 'Check navmesh', body: box, width: 560, buttons: [['Close', null, true]]});
+}
+{
+  const css = document.createElement('style');
+  css.textContent = `.nck{max-height:50vh;overflow:auto;display:flex;flex-direction:column;gap:2px}
+  .nck-r{display:flex;gap:8px;align-items:flex-start;padding:5px 6px;border-radius:5px;cursor:pointer}.nck-r:hover{background:var(--hover)}
+  .nck-r svg{flex:0 0 auto;color:var(--gold);margin-top:2px}`;
+  document.head.appendChild(css);
+}
 {
   const world = MENUS.find(m => m[0] === 'World')[1];
   world.push({label: 'Generate navmesh', run: () => navGenerate(false)});
+  world.push({label: 'Check navmesh', run: navCheck});
   world.push({label: 'Generate navmesh, this cell', run: () => navGenerate(true), off: () => !(typeof OUT !== 'undefined' && OUT.world)});
   world.push({label: 'Edit navmesh', key: 'Shift+N', checked: () => NAV.edit, run: navEditToggle});
   const view = MENUS.find(m => m[0] === 'View')[1];

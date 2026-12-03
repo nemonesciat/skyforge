@@ -450,3 +450,129 @@ def navmesh_edit(body):
         raise ValueError('Unknown navmesh edit: %s' % op)
     S.ED.apply(label, {'~' + key: e})
     return {'navmesh': S._nav_view(key, nm, e), 'edits': S.ED.summary(), 'label': label}
+
+
+# ---------- Check navmesh (CK parity, 3 Dec 2026: the Creation Kit's Navmesh › Check Navmeshes) ----------
+# What would make people walk wrong or the game complain: triangles with no area or pointing at vertices or neighbours
+# that aren't there, neighbours that don't point back, edge links and door triangles that lead nowhere, small islands
+# with no way on or off, corners on top of each other. Read only.
+
+def _nav_decoded(cell_key):
+    """[(navmesh key, plugin, decoded NVNM)] of a cell: the unsaved one if there is one, else each of the game's."""
+    made = S.ED.nav.get('~' + cell_key)
+    if made:
+        return [('~' + cell_key, made.get('how', 'generated'), made['nvnm'])]
+    if cell_key.startswith('+C'):
+        return []
+    cell = S.GD.from_key(cell_key)
+    out = []
+    for fid, (i, rec) in sorted(S.GD.cell_refs.get(cell, {}).items()):
+        if rec.tag != 'NAVM' or rec.flags & tes4.DELETED:
+            continue
+        nv = next((b for t, b in tes4.iter_subrecords(S.GD.plugins[i].data(rec)) if t == 'NVNM'), None)
+        try:
+            out.append((S.GD.key(fid), S.fname(i), navmesh.decode(nv))) if nv else None
+        except (ValueError, struct.error):
+            out.append((S.GD.key(fid), S.fname(i), None))
+    return out
+
+
+def navmesh_check(cell_key):
+    """{navmeshes, triangles, problems: [{navmesh, kind, text, at: [x, y, z], tris: [i…]}]} for a cell (GET
+    /api/navmesh/check?cell=). Kinds: broken, flat, oneway, link, door, island, stacked."""
+    probs, ntris, nmeshes = [], 0, 0
+    for key, plugin, nm in _nav_decoded(cell_key):
+        nmeshes += 1
+        if nm is None:
+            probs.append({'navmesh': key, 'kind': 'broken', 'text': 'Its data can’t be read (%s)' % plugin, 'at': None, 'tris': []})
+            continue
+        V, T = nm['verts'], nm['tris']
+        ntris += len(T)
+
+        def mid(ti):
+            t = T[ti]
+            ps = [V[t[k]] for k in range(3) if 0 <= t[k] < len(V)]
+            return [round(sum(p[a] for p in ps) / len(ps), 1) for a in range(3)] if ps else None
+
+        def add(kind, text, tris):
+            probs.append({'navmesh': key, 'kind': kind, 'text': text, 'at': mid(tris[0]) if tris else None, 'tris': tris[:50]})
+
+        bad, flat, oneway, badlink = [], [], [], []
+        for ti, t in enumerate(T):
+            if t[6] & navmesh.TRI_DELETED:
+                continue
+            if not all(0 <= t[k] < len(V) for k in range(3)) or any(t[3 + k] >= len(T) and not t[6] & navmesh.TRI_EDGE_LINK[k] for k in range(3)):
+                bad.append(ti)
+                continue
+            a, b, c = (V[t[k]] for k in range(3))
+            ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+            vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+            area = 0.5 * ((uy * vz - uz * vy) ** 2 + (uz * vx - ux * vz) ** 2 + (ux * vy - uy * vx) ** 2) ** 0.5
+            if area < 1.0 or len({t[0], t[1], t[2]}) < 3:
+                flat.append(ti)
+            for k in range(3):
+                n = t[3 + k]
+                if t[6] & navmesh.TRI_EDGE_LINK[k]:
+                    if not 0 <= n < len(nm['links']):
+                        badlink.append(ti)
+                elif 0 <= n < len(T) and ti not in T[n][3:6]:
+                    oneway.append(ti)
+        if bad:
+            add('broken', ('1 triangle points' if len(bad) == 1 else '%d triangles point' % len(bad)) + ' at corners or neighbours that aren’t there', bad)
+        if flat:
+            add('flat', '%d triangle%s with no area (all three corners in a line or on one spot)' % (len(flat), '' if len(flat) == 1 else 's'), flat)
+        if oneway:
+            add('oneway', ('1 triangle names a neighbour that doesn’t name it back' if len(oneway) == 1 else '%d triangles name a neighbour that doesn’t name them back' % len(oneway)), oneway)
+        if badlink:
+            add('link', '%d edge%s marked as joined to another navmesh with no link to follow' % (len(badlink), '' if len(badlink) == 1 else 's'), badlink)
+        for lk in nm['links']:
+            other = lk[1]
+            if key.startswith('~'):
+                continue                    # (an unsaved one's links are made at Save)
+            i0 = S.GD.forms[S.GD.from_key(key)][0]
+            g = S.GD.to_global(i0, other) if other else 0
+            if g and g not in S.GD.forms:
+                add('link', 'An edge link leads to a navmesh that isn’t loaded (%08X)' % other, [lk[2]] if 0 <= lk[2] < len(T) else [])
+        for d in nm['doors']:
+            ti, _crc, ref = d
+            if key.startswith('~'):
+                ok = bool(ref)
+            else:
+                i0 = S.GD.forms[S.GD.from_key(key)][0]
+                ok = ref and S.GD.to_global(i0, ref) in S.GD.forms
+            if not ok:
+                add('door', 'A door triangle names a door that isn’t there', [ti] if 0 <= ti < len(T) else [])
+        # (islands: pieces joined to nothing else, with no door, link or a size to matter)
+        seen, doors = set(), {d[0] for d in nm['doors']}
+        for start in range(len(T)):
+            if start in seen or T[start][6] & navmesh.TRI_DELETED:
+                continue
+            comp, stack, outlet = [], [start], False
+            seen.add(start)
+            while stack:
+                ti = stack.pop()
+                comp.append(ti)
+                t = T[ti]
+                if ti in doors or t[6] & (navmesh.TRI_EDGE_LINK[0] | navmesh.TRI_EDGE_LINK[1] | navmesh.TRI_EDGE_LINK[2]):
+                    outlet = True
+                for k in range(3):
+                    n = t[3 + k]
+                    if not t[6] & navmesh.TRI_EDGE_LINK[k] and 0 <= n < len(T) and n not in seen:
+                        seen.add(n)
+                        stack.append(n)
+            if len(comp) < len(T) and len(comp) <= 6 and not outlet:
+                add('island', 'A piece of %d triangle%s joined to nothing: anyone standing there is stuck' % (len(comp), '' if len(comp) == 1 else 's'), comp)
+        # (vertices on top of each other: two corners where one should be, so the triangles there don't join)
+        grid, stacked = {}, []
+        for vi, v in enumerate(V):
+            cell = (round(v[0] / 2), round(v[1] / 2), round(v[2] / 2))
+            if cell in grid and sum((v[a] - V[grid[cell]][a]) ** 2 for a in range(3)) < 1.0:
+                stacked.append(vi)
+            else:
+                grid[cell] = vi
+        if stacked:
+            tris = [ti for ti, t in enumerate(T) if any(t[k] in set(stacked) for k in range(3))]
+            add('stacked', ('1 corner is' if len(stacked) == 1 else '%d corners are' % len(stacked)) + ' on top of another, so the triangles there aren’t joined', tris or [])
+        # (edges along an outside cell's border left open aren't judged: the game's own leave them open in 45 of 47
+        # cells sampled, at cliffs, water and where the next cell has no navmesh)
+    return {'navmeshes': nmeshes, 'triangles': ntris, 'problems': probs}

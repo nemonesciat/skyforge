@@ -437,3 +437,49 @@ def test_quest_event_topics():
     assert {'Attack', 'Power attack', 'Death'} <= tabs.get('Combat', set()), tabs
     assert 'Normal to alert' in tabs.get('Detection', set()), tabs
     assert not any(k.isupper() and len(k) == 4 for ks in tabs.values() for k in ks), tabs     # (no bare codes)
+
+
+def test_default_objects_merged_and_saved():
+    """The Default Objects (CK parity): every file's slots merged in load order (the DLC and Creation Club overrides
+    are zeroed but for their own slots), one changed, saved, read back: the plugin's value wins, the rest stay."""
+    import edits
+    import espwrite
+    import gamedata
+    server, g, out = _server()
+    k = 'Skyrim.esm:000031'
+    rows = {p['code']: p for p in server.record_plain(k) if p.get('code')}
+    assert len(rows) >= 300 and rows['GOLD']['name'] == 'Gold', len(rows)
+    assert {p['from'] for p in rows.values()} >= {'Skyrim.esm'}
+    gold = rows['GOLD']['value']
+    server.record_edit({'key': k, 'set': {'DNAM.LKPK': gold}})
+    espwrite.Writer(g, server.ED, 'Defaults.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Defaults.esp')])
+    server.GD, server.ED, server.ACTIVE = g2, edits.Edits(), 'Defaults.esp'
+    back = {p['code']: p for p in server.record_plain(k) if p.get('code')}
+    assert back['LKPK']['value'] == gold and back['LKPK']['from'] == 'Defaults.esp', back['LKPK']
+    assert len(back) == len(rows) and back['GOLD']['value'] == gold and back['SKLK']['value'] == rows['SKLK']['value']
+
+
+def test_navmesh_check():
+    """Check navmesh (CK parity): the game's Brinehammer01 has islands and a one-way neighbour; a navmesh made broken
+    on purpose (a flat triangle, a door triangle with no door, a link index past the links) is caught too."""
+    import copy
+    import navmesh
+    server, g, out = _server()
+    cell = _key(g, 'CELL', 'Brinehammer01')
+    got = server.navmesh_check(cell)
+    kinds = {p['kind'] for p in got['problems']}
+    assert got['navmeshes'] and {'island', 'oneway'} <= kinds and all(p['at'] for p in got['problems']), got['problems']
+    _k, _p, nm = server._nav_decoded(cell)[0]
+    nm = copy.deepcopy(nm)
+    t = nm['tris'][0]
+    t[1] = t[0]                                              # (a corner twice: no area)
+    nm['doors'].append([1, 0xE48B73F3, 0])                  # (a door triangle naming no door)
+    nm['tris'][2][6] |= navmesh.TRI_EDGE_LINK[0]
+    nm['tris'][2][3] = len(nm['links']) + 5                 # (a link index past the links)
+    server.ED.nav['~' + cell] = {'nvnm': nm, 'doors': []}
+    try:
+        kinds = {p['kind'] for p in server.navmesh_check(cell)['problems']}
+        assert {'flat', 'door', 'link'} <= kinds, kinds
+    finally:
+        server.ED.nav.pop('~' + cell, None)

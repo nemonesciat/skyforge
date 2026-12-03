@@ -134,7 +134,7 @@ from groundserve import (  # noqa: E402,F401
 import recordserve  # noqa: E402
 recordserve.bind(sys.modules[__name__])
 from recordserve import (  # noqa: E402,F401
-    _model_typed, _models_used, cells, worlds, _counted, object_tree, TYPE_INDEX, _TYPE_LOCK, _NOT_RECORDS, _types, records, find_records,
+    _model_typed, _models_used, _default_objects_merged, cells, worlds, _counted, object_tree, TYPE_INDEX, _TYPE_LOCK, _NOT_RECORDS, _types, records, find_records,
     PERK_POINTS, _TAB_BY_FUNCTION, _TAB_BY_TYPE, _TAB_BY_KEYWORD, _tab_kind, HEAD_PARTS, _head_part_info,
     race_head_parts, IDLES, GET_IS_ID, _idles, _race_anims, animations, perk_entry_points, _official, _official_set,
     _gmst_value, _same_value, game_settings, _npc_key, _rela_all, relationships, _edid_of, relationship_add,
@@ -171,7 +171,7 @@ shelfserve.bind(sys.modules[__name__])     # (shelfserve.py: the shelf, View ›
 import navserve  # noqa: E402
 navserve.bind(sys.modules[__name__])
 from navserve import (  # noqa: E402,F401
-    navmesh_view, NAV_SOLID, _rot, _nav_water_inside, _nav_input, _nav_where, _nav_input_out, _nav_persistent_doors,
+    navmesh_view, navmesh_check, _nav_decoded, NAV_SOLID, _rot, _nav_water_inside, _nav_input, _nav_where, _nav_input_out, _nav_persistent_doors,
     _mesh_tris, _nav_game, _nav_neighbour, _nav_seams, _nav_one, _nav_view, NAV_PREVIEW, _ed_token, navmesh_generate,
     NAV_FLAGS, _nav_take, nav_follow_ground, navmesh_edit)
 views.bind(sys.modules[__name__])          # (views.py: dialogue views, region objects, previews)
@@ -1661,6 +1661,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(record_versions(q['key']))
                 if u.path == '/api/navmesh':
                     return self.send(navmesh_view(q['cell']))
+                if u.path == '/api/navmesh/check':
+                    return self.send(navmesh_check(q['cell']))
                 if u.path == '/api/doors/suggest':
                     return self.send(door_suggest(q.get('cell', '')))
                 if u.path == '/api/topic':

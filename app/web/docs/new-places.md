@@ -48,3 +48,13 @@ shows the place as it will be at a stage; the bin button **removes** a change. S
 marker for each span of stages, each thing switched by its marker, and small Skyforge scripts that move the stages on
 (no Creation Kit needed). Things the game already switches on and off can't join a change; add their own marker
 instead.
+
+## Navmesh
+
+Where people can walk. **View › Navmesh** (N) shows it: green to walk on, gold through doors, blue water.
+**World › Generate navmesh** makes one for the open interior, or the cells round the camera outside; **Edit navmesh**
+(Shift+N) picks triangles and corners to move, delete, or mark as door, cover or water. **World › Check navmesh** lists
+what could make people walk wrong: triangles with no area or pointing at nothing, neighbours that don't point back,
+links and door triangles that lead nowhere, little islands joined to nothing, corners on top of each other. A click
+goes there with the triangles marked (seen through walls). The game's own interiors have a few of these too, so take
+them as warnings.

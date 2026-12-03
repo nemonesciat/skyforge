@@ -194,13 +194,21 @@ function recordPlain(box, r){
       return '';
     }).join('');
     // (titled by the kind's name as the Object Window and the CK give it, the type code beside it)
-    const kindName = typeof otLabel === 'function' ? otLabel(r.type).name : r.type;
+    const kindName = r.type === 'DOBJ' ? 'Default objects' : typeof otLabel === 'function' ? otLabel(r.type).name : r.type;
     if (r.bare){ box.innerHTML = `<div class="cb rp">${rows}</div>`; wire(); return; }
     box.innerHTML = `<div class="card"><h5>${icon('record')}${esc(kindName)}${kindName !== r.type ? ` <em>${esc(r.type)}</em>` : ''}${r.new ? ' · new' : r.changed ? ' · changed' : ''}</h5><div class="cb rp">${rows}` +
       `<div class="rp-acts"><button data-act="dup" title="A new record of your own, a copy of this one (Duplicate)">${icon('copy')} Duplicate</button>` +
       (r.new ? `<button data-act="del" title="Take this new record away">${icon('trash')} Delete</button>` :
         r.changed ? `<button class="rp-revert" data-act="revert">${icon('revert')} Back to the game's own</button>` : '') + `</div></div></div>`;
     wire();
+    // (the Default Objects: 369 slots merged over the load order; a filter over them, kept across redraws)
+    if (r.type === 'DOBJ'){
+      const cb = box.querySelector('.cb.rp');
+      cb.insertAdjacentHTML('afterbegin', `<div class="filter rp-dofilter">${icon('search')}<input placeholder="Filter: a slot or what's in it" spellcheck="false" value="${esc(r._flt || '')}"></div>`);
+      const inp = cb.querySelector('.rp-dofilter input');
+      const apply = () => { const q = inp.value.toLowerCase(); r._flt = inp.value; for (const row of cb.querySelectorAll(':scope > .rp-row')) row.style.display = !q || row.textContent.toLowerCase().includes(q) ? '' : 'none'; };
+      inp.oninput = apply; inp.onkeydown = e => e.stopPropagation(); apply();
+    }
   };
   // (a list or keyword field as the server wants it back: plain keys)
   // (a row that came from the record keeps its _n, so the server keeps what the columns don't show: conditions)
@@ -611,3 +619,16 @@ RP_KINDS.rflags = (el, f, r, send1) => {
     send1({_rflags: v}, (c.parentNode.textContent.trim()) + (c.checked ? ' on' : ' off'));
   };
 };
+
+// Edit › Default objects… (the Creation Kit's Gameplay › Default Objects): the game's default object slots, merged over
+// the load order as the game merges them, in the Record panel
+async function defaultObjectsOpen(){
+  const d = await get('/api/find?q=&types=DOBJ&limit=5').catch(() => []);
+  const k = (d || [])[0] && d[0].key || 'Skyrim.esm:000031';
+  openPanel('record'); showRecord(k);
+}
+{
+  const edit = MENUS.find(m => m[0] === 'Edit')[1];
+  const at = edit.findIndex(x => x && x.label === 'Preferences…');
+  edit.splice(at >= 0 ? at : edit.length, 0, {label: 'Default objects…', run: defaultObjectsOpen});
+}

@@ -61,6 +61,9 @@
   over from the engine Fallout shared and change nothing in the game.
 - **Furniture markers**: each of the mesh's furniture markers, in order: what it's for (sit, lie down, lean), the
   sides it's entered from, the sides switched off, and a keyword. Which markers are on is the Flags' *Marker N* ticks.
+- **Edit › Default objects…** (the Creation Kit's Gameplay › Default Objects): the game's default slots (gold,
+  lockpick, the player's faction, music, the werewolf spell…), merged over your load order as the game merges them,
+  each saying which file set it. Change one and only that slot is yours; a filter at the top finds a slot.
 - **Magic effects' sounds**: one row a moment (sheathe / draw, charge, ready, release, concentration loop, on hit)
   with the sound played then.
 - **Model** (in the Record panel of statics, items, weapons, armour, doors, furniture, lights…): **Choose…** searches

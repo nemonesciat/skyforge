@@ -630,6 +630,34 @@ def _plain_text(f):
     return str(v)
 
 
+def _default_objects_merged(src, shown):
+    """The Default Objects as the game uses them: every file's DOBJ merged slot by slot in load order (each DLC's and
+    Creation Club's override is the whole array zeroed but for its own slots, so the winning record alone is only the
+    last file's few: 7 of Skyrim's 300+ with Survival Mode), the unsaved changes (shown: the winner's decode with them)
+    on top. Each row says which file set it ('from')."""
+    merged = {}
+    for i, rec in S.GD.versions.get(src) or [S.GD.forms[src]]:
+        b = S.GD.plugins[i].fields(rec).get('DNAM', b'')
+        for k in range(0, len(b) - 7, 8):
+            code = b[k:k + 4]
+            if code == bytes(4):
+                continue
+            v = struct.unpack_from('<I', b, k + 4)[0]
+            merged[code.decode('latin-1')] = (S.GD.to_global(i, v) if v else 0, S.fname(i))
+    have = {p.get('code'): p for p in shown if p.get('code')}
+    changes = S.ED.records.get('%' + S.GD.key(src), {})
+    out = []
+    for c, (v, plugin) in merged.items():
+        p = have.get(c)
+        if p is None or 'DNAM.' + c not in changes:
+            key = S.GD.key(v) if v and v in S.GD.forms else ''
+            p = {'path': 'DNAM.' + c, 'label': p['label'] if p else schema.defaultobjects.SLOTS.get(c, c), 'kind': 'fid',
+                 'value': key, 'name': S._rec_name(v) if key else '', 'code': c}
+        out.append(dict(p, **{'from': 'yours' if 'DNAM.' + c in changes else plugin}))
+    out += [dict(p, **{'from': 'yours'}) for c, p in have.items() if c not in merged]
+    return out
+
+
 def record_versions(key):
     """Every file's version of a record, field by field: {'plugins': [...], 'rows': [{label, values, differs}]}, the
     last plugin the winner; the unsaved changes as one more column when there are any."""
@@ -784,6 +812,8 @@ def record_plain(fid):
         return S.GD.text(i, rec.tag, tag, b, src)
     key_of = lambda v: S._rkey(v) if v >> 24 == S.NEW_TOP or v in S.GD.forms or (v >> 24) < len(S.GD.plugins) else ''
     out = schema.decode(rec.tag, fields, S._rec_name, key_of, text_of)
+    if rec.tag == 'DOBJ' and not key.startswith('+R'):
+        out = S._default_objects_merged(src, out)
     if rec.tag == 'QUST':                   # (each log entry says which fragment runs with it)
         shape = S._vmad_of(fields, 'QUST') or {}
         runs = {(f['stage'], f['log']): f['function'] for f in (shape.get('quest') or {}).get('fragments', [])}

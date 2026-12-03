@@ -3652,3 +3652,12 @@ _add_fields('NPC_', [('ANAM', 'Far-away model', 'fid'), ('NAM8', [('level', '<I'
 # books: "teaches" is a skill or a spell in the same 4 bytes, by the flags (xEdit's wbBOOKTeachesDecider): both shown
 # here, the Record panel keeps the one the flags call for (recordserve.record_plain)
 _add_members('BOOK', 'DATA', [('spell', '<I', 4, 'Teaches (spell)', 'fid')])
+
+# (the form IDs in fields the Record panel now shows, for copying a record (fidmap.LAYOUTS): destruction on the ten
+# item kinds that hadn't had it mapped, a light's lens flare, a door's random teleports; an independent review found
+# them missing, 3 Dec 2026: such a record saved, then read back, raised "the DEST field of a MISC record")
+for _t in ('AMMO', 'ARMO', 'BOOK', 'FLOR', 'INGR', 'KEYM', 'MISC', 'SCRL', 'SLGM', 'WEAP'):
+    for _k, _v in (('DEST', None), ('DSTD', (8, 12)), ('DMDL', None), ('DMDT', None), ('DMDS', 'mods'), ('DSTF', None)):
+        FIDS[_t].setdefault(_k, _v)
+FIDS['LIGH'].setdefault('LNAM', AT0)
+FIDS['DOOR'].setdefault('TNAM', AT0)

@@ -236,3 +236,50 @@ def test_book_teaches_spell():
     g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Tome.esp')])
     ai = g2.names.index('tome.esp')
     assert g2.key(g2.to_global(ai, struct.unpack_from('<I', g2.fields(g2.from_key(tome))['DATA'], 4)[0])) == spell
+
+
+def test_review_fixes():
+    """What the independent review of 3 Dec 2026 found, fixed: a misc item made destructible, saved, then opened again
+    from the saved plugin (its DEST fields had no form ID map, so reading it back failed); a place deleted after a
+    game thing was moved into it, then saved (it crashed); a new record's name checked like a rename; a game
+    setting's editor ID kept."""
+    import edits
+    import espwrite
+    import gamedata
+    server, g, out = _server()
+    misc = _key(g, 'MISC', 'Bucket01')
+    server.record_edit({'key': misc, 'set': {'DEST': {'health': 10, 'vats': False, 'stages': [
+        {'health': 0, 'index': 0, 'stage': 1, 'flags': 4, 'selfdamage': 0, 'explosion': '', 'debris': '', 'debriscount': 0, 'model': ''}]}}})
+    lamp = next(g.key(f) for f in sorted(g.forms) if g.forms[f][0] == 0 and g.forms[f][1].tag == 'LIGH')
+    door = next(g.key(f) for f in sorted(g.forms) if g.forms[f][0] == 0 and g.forms[f][1].tag == 'DOOR')
+    cell = _key(g, 'CELL', 'WhiterunBreezehome')
+    server.record_edit({'key': door, 'set': {'TNAM': [cell]}})
+    espwrite.Writer(g, server.ED, 'Review.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Review.esp')])
+    server.GD, server.ED, server.ACTIVE = g2, edits.Edits(), 'Review.esp'
+    assert next(p for p in server.record_plain(misc) if p['path'] == 'DEST')['value']['health'] == 10
+    assert next(p for p in server.record_plain(door) if p['path'] == 'TNAM')['value']
+    # (a place deleted with a game thing moved into it)
+    server, g, out = _server()
+    inn = next(c['id'] for c in server.cells(None) if c['edid'] == 'WhiterunBanneredMare')
+    chair = next(t['key'] for t in server.cell(inn)['things'] if t['key'].startswith('Skyrim.esm') and t['type'] == 'MISC')
+    place = server.new_place({'name': 'Review Room', 'like': inn})
+    pk = next(k for k in server.ED.places)
+    server.move_to_cell({'keys': [chair], 'cell': pk})
+    server.delete_place({'id': pk})
+    assert (server.ED.get(chair) or {}).get('cell') is None, server.ED.get(chair)
+    espwrite.Writer(g, server.ED, 'Review2.esp', out).write()
+    # (names)
+    for bad in ('Foo Bar', 'SteelSword'):
+        try:
+            server.record_new({'from': _key(g, 'WEAP', 'IronSword'), 'set': {'EDID': bad}})
+            raise AssertionError('a new record called %r was made' % bad)
+        except ValueError:
+            pass
+    gm = next(g.key(f) for f in sorted(g.forms) if g.forms[f][1].tag == 'GMST')
+    assert 'EDID' not in {p['path'] for p in server.record_plain(gm)}
+    try:
+        server.record_edit({'key': gm, 'set': {'EDID': 'fMyThing'}})
+        raise AssertionError('a game setting was renamed')
+    except ValueError:
+        pass

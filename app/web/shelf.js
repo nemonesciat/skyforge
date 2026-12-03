@@ -167,7 +167,11 @@ async function shfPicDraw(it, px){        // (px: a bigger picture, for the Choo
   SHP.cam.lookAt(c);
   SHP.scene.add(g);
   if (px) SHP.r.setSize(px, px, false);
+  // (the materials are the Render Window's own: View › Wireframe must not end up in a kept picture)
+  const wf = mats.map(m => m.wireframe);
+  for (const m of mats) m.wireframe = false;
   SHP.r.render(SHP.scene, SHP.cam);
+  mats.forEach((m, i) => { m.wireframe = wf[i]; });
   SHP.scene.remove(g);
   const url = SHP.r.domElement.toDataURL('image/png');
   if (px) SHP.r.setSize(160, 160, false);

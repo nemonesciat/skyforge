@@ -818,8 +818,9 @@ def record_plain(fid):
         out.insert(0, {'path': '_rflags', 'label': 'Flags', 'kind': 'rflags', 'value': hf,
                        'list': [[b, n, t] for b, n, t in schema.BASE_FLAGS[rec.tag]]})
     # (every record's editor ID, as the CK's windows have it at the top: a game record renamed is an override of it)
-    out.insert(0, {'path': 'EDID', 'label': 'Editor ID', 'kind': 'text',
-                   'value': changes.get('EDID', '') if key.startswith('+R') else changes.get('EDID') or S.GD.edid(src)})
+    if key.startswith('+R') or rec.tag not in EDID_KEEPS:     # (game settings are found by editor ID: not offered)
+        out.insert(0, {'path': 'EDID', 'label': 'Editor ID', 'kind': 'text',
+                       'value': changes.get('EDID', '') if key.startswith('+R') else changes.get('EDID') or S.GD.edid(src)})
     return out
 
 
@@ -991,6 +992,11 @@ def _edid_taken(edid, but=None):
                if isinstance(e, dict) and e.get('EDID'))
 
 
+# kinds the game finds by editor ID: renaming an existing one would cut it off (a game setting's first letter is also its
+# value's type; the review of 3 Dec 2026)
+EDID_KEEPS = ('GMST',)
+
+
 def record_new(body):
     """A new record, a copy of {from: key} (a record of the load order or another new one): one Undo. Its editor
     ID is the source's with 'Copy' after it (a number when that's taken); it has a form ID of its own at Save."""
@@ -1016,6 +1022,13 @@ def record_new(body):
             edid = '%s%d' % (base, n)
         e['EDID'] = edid
         label = 'New %s' % edid
+    if 'EDID' in (body.get('set') or {}):             # (a name given with it: the same checks as a rename)
+        want = str(body['set']['EDID']).strip()
+        if not re.fullmatch(r'[A-Za-z0-9_]{1,200}', want):
+            raise ValueError('An editor ID is letters, digits and _ only.')
+        if S._edid_taken(want):
+            raise ValueError('%s is taken: editor IDs are one a record.' % want)
+        body['set']['EDID'] = want
     for k, v in (body.get('set') or {}).items():        # (changes made with it, in the same Undo)
         e[k] = v
     if (body.get('set') or {}).get('EDID'):
@@ -1143,6 +1156,8 @@ def record_edit(body):
             raise ValueError('%s isn\'t loaded.' % k)
     if 'EDID' in body['set']:
         edid = str(body['set']['EDID']).strip()
+        if rec.tag in EDID_KEEPS and not new:
+            raise ValueError('A %s is found by its editor ID (and a game setting’s first letter says its type): it keeps it.' % rec.tag)
         if not new and edid == S.GD.edid(fid) and 'EDID' in S.ED.records.get('%' + key, {}):
             pass                                    # (back to its own name: allowed even though "taken" by itself)
         elif not re.fullmatch(r'[A-Za-z0-9_]{1,200}', edid):

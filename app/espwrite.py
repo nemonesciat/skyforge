@@ -1018,6 +1018,8 @@ class Writer:
             # (moved to another cell (Move to another cell, the CK's way: the same form ID): its override goes in the
             # new cell's group, so the game finds it there)
             moved = entry.get('cell') and entry['cell'] != gd.key(gd.ref_cell[g])
+            if moved and entry['cell'].startswith('+C') and entry['cell'].split('|')[0] not in self.edits.places:
+                moved = False                   # (into a place of the mod's own that's gone: it stays where the game has it)
             if moved:
                 mc = self._cell_of(entry['cell'])
                 home = mc if isinstance(mc, str) else self._home_cell(mc, entry, rec.flags)

@@ -187,7 +187,17 @@ def delete_place(body):
     for k in S.ED.land:                       # (a world's shaped ground)
         if k.startswith('#' + key + '|'):
             changes[k] = None
+    for k, e in list(S.ED.refs.items()):
+        c = e.get('cell') or ''
+        if c == key or c.startswith(key + '|'):
+            # (a game thing moved into it (Move to another cell): back where the game has it, its other changes kept)
+            g = S._game_state(k)
+            back = {x: y for x, y in e.items() if x != 'cell' and not (x == 'tel' and y and y.get('door') in inside)}
+            back['p'] = g['p']
+            changes[k] = None if back == g else back
     for k, e in list(S.ED.refs.items()) + list(S.ED.new.items()):
+        if k in changes:
+            continue
         if k not in inside and e.get('tel') and e['tel']['door'] in inside:
             # (back to where it led before: the game's own link, or none for a door of the mod's own)
             back = {x: y for x, y in e.items() if x != 'tel'}

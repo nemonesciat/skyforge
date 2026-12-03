@@ -168,16 +168,16 @@ def cell_things(fid):
             t = S.new_thing(key, e, ckey)
             if t:
                 out.append(t)
-    out += _moved_in(ckey)
+    out += _moved_in(ckey, {t['key'] for t in out})
     return out
 
 
-def _moved_in(ckey):
+def _moved_in(ckey, have=()):
     """The game's placements moved into this cell from another (Move to another cell): drawn here, not there."""
     out = []
     for key, e in S.ED.refs.items():
-        if e.get('cell') != ckey or e.get('removed'):
-            continue
+        if e.get('cell') != ckey or e.get('removed') or key in have:
+            continue                                # (have: already drawn here, as a world's persistent things are)
         try:
             fid = S.GD.from_key(key)
             if S.GD.key(S.GD.ref_cell[fid]) == ckey:

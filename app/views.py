@@ -622,10 +622,85 @@ def preview(key):
     return out
 
 
+# The quest window's event topic tabs (CK parity, 3 Dec 2026): the topics a quest holds that the game raises itself
+# (Hello, Goodbye, Attack, Noticed…), not ones the player picks or scenes play. Measured over the load order's 20,223
+# topics: DIAL DATA byte 1 = category (0 topic, 1 favor, 2 scene, 3 combat, 4 favors, 5 detection, 6 service, 7 misc),
+# SNAM = the subtype's four letters.
+# (DATA bytes 2-3 = the subtype's number; names as xEdit's wbDefinitionsTES5 dev-4.1.6 has them, words spaced)
+SUBTYPE_NAMES = ('Custom ForceGreet Rumors Custom? Intimidate Flatter Bribe AskGift Gift AskFavor Favor ShowRelationships Follow '
+                 'Reject Scene Show Agree Refuse ExitFavorState MoralRefusal FlyingMountLand FlyingMountCancelLand '
+                 'FlyingMountAcceptTarget FlyingMountRejectTarget FlyingMountNoTarget FlyingMountDestinationReached Attack '
+                 'PowerAttack Bash Hit Flee Bleedout AvoidThreat Death GroupStrategy Block Taunt AllyKilled Steal Yield '
+                 'AcceptYield PickpocketCombat Assault Murder AssaultNC MurderNC PickpocketNC StealFromNC TrespassAgainstNC '
+                 'Trespass WereTransformCrime VoicePowerStartShort VoicePowerStartLong VoicePowerEndShort VoicePowerEndLong '
+                 'AlertIdle LostIdle NormalToAlert AlertToCombat NormalToCombat AlertToNormal CombatToNormal CombatToLost '
+                 'LostToNormal LostToCombat DetectFriendDie ServiceRefusal Repair Travel Training BarterExit RepairExit '
+                 'Recharge RechargeExit TrainingExit ObserveCombat NoticeCorpse TimeToGo GoodBye Hello SwingMeleeWeapon '
+                 'ShootBow ZKeyObject Jump KnockOverObject DestroyObject StandonFurniture LockedObject PickpocketTopic '
+                 'PursueIdleTopic SharedInfo PlayerCastProjectileSpell PlayerCastSelfSpell PlayerShout Idle EnterSprintBreath '
+                 'EnterBowZoomBreath ExitBowZoomBreath ActorCollidewithActor PlayerinIronSights OutofBreath CombatGrunt '
+                 'LeaveWaterBreath').split()
+
+
+# (named by the four-letter code, not DATA's number: the game's topics carry numbers from different CK eras, most old
+# ones 6 below xEdit's list (ATCK is 20 on 50 topics, 26 on 13). Each code paired with its newest number in the load
+# order, measured 3 Dec 2026; the few seen only with an old number shifted back by the same 6)
+SUBTYPE_CODES = {'ACAC': 98, 'ACYI': 40, 'AGRE': 16, 'ALIL': 55, 'ALKL': 37, 'ALTC': 58, 'ALTN': 60, 'ASNC': 44, 'ASSA': 42,
+                 'ATCK': 26, 'AVTH': 32, 'BAEX': 70, 'BASH': 28, 'BLED': 31, 'BLOC': 35, 'BREA': 95, 'BRIB': 6, 'COLO': 62,
+                 'COTN': 61, 'CUST': 0, 'DEOB': 85, 'DETH': 33, 'DFDA': 65, 'ENBZ': 96, 'EXBZ': 97, 'FEXT': 18, 'FIWE': 81,
+                 'FLEE': 30, 'FMAT': 22, 'FMDR': 25, 'FMLX': 20, 'FMNT': 24, 'FMRT': 23, 'FMXL': 21, 'GBYE': 78, 'GRNT': 101,
+                 'GRST': 34, 'HELO': 79, 'HIT_': 29, 'IDAT': 90, 'IDLE': 94, 'INTI': 4, 'KNOO': 84, 'LOIL': 56, 'LOOB': 87,
+                 'LOTC': 64, 'LOTN': 63, 'LWBS': 102, 'MREF': 19, 'MUNC': 45, 'MURD': 43, 'NOTA': 57, 'NOTC': 59, 'NOTI': 76,
+                 'OBCO': 75, 'OUTB': 100, 'PCSH': 93, 'PFGT': 1, 'PICC': 41, 'PICN': 46, 'PICT': 88, 'PIRN': 99, 'POAT': 27,
+                 'PURS': 89, 'REFU': 17, 'RUMO': 2, 'SCEN': 14, 'SHOW': 15, 'STEA': 38, 'STFN': 47, 'STOF': 86, 'SWMW': 80,
+                 'TAUT': 36, 'TITG': 77, 'TRAN': 48, 'TRES': 49, 'VPEL': 54, 'VPES': 53, 'VPSL': 52, 'VPSS': 51, 'WTCR': 50,
+                 'YIEL': 39, 'ZKEY': 82}
+
+
+def subtype_name(n):
+    if not 0 <= n < len(SUBTYPE_NAMES):
+        return str(n)
+    w = SUBTYPE_NAMES[n]
+    w = re.sub(r'NC$', ' (not in combat)', w)
+    w = re.sub(r'(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])', ' ', w)
+    return (w[:1] + w[1:].lower().replace('npc', 'NPC').replace('z key', 'Z key')).replace('Good bye', 'Goodbye')
+
+
+EVENT_TABS = [(7, 'Misc'), (3, 'Combat'), (1, 'Favors'), (4, 'Favors'), (5, 'Detection'), (6, 'Service')]
+
+
+def quest_event_topics(quest):
+    """{tabs: [{tab, topics: [{key, edid, kind, code, responses, new, changed}]}]} of a quest's event topics."""
+    GD, ED = S.GD, S.ED
+    _b, topics, _v = _quest_records(quest)
+    by = {}
+    for tk in topics:
+        if tk.startswith('+R'):
+            e = S._new_rec(tk)
+            src = GD.from_key(e['_from'])
+        else:
+            src = GD.from_key(tk)
+        f = GD.fields(src)
+        d = f.get('DATA', b'')
+        cat = d[1] if len(d) >= 2 else 0
+        if cat in (0, 2):
+            continue
+        code = f.get('SNAM', b'').decode('latin-1', 'replace').strip(chr(0))
+        tab = next(n for c, n in EVENT_TABS if c == cat) if any(c == cat for c, _n in EVENT_TABS) else 'Other'
+        edid = (S._new_rec(tk).get('EDID') if tk.startswith('+R') else GD.edid(src)) or ''
+        by.setdefault(tab, []).append({'key': tk, 'edid': edid, 'kind': subtype_name(SUBTYPE_CODES[code]) if code in SUBTYPE_CODES else code,
+                                       'code': code, 'responses': len(_responses(tk)), 'new': tk.startswith('+R'),
+                                       'changed': '%' + tk in ED.records})
+    order = [n for _c, n in EVENT_TABS] + ['Other']
+    return {'tabs': [{'tab': t, 'topics': sorted(by[t], key=lambda x: (x['kind'], x['edid']))}
+                     for t in dict.fromkeys(order) if t in by]}
+
+
 GET = {'/api/views/dialogue': lambda q: dialogue_view(q['quest']),
        '/api/views/quests': lambda q: views_list(),
        '/api/views/region': lambda q: region_data(q['key']),
        '/api/views/regions': lambda q: regions(q['world']),
-       '/api/views/preview': lambda q: preview(q['key'])}
+       '/api/views/preview': lambda q: preview(q['key']),
+       '/api/quest/eventtopics': lambda q: quest_event_topics(q['quest'])}
 POST = {'/api/views/topic': dialogue_topic_add,
         '/api/views/region/generate': region_generate}

@@ -4,7 +4,7 @@
 // (names, descriptions, books, lines, prompts, journal, objectives, buttons) once a load; the page searches it.
 // Two tabs: All text (any kind) and Dialogue (lines only, by who says them, voice type, quest; each line's voice can be
 // heard, exported or replaced). A row opens its record. Edit › Find Text… (Ctrl+Alt+F), Edit › Dialogue library….
-const FT = {also: true, speakerVt: '', tab: 'all', q: '', kind: '', speaker: null, vt: '', quest: null, rows: [], seq: 0, vts: null, more: false, total: 0};
+const FT = {player: false, also: true, speakerVt: '', tab: 'all', q: '', kind: '', speaker: null, vt: '', quest: null, rows: [], seq: 0, vts: null, more: false, total: 0};
 const FT_KINDS = [['', 'Every kind'], ['INFO', 'Dialogue lines'], ['DIAL', 'Topics'], ['QUST', 'Quests'], ['BOOK', 'Books'],
   ['MESG', 'Messages'], ['NPC_', 'Characters'], ['WEAP', 'Weapons'], ['ARMO', 'Armour'], ['MISC', 'Misc. items'],
   ['SPEL', 'Spells'], ['MGEF', 'Magic effects'], ['PERK', 'Perks'], ['LCTN', 'Locations'], ['CELL', 'Cells'],
@@ -38,7 +38,9 @@ function ftDraw(){
     `<button data-t="dialogue" class="${dlg ? 'on' : ''}" title="What people say: by who says it, voice type or quest, with each line's voice">Dialogue</button></div>` +
     `<div class="ft-top"><div class="filter">${icon('search')}<input class="ft-q" placeholder="${dlg ? 'What they say: I\u2019m hungry' : 'Text: a name, a line, a book\u2019s words'}" spellcheck="false" value="${esc(FT.q)}"></div>` +
     (dlg ? '' : `<select class="ft-kind" title="Only this kind">${FT_KINDS.map(([k, l]) => `<option value="${k}" ${k === FT.kind ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`) + `</div>` +
-    (dlg ? `<div class="ft-flt"><button class="ft-pick" data-p="speaker" title="Only lines this person says (or that are kept for them)">${icon('person')}${FT.speaker ? nm(FT.speaker) : 'Anyone'}</button>` +
+    (dlg ? `<div class="ft-flt"><select class="ft-who-says" title="What people say, or what the player says (the CK's Edit Player Dialogue)">` +
+      `<option value="0" ${FT.player ? '' : 'selected'}>They say</option><option value="1" ${FT.player ? 'selected' : ''}>The player says</option></select>` +
+      `<button class="ft-pick" data-p="speaker" title="Only lines this person says (or that are kept for them)">${icon('person')}${FT.speaker ? nm(FT.speaker) : 'Anyone'}</button>` +
       (FT.speaker ? `<button class="ib" data-x="speaker" title="Anyone">${icon('x')}</button>` +
         `<select class="ft-also" title="Lines kept for them by name, or everything their voice type says too (most of what a person says)">` +
         `<option value="0" ${FT.also ? '' : 'selected'}>Kept for them</option><option value="1" ${FT.also ? 'selected' : ''}>With their voice${FT.speakerVt ? ' (' + esc(FT.speakerVt) + ')' : ''}</option></select>` : '') +
@@ -53,6 +55,7 @@ function ftDraw(){
   q.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter'){ clearTimeout(timer); FT.q = q.value; ftSearch(); } };
   const k = ftBox.querySelector('.ft-kind'); if (k) k.onchange = () => { FT.kind = k.value; ftSearch(); };
   const v = ftBox.querySelector('.ft-vt'); if (v) v.onchange = () => { FT.vt = v.value; ftSearch(); };
+  const ws = ftBox.querySelector('.ft-who-says'); if (ws) ws.onchange = () => { FT.player = ws.value === '1'; ftSearch(); };
   const al = ftBox.querySelector('.ft-also'); if (al) al.onchange = () => { FT.also = al.value === '1'; ftSearch(); };
   for (const b of ftBox.querySelectorAll('[data-p]')) b.onclick = async () => {
     const key = await pickRecord(b, [b.dataset.p === 'speaker' ? 'NPC_' : 'QUST'], b.dataset.p === 'speaker' ? 'Who says it' : 'Which quest');
@@ -70,7 +73,7 @@ function ftDraw(){
 async function ftSearch(){
   const seq = ++FT.seq, dlg = FT.tab === 'dialogue';
   const p = new URLSearchParams({q: FT.q});
-  if (dlg){ p.set('dialogue', '1'); if (FT.speaker){ p.set('speaker', FT.speaker.key); if (FT.also) p.set('also', '1'); } if (FT.vt) p.set('vt', FT.vt); if (FT.quest) p.set('quest', FT.quest.key); }
+  if (dlg){ p.set('dialogue', '1'); if (FT.player) p.set('player', '1'); if (FT.speaker){ p.set('speaker', FT.speaker.key); if (FT.also) p.set('also', '1'); } if (FT.vt) p.set('vt', FT.vt); if (FT.quest) p.set('quest', FT.quest.key); }
   else if (FT.kind) p.set('kinds', FT.kind);
   for (let tries = 0; tries < 200; tries++){
     const d = await get('/api/findtext?' + p).catch(e => ({error: String(e.message || e)}));
@@ -118,11 +121,11 @@ function ftShow(){
   n.textContent = FT.rows.length ? (FT.more ? `The first ${FT.rows.length} of ${FT.total.toLocaleString()}: type more to narrow it` : `${FT.total.toLocaleString()} found`) : '';
   if (!FT.rows.length){ list.innerHTML = FT.q || FT.speaker || FT.quest || FT.vt ? '<div class="empty-note">Nothing has that text</div>' : ''; return; }
   list.innerHTML = FT.rows.map((r, i) => {
-    const head = `<span class="ft-kd" title="${esc(r.type)} · ${esc(r.key)}">${esc(typeof otLabel === 'function' ? otLabel(r.type).name : r.type)}</span>` +
+    const head = `<span class="ft-kd" title="${esc(r.type)} · ${esc(r.key)}">${esc(r.type === 'INFO' ? 'Response' : typeof otLabel === 'function' ? otLabel(r.type).name : r.type)}</span>` +
       `<span class="ft-ed mono" title="${esc(r.edid)}">${esc(r.edid || r.key)}</span><span class="ft-wh">${esc(r.what)}${r.n > 1 ? ' ' + r.n : ''}</span>` +
       (r.new ? '<span class="ft-tag">new</span>' : r.changed ? '<span class="ft-tag">changed</span>' : '');
     const said = r.type === 'INFO' && r.field === 'NAM1';
-    const who = said ? [r.speakers && r.speakers.length ? r.speakers.map(s => esc(s.name)).join(', ') + (r.nspeakers > r.speakers.length ? ` and ${r.nspeakers - r.speakers.length} more` : '') : '',
+    const who = !said && FT.tab === 'dialogue' && r.questname ? esc(r.questname) : said ? [r.speakers && r.speakers.length ? r.speakers.map(s => esc(s.name)).join(', ') + (r.nspeakers > r.speakers.length ? ` and ${r.nspeakers - r.speakers.length} more` : '') : '',
       r.prompt ? 'after \u201c' + esc(r.prompt) + '\u201d' : '', r.questname ? esc(r.questname) : ''].filter(Boolean).join(' · ') : '';
     const v = said && r.vts && r.vts.length ? `<button class="ib ft-play" data-i="${i}" title="Hear the game's line (${esc(ftVt(r))}${r.vts.length > 1 ? ', one of ' + r.vts.length + ' voice types' : ''})">${icon('play')}</button>` +
       `<button class="ib ft-vm" data-i="${i}" title="Its voice: hear, export the file, give it your own">⋯</button>` : '';

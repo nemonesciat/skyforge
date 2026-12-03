@@ -360,7 +360,10 @@ def test_find_text_and_dialogue_library():
         own = textserve.find_text({'dialogue': '1', 'speaker': lydia})
         also = textserve.find_text({'dialogue': '1', 'speaker': lydia, 'also': '1', 'q': 'my thane'})
         assert own['total'] >= 1 and also['total'] > 0 and also['speaker_vt'].lower() == 'femaleeventoned', (own['total'], also)
+        player = textserve.find_text({'dialogue': '1', 'player': '1', 'q': 'follow me'})
+        assert player['total'] >= 3 and {r['type'] for r in player['rows']} <= {'DIAL', 'INFO'} and all(r['field'] in ('FULL', 'RNAM') for r in player['rows']), player
         by_vt = textserve.find_text({'dialogue': '1', 'vt': 'FemaleEvenToned', 'q': 'my thane'})
+
         assert by_vt['total'] >= also['total'] - 2
         line = got['rows'][0]
         data, name = textserve.voice_export({'info': line['key'], 'n': line['n'] or 1, 'vt': line['vts'][0]})
@@ -400,3 +403,37 @@ def test_furniture_markers_edit_and_save():
     back = next(p for p in server.record_plain(chair) if p['path'] == 'FNPR')['value']
     assert len(back) == len(rows) and back[0]['points'] & 4 and back[-1]['type'] == 4 and back[-1]['disabled'] == 2, back
     assert (back[0]['keyword'][0] if isinstance(back[0]['keyword'], list) else back[0]['keyword']) == kw, back[0]
+
+
+def test_magic_effect_sounds_edit_and_save():
+    """A magic effect's sounds (CK parity): one changed, one added; saved and read back."""
+    import edits
+    import espwrite
+    import gamedata
+    server, g, out = _server()
+    fx = _key(g, 'MGEF', 'FireDamageFFAimed')
+    m = next(p for p in server.record_plain(fx) if p['path'] == 'SNDD')
+    assert m['kind'] == 'mgefsounds' and m['value'] and {r['type'] for r in m['value']} <= {0, 1, 2, 3, 4, 5}, m
+    snd = next(g.key(f) for f in sorted(g.forms) if g.forms[f][1].tag == 'SNDR')
+    rows = [dict(r, sound=r['sound'][0] if isinstance(r['sound'], list) else r['sound']) for r in m['value']]
+    rows.append({'type': 5, 'sound': snd})
+    server.record_edit({'key': fx, 'set': {'SNDD': rows}})
+    espwrite.Writer(g, server.ED, 'Sounds.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Sounds.esp')])
+    server.GD, server.ED, server.ACTIVE = g2, edits.Edits(), 'Sounds.esp'
+    back = next(p for p in server.record_plain(fx) if p['path'] == 'SNDD')['value']
+    assert len(back) == len(rows) and back[-1]['type'] == 5, back
+    assert (back[-1]['sound'][0] if isinstance(back[-1]['sound'], list) else back[-1]['sound']) == snd, back[-1]
+
+
+def test_quest_event_topics():
+    """The quest window's event topic tabs (CK parity): DialogueGeneric's Misc (Hello, Goodbye…), Combat (Attack…),
+    Detection; named by the topic's code, not DATA's number (old topics carry numbers 6 below xEdit's)."""
+    import views
+    server, g, out = _server()
+    got = views.quest_event_topics(_key(g, 'QUST', 'DialogueGeneric'))
+    tabs = {t['tab']: {x['kind'] for x in t['topics']} for t in got['tabs']}
+    assert {'Hello', 'Goodbye'} <= tabs.get('Misc', set()), tabs
+    assert {'Attack', 'Power attack', 'Death'} <= tabs.get('Combat', set()), tabs
+    assert 'Normal to alert' in tabs.get('Detection', set()), tabs
+    assert not any(k.isupper() and len(k) == 4 for ks in tabs.values() for k in ks), tabs     # (no bare codes)

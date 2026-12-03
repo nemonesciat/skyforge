@@ -21,13 +21,41 @@ SHEETS.QUST = [
   ['stages', 'Stages', 'record', ['INDX']],
   ['objectives', 'Objectives', 'pin', ['QOBJ']],
   ['aliases', 'Aliases', 'person', ['ALST']],
+  ['events', 'Event topics', 'list', null],
   ['details', 'Details', 'info', ['FULL', 'DNAM.flags', 'DNAM.priority', 'DNAM.type']],
 ];
 CS_DRAW.flow = box => flowDraw(box, CS.key);
+// The quest window's Misc / Combat / Favors / Detection / Service tabs (CK parity, 3 Dec 2026; views.quest_event_topics):
+// the topics the game raises itself (Hello, Goodbye, Attack, Noticed…) that this quest answers; a row opens the topic,
+// whose responses the Record panel lists
+const EVT = {tab: 'Misc'};
+CS_DRAW.events = async box => {
+  box.innerHTML = '<div class="empty-note">Reading…</div>';
+  const key = CS.key;
+  const d = await get('/api/quest/eventtopics?quest=' + encodeURIComponent(key)).catch(e => ({error: String(e.message || e)}));
+  if (CS.key !== key) return;
+  if (d.error){ box.innerHTML = `<div class="empty-note">${esc(d.error)}</div>`; return; }
+  if (!d.tabs.length){ box.innerHTML = '<div class="empty-note">This quest has no event topics: its lines are ones the player picks, or scenes</div>'; return; }
+  if (!d.tabs.some(t => t.tab === EVT.tab)) EVT.tab = d.tabs[0].tab;
+  const draw = () => {
+    const t = d.tabs.find(x => x.tab === EVT.tab);
+    box.innerHTML = `<div class="evt"><div class="evt-tabs">${d.tabs.map(x => `<button data-t="${esc(x.tab)}" class="${x.tab === EVT.tab ? 'on' : ''}">${esc(x.tab)} <em>${x.topics.length}</em></button>`).join('')}</div>` +
+      `<table class="evt-list"><tr><th>When</th><th>Topic</th><th title="Responses">Lines</th></tr>` +
+      t.topics.map(x => `<tr data-k="${esc(x.key)}" title="Open ${esc(x.edid || x.key)}: its responses"><td>${esc(x.kind)}</td><td class="mono">${esc(x.edid || x.key)}${x.new ? ' <span class="evt-tag">new</span>' : x.changed ? ' <span class="evt-tag">changed</span>' : ''}</td><td>${x.responses}</td></tr>`).join('') + `</table></div>`;
+    for (const b of box.querySelectorAll('[data-t]')) b.onclick = () => { EVT.tab = b.dataset.t; draw(); };
+    for (const tr of box.querySelectorAll('tr[data-k]')) tr.onclick = () => { openPanel('record'); showRecord(tr.dataset.k); };
+  };
+  draw();
+};
 
 (function(){
   const st = document.createElement('style');
   st.textContent = `
+  .evt-tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}.evt-tabs button.on{border-color:var(--gold);color:var(--text)}
+  .evt-tabs em{color:var(--muted);font-style:normal}
+  .evt-list{width:100%;border-collapse:collapse}.evt-list th{text-align:left;color:var(--muted);font-weight:normal;padding:3px 6px}
+  .evt-list td{padding:4px 6px;border-top:1px solid var(--line2)}.evt-list tr[data-k]{cursor:pointer}.evt-list tr[data-k]:hover{background:var(--hover)}
+  .evt-tag{color:var(--gold);font-family:inherit}
   .fl{display:flex;flex-direction:column;gap:8px}
   .fl-top{display:flex;align-items:center;gap:8px}
   .fl-top input{flex:1;min-width:0}

@@ -277,6 +277,30 @@ function recordPlain(box, r){
         }
       };
     }
+    // (a record dragged from the Object Window onto a list adds it, as the CK's drag into an inventory, a leveled
+    // list or a faction list: CK parity, 3 Dec 2026. Only kinds the field takes; one Undo)
+    for (const row of box.querySelectorAll('.rp-row.long')){
+      const el = row.querySelector('[data-n]'), f = el && r.plain[+el.dataset.n];
+      const fids = f && f.kind === 'list' ? f.columns.filter(c => c[2] === 'fid') : [];
+      if (!f || !(f.kind === 'fids' || fids.length === 1)) continue;
+      row.ondragover = e => { if (e.dataTransfer.types.includes('text/x-folab')){ e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; row.classList.add('rp-drop'); } };
+      row.ondragleave = e => { if (!row.contains(e.relatedTarget)) row.classList.remove('rp-drop'); };
+      row.ondrop = async e => {
+        row.classList.remove('rp-drop');
+        const k = e.dataTransfer.getData('text/x-folab');
+        if (!k) return;
+        e.preventDefault(); e.stopPropagation();
+        const types = f.path === 'EFID' ? ['MGEF'] : fieldTypes(r.type, f.path);
+        if (types){
+          const d = await get('/api/record?key=' + encodeURIComponent(k)).catch(() => null);
+          if (d && d.type && !types.includes(d.type))
+            return fail(`${f.label} takes ${types.map(t => typeof otLabel === 'function' ? otLabel(t).name : t).join(', ')}, not ${typeof otLabel === 'function' ? otLabel(d.type).name : d.type}`);
+        }
+        if (f.kind === 'fids') return send1({[f.path]: f.value.map(([x]) => x).concat([k])}, 'Add to ' + f.label.toLowerCase());
+        const row1 = Object.fromEntries(f.columns.map(([c, _l, kk]) => [c, kk === 'fid' ? k : f.path === 'EFID' ? 0 : 1]));
+        return send1({[f.path]: listValue(f).concat([row1])}, 'Add to ' + f.label.toLowerCase());
+      };
+    }
     // (other files' kinds last, so their own buttons keep their own handlers)
     for (const el of box.querySelectorAll('.rp-x')){ const f = r.plain[+el.dataset.n]; RP_KINDS[f.kind](el, f, r, send1, draw); }
   };

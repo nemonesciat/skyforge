@@ -1251,3 +1251,5 @@ table.ver td.win{font-weight:600}
 #obj-list .ok-t th.on{color:var(--accent)}
 #obj-list .ok-t td.num{text-align:right;font-variant-numeric:tabular-nums;padding-right:6px}
 .wun-clear{align-self:flex-start;margin-top:2px;font-size:11.5px}
+.rp-row.rp-drop{outline:2px dashed var(--gold);outline-offset:2px;border-radius:6px}
+#cell-list th.srt{cursor:pointer;user-select:none}#cell-list th.srt:hover{color:var(--text)}

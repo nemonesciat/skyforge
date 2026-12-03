@@ -406,13 +406,25 @@ async function loadCells(){
 }
 function drawCells(){
   const q = $('cell-filter').value.toLowerCase();
-  const rows = S.cells.filter(c => !q || (c.edid + ' ' + c.name + ' ' + (c.x !== undefined ? c.x + ',' + c.y : '')).toLowerCase().includes(q)).slice(0, 4000);
+  const rows = S.cells.filter(c => !q || (c.edid + ' ' + c.name + ' ' + (c.x !== undefined ? c.x + ',' + c.y : '')).toLowerCase().includes(q));
+  // (a column's header sorts by it, again the other way: CK parity, 3 Dec 2026)
+  const cs = S.cellSort;
+  if (cs){
+    const val = c => cs.c === 'x' || cs.c === 'y' ? (+c[cs.c] || 0) : String(c[cs.c] || '').toLowerCase();
+    rows.sort((a, b) => { const x = val(a), y = val(b); if (x === '' || y === '') return (x === '') - (y === ''); return (x < y ? -1 : x > y ? 1 : 0) * cs.d; });
+  }
+  rows.splice(4000);
   const ext = !!S.worldKey;
+  const th = (c, l) => `<th data-sort="${c}" title="Sort by ${l.toLowerCase()}${cs && cs.c === c ? ' (click again: the other way)' : ''}" class="srt">${l}${cs && cs.c === c ? (cs.d > 0 ? ' ▴' : ' ▾') : ''}</th>`;
   $('cell-list').innerHTML = '<table>' + (ext ? '<colgroup><col style="width:44%"><col><col style="width:44px"><col style="width:44px"></colgroup>' : '<colgroup><col style="width:52%"><col></colgroup>') +
-    '<tr><th>Editor ID</th><th>Name</th>' + (ext ? '<th>X</th><th>Y</th>' : '') + '</tr>' + rows.map(c =>
+    '<tr>' + th('edid', 'Editor ID') + th('name', 'Name') + (ext ? th('x', 'X') + th('y', 'Y') : '') + '</tr>' + rows.map(c =>
     `<tr class="row${S.openCell === c.id ? ' on' : ''}" data-id="${esc(c.id)}"><td title="${esc(c.edid)}">${esc(c.edid || '(wilderness)')}</td><td title="${esc(c.name)}">${esc(c.name)}</td>` +
     (ext ? `<td class="mono">${c.x}</td><td class="mono">${c.y}</td>` : '') + '</tr>').join('') + '</table>' +
     (!rows.length ? '<div class="empty-note">No cell matches</div>' : '');
+  for (const h of $('cell-list').querySelectorAll('th[data-sort]')) h.onclick = () => {
+    S.cellSort = S.cellSort && S.cellSort.c === h.dataset.sort ? {c: h.dataset.sort, d: -S.cellSort.d} : {c: h.dataset.sort, d: 1};
+    drawCells();
+  };
   for (const tr of $('cell-list').querySelectorAll('tr.row')){
     tr.onclick = () => { mark($('cell-list'), tr); showRecord(tr.dataset.id); };
     tr.ondblclick = () => openCellView(tr.dataset.id);
@@ -1079,6 +1091,9 @@ async function preferences(){
     `<option value="ck">Creation Kit: drag a thing to slide it, Z+drag raises, right-drag turns</option>` +
     `<option value="blender">Blender: middle-drag circles, G and R grab and turn</option></select>` +
     `<span class="lab">Camera speed</span><div class="pf-r"><input type="range" id="pf-speed" min="0.25" max="4" step="0.25" value="${HP.speed || 1}"><output id="pf-speed-v">${HP.speed || 1}×</output></div>` +
+    `<span class="lab">Look speed</span><div class="pf-r" title="How fast right-drag turns the view"><input type="range" id="pf-look" min="0.25" max="3" step="0.25" value="${HP.look || 1}"><output id="pf-look-v">${HP.look || 1}×</output></div>` +
+    `<span class="lab">Looking</span><label title="Drag up to look down, as some games do"><input type="checkbox" id="pf-invert" ${HP.invertY ? 'checked' : ''}> Up and down the other way</label>` +
+    `<span class="lab">Outside</span><div class="pf-r" title="How far round the camera the ground is drawn outdoors (the Creation Kit's grids to load); more is further but slower"><select id="pf-land">${[[3, '3 cells round you'], [4, '4 cells round you'], [5, '5 cells round you'], [6, '6 cells round you']].map(([v, l]) => `<option value="${v}" ${(HP.landR || 4) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` +
     `<span class="lab">Calm motion</span><label><input type="checkbox" id="pf-calm" ${p.calm ? 'checked' : ''}> No animations</label>` +
     (typeof AS !== 'undefined' ? `<span class="lab">Auto-save</span><div class="pf-r" title="Unsaved changes are always kept in a recovery copy as you work. This also saves the plugin itself, as File › Save does (the previous copy kept in backups), once you've left it alone for a moment"><label><input type="checkbox" id="pf-auto" ${AS.on ? 'checked' : ''}> Save the plugin every</label>` +
       `<select id="pf-auto-every" ${AS.on ? '' : 'disabled'}>${[5, 10, 15, 30].map(m => `<option value="${m}" ${AS.every === m ? 'selected' : ''}>${m} minutes</option>`).join('')}</select></div>` : '') +
@@ -1103,8 +1118,20 @@ async function preferences(){
   box.querySelector('#pf-mouse').value = HP.mouse;
   box.querySelector('#pf-mouse').onchange = e => { HP.mouse = e.target.value; hpSave(); };
   box.querySelector('#pf-speed').oninput = e => { HP.speed = W.speed = +e.target.value; hpSave(); box.querySelector('#pf-speed-v').textContent = e.target.value + '×'; };
+  box.querySelector('#pf-look').oninput = e => { HP.look = W.look = +e.target.value; hpSave(); box.querySelector('#pf-look-v').textContent = e.target.value + '×'; };
+  box.querySelector('#pf-invert').onchange = e => { HP.invertY = W.invertY = e.target.checked; hpSave(); };
+  box.querySelector('#pf-land').onchange = e => { HP.landR = +e.target.value; hpSave(); prefLandApply(); };
   await dialog({title: 'Preferences', body: box, width: 600, buttons: [['Done', true, true]]});
 }
+
+// (the view's own preferences, kept with the handling ones: look speed, up and down the other way, how far round the
+// camera the ground is drawn outdoors; CK parity, 3 Dec 2026)
+function prefLandApply(){
+  if (typeof LAND_R === 'undefined') return;
+  LAND_R = HP.landR || 4;
+  if (typeof outsideResync === 'function' && typeof OUT !== 'undefined' && OUT.world){ W.cam.far = 4096 * (LAND_R + 2); W.cam.updateProjectionMatrix(); outsideResync(); }
+}
+addEventListener('load', () => { W.look = HP.look || 1; W.invertY = !!HP.invertY; prefLandApply(); });
 
 const KEY_SHEET = [
   ['Getting around', [['Right-drag', 'Look round'], ['W A S D, Q E', 'Fly; double-tap and hold to sprint'], ['Wheel', 'Forward and back'],

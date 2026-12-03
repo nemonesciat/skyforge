@@ -168,8 +168,9 @@ def find_text(q):
     parts = _words(q.get('q'))
     kinds = {k for k in (q.get('kinds') or '').split(',') if k}
     dialogue = q.get('dialogue') == '1'
+    player = q.get('player') == '1'          # (the CK's Edit Player Dialogue: what the player says, topics and prompts)
     if dialogue:
-        kinds = {'INFO'}
+        kinds = {'INFO', 'DIAL'} if player else {'INFO'}
     speaker, vt, quest = q.get('speaker') or '', (q.get('vt') or '').lower(), q.get('quest') or ''
     limit = min(int(q.get('limit') or LIMIT), 2000)
     if not (parts or speaker or vt or quest):
@@ -191,6 +192,7 @@ def find_text(q):
             said = set(S._said_index().get(gd.from_key(speaker), []))
         except (KeyError, ValueError):
             said = set()
+    said_dials = {gd.info_topic.get(f) for f in said} if said and player else set()
     edited = _edited_rows()
     edited_fids = set()
     for k in edited:
@@ -230,18 +232,27 @@ def find_text(q):
         return dq[dial]
     dq = {}
 
+    def dial_quest_of_dial(dial):
+        if dial is None:
+            return ''
+        if dial not in dq:
+            df = gd.fields(dial)
+            q2 = gd.to_global(gd.forms[dial][0], struct.unpack('<I', df['QNAM'])[0]) if len(df.get('QNAM', b'')) == 4 else None
+            dq[dial] = gd.key(q2) if q2 in gd.forms else ''
+        return dq[dial]
+
     def keep(fid, tag, n, text, key=None, low=None):
         nonlocal total
         rtype = _type_of(key) if key else gd.forms[fid][1].tag
         if kinds and rtype not in kinds:
             return
-        if dialogue and tag != 'NAM1':
+        if dialogue and (tag not in ('RNAM', 'FULL') if player else tag != 'NAM1'):
             return
         if not _match(_low(text) if low is None else low, parts):
             return
-        if said is not None and (fid is None or fid not in said):
+        if said is not None and (fid is None or (fid not in said and not (player and fid in said_dials))):
             return
-        info = rtype == 'INFO' and fid is not None
+        info = rtype == 'INFO' and fid is not None and tag == 'NAM1'
         if info:
             # (the cheap tests first: over a person's thousands of lines the rest is read only for rows shown)
             if quest and dial_quest(fid) != quest:
@@ -254,6 +265,11 @@ def find_text(q):
                     return
                 if vt_of_speaker and fid not in said_too and vt_of_speaker not in have:
                     return
+        elif player and fid is not None and (quest or said is not None):
+            # (a topic's or prompt's quest; who it's said to: the lines answering it)
+            dial = fid if rtype == 'DIAL' else gd.info_topic.get(fid)
+            if quest and dial_quest_of_dial(dial) != quest:
+                return
         elif quest or vt:
             return
         total += 1
@@ -262,6 +278,12 @@ def find_text(q):
         row = {'key': key or gd.key(fid), 'type': rtype, 'field': tag, 'what': WHAT.get(tag, tag), 'n': n, 'text': text,
                'edid': (S._new_rec(key).get('EDID', '') if key and key.startswith('+R') else gd.edid(fid)) or '',
                'new': bool(key and key.startswith('+R')), 'changed': fid in edited_fids if fid is not None else True}
+        if player and fid is not None:
+            dial = fid if rtype == 'DIAL' else gd.info_topic.get(fid)
+            qk = dial_quest_of_dial(dial)
+            row.update(topic=gd.key(dial) if dial is not None else '', quest=qk,
+                       questname=(gd.name(gd.from_key(qk)) or gd.edid(gd.from_key(qk))) if qk else '', vts=[], speakers=[], nspeakers=0,
+                       what='Player says' if tag == 'RNAM' else 'Topic')
         if info:
             tk, prompt, qk, qn = _info_context(fid)
             sp = _speakers_of().get(fid, [])

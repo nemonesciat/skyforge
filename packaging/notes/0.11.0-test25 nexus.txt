@@ -6,6 +6,11 @@
 [*]Dialogue library (Edit menu): every line by who says it, voice type or quest; play, export or replace its voice file.
 [*]F2 renames a record in the Object Window.
 [*]Furniture markers in the Record panel: kind, entry sides, sides switched off, keyword.
+[*]Quest sheet: an Event topics tab (Hello, Goodbye, Attack…).
+[*]Dialogue library: The player says, every topic and prompt the player speaks.
+[*]Drag a record from the Object Window onto a list in the Record panel to add it.
+[*]Magic effects' sounds in the Record panel.
+[*]Cell View columns sort; Preferences: look speed, invert up/down, how far the ground is drawn outside.
 [*]Clear the list of thrown-away unsaved work (the files stay in backups).
 [*]Type a model's path: click it in the Record panel. An imported mesh moves to the path you type.
 [/list]

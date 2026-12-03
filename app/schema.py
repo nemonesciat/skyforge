@@ -640,6 +640,21 @@ def _furn_encode(value, fields, fid_of):
     return out
 
 
+MGEF_SOUNDS = {0: 'Sheathe / draw', 1: 'Charge', 2: 'Ready', 3: 'Release', 4: 'Concentration loop', 5: 'On hit'}
+
+
+def _sndd_decode(fields, key_of, name_of=None):
+    """A magic effect's sounds (SNDD: kind u32, sound u32 pairs, one field; measured over the game's 2,108: 0-5)."""
+    b = next((b for t, b in fields if t == 'SNDD'), b'')
+    return [{'type': struct.unpack_from('<I', b, k)[0], 'sound': _named(struct.unpack_from('<I', b, k + 4)[0], key_of, name_of)}
+            for k in range(0, len(b) - 7, 8)]
+
+
+def _sndd_encode(value, fid_of):
+    k = lambda v: fid_of(v[0] if isinstance(v, list) else v) if v else 0
+    return b''.join(struct.pack('<II', int(r.get('type') or 0), k(r.get('sound'))) for r in value or [])
+
+
 def _perk_sections(fields):
     """(where the effects start, [[fields of one effect: PRKE .. PRKF]], where they end)."""
     start = next((n for n, (t, _b) in enumerate(fields) if t == 'PRKE'), None)
@@ -3151,6 +3166,9 @@ def decode(rtype, fields, name_of, key_of, text_of, show=None):
         elif kind == 'dest':
             out.append({'path': tag, 'label': label, 'kind': 'dest', 'value': _dest_decode(fields, key_of, name_of),
                         'flagnames': [[b, n] for b, n in DEST_FLAGS.items()]})
+        elif kind == 'mgefsounds':
+            out.append({'path': tag, 'label': label, 'kind': 'mgefsounds', 'value': _sndd_decode(fields, key_of, name_of),
+                        'types': [[b, n] for b, n in MGEF_SOUNDS.items()]})
         elif kind == 'furnmarkers':
             out.append({'path': tag, 'label': label, 'kind': 'furnmarkers', 'value': _furn_decode(fields, key_of, name_of),
                         'types': [[b, n] for b, n in FURN_TYPES.items()], 'points': [[b, n] for b, n in FURN_POINTS.items()]})
@@ -3411,6 +3429,14 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
                     fields[at:at] = new
             else:
                 fields[start:end] = new
+        elif spec[2] == 'mgefsounds':
+            # (one SNDD field: the game keeps an empty one on 839 effects without sounds, so an empty field stays)
+            at = next((n for n, (t, _b) in enumerate(fields) if t == 'SNDD'), None)
+            b = _sndd_encode(value, fid_of)
+            if at is not None:
+                fields[at] = ('SNDD', b)
+            elif value:
+                fields.insert(where('SNDD'), ('SNDD', b))
         elif spec[2] == 'furnmarkers':
             start, end, _g, _f = _furn_block(fields)
             new = _furn_encode(value, fields, fid_of)
@@ -3758,3 +3784,6 @@ FIDS['DOOR'].setdefault('TNAM', AT0)
 # the sides switched off and its keyword; CK parity, 3 Dec 2026)
 if 'FURN' in SHOW:
     _add_fields('FURN', [('FNPR', 'Markers', 'furnmarkers')])
+
+# (a magic effect's sounds, as the CK's Magic Effect window lists them; CK parity, 3 Dec 2026)
+_add_fields('MGEF', [('SNDD', 'Sounds', 'mgefsounds')])

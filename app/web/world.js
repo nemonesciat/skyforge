@@ -413,19 +413,19 @@ function controls(el){
     if (!drag || W.dragging) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
     if (drag.b === 2){                                                  // right-drag: look around
-      W.yaw -= dx * 0.005; W.pitch = Math.max(-1.55, Math.min(1.55, W.pitch - dy * 0.005));
+      W.yaw -= dx * 0.005 * (W.look || 1); W.pitch = Math.max(-1.55, Math.min(1.55, W.pitch - dy * 0.005 * (W.look || 1) * (W.invertY ? -1 : 1)));
     } else if (drag.b === 1 && drag.dolly){                             // Blender's Ctrl+middle-drag: in and out
       const step = Math.max(8, drag.dist * 0.01);
       drag.dist = Math.max(16, drag.dist + dy * step);
       W.cam.position.copy(drag.pivot).addScaledVector(dir(), -drag.dist);
     } else if (drag.b === 1 && drag.orbit){                             // Blender's middle-drag: circle
-      W.yaw -= dx * 0.005; W.pitch = Math.max(-1.5, Math.min(1.5, W.pitch - dy * 0.005));
+      W.yaw -= dx * 0.005 * (W.look || 1); W.pitch = Math.max(-1.5, Math.min(1.5, W.pitch - dy * 0.005 * (W.look || 1) * (W.invertY ? -1 : 1)));
       W.cam.position.copy(drag.pivot).addScaledVector(dir(), -drag.dist);
     } else if (drag.b === 1){                                           // middle-drag: slide
       const s = (W.keys.shift ? 6 : 2), r = new T.Vector3(Math.sin(W.yaw), -Math.cos(W.yaw), 0), u = new T.Vector3().crossVectors(r, dir());
       W.cam.position.addScaledVector(r, -dx * s).addScaledVector(u, dy * s);
     } else if (drag.pivot){                                             // Alt+drag: circle what's selected
-      W.yaw -= dx * 0.005; W.pitch = Math.max(-1.5, Math.min(1.5, W.pitch - dy * 0.005));
+      W.yaw -= dx * 0.005 * (W.look || 1); W.pitch = Math.max(-1.5, Math.min(1.5, W.pitch - dy * 0.005 * (W.look || 1) * (W.invertY ? -1 : 1)));
       W.cam.position.copy(drag.pivot).addScaledVector(dir(), -drag.dist);
     } else if (drag.box && (drag.boxed || boxBig(drag, e))){
       drag.boxed = true;

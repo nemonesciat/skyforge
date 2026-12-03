@@ -49,6 +49,9 @@
   responses from a person's Dialogue.
 - **Editor ID**: every record's can be changed. For one from the game or another plugin, you're asked whether you
   mean a **new record** with that name or to **rename** it in your plugin (some mods look things up by editor ID).
+  In the Object Window, **F2** (or right-click › Rename) renames the record marked in the list, the same way.
+- **Lists** (a container's contents, an inventory, a leveled list, keywords, factions, form lists): drag a record from
+  the Object Window onto the list to add it; only kinds the list takes are let in.
 - **Flags** at the top of a record (Is marker, Obstacle, Has distant LOD, Not playable, Can hold NPC soul…): the
   record's own flags, the ones its kind has.
 - **Weapons** have the Creation Kit's whole window: animation type, skill, speed, reach, stagger, range, flags, the
@@ -56,6 +59,10 @@
   activators, furniture, people…): its health and the stages it goes through as it's damaged, each with an explosion,
   debris and a damaged model. **Make it destructible** starts one. Fields marked *unused in Skyrim* (VATS) are left
   over from the engine Fallout shared and change nothing in the game.
+- **Furniture markers**: each of the mesh's furniture markers, in order: what it's for (sit, lie down, lean), the
+  sides it's entered from, the sides switched off, and a keyword. Which markers are on is the Flags' *Marker N* ticks.
+- **Magic effects' sounds**: one row a moment (sheathe / draw, charge, ready, release, concentration loop, on hit)
+  with the sound played then.
 - **Model** (in the Record panel of statics, items, weapons, armour, doors, furniture, lights…): **Choose…** searches
   every mesh the game and Data have, with a picture; **Import…** takes a .nif from anywhere on your PC: choose it
   together with its .dds textures (Ctrl+click them). Skyforge keeps them and draws them at once, and Save copies them
@@ -98,6 +105,10 @@ and that answer can have choices too. Each answer that ends a branch says what h
 **Back to the choices** (the player picks again), or **Ends the talk**. The ▾ beside a choice folds away what follows
 it. At least one choice has to move the quest on.
 
+A quest's sheet has an **Event topics** tab, as the Creation Kit's quest window has Misc, Combat, Favors and
+Detection: the topics the game raises by itself that this quest answers (Hello, Goodbye, Attack, Normal to alert…),
+with how many responses each has. A row opens the topic.
+
 
 ## Finding text and dialogue
 
@@ -111,7 +122,8 @@ says it. Unsaved changes count: a renamed sword is found by its new name.
 said before, and the quest. Narrow it by **who says it** (the lines kept for them by name, or everything their voice
 type says too: most of a person's lines come from their voice type), by **voice** and by **quest**. A line's ▶ plays
 the game's own recording; **⋯** exports its voice file (.fuz), plays it in another voice type, gives it a voice of
-your own (a recording or Windows' voice, saved at the game's own path), or shows its file names.
+your own (a recording or Windows' voice, saved at the game's own path), or shows its file names. Switch **They say** to
+**The player says** for every topic and prompt the player speaks (the Creation Kit's Edit Player Dialogue).
 
 ## Seeing more
 

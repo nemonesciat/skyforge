@@ -480,3 +480,45 @@ def move_to_cell(body):
     S.ED.apply('Move %s to another cell' % ('%d things' % len(keys) if len(keys) > 1 else 'a thing'), changes)
     S.keep_recovery()
     return {'keys': keys, 'cell': cell, 'edits': S.ED.summary()}
+
+
+def duplicate_place(body):
+    """Cell View › Duplicate… (CK parity, 3 Dec 2026): an interior copied into a new one of your own ({id, name, people}):
+    its look ('like' the cell), and every thing as the Render Window draws it (unsaved changes included), but not what
+    shows only until an upgrade is bought or what a script turns on (house.pieces' reasons), and people only when asked
+    (a unique person copied walks about twice). Doors come without their links: a load door leads nowhere until linked.
+    One Undo. {key, placed, people, doors}."""
+    import struct as _st
+    src = body['id']
+    if not src.startswith('+C') and S.GD.from_key(src) in S.GD.ext_cells:
+        raise ValueError('Only interiors can be duplicated: outside, every cell is part of its world.')
+    if src.startswith('+C') and (S.ED.places.get(src) or {}).get('kind') != 'interior':
+        raise ValueError('Only interiors can be duplicated.')
+    got = S.cell(src)
+    name = (body.get('name') or '').strip() or (got.get('name') or got.get('edid') or 'Place') + ' copy'
+    like = (S.ED.places.get(src) or {}).get('like') if src.startswith('+C') else src
+    key = S.ED.new_place_key()
+    changes = {key: {'kind': 'interior', 'edid': S.edid_from(body.get('edid') or name), 'name': name, 'like': like}}
+    people = bool(body.get('people'))
+    entries = {} if src.startswith('+C') else S.GD.cell_refs.get(S.GD.from_key(src), {})
+    n = npeople = doors = 0
+    for t in got['things']:
+        if t.get('state') == 'removed' or not t.get('bkey'):
+            continue
+        if t.get('actor') and not people:
+            npeople += 1
+            continue
+        if not t['key'].startswith('+'):
+            entry = entries.get(S.GD.from_key(t['key']))
+            if entry:
+                _i, f = S.GD.ref_fields(entry)
+                x = f.get('XESP')
+                parent, opposite = (_st.unpack_from('<II', x) if x and len(x) >= 8 else ((_st.unpack_from('<I', x)[0], 0) if x and len(x) >= 4 else (0, 0)))
+                if opposite & 1 or (not parent and entry[1].flags & 0x800):
+                    continue
+        p = t['p']
+        changes[S.ED.new_key()] = {'base': t['bkey'], 'cell': key, 'p': [float(v) for v in p], 's': float(t.get('s') or 1.0)}
+        n += 1
+        doors += bool(t.get('door'))
+    S.ED.apply('Duplicate %s' % (got.get('edid') or src), changes)
+    return {'key': key, 'placed': n, 'people': npeople, 'doors': doors, 'edits': S.ED.summary()}

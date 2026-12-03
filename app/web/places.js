@@ -116,6 +116,7 @@ const isDoor = t => t && (t.door || t.type === 'DOOR');
         cmShow(e, [
           {label: 'Open in the Render Window', icon: 'map', quick: true, key: 'Dbl-click', run: () => openCellView(id)},
           {label: 'Rename…', icon: 'record', quick: true, run: () => renamePlace(id, cc)},
+          {label: 'Duplicate…', icon: 'dup', quick: true, disabled: !!S.worldKey && !cc.own, hint: S.worldKey && !cc.own ? 'Interiors only' : '', run: () => duplicatePlace(id, cc)},
           {label: 'Delete', icon: 'trash', danger: true, quick: !!cc.own, disabled: !cc.own, hint: cc.own ? '' : 'Only places of your own', run: () => deletePlace(id, cc)},
           {label: 'New interior…', icon: 'plus', group: 'Place', gicon: 'plus', run: newInterior},
           {label: 'Open the record', icon: 'record', group: 'Record', gicon: 'record', run: () => showRecord(id), disabled: !!cc.own},
@@ -126,6 +127,22 @@ const isDoor = t => t && (t.door || t.type === 'DOOR');
     }
   };
 })();
+// Duplicate… (CK parity, 3 Dec 2026): an interior copied into a new place of your own: its look and its things (people
+// only when asked); doors come without their links. One Undo; the copy opens.
+async function duplicatePlace(id, c){
+  const box = document.createElement('div');
+  box.innerHTML = `<label class="dp-r">Name <input class="dlg-in" value="${esc((c.name || c.edid || 'Place') + ' copy')}"></label>` +
+    `<label class="dp-r" title="Copy the people standing here too. A person the game has only one of (Lydia, a shopkeeper) would then be in two places"><input type="checkbox" class="dp-people"> People too</label>` +
+    `<p class="note">Everything placed is copied as it is now, unsaved changes too; load doors come without their links (right-click one › Lead to…).</p>`;
+  const go = await dialog({title: 'Duplicate ' + (c.name || c.edid), body: box, width: 480, buttons: [['Cancel', null], ['Duplicate', true, true]]});
+  if (!go) return;
+  const r = await busy('Copying ' + (c.name || c.edid), () => post('/api/place/duplicate', {id, name: box.querySelector('input.dlg-in').value, people: box.querySelector('.dp-people').checked}));
+  if (r.error) return fail(r.error);
+  showEdits(r.edits);
+  await loadCells();
+  await openCellView(r.key);
+  toast(`Copied ${r.placed} things` + (r.people ? ` (${r.people} people left out)` : '') + (r.doors ? `; ${r.doors} door${r.doors === 1 ? '' : 's'} to link` : '') + ': one Undo', 'ok');
+}
 async function renamePlace(id, c){
   const d = await placeDialog('Rename ' + (c.name || c.edid), {rename: true, name: c.name, edid: c.edid});
   if (!d) return;

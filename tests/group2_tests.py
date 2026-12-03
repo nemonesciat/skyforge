@@ -487,3 +487,31 @@ def test_navmesh_check():
         assert {'flat', 'door', 'link'} <= kinds, kinds
     finally:
         server.ED.nav.pop('~' + cell, None)
+
+
+def test_duplicate_place():
+    """Cell View › Duplicate (CK parity): Breezehome copied into a new interior: its look, its things (without the
+    upgrade-only and script-enabled ones, as New house), people left out unless asked; saved and read back."""
+    import edits
+    import espwrite
+    import gamedata
+    server, g, out = _server()
+    home = _key(g, 'CELL', 'WhiterunBreezehome')
+    got = server.duplicate_place({'id': home, 'name': 'Breezehome Copy'})
+    key = got['key']
+    assert got['placed'] > 300 and server.ED.places[key]['like'] == home, got
+    things = [s for s in server.ED.new.values() if s.get('cell') == key]
+    assert len(things) == got['placed']
+    # (a second copy, of the copy)
+    again = server.duplicate_place({'id': key})
+    assert again['placed'] == got['placed'], (again['placed'], got['placed'])
+    try:
+        server.duplicate_place({'id': next(g.key(c) for c in g.ext_cells)})
+        raise AssertionError('an outside cell was duplicated')
+    except ValueError:
+        pass
+    espwrite.Writer(g, server.ED, 'Dup.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Dup.esp')])
+    mine = [f for f in g2.forms if f >> 24 == len(g2.plugins) - 1 and g2.forms[f][1].tag == 'CELL']
+    assert len(mine) == 2, len(mine)
+    assert all(len(g2.refs(c)) >= got['placed'] for c in mine)

@@ -49,6 +49,13 @@ marker for each span of stages, each thing switched by its marker, and small Sky
 (no Creation Kit needed). Things the game already switches on and off can't join a change; add their own marker
 instead.
 
+## Copying a place
+
+Right-click an interior in the **Cell View** › **Duplicate…**: a new interior of your own that looks like it, with
+everything placed in it as it is now (your unsaved changes too). People stay behind unless you tick **People too**; load
+doors come without their links, so right-click one › **Lead to…**. The game's own interiors can be **renamed** the
+same way.
+
 ## Navmesh
 
 Where people can walk. **View › Navmesh** (N) shows it: green to walk on, gold through doors, blue water.

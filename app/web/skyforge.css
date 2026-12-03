@@ -1253,3 +1253,4 @@ table.ver td.win{font-weight:600}
 .wun-clear{align-self:flex-start;margin-top:2px;font-size:11.5px}
 .rp-row.rp-drop{outline:2px dashed var(--gold);outline-offset:2px;border-radius:6px}
 #cell-list th.srt{cursor:pointer;user-select:none}#cell-list th.srt:hover{color:var(--text)}
+.dp-r{display:flex;align-items:center;gap:8px;margin:6px 0}.dp-r .dlg-in{flex:1}

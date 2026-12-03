@@ -123,6 +123,10 @@ function gbDraw(){
     if (!tr){ toast('Pick a record in the Object Window first (a rock, a plant, a tree…)'); return; }
     if (GB.scatter.some(s => s.key === tr.dataset.key)) return;
     GB.scatter.push({key: tr.dataset.key, edid: tr.cells[0].textContent}); GB.scatter = GB.scatter.slice(-8); gbSave(); gbDraw();
+    // (none of the game's 950,610 placements is a grass record: the game grows grass from the ground's textures, so a
+    // placed one may not show in Skyrim; measured 3 Dec 2026, not tried in the game)
+    if ((tr.dataset.type || S.kind) === 'GRAS')
+      toast('Grass records aren’t placed things in Skyrim: the game grows grass from the ground’s texture. Placed like this it may not show in the game; Paint a grassy texture, or scatter a plant (TREE, STAT) instead.', 'warn', 9000);
   };
   const on = (k, fn) => { const el = box.querySelector(`[data-gb="${k}"]`); if (el) el.oninput = fn; };
   on('size', e => { GB.size = +e.target.value; box.querySelector('[data-gb="sizen"]').value = GB.size; gbSave(); });
@@ -469,15 +473,17 @@ function gbRampClick(p){
 // footprint = a circle 0.4 of its widest side (a little overlap at the edges looks like the game's own); one not drawn
 // yet counts 32 across. Checked against what's placed of the list's records round the brush and this stroke's own.
 const GB_FOOT = new Map();
+const GB_FEET_ASKED = new Set();     // (the server's answer wins over a size measured from a drawn one)
 // (the record's own bounds first, asked of the server when the list changes and as a stroke starts: before, a record
 // with nothing of it drawn yet counted 16, so Full radius's first click packed them tight and the next ones, measured,
 // came out thin; a tester, 3 Dec 2026)
 function gbFeetAsk(){
-  const want = GB.scatter.map(e => e.key).filter(k => !GB_FOOT.has(k));
+  const want = GB.scatter.map(e => e.key).filter(k => !GB_FEET_ASKED.has(k));
   if (!want.length) return Promise.resolve();
+  for (const k of want) GB_FEET_ASKED.add(k);
   return get('/api/scatter/feet?keys=' + encodeURIComponent(want.join(','))).then(r => {
     for (const [k, v] of Object.entries(r || {})) if (v) GB_FOOT.set(k, v);
-  }).catch(() => {});
+  }).catch(() => { for (const k of want) GB_FEET_ASKED.delete(k); });
 }
 function gbFoot(base){
   if (GB_FOOT.has(base)) return GB_FOOT.get(base);

@@ -1171,17 +1171,76 @@ def record_edit(body):
             raise ValueError('%s records have no flags to set here.' % rec.tag)
     if rec.tag == 'SCEN':
         S._scene_follow(key, body['set'])             # (phase fragments follow the phases)
+    extra = {}
     for path, v in list(body['set'].items()):   # (a new model: the record's bounds from the mesh, as the CK does)
         spec = next((sp for sp in schema.SHOW.get(rec.tag, []) if sp[0] == path), None)
+        if spec and spec[2] == 'model' and isinstance(v, str) and body.get('typed'):
+            v = S._model_typed(v, body.get('was') or '', extra)
+            body['set'][path] = v
         if spec and spec[2] == 'model' and isinstance(v, str) and path == schema.BOUNDS_FROM.get(rec.tag, 'MODL'):
-            data = S.model_bytes('meshes' + chr(92) + v) if v else None
+            try:
+                data = S.model_bytes('meshes' + chr(92) + v) if v else None
+            except (FileNotFoundError, OSError):
+                raise ValueError('There is no mesh at meshes' + chr(92) + '%s.' % v)
             body['set'][path] = {'path': v, 'obnd': assets.bounds(data)} if data else v
     now = dict(S.ED.records.get('%' + key, {}))
     now.update(body['set'])
     schema.apply(rec.tag, S._global_fields(fid), now, lambda k: S._rfid(k) if k else 0, lambda t: t.encode('utf-8') + b'\0')
     label = body.get('label') or 'Change %s' % (now.get('EDID') if new else S.GD.edid(fid) or key)
-    S.ED.apply(label, {'%' + key: now})
+    S.ED.apply(label, dict({'%' + key: now}, **extra))
+    if extra:
+        assets._MESHES.clear()
     return {'edits': S.ED.summary(), 'plain': S.record_plain(key)}
+
+
+def _model_typed(v, was, extra):
+    """A model path typed by hand (a tester, 3 Dec 2026: "change the data path after importing the .nif so we could
+    make the right path"). Cleaned to a path under meshes\\ ending .nif. When the record's model was one imported this
+    session and nothing is at the typed path yet, the imported mesh moves there (its textures stay where the mesh names
+    them): extra gets the new '$assets', applied with the record's change as one Undo. Otherwise the path must be a
+    mesh the load order or an import already has."""
+    p = v.strip().strip('"').replace('/', '\\').lstrip('\\')
+    if p.lower().startswith('data\\'):
+        p = p[5:]
+    if p.lower().startswith('meshes\\'):
+        p = p[7:]
+    if not p:
+        return ''
+    if not p.lower().endswith('.nif'):
+        p += '.nif'
+    parts = p.split('\\')
+    if any(x in ('', '.', '..') or not re.fullmatch(r'[A-Za-z0-9 _\-.()]+', x) for x in parts):
+        raise ValueError('A model path is folders and a file name under meshes\\ (letters, digits, spaces, _ - . and brackets), like mymod\\books\\page.nif.')
+    full = 'meshes\\' + p
+    try:
+        S.model_bytes(full)
+        return p
+    except (FileNotFoundError, OSError, KeyError):
+        pass
+    have = dict(S.ED.meta.get('$assets') or {})
+    old = assets.norm('meshes\\' + was) if was else ''
+    mine = next((k for k in have if assets.norm(k) == old), None) if old else None
+    if mine and assets.staged(old) is not None:
+        assets._stage(full, assets.staged(old))
+        if old not in S._models_used(but=old):     # (another record still using the old path keeps it)
+            have.pop(mine, None)
+        have[assets.norm(full)] = True
+        extra['$assets'] = have
+        return p
+    raise ValueError('There is no mesh at meshes\\%s. Type the path of one the game or Data has, or Import… one first and then type where it should go.' % p)
+
+
+def _models_used(but=None):
+    """Model paths ('meshes\\…', lower case) the edited records still name, the one being changed (but) left out once."""
+    out = []
+    for k, ch in S.ED.records.items():
+        for v in (ch or {}).values():
+            pv = v.get('path') if isinstance(v, dict) else v
+            if isinstance(pv, str) and pv.lower().endswith('.nif'):
+                out.append(assets.norm('meshes\\' + pv))
+    if but in out:
+        out.remove(but)
+    return out
 
 
 def record_revert(body):

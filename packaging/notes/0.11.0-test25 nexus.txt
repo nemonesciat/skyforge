@@ -1,0 +1,20 @@
+[b]Skyforge 0.11.0-test25[/b]
+
+[b]New[/b]
+[list]
+[*]Find Text (Edit menu, Ctrl+Alt+F): every text the player sees in one search.
+[*]Dialogue library (Edit menu): every line by who says it, voice type or quest; play, export or replace its voice file.
+[*]F2 renames a record in the Object Window.
+[*]Furniture markers in the Record panel: kind, entry sides, sides switched off, keyword.
+[*]Clear the list of thrown-away unsaved work (the files stay in backups).
+[*]Type a model's path: click it in the Record panel. An imported mesh moves to the path you type.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Scatter came out thick one click and thin the next for records without bounds (FieldGrass02 and others).
+[*]Adding a grass record to Scatter says that the game grows grass from the ground's texture, so placed grass may not show in Skyrim.
+[*]A model path with no mesh there gets a plain sentence.
+[/list]
+
+Keep backups of plugins you care about.

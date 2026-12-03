@@ -276,11 +276,13 @@ function unsavedWorkHtml(){
   const row = r => `<div class="wun-row${r.thrown ? ' wun-thrown' : ''}" data-rid="${esc(r.id)}"><span class="wun-what">${icon(r.thrown ? 'trash' : 'warn')}<span><b>${esc(r.plugin || 'No plugin yet')}</b>` +
     `<small>${r.changed} changed, ${r.new} new · ${when(r.when)}${r.last ? ' · when Skyforge last closed' : r.thrown ? ' · thrown away' : ''}</small></span></span>` +
     `<button class="${r.thrown ? '' : 'primary'}" data-take="1" title="Open what it belongs to and put the work back (one Undo)">Get it back</button>` +
-    (r.thrown ? '' : `<button data-take="0" title="Throw it away (it can still be got back here for ${14} days)">${icon('x')}</button>`) + `</div>`;
+    (r.thrown ? `<button data-forget="1" title="Take it off this list (the file stays in Skyforge's backups folder)">${icon('x')}</button>`
+      : `<button data-take="0" title="Throw it away (it can still be got back here for ${14} days)">${icon('x')}</button>`) + `</div>`;
   return (list.length ? `<h4>Unsaved work</h4><div class="wun-list">` + list.slice(0, 4).map(row).join('') +
     (list.length > 4 ? `<small class="wun-more">${list.length - 4} older copies too: the newest first</small>` : '') + `</div>` : '') +
     (thrown.length ? `<details class="wun-gone"><summary>Thrown away lately (${thrown.length})</summary><div class="wun-list">` +
-      thrown.slice(0, 6).map(row).join('') + `</div></details>` : '');
+      thrown.slice(0, 6).map(row).join('') + (thrown.length > 6 ? `<small class="wun-more">${thrown.length - 6} more</small>` : '') +
+      `<button class="wun-clear" data-forget="*" title="Take every thrown-away copy off this list (the files stay in Skyforge's backups folder)">${icon('x')}Clear the list</button></div></details>` : '');
 }
 async function afterLoad(){
   const [tree, worlds] = await Promise.all([get('/api/objects'), get('/api/worlds')]);
@@ -1032,6 +1034,17 @@ function showWelcome(force){
   $('w-map').onclick = () => mapOpen();
   for (const b of w.querySelectorAll('[data-id]')) b.onclick = () => openCellView(b.dataset.id);
   for (const b of w.querySelectorAll('[data-take]')) b.onclick = () => pressing(b, () => recoveryTake(b.closest('[data-rid]').dataset.rid, b.dataset.take === '1'));
+  for (const b of w.querySelectorAll('[data-forget]')) b.onclick = () => pressing(b, () => recoveryForget(b.dataset.forget === '*' ? '*' : b.closest('[data-rid]').dataset.rid));
+}
+// (a thrown-away copy off the list: renamed in backups, never deleted; '*' all of them)
+async function recoveryForget(id){
+  const r = await post('/api/recovery/take', {id, forget: true});
+  if (r.error) return fail(r.error);
+  if (S.state) S.state.recoveries = r.recoveries || [];
+  toast(id === '*' ? 'The list is clear (the copies stay in Skyforge’s backups folder)' : 'Off the list (the copy stays in Skyforge’s backups folder)');
+  const open = document.querySelector('.wun-gone[open]') ? true : false;
+  showWelcome(true);
+  const d = document.querySelector('.wun-gone'); if (d && open) d.open = true;
 }
 
 // ---------- Reset all settings (Preferences; a tester, 1 Dec 2026: deleting the folder left the window's settings) ----------

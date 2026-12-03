@@ -1,0 +1,219 @@
+// ---------- Find Text and the Dialogue library (CK parity: Edit › Find Text, Character › Filtered Dialogue) ----------
+// A tester's idea, 3 Dec 2026: "a centralized Dialogue Library ... search a phrase like 'I'm hungry' ... an NPC filter
+// ... the .fuz voice file for each line, play, export or replace". textserve.py reads every text the load order shows
+// (names, descriptions, books, lines, prompts, journal, objectives, buttons) once a load; the page searches it.
+// Two tabs: All text (any kind) and Dialogue (lines only, by who says them, voice type, quest; each line's voice can be
+// heard, exported or replaced). A row opens its record. Edit › Find Text… (Ctrl+Alt+F), Edit › Dialogue library….
+const FT = {also: true, speakerVt: '', tab: 'all', q: '', kind: '', speaker: null, vt: '', quest: null, rows: [], seq: 0, vts: null, more: false, total: 0};
+const FT_KINDS = [['', 'Every kind'], ['INFO', 'Dialogue lines'], ['DIAL', 'Topics'], ['QUST', 'Quests'], ['BOOK', 'Books'],
+  ['MESG', 'Messages'], ['NPC_', 'Characters'], ['WEAP', 'Weapons'], ['ARMO', 'Armour'], ['MISC', 'Misc. items'],
+  ['SPEL', 'Spells'], ['MGEF', 'Magic effects'], ['PERK', 'Perks'], ['LCTN', 'Locations'], ['CELL', 'Cells'],
+  ['LSCR', 'Load screens'], ['ACTI', 'Activators'], ['CONT', 'Containers'], ['FURN', 'Furniture'], ['ALCH', 'Potions and food']];
+
+const ftBox = document.createElement('div');
+ftBox.className = 'ft';
+panel('findtext', 'Find Text', 'search', ftBox);
+if (!['left', 'right'].some(s => DOCK.layout[s].panels.includes('findtext')) && !DOCK.layout.float.findtext &&
+    !DOCK.layout.closed.includes('findtext')) DOCK.layout.closed.push('findtext');
+new ResizeObserver(() => { if (ftBox.offsetWidth && !ftBox.childElementCount) ftDraw(); }).observe(ftBox);
+
+function findTextOpen(tab){
+  if (tab) FT.tab = tab;
+  const L = DOCK.layout;
+  if (L.closed.includes('findtext') && !L.float.findtext){
+    openPanel('findtext');
+    const r = document.getElementById('render').getBoundingClientRect();
+    floatPanel('findtext', r.left + 40, r.top + 40);       // (the lines want room: over the Render Window)
+    L.float.findtext.w = Math.max(360, Math.min(820, innerWidth - r.left - 60)); L.float.findtext.h = Math.min(620, r.height - 70);
+    dockPlace(); dockSave();
+  } else openPanel('findtext');
+  ftDraw();
+  const q = ftBox.querySelector('.ft-q'); if (q){ q.focus(); q.select(); }
+}
+
+function ftDraw(){
+  const dlg = FT.tab === 'dialogue';
+  const nm = x => x ? esc(x.name || x.key) : '';
+  ftBox.innerHTML = `<div class="ft-tabs"><button data-t="all" class="${dlg ? '' : 'on'}" title="Every text the player sees: names, descriptions, books, lines, journal, objectives">All text</button>` +
+    `<button data-t="dialogue" class="${dlg ? 'on' : ''}" title="What people say: by who says it, voice type or quest, with each line's voice">Dialogue</button></div>` +
+    `<div class="ft-top"><div class="filter">${icon('search')}<input class="ft-q" placeholder="${dlg ? 'What they say: I\u2019m hungry' : 'Text: a name, a line, a book\u2019s words'}" spellcheck="false" value="${esc(FT.q)}"></div>` +
+    (dlg ? '' : `<select class="ft-kind" title="Only this kind">${FT_KINDS.map(([k, l]) => `<option value="${k}" ${k === FT.kind ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`) + `</div>` +
+    (dlg ? `<div class="ft-flt"><button class="ft-pick" data-p="speaker" title="Only lines this person says (or that are kept for them)">${icon('person')}${FT.speaker ? nm(FT.speaker) : 'Anyone'}</button>` +
+      (FT.speaker ? `<button class="ib" data-x="speaker" title="Anyone">${icon('x')}</button>` +
+        `<select class="ft-also" title="Lines kept for them by name, or everything their voice type says too (most of what a person says)">` +
+        `<option value="0" ${FT.also ? '' : 'selected'}>Kept for them</option><option value="1" ${FT.also ? 'selected' : ''}>With their voice${FT.speakerVt ? ' (' + esc(FT.speakerVt) + ')' : ''}</option></select>` : '') +
+      `<select class="ft-vt" title="Only lines with this voice type">${['<option value="">Any voice</option>'].concat((FT.vts || []).map(v => `<option ${v === FT.vt ? 'selected' : ''}>${esc(v)}</option>`)).join('')}</select>` +
+      `<button class="ft-pick" data-p="quest" title="Only lines of this quest's topics">${icon('file')}${FT.quest ? nm(FT.quest) : 'Any quest'}</button>` +
+      (FT.quest ? `<button class="ib" data-x="quest" title="Any quest">${icon('x')}</button>` : '') + `</div>` : '') +
+    `<div class="ft-n"></div><div class="ft-list"></div>`;
+  for (const b of ftBox.querySelectorAll('[data-t]')) b.onclick = () => { FT.tab = b.dataset.t; ftDraw(); ftBox.querySelector('.ft-q').focus(); };
+  const q = ftBox.querySelector('.ft-q');
+  let timer = null;
+  q.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { FT.q = q.value; ftSearch(); }, 250); };
+  q.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter'){ clearTimeout(timer); FT.q = q.value; ftSearch(); } };
+  const k = ftBox.querySelector('.ft-kind'); if (k) k.onchange = () => { FT.kind = k.value; ftSearch(); };
+  const v = ftBox.querySelector('.ft-vt'); if (v) v.onchange = () => { FT.vt = v.value; ftSearch(); };
+  const al = ftBox.querySelector('.ft-also'); if (al) al.onchange = () => { FT.also = al.value === '1'; ftSearch(); };
+  for (const b of ftBox.querySelectorAll('[data-p]')) b.onclick = async () => {
+    const key = await pickRecord(b, [b.dataset.p === 'speaker' ? 'NPC_' : 'QUST'], b.dataset.p === 'speaker' ? 'Who says it' : 'Which quest');
+    if (!key) return;
+    const r = await get('/api/record?key=' + encodeURIComponent(key)).catch(() => null);
+    FT[b.dataset.p] = {key, name: (r && (r.name || r.edid)) || key};
+    if (b.dataset.p === 'speaker') FT.speakerVt = '';
+    ftDraw(); ftSearch();
+  };
+  for (const b of ftBox.querySelectorAll('[data-x]')) b.onclick = () => { FT[b.dataset.x] = null; ftDraw(); ftSearch(); };
+  if (!FT.vts) get('/api/findtext/vts').then(d => { FT.vts = d.vts || []; if (FT.tab === 'dialogue') ftDraw(); }).catch(() => {});
+  ftShow();
+}
+
+async function ftSearch(){
+  const seq = ++FT.seq, dlg = FT.tab === 'dialogue';
+  const p = new URLSearchParams({q: FT.q});
+  if (dlg){ p.set('dialogue', '1'); if (FT.speaker){ p.set('speaker', FT.speaker.key); if (FT.also) p.set('also', '1'); } if (FT.vt) p.set('vt', FT.vt); if (FT.quest) p.set('quest', FT.quest.key); }
+  else if (FT.kind) p.set('kinds', FT.kind);
+  for (let tries = 0; tries < 200; tries++){
+    const d = await get('/api/findtext?' + p).catch(e => ({error: String(e.message || e)}));
+    if (seq !== FT.seq) return;
+    if (d.error){ FT.rows = []; FT.note = d.error; return ftShow(); }
+    if (d.state !== 'ready'){
+      FT.rows = []; FT.note = null;
+      FT.reading = d.of ? Math.round(100 * d.done / d.of) : 0;
+      ftShow();
+      await new Promise(r => setTimeout(r, 600));
+      continue;
+    }
+    FT.reading = null;
+    FT.rows = d.rows || []; FT.more = d.more; FT.total = d.total || 0; FT.note = d.note || null;
+    if (d.speaker_vt !== undefined && d.speaker_vt !== FT.speakerVt){
+      FT.speakerVt = d.speaker_vt;
+      const o = ftBox.querySelector('.ft-also option[value="1"]'); if (o) o.textContent = 'With their voice' + (FT.speakerVt ? ' (' + FT.speakerVt + ')' : '');
+    }
+    return ftShow();
+  }
+}
+
+function ftMark(text){
+  // (what was looked for, marked in the text; the rest as it is)
+  const parts = [...(FT.q.match(/"([^"]+)"/g) || []).map(x => x.slice(1, -1)), ...FT.q.replace(/"[^"]*"/g, ' ').split('+')]
+    .map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean);
+  let h = esc(text.replace(/\s+/g, ' '));
+  for (const p of parts){
+    const re = new RegExp(esc(p).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+').replace(/'/g, "['\u2019]"), 'gi');
+    h = h.replace(re, m => `<mark>${m}</mark>`);
+  }
+  return h;
+}
+
+function ftShow(){
+  const n = ftBox.querySelector('.ft-n'), list = ftBox.querySelector('.ft-list');
+  if (!n || !list) return;
+  if (FT.reading != null){
+    n.innerHTML = `<div class="ft-wait">Reading the load order's text… ${FT.reading}%<div class="bar"><i style="width:${FT.reading}%"></i></div></div>`;
+    list.innerHTML = '';
+    return;
+  }
+  if (FT.note){ n.textContent = ''; list.innerHTML = `<div class="empty-note">${esc(FT.note)}</div>`; return; }
+  const dlg = FT.tab === 'dialogue';
+  n.textContent = FT.rows.length ? (FT.more ? `The first ${FT.rows.length} of ${FT.total.toLocaleString()}: type more to narrow it` : `${FT.total.toLocaleString()} found`) : '';
+  if (!FT.rows.length){ list.innerHTML = FT.q || FT.speaker || FT.quest || FT.vt ? '<div class="empty-note">Nothing has that text</div>' : ''; return; }
+  list.innerHTML = FT.rows.map((r, i) => {
+    const head = `<span class="ft-kd" title="${esc(r.type)} · ${esc(r.key)}">${esc(typeof otLabel === 'function' ? otLabel(r.type).name : r.type)}</span>` +
+      `<span class="ft-ed mono" title="${esc(r.edid)}">${esc(r.edid || r.key)}</span><span class="ft-wh">${esc(r.what)}${r.n > 1 ? ' ' + r.n : ''}</span>` +
+      (r.new ? '<span class="ft-tag">new</span>' : r.changed ? '<span class="ft-tag">changed</span>' : '');
+    const said = r.type === 'INFO' && r.field === 'NAM1';
+    const who = said ? [r.speakers && r.speakers.length ? r.speakers.map(s => esc(s.name)).join(', ') + (r.nspeakers > r.speakers.length ? ` and ${r.nspeakers - r.speakers.length} more` : '') : '',
+      r.prompt ? 'after \u201c' + esc(r.prompt) + '\u201d' : '', r.questname ? esc(r.questname) : ''].filter(Boolean).join(' · ') : '';
+    const v = said && r.vts && r.vts.length ? `<button class="ib ft-play" data-i="${i}" title="Hear the game's line (${esc(ftVt(r))}${r.vts.length > 1 ? ', one of ' + r.vts.length + ' voice types' : ''})">${icon('play')}</button>` +
+      `<button class="ib ft-vm" data-i="${i}" title="Its voice: hear, export the file, give it your own">⋯</button>` : '';
+    return `<div class="ft-row" data-i="${i}"><div class="ft-h">${head}<span class="ft-sp"></span>${v}</div>` +
+      `<div class="ft-tx" title="${esc(r.text.slice(0, 600))}">${ftMark(r.text)}</div>` + (who ? `<div class="ft-who">${who}</div>` : '') + `</div>`;
+  }).join('');
+  for (const el of list.querySelectorAll('.ft-row')){
+    const r = FT.rows[+el.dataset.i];
+    el.onclick = e => { if (e.target.closest('button')) return; mark(list, el); showRecord(r.key); };
+    el.oncontextmenu = e => { e.preventDefault(); mark(list, el); cmShow(e, ftEntries(r)); };
+  }
+  for (const b of list.querySelectorAll('.ft-play')) b.onclick = () => ftHear(FT.rows[+b.dataset.i]);
+  for (const b of list.querySelectorAll('.ft-vm')) b.onclick = e => ftVoiceMenu(e, FT.rows[+b.dataset.i]);
+}
+
+// (which voice type a line is heard in: the one chosen above, else the speaker's if there's one, else the first)
+function ftVt(r){
+  for (const want of [FT.vt, FT.speaker && FT.speakerVt])
+    if (want && r.vts.some(v => v.toLowerCase() === want.toLowerCase())) return ftVtName(want);
+  return ftVtName(r.vts[0] || '');
+}
+// (the archives name voice folders in lower case: shown as the voice type's own editor ID)
+function ftVtName(v){
+  const l = (v || '').toLowerCase();
+  return (FT.vts || []).find(x => x.toLowerCase() === l) || v;
+}
+function ftHear(r, vt){ hearVoice({info: r.key, n: r.n || 1, vt: vt || ftVt(r)}, true); }
+async function ftExport(r, vt){
+  vt = vt || ftVt(r);
+  const url = '/api/voice/file?info=' + encodeURIComponent(r.key) + '&n=' + (r.n || 1) + '&vt=' + encodeURIComponent(vt);
+  const res = await fetch(url);
+  if (!res.ok){ const j = await res.json().catch(() => null); return fail((j && j.error) || 'No voice file for that line'); }
+  const name = (res.headers.get('X-File-Name') || 'voice.fuz');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await res.blob()); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('Saved ' + name + ' (your browser\u2019s downloads)', 'ok');
+}
+function ftVoiceMenu(e, r){
+  const vt = ftVt(r);
+  const types = r.vts.length > 1 ? r.vts.map(v => ({label: ftVtName(v), group: 'Hear it as', gicon: 'play', run: () => ftHear(r, v)})) : [];
+  cmShow(e, [
+    {label: 'Hear the game\u2019s (' + vt + ')', icon: 'play', quick: true, run: () => ftHear(r, vt)},
+    ...types,
+    {label: 'Export the file (' + vt + ')', icon: 'save', quick: true, run: () => ftExport(r, vt)},
+    {label: 'Give it your own voice\u2026', icon: 'person', quick: true, run: ev => voiceMenu(ev || e, {info: r.key, n: r.n || 1, vt, game: true, fuz: true, on: false, after: ftSearch})},
+    {label: 'Voice file names\u2026', icon: 'list', run: () => voiceNames({info: r.key, n: r.n || 1, vt})},
+  ].filter(Boolean), {plain: true});
+}
+function ftEntries(r){
+  const E = [{label: 'Open the record', icon: 'file', quick: true, run: () => showRecord(r.key)}];
+  if (r.topic) E.push({label: 'Open its topic', icon: 'list', quick: true, run: () => showRecord(r.topic)});
+  if (r.quest) E.push({label: 'Open its quest', icon: 'file', run: () => showRecord(r.quest)});
+  for (const s of r.speakers || []) E.push({label: s.name, group: 'Who says it', gicon: 'person', run: () => showRecord(s.key)});
+  if (r.vts && r.vts.length){
+    E.push({label: 'Hear it', icon: 'play', quick: true, run: () => ftHear(r)});
+    E.push({label: 'Export its voice file', icon: 'save', run: () => ftExport(r)});
+  }
+  E.push({label: 'Copy the text', icon: 'copy', run: () => navigator.clipboard.writeText(r.text).then(() => toast('Copied'), () => fail('Couldn\u2019t copy'))});
+  return E;
+}
+
+{
+  const edit = MENUS.find(m => m[0] === 'Edit')[1];
+  const at = edit.findIndex(x => x && x.label === 'Search and replace…');
+  edit.splice(at >= 0 ? at + 1 : edit.length, 0,
+    {label: 'Find Text…', key: 'Ctrl+Alt+F', run: () => findTextOpen('all')},
+    {label: 'Dialogue library…', run: () => findTextOpen('dialogue')});
+  addEventListener('keydown', e => {
+    if (e.ctrlKey && e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F') && !typing(e)){ e.preventDefault(); findTextOpen('all'); }
+  });
+  if (typeof KEY_SHEET !== 'undefined'){
+    const g = KEY_SHEET.find(x => x[0] === 'Editing');
+    if (g) g[1].push(['Ctrl+Alt+F', 'Find Text']);
+  }
+  const css = document.createElement('style');
+  css.textContent = `.ft{display:flex;flex-direction:column;height:100%;min-height:0}
+  .ft-tabs{display:flex;gap:2px;padding:6px 8px 0}.ft-tabs button{border:0;background:none;padding:4px 10px;border-bottom:2px solid transparent;color:var(--muted)}
+  .ft-tabs button.on{color:var(--text);border-bottom-color:var(--gold)}
+  .ft-top,.ft-flt{display:flex;gap:6px;align-items:center;padding:6px 8px 0;flex-wrap:wrap}.ft-top .filter{flex:1;min-width:160px;margin:0}.ft-vm{font-size:15px;line-height:1}
+  .ft-kind,.ft-vt{max-width:200px}.ft-also{max-width:none}.ft-pick{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ft-n{padding:4px 10px;color:var(--muted);font-size:11.5px;min-height:18px}
+  .ft-wait .bar{height:4px;background:var(--line);border-radius:2px;margin-top:4px;overflow:hidden}.ft-wait .bar i{display:block;height:100%;background:var(--gold)}
+  .ft-list{flex:1;overflow:auto;min-height:0;padding:0 6px 8px}
+  .ft-row{padding:5px 6px;border-bottom:1px solid var(--line2);cursor:pointer}.ft-row:hover{background:var(--panel2)}.ft-row.on{background:var(--sel,var(--panel2))}
+  .ft-h{display:flex;align-items:center;gap:6px;min-width:0;font-size:11.5px;color:var(--muted)}
+  .ft-kd{flex:0 0 auto}.ft-ed{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}.ft-wh{flex:0 0 auto}
+  .ft-tag{flex:0 0 auto;color:var(--gold)}.ft-sp{flex:1}
+  .ft-tx{margin-top:2px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+  .ft-tx mark{background:color-mix(in srgb,var(--gold) 35%,transparent);color:inherit;border-radius:2px}
+  .ft-who{margin-top:2px;font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`;
+  document.head.appendChild(css);
+}

@@ -113,7 +113,7 @@ function pickRecord(anchor, types, title){
 const RP_KINDS = {};
 
 function recordPlain(box, r){
-  const send1 = async (set, label) => {
+  const send1 = async (set, label, more) => {     // (more: other fields for the request, as Model's typed path)
     // (a character's face is baked for its race and sex: Save makes it again, as the CK's Export FaceGen does)
     if (r.type === 'NPC_' && ('RNAM' in set || 'PNAM' in set || 'HCLF' in set || 'NAM9' in set || 'FTST' in set || ('ACBS.flags' in set && ((set['ACBS.flags'] ^ (r.plain.find(f => f.path === 'ACBS.flags') || {}).value) & 1))))
       toast('Its face is made again for the game when you Save');
@@ -132,7 +132,7 @@ function recordPlain(box, r){
         return showRecord(made.key);
       }
     }
-    const got = await post('/api/record/edit', {key: r.key, set, label});
+    const got = await post('/api/record/edit', Object.assign({key: r.key, set, label}, more || {}));
     if (got.error){ fail(got.error); return draw(); }
     if (got.edits) showEdits(got.edits);
     r.plain = got.plain; r.changed = true;
@@ -510,7 +510,7 @@ async function versionsCard(key, r){
 }
 
 // the CK's keys over the Object Window's list (the CK audit, 2 Dec 2026): Insert = New, Delete = delete (a record of
-// your own; the game's can't be deleted here yet), F1 = Use Info of the record marked in the list
+// your own; the game's can't be deleted here yet), F1 = Use Info of the record marked in the list, F2 = rename it
 addEventListener('keydown', e => {
   const list = $('obj-list');
   if (!list || !list.matches(':hover') || typing(e) || document.querySelector('.dlg-back') || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -520,7 +520,62 @@ addEventListener('keydown', e => {
     e.preventDefault(); e.stopPropagation();
     if (key.startsWith('+R')) deleteRecord(key); else toast('A record of the load order can’t be deleted here yet: Delete takes away records of your own');
   } else if (e.key === 'F1' && key && typeof useInfo === 'function'){ e.preventDefault(); e.stopPropagation(); useInfo(key); }
+  else if (e.key === 'F2' && tr){ e.preventDefault(); e.stopPropagation(); renameInList(tr); }
 }, true);
+
+// Rename in place (CK parity: the Object Window's editor ID edited in the list, F2 or right-click › Rename): Enter
+// keeps it, Esc goes back. A record from another file asks first, as the Record panel does: rename it in your plugin
+// (an override) or make a new record with that name.
+function renameInList(tr){
+  const td = tr.cells[0], key = tr.dataset.key, was = td.textContent;
+  if (td.querySelector('input')) return;
+  td.innerHTML = `<input class="ow-ren mono" spellcheck="false" value="${esc(was)}">`;
+  const i = td.querySelector('input');
+  i.focus(); i.select();
+  let gone = false;
+  const done = async keep => {
+    if (gone) return; gone = true;
+    const v = i.value.trim();
+    td.textContent = was;
+    if (keep && v && v !== was) await renameRecord(key, v, was, tr);
+  };
+  i.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') done(true); else if (e.key === 'Escape') done(false); };
+  i.onclick = e => e.stopPropagation();
+  i.onblur = () => done(true);
+}
+async function renameRecord(key, edid, was, tr){
+  if (!/^[A-Za-z0-9_]{1,200}$/.test(edid)) return fail('An editor ID is letters, digits and _ only.');
+  const r = key.startsWith('+R') ? null : await get('/api/record?key=' + encodeURIComponent(key)).catch(() => null);
+  if (r && r.plugin && S.state && r.plugin !== S.state.active){
+    const how = await dialog({title: 'Rename ' + (was || key) + '?', width: 500,
+      body: `<p>${esc(was || key)} comes from ${esc(r.plugin)}. Make a new record called <b>${esc(edid)}</b> (the game's stays as it is), or rename this one in your plugin?</p>` +
+        `<p class="note">Renaming changes only the editor ID; the game itself goes by form ID, but some mods and tools look things up by editor ID.</p>`,
+      buttons: [['Cancel', null], ['Rename this one', 'rename'], ['New record', 'new', true]]});
+    if (!how) return;
+    if (how === 'new'){
+      const made = await post('/api/record/new', {from: key, set: {EDID: edid}});
+      if (made.error) return fail(made.error);
+      showEdits(made.edits);
+      if (S.kind) await showKind(S.kind);
+      return showRecord(made.key);
+    }
+  }
+  const got = await post('/api/record/edit', {key, set: {EDID: edid}, label: 'Rename ' + (was || key)});
+  if (got.error) return fail(got.error);
+  showEdits(got.edits);
+  if (tr && tr.isConnected) tr.cells[0].textContent = edid, tr.cells[0].title = edid;
+  if (typeof RECH !== 'undefined' && RECH.now && RECH.now.key === key) showRecord(key);
+  toast('Renamed ' + (was || key) + ' to ' + edid + ': one Undo', 'ok');
+}
+{
+  const _rec = recordEntries;
+  recordEntries = (key, edid) => {
+    const E = _rec(key, edid);
+    const tr = [...$('obj-list').querySelectorAll('tr.row')].find(t => t.dataset.key === key);
+    if (tr) E.splice(2, 0, {label: 'Rename', icon: 'record', key: 'F2', run: () => renameInList(tr)});
+    return E;
+  };
+}
 
 // the record header's flags (CK parity, 3 Dec 2026): the ones the kind has (schema.BASE_FLAGS, xEdit's lists), each a
 // tick, one Undo each

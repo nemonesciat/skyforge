@@ -6,10 +6,30 @@
 RP_KINDS.model = (el, f, r, send1) => {
   const has = !!f.value;
   // (the path on a line of its own, whole, wrapping at its folders; the buttons under it: beside them it was cut to "Weapons\I…")
-  el.innerHTML = `<div class="md-path mono" title="${esc(f.value ? 'meshes\\' + f.value : 'no model')}">${f.value ? '<span class="md-root">meshes\\<wbr></span>' : ''}${esc(f.value || 'none').replace(/\\/g, '\\<wbr>')}</div>` +
+  el.innerHTML = `<div class="md-path mono" tabindex="0" title="${esc(f.value ? 'meshes\\' + f.value : 'no model')} · click to type a path">${f.value ? '<span class="md-root">meshes\\<wbr></span>' : ''}${esc(f.value || 'none').replace(/\\/g, '\\<wbr>')}</div>` +
     `<div class="md-row"><button class="md-b" data-md="choose" title="Choose a mesh the game or Data already has">${icon('search')}Choose…</button>` +
     `<button class="md-b" data-md="import" title="Import a .nif from your PC, with its .dds textures (choose them together)">${icon('plus')}Import…</button>` +
     (has ? `<button class="ib" data-md="clear" title="No model">${icon('x')}</button>` : '') + `</div>`;
+  // (typed by hand, a tester, 3 Dec 2026: an imported mesh moves to the path typed; any other path must be a mesh
+  // the game or Data has. Enter or leaving the box keeps it, Esc goes back)
+  const pathEl = el.querySelector('.md-path');
+  const typePath = () => {
+    if (pathEl.querySelector('input')) return;
+    pathEl.innerHTML = `<span class="md-root">meshes\\</span><input class="md-in mono" spellcheck="false" value="${esc(f.value || '')}" placeholder="mymod\\folder\\name.nif">`;
+    const i = pathEl.querySelector('input');
+    i.focus(); i.select();
+    let gone = false;
+    const done = keep => {
+      if (gone) return; gone = true;
+      const v = i.value.trim();
+      if (keep && v !== (f.value || '')) send1({[f.path]: v}, 'Model path', {typed: true, was: f.value || ''});
+      else RP_KINDS.model(el, f, r, send1);
+    };
+    i.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') done(true); else if (e.key === 'Escape') done(false); };
+    i.onblur = () => done(true);
+  };
+  pathEl.onclick = typePath;
+  pathEl.onkeydown = e => { if (e.key === 'Enter' || e.key === 'F2'){ e.preventDefault(); typePath(); } };
   el.querySelector('[data-md="choose"]').onclick = async () => {
     const p = await modelChoose(f.value);
     if (p != null && p !== f.value) send1({[f.path]: p}, 'Model');
@@ -126,7 +146,8 @@ function modelImport(){
 (() => {
   const css = document.createElement('style');
   css.textContent = `.md-row{display:flex;align-items:center;gap:6px;min-width:0}
-  .md-path{font-size:11.5px;color:var(--text);overflow-wrap:anywhere;margin:0 0 5px;line-height:1.35}
+  .md-in{flex:1;min-width:0;font-size:11.5px}.md-path:has(.md-in){display:flex;align-items:center;gap:2px}
+  .md-path{cursor:text;font-size:11.5px;color:var(--text);overflow-wrap:anywhere;margin:0 0 5px;line-height:1.35}
   .md-root{color:var(--muted)}
   .md-b{flex:none;display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 8px;font-size:12px}
   .md-b .ico{width:13px;height:13px}

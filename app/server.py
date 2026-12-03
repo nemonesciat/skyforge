@@ -134,7 +134,7 @@ from groundserve import (  # noqa: E402,F401
 import recordserve  # noqa: E402
 recordserve.bind(sys.modules[__name__])
 from recordserve import (  # noqa: E402,F401
-    cells, worlds, _counted, object_tree, TYPE_INDEX, _TYPE_LOCK, _NOT_RECORDS, _types, records, find_records,
+    _model_typed, _models_used, cells, worlds, _counted, object_tree, TYPE_INDEX, _TYPE_LOCK, _NOT_RECORDS, _types, records, find_records,
     PERK_POINTS, _TAB_BY_FUNCTION, _TAB_BY_TYPE, _TAB_BY_KEYWORD, _tab_kind, HEAD_PARTS, _head_part_info,
     race_head_parts, IDLES, GET_IS_ID, _idles, _race_anims, animations, perk_entry_points, _official, _official_set,
     _gmst_value, _same_value, game_settings, _npc_key, _rela_all, relationships, _edid_of, relationship_add,
@@ -188,6 +188,8 @@ import flowserve  # noqa: E402
 flowserve.bind(sys.modules[__name__])      # (flowserve.py: the quest flow; its routes below)
 import changeserve  # noqa: E402
 changeserve.bind(sys.modules[__name__])    # (changeserve.py: Changes over time; its routes below)
+import textserve  # noqa: E402
+textserve.bind(sys.modules[__name__])      # (textserve.py: Find Text and the Dialogue library; its routes below)
 import merchants  # noqa: E402  (right-click a person › Merchant…: bound before main)
 import faceserve  # noqa: E402
 faceserve.bind(sys.modules[__name__])      # (faceserve.py: the Face window, sculpting, face presets)
@@ -957,6 +959,14 @@ def recovery_take(body):
     """{id, keep}: Get it back (keep) or Throw it away. Throwing away moves the copy to backups/ as '-thrown' (never
     deleted). Getting it back needs no unsaved edits now ({error: 'unsaved'}); when the copy belongs to another plugin
     than what's loaded, {load: …} says what to open first (the page loads it and asks again)."""
+    if body.get('forget'):
+        # (a thrown-away copy taken off the list, or all of them: a tester, 3 Dec 2026, "is there no way to clear
+        # these". Renamed '-forgotten' in backups/, so it's still there by hand, never deleted)
+        rids = [r['id'] for r in recoveries() if r['thrown']] if body.get('id') == '*' else [body.get('id')]
+        for r in rids:
+            if r and _THROWN.match(r) and os.path.exists(os.path.join(home.BACKUPS, r)):
+                home.replace(os.path.join(home.BACKUPS, r), os.path.join(home.BACKUPS, r[:-len('-thrown.json')] + '-forgotten.json'))
+        return {'edits': ED.summary(), 'recoveries': recoveries()}
     rid = body.get('id')
     path = _recovery_path(rid)
     if not body.get('keep'):
@@ -1575,6 +1585,21 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(landserve.GET[u.path](q))
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path in textserve.GET:
+                    try:
+                        return self.send(textserve.GET[u.path](q))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
+                if u.path == '/api/voice/file':
+                    try:
+                        got = textserve.voice_export(q)
+                    except (KeyError, ValueError) as e:
+                        return self.send({'error': str(e) or 'Not loaded.'}, code=400)
+                    if not got:
+                        return self.send({'error': 'The game has no voice file for that line.'}, code=404)
+                    data, fname = got
+                    return self.send(data, 'application/octet-stream', headers={'X-File-Name': fname,
+                                     'Content-Disposition': 'attachment; filename="%s"' % fname})
                 if u.path in flowserve.GET:
                     try:
                         return self.send(flowserve.GET[u.path](q))

@@ -560,6 +560,86 @@ def _dest_encode(value, fields, fid_of):
     return out
 
 
+FURN_TAGS = ('ENAM', 'NAM0', 'FNMK', 'FNPR')
+FURN_TYPES = {1: 'Sit', 2: 'Lie down', 4: 'Lean'}
+FURN_POINTS = {1: 'Front', 2: 'Behind', 4: 'Right', 8: 'Left', 16: 'Up'}
+
+
+def _furn_block(fields):
+    """(start, end, [[ENAM group fields]], [FNPR bytes]) of a furniture's marker block (xEdit's wbFURN: each marker's
+    disabled entry points and keyword as ENAM [NAM0] [FNMK] groups, then one FNPR a marker of the mesh)."""
+    start = next((n for n, (t, _b) in enumerate(fields) if t in FURN_TAGS), None)
+    if start is None:
+        return None, None, [], []
+    end, groups, fnpr = start, [], []
+    while end < len(fields) and fields[end][0] in FURN_TAGS:
+        t, b = fields[end]
+        if t == 'ENAM':
+            groups.append([fields[end]])
+        elif t == 'FNPR':
+            fnpr.append(b)
+        elif groups:
+            groups[-1].append(fields[end])
+        end += 1
+    return start, end, groups, fnpr
+
+
+def _furn_decode(fields, key_of, name_of=None):
+    """[{type, points, disabled, keyword}] one a marker of the mesh, in order (the game's 572 furniture: 1-6 each)."""
+    _s, _e, groups, fnpr = _furn_block(fields)
+    rows = []
+    for b in fnpr:
+        ty, pts = struct.unpack_from('<HH', b, 0) if len(b) >= 4 else (0, 0)
+        rows.append({'type': ty, 'points': pts, 'disabled': 0, 'keyword': ''})
+    for g in groups:
+        idx = struct.unpack_from('<I', g[0][1], 0)[0] if len(g[0][1]) >= 4 else 0
+        while idx >= len(rows) and idx < 24:
+            rows.append({'type': 0, 'points': 0, 'disabled': 0, 'keyword': '', 'nofnpr': True})
+        if idx >= len(rows):
+            continue
+        for t, b in g[1:]:
+            if t == 'NAM0' and len(b) >= 4:
+                rows[idx]['disabled'] = struct.unpack_from('<H', b, 2)[0]
+            elif t == 'FNMK' and len(b) == 4:
+                rows[idx]['keyword'] = _named(struct.unpack('<I', b)[0], key_of, name_of)
+    return rows
+
+
+def _furn_encode(value, fields, fid_of):
+    """The marker block for value: the ENAM groups the record had (their order and NAM0's first two bytes kept), new
+    ones for markers given disabled points or a keyword, then one FNPR a marker."""
+    _s, _e, groups, fnpr = _furn_block(fields)
+    rows = list(value or [])
+    k = lambda v: fid_of(v[0] if isinstance(v, list) else v) if v else 0
+    out, done = [], set()
+    for g in groups:
+        idx = struct.unpack_from('<I', g[0][1], 0)[0] if len(g[0][1]) >= 4 else 0
+        if idx >= len(rows):
+            continue
+        row, done = rows[idx], done | {idx}
+        out.append(g[0])
+        n0 = next((b for t, b in g[1:] if t == 'NAM0'), None)
+        if n0 is not None or int(row.get('disabled') or 0):
+            nb = bytearray(n0 if n0 is not None and len(n0) >= 4 else bytes(4))
+            struct.pack_into('<H', nb, 2, int(row.get('disabled') or 0) & 0xFFFF)
+            out.append(('NAM0', bytes(nb)))
+        if row.get('keyword'):
+            out.append(('FNMK', struct.pack('<I', k(row['keyword']))))
+    for idx, row in enumerate(rows):
+        if idx in done or not (int(row.get('disabled') or 0) or row.get('keyword')):
+            continue
+        out += [('ENAM', struct.pack('<I', idx)), ('NAM0', struct.pack('<HH', 0, int(row.get('disabled') or 0) & 0xFFFF))]
+        if row.get('keyword'):
+            out.append(('FNMK', struct.pack('<I', k(row['keyword']))))
+    for n, row in enumerate(rows):
+        if row.get('nofnpr') and n >= len(fnpr):
+            continue
+        b = bytearray(fnpr[n] if n < len(fnpr) and len(fnpr[n]) >= 4 else bytes(4))
+        struct.pack_into('<HH', b, 0, int(row.get('type') or 0) & 0xFFFF, int(row.get('points') or 0) & 0xFFFF)
+        out.append(('FNPR', bytes(b)))
+    return out
+
+
 def _perk_sections(fields):
     """(where the effects start, [[fields of one effect: PRKE .. PRKF]], where they end)."""
     start = next((n for n, (t, _b) in enumerate(fields) if t == 'PRKE'), None)
@@ -3071,6 +3151,9 @@ def decode(rtype, fields, name_of, key_of, text_of, show=None):
         elif kind == 'dest':
             out.append({'path': tag, 'label': label, 'kind': 'dest', 'value': _dest_decode(fields, key_of, name_of),
                         'flagnames': [[b, n] for b, n in DEST_FLAGS.items()]})
+        elif kind == 'furnmarkers':
+            out.append({'path': tag, 'label': label, 'kind': 'furnmarkers', 'value': _furn_decode(fields, key_of, name_of),
+                        'types': [[b, n] for b, n in FURN_TYPES.items()], 'points': [[b, n] for b, n in FURN_POINTS.items()]})
         elif kind == 'perkfx':
             out.append({'path': tag, 'label': label, 'kind': 'perkfx',
                         'value': [_perkfx_decode(sec, n, key_of, name_of) for n, sec in enumerate(_perk_sections(fields)[1])]})
@@ -3325,6 +3408,15 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
             if start is None:
                 if new:
                     at = where('DEST')
+                    fields[at:at] = new
+            else:
+                fields[start:end] = new
+        elif spec[2] == 'furnmarkers':
+            start, end, _g, _f = _furn_block(fields)
+            new = _furn_encode(value, fields, fid_of)
+            if start is None:
+                if new:
+                    at = where('ENAM')
                     fields[at:at] = new
             else:
                 fields[start:end] = new
@@ -3661,3 +3753,8 @@ for _t in ('AMMO', 'ARMO', 'BOOK', 'FLOR', 'INGR', 'KEYM', 'MISC', 'SCRL', 'SLGM
         FIDS[_t].setdefault(_k, _v)
 FIDS['LIGH'].setdefault('LNAM', AT0)
 FIDS['DOOR'].setdefault('TNAM', AT0)
+
+# (the Furniture window's markers: each of the mesh's furniture markers with its kind, the sides it's entered from,
+# the sides switched off and its keyword; CK parity, 3 Dec 2026)
+if 'FURN' in SHOW:
+    _add_fields('FURN', [('FNPR', 'Markers', 'furnmarkers')])

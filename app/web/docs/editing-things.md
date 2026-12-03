@@ -61,6 +61,8 @@
   together with its .dds textures (Ctrl+click them). Skyforge keeps them and draws them at once, and Save copies them
   into your plugin's folder (meshes under meshes\<plugin>\, textures where the mesh names them). The record's
   bounds are worked out from the new mesh, as the Creation Kit does.
+  **Click the path** to type one: a mesh you just imported moves to the path you type (meshes\mymod\books\page.nif),
+  any other path must be a mesh the game or Data already has. Enter keeps it, Esc goes back.
 - **Cut** (Ctrl+X) and **Paste in place** (Ctrl+Shift+V), as the Creation Kit's: Paste in place puts copies exactly
   where the copied things stood (in another interior, the same spot there).
 - The **Object Window**'s list sorts by any column (click its header): **Count** is how many are placed, **Users**
@@ -96,6 +98,20 @@ and that answer can have choices too. Each answer that ends a branch says what h
 **Back to the choices** (the player picks again), or **Ends the talk**. The ▾ beside a choice folds away what follows
 it. At least one choice has to move the quest on.
 
+
+## Finding text and dialogue
+
+**Edit › Find Text…** (Ctrl+Alt+F), as the Creation Kit's: every text the player sees, in one search: names,
+descriptions, books, what people say and what the player says, journal entries, objectives, message buttons. Type the
+words as they appear (case doesn't matter); join parts with **+** when each must be there in any order
+(`bleak + falls`). Narrow it to one kind, click a row to open its record, right-click it for its topic, quest and who
+says it. Unsaved changes count: a renamed sword is found by its new name.
+
+**Edit › Dialogue library…** is the same window's **Dialogue** tab: only lines, with who says them, what the player
+said before, and the quest. Narrow it by **who says it** (the lines kept for them by name, or everything their voice
+type says too: most of a person's lines come from their voice type), by **voice** and by **quest**. A line's ▶ plays
+the game's own recording; **⋯** exports its voice file (.fuz), plays it in another voice type, gives it a voice of
+your own (a recording or Windows' voice, saved at the game's own path), or shows its file names.
 
 ## Seeing more
 

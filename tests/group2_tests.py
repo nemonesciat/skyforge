@@ -3,6 +3,7 @@ weapon data, destruction data and the per-kind fields. Saves go into temp folder
 import os
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
 
@@ -187,7 +188,7 @@ def test_per_kind_fields():
 
 
 def test_more_kinds_lay_back():
-    """Magic effects, projectiles, explosions, hazards and characters with their new CK fields: every record of these
+    """Magic effects, projectiles, explosions, hazards, characters and furniture (markers) with their new CK fields: every record of these
     in the game's own plugins laid back through its shown fields gives the same fields."""
     import struct
     import gamedata
@@ -201,7 +202,7 @@ def test_more_kinds_lay_back():
         p = tes4.PluginFile(os.path.join(g.data_dir, name))
         try:
             for rec, _grp in p.walk():
-                if rec.tag not in ('MGEF', 'PROJ', 'EXPL', 'HAZD', 'NPC_') or rec.flags & tes4.DELETED:
+                if rec.tag not in ('MGEF', 'PROJ', 'EXPL', 'HAZD', 'NPC_', 'FURN') or rec.flags & tes4.DELETED:
                     continue
                 fields = list(tes4.iter_subrecords(p.data(rec)))
                 text = lambda t, b: ('L%d' % struct.unpack('<I', b)[0]) if p.localized and len(b) == 4 else tes4.zstr(b)
@@ -283,3 +284,119 @@ def test_review_fixes():
         raise AssertionError('a game setting was renamed')
     except ValueError:
         pass
+
+
+def test_scatter_feet_without_bounds():
+    """A grass record with empty bounds (FieldGrass02: OBND all zeros, like 10 of the game's 33 GRAS) gets its size
+    from its mesh, so Full radius spaces every stroke alike (a tester, 3 Dec 2026: one patch thick, the next thin)."""
+    server, g, out = _server()
+    fg2, fg1, fl = _key(g, 'GRAS', 'FieldGrass02'), _key(g, 'GRAS', 'FieldGrass01'), _key(g, 'TREE', 'TreeFloraMountainFlower01Purple')
+    feet = server.scatter_feet([fg2, fg1, fl])
+    assert feet[fg2] and 15 < feet[fg2] < 200, feet
+    assert feet[fg1] == round(0.4 * 77, 1), feet            # (its own OBND, as before)
+    assert feet[fl] == round(0.4 * 114, 1), feet
+
+
+def test_forget_thrown_away_copies():
+    """Thrown-away unsaved work can be taken off the start card's list (a tester, 3 Dec 2026: "is there no way to clear
+    these"): one, or all; the files stay in backups, renamed '-forgotten', never deleted."""
+    import edits
+    import home
+    import server
+    import time
+    g = _game()
+    out = tempfile.mkdtemp(prefix='skyforge-forget-')
+    keep = (home.BACKUPS, server.RECOVERY, server.GD, server.ED, server.ACTIVE, server.NEW_NAME, server._recovery_waiting[0])
+    try:
+        home.BACKUPS = os.path.join(out, 'backups')
+        server.RECOVERY = os.path.join(out, 'recovery.json')
+        server.GD, server.ACTIVE, server.NEW_NAME = g, None, 'Mine.esp'
+        chair = g.key(next(f for f in g.forms if g.edid(f) == 'CommonChair01'))
+        for i in range(3):
+            server.ED = edits.Edits()
+            server.ED.apply('x', {'%' + chair: {'FULL': 'Chair %d' % i}})
+            server.keep_recovery()
+            server._recovery_waiting[0] = True
+            server.ED = edits.Edits()
+            server.recovery_take({'id': 'recovery.json', 'keep': False})
+            time.sleep(1.1)                          # (names carry the second)
+        thrown = [r for r in server.recoveries() if r['thrown']]
+        assert len(thrown) == 3, server.recoveries()
+        got = server.recovery_take({'id': thrown[0]['id'], 'forget': True})
+        assert len([r for r in got['recoveries'] if r['thrown']]) == 2
+        got = server.recovery_take({'id': '*', 'forget': True})
+        assert not [r for r in got['recoveries'] if r['thrown']]
+        names = os.listdir(home.BACKUPS)
+        assert len([n for n in names if n.endswith('-forgotten.json')]) == 3, names
+    finally:
+        home.BACKUPS, server.RECOVERY, server.GD, server.ED, server.ACTIVE, server.NEW_NAME, server._recovery_waiting[0] = keep
+
+
+def test_find_text_and_dialogue_library():
+    """Find Text and the Dialogue library (CK parity; a tester's idea, 3 Dec 2026): every text the load order shows,
+    searched as typed; lines by who says them (by name, or with their voice type too), by voice type and quest; each
+    line's voice file exported; unsaved text found in place of the game's, new records' text found."""
+    import edits
+    import server
+    import textserve
+    g = _game()
+    keep = (server.GD, server.ED, server.ACTIVE, server.NEW_NAME)
+    try:
+        server.GD, server.ED, server.ACTIVE, server.NEW_NAME = g, edits.Edits(), None, 'Find.esp'
+        textserve._index['gd'] = None
+        textserve.ensure()
+        for _ in range(600):
+            if textserve._index['state'] == 'ready':
+                break
+            time.sleep(0.1)
+        got = textserve.find_text({'q': "I'm hungry", 'dialogue': '1'})
+        assert got['total'] >= 2 and all("i'm hungry" in r['text'].lower() for r in got['rows']), got
+        assert all(r['type'] == 'INFO' and r['field'] == 'NAM1' for r in got['rows'])
+        assert any(r['vts'] for r in got['rows']) and all('questname' in r for r in got['rows'])
+        everything = textserve.find_text({'q': 'Bleak Falls'})
+        assert {'CELL', 'LCTN'} & {r['type'] for r in everything['rows']}, {r['type'] for r in everything['rows']}
+        assert textserve.find_text({'q': 'bleak + falls'})['total'] >= everything['total']
+        lydia = _key(g, 'NPC_', 'HousecarlWhiterun')
+        own = textserve.find_text({'dialogue': '1', 'speaker': lydia})
+        also = textserve.find_text({'dialogue': '1', 'speaker': lydia, 'also': '1', 'q': 'my thane'})
+        assert own['total'] >= 1 and also['total'] > 0 and also['speaker_vt'].lower() == 'femaleeventoned', (own['total'], also)
+        by_vt = textserve.find_text({'dialogue': '1', 'vt': 'FemaleEvenToned', 'q': 'my thane'})
+        assert by_vt['total'] >= also['total'] - 2
+        line = got['rows'][0]
+        data, name = textserve.voice_export({'info': line['key'], 'n': line['n'] or 1, 'vt': line['vts'][0]})
+        assert len(data) > 1000 and name.endswith(('.fuz', '.xwm', '.wav')), name
+        # unsaved: a changed name is found as it is now, not as it was; a new record's name is found
+        sword = _key(g, 'WEAP', 'IronSword')
+        server.record_edit({'key': sword, 'set': {'FULL': 'Blade of Skyforge Testing'}})
+        assert textserve.find_text({'q': 'blade of skyforge testing'})['total'] == 1
+        assert not [r for r in textserve.find_text({'q': 'iron sword', 'kinds': 'WEAP'})['rows'] if r['key'] == sword]
+        k = server.record_new({'from': sword, 'set': {'EDID': 'SkyforgeFindNew', 'FULL': 'Unheard-of Hammer'}})['key']
+        hit = textserve.find_text({'q': 'unheard-of hammer'})
+        assert hit['total'] == 1 and hit['rows'][0]['key'] == k and hit['rows'][0]['new'], hit
+    finally:
+        server.GD, server.ED, server.ACTIVE, server.NEW_NAME = keep
+
+
+def test_furniture_markers_edit_and_save():
+    """The Furniture window's markers (CK parity): a chair's marker entered from the side too, a keyword given, a
+    second marker added; saved and read back from the plugin."""
+    import edits
+    import espwrite
+    import gamedata
+    server, g, out = _server()
+    chair = _key(g, 'FURN', 'CommonChair01')
+    m = next(p for p in server.record_plain(chair) if p['path'] == 'FNPR')
+    assert m['kind'] == 'furnmarkers' and m['value'], m
+    rows = m['value']
+    rows[0]['points'] |= 4
+    kw = _key(g, 'KYWD', 'FurnitureSpecial') if any(g.edid(f) == 'FurnitureSpecial' for f in g.forms) else next(
+        g.key(f) for f in sorted(g.forms) if g.forms[f][1].tag == 'KYWD' and (g.edid(f) or '').startswith('Furniture'))
+    rows[0]['keyword'] = kw
+    rows.append({'type': 4, 'points': 1, 'disabled': 2, 'keyword': ''})
+    server.record_edit({'key': chair, 'set': {'FNPR': rows}})
+    espwrite.Writer(g, server.ED, 'Markers.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Markers.esp')])
+    server.GD, server.ED, server.ACTIVE = g2, edits.Edits(), 'Markers.esp'
+    back = next(p for p in server.record_plain(chair) if p['path'] == 'FNPR')['value']
+    assert len(back) == len(rows) and back[0]['points'] & 4 and back[-1]['type'] == 4 and back[-1]['disabled'] == 2, back
+    assert (back[0]['keyword'][0] if isinstance(back[0]['keyword'], list) else back[0]['keyword']) == kw, back[0]

@@ -46,6 +46,26 @@ def test_record_model_choose_and_import():
         assert server.ED.meta['$assets'] and server.model_bytes('meshes' + chr(92) + got['model']) == data
         k2 = server.record_blank({'type': 'MISC', 'edid': 'SkyforgeModelImported'})['key']
         server.record_edit({'key': k2, 'set': {'MODL': got['model']}})
+        # its path typed by hand (a tester, 3 Dec 2026): the imported mesh moves there, one Undo; a path with nothing
+        # there and no import to move is refused; a game mesh's path is taken as it is
+        bs = chr(92)
+        server.record_edit({'key': k2, 'set': {'MODL': 'Data' + bs + 'meshes' + bs + 'ModelTest' + bs + 'books' + bs + 'Barrel'}, 'typed': True, 'was': got['model']})
+        moved = 'modeltest' + bs + 'books' + bs + 'barrel.nif'
+        assert server.ED.records['%' + k2]['MODL']['path'].lower() == moved, server.ED.records['%' + k2]['MODL']
+        assert assets.staged('meshes' + bs + moved) == data
+        low = lambda: {x.lower() for x in server.ED.meta['$assets']}
+        assert 'meshes' + bs + moved in low() and 'meshes' + bs + got['model'].lower() not in low(), low()
+        server.ED.do_undo()
+        assert server.ED.records['%' + k2]['MODL']['path'] == got['model'] and 'meshes' + bs + got['model'].lower() in low()
+        for bad in ('nothing' + bs + 'here.nif', '..' + bs + 'up.nif'):
+            try:
+                server.record_edit({'key': k, 'set': {'MODL': bad}, 'typed': True, 'was': 'clutter' + bs + 'barrel01.nif'})
+                raise AssertionError('typed %r was taken' % bad)
+            except ValueError:
+                pass
+        server.record_edit({'key': k, 'set': {'MODL': 'clutter' + bs + 'barrel01'}, 'typed': True, 'was': 'clutter' + bs + 'barrel01.nif'})
+        assert server.ED.records['%' + k]['MODL']['path'] == 'clutter' + bs + 'barrel01.nif'
+        server.ED.do_undo()
         # saved: the records carry the model and the bounds
         espwrite.Writer(g, server.ED, 'ModelTest.esp', out).write()
         g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'ModelTest.esp')])

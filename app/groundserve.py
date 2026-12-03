@@ -4,6 +4,7 @@ Part of the server (server.py binds it at start: `S` is server.py as it runs, an
 server's own here is read through it, as a bare name in server.py was)."""
 import json
 
+import assets
 import land
 import outside
 import pngio
@@ -168,10 +169,22 @@ def scatter_feet(keys):
             b = S.GD.fields(S._base_fid(k)).get('OBND')
         except (KeyError, ValueError):
             b = None
+        w = 0
         if b and len(b) == 12:
             x1, y1, _z1, x2, y2, _z2 = struct.unpack('<6h', b)
             w = max(x2 - x1, y2 - y1)
-            out[k] = round(0.4 * w, 1) if w > 0 else None
-        else:
-            out[k] = None
+        if w <= 0:
+            # (empty bounds: 10 of the game's 33 grass records, FieldGrass02 among them, have all zeros. The page then
+            # guessed 16 for the first stroke and measured the drawn clump for the next, so one patch came out thick
+            # and the next thin with the same settings; a tester, 3 Dec 2026. The mesh's own box instead.)
+            try:
+                m = S.GD.fields(S._base_fid(k)).get('MODL')
+                if m:
+                    path = m.split(b'\0')[0].decode('latin-1')
+                    path = path if path.lower().startswith('meshes\\') else 'meshes\\' + path
+                    x1, y1, _z1, x2, y2, _z2 = assets.bounds(S.GD.read_file(path))
+                    w = max(x2 - x1, y2 - y1)
+            except Exception:
+                w = 0
+        out[k] = round(0.4 * w, 1) if w > 0 else None
     return out

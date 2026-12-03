@@ -9,6 +9,9 @@ Open an outside cell, then the **Ground** card (toolbar, or **World › Ground b
 - **Scatter** places records along the stroke. **What grows here** fills the list with the trees, plants and rocks
   round you, as often as they grow there. Or set **Like** to a region (see below; **This region** is the one the
   ground is in) to scatter as the game does there: see **Scatter like a region**.
+- **Grass records** (GRAS, such as FieldGrass02) aren't placed things in Skyrim: the game grows grass from the
+  ground's texture. Skyforge scatters them if you ask, but they may not show in the game: **Paint** a grassy texture,
+  or scatter plants (trees, flora, statics) instead.
 - **Erosion**: steep ground slumps and hollows deepen, as weather would wear it. **Terrace**: steps of the height
   you set.
 - **[ ]** size the brush. Each stroke is one Undo; things standing on the ground move with it.

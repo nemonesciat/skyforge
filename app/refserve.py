@@ -138,7 +138,9 @@ def ref_props(key):
                 names[k] = S._rec_name(S._rfid(k))
         except Exception:
             names[k] = k
+    flags = refprops.flag_list('NPC_' if S._ref_type(key) == 'ACHR' else btype)
     return {'key': key, 'type': S._ref_type(key), 'base': bkey, 'base_type': btype, 'map_marker': bkey == refprops.MAP_MARKER,
+            'flag_list': [[b, n, t] for b, n, t in flags],
             'props': props, 'changed': sorted(changed), 'names': names,
             'lists': {'lock': refprops.LOCK_LEVELS, 'levelmod': refprops.LEVEL_MODS, 'marker': refprops.MARKER_TYPES},
             'faction': bool(props.get('owner') and props['owner'].get('owner') and S._rec_type(props['owner']['owner']) == 'FACT')}
@@ -169,8 +171,10 @@ def _check_prop(name, v, keys):
         return kind(x)
     if name not in refprops.TAGS:
         raise ValueError('No property %s.' % name)
-    if name in ('persistent', 'disabled', 'sandbox'):
+    if name in ('persistent', 'disabled', 'sandbox', 'opendefault'):
         return bool(v)
+    if name == 'rflags':
+        return int(v) & ~refprops.NOT_MINE
     if v is None or v == '' or v == []:
         return None if name not in ('linked', 'loctypes') else []
     if name == 'owner':
@@ -226,22 +230,36 @@ def ref_props_set(body):
     for k in keys:
         if not S._ref_type(k):
             raise ValueError('%s isn\'t a placed reference.' % k)
+    body = dict(body, set=dict(body['set']))
+    one = body['set'].pop('rflag', None)        # ({bit, on}: one header flag, each thing's other bits kept)
+    if one is not None:
+        bit = int(one['bit'])
+        if not 0 <= bit < 32 or (1 << bit) & refprops.NOT_MINE:
+            raise ValueError('That flag isn’t one to set here.')
     sets = {n: S._check_prop(n, v, keys) for n, v in body['set'].items()}
     changes = {}
     for k in keys:
         st = S._ref_state(k)
         props = dict(st.get('props') or {})
         props.update(sets)
+        if one is not None:
+            cur = props['rflags'] if props.get('rflags') is not None else S._props_of(k).get('rflags', 0)
+            props['rflags'] = (cur | (1 << bit)) if one.get('on') else (cur & ~(1 << bit))
         st = dict(st, props=props)
         if 'disabled' in sets and st.get('removed') and not sets['disabled']:
             pass                                # (a removed thing stays removed: Revert or Undo brings it back)
         changes[k] = st
-    first = next(iter(sets), '')
+    first = next(iter(sets), '') or ('rflags' if one is not None else '')
     label = body.get('label') or {'owner': 'Owner', 'lock': 'Lock', 'parent': 'Enable parent', 'linked': 'Linked references',
                                   'activate': 'Activate parents', 'loctypes': 'Location ref type', 'zone': 'Encounter zone',
                                   'persistent': 'Persistent', 'disabled': 'Initially disabled', 'count': 'Count',
                                   'health': 'Health', 'charge': 'Charge', 'levelmod': 'Level modifier', 'radius': 'Light radius',
-                                  'light': 'Light fade', 'marker': 'Map marker', 'sandbox': 'Ignored by sandbox'}.get(first, 'Properties')
+                                  'light': 'Light fade', 'marker': 'Map marker', 'sandbox': 'Ignored by sandbox',
+                                  'opendefault': 'Open by default'}.get(first, 'Properties')
+    if first == 'rflags' and one is not None:
+        bt = S._ref_base(keys[0])[1]
+        names = {b: n for b, n, _t in refprops.flag_list('NPC_' if S._ref_type(keys[0]) == 'ACHR' else bt)}
+        label = '%s %s' % (names.get(int(one['bit']), 'Flag'), 'on' if one.get('on') else 'off')
     if len(keys) > 1:
         label += ' (%d things)' % len(keys)
     S.ED.apply(label, changes)

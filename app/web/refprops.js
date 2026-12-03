@@ -58,7 +58,11 @@ function rfpHtml(d, n){
   let h = '';
   h += row('Flags', `<div class="rp-flags">` + chk('persistent', v.persistent, 'Persistent', 'Always loaded: scripts and quests can find it anywhere') +
     chk('disabled', v.disabled, 'Initially disabled') +
-    (['FURN', 'IDLM'].includes(bt) || v.sandbox ? chk('sandbox', v.sandbox, 'Ignored by sandbox', 'People sandboxing nearby won\'t use it') : '') + '</div>', 'flags');
+    (['FURN', 'IDLM'].includes(bt) || v.sandbox ? chk('sandbox', v.sandbox, 'Ignored by sandbox', 'People sandboxing nearby won\'t use it') : '') +
+    (bt === 'DOOR' || v.opendefault ? chk('opendefault', v.opendefault, 'Open by default', 'Starts open') : '') +
+    // (the rest of the Creation Kit's Reference window flags: the ones for this kind of thing, as xEdit lists them)
+    (d.flag_list || []).map(([b, l, t]) => `<label title="${esc(t || l)}"><input type="checkbox" data-act="rflag" data-bit="${b}" ${(v.rflags || 0) & (2 ** b) ? 'checked' : ''}>${esc(l)}</label>`).join('') +
+    '</div>', 'flags');
   const own = v.owner || {};
   h += row('Owner', fid('owner', own.owner, 'Choose a faction or a person'));
   if (d.faction) h += row('Rank', `<input type="number" step="1" data-act="rank" value="${rfpNum(own.rank)}" placeholder="any" title="The faction rank needed to use it freely">`);
@@ -140,7 +144,8 @@ function rfpWire(el, key, d){
       const viaRef = async (what, fn) => { const r = await rfpPickRef(what); if (!r){ select(keep); return; } await fn(r, keep); };
       const num = (x, int) => c.value === '' ? null : (int ? parseInt(c.value, 10) : parseFloat(c.value));
       switch (act){
-        case 'persistent': case 'disabled': case 'sandbox': return set(act, c.checked);
+        case 'persistent': case 'disabled': case 'sandbox': case 'opendefault': return set(act, c.checked);
+        case 'rflag': return set('rflag', {bit: +c.dataset.bit, on: c.checked});
         case 'owner': { const k = await pickRec(c, ['FACT', 'NPC_'], 'Owner'); if (k) set('owner', {owner: k, rank: null}); return; }
         case 'owner-x': return set('owner', null);
         case 'rank': return set('owner', {owner: v.owner.owner, rank: num(c, true)});

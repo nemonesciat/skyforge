@@ -70,7 +70,11 @@ def thing(key, base, p, s, state='', leads=False, cell=None):
         t['door'] = True
     # (the reference's "Don't Havok Settle" (record flag 0x20000000, the CK's Reference window): Run Havok Sim leaves it
     # where it was put, as the game does)
-    if not key.startswith('+'):
+    rf = ((S.ED.get(key) or {}).get('props') or {}).get('rflags')        # (as the Reference window last set it)
+    if rf is not None:
+        if rf & 0x20000000:
+            t['nosettle'] = True
+    elif not key.startswith('+'):
         try:
             if S.GD.forms[S.GD.from_key(key)][1].flags & 0x20000000:
                 t['nosettle'] = True

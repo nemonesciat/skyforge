@@ -27,6 +27,51 @@ import struct
 
 PERSISTENT = 0x400
 DISABLED = 0x800
+# The Reference window's other flags: the record header's bits, which depend on the base's kind (xEdit's
+# wbDefinitionsTES5 REFR table, dev-4.1.6, and its ACHR list; checked against the bits the game's own 930k placements
+# carry, 3 Dec 2026: e.g. bit 9 on 19,817 statics, 15 on 16,102, lights' 8/9/16/17, doors' 8). Persistent and
+# Initially disabled have their own boxes; 0x20 deleted and 0x40000 compressed are never the user's.
+_LOD = (16, 'Is Full LOD', 'Its full model is drawn at any distance in its world (not LOD)')
+_WATER = (28, 'Reflected by auto water', 'Water set to reflect what\'s near shows it')
+_SETTLE = (29, 'Don\'t Havok Settle', 'Starts where it lies, not settled by the game\'s physics as the cell loads')
+_RESPAWN = (30, 'No respawn', 'Taken or killed, it doesn\'t come back when the cell resets')
+_MULTI = (31, 'Multibound', 'Part of a multibound (drawn with its group)')
+_NAV = [(26, 'Navmesh filter', 'Navmesh made round it: filter (Collision Geometry)'),
+        (27, 'Navmesh bounding box', 'Navmesh made round its bounding box (Collision Geometry)'),
+        (30, 'Navmesh ground', 'Navmesh made on top of it, as ground')]
+_HIDE = (9, 'Hidden from local map', 'Not drawn on the local map')
+_ACQ = (25, 'No AI acquire', 'People won\'t pick it up or take it')
+FLAG_LISTS = {
+    'ACTI': [_HIDE, _LOD] + _NAV + [_WATER, _SETTLE, _MULTI],
+    'other': [_LOD, _WATER, _SETTLE, _RESPAWN, _MULTI],
+    'item': [_LOD, _ACQ, _WATER, _SETTLE, _RESPAWN, _MULTI],
+    'CONT': [_LOD, _ACQ] + _NAV + [_WATER, _SETTLE, _MULTI],
+    'DOOR': [(6, 'Hidden from local map', 'Not drawn on the local map'),
+             (8, 'Inaccessible', 'Shown as a door that can\'t be used (no way through on the map)'), _LOD, _WATER, _SETTLE,
+             _RESPAWN, _MULTI],
+    'LIGH': [(8, 'Doesn\'t light water', ''), (9, 'Casts shadows', 'A shadow-casting light (the game allows only a few at once)'),
+             (16, 'Never fades', 'Stays lit at any distance'), (17, 'Doesn\'t light landscape', ''), _ACQ, _WATER, _SETTLE,
+             _RESPAWN, _MULTI],
+    'MSTT': [(9, 'Motion blur', '')] + [_LOD] + _NAV + [_WATER, _SETTLE, _MULTI],
+    'SCOL': [(15, 'Visible when distant', 'Drawn from far away (in its world\'s LOD)'), _LOD] + _NAV + [_WATER, _SETTLE, _MULTI],
+    'STAT': [_HIDE, (13, 'Sky marker', 'Marks where the sky is drawn from'), (15, 'Visible when distant',
+             'Drawn from far away (in its world\'s LOD)'), _LOD] + _NAV + [_WATER, _SETTLE, _MULTI],
+    'TREE': [_HIDE, (15, 'Visible when distant', 'Drawn from far away (in its world\'s LOD)'), _LOD, _WATER, _SETTLE,
+             _RESPAWN, _MULTI],
+    'ACHR': [(9, 'Starts dead', 'Placed dead'), (15, 'Visible when distant', ''), _ACQ, _SETTLE],
+}
+FLAG_KIND = {'ACTI': 'ACTI', 'CONT': 'CONT', 'DOOR': 'DOOR', 'LIGH': 'LIGH', 'MSTT': 'MSTT', 'SCOL': 'SCOL', 'STAT': 'STAT',
+             'TREE': 'TREE', 'NPC_': 'ACHR'}
+for _t in ('ADDN', 'ARTO', 'ASPC', 'FLOR', 'FURN', 'IDLM', 'SOUN', 'TACT', 'TXST'):
+    FLAG_KIND[_t] = 'other'
+for _t in ('ALCH', 'AMMO', 'APPA', 'ARMO', 'BOOK', 'INGR', 'KEYM', 'MISC', 'SCRL', 'SLGM', 'WEAP'):
+    FLAG_KIND[_t] = 'item'
+NOT_MINE = 0x20 | 0x400 | 0x800 | 0x40000       # (deleted, persistent, disabled, compressed: never through 'rflags')
+
+
+def flag_list(base_type):
+    """[(bit, name, tip)] the Reference window shows for a placed thing whose base is of this type."""
+    return sorted(FLAG_LISTS.get(FLAG_KIND.get(base_type, ''), []))
 MAP_MARKER = 'Skyrim.esm:000010'
 
 LOCK_LEVELS = [(1, 'Novice'), (25, 'Apprentice'), (50, 'Adept'), (75, 'Expert'), (100, 'Master'), (255, 'Requires key')]
@@ -57,6 +102,7 @@ TAGS = {
     'activate': ('XAPD', 'XAPR'), 'loctypes': ('XLRT',), 'zone': ('XEZN',), 'count': ('XCNT',), 'health': ('XHLP',),
     'charge': ('XCHG',), 'levelmod': ('XLCM',), 'radius': ('XRDS',), 'light': ('XLIG',),
     'marker': ('XMRK', 'FNAM', 'FULL', 'TNAM'), 'sandbox': ('XIS2',), 'persistent': (), 'disabled': (),
+    'opendefault': ('ONAM',), 'rflags': (),
 }
 NAMES = list(TAGS)
 # what each takes, for checking what the page sends: the record types a key must be
@@ -80,7 +126,7 @@ def decode(subs, key_of, flags, text_of=None):
         f.setdefault(t, []).append(b)
     one = lambda t: f[t][0] if t in f else None
     k = lambda v: key_of(v) if v else None
-    out = {'persistent': bool(flags & PERSISTENT), 'disabled': bool(flags & DISABLED)}
+    out = {'persistent': bool(flags & PERSISTENT), 'disabled': bool(flags & DISABLED), 'rflags': flags & ~NOT_MINE}
     own = one('XOWN')
     rank = one('XRNK')
     out['owner'] = {'owner': k(_u32(own)), 'rank': struct.unpack('<i', rank[:4])[0] if rank and len(rank) >= 4 else None} \
@@ -116,6 +162,7 @@ def decode(subs, key_of, flags, text_of=None):
     else:
         out['marker'] = None
     out['sandbox'] = 'XIS2' in f
+    out['opendefault'] = 'ONAM' in f            # (a door's Open by default: an empty ONAM)
     return out
 
 
@@ -150,7 +197,7 @@ def refs_in(props):
 def encode(name, v, old, fid, text):
     """The fields [(tag, bytes)] for property name with value v; old: {tag: [bytes]} the reference had (bytes no
     value covers are kept from them); fid(key) -> form ID as the plugin writes it; text(str) -> zstring bytes."""
-    if v is None or v is False or v == [] or name in ('persistent', 'disabled'):
+    if v is None or v is False or v == [] or name in ('persistent', 'disabled', 'rflags'):
         return []
     first = lambda t: (old.get(t) or [None])[0]
     if name == 'owner':
@@ -203,6 +250,8 @@ def encode(name, v, old, fid, text):
         return out + [('TNAM', bytes(tn))]
     if name == 'sandbox':
         return [('XIS2', b'')]
+    if name == 'opendefault':
+        return [('ONAM', b'')]
     raise ValueError(name)
 
 
@@ -238,4 +287,6 @@ def record_flags(flags, props):
     for name, bit in (('persistent', PERSISTENT), ('disabled', DISABLED)):
         if name in props:
             flags = (flags | bit) if props[name] else (flags & ~bit)
+    if props.get('rflags') is not None:
+        flags = (flags & NOT_MINE) | (int(props['rflags']) & ~NOT_MINE)
     return flags

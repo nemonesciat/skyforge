@@ -97,11 +97,14 @@ function tcDraw(){
         `<input data-f="name" value="${esc(st.name || '')}" placeholder="Stage ${i + 1}: what it is (walls up)" spellcheck="false">` +
         `<button class="ib" data-a="drop" title="Take this stage away (things set to it move to the one before)">${icon('x')}</button>` +
         `<div class="tc-cue"><select data-f="cue" title="What brings this stage">${Object.entries(TC.cues).map(([k, l]) => opt(k, cue, l)).join('')}</select>` +
-        (cue === 'quest'
+        (cue === 'near' || cue === 'use'
+          ? `<div class="tc-qline"><span>${cue === 'near' ? 'Comes near' : 'Uses'}</span><button class="tc-q${st.thing ? '' : ' tc-need'}" data-a="thing" title="Take the thing selected in the Render Window">${icon('focus')} ${esc(st.thing ? st.thing[1] : 'Selected')}</button>` +
+            (cue === 'near' ? `<span>within</span><input type="number" data-f="radius" min="50" step="50" value="${+st.radius || 300}" title="Game units: 70 is about a metre (a door is about 128 across)"><span>units</span>` : '') + '</div>'
+          : cue === 'quest'
           ? `<div class="tc-qline"><span>When quest</span><button class="tc-q${q ? '' : ' tc-need'}" data-a="quest" title="${esc(q ? q[1] : 'Choose the quest (any of the game’s, or your own)')}">${icon('search')} ${esc(q ? q[1] : 'Which quest?')}</button>` +
             `<span>reaches its stage</span><input type="number" data-f="stage" min="0" step="1" value="${+st.stage || 0}" title="The quest's own stage number, as its Stages tab lists them"></div>`
           : `<input type="number" data-f="days" min="0.1" step="0.5" value="${+st.days || 1}" title="Game days after the stage before"><span>days</span>`) +
-        `<label class="tc-away" title="On: it waits until the player is away from the place, so nothing changes before their eyes"><input type="checkbox" data-f="away"${st.away === false ? '' : ' checked'}> Only while away</label></div></div>`;
+        (cue === 'near' || cue === 'use' ? '' : `<label class="tc-away" title="On: it waits until the player is away from the place, so nothing changes before their eyes"><input type="checkbox" data-f="away"${st.away === false ? '' : ' checked'}> Only while away</label>`) + '</div></div>';
     });
     body += `<div><button data-tc="stage">${icon('plus')} Stage</button></div>`;
     body += `<div class="tc-sec">Things</div><div class="tc-things">` +
@@ -132,7 +135,7 @@ function tcWire(box){
   on('[data-tc=pick]', 'onchange', e => { tcSee(null); tcLoad(e.target.value); });
   if (!c) return;
   on('[data-tc=name]', 'onchange', e => { c.name = e.target.value.trim(); tcSend('Change over time: name'); });
-  on('[data-tc=stage]', 'onclick', () => { c.stages.push({name: '', cue: 'days', days: 3, away: true}); tcSend('Change over time: a stage'); });
+  on('[data-tc=stage]', 'onclick', () => { c.stages.push({name: '', cue: 'near', radius: 300, away: true}); tcSend('Change over time: a stage'); });
   for (const row of box.querySelectorAll('.tc-st[data-i]')){
     const i = +row.dataset.i, st = c.stages[i];
     for (const el of row.querySelectorAll('[data-f]')) el.onchange = () => {
@@ -148,6 +151,13 @@ function tcWire(box){
         if (t.until >= k) t.until = t.until - 1 <= t.from ? (t.until - 1 > 0 ? t.until : -1) : t.until - 1;
       }
       tcSend('Change over time: stage taken away');
+    };
+    const tb = row.querySelector('[data-a=thing]');
+    if (tb) tb.onclick = () => {
+      const t = W.sel && W.sel.length === 1 ? W.sel[0].userData.thing : null;
+      if (!t) return toast('Select one thing in the Render Window first, then press this');
+      st.thing = [t.key, t.name || t.base || t.key];
+      tcSend('Change over time: stage ' + (i + 1) + ' thing');
     };
     const qb = row.querySelector('[data-a=quest]');
     if (qb) qb.onclick = async () => {

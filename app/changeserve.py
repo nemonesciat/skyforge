@@ -24,7 +24,8 @@ S = None
 
 SCRIPT = flowscripts.STAGES
 XMARKER = 'Skyrim.esm:00003B'
-CUES = {'quest': 1, 'days': 2}
+CUES = {'quest': 1, 'days': 2, 'near': 3, 'use': 4}
+USE = flowscripts.STAGES_USE
 MAX_STAGES = 60
 MAX_SPANS = 120                 # (Papyrus arrays hold 128)
 
@@ -142,7 +143,8 @@ def change_list(_q=None):
             if rec.tag == 'QUST' and i == ai and (f >> 24) == ai and S.GD.key(f) not in seen:
                 if _script(S.GD.key(f)) is not None:
                     out.append({'key': S.GD.key(f), 'name': change_of(S.GD.key(f))['name']})
-    return {'changes': out, 'cues': {'quest': 'When a quest reaches a stage', 'days': 'Days after the stage before'}}
+    return {'changes': out, 'cues': {'near': 'When the player comes near', 'use': 'When the player uses', 'quest': 'When a quest reaches a stage',
+                                      'days': 'Days after the stage before'}}
 
 
 def change_get(q):
@@ -173,6 +175,11 @@ def problems(ch):
         elif cue == 'days':
             if not float(st.get('days') or 0) > 0:
                 out.append('Stage %d: after how many days?' % i)
+        elif cue in ('near', 'use'):
+            if not _obj(st.get('thing')):
+                out.append('Stage %d: which thing? Select it in the Render Window, then press Selected.' % i)
+            elif cue == 'near' and not float(st.get('radius') or 0) > 0:
+                out.append('Stage %d: how near?' % i)
         else:
             out.append('Stage %d: what brings it?' % i)
     if not ch.get('things'):
@@ -238,6 +245,34 @@ def build(qkey, ch, fresh=False):
         props = dict(st.get('props') or {})
         props['parent'] = {'ref': markers[span], 'opposite': False, 'popin': False}
         changes[k] = dict(st, props=props)
+    # (cues 3 / 4: the thing the player comes near or uses; persistent, as a script holds it; a used thing gets
+    # SkyforgeStagesUse1, and loses it again when no stage uses it any more)
+    cue_things = {}
+    for st in stages:
+        k = _obj(st.get('thing')) if st.get('cue') in ('near', 'use') else ''
+        if k:
+            cue_things.setdefault(k, set()).add(st['cue'])
+    was_used = set()
+    for t, kind in zip(old_props.get('Things') or [], old_props.get('Kinds') or []):
+        if kind == 4 and _obj(t):
+            was_used.add(_obj(t))
+    for k in set(cue_things) | was_used:
+        if not S._ref_type(k):
+            continue
+        st0 = changes.get(k) or S._ref_state(k)
+        props = dict(st0.get('props') or {})
+        st1 = dict(st0)
+        if k in cue_things:
+            props['persistent'] = True
+        cur = st0.get('vmad') if 'vmad' in st0 else (S.vmad_get(k).get('vmad') if not k.startswith('+') else None)
+        cur = copy.deepcopy(cur or {'version': 5, 'objfmt': 2, 'scripts': []})
+        cur['scripts'] = [x for x in cur.get('scripts', []) if x.get('name', '').lower() != USE.lower()]
+        if 'use' in cue_things.get(k, ()):
+            cur['scripts'].append({'name': USE, 'status': 0, 'props': [
+                {'name': 'Change', 'type': 1, 'status': 1, 'value': [qkey, '', -1]}]})
+        st1['vmad'] = cur
+        st1['props'] = props
+        changes[k] = st1
     order = sorted(markers.items())
     stored = {'name': (ch.get('name') or '').strip(), 'stages': stages}
     vm = {'version': 5, 'objfmt': 2, 'scripts': [{'name': SCRIPT, 'status': 0, 'props': [
@@ -248,7 +283,9 @@ def build(qkey, ch, fresh=False):
         {'name': 'Quests', 'type': 11, 'status': 1, 'value': [[_obj(st.get('quest')) if st.get('cue') == 'quest' and _obj(st.get('quest')) else qkey, '', -1] for st in stages]},
         {'name': 'QuestStages', 'type': 13, 'status': 1, 'value': [int(st.get('stage') or 0) for st in stages]},
         {'name': 'Days', 'type': 14, 'status': 1, 'value': [float(st.get('days') or 0) for st in stages]},
-        {'name': 'Away', 'type': 15, 'status': 1, 'value': [st.get('away', True) is not False for st in stages]},
+        {'name': 'Away', 'type': 15, 'status': 1, 'value': [st.get('away', True) is not False and st.get('cue') not in ('near', 'use') for st in stages]},
+        {'name': 'Things', 'type': 11, 'status': 1, 'value': [[_obj(st.get('thing')) if st.get('cue') in ('near', 'use') and _obj(st.get('thing')) else (order[0][1] if order else ''), '', -1] for st in stages]},
+        {'name': 'Radius', 'type': 14, 'status': 1, 'value': [float(st.get('radius') or 300) for st in stages]},
         {'name': 'Change', 'type': 2, 'status': 1, 'value': json.dumps(stored, ensure_ascii=True, separators=(',', ':'))}]}]}
     fields = {'FULL': '', 'DNAM.flags': 0x1, 'DNAM.priority': 50, 'DNAM.type': 0, 'VMAD': vm}
     if qkey.startswith('+R'):
@@ -314,7 +351,7 @@ def change_new(body):
         n += 1
         edid = '%s%d' % (base, n)
     key = S.ED.new_record_key()
-    ch = {'name': name, 'stages': [{'name': '', 'cue': 'days', 'days': 3, 'away': True}], 'things': [], 'edid': edid}
+    ch = {'name': name, 'stages': [{'name': '', 'cue': 'near', 'radius': 300, 'away': True}], 'things': [], 'edid': edid}
     S.ED.apply('New change over time: ' + name, build(key, ch, fresh=True))
     S.keep_recovery()
     got = change_of(key)

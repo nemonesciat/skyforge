@@ -100,3 +100,54 @@ def test_change_over_time():
     assert back['name'] == 'The inn rebuilt' and len(back['stages']) == 3
     assert {t['key']: (t['from'], t['until']) for t in back['things']} == spans
     assert [x['key'] for x in changeserve.change_list()['changes']] == [g2.key(qf)]
+
+
+def test_change_near_and_use():
+    """The player's own cues (the owner, 3 Dec 2026: "walk up, do something, and make it appear"): stage 1 when the
+    player comes within 300 of a thing, stage 2 when they use another. The near thing and the used one are made
+    persistent; the used one carries SkyforgeStagesUse1 pointing at the change's quest; the quest's Things and Radius
+    hold them. Taken off the use cue, the thing loses the script. Saved: both scripts lie beside the plugin, and the
+    used thing's VMAD reads back."""
+    import changeserve
+    import edits
+    import espwrite
+    import gamedata
+    import home
+    import server
+    import vmad
+    g = _game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    cell = next(c for c in sorted(g.interiors) if g.edid(c) == 'WhiterunBanneredMare')
+    free = [r for r in g.refs(cell) if r['type'] == 'REFR' and r['base'] in g.forms and not r['persistent']
+            and 'XESP' not in g.fields(r['ref']) and 'VMAD' not in g.fields(r['ref'])]
+    shown, near, used = (g.key(r['ref']) for r in free[:3])
+    key = changeserve.change_new({'name': 'Walk up'})['key']
+    stages = [{'cue': 'near', 'thing': [near, 'n'], 'radius': 300}, {'cue': 'use', 'thing': [used, 'u']}]
+    got = changeserve.change_set({'key': key, 'name': 'Walk up', 'stages': stages,
+                                  'things': [{'key': shown, 'from': 1, 'until': -1}]})
+    assert got['problems'] == [], got['problems']
+    props = changeserve._script(key)
+    assert props['Kinds'] == [3, 4] and props['Radius'][0] == 300.0
+    assert [t[0] for t in props['Things']] == [near, used]
+    assert props['Away'] == [False, False], 'the player\'s own cues never wait for them to leave'
+    assert server.ED.get(near)['props']['persistent'] and server.ED.get(used)['props']['persistent']
+    sc = server.ED.get(used)['vmad']['scripts']
+    assert [x['name'] for x in sc] == ['SkyforgeStagesUse1'] and sc[0]['props'][0]['value'][0] == key
+    # (off the use cue: the script goes)
+    changeserve.change_set({'key': key, 'name': 'Walk up', 'stages': [stages[0], {'cue': 'days', 'days': 1}],
+                            'things': [{'key': shown, 'from': 1, 'until': -1}]})
+    assert not server.ED.get(used)['vmad']['scripts']
+    server.ED.do_undo()
+    w = espwrite.Writer(g, server.ED, 'WalkUp.esp', out)
+    w.build()
+    done = w.finish()
+    assert set(done['flow_scripts']) >= {'SkyforgeStages1', 'SkyforgeStagesUse1'}, done
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'WalkUp.esp')])
+    ai = g2.names.index('walkup.esp')
+    f = g2.from_key(used)
+    assert g2.forms[f][0] == ai and g2.forms[f][1].flags & 0x400
+    v = vmad.decode(g2.fields(f)['VMAD'], lambda x: g2.key(g2.to_global(ai, x)) if x else '', g2.edid, 'REFR')
+    assert v['scripts'][0]['name'] == 'SkyforgeStagesUse1'

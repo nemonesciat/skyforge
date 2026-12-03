@@ -1399,7 +1399,9 @@ class Writer:
         written over). Returns the names copied."""
         import flowscripts
         used = set()
-        for e in self.edits.records.values():
+        refs = [{'VMAD': st.get('vmad')} for st in list(self.edits.refs.values()) + list(self.edits.new.values())
+                if isinstance(st, dict) and st.get('vmad') and not st.get('removed')]      # (on placed things too)
+        for e in list(self.edits.records.values()) + refs:
             v = e.get('VMAD') if isinstance(e, dict) else None
             for sc in (v or {}).get('scripts', []) if isinstance(v, dict) else []:
                 if sc.get('name') in flowscripts.NAMES:

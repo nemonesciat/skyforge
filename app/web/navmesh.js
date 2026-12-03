@@ -319,11 +319,11 @@ function navCard(){
   const views = NAV.views.get(NAV.selCell) || [], game = views.length && !String(views[0].key).startsWith('~');
   const btn = (k, label, tip, on) => `<button data-nv="${k}" class="${on ? 'on' : ''}" title="${esc(tip)}"${k === 'height' ? '' : dis}>${label}</button>`;
   box.innerHTML = `<div class="nv-h">${icon('layers')}<b>Navmesh</b><span class="sp"></span><button class="ib" data-nv="close" title="Close (Shift+N)">${icon('x')}</button></div>` +
-    `<div class="nv-g nv-pick"><button data-nv="tris" class="${NAV.pick === 'tris' ? 'on' : ''}" title="Click, Shift+click, Ctrl+click or drag a box">Triangles</button>` +
-    `<button data-nv="points" class="${NAV.pick === 'points' ? 'on' : ''}" title="Drag a corner; Shift+drag raises or lowers it">Points</button></div>` +
+    `<div class="nv-g nv-pick"><button data-nv="tris" class="${NAV.pick === 'tris' ? 'on' : ''}" title="Click, Shift+click, Ctrl+click or drag a box (T)">Triangles</button>` +
+    `<button data-nv="points" class="${NAV.pick === 'points' ? 'on' : ''}" title="Drag a corner; Shift+drag raises or lowers it (V)">Points</button></div>` +
     `<div class="nv-n">${n ? n + ' triangle' + (n === 1 ? '' : 's') + (game ? ' · the game\'s' : '') : 'Nothing picked'}</div>` +
-    `<div class="nv-g">${btn('del', 'Delete', 'Take the picked triangles out (Del)')}${btn('water', 'Water', 'Water triangles (swimming)', navAll(NAV_BIT.water))}` +
-    `${btn('preferred', 'Preferred', 'Paths people prefer', navAll(NAV_BIT.preferred))}${btn('nolarge', 'No large', 'No large creatures', navAll(NAV_BIT.nolarge))}` +
+    `<div class="nv-g">${btn('del', 'Delete', 'Take the picked triangles out (Del)')}${btn('water', 'Water', 'Water triangles (swimming) (O)', navAll(NAV_BIT.water))}` +
+    `${btn('preferred', 'Preferred', 'Paths people prefer (P)', navAll(NAV_BIT.preferred))}${btn('nolarge', 'No large', 'No large creatures', navAll(NAV_BIT.nolarge))}` +
     `${btn('door', 'Door', 'Door triangles: the nearest door that leads somewhere', navAll(NAV_BIT.door))}${btn('cover', 'Cover', 'Cover along their open edges', navAllCover())}` +
     `${btn('height', 'Water lvl', 'Water from the water height: triangles under the surface become water, the rest not')}${btn('none', 'None', 'Pick nothing')}</div>` +
     `<div class="note" title="${NAV.pick === 'points' ? 'Drag a corner across the ground; Shift+drag raises or lowers it' : 'Click picks a triangle, Shift+click adds, Ctrl+click takes away, a drag picks what is in the box'}` +
@@ -398,6 +398,14 @@ async function navCheck(){
     if (!NAV.edit || typing(e) || document.querySelector('.dlg-back')) return;
     if (e.key === 'Delete' && NAV.sel.size){ e.preventDefault(); e.stopImmediatePropagation(); navDelete(); }
     else if (e.key === 'Escape' && NAV.sel.size){ e.stopImmediatePropagation(); navSelect([], null); }
+    // (the Creation Kit's navmesh keys, where Skyforge does the same: T triangles, V points (vertices), O water,
+    // P preferred; CK parity, 3 Dec 2026)
+    else if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey){
+      const k = (e.key || '').toLowerCase();
+      const run = {t: () => { NAV.pick = 'tris'; navHighlight(); navCard(); }, v: () => { NAV.pick = 'points'; navHighlight(); navCard(); },
+                   o: () => NAV.sel.size && navFlag('water'), p: () => NAV.sel.size && navFlag('preferred')}[k];
+      if (run){ e.preventDefault(); e.stopImmediatePropagation(); run(); }
+    }
   }, true);
   const _entries = viewEntries;
   viewEntries = (key, point) => {
@@ -410,5 +418,5 @@ async function navCheck(){
     return E;
   };
   const keys = KEY_SHEET.find(g => g[0] === 'Showing');
-  if (keys) keys[1].push(['N', 'Navmesh: where people can walk'], ['Shift+N', 'Edit navmesh: pick triangles, move points']);
+  if (keys) keys[1].push(['N', 'Navmesh: where people can walk'], ['Shift+N', 'Edit navmesh: pick triangles, move points'], ['T / V', 'Editing the navmesh: pick triangles / points'], ['O / P', 'Editing the navmesh: water / preferred']);
 }

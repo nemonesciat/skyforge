@@ -50,6 +50,8 @@
 - **Editor ID**: every record's can be changed. For one from the game or another plugin, you're asked whether you
   mean a **new record** with that name or to **rename** it in your plugin (some mods look things up by editor ID).
   In the Object Window, **F2** (or right-click › Rename) renames the record marked in the list, the same way.
+- In the Object Window, **Ctrl+click** marks several records and **Shift+click** the ones between; drag one of them
+  into the view and they're all placed there, side by side, as one Undo.
 - **Lists** (a container's contents, an inventory, a leveled list, keywords, factions, form lists): drag a record from
   the Object Window onto the list to add it; only kinds the list takes are let in.
 - **Flags** at the top of a record (Is marker, Obstacle, Has distant LOD, Not playable, Can hold NPC soul…): the

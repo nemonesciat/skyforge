@@ -632,3 +632,50 @@ async function defaultObjectsOpen(){
   const at = edit.findIndex(x => x && x.label === 'Preferences…');
   edit.splice(at >= 0 ? at : edit.length, 0, {label: 'Default objects…', run: defaultObjectsOpen});
 }
+
+// Several records at once (CK parity, 3 Dec 2026): Ctrl+click adds or takes a row, Shift+click the rows between;
+// dragging one of the marked rows into the Render Window places them all where it's dropped, side by side across
+// the view, as one Undo.
+const OWM = {anchor: null};
+$('obj-list').addEventListener('click', e => {
+  const tr = e.target.closest('tr.row');
+  if (!tr) return;
+  if (!(e.ctrlKey || e.shiftKey)){ OWM.anchor = tr; return; }
+  e.stopPropagation(); e.preventDefault();
+  const rows = [...$('obj-list').querySelectorAll('tr.row')];
+  if (e.shiftKey && OWM.anchor && OWM.anchor.isConnected){
+    const a = rows.indexOf(OWM.anchor), b = rows.indexOf(tr);
+    if (!e.ctrlKey) for (const r of rows) r.classList.remove('on');
+    for (let k = Math.min(a, b); k <= Math.max(a, b); k++) rows[k].classList.add('on');
+  } else {
+    tr.classList.toggle('on');
+    OWM.anchor = tr;
+  }
+  const n = $('obj-list').querySelectorAll('tr.row.on').length;
+  if (n > 1) toast(n + ' marked: drag one of them into the view to place them all');
+}, true);
+$('obj-list').addEventListener('dragstart', e => {
+  const tr = e.target.closest && e.target.closest('tr.row');
+  const on = [...$('obj-list').querySelectorAll('tr.row.on')];
+  if (tr && on.length > 1 && on.includes(tr)) e.dataTransfer.setData('text/x-folab-many', JSON.stringify(on.map(r => r.dataset.key)));
+}, true);
+{
+  const _drop = W.onDropItem;
+  W.onDropItem = async (key, e) => {
+    const many = e && e.dataTransfer ? e.dataTransfer.getData('text/x-folab-many') : '';
+    const keys = many ? JSON.parse(many) : null;
+    if (!keys || keys.length < 2) return _drop(key, e);
+    if (!S.openCell){ toast('Open a place first: double-click it in the Cell View'); return; }
+    const h = hitThing(e);
+    if (!h){ toast('Drop them onto something in the view: they land where it touches'); return; }
+    // (side by side across the view, 128 apart, the middle one where the mouse let go)
+    const right = new T.Vector3(Math.sin(W.yaw), -Math.cos(W.yaw), 0);
+    const items = keys.map((k, i) => {
+      const at = h.point.clone().addScaledVector(right, (i - (keys.length - 1) / 2) * 128);
+      return {base: k, p: [at.x, at.y, at.z, 0, 0, 0].map(v => Math.round(v * 100) / 100), s: 1};
+    });
+    const r = await send('/api/place', {label: 'Place ' + keys.length, cell: S.openCell, items});
+    await refresh(r.keys);
+    toast('Placed ' + (r.keys || []).length + ': one Undo', 'ok');
+  };
+}

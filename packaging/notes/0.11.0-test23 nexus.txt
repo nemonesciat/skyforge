@@ -2,7 +2,7 @@
 
 [b]New[/b]
 [list]
-[*]Changes over time (Tools menu): a place that changes in stages, after a quest reaches a stage or some days pass, made the game's own way. No Creation Kit needed. Not tried in the game yet.
+[*]Changes over time (Tools menu): a place that changes in stages when the player walks up to or uses something, a quest moves on or days pass, made the game's own way. No Creation Kit needed.
 [*]Branching dialogue in the quest flow: choices under an answer, each ending by moving the quest on, going back to the choices or ending the talk. Not tried in the game yet.
 [*]Quest flow: an In the journal tick, for quests the player never sees.
 [*]Scatter presets: numbered lists of records to scatter.
@@ -11,6 +11,7 @@
 
 [b]Fixed[/b]
 [list]
+[*]Script object properties set in Skyforge pointed at the wrong thing in the game. If you set any with an earlier test, set them again and Save.
 [*]Scatter's Full radius came out thin after the first click.
 [*]The Groups tab jumped to the Record tab and didn't move the camera.
 [*]The model picker's preview had no textures.

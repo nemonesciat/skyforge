@@ -65,10 +65,10 @@ Check: File Explorer › Documents › right-click › Properties: does the loca
 
 These are checked in Skyforge but not yet in Skyrim. Use a test plugin and a save you don't mind.
 
-1. **Changes over time** (Tools › Changes over time…): New, one stage "Days after the stage before" at 0.1 days,
-   untick Only while away, select a few things and Add the selected (here from stage 1). Save, Play, wait an hour or
-   two in the game (T). Do the things appear? Then try it with Only while away ticked: do they appear only after you
-   leave and come back?
+1. **Changes over time** (Tools › Changes over time…): New; stage 1 is "When the player comes near": select a barrel
+   a few steps away, press Selected; then select something else and Add the selected (here from stage 1). Save,
+   Play, walk up to the barrel: does it appear? Try "When the player uses" with a lever too, and "Days after the
+   stage before" with Only while away (wait with T, leave and come back).
 2. **Branching dialogue** (Tools › New quest…): a Talk step with two or three choices under the answer, one ending
    Moves the quest on, one Back to the choices, one Ends the talk. Save, Play, talk to them: do the choices show,
    and does each do what it says?

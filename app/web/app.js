@@ -1100,7 +1100,7 @@ const KEY_SHEET = [
   ['Selecting and moving', [['Click / Shift / Ctrl', 'Select, add, take away'], ['Drag', 'Box select'], ['1 2 3', 'Move, rotate, scale handles'], ['L', 'Local axes: the handles follow the thing\'s own turn'],
     ['G / R', 'Grab: move or turn with the mouse (X Y Z axis, type a number)'], ['Arrows, PgUp, PgDn', 'Nudge (Shift ×16)'],
     ['Ctrl+← / Ctrl+→', 'Nudge-turn'], ['End', 'Drop to what\'s below'], ['Ctrl+G / Ctrl+Shift+G', 'Group / ungroup']]],
-  ['Editing', [['Ctrl+C / Ctrl+V', 'Copy / paste at the mouse'], ['Ctrl+D', 'Duplicate'], ['Del', 'Delete'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
+  ['Editing', [['Ctrl+C / Ctrl+V', 'Copy / paste at the mouse'], ['Ctrl+D', 'Duplicate'], ['-', 'Batch: change all the selected at once (Reference card)'], ['Del', 'Delete'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
     ['Ctrl+S / Ctrl+Shift+S', 'Save / Save As'], ['F7', 'Check my mod'], ['Ctrl+O', 'File › Data'], ['Dbl-click a record', 'Place it in the Render Window']]],
   ['The Ground card', [['Drag', 'Brush the ground'], ['Ctrl+drag', 'The other way (lower, untint)'], ['Shift+click', 'Take the texture or colour under the brush'],
     ['[ ]', 'Brush size'], ['U', 'Show / hide the ground here in game'], ['Esc', 'Drop a half-made ramp']]],

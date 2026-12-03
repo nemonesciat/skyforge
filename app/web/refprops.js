@@ -137,7 +137,9 @@ function rfpWire(el, key, d){
       // (which things it goes to, taken before a pick in the Render Window changes the selection)
       const keys = rfpKeys(key), keep = W.sel.map(g => g.userData.thing.key);
       const set = async (name, value, again) => {
-        try { await send('/api/refprops', {keys, set: {[name]: value}}); } catch (e) { return; }
+        let r;
+        try { r = await send('/api/refprops', {keys, set: {[name]: value}}); } catch (e) { return; }
+        if (r && r.skipped) toast(r.skipped + ' of the selected aren’t the kind that has that flag: left as they were');
         if (again && again.some(k => W.byKey.has(k))) select(again); else if (el.isConnected) rfpDraw(el, key);
       };
       // (a reference picked in the Render Window: the selection goes back to what it was, which shows the card again)
@@ -202,3 +204,34 @@ function rfpWire(el, key, d){
     if (at) at.after(el); else body.prepend(el);
   };
 })();
+
+// Reference Batch Action (the Creation Kit's - key): every selected thing's properties changed at once. Skyforge's
+// Reference card already sends each change to the whole selection; - brings it forward for the selection, as the CK's
+// key brings up its batch window (CK parity, 3 Dec 2026)
+function rfpBatch(){
+  const sel = (W.sel || []).map(g => g.userData.thing).filter(t => t && t.key && !t.key.startsWith('+C'));
+  if (!sel.length) return toast('Select the things to change first (Ctrl+click or drag a box)');
+  if (typeof openPanel === 'function') openPanel('record');
+  showRecord(sel[0].key, sel[0]);
+  setTimeout(() => {
+    const card = document.querySelector('#rec-body .rp');
+    if (card){ card.scrollIntoView({block: 'start'}); card.classList.add('rfp-flash'); setTimeout(() => card.classList.remove('rfp-flash'), 900); }
+  }, 400);
+  if (sel.length > 1) toast('Batch: what you change on this Reference card goes to all ' + sel.length + ' selected', 'ok', 5000);
+}
+addEventListener('keydown', e => {
+  if (e.key !== '-' || e.ctrlKey || e.altKey || e.metaKey || typing(e) || (typeof GRB !== 'undefined' && GRB.on)) return;
+  if (!(W.sel && W.sel.length)) return;
+  e.preventDefault(); rfpBatch();
+});
+{
+  const _entries = viewEntries;
+  viewEntries = function(key, point){
+    const E = _entries(key, point);
+    if (W.sel && W.sel.length > 1) E.push({label: 'Batch: change all ' + W.sel.length + ' selected…', icon: 'hash', group: 'Edit', key: '-', run: rfpBatch});
+    return E;
+  };
+  const css = document.createElement('style');
+  css.textContent = '.rp.rfp-flash{outline:2px solid var(--gold);outline-offset:4px;transition:outline-color .8s}';
+  document.head.appendChild(css);
+}

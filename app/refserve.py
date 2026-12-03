@@ -237,6 +237,19 @@ def ref_props_set(body):
         if not 0 <= bit < 32 or (1 << bit) & refprops.NOT_MINE:
             raise ValueError('That flag isn’t one to set here.')
     sets = {n: S._check_prop(n, v, keys) for n, v in body['set'].items()}
+    skipped = 0
+    if one is not None:
+        # (a bit means different things on different kinds: bit 9 is Hidden from local map on a static, Casts shadows
+        # on a light. Several things selected: only those whose kind has this flag under the same name)
+        def flag_name(k):
+            bt = S._ref_base(k)[1]
+            return {b: n for b, n, _t in refprops.flag_list('NPC_' if S._ref_type(k) == 'ACHR' else bt)}.get(bit)
+        want = flag_name(keys[0])
+        if want is None:
+            raise ValueError('That flag isn’t one this kind of thing has.')
+        mine = [k for k in keys if flag_name(k) == want]
+        skipped = len(keys) - len(mine)
+        keys = mine
     changes = {}
     for k in keys:
         st = S._ref_state(k)
@@ -263,4 +276,4 @@ def ref_props_set(body):
     if len(keys) > 1:
         label += ' (%d things)' % len(keys)
     S.ED.apply(label, changes)
-    return {'edits': S.ED.summary(), 'props': S.ref_props(keys[0])}
+    return {'edits': S.ED.summary(), 'props': S.ref_props(keys[0]), 'skipped': skipped}

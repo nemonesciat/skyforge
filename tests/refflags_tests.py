@@ -85,3 +85,23 @@ def test_reference_flags_lay_back():
         finally:
             p.close()
     print('    %d placements' % n)
+
+
+def test_reference_flags_batch_mixed():
+    """Batch (the - key) over things of different kinds: bit 9 is Hidden from local map on a static and Casts shadows
+    on a light, so 'Hidden from local map' set with both selected goes to the static only, and the light is said to
+    be left; one Undo."""
+    import edits
+    import server
+    g = _game()
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    room = next(c['id'] for c in server.cells(None) if c['edid'] == 'WhiterunBreezehome')
+    things = [t for t in server.cell(room)['things'] if t['key'].startswith('Skyrim.esm')]
+    stat = next(t['key'] for t in things if t['type'] == 'STAT' and not server._props_of(t['key'])['rflags'] & 0x200)
+    lamp = next(t['key'] for t in things if t['type'] == 'LIGH')
+    lamp_before = server._props_of(lamp)['rflags']
+    got = server.ref_props_set({'keys': [stat, lamp], 'set': {'rflag': {'bit': 9, 'on': True}}})
+    assert got['skipped'] == 1
+    assert server.ED.get(stat)['props']['rflags'] & 0x200
+    assert server.ED.get(lamp) is None or server.ED.get(lamp).get('props', {}).get('rflags', lamp_before) == lamp_before
+    assert server.ED.undo[-1][0] == 'Hidden from local map on'

@@ -95,6 +95,7 @@
 			defineProperty( 'axis', null );
 			defineProperty( 'mode', 'translate' );
 			defineProperty( 'translationSnap', null );
+			defineProperty( 'snapFrame', null );
 			defineProperty( 'rotationSnap', null );
 			defineProperty( 'scaleSnap', null );
 			defineProperty( 'space', 'world' );
@@ -339,7 +340,23 @@
 
 					}
 
-					if ( space === 'world' ) {
+					if ( space === 'world' && this.snapFrame ) {
+
+						// (Skyforge, 3 Dec 2026: the Creation Kit's Snap to reference: the grid laid out from a chosen
+						// placement, turned as it is: { origin: Vector3, quaternion: Quaternion } in world space)
+						const f = this.snapFrame, inv = _tempQuaternion.copy( f.quaternion ).invert();
+						if ( object.parent ) object.position.add( _tempVector.setFromMatrixPosition( object.parent.matrixWorld ) );
+						object.position.sub( f.origin ).applyQuaternion( inv );
+						const g = this.translationSnap;
+						if ( axis.search( 'X' ) !== - 1 || axis.search( 'Y' ) !== - 1 ) {
+							object.position.x = Math.round( object.position.x / g ) * g;
+							object.position.y = Math.round( object.position.y / g ) * g;
+						}
+						if ( axis.search( 'Z' ) !== - 1 ) object.position.z = Math.round( object.position.z / g ) * g;
+						object.position.applyQuaternion( f.quaternion ).add( f.origin );
+						if ( object.parent ) object.position.sub( _tempVector.setFromMatrixPosition( object.parent.matrixWorld ) );
+
+					} else if ( space === 'world' ) {
 
 						if ( object.parent ) {
 

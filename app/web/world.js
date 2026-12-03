@@ -805,6 +805,7 @@ function kitOf(model){ const parts = (model || '').toLowerCase().split('\\'); pa
 function snapPrepare(){
   W.snapBoxes = null;
   if (!W.snapPieces || W.mode !== 'translate' || !W.sel.length) return;
+  if (W.gizmo && W.gizmo.snapFrame && W.gridSnap > 0) return;     // (Snap to reference's grid wins: the two would fight)
   const sel = new T.Box3(); for (const g of W.sel){ g.updateMatrixWorld(true); sel.union(new T.Box3().setFromObject(g)); }
   if (sel.isEmpty()) return;
   const near = sel.clone().expandByScalar(1024), mine = new Set(W.sel);
@@ -1078,7 +1079,14 @@ function placeGhost(e){
   const hit = hitThing(e);
   if (!hit){ W.ghost.visible = false; return; }
   const grid = W.gridSnap || 0, s = v => grid ? Math.round(v / grid) * grid : v;
-  W.ghost.position.set(s(hit.point.x), s(hit.point.y), hit.point.z + (hit.normal && hit.normal.z > 0.5 ? W.ghostLift * W.place.scale : 0) + W.place.raise);
+  let x = s(hit.point.x), y = s(hit.point.y);
+  const f = W.gizmo && W.gizmo.snapFrame;
+  if (grid && f){                       // (Snap to reference: the grid laid out from that placement, turned as it is)
+    const v = new T.Vector3(hit.point.x, hit.point.y, 0).sub(new T.Vector3(f.origin.x, f.origin.y, 0)).applyQuaternion(f.quaternion.clone().invert());
+    v.x = s(v.x); v.y = s(v.y); v.z = 0;
+    v.applyQuaternion(f.quaternion); x = v.x + f.origin.x; y = v.y + f.origin.y;
+  }
+  W.ghost.position.set(x, y, hit.point.z + (hit.normal && hit.normal.z > 0.5 ? W.ghostLift * W.place.scale : 0) + W.place.raise);
   W.ghost.visible = true;
 }
 

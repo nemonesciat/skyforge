@@ -1093,6 +1093,7 @@ async function preferences(){
     `<span class="lab">Camera speed</span><div class="pf-r"><input type="range" id="pf-speed" min="0.25" max="4" step="0.25" value="${HP.speed || 1}"><output id="pf-speed-v">${HP.speed || 1}×</output></div>` +
     `<span class="lab">Look speed</span><div class="pf-r" title="How fast right-drag turns the view"><input type="range" id="pf-look" min="0.25" max="3" step="0.25" value="${HP.look || 1}"><output id="pf-look-v">${HP.look || 1}×</output></div>` +
     `<span class="lab">Looking</span><label title="Drag up to look down, as some games do"><input type="checkbox" id="pf-invert" ${HP.invertY ? 'checked' : ''}> Up and down the other way</label>` +
+    `<span class="lab">Cell View</span><label title="As you fly outside or open a place, the Cell View shows its world and scrolls to its row (the Creation Kit's option)"><input type="checkbox" id="pf-follow" ${HP.cellFollow ? 'checked' : ''}> Follows the Render Window</label>` +
     `<span class="lab">Outside</span><div class="pf-r" title="How far round the camera the ground is drawn outdoors (the Creation Kit's grids to load); more is further but slower"><select id="pf-land">${[[3, '3 cells round you'], [4, '4 cells round you'], [5, '5 cells round you'], [6, '6 cells round you']].map(([v, l]) => `<option value="${v}" ${(HP.landR || 4) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` +
     `<span class="lab">Calm motion</span><label><input type="checkbox" id="pf-calm" ${p.calm ? 'checked' : ''}> No animations</label>` +
     (typeof AS !== 'undefined' ? `<span class="lab">Auto-save</span><div class="pf-r" title="Unsaved changes are always kept in a recovery copy as you work. This also saves the plugin itself, as File › Save does (the previous copy kept in backups), once you've left it alone for a moment"><label><input type="checkbox" id="pf-auto" ${AS.on ? 'checked' : ''}> Save the plugin every</label>` +
@@ -1120,9 +1121,27 @@ async function preferences(){
   box.querySelector('#pf-speed').oninput = e => { HP.speed = W.speed = +e.target.value; hpSave(); box.querySelector('#pf-speed-v').textContent = e.target.value + '×'; };
   box.querySelector('#pf-look').oninput = e => { HP.look = W.look = +e.target.value; hpSave(); box.querySelector('#pf-look-v').textContent = e.target.value + '×'; };
   box.querySelector('#pf-invert').onchange = e => { HP.invertY = W.invertY = e.target.checked; hpSave(); };
+  box.querySelector('#pf-follow').onchange = e => { HP.cellFollow = e.target.checked; hpSave(); CV_SEEN = null; };
   box.querySelector('#pf-land').onchange = e => { HP.landR = +e.target.value; hpSave(); prefLandApply(); };
   await dialog({title: 'Preferences', body: box, width: 600, buttons: [['Done', true, true]]});
 }
+
+// The Cell View marks the open cell's row as it changes (outside, the cell under the camera); with Preferences › Cell
+// View follows (the CK's option, off by default: the list doesn't move on its own unless asked) it also shows that
+// cell's world and scrolls to the row.
+let CV_SEEN = null;
+setInterval(() => {
+  if (S.openCell === CV_SEEN) return;
+  CV_SEEN = S.openCell;
+  const list = $('cell-list'); if (!list || !S.openCell) return;
+  if (HP.cellFollow && typeof OUT !== 'undefined' && OUT.world && S.worldKey !== OUT.world && !list.matches(':hover')){
+    S.worldKey = OUT.world; $('cell-world').value = OUT.world; loadCells().then(() => { CV_SEEN = null; });
+    return;                             // (drawn again with the row marked)
+  }
+  let row = null;
+  for (const tr of list.querySelectorAll('tr.row')){ const on = tr.dataset.id === S.openCell; tr.classList.toggle('on', on); if (on) row = tr; }
+  if (row && HP.cellFollow && !list.matches(':hover')) row.scrollIntoView({block: 'nearest'});
+}, 700);
 
 // (the view's own preferences, kept with the handling ones: look speed, up and down the other way, how far round the
 // camera the ground is drawn outdoors; CK parity, 3 Dec 2026)

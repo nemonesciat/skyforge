@@ -12,5 +12,6 @@
 - **View › Mouse** switches to Creation Kit or Blender style controls.
 - **Edit › Preferences**: camera speed, look speed, **up and down the other way**, and how far round you the ground
   is drawn outside (3 to 6 cells, the Creation Kit's grids to load: more is further but slower).
-- The **Cell View**'s columns sort on a click (again: the other way).
+- The **Cell View**'s columns sort on a click (again: the other way). It marks the open cell's row; with Preferences ›
+  **Cell View follows the Render Window** it also shows that cell's world and scrolls to it as you fly about outside.
 - **F11**: full view, side panels hidden.

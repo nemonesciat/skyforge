@@ -167,6 +167,9 @@ def problems(ch):
         if cue == 'quest':
             if not _obj(st.get('quest')):
                 out.append('Stage %d: which quest?' % i)
+            elif _obj(st.get('quest')) == ch.get('key'):
+                out.append('Stage %d waits for the change’s own quest, which never moves on: pick a story quest, '
+                           'or use Days after the stage before.' % i)
         elif cue == 'days':
             if not float(st.get('days') or 0) > 0:
                 out.append('Stage %d: after how many days?' % i)

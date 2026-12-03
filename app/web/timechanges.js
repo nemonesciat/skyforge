@@ -153,7 +153,11 @@ function tcWire(box){
     if (qb) qb.onclick = async () => {
       const k = await pickRecord(qb, ['QUST'], 'The quest');
       if (!k) return;
-      const name = await get('/api/find?q=' + encodeURIComponent(k.split(':')[1] || k) + '&types=QUST').then(r => ((r.records || r)[0] || {}).edid).catch(() => null);
+      // (not the change's own quest: it's what runs the change, and waiting for it to reach a stage waits forever;
+      // the owner picked it, 3 Dec 2026, as the picker offered it first)
+      if (k === c.key || (TC.list || []).some(x => x.key === k)) return toast('That’s a change’s own quest (it runs the change): pick a story quest, or use Days after the stage before', 'err', 6000);
+      const rec = await get('/api/record?key=' + encodeURIComponent(k)).catch(() => null);
+      const name = rec && !rec.error ? (rec.name ? rec.name + ' (' + rec.edid + ')' : rec.edid) : null;
       st.quest = [k, name || k];
       tcSend('Change over time: stage ' + (i + 1) + ' quest');
     };

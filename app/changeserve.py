@@ -124,6 +124,16 @@ def change_of(qkey):
     except ValueError:
         ch = {}
     spans = _spans(props)
+    # (a stage's thing or quest as the script holds it: Save gives things placed since the last Save their form IDs
+    # there, while the JSON still has their old '+' keys)
+    stages = ch.get('stages') or []
+    for i, st in enumerate(stages):
+        for f, prop in (('thing', 'Things'), ('quest', 'Quests')):
+            held = (props.get(prop) or [])
+            if st.get(f) and i < len(held) and _obj(held[i]) and _obj(st[f]) != _obj(held[i]) and _obj(st[f]).startswith('+'):
+                name = st[f][1] if isinstance(st[f], list) and len(st[f]) > 1 else ''
+                st[f] = [_obj(held[i]), name or _obj(held[i])]
+    ch['stages'] = stages
     things = [{'key': k, 'name': _label(k), 'from': spans[m][0], 'until': spans[m][1]}
               for k, m in sorted(_children(spans).items(), key=lambda kv: _label(kv[0]).lower())]
     return {'key': qkey, 'name': ch.get('name') or S._edid_of(qkey), 'stages': ch.get('stages') or [], 'things': things}
@@ -390,10 +400,16 @@ def change_drop(body):
     old = change_of(key)
     if old is None:
         raise ValueError('That isn\'t a change over time.')
-    if not key.startswith('+R'):
-        raise ValueError('A change already saved stays in the plugin: take its things and stages out instead.')
-    changes = build(key, dict(old, things=[]))
-    changes['%' + key] = None
+    changes = build(key, dict(old, things=[], stages=[]))
+    if key.startswith('+R'):
+        changes['%' + key] = None
+    else:
+        # (a saved quest can't be deleted here yet: emptied instead, no script, not started with the game, so it does
+        # nothing and isn't listed; its things keep no enable parent of it and its markers are taken away)
+        e = dict(changes.get('%' + key) or S.ED.records.get('%' + key) or {})
+        e['VMAD'] = {'version': 5, 'objfmt': 2, 'scripts': []}
+        e['DNAM.flags'] = 0
+        changes['%' + key] = e
     S.ED.apply('Take away the change ' + old['name'], changes)
     S.keep_recovery()
     return {'edits': S.ED.summary()}

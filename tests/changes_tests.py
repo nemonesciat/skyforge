@@ -151,3 +151,56 @@ def test_change_near_and_use():
     assert g2.forms[f][0] == ai and g2.forms[f][1].flags & 0x400
     v = vmad.decode(g2.fields(f)['VMAD'], lambda x: g2.key(g2.to_global(ai, x)) if x else '', g2.edid, 'REFR')
     assert v['scripts'][0]['name'] == 'SkyforgeStagesUse1'
+    # (a thing placed since the last Save as the cue, as a tester's lever: read back after Save with its saved key)
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    lever = server.place({'cell': g.key(cell), 'items': [{'base': server._ref_base(used)[0], 'p': [0, 0, 0, 0, 0, 0]}]})['keys'][0]
+    key = changeserve.change_new({'name': 'Pull it'})['key']
+    changeserve.change_set({'key': key, 'name': 'Pull it', 'stages': [{'cue': 'use', 'thing': [lever, 'Lever']}],
+                            'things': [{'key': shown, 'from': 1, 'until': -1}]})
+    espwrite.Writer(g, server.ED, 'PullIt.esp', out).write()
+    g3 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'PullIt.esp')])
+    server.GD, server.ED, server.ACTIVE = g3, edits.Edits(), 'PullIt.esp'
+    q = changeserve.change_list()['changes'][0]['key']
+    got = changeserve.change_get({'key': q})
+    k = got['stages'][0]['thing'][0]
+    assert not k.startswith('+') and k.lower().startswith('pullit.esp:'), got['stages']
+
+
+def test_change_remove():
+    """Remove (a tester's failed tries piled up in the list with no way out, 3 Dec 2026): an unsaved change goes
+    whole; a saved one is emptied (no script, not started with the game) and leaves the list, its markers taken away
+    and its things keeping no enable parent of it. One Undo each, and Undo brings it back."""
+    import changeserve
+    import edits
+    import espwrite
+    import gamedata
+    import home
+    import server
+    g = _game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    cell = next(c for c in sorted(g.interiors) if g.edid(c) == 'WhiterunBanneredMare')
+    free = [r for r in g.refs(cell) if r['type'] == 'REFR' and r['base'] in g.forms and not r['persistent']
+            and 'XESP' not in g.fields(r['ref']) and 'VMAD' not in g.fields(r['ref'])]
+    a, near = g.key(free[0]['ref']), g.key(free[1]['ref'])
+    key = changeserve.change_new({'name': 'Gone soon'})['key']
+    changeserve.change_set({'key': key, 'name': 'Gone soon', 'stages': [{'cue': 'near', 'thing': [near, 'n'], 'radius': 300}],
+                            'things': [{'key': a, 'from': 1, 'until': -1}]})
+    n = len(server.ED.undo)
+    changeserve.change_drop({'key': key})
+    assert len(server.ED.undo) == n + 1 and changeserve.change_list()['changes'] == []
+    assert not (server.ED.get(a) or {}).get('props', {}).get('parent')
+    server.ED.do_undo()
+    assert [c['key'] for c in changeserve.change_list()['changes']] == [key]
+    espwrite.Writer(g, server.ED, 'GoneSoon.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'GoneSoon.esp')])
+    server.GD, server.ED, server.ACTIVE = g2, edits.Edits(), 'GoneSoon.esp'
+    saved = changeserve.change_list()['changes'][0]['key']
+    marker = changeserve.change_of(saved)['things'][0]
+    changeserve.change_drop({'key': saved})
+    assert changeserve.change_list()['changes'] == []
+    q = server.ED.records['%' + saved]
+    assert q['DNAM.flags'] == 0 and not q['VMAD']['scripts']
+    assert not server.ED.get(a)['props'].get('parent')

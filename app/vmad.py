@@ -40,10 +40,14 @@ class _Reader:
         return s
 
     def obj(self, fmt):
+        # (format 2, the game's commonest: unused u16 first, then the alias i16 (-1 = none), then the form ID: measured
+        # over Skyrim.esm's 23,352 object values, the first is always 0 and the second -1 or an alias ID. Read the other
+        # way round until 3 Dec 2026, which laid the game's bytes back exactly but put the alias of every value Skyforge
+        # built in the unused slot: the game read [quest, '', -1] as "alias 0 of quest" and refused it)
         if fmt == 1:
             v, alias, unused = self.take('<IhH')
         else:
-            alias, unused, v = self.take('<hHI')
+            unused, alias, v = self.take('<HhI')
         o = [self.key_of(v) if v else '', self.name_of(v) if v else '', alias]
         if unused:
             o.append(unused)
@@ -148,8 +152,11 @@ def _obj(o, fmt, fid_of):
     o = list(o) if isinstance(o, (list, tuple)) else [o, '', -1]
     key, alias = o[0], int(o[2]) if len(o) > 2 else -1
     unused = int(o[3]) if len(o) > 3 else 0
+    if fmt != 1 and len(o) > 3:
+        # (a value read before the fix: [key, name, the unused slot, the alias as unsigned])
+        alias, unused = (unused - 0x10000 if unused >= 0x8000 else unused), int(o[2])
     v = fid_of(key) if key else 0
-    return struct.pack('<IhH', v, alias, unused) if fmt == 1 else struct.pack('<hHI', alias, unused, v)
+    return struct.pack('<IhH', v, alias, unused) if fmt == 1 else struct.pack('<HhI', unused & 0xFFFF, alias, v)
 
 
 def _scripts(scripts, fmt, fid_of):

@@ -49,7 +49,17 @@ function tcClose(){
 }
 async function tcLoad(pick){
   const d = await get('/api/changes/time').catch(e => ({error: String(e)}));
-  if (d.error) return fail(d.error);
+  if (d.error || !Array.isArray(d.changes)){
+    // (said in the window, not "No changes yet": after a Save, Skyforge may still be reading the game)
+    const box = $('tcwin');
+    if (box && box.classList.contains('on')){
+      box.innerHTML = `<div class="gb-h">${icon('clock')}<b>Changes over time</b><button class="ib" data-tc="close" title="Close">${icon('x')}</button></div>` +
+        `<div class="tc-body"><div class="empty-note">Couldn’t read the plugin’s changes yet${d.error ? ': ' + esc(d.error) : ''}.</div><div><button data-tc="retry">Try again</button></div></div>`;
+      box.querySelector('[data-tc=close]').onclick = tcClose;
+      box.querySelector('[data-tc=retry]').onclick = () => tcLoad(pick);
+    }
+    return;
+  }
   TC.list = d.changes || []; TC.cues = d.cues || {};
   const want = pick || (TC.ch && TC.list.some(c => c.key === TC.ch.key) ? TC.ch.key : (TC.list[0] || {}).key);
   if (want){
@@ -84,7 +94,8 @@ function tcDraw(){
   const opt = (v, cur, label) => `<option value="${v}"${String(v) === String(cur) ? ' selected' : ''}>${esc(label)}</option>`;
   const stageName = i => i === 0 ? '0 · as the plugin leaves it' : i + (c.stages[i - 1].name ? ' · ' + c.stages[i - 1].name : '');
   let body = `<div class="tc-top"><select data-tc="pick" title="The plugin's changes over time">${TC.list.length ? TC.list.map(x => opt(x.key, c && c.key, x.name)).join('') : '<option>No changes yet</option>'}</select>` +
-    `<button data-tc="new" title="A new change over time: a place that changes in stages">${icon('plus')} New</button></div>`;
+    `<button data-tc="new" title="A new change over time: a place that changes in stages">${icon('plus')} New</button>` +
+    (c ? `<button class="ib" data-tc="drop" title="Remove this change: its things stay where they are, there all along (one Undo)">${icon('trash')}</button>` : '') + '</div>';
   if (!c){
     body += `<div class="empty-note">A place that changes in stages, as the game does it: a ruin rebuilt over the days, a camp that grows once a quest is done. New starts one.</div>`;
   } else {
@@ -132,6 +143,19 @@ function tcWire(box){
   const on = (sel, ev, fn) => { const el = box.querySelector(sel); if (el) el[ev] = fn; };
   on('[data-tc=close]', 'onclick', tcClose);
   on('[data-tc=new]', 'onclick', tcNew);
+  on('[data-tc=drop]', 'onclick', async () => {
+    const c0 = TC.ch; if (!c0) return;
+    const ok = await ask('Remove ' + c0.name + '?', 'Its things stay where they are, there all along, and its markers go. Undo brings it back.', 'Remove');
+    if (!ok) return;
+    tcSee(null);
+    const got = await post('/api/changes/time/drop', {key: c0.key});
+    if (got.error) return fail(got.error);
+    showEdits(got.edits);
+    TC.ch = null;
+    await refresh();
+    tcLoad();
+    toast('Removed ' + c0.name, 'ok');
+  });
   on('[data-tc=pick]', 'onchange', e => { tcSee(null); tcLoad(e.target.value); });
   if (!c) return;
   on('[data-tc=name]', 'onchange', e => { c.name = e.target.value.trim(); tcSend('Change over time: name'); });
@@ -225,6 +249,13 @@ function tcSee(n){
     E.push({label: 'Changes over time…', icon: 'clock', group: 'Tools', run: tcOpen});
     return E;
   };
+  // (after a load or a Save the plugin's changes have new keys: read them again if the window is open)
+  const _after = afterLoad;
+  afterLoad = async (...a) => { const r = await _after(...a); if ($('tcwin') && $('tcwin').classList.contains('on')){ TC.ch = null; tcLoad(); } return r; };
+  for (const n of ['save', 'saveAs']){
+    const f = window[n]; if (typeof f !== 'function') continue;
+    window[n] = async function(){ const r = await f.apply(this, arguments); if ($('tcwin') && $('tcwin').classList.contains('on')){ TC.ch = null; tcLoad(); } return r; };
+  }
   // (a redraw of the place puts back what See it hid: see it again once it's drawn)
   const _refresh = refresh;
   refresh = async function(){ const v = TC.view; tcSee(null); const r = await _refresh.apply(this, arguments); if (v !== null) tcSee(v); return r; };

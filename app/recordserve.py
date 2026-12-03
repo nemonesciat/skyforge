@@ -113,6 +113,9 @@ def records(rtype, q='', limit=3000):
         if rec.tag != rtype:
             continue
         edid = S.GD.edid(fid)
+        ch = S.ED.records.get('%' + S.GD.key(fid))
+        if ch and ch.get('EDID'):
+            edid = ch['EDID']                       # (renamed in these edits)
         name = S.GD.name(fid) if rtype not in ('GMST', 'KYWD', 'GLOB') else ''
         if not ok(edid, name):
             continue
@@ -803,8 +806,16 @@ def record_plain(fid):
         S._scene_plain(out, changes.get('HNAM'), fields)
     if rec.tag == 'DOBJ':
         S._dobj_layered(out, src, key_of)
-    if key.startswith('+R'):
-        out.insert(0, {'path': 'EDID', 'label': 'Editor ID', 'kind': 'text', 'value': changes.get('EDID', '')})
+    # (the record header's flags its kind has, as the CK's windows show them: schema.BASE_FLAGS)
+    if schema.BASE_FLAGS.get(rec.tag):
+        hf = S.GD.forms[src][1].flags if src in S.GD.forms else 0
+        if changes.get('_rflags') is not None:
+            hf = schema.base_flags(rec.tag, hf, changes)
+        out.insert(0, {'path': '_rflags', 'label': 'Flags', 'kind': 'rflags', 'value': hf,
+                       'list': [[b, n, t] for b, n, t in schema.BASE_FLAGS[rec.tag]]})
+    # (every record's editor ID, as the CK's windows have it at the top: a game record renamed is an override of it)
+    out.insert(0, {'path': 'EDID', 'label': 'Editor ID', 'kind': 'text',
+                   'value': changes.get('EDID', '') if key.startswith('+R') else changes.get('EDID') or S.GD.edid(src)})
     return out
 
 
@@ -972,7 +983,8 @@ def _edid_taken(edid, but=None):
         S._edids[id(S.GD)] = {S.GD.edid(f).lower() for f in S.GD.forms}
     if low in S._edids[id(S.GD)]:
         return True
-    return any(k != '%' + str(but) and (e.get('EDID') or '').lower() == low for k, e in S.ED.records.items() if '_from' in e)
+    return any(k != '%' + str(but) and (e.get('EDID') or '').lower() == low for k, e in S.ED.records.items()
+               if isinstance(e, dict) and e.get('EDID'))
 
 
 def record_new(body):
@@ -1127,13 +1139,17 @@ def record_edit(body):
             raise ValueError('%s isn\'t loaded.' % k)
     if 'EDID' in body['set']:
         edid = str(body['set']['EDID']).strip()
-        if not new:
-            raise ValueError('A record of the load order keeps its editor ID: make a copy (New from this) instead.')
-        if not re.fullmatch(r'[A-Za-z0-9_]{1,200}', edid):
+        if not new and edid == S.GD.edid(fid) and 'EDID' in S.ED.records.get('%' + key, {}):
+            pass                                    # (back to its own name: allowed even though "taken" by itself)
+        elif not re.fullmatch(r'[A-Za-z0-9_]{1,200}', edid):
             raise ValueError('An editor ID is letters, digits and _ only.')
-        if S._edid_taken(edid, but=key):
+        if (new or edid != S.GD.edid(fid)) and S._edid_taken(edid, but=key):
             raise ValueError('%s is taken: editor IDs are one a record.' % edid)
         body['set']['EDID'] = edid
+    if '_rflags' in body['set']:                    # (the header's flags: only the bits the kind shows)
+        body['set']['_rflags'] = int(body['set']['_rflags']) & schema.base_flags_mask(rec.tag)
+        if not schema.BASE_FLAGS.get(rec.tag):
+            raise ValueError('%s records have no flags to set here.' % rec.tag)
     if rec.tag == 'SCEN':
         S._scene_follow(key, body['set'])             # (phase fragments follow the phases)
     for path, v in list(body['set'].items()):   # (a new model: the record's bounds from the mesh, as the CK does)

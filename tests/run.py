@@ -50,6 +50,7 @@ from quietpc import quiet_pc       # noqa: E402  (what's running on this PC fake
 from flow_tests import *           # noqa: E402,F401,F403  (the quest flow: steps to the CK's records, shipped scripts)
 from changes_tests import *        # noqa: E402,F401,F403  (Changes over time)
 from refflags_tests import *       # noqa: E402,F401,F403  (the Reference window's flags)
+from group2_tests import *         # noqa: E402,F401,F403  (CK parity: record windows)
 
 GD = None
 

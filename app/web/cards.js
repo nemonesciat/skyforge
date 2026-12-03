@@ -6,7 +6,7 @@
 // open place, selects it). The right-click menu gains the entries each kind needs.
 const CARDS = {};
 async function cardFor(key){
-  if (!key || key.startsWith('+C')) return null;
+  if (!key || key.startsWith('+C') || key.startsWith('+R')) return null;     // (+R: a new record, never a placed thing)
   if (!CARDS[key]) CARDS[key] = get('/api/card?key=' + encodeURIComponent(key)).catch(() => { delete CARDS[key]; return null; });
   return CARDS[key];
 }

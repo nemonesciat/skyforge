@@ -3363,3 +3363,60 @@ for _t in ('ALCH', 'INGR'):
     _add_fields(_t, [('ETYP', 'Equip type', 'fid')])
 for _t in ('FLOR', 'SLGM'):
     _add_fields(_t, [('KWDA', 'Keywords', 'fids')])
+
+
+# ---------- base-record header flags (CK parity, 3 Dec 2026) ----------
+# The record header's flags each kind of base record has, as the Creation Kit's windows show them: xEdit's
+# wbDefinitionsTES5 (dev-4.1.6) record-level lists, verbatim; its "Unknown" bits, Compressed and Partial Form left out
+# (not the user's). A change is kept as '_rflags' (the value of these bits only) and laid over at Save.
+_NAV = [(26, 'Navmesh filter', 'Navmesh made round it: filter'), (27, 'Navmesh bounding box', 'Navmesh made round its bounding box'),
+        (30, 'Navmesh ground', 'Navmesh made on top of it, as ground')]
+_DIST = (15, 'Has distant LOD', 'Drawn far away in its world’s LOD')
+_RAND = (16, 'Random anim start', 'Its animation starts at a random point')
+_OBST = (25, 'Obstacle', 'Blocks the way: people walk round it')
+_MARK = (23, 'Is marker', 'A marker: not seen in the game')
+_HIDE = (9, 'Hidden from local map', 'Not drawn on the local map')
+_PLAY = (2, 'Not playable', 'Hidden from the player’s inventory and the crafting menus')
+BASE_FLAGS = {
+    'ACTI': [(6, 'Has tree LOD', ''), (8, 'Must update anims', 'Animates even when not on screen'), _HIDE, _DIST, _RAND,
+             (17, 'Dangerous', 'People keep away from it'), (20, 'Ignore object interaction', ''), _MARK, _OBST] + _NAV +
+            [(29, 'Child can use', '')],
+    'ALCH': [(29, 'Medicine', 'Counts as medicine')],
+    'AMMO': [_PLAY], 'KEYM': [_PLAY], 'MISC': [_PLAY], 'WEAP': [_PLAY],
+    'ARMO': [_PLAY, (6, 'Shield', 'Worn as a shield'), (15, 'Visible when distant', '')],
+    'CONT': [_DIST, _RAND, _OBST] + _NAV,
+    'DOOR': [_DIST, _RAND, _MARK, _OBST],
+    'FURN': [(7, 'Is perch', 'A perch (dragons, birds)'), _DIST, _RAND, _MARK, _OBST, (28, 'Must exit to talk', ''),
+             (29, 'Child can use', '')],
+    'GLOB': [(6, 'Constant', 'Scripts can’t change it')],
+    'IDLM': [(29, 'Child can use', '')],
+    'LIGH': [_RAND, (17, 'Portal-strict', 'Lights only its own room (portals)'), _OBST],
+    'MSTT': [(2, 'Never fades', ''), (8, 'Must update anims', 'Animates even when not on screen'), _HIDE, _DIST, _RAND,
+             (19, 'Has currents', 'Water currents (for a water mesh)'), _OBST] + _NAV,
+    'NPC_': [(29, 'Bleedout override', 'Uses its own bleedout value')],
+    'SCOL': [(6, 'Has tree LOD', ''), _HIDE, _OBST] + _NAV,
+    'SHOU': [(7, 'Treat spells as powers', '')],
+    'SLGM': [(17, 'Can hold NPC soul', 'Takes the souls of people (a black soul gem)')],
+    'STAT': [(2, 'Never fades', 'Stays drawn at any distance'), (6, 'Has tree LOD', ''), (7, 'Add-on LOD object', ''), _HIDE,
+             _DIST, (17, 'Uses HD LOD texture', ''), (19, 'Has currents', 'Water currents (for a water mesh)'), _MARK, _OBST,
+             (28, 'Show in world map', 'Drawn on the world map')] + _NAV,
+    'TACT': [_HIDE, _RAND, (17, 'Radio station', '')],
+    'TREE': [_DIST, _OBST],
+    'CELL': [(17, 'Off limits', 'Trespassing here is a crime'), (19, "Can't wait", 'The player can’t wait here')],
+    'WRLD': [(19, "Can't wait", 'The player can’t wait here')],
+}
+
+
+def base_flags_mask(tag):
+    m = 0
+    for b, _n, _t in BASE_FLAGS.get(tag, []):
+        m |= 1 << b
+    return m
+
+
+def base_flags(tag, flags, changes):
+    """A record's header flags with a '_rflags' change laid over (only the bits its kind shows)."""
+    if not changes or changes.get('_rflags') is None:
+        return flags
+    m = base_flags_mask(tag)
+    return (flags & ~m) | (int(changes['_rflags']) & m)

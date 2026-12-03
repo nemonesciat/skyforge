@@ -107,6 +107,21 @@ function recordPlain(box, r){
     // (a character's face is baked for its race and sex: Save makes it again, as the CK's Export FaceGen does)
     if (r.type === 'NPC_' && ('RNAM' in set || 'PNAM' in set || 'HCLF' in set || 'NAM9' in set || 'FTST' in set || ('ACBS.flags' in set && ((set['ACBS.flags'] ^ (r.plain.find(f => f.path === 'ACBS.flags') || {}).value) & 1))))
       toast('Its face is made again for the game when you Save');
+    // (a master's record renamed: the Creation Kit asks whether a new record is meant, or this one renamed in the
+    // plugin (other mods that find it by its editor ID won't any more); CK parity, 3 Dec 2026)
+    if ('EDID' in set && !r.key.startsWith('+R') && r.plugin && S.state && r.plugin !== S.state.active){
+      const how = await dialog({title: 'Rename ' + (r.edid || r.key) + '?', width: 500,
+        body: `<p>${esc(r.edid || r.key)} comes from ${esc(r.plugin)}. Make a new record called <b>${esc(set.EDID)}</b> (the game's stays as it is), or rename this one in your plugin?</p>` +
+          `<p class="note">Renaming changes only the editor ID; the game itself goes by form ID, but some mods and tools look things up by editor ID.</p>`,
+        buttons: [['Cancel', null], ['Rename this one', 'rename'], ['New record', 'new', true]]});
+      if (!how) return draw();
+      if (how === 'new'){
+        const made = await post('/api/record/new', {from: r.key, set: {EDID: set.EDID}});
+        if (made.error){ fail(made.error); return draw(); }
+        showEdits(made.edits);
+        return showRecord(made.key);
+      }
+    }
     const got = await post('/api/record/edit', {key: r.key, set, label});
     if (got.error){ fail(got.error); return draw(); }
     if (got.edits) showEdits(got.edits);
@@ -496,3 +511,14 @@ addEventListener('keydown', e => {
     if (key.startsWith('+R')) deleteRecord(key); else toast('A record of the load order can’t be deleted here yet: Delete takes away records of your own');
   } else if (e.key === 'F1' && key && typeof useInfo === 'function'){ e.preventDefault(); e.stopPropagation(); useInfo(key); }
 }, true);
+
+// the record header's flags (CK parity, 3 Dec 2026): the ones the kind has (schema.BASE_FLAGS, xEdit's lists), each a
+// tick, one Undo each
+RP_KINDS.rflags = (el, f, r, send1) => {
+  el.innerHTML = `<div class="rp-flags">${f.list.map(([b, l, t]) => `<label title="${esc(t || l)}"><input type="checkbox" data-bit="${b}" ${f.value & (2 ** b) ? 'checked' : ''}>${esc(l)}</label>`).join('')}</div>`;
+  for (const c of el.querySelectorAll('input[data-bit]')) c.onchange = () => {
+    const bit = 2 ** +c.dataset.bit;
+    const v = c.checked ? (f.value | bit) >>> 0 : (f.value & ~bit) >>> 0;
+    send1({_rflags: v}, (c.parentNode.textContent.trim()) + (c.checked ? ' on' : ' off'));
+  };
+};

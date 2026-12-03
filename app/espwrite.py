@@ -561,12 +561,13 @@ class Writer:
         if hit:
             r = hit[0]
             fields = schema.apply(r.tag, list(tes4.iter_subrecords(r.data())), changes, fid_of, text)
-            r.set_data(fidmap.encode(fields), (r.flags | 0x20) if changes.get('_deleted') else None)
+            nf = schema.base_flags(r.tag, r.flags, changes)
+            r.set_data(fidmap.encode(fields), (nf | 0x20) if changes.get('_deleted') else (nf if nf != r.flags else None))
             return
         i, rec, fields = self._copy_fields(g, self.local)
         fields = schema.apply(rec.tag, fields, changes, fid_of, text)
         # (taken away: '_deleted' marks it deleted, as the CK deletes a record of a master; its fields kept)
-        flags = (rec.flags & ~tes4.COMPRESSED) | (0x20 if changes.get('_deleted') else 0)
+        flags = schema.base_flags(rec.tag, rec.flags & ~tes4.COMPRESSED, changes) | (0x20 if changes.get('_deleted') else 0)
         head = struct.pack('<4sIII', rec.tag.encode(), 0, flags, lf) + _flags_version(gd, i, rec)
         r = plugintree.Rec(rec.tag, flags, lf, head, fidmap.encode(fields))
         holder = self._info_group(gd.info_topic[g]) if rec.tag == 'INFO' else self.tree.top(rec.tag, ORDER)
@@ -625,7 +626,7 @@ class Writer:
             flags = 0
         else:
             fields = schema.apply(rec.tag, fields, e, self._rec_fid, tes4.text_bytes)
-            flags = rec.flags & ~(tes4.COMPRESSED | 0x20)       # (0x20: deleted)
+            flags = schema.base_flags(rec.tag, rec.flags & ~(tes4.COMPRESSED | 0x20), e)       # (0x20: deleted)
         fid = self.new_records[key]
         head = struct.pack('<4sIII', tag.encode(), 0, flags, fid) + _flags_version(gd, i, rec)
         r = plugintree.Rec(tag, flags, fid, head, fidmap.encode(fields))

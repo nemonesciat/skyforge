@@ -806,6 +806,10 @@ def record_plain(fid):
         S._scene_plain(out, changes.get('HNAM'), fields)
     if rec.tag == 'DOBJ':
         S._dobj_layered(out, src, key_of)
+    if rec.tag == 'BOOK':                           # (teaches a skill or a spell: the same bytes, by its flags)
+        fl = next((p['value'] for p in out if p['path'] == 'DATA.flags'), 0) or 0
+        drop = 'DATA.skill' if fl & 4 else 'DATA.spell'
+        out = [p for p in out if p['path'] != drop]
     # (the record header's flags its kind has, as the CK's windows show them: schema.BASE_FLAGS)
     if schema.BASE_FLAGS.get(rec.tag):
         hf = S.GD.forms[src][1].flags if src in S.GD.forms else 0

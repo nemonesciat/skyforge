@@ -3596,3 +3596,59 @@ _add_fields('TREE', [('CNAM', [(k, '<f', 4 * i, l, 'float') for i, (k, l) in enu
     ('frontamp', 'Front amplitude'), ('backamp', 'Back amplitude'), ('sideamp', 'Side amplitude'),
     ('frontfreq', 'Front frequency'), ('backfreq', 'Back frequency'), ('sidefreq', 'Side frequency'),
     ('leafflex', 'Leaf flexibility'), ('leafamp', 'Leaf amplitude'), ('leaffreq', 'Leaf frequency')])])])
+
+# magic effects: the rest of DATA (152 bytes in all of the game's 1,633), the CK's Magic Effect window
+_add_members('MGEF', 'DATA', [
+    ('resist', '<i', 16, 'Resist value (actor value)', 'int'), ('light', '<I', 24, 'Casting light', 'fid'),
+    ('taperweight', '<f', 28, 'Taper weight', 'float'), ('enchshader', '<I', 36, 'Enchant shader', 'fid'),
+    ('area', '<I', 44, 'Area', 'int'), ('casttime', '<f', 48, 'Casting time', 'float'),
+    ('tapercurve', '<f', 52, 'Taper curve', 'float'), ('taperdur', '<f', 56, 'Taper duration', 'float'),
+    ('secondweight', '<f', 60, 'Second actor value weight', 'float'), ('secondav', '<i', 88, 'Second actor value', 'int'),
+    ('impact', '<I', 100, 'Impact data set', 'fid'), ('dualart', '<I', 108, 'Dual casting art', 'fid'),
+    ('dualscale', '<f', 112, 'Dual casting scale', 'float'), ('enchart', '<I', 116, 'Enchant art', 'fid'),
+    ('hitvisuals', '<I', 120, 'Hit visuals', 'fid'), ('enchvisuals', '<I', 124, 'Enchant visuals', 'fid'),
+    ('imad', '<I', 132, 'Image space modifier', 'fid'),
+    ('soundlevel', '<I', 140, 'Casting sound level', 'enum', SOUND_LEVELS),
+    ('aiscore', '<f', 144, 'Script effect AI score', 'float'), ('aidelay', '<f', 148, 'Script effect AI delay', 'float')],
+    flags={'flags': {1: 'Hostile', 2: 'Recover', 4: 'Detrimental', 8: 'Snap to navmesh', 16: 'No hit event',
+                     0x100: 'Dispel with keywords', 0x200: 'No duration', 0x400: 'No magnitude', 0x800: 'No area',
+                     0x1000: 'FX persist', 0x4000: 'Gory visuals', 0x8000: 'Hide in UI', 0x20000: 'No recast',
+                     0x200000: 'Power affects magnitude', 0x400000: 'Power affects duration', 0x4000000: 'Painless',
+                     0x8000000: 'No hit effect', 0x10000000: 'No death dispel'}})
+# projectiles: the rest of DATA up to 84 bytes (every one in the game has at least 84), sound level, muzzle flash model
+_add_members('PROJ', 'DATA', [
+    ('flags', '<H', 0, 'Flags', 'flags', {1: 'Hitscan', 2: 'Explosion', 4: 'Alt. trigger', 8: 'Muzzle flash', 0x20: 'Can be disabled',
+                                         0x40: 'Can be picked up', 0x80: 'Supersonic', 0x100: 'Pins limbs',
+                                         0x200: 'Pass through small transparent', 0x400: 'Disable combat aim correction', 0x800: 'Rotation'}),
+    ('type', '<H', 2, 'Type', 'enum', {1: 'Missile', 2: 'Lobber', 4: 'Beam', 8: 'Flame', 16: 'Cone', 32: 'Barrier', 64: 'Arrow'}),
+    ('muzzlelight', '<I', 20, 'Muzzle flash light', 'fid'), ('tracer', '<f', 24, 'Tracer chance', 'float'),
+    ('proximity', '<f', 28, 'Alt. trigger proximity', 'float'), ('timer', '<f', 32, 'Alt. trigger timer', 'float'),
+    ('muzzledur', '<f', 44, 'Muzzle flash duration', 'float'), ('fade', '<f', 48, 'Fade duration', 'float'),
+    ('countdown', '<I', 56, 'Countdown sound', 'fid'), ('disable', '<I', 60, 'Disable sound', 'fid'),
+    ('weapon', '<I', 64, 'Default weapon source', 'fid'), ('cone', '<f', 68, 'Cone spread', 'float'),
+    ('collision', '<f', 72, 'Collision radius', 'float'), ('relaunch', '<f', 80, 'Relaunch interval', 'float')])
+_add_fields('PROJ', [('VNAM', [('level', '<I', 0, 'Sound level', 'enum', SOUND_LEVELS)])])   # (NAM1, the muzzle flash model, is often an empty field the game keeps: left out)
+# explosions: what lies in the first 40 bytes every one in the game has; its image space
+_add_members('EXPL', 'DATA', [('sound2', '<I', 8, 'Sound 2', 'fid'), ('impact', '<I', 12, 'Impact data set', 'fid'),
+                              ('isradius', '<f', 36, 'Image space radius', 'float')])
+_add_fields('EXPL', [('MNAM', 'Image space modifier', 'fid')])
+# hazards: the rest of DATA (40 bytes in all 51), its image space
+_add_members('HAZD', 'DATA', [('isradius', '<f', 12, 'Image space radius', 'float'),
+                              ('flags', '<I', 20, 'Flags', 'flags', {1: 'Affects player only', 2: 'Duration from the spawning spell',
+                                                                    4: 'Align to impact normal', 8: 'Radius from the spawning spell',
+                                                                    16: 'Drop to ground'}),
+                              ('impact', '<I', 32, 'Impact data set', 'fid')])
+_add_fields('HAZD', [('MNAM', 'Image space modifier', 'fid')])
+# characters: bleedout override, far-away model and distance, geared-up weapons, sound level, inherited sounds, the
+# override package lists, default package list, gift filter, attack race
+_add_members('NPC_', 'ACBS', [('bleedout', '<H', 22, 'Bleedout override', 'int')])
+_add_members('NPC_', 'DNAM', [('fardist', '<f', 44, 'Far-away model distance', 'float'), ('geared', '<B', 48, 'Geared-up weapons', 'int')])
+_add_fields('NPC_', [('ANAM', 'Far-away model', 'fid'), ('NAM8', [('level', '<I', 0, 'Sound level', 'enum', SOUND_LEVELS)]),
+                     ('CSCR', 'Inherits sounds from', 'fid'), ('ATKR', 'Attack race', 'fid'), ('GNAM', 'Gift filter', 'fid'),
+                     ('DPLT', 'Default package list', 'fid'), ('SPOR', 'Spectator override package list', 'fid'),
+                     ('OCOR', 'Observe dead body override package list', 'fid'), ('GWOR', 'Guard warn override package list', 'fid'),
+                     ('ECOR', 'Combat override package list', 'fid')])
+
+# books: "teaches" is a skill or a spell in the same 4 bytes, by the flags (xEdit's wbBOOKTeachesDecider): both shown
+# here, the Record panel keeps the one the flags call for (recordserve.record_plain)
+_add_members('BOOK', 'DATA', [('spell', '<I', 4, 'Teaches (spell)', 'fid')])

@@ -184,3 +184,55 @@ def test_per_kind_fields():
     assert F(door)['FNAM'][0] == 0x22 and 'TNAM' in F(door)
     assert abs(struct.unpack_from('<f', F(lamp)['DATA'], 24)[0] - 8.0) < 1e-6
     assert abs(struct.unpack_from('<f', F(tree)['CNAM'], 0)[0] - 0.75) < 1e-6
+
+
+def test_more_kinds_lay_back():
+    """Magic effects, projectiles, explosions, hazards and characters with their new CK fields: every record of these
+    in the game's own plugins laid back through its shown fields gives the same fields."""
+    import struct
+    import gamedata
+    import schema
+    import tes4
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fields_tests import _back
+    g = _game()
+    seen = {}
+    for name in gamedata.official_plugins(g.data_dir):
+        p = tes4.PluginFile(os.path.join(g.data_dir, name))
+        try:
+            for rec, _grp in p.walk():
+                if rec.tag not in ('MGEF', 'PROJ', 'EXPL', 'HAZD', 'NPC_') or rec.flags & tes4.DELETED:
+                    continue
+                fields = list(tes4.iter_subrecords(p.data(rec)))
+                text = lambda t, b: ('L%d' % struct.unpack('<I', b)[0]) if p.localized and len(b) == 4 else tes4.zstr(b)
+                shown = schema.decode(rec.tag, fields, lambda v: '', lambda v: '%08X' % v, text)
+                got = schema.apply(rec.tag, fields, {x['path']: _back(x) for x in shown if x['kind'] not in ('rflags',)},
+                                   lambda k: int(k, 16) if k else 0,
+                                   lambda t: struct.pack('<I', int(t[1:])) if t.startswith('L') else t.encode('cp1252') + b'\0')
+                assert got == fields, (name, rec.tag, hex(rec.formid),
+                                       [(a, b) for a, b in zip(got, fields) if a != b][:2] or (len(got), len(fields)))
+                seen[rec.tag] = seen.get(rec.tag, 0) + 1
+        finally:
+            p.close()
+    print('    ' + ', '.join('%d %s' % (n, t) for t, n in sorted(seen.items())))
+
+
+def test_book_teaches_spell():
+    """A spell tome shows what it teaches as a spell (the bytes a skill book keeps its skill in); a skill book shows
+    the skill. The spell changed, saved, read back."""
+    import struct
+    import espwrite
+    import gamedata
+    server, g, out = _server()
+    tome = next(g.key(f) for f in sorted(g.forms) if g.forms[f][0] == 0 and g.forms[f][1].tag == 'BOOK'
+                and g.fields(f)['DATA'][0] & 4)
+    skill = _key(g, 'BOOK', 'SkillBlock1')
+    paths = lambda k: {p['path'] for p in server.record_plain(k)}
+    assert 'DATA.spell' in paths(tome) and 'DATA.skill' not in paths(tome)
+    assert 'DATA.skill' in paths(skill) and 'DATA.spell' not in paths(skill)
+    spell = _key(g, 'SPEL', 'Flames')
+    server.record_edit({'key': tome, 'set': {'DATA.spell': spell}})
+    espwrite.Writer(g, server.ED, 'Tome.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Tome.esp')])
+    ai = g2.names.index('tome.esp')
+    assert g2.key(g2.to_global(ai, struct.unpack_from('<I', g2.fields(g2.from_key(tome))['DATA'], 4)[0])) == spell

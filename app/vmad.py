@@ -152,8 +152,9 @@ def _obj(o, fmt, fid_of):
     o = list(o) if isinstance(o, (list, tuple)) else [o, '', -1]
     key, alias = o[0], int(o[2]) if len(o) > 2 else -1
     unused = int(o[3]) if len(o) > 3 else 0
-    if fmt != 1 and len(o) > 3:
-        # (a value read before the fix: [key, name, the unused slot, the alias as unsigned])
+    if fmt != 1 and len(o) > 3 and int(o[2]) == 0 and int(o[3]) != 0:
+        # (a value read before the fix: [key, name, the unused slot (always 0 in the game's), the alias as unsigned];
+        # one written as [key, name, alias, unused] has an alias of -1 or more and an unused of 0)
         alias, unused = (unused - 0x10000 if unused >= 0x8000 else unused), int(o[2])
     v = fid_of(key) if key else 0
     return struct.pack('<IhH', v, alias, unused) if fmt == 1 else struct.pack('<HhI', unused & 0xFFFF, alias, v)

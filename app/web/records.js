@@ -195,12 +195,13 @@ function recordPlain(box, r){
     }).join('');
     // (titled by the kind's name as the Object Window and the CK give it, the type code beside it)
     const kindName = r.type === 'DOBJ' ? 'Default objects' : typeof otLabel === 'function' ? otLabel(r.type).name : r.type;
-    if (r.bare){ box.innerHTML = `<div class="cb rp">${rows}</div>`; wire(); return; }
+    if (r.bare){ box.innerHTML = `<div class="cb rp">${rows}</div>`; wire(); if (typeof fieldTips === 'function') fieldTips(box, r); return; }
     box.innerHTML = `<div class="card"><h5>${icon('record')}${esc(kindName)}${kindName !== r.type ? ` <em>${esc(r.type)}</em>` : ''}${r.new ? ' · new' : r.changed ? ' · changed' : ''}</h5><div class="cb rp">${rows}` +
       `<div class="rp-acts"><button data-act="dup" title="A new record of your own, a copy of this one (Duplicate)">${icon('copy')} Duplicate</button>` +
       (r.new ? `<button data-act="del" title="Take this new record away">${icon('trash')} Delete</button>` :
         r.changed ? `<button class="rp-revert" data-act="revert">${icon('revert')} Back to the game's own</button>` : '') + `</div></div></div>`;
     wire();
+    if (typeof fieldTips === 'function') fieldTips(box, r);     // (what each field is: fieldtips.js)
     // (the Default Objects: 369 slots merged over the load order; a filter over them, kept across redraws)
     if (r.type === 'DOBJ'){
       const cb = box.querySelector('.cb.rp');

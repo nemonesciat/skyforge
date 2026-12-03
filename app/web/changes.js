@@ -50,6 +50,7 @@ async function chPlugin(){
       r.onclick = () => {
         if (go.kind === 'record') showRecord(go.key);         // (shown behind: this list stays in front)
         else if (go.kind === 'place' && go.key) openCellView(go.key);
+        else if (go.kind === 'world') worldProps(go.key);
       };
       r.oncontextmenu = e => {
         e.preventDefault();
@@ -110,6 +111,7 @@ function chEntries(row, drop){
     if (W.byKey.has(go.key)){ select([go.key]); focusSel(); }
   }});
   if (go.kind === 'place' && go.key) E.push({label: 'Open the place', icon: 'door', quick: true, run: () => openCellView(go.key)});
+  if (go.kind === 'world') E.push({label: 'World properties', icon: 'map', quick: true, run: () => worldProps(go.key)});
   if (go.kind === 'thing' || go.kind === 'record')
     E.push({label: 'Open the record', icon: 'record', quick: true, run: () => { openPanel('record'); showRecord(go.key); }});
   if (drop) E.push({label: 'Take this change back', icon: 'x', run: () => drop.click()});
@@ -139,6 +141,7 @@ async function chDraw(){
       const row = g.rows[+r.dataset.i], go = row.go;
       if (go.kind === 'record') showRecord(go.key);           // (shown behind: Changes stays in front)
       else if (go.kind === 'place') openCellView(go.key);
+      else if (go.kind === 'world') worldProps(go.key);
       else if (go.kind === 'thing'){
         if (go.cell && S.openCell !== go.cell && !(OUT.world && W.byKey.has(go.key))) await openCellView(go.cell);
         if (W.byKey.has(go.key)){ select([go.key]); focusSel(); }

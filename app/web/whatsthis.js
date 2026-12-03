@@ -40,6 +40,37 @@ const WT_CARDS = [
   ['#active', {t: 'Active file', c: 'Button', b: 'The plugin Save writes into. Every change goes into it, as in the Creation Kit.\nFile › Data picks the masters and the active file.'}],
   ['#unsaved', {t: 'Unsaved', c: 'Note', k: 'Ctrl+S', b: 'There are changes not yet saved into the plugin. A recovery copy is kept after every change, so a crash loses nothing.'}],
   ['.nstep-b', {t: 'Step up or down', c: 'Arrows', b: 'Adds or takes a step: 1 unit, 1 degree or 0.01 of scale. Held, it repeats.\n*Shift* ten steps, *Ctrl* a tenth. ↑ and ↓ in the field do the same. A run of steps is one Undo.'}],
+  ['#st-load', {t: 'Loaded', c: 'Status', b: 'What Skyforge read: how many plugins and forms, and how long it took. While loading, what it is waiting for.'}],
+  ['#st-edits', {t: 'Changes', c: 'Status', b: 'Unsaved changes: things changed and things new. A click opens the Changes panel, where each one can be taken back.'}],
+  ['#st-forms', {t: 'Load order', c: 'Status', b: 'How many plugins are loaded and how many forms (records) they hold together.'}],
+  ['#st-sel', {t: 'Selection', c: 'Status', b: 'What is selected in the Render Window.'}],
+  ['#st-cam', {t: 'Where you are', c: 'Status', b: 'The camera\'s position in game units, and the cell under it.'}],
+  ['#st-calls', {t: 'Draw calls', c: 'Status', b: 'How many shapes the game draws where you look. More is slower; the tooltip compares with the game\'s own places.'}],
+  ['#welcome .wbtn', {t: 'A recent place', c: 'Button', b: 'A place you opened lately (its editor ID under the name): a click opens it again.'}],
+  ['#welcome [data-guide]', e => ({t: e.textContent.trim(), c: 'Guide', b: 'A step-by-step guide: a click opens it. Help › Guides has them all.'})],
+  ['#welcome .keys', {t: 'Keys', c: 'Section', b: 'The keys used most. F1 lists all of them; Shift+F1 is this What\'s this?.'}],
+  ['#welcome .wtip', {t: 'Tip of the day', c: 'Note', b: 'One of Skyforge\'s tips, a new one each day.'}],
+  ['#welcome .wsub', {t: 'What you\'re working on', c: 'Note', b: 'The active file (the plugin Save writes into) and how many unsaved changes there are.'}],
+  ['#welcome h4, #welcome h1, #welcome .wt', {t: 'Start card', c: 'Card', b: 'Open a place, start or choose a plugin, recent places, guides and keys. The logo (top left) brings it back any time; Esc closes it while a place is open.'}],
+  ['.cs-h', {t: 'Window title', c: 'Title bar', b: 'What the window shows. Drag the title to move the window; its buttons dock it into a panel or close it (Esc). Its corner resizes it.'}],
+  ['.cs-sub', e => ({t: e.textContent.trim(), c: 'Section', b: 'A group of the fields below. Point at a field\'s name for what it does.'})],
+  ['.rc-head, #rec-body h5', {t: 'The record shown', c: 'Heading', b: 'Its kind, editor ID and form ID, and the files that have it (the last one wins in the game). Back and Forward go through the records shown before.'}],
+  ['#ot-pick', {t: 'Kinds of record', c: 'Choice', b: 'Every kind of record, in groups: a click lists every record of the kind below. The chips beside it are kinds used lately.'}],
+  ['#obj-list', {t: 'Records', c: 'List', b: 'The records of the chosen kind. Drag one into the Render Window to place it; double-click opens it; right-click for more (Duplicate, Rename (F2), New record, Use info). Ctrl/Shift+click marks several.'}],
+  ['.objwin .prev, #p-objwin .preview, #p-objwin [class*=prev]', {t: 'Preview', c: 'Picture', b: 'The record picked in the list, drawn turning. Drag it into the view to place one.'}],
+  ['#cell-world', {t: 'Interiors or a worldspace', c: 'Choice', b: 'What the Cell View lists: every interior, or the cells of one worldspace (the number is how many it has). Right-click: World properties.'}],
+  ['#co-list', {t: 'In this cell', c: 'List', b: 'Every thing in the open cell: click selects it, double-click flies to it, right-click for more. The columns sort.'}],
+  ['.wun-row, .wun-what', {t: 'Unsaved work', c: 'Recovery copy', b: 'Changes that were never saved, kept from an earlier session: bring them back into their plugin, or throw them away (kept in Skyforge\'s backups).'}],
+  ['.wun-gone, .wun-more, .wun-clear', {t: 'Thrown away lately', c: 'List', b: 'Unsaved work you threw away in the last two weeks: it can still be brought back. × takes one off the list; the copies stay in backups.'}],
+  ['[data-mode=translate]', {t: 'Move', c: 'Tool', k: '1', b: 'Drag the arrows to move what is selected along one axis, a square for two. G moves with the mouse, X/Y/Z to keep to one axis, typed numbers for an exact distance.'}],
+  ['[data-mode=rotate]', {t: 'Turn', c: 'Tool', k: '2', b: 'Drag a ring to turn what is selected about that axis. R turns with the mouse; typed numbers for exact degrees.'}],
+  ['[data-mode=scale]', {t: 'Scale', c: 'Tool', k: '3', b: 'Drag to make what is selected bigger or smaller. The game keeps one size for all three directions.'}],
+  ['#w-goto', {t: 'Open a place', c: 'Button', k: 'Ctrl+K', b: 'Any interior or outside cell by name, editor ID or grid (4, -2).'}],
+  ['#w-new', {t: 'New plugin', c: 'Button', b: 'Starts a new plugin of your own over what is loaded. Nothing is written until Save.'}],
+  ['#w-data', {t: 'Choose files', c: 'Button', b: 'File › Data: the masters to load and the active file your changes go into.'}],
+  ['#w-map', {t: 'World map', c: 'Button', k: 'Ctrl+M', b: 'The worldspace from above with its map markers: click to go there.'}],
+  ['#rc-place', {t: 'Place', c: 'Button', b: 'Puts one of this record in your hand: click in the Render Window to set it down.'}],
+  ['.pv-side, .pv-n, .pv-h', {t: 'Preview', c: 'Picture', b: 'The record picked in the Object Window, drawn so it can be seen before placing. The eye hides it.'}],
   ['.rh-nav', {t: 'Back and Forward', c: 'Buttons', k: 'Alt+← Alt+→', b: 'The records shown here before and after this one, as a browser\'s Back and Forward. The keys work while the mouse is over the panel.'}],
 ];
 
@@ -87,6 +118,16 @@ function wtShow(html, x, y){
   if (t + h > innerHeight - 8) t = Math.max(8, y - h - 14);
   c.style.left = l + 'px'; c.style.top = t + 'px';
 }
+const WT_PANELS = {cellcard: 'The open cell\'s properties: lighting, water, sound, owner, flags.',
+  worldcard: 'The worldspace\'s properties: parent, climate, water, map, bounds, flags.',
+  sheet: 'A character, race or perk sheet: the record\'s fields by tab.'};
+const WT_MENUS = {File: 'Loading, saving and sharing the plugin, and tools that work on the whole file.',
+  Edit: 'Undo, copy and paste, records, searching, and Skyforge\'s and the game\'s settings.',
+  View: 'Panels, what the Render Window draws, the camera, snapping and colours.',
+  World: 'Places: cells, worldspaces, doors, ground, navmesh, and playing the game.',
+  Tools: 'Makers and generators: quests, dungeons, houses, towns, people, prefabs.',
+  Help: 'What\'s this?, keys, guides and About.'};
+
 function wtHide(){ if (WT.card) WT.card.classList.remove('on'); WT.at = null; }
 
 // the entry for a control: its own, or its short tip as it stands
@@ -96,9 +137,38 @@ function wtEntry(el){
       try { if (e.matches(sel)){ const c = typeof card === 'function' ? card(e) : card; if (c) return {el: e, card: c}; } } catch (x){}
     }
   }
-  const ctl = el.closest('button, input, select, textarea, label, a, [title], .dtab, .mb');
+  // (a menu entry: its own name and what it does, never the whole menu's text)
+  const mi = el.closest('.mi');
+  if (mi){
+    const name = mi.dataset.label || (mi.querySelector('span:not(.ck):not(.k)') || mi).textContent.trim();
+    return {el: mi, card: {t: name, c: mi.classList.contains('subm') ? 'Submenu' : 'Menu entry', k: mi.dataset.key || '',
+      b: mi.getAttribute('title') || (mi.classList.contains('subm') ? 'Point at it to open its entries.' : '')}};
+  }
+  const bar = el.closest('.mb');
+  if (bar){
+    const name = (bar.firstChild && bar.firstChild.nodeType === 3 ? bar.firstChild.textContent : bar.childNodes[0].textContent || '').trim();
+    return {el: bar, card: {t: name, c: 'Menu', b: WT_MENUS[name] || ''}};
+  }
+  // (a panel's title bar or its tab in a dock: what the panel is for)
+  const head = el.closest('.ph-t, .ph-i, .dtab');
+  if (head){
+    const pan = head.closest('.panel, .dtab'), id = pan && (pan.dataset.id || pan.dataset.p);
+    const title = (head.closest('.ph') ? head.closest('.ph').querySelector('.ph-t') : head).textContent.trim();
+    const p = id && typeof DOCK !== 'undefined' && DOCK.panels[id];
+    const name = (p && p.title) || title;
+    const b = WT_PANELS[id] || (typeof MENU_TIPS !== 'undefined' && MENU_TIPS[name]) || '';
+    return {el: head, card: {t: name, c: 'Panel', b: b + (b ? '\n' : '') + 'Its ⋯ docks it left or right, floats it or closes it; drag the title to move it.'}};
+  }
+  const ctl = el.closest('button, input, select, textarea, label, a, [title], .dtab');
   if (!ctl || ctl === document.body) return null;
-  const own = ctl.getAttribute('title') || '';
+  // (a value in a row of label + value: the label's card, which says what the field is)
+  if (ctl.matches('input, select, textarea, a, button') && !ctl.getAttribute('title')){
+    const lab = (ctl.closest('.rp-row') && ctl.closest('.rp-row').querySelector('.rp-lab')) ||
+      (ctl.closest('.kv > span') && ctl.closest('.kv > span').previousElementSibling);
+    if (lab && lab.getAttribute('title'))
+      return {el: ctl, own: true, card: {t: lab.textContent.trim().slice(0, 60), c: lab.matches('.rp-lab') ? 'Record field' : 'Field', b: lab.getAttribute('title')}};
+  }
+  const own = ctl.getAttribute('title') || (ctl.matches('input, textarea') ? ctl.getAttribute('placeholder') || '' : '');
   let name = '';
   if (ctl.matches('input, select, textarea')){
     const lab = ctl.closest('label') || (ctl.id && document.querySelector(`label[for="${CSS.escape(ctl.id)}"]`));
@@ -106,7 +176,8 @@ function wtEntry(el){
   } else name = ctl.textContent.trim();
   name = name.replace(/\s+/g, ' ').slice(0, 60);
   if (!own && !name) return null;
-  return {el: ctl, own: true, card: {t: name || own.split(/[.:(]/)[0].slice(0, 60) || 'This', c: ctl.matches('input, textarea') ? 'Field' : ctl.matches('select') ? 'Choice' : '', b: name ? own : ''}};
+  return {el: ctl, own: true, card: {t: name || own.split(/[.:(]/)[0].slice(0, 60) || 'This',
+    c: ctl.matches('.rp-lab') ? 'Record field' : ctl.matches('input, textarea') ? 'Field' : ctl.matches('select') ? 'Choice' : '', b: name ? own : ''}};
 }
 function wtCardHtml(card, own){
   const keys = card.k ? card.k.split(' ').map(k => `<kbd>${esc(k)}</kbd>`).join(' ') : '';

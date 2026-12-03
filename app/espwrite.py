@@ -27,6 +27,7 @@ import struct
 import time
 
 import cellprops
+import worldprops
 import fidmap
 import gamedata
 import home
@@ -141,6 +142,9 @@ class Writer:
         new = list(ed.new.items())
         places = list(ed.places.items())
         renamed = [(gd.from_key(k[1:]), v) for k, v in ed.cellinfo.items()]
+        # (a worldspace renamed or given other properties in the World properties card goes with the worlds)
+        world_edits = [(g, v) for g, v in renamed if g in gd.forms and gd.forms[g][1].tag == 'WRLD']
+        renamed = [(g, v) for g, v in renamed if not (g in gd.forms and gd.forms[g][1].tag == 'WRLD')]
         grounds = [(gd.from_key(k[1:]), v) for k, v in ed.land.items() if not k[1:].startswith('+C')]
         # A city cell that borrows its parent world's ground (Whiterun's, Tamriel's) gets ground of its own (a new
         # LAND, as the CK and Whiterun Expansion give it): the city draws its own cells' ground, not the parent's.
@@ -177,6 +181,8 @@ class Writer:
                 worlds.add(gd.ext_cells[c])
             elif c in persistent_of:
                 worlds.add(persistent_of[c])
+        for g, _v in world_edits:
+            worlds.add(g)
         need = set()
         record = lambda g: need.add(self._owner(g)) or g
         for g in list(cells) + list(worlds):
@@ -215,6 +221,9 @@ class Writer:
                 raise CantSave('%s has no ground to change.' % gd.key(c))
         for _k, pl in places + renamed:          # (what a cell's properties point at: the Cell properties card)
             for k in cellprops.keys_in(pl.get('props') or {}):
+                need.add(self._owner(gd.from_key(k)))
+        for _k, pl in places + world_edits:      # (and a world's: the World properties card)
+            for k in worldprops.keys_in(pl.get('wprops') or {}):
                 need.add(self._owner(gd.from_key(k)))
         for _k, pl in places:
             if pl.get('ltex'):
@@ -276,6 +285,7 @@ class Writer:
         need.discard(self.ai)
         self.changed, self.new, self.cells, self.worlds, self.persistent_of = changed, new, cells, worlds, persistent_of
         self.places, self.renamed, self.grounds = places, renamed, grounds
+        self.world_edits = world_edits
         self._edited_h = None                       # (the edited ground by grid square, for the normals at edges)
         return need
 
@@ -772,6 +782,21 @@ class Writer:
         self.byform[fid] = (rec, sub)
         return self._find_kids_after(sub, rec, tes4.G_CELL_CHILDREN, fid)
 
+    def _world_edit(self, g, v):
+        """A worldspace of the load order renamed or given other properties: its record in this file (copied in on its
+        own when nothing else brought it), the changes laid over."""
+        rec, _holder = self._place(g, lambda: self.tree.top('WRLD', ORDER))
+        fields = list(tes4.iter_subrecords(rec.data()))
+        if v.get('edid'):
+            fields = [('EDID', v['edid'].encode('ascii') + bytes(1))] + [(t, b) for t, b in fields if t != 'EDID']
+        if 'name' in v:
+            fields = [(t, b) for t, b in fields if t != 'FULL']
+            at = next((n for n, (t, _b) in enumerate(fields) if t not in ('EDID', 'RNAM', 'MHDT')), len(fields))
+            fields.insert(at, ('FULL', tes4.text_bytes(v['name'])))
+        if v.get('wprops'):
+            fields = worldprops.apply(fields, v['wprops'], self._rec_fid)
+        rec.set_data(fidmap.encode(fields))
+
     WORLD_KEEP = ('CNAM', 'NAM2', 'NAM3', 'NAM4', 'ZNAM', 'NAMA', 'DATA', 'LTMP', 'INAM')
 
     def _world_build(self, key):
@@ -790,6 +815,8 @@ class Writer:
                    ('NAM0', struct.pack('<2f', x0 * 4096.0, x0 * 4096.0)),
                    ('NAM9', struct.pack('<2f', (x0 + n) * 4096.0, (x0 + n) * 4096.0))]
         fields = [('EDID', pl['edid'].encode('ascii') + b'\0'), ('FULL', tes4.text_bytes(pl.get('name')))] + fields
+        if pl.get('wprops'):                    # (the World properties card's changes)
+            fields = worldprops.apply(fields, pl['wprops'], self._rec_fid)
         wfid = self.place_fid[key]
         top = self.tree.top('WRLD', ORDER)
         wrec = plugintree.Rec.new('WRLD', 0, wfid, fidmap.encode(fields))
@@ -998,6 +1025,8 @@ class Writer:
                 if v.get('props'):
                     self.cell_props[g] = v['props']
                 self._cell_children(g)
+        for g, v in self.world_edits:           # (the World properties card's changes, and renamed worlds)
+            self._world_edit(g, v)
         for key, pl in self.places:
             if pl['kind'] == 'world':
                 self._world_build(key)

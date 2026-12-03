@@ -149,6 +149,14 @@ def clean_fix(body):
 
 
 # ---------- the Changes panel ("My mod" in MWWS): every unsaved change, by kind ----------
+def _is_world_key(k):
+    try:
+        g = S.GD.from_key(k)
+    except (KeyError, ValueError):
+        return False
+    return g in S.GD.forms and S.GD.forms[g][1].tag == 'WRLD'
+
+
 def _cell_label(ck):
     if not ck:
         return ''
@@ -195,6 +203,11 @@ def changes_list():
         add('New places', {'key': k, 'label': pl.get('name') or pl.get('edid') or k, 'sub': pl.get('kind', ''),
                            'go': {'kind': 'place', 'key': k}})
     for k, e in S.ED.cellinfo.items():
+        if _is_world_key(k[1:]):            # (a worldspace: the World properties card)
+            add('Places renamed', {'key': k, 'label': e.get('name') or e.get('edid') or S._cell_label(k[1:]),
+                                   'sub': 'world properties' if e.get('wprops') else 'worldspace',
+                                   'go': {'kind': 'world', 'key': k[1:]}})
+            continue
         add('Places renamed', {'key': k, 'label': e.get('name') or e.get('edid') or S._cell_label(k[1:]),
                                'sub': 'cell properties' if e.get('props') and 'edid' not in e else S._cell_label(k[1:]),
                                'go': {'kind': 'place', 'key': k[1:]}})
@@ -329,7 +342,7 @@ def plugin_contents():
     if worlds:
         groups.append({'group': 'Worldspaces', 'n': len(worlds), 'more': 0, 'sub': S._new_changed(worlds),
                        'rows': [{'key': S.GD.key(f), 'label': label_of(f, r), 'sub': 'new' if nw else 'changes ' + owner(f),
-                                 'go': {'kind': 'record', 'key': S.GD.key(f)}} for f, nw, r in worlds]})
+                                 'go': {'kind': 'world', 'key': S.GD.key(f)}} for f, nw, r in worlds]})
     if cells:
         order = ('placed', 'changed', 'removed', 'ground', 'navmesh')
         persistent = {cell: world for world, cell in S.GD.world_persistent.items()}

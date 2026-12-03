@@ -557,3 +557,68 @@ def test_take_out_of_plugin():
             raise AssertionError('a cell was taken out on its own')
         except clean.CantClean:
             pass
+
+
+def test_world_properties():
+    """World properties (CK parity, the World Spaces window): every WRLD in the load order lays back byte for byte;
+    Tamriel given another climate, a flag, map camera, an HD LOD texture and a new name, Whiterun's world told not
+    to take its parent's climate: saved (only the worlds, no cells) and read back; a world of one's own too."""
+    import struct
+    import edits
+    import espwrite
+    import gamedata
+    import tes4
+    import worldprops
+    server, g, out = _server()
+    n = 0
+    for w in g.worlds():
+        for i, rec in g.versions.get(w) or [g.forms[w]]:
+            fields = list(tes4.iter_subrecords(g.plugins[i].data(rec)))
+            d = worldprops.decode(fields, lambda v: v or None)
+            back = worldprops.apply(fields, {k: v for k, v in d.items()}, lambda k: k or 0)
+            assert back == fields, (g.edid(w), [t for t, _b in fields], [t for t, _b in back])
+            n += 1
+    assert n >= 45, n
+    tam = _key(g, 'WRLD', 'Tamriel')
+    wr = _key(g, 'WRLD', 'WhiterunWorld')
+    v = server.world_props(tam)
+    assert v['props']['climate'] and v['props']['small_world'] is False and wr in v['children'], v['props']
+    other = _key(g, 'CLMT', 'SovngardeClimate')
+    server.world_props_set({'id': tam, 'props': {'climate': other, 'no_grass': True, 'cam_max': 123456.0,
+                                                 'lod_diffuse': 'Terrain/Tamriel/Test.dds'}, 'name': 'Tamriel Test'})
+    assert server.world_props(tam)['props']['climate'] == other
+    # (a value set back to the game's is no change)
+    before = len(server.ED.undo)
+    server.world_props_set({'id': tam, 'props': {'no_grass': True}})
+    assert len(server.ED.undo) == before
+    w0 = server.world_props(wr)['props']
+    assert w0['parent'] == tam and w0['use_climate'], w0
+    server.world_props_set({'id': wr, 'props': {'use_climate': False}})
+    rows = [r for gr in server.changes_list()['groups'] for r in gr['rows'] if r['go'].get('kind') == 'world']
+    assert {r['key'] for r in rows} == {'@' + tam, '@' + wr}, rows
+    try:
+        server.world_props_set({'id': wr, 'props': {'parent': wr}})
+        assert False, 'its own parent'
+    except ValueError:
+        pass
+    # a world of one's own
+    own = server.new_world({'name': 'Prop Land', 'size': 2, 'height': 0})['key']
+    server.world_props_set({'id': own, 'props': {'climate': other, 'map_w': 512, 'no_fast_travel': True}})
+    assert server.world_props(own)['props']['map_w'] == 512
+    espwrite.Writer(g, server.ED, 'WorldProps.esp', out).write()
+    path = os.path.join(out, 'WorldProps.esp')
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [path])
+    ed2 = edits.Edits()
+    t2 = worldprops.current(g2, ed2, tam)
+    assert t2['climate'] == other and t2['no_grass'] and t2['cam_max'] == 123456.0, t2
+    assert t2['lod_diffuse'] == 'Terrain/Tamriel/Test.dds' and g2.name(g2.from_key(tam)) == 'Tamriel Test'
+    assert t2['nw_x'] == worldprops.current(g, edits.Edits(), tam)['nw_x']      # (the rest as it was)
+    assert worldprops.current(g2, ed2, wr)['use_climate'] is False
+    mine = [w for w in g2.worlds() if g2.edid(w) == 'PropLand']
+    assert mine, 'own world saved'
+    p3 = worldprops.current(g2, ed2, g2.key(mine[0]))
+    assert p3['climate'] == other and p3['map_w'] == 512 and p3['no_fast_travel'] and p3['small_world'], p3
+    # (Tamriel's override carries no cell of its own: only the edited worlds and the own world's cells)
+    pf = g2.plugins[-1]
+    tam_cells = [c for c, w in g2.ext_cells.items() if g2.forms[c][0] == len(g2.plugins) - 1 and w == g2.from_key(tam)]
+    assert not tam_cells, len(tam_cells)

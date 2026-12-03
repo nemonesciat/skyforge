@@ -118,7 +118,13 @@ function menuItems(list, box){
     r.className = 'mi' + (off ? ' off' : '') + (it.sub ? ' subm' : '');
     const ck = it.checked ? `<span class="ck">${it.checked() ? icon('check') : ''}</span>` : ticks ? '<span class="ck"></span>' : '';
     r.innerHTML = `${ck}<span></span>${it.key ? `<span class="k">${esc(it.key)}</span>` : ''}`;
-    r.querySelector('span:not(.ck):not(.k)').textContent = typeof it.label === 'function' ? it.label() : it.label;
+    const lab = typeof it.label === 'function' ? it.label() : it.label;
+    r.querySelector('span:not(.ck):not(.k)').textContent = lab;
+    // (what it does: its tooltip, and What's this?'s card: menutips.js)
+    const tip = typeof menuTip === 'function' ? menuTip(lab, it) : (it.tip || '');
+    if (tip) r.title = tip;
+    r.dataset.label = lab;
+    if (it.key) r.dataset.key = it.key;
     if (it.sub){
       r.onmouseenter = () => {
         if (r.querySelector(':scope > .menu')) return;      // (already open: not made again under the pointer)

@@ -31,6 +31,18 @@
   next layout. The first time, Skyforge learns the game's houses (a few minutes, in the background). Link the
   entrance door outside with **Door to…**.
 
+## Cell and world properties
+
+- **Cell properties** (World menu, right-click on empty space, or a cell's right-click in the Cell View): the open
+  cell's lighting, water, sound, music, owner, location and flags, as the Creation Kit's Cell window.
+- **World properties** (World menu, right-click on the ground outside, or right-click the worldspace list at the top
+  of the Cell View): a worldspace's name, its **parent** and what it takes from it (land, LOD, map, water, climate,
+  sky), location, encounter zone and flags (small world, can't fast travel, no grass…); on **Climate and water**
+  its climate, water, LOD water, music and default heights; on **Map and LOD** the world map's area and camera, its
+  place on the parent's map, its bounds and LOD. As the Creation Kit's World Spaces window. Each change is one
+  Undo; Save writes the worldspace into your plugin (only the world, none of its cells unless you changed them).
+  Works on your own worldspaces too.
+
 ## Changes over time
 
 A place that changes in stages, the way the game rebuilds and wrecks its own: Tools › Changes over time… (or

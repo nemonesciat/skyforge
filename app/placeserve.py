@@ -8,6 +8,7 @@ import struct
 import threading
 
 import cellprops
+import worldprops
 import land
 import outside
 import refinfo
@@ -34,18 +35,31 @@ def cell_props(key):
     return cellprops.view(S.GD, S.ED, key, S._label)
 
 
+def world_props(key):
+    """The World properties card (worldprops.py): a worldspace of the load order or one of one's own."""
+    return worldprops.view(S.GD, S.ED, key, S._label)
+
+
+def world_props_set(body):
+    worldprops.set_props(S.GD, S.ED, body, _edid_ok)
+    return {'edits': S.ED.summary(), 'world': S.world_props(body['id'])}
+
+
 def cell_props_set(body):
-    def edid_ok(edid, key):
-        if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', edid):
-            raise ValueError('An editor ID is letters, digits and _ only, starting with a letter.')
-        low = edid.lower()
-        if not key.startswith('+C') and S.GD.edid(S.GD.from_key(key)).lower() == low:
-            return                          # (its own editor ID back)
-        if S._edid_taken(edid) or any(pl.get('edid', '').lower() == low for k, pl in S.ED.places.items() if k != key) or \
-                any((ci.get('edid') or '').lower() == low for k, ci in S.ED.cellinfo.items() if k != '@' + key):
-            raise ValueError('%s is taken.' % edid)
-    cellprops.set_props(S.GD, S.ED, body, edid_ok)
+    cellprops.set_props(S.GD, S.ED, body, _edid_ok)
     return {'edits': S.ED.summary(), 'cell': S.cell_props(body['id'])}
+
+
+def _edid_ok(edid, key):
+    """Whether a cell or world may take this editor ID (raises ValueError)."""
+    if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', edid):
+        raise ValueError('An editor ID is letters, digits and _ only, starting with a letter.')
+    low = edid.lower()
+    if not key.startswith('+C') and S.GD.edid(S.GD.from_key(key)).lower() == low:
+        return                          # (its own editor ID back)
+    if S._edid_taken(edid) or any(pl.get('edid', '').lower() == low for k, pl in S.ED.places.items() if k != key) or \
+            any((ci.get('edid') or '').lower() == low for k, ci in S.ED.cellinfo.items() if k != '@' + key):
+        raise ValueError('%s is taken.' % edid)
 
 
 def _prim_kind(key):
@@ -86,7 +100,7 @@ def edid_from(name):
         base = 'Cell' + base
     taken = {S.GD.edid(c).lower() for c in S.GD.interiors} | {S.GD.edid(c).lower() for c in S.GD.ext_cells}
     taken |= {pl['edid'].lower() for pl in S.ED.places.values()}
-    taken |= {ci['edid'].lower() for ci in S.ED.cellinfo.values()}
+    taken |= {ci['edid'].lower() for ci in S.ED.cellinfo.values() if ci.get('edid')}
     e, n = base, 2
     while e.lower() in taken:
         e, n = '%s%d' % (base, n), n + 1

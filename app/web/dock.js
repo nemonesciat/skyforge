@@ -8,7 +8,7 @@ const LAYOUT_KEY = 'skyforge-layout';
 const DEFAULT_LAYOUT = {
   left: {w: 300, hidden: false, panels: ['objwin', 'cellview']},
   right: {w: 320, hidden: false, panels: ['record'], tabs: true},
-  float: {}, folded: {}, grow: {}, closed: [],
+  float: {}, folded: {}, grow: {}, closed: [], pop: {},     // (pop: panels in windows of their own, popout.js)
 };
 
 function dockLoad(){
@@ -18,7 +18,7 @@ function dockLoad(){
       // (layout 2: MWWS's dock widths; an old layout still at the old default 340 takes the new ones)
       if (!l.v){ if (l.left.w === 340) l.left.w = 300; if (l.right.w === 340) l.right.w = 320; l.v = 2; }
       if (l.v < 3){ l.right.tabs = true; l.v = 3; }       // (layout 3: the right dock as tabs, as MWWS's)
-      return Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_LAYOUT)), l);
+      return Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_LAYOUT)), {pop: {}}, l);
     }
   } catch (e) {}
   return JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
@@ -51,7 +51,7 @@ function dockPlace(){
   for (const side of ['left', 'right']){
     const d = document.getElementById('dock-' + side);
     d.innerHTML = '';
-    const ids = L[side].panels.filter(id => DOCK.panels[id] && !L.closed.includes(id) && !L.float[id]);
+    const ids = L[side].panels.filter(id => DOCK.panels[id] && !L.closed.includes(id) && !L.float[id] && !popped(id));
     // (true or false, never undefined: classList.toggle(name, undefined) FLIPS the class, so a dock with no 'tabs'
     // setting (the left, by default) hid and showed its panels' title bars on alternate redraws: no title, nothing to
     // drag a panel by (the owner, 2 Dec 2026))
@@ -65,6 +65,7 @@ function dockPlace(){
       for (const id of ids){
         const t = document.createElement('div');                // (not a button: a press on it may start a drag)
         t.className = 'dtab' + (id === L[side].active ? ' on' : '');
+        t.dataset.p = id;
         t.innerHTML = icon(DOCK.panels[id].ico) + '<span></span>';
         t.querySelector('span').textContent = DOCK.panels[id].title;
         t.title = DOCK.panels[id].title;
@@ -105,7 +106,7 @@ function dockPlace(){
   }
   const fl = document.getElementById('floats');
   for (const [id, f] of Object.entries(L.float)){
-    const p = DOCK.panels[id]; if (!p || L.closed.includes(id)) continue;
+    const p = DOCK.panels[id]; if (!p || L.closed.includes(id) || popped(id)) continue;
     // (a panel floated out of a dock's tabs keeps no trace of it: its title bar (move, dock, float, close) shows again,
     // and a tab that wasn't the active one isn't left hidden; once, it floated with neither and couldn't be handled)
     p.el.style.cssText = '';
@@ -157,23 +158,28 @@ function dockSplitters(){
   }
 }
 
+// (a panel in a window of its own: popout.js)
+function popped(id){ return typeof POP !== 'undefined' && !!POP.wins[id]; }
 function sideOf(id){ const L = DOCK.layout; return L.left.panels.includes(id) ? 'left' : L.right.panels.includes(id) ? 'right' : null; }
 function unplace(id){ const L = DOCK.layout; for (const s of ['left', 'right']) L[s].panels = L[s].panels.filter(x => x !== id); delete L.float[id]; L.closed = L.closed.filter(x => x !== id); }
 function foldPanel(id, on){ const L = DOCK.layout; L.folded[id] = on === undefined ? !L.folded[id] : on; dockPlace(); }
 function dockPanel(id, side, at){
+  if (popped(id)){ POP.wins[id].win.focus(); return; }     // (asked to show it: it's in its own window)
   const L = DOCK.layout; unplace(id); L[side].hidden = false;
   const list = L[side].panels; list.splice(at === undefined ? list.length : at, 0, id);
   dockPlace();
 }
 function floatPanel(id, x, y){
+  if (popped(id)){ POP.wins[id].win.focus(); return; }
   const L = DOCK.layout, r = document.getElementById('render').getBoundingClientRect(), el = DOCK.panels[id].el.getBoundingClientRect();
   unplace(id);
   L.float[id] = {x: x !== undefined ? x : r.left + 40, y: y !== undefined ? y : r.top + 60, w: Math.max(280, el.width || 340), h: Math.max(240, Math.min(el.height || 420, r.height - 80))};
   L.folded[id] = false;
   dockPlace();
 }
-function closePanel(id){ const L = DOCK.layout; unplace(id); L.closed.push(id); dockPlace(); }
+function closePanel(id){ if (popped(id)) popBack(id, 'quiet'); const L = DOCK.layout; unplace(id); L.closed.push(id); dockPlace(); }
 function openPanel(id){
+  if (popped(id)){ const w = POP.wins[id].win; w.focus(); DOCK.panels[id].el.classList.add('flash'); setTimeout(() => DOCK.panels[id].el.classList.remove('flash'), 600); return; }
   const L = DOCK.layout;
   if (L.closed.includes(id) || (!sideOf(id) && !L.float[id])) dockPanel(id, 'left');
   const s = sideOf(id); if (s){ L[s].active = id; showDock(s, true); }
@@ -192,7 +198,14 @@ function resetLayout(){ DOCK.layout = JSON.parse(JSON.stringify(DEFAULT_LAYOUT))
 
 function panelMenu(id, e){
   const L = DOCK.layout, s = sideOf(id);
+  if (popped(id)) return cmShow(e, [
+    {label: 'Back into Skyforge: left dock', icon: 'layers', run: () => popBack(id, 'menu', 'left')},
+    {label: 'Back into Skyforge: right dock', icon: 'layers', run: () => popBack(id, 'menu', 'right')},
+    {label: 'Back into Skyforge: float over the view', icon: 'full', run: () => popBack(id, 'menu', 'float')},
+    {label: 'Close', icon: 'x', run: () => closePanel(id)},
+  ], {plain: true});
   cmShow(e, [
+    {label: 'Pop out into a window of its own', icon: 'full', run: () => { if (!popOut(id)) toast('The window didn\'t open: the browser stopped it. Allow pop-ups for Skyforge and try again', 'warn', 8000); }},
     {label: 'Dock left', icon: 'layers', run: () => dockPanel(id, 'left'), disabled: s === 'left'},
     {label: 'Dock right', icon: 'layers', run: () => dockPanel(id, 'right'), disabled: s === 'right'},
     {label: 'Float over the view', icon: 'full', run: () => floatPanel(id), disabled: !!L.float[id]},
@@ -204,7 +217,7 @@ function panelMenu(id, e){
 
 // dragging a panel by its title: over a dock it goes in where the line shows; anywhere else it floats there
 function panelDrag(id, e){
-  if (e.button !== 0 || e.target.closest('button')) return;
+  if (e.button !== 0 || e.target.closest('button') || popped(id)) return;
   const L = DOCK.layout, p = DOCK.panels[id].el, start = {x: e.clientX, y: e.clientY};
   const pr = p.getBoundingClientRect(), off = {x: e.clientX - pr.left, y: e.clientY - pr.top};
   let moving = false, ghost = null, line = null, target = null;
@@ -274,8 +287,9 @@ function dockStart(){
   DOCK.layout = dockLoad();
   for (const id of Object.keys(DOCK.panels)){
     DOCK_RO.observe(DOCK.panels[id].el);
-    if (!sideOf(id) && !DOCK.layout.float[id] && !DOCK.layout.closed.includes(id)) DOCK.layout.left.panels.push(id);
+    if (!sideOf(id) && !DOCK.layout.float[id] && !DOCK.layout.closed.includes(id) && !(DOCK.layout.pop || {})[id]) DOCK.layout.left.panels.push(id);
   }
   dockSplitters();
   dockPlace();
+  if (typeof popRestore === 'function') popRestore();      // (the windows panels were in, open again)
 }

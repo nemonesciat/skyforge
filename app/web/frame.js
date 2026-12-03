@@ -70,7 +70,7 @@ function otDraw(){
     `${cur && cur.n ? `<em>${esc(cur.n)}</em>` : ''}${icon('down')}</button>` +
     (S.kind ? '<button class="ot-chip" data-all="1" title="Search every kind of record with the filter">All kinds</button>' : '') +
     otRecent().filter(t => t !== S.kind && $('obj-tree').querySelector(`.kind[data-type="${t}"]`)).slice(0, 8)
-      .map(t => `<button class="ot-chip" data-type="${t}">${esc(otLabel(t).name)}</button>`).join('');
+      .map(t => `<button class="ot-chip" data-type="${t}" title="${esc(otLabel(t).name)} (${t}): a kind you used lately. A click lists every record of it">${esc(otLabel(t).name)}</button>`).join('');
   $('ot-pick').onclick = e => { e.stopPropagation(); otOpen(!$('obj-tree').classList.contains('open')); };
   for (const c of bar.querySelectorAll('.ot-chip')) c.onclick = () => c.dataset.all ? showAllKinds() : showKind(c.dataset.type);
   otTrim();

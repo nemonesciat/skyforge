@@ -56,7 +56,7 @@ CS_DRAW.events = async box => {
   .evt-list{width:100%;border-collapse:collapse}.evt-list th{text-align:left;color:var(--muted);font-weight:normal;padding:3px 6px}
   .evt-list td{padding:4px 6px;border-top:1px solid var(--line2)}.evt-list tr[data-k]{cursor:pointer}.evt-list tr[data-k]:hover{background:var(--hover)}
   .evt-tag{color:var(--gold);font-family:inherit}
-  .fl{display:flex;flex-direction:column;gap:8px}
+  .fl-root{display:flex;flex-direction:column;gap:8px}
   .fl-top{display:flex;align-items:center;gap:8px}
   .fl-top input{flex:1;min-width:0}
   .fl-steps{position:relative;display:flex;flex-direction:column;gap:2px}
@@ -84,7 +84,7 @@ CS_DRAW.events = async box => {
   .fl-foot{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:4px}
   .fl-prob{font-size:12px;color:#d98b7e;cursor:pointer}.fl-prob.ok{color:#8fc98a;cursor:default}
   .fl-note{font-size:12px;color:var(--muted)}
-  .fl{container-type:inline-size}
+  .fl-root{container-type:inline-size}
   .fl-j{display:flex;align-items:center;gap:5px;white-space:nowrap;color:var(--muted)}
   .fl-line.fl-off{opacity:.45}
   .fl-tree{margin-left:14px;border-left:1px solid var(--line);padding-left:10px;display:flex;flex-direction:column;gap:2px;align-items:flex-start}
@@ -174,7 +174,7 @@ function flowRender(){
       </div></div>`).join('');
   const probs = FL.problems.length ? FL.problems.map(p => `<div class="fl-prob" data-go="${p.step === null ? '' : p.step}">${esc(p.text)}</div>`).join('')
     : '<div class="fl-prob ok">No problems: Save, then Play to try it in the game.</div>';
-  box.innerHTML = `<div class="fl">
+  box.innerHTML = `<div class="fl-root">
     <div class="fl-top"><input class="dlg-in" data-f="title" value="${esc(f.title || '')}" placeholder="The quest's name" title="Its name in the journal">
       <select data-f="type" title="Where the journal lists it"${off ? ' disabled' : ''}>${opt(FL.types, f.type || 8)}</select>
       <label class="fl-j" title="Off: the player never sees this quest: no journal entry, no objectives. For a person's own lines, which in Skyrim must belong to a quest"><input type="checkbox" data-f="journal"${off ? '' : ' checked'}> In the journal</label></div>

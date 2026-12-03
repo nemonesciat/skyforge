@@ -63,14 +63,14 @@ Check: File Explorer › Documents › right-click › Properties: does the loca
 
 ## New in this build: please try
 
-1. **Dialogue library** (Edit menu): pick someone (Anyone › a person), switch to "With their voice": do their lines
-   show? Press ▶ on a few: is it their voice? ⋯ › Export the file: does the .fuz play in your tools?
-2. **Find Text** (Ctrl+Alt+F): search a book's words, a quest's journal line, a weapon's name.
-3. **Scatter** FieldGrass02 or other grass with Full radius: is every click as thick as the last? (Grass records may
-   not show in the game at all: tell us if they do.)
-4. **Furniture markers** on a chair or bed of your own: change where it's entered from; Save, Play: does the player sit
-   or lie as set?
-5. **Drag a record onto a list**: a weapon onto a container's contents, a keyword onto a keywords list.
-6. **F2** on a record in the Object Window: rename it in place.
-7. From earlier builds, still untried in the game: reference flags, Move to another cell, a weapon's window,
-   Destructible, renamed editor IDs.
+1. **Default objects** (Edit menu): find Lockpick with the filter, point it at another item; Save, Play: is that what
+   lockpicking uses now?
+2. **Check navmesh** (World menu) in a cell with a navmesh you made: does anything show? Click a row: does it take you
+   there with the triangles marked?
+3. **Duplicate…** an interior (right-click it in the Cell View); Save, Play into the copy (coc its editor ID).
+4. **Dialogue library › Export** with someone chosen: does the table open in your spreadsheet?
+5. **Take out of the plugin…** (Changes › In the plugin, right-click a record): is it gone after the reload, and does
+   File › Earlier versions bring the old file back?
+6. Object Window: **Ctrl+click** three records, drag one into the view: are all three placed?
+7. From earlier builds, still untried in the game: furniture markers, reference flags, Move to another cell, a weapon's
+   window, Destructible.

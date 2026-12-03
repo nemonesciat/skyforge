@@ -57,6 +57,8 @@ CS_DRAW.flow = box => flowDraw(box, CS.key);
   .fl-prob{font-size:12px;color:#d98b7e;cursor:pointer}.fl-prob.ok{color:#8fc98a;cursor:default}
   .fl-note{font-size:12px;color:var(--muted)}
   .fl{container-type:inline-size}
+  .fl-j{display:flex;align-items:center;gap:5px;white-space:nowrap;color:var(--muted)}
+  .fl-line.fl-off{opacity:.45}
   @container (max-width:540px){.fl-line{flex-wrap:wrap;row-gap:4px}.fl-line .fl-k{width:100%}.fl-line input.fl-t{flex-basis:100%}}`;
   document.head.appendChild(st);
 })();
@@ -111,11 +113,12 @@ function flowRender(){
       default: return '';
     }
   };
+  const off = f.journal === false;
   const steps = (f.steps || []).map((s, i) => `<div class="fl-step${s.ends ? ' end' : ''}${bad.has(s.id) ? ' bad' : ''}" data-i="${i}">
       <div class="fl-num" title="Stage ${s.stage}">${s.stage}</div><div>
       <div class="fl-line"><span class="fl-k">When</span><select data-f="s${i}.when.kind" title="${esc(FL_WHEN_TIP[(s.when || {}).kind] || '')}">${opt(FL.when, (s.when || {}).kind)}</select>${whenFields(s, i)}</div>
       ${['talk', 'give'].includes((s.when || {}).kind) ? sayLines(s.when, `s${i}.when`) : ''}
-      ${(s.then || []).map((t, j) => `<div class="fl-line"><span class="fl-k">${j ? '' : 'Then'}</span><select data-f="s${i}.then.${j}.kind">${opt(FL.then, t.kind)}</select>${thenFields(t, i, j)}<button class="ib fl-x" data-a="unthen" data-j="${j}" title="Take this away">${icon('x')}</button></div>`).join('')}
+      ${(s.then || []).map((t, j) => `<div class="fl-line${off && ['journal', 'objective'].includes(t.kind) ? ' fl-off' : ''}"${off && ['journal', 'objective'].includes(t.kind) ? ' title="Not in the quest while it’s off the journal (kept: tick In the journal to bring it back)"' : ''}><span class="fl-k">${j ? '' : 'Then'}</span><select data-f="s${i}.then.${j}.kind">${opt(FL.then, t.kind)}</select>${thenFields(t, i, j)}<button class="ib fl-x" data-a="unthen" data-j="${j}" title="Take this away">${icon('x')}</button></div>`).join('')}
       <div class="fl-acts"><button class="sm" data-a="then" title="Something that happens when this step is reached">+ Then</button>
         <select data-f="s${i}.ends" title="Does this step end the quest?">${opt({'': 'Goes on', done: 'Ends it: done', failed: 'Ends it: failed'}, s.ends || '')}</select>
         <span class="sp"></span>
@@ -127,7 +130,8 @@ function flowRender(){
     : '<div class="fl-prob ok">No problems: Save, then Play to try it in the game.</div>';
   box.innerHTML = `<div class="fl">
     <div class="fl-top"><input class="dlg-in" data-f="title" value="${esc(f.title || '')}" placeholder="The quest's name" title="Its name in the journal">
-      <select data-f="type" title="Where the journal lists it">${opt(FL.types, f.type || 8)}</select></div>
+      <select data-f="type" title="Where the journal lists it"${off ? ' disabled' : ''}>${opt(FL.types, f.type || 8)}</select>
+      <label class="fl-j" title="Off: the player never sees this quest: no journal entry, no objectives. For a person's own lines, which in Skyrim must belong to a quest"><input type="checkbox" data-f="journal"${off ? '' : ' checked'}> In the journal</label></div>
     <div class="fl-steps">${steps}</div>
     <div><button class="sm" data-a="step">+ Step</button></div>
     <div class="fl-foot">${probs}<div class="fl-note">Each step is said only once the one before it is done. Objectives show when their step is reached and are done when the next one is.</div></div></div>`;
@@ -148,10 +152,10 @@ function flowAt(path){
 function flowWire(box){
   for (const el of box.querySelectorAll('[data-f]')) el.onchange = () => {
     const [o, k] = flowAt(el.dataset.f);
-    o[k] = el.type === 'number' ? Math.max(1, parseInt(el.value, 10) || 1) : el.dataset.f.endsWith('.rank') ? +el.value
+    o[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Math.max(1, parseInt(el.value, 10) || 1) : el.dataset.f.endsWith('.rank') ? +el.value
       : el.dataset.f === 'type' ? +el.value : el.value;
-    const structural = k === 'kind' || k === 'ends';
-    flowSend(structural ? 'Quest: ' + (k === 'kind' ? 'what happens' : 'how it ends') : 'Quest: words', structural);
+    const structural = k === 'kind' || k === 'ends' || k === 'journal';
+    flowSend(structural ? 'Quest: ' + (k === 'kind' ? 'what happens' : k === 'journal' ? (el.checked ? 'in the journal' : 'off the journal') : 'how it ends') : 'Quest: words', structural);
   };
   for (const el of box.querySelectorAll('[data-pick]')) el.onclick = async () => {
     const [what, type] = el.dataset.what.split(':');

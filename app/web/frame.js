@@ -148,15 +148,17 @@ function otTrim(){
 // selected the thing and then took the user away from the list they were working down. A tester, 30 Nov 2026: "left
 // click select item the change windows will stay ... right click will move to record window". The record is still
 // shown behind; Open the record (right-click) brings it forward)
-let FR_DOWN = {el: null, t: 0};
-addEventListener('pointerdown', e => { FR_DOWN = {el: e.target, t: performance.now()}; }, true);
+// (the panel is noted as the click lands: a list that redraws as the selection changes (Groups) has taken the clicked
+// row out of the page by the time showRecord asks, and Record jumped forward (a tester, 3 Dec 2026))
+let FR_DOWN = {el: null, t: 0, pan: null};
+addEventListener('pointerdown', e => { const p = e.target.closest && e.target.closest('section.panel'); FR_DOWN = {el: e.target, t: performance.now(), pan: p ? p.dataset.id : null}; }, true);
 function frFromOtherPanel(){
   // (a panel in the same tab strip as Record: switching would hide what was clicked. The Object Window in the other
   // dock still brings the Record tab forward, as it hides nothing)
   const el = FR_DOWN.el;
   if (!el || performance.now() - FR_DOWN.t > 15000 || !el.closest) return false;   // (a row may open its place first)
-  const pan = el.closest('section.panel');
-  return !!pan && pan.dataset.id !== 'record' && !!sideOf(pan.dataset.id) && sideOf(pan.dataset.id) === sideOf('record');
+  const id = FR_DOWN.pan;
+  return !!id && id !== 'record' && !!sideOf(id) && sideOf(id) === sideOf('record');
 }
 {
   const _show = showRecord;

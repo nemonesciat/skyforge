@@ -104,11 +104,12 @@ function voiceMenu(e, o){
   };
   const pickWav = () => {
     const f = document.createElement('input');
-    f.type = 'file'; f.accept = '.wav,audio/wav';
+    f.type = 'file'; f.accept = '.wav,.fuz,.xwm,audio/wav';
     f.onchange = () => {
       const file = f.files[0]; if (!file) return;
+      const kind = (/\.(fuz|xwm)$/i.exec(file.name) || [0, 'wav'])[1].toLowerCase();
       const rd = new FileReader();
-      rd.onload = () => set({wav: String(rd.result).split(',')[1]}, 'Reading ' + file.name);
+      rd.onload = () => set({[kind]: String(rd.result).split(',')[1]}, 'Reading ' + file.name);
       rd.readAsDataURL(file);
     };
     f.click();
@@ -119,9 +120,35 @@ function voiceMenu(e, o){
     {label: o.game ? 'Hear yours' : 'Hear it', icon: 'play', quick: true, disabled: !o.on, run: () => hearVoice(o, false)},
     {label: (o.on ? 'Speak it again (' : 'Speak it (') + sp + ')', icon: 'person', quick: true,
      disabled: o.speech === '', title: o.speech === '' ? 'Install espeak-ng for spoken stand-ins' : '', run: () => set({female: o.female}, 'Speaking the line')},
-    {label: 'Use a recording (.wav)…', icon: 'file', quick: true, run: pickWav},
+    {label: 'Use a recording (.wav, .fuz, .xwm)…', icon: 'file', quick: true, run: pickWav,
+     title: 'A .fuz keeps its own lip file; a .fuz or .xwm needs the Creation Kit’s xWMAEncode (Tools › Audio)'},
+    {label: 'Voice file names…', icon: 'list', quick: true, run: () => voiceNames(o)},
     {label: o.game ? 'Take your voice away' : 'Take the voice away', icon: 'x', danger: true, disabled: !o.on, run: () => set({remove: true}, 'Taking the voice away')},
   ].filter(Boolean), {plain: true});
+}
+// Where the game looks for the line's voice, a path a voice type (a tester, 3 Dec 2026): to find the game's own file,
+// or to name one made elsewhere so it replaces it
+async function voiceNames(o){
+  const d = await get('/api/voice/names?info=' + encodeURIComponent(o.info)).catch(e => ({error: String(e)}));
+  if (d.error) return fail(d.error);
+  const line = (d.lines || []).find(l => l.n === o.n) || {files: []};
+  const files = line.files.filter(f => !o.vt || f.vt.toLowerCase() === o.vt.toLowerCase());
+  const box = document.createElement('div');
+  box.innerHTML = files.length ? `<p class="note">Under Data. The game plays the .fuz, else .xwm, else .wav with its .lip.</p>` +
+    `<div class="vn-list">${files.map((f, i) => `<div class="vn-row"><span class="vn-vt">${esc(f.vt)}</span>` +
+      `<code class="mono vn-p" title="${esc(f.path)}.fuz">${esc(f.path)}.fuz</code><button class="ib" data-i="${i}" title="Copy the path">${icon('copy')}</button></div>`).join('')}</div>`
+    : `<p class="note">${esc(d.note || 'No file name for this line.')}</p>`;
+  for (const b of box.querySelectorAll('[data-i]')) b.onclick = () => {
+    navigator.clipboard.writeText(files[+b.dataset.i].path + '.fuz').then(() => toast('Copied'), () => toast('Couldn’t copy: select the path instead', 'err'));
+  };
+  if (!document.getElementById('vn-css')){
+    const css = document.createElement('style'); css.id = 'vn-css';
+    css.textContent = `.vn-list{max-height:50vh;overflow:auto}.vn-row{display:flex;align-items:center;gap:8px;padding:3px 0}
+      .vn-vt{flex:0 0 150px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .vn-p{flex:1;font-size:11.5px;overflow-wrap:anywhere;user-select:all}`;
+    document.head.appendChild(css);
+  }
+  dialog({title: 'Voice file of line ' + o.n, body: box, width: 760, buttons: [['Close', null, true]]});
 }
 // (a game line's button: l.types {n: [voice types]} from the server; for a person, only their own voice type)
 function gameVoiceButton(l, n, vt){

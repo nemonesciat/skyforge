@@ -6,7 +6,7 @@
 RP_KINDS.model = (el, f, r, send1) => {
   const has = !!f.value;
   // (the path on a line of its own, whole, wrapping at its folders; the buttons under it: beside them it was cut to "Weapons\I…")
-  el.innerHTML = `<div class="md-path mono" title="${esc(f.value ? 'meshes\\' + f.value : 'no model')}">${esc(f.value || 'none').replace(/\\/g, '\\<wbr>')}</div>` +
+  el.innerHTML = `<div class="md-path mono" title="${esc(f.value ? 'meshes\\' + f.value : 'no model')}">${f.value ? '<span class="md-root">meshes\\<wbr></span>' : ''}${esc(f.value || 'none').replace(/\\/g, '\\<wbr>')}</div>` +
     `<div class="md-row"><button class="md-b" data-md="choose" title="Choose a mesh the game or Data already has">${icon('search')}Choose…</button>` +
     `<button class="md-b" data-md="import" title="Import a .nif from your PC, with its .dds textures (choose them together)">${icon('plus')}Import…</button>` +
     (has ? `<button class="ib" data-md="clear" title="No model">${icon('x')}</button>` : '') + `</div>`;
@@ -88,6 +88,14 @@ async function modelPicture(cv, path){
     ctx.fillStyle = `rgb(${l},${Math.round(l * 0.93)},${Math.round(l * 0.82)})`;
     ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.lineTo(C2[0], C2[1]); ctx.closePath(); ctx.fill();
   }
+  // (then with its textures, drawn as the shelf draws its pictures, once they've come: the plain shape above shows
+  // at once, the textured one replaces it (a tester, 3 Dec 2026: the preview was a flat beige shape))
+  if (typeof shfPicDraw !== 'function' || typeof shfPicInit !== 'function' || !shfPicInit()) return;
+  const url = await shfPicDraw({key: 'md:' + path, type: 'STAT', model: 'meshes\\' + path}, Math.max(W2, H2)).catch(() => null);
+  if (seq !== MD_PIC.seq || !url) return;
+  const img = new Image();
+  img.onload = () => { if (seq !== MD_PIC.seq) return; const s2 = Math.min(W2, H2); ctx.clearRect(0, 0, W2, H2); ctx.drawImage(img, (W2 - s2) / 2, (H2 - s2) / 2, s2, s2); };
+  img.src = url;
 }
 
 // Import…: the PC's file picker for a .nif (and its textures, chosen with it); sent to the server, kept until Save
@@ -119,6 +127,7 @@ function modelImport(){
   const css = document.createElement('style');
   css.textContent = `.md-row{display:flex;align-items:center;gap:6px;min-width:0}
   .md-path{font-size:11.5px;color:var(--text);overflow-wrap:anywhere;margin:0 0 5px;line-height:1.35}
+  .md-root{color:var(--muted)}
   .md-b{flex:none;display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 8px;font-size:12px}
   .md-b .ico{width:13px;height:13px}
   .md-dlg{width:min(760px,calc(100vw - 40px))}

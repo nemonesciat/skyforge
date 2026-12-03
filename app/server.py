@@ -130,7 +130,7 @@ from placeserve import (  # noqa: E402,F401
 import groundserve  # noqa: E402
 groundserve.bind(sys.modules[__name__])
 from groundserve import (  # noqa: E402,F401
-    HM_PX, _hm_area, heightmap_export, heightmap_import, own_world_png, _landtex, land_textures, land_edit)
+    HM_PX, _hm_area, heightmap_export, heightmap_import, own_world_png, _landtex, land_textures, land_edit, scatter_feet)
 import recordserve  # noqa: E402
 recordserve.bind(sys.modules[__name__])
 from recordserve import (  # noqa: E402,F401
@@ -149,7 +149,7 @@ from personserve import (  # noqa: E402,F401
     _flst_keys, companion_get, companion_set, relationship_remove, skill_trees_of, SUBTYPES, _said, _said_index,
     _person, _first_line, npc_dialogue, _person_voice_type, _is_female, _own_line, _voice_base, _voice_made,
     _game_line_files, _saved_game_voice, game_voice_state, voice_set, _sound_template, sound_import, sound_hear,
-    voice_file, _templates, _template, _dialogue_quest, dialogue_add, topic_view, dialogue_greeting, dialogue_line)
+    voice_file, voice_names, _templates, _template, _dialogue_quest, dialogue_add, topic_view, dialogue_greeting, dialogue_line)
 import scriptserve  # noqa: E402
 scriptserve.bind(sys.modules[__name__])
 from scriptserve import (  # noqa: E402,F401
@@ -186,6 +186,8 @@ import houseserve  # noqa: E402
 houseserve.bind(sys.modules[__name__])     # (houseserve.py: New house, on landserve's routes)
 import flowserve  # noqa: E402
 flowserve.bind(sys.modules[__name__])      # (flowserve.py: the quest flow; its routes below)
+import changeserve  # noqa: E402
+changeserve.bind(sys.modules[__name__])    # (changeserve.py: Changes over time; its routes below)
 import merchants  # noqa: E402  (right-click a person › Merchant…: bound before main)
 import faceserve  # noqa: E402
 faceserve.bind(sys.modules[__name__])      # (faceserve.py: the Face window, sculpting, face presets)
@@ -1578,6 +1580,11 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(flowserve.GET[u.path](q))
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path in changeserve.GET:
+                    try:
+                        return self.send(changeserve.GET[u.path](q))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/worlds':
                     return self.send(worlds())
                 if u.path == '/api/cells':
@@ -1652,6 +1659,8 @@ class Handler(BaseHTTPRequestHandler):
                     if not b:
                         return self.send({'error': 'Nothing to hear for that record here.'}, code=404)
                     return self.send(b, 'audio/wav')
+                if u.path == '/api/voice/names':
+                    return self.send(voice_names(q.get('info', '')))
                 if u.path == '/api/voice':
                     # (game=1: the game's own line from its archives; vt: one voice type)
                     try:
@@ -1685,6 +1694,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(dungeon_job())
                 if u.path == '/api/wip':
                     return self.send(wip_list())
+                if u.path == '/api/scatter/feet':
+                    return self.send(scatter_feet([k for k in q.get('keys', '').split(',') if k]))
                 if u.path == '/api/furnish/kinds':
                     at = [float(v) for v in q['at'].split(',')] if q.get('at') else None
                     return self.send(furnish_kinds(q.get('cell', ''), at))
@@ -1948,6 +1959,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing.update(merchants.POST)
                 changing.update(patchserve.POST)
                 changing.update(flowserve.POST)
+                changing.update(changeserve.POST)
                 if u.path in faceserve.POST:         # (the Face window: one Undo each)
                     try:
                         got = faceserve.POST[u.path](body)

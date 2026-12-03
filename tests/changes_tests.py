@@ -1,0 +1,102 @@
+"""Changes over time (changeserve.py): a place that changes in stages, the game's way. Made, edited, read back
+from the edits and, after Save into a temp folder (never Data), from the plugin. Imported by tests/run.py."""
+import os
+import struct
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
+
+
+def _game():
+    main = sys.modules.get('__main__')
+    if not hasattr(main, 'game'):
+        import run as main
+    return main.game()
+
+
+def test_change_over_time():
+    """Three placed things in an interior: a barrel gone at stage 1, a crate there from stage 1, another from stage 2
+    until 3. Markers: one a span, persistent, initially disabled unless stage 0 is in it; each thing's enable parent
+    its span's marker. The quest: start-game, SkyforgeStages1 with the spans and cues as data. Saved: the plugin
+    holds the markers, the things' XESP, the quest and its script beside it; the change reads back from the plugin
+    alone. Undo takes it all back; a thing the game already switches is refused."""
+    import changeserve
+    import edits
+    import espwrite
+    import gamedata
+    import home
+    import server
+    import vmad
+    g = _game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    cell = next(c for c in sorted(g.interiors) if g.edid(c) == 'WhiterunBanneredMare')
+    free = [r for r in g.refs(cell) if r['type'] == 'REFR' and r['base'] in g.forms and not r['persistent']
+            and 'XESP' not in g.fields(r['ref'])]
+    a, b, c = (g.key(r['ref']) for r in free[:3])
+    switched = next((r for r in g.refs(cell) if 'XESP' in g.fields(r['ref'])), None)
+    made = changeserve.change_new({'name': 'The inn rebuilt'})
+    key = made['key']
+    assert made['stages'] and made['things'] == []
+    q = g.key(next(f for f in g.forms if g.forms[f][1].tag == 'QUST' and g.edid(f) == 'MQ104'))
+    stages = [{'name': 'Work begins', 'cue': 'quest', 'quest': q, 'stage': 160, 'away': True},
+              {'name': 'Walls up', 'cue': 'days', 'days': 3, 'away': True},
+              {'name': 'Done', 'cue': 'days', 'days': 5, 'away': False}]
+    got = changeserve.change_set({'key': key, 'name': 'The inn rebuilt', 'stages': stages,
+                                  'things': [{'key': a, 'from': 0, 'until': 1}, {'key': b, 'from': 1, 'until': -1},
+                                             {'key': c, 'from': 2, 'until': 3}]})
+    assert got['problems'] == [], got['problems']
+    spans = {t['key']: (t['from'], t['until']) for t in got['things']}
+    assert spans == {a: (0, 1), b: (1, -1), c: (2, 3)}, spans
+    props = changeserve._script(key)
+    markers = [m[0] for m in props['Markers']]
+    assert len(markers) == 3 and all(m.startswith('+') for m in markers)
+    on = {(f, u): not server.ED.get(m)['props']['disabled'] for m, f, u in zip(markers, props['From'], props['Until'])}
+    assert on == {(0, 1): True, (1, -1): False, (2, 3): False}, on
+    assert props['Kinds'] == [1, 2, 2] and props['QuestStages'][0] == 160 and props['Away'] == [True, True, False]
+    # (a thing the game already switches on and off is refused, with its parent named)
+    if switched:
+        try:
+            changeserve.change_set({'key': key, 'name': 'x', 'stages': stages,
+                                    'things': [{'key': g.key(switched['ref']), 'from': 1, 'until': -1}]})
+            raise AssertionError('a thing with the game\'s enable parent was taken')
+        except ValueError as e:
+            assert 'enable parent' in str(e)
+    # (a span changed: its old marker goes, a new one comes; Undo puts it back)
+    n = len(server.ED.undo)
+    changeserve.change_set({'key': key, 'name': 'The inn rebuilt', 'stages': stages,
+                            'things': [{'key': a, 'from': 0, 'until': 1}, {'key': b, 'from': 1, 'until': -1},
+                                       {'key': c, 'from': 1, 'until': -1}]})
+    assert len(server.ED.undo) == n + 1
+    assert len(changeserve._spans(changeserve._script(key))) == 2
+    server.ED.do_undo()
+    assert {t['key']: (t['from'], t['until']) for t in changeserve.change_of(key)['things']} == spans
+    # (Save, into a temp folder)
+    w = espwrite.Writer(g, server.ED, 'ChangeTest.esp', out)
+    w.build()
+    done = w.finish()
+    assert 'SkyforgeStages1' in done['flow_scripts'], done
+    assert os.path.isfile(os.path.join(out, 'Scripts', 'SkyforgeStages1.pex'))
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'ChangeTest.esp')])
+    ai = g2.names.index('changetest.esp')
+    qf = next(f for f, (i, rec) in g2.forms.items() if i == ai and rec.tag == 'QUST')
+    assert g2.fields(qf)['DNAM'][0] & 1, 'starts with the game'
+    v = vmad.decode(g2.fields(qf)['VMAD'], lambda x: g2.key(g2.to_global(ai, x)) if x else '', g2.edid, 'QUST')
+    p2 = {p['name']: p['value'] for p in v['scripts'][0]['props']}
+    mk = [g2.from_key(m[0]) for m in p2['Markers']]
+    for m, f, u in zip(mk, p2['From'], p2['Until']):
+        assert g2.forms[m][0] == ai and g2.forms[m][1].flags & 0x400, 'marker made and persistent'
+        assert bool(g2.forms[m][1].flags & 0x800) == (f != 0), 'initially disabled unless stage 0 is in its span'
+    for k, (f, u) in spans.items():
+        x = g2.fields(g2.from_key(k))['XESP']
+        i = mk.index(g2.to_global(ai, struct.unpack('<I', x[:4])[0]))
+        assert (p2['From'][i], p2['Until'][i]) == (f, u)
+    # (read back from the plugin alone)
+    server.GD, server.ED, server.ACTIVE = g2, edits.Edits(), 'ChangeTest.esp'
+    back = changeserve.change_of(g2.key(qf))
+    assert back['name'] == 'The inn rebuilt' and len(back['stages']) == 3
+    assert {t['key']: (t['from'], t['until']) for t in back['things']} == spans
+    assert [x['key'] for x in changeserve.change_list()['changes']] == [g2.key(qf)]

@@ -55,10 +55,26 @@ def _key(v):
     return (v[0] if isinstance(v, (list, tuple)) else v) or ''
 
 
+def hidden(flow):
+    """Off the journal (a tester, 3 Dec 2026: in the CK an NPC's own lines must belong to a quest, even one the player
+    never sees): no journal text, no objectives, quest type None, as the game's own dialogue quests are (measured
+    over Skyrim.esm: 1,249 type-None quests have neither; DialogueGeneric, CreatureDialogueFox…)."""
+    return flow.get('journal') is False
+
+
+def _steps(flow):
+    """The steps as they're built: off the journal, their journal and objective rows are left out (kept in the flow, so
+    ticking it back brings them back)."""
+    steps = flow.get('steps') or []
+    if not hidden(flow):
+        return steps
+    return [dict(st, then=[t for t in st.get('then') or [] if t.get('kind') not in ('journal', 'objective')]) for st in steps]
+
+
 def problems(flow):
     """What stops the flow from working: [{step, text}] (step: its id, or None for the quest)."""
     out = []
-    steps = flow.get('steps') or []
+    steps = _steps(flow)
     if not (flow.get('title') or '').strip():
         out.append({'step': None, 'text': 'The quest has no name.'})
     if not steps:
@@ -99,7 +115,7 @@ def problems(flow):
         if s.get('stage') in seen:
             out.append({'step': s['id'], 'text': 'Two steps have stage %s.' % s.get('stage')})
         seen.add(s.get('stage'))
-    if steps and not any(s.get('ends') for s in steps):
+    if steps and not any(s.get('ends') for s in steps) and not hidden(flow):     # (a dialogue quest never ends)
         out.append({'step': steps[-1]['id'], 'text': 'Nothing ends the quest: say which step does.'})
     return out
 
@@ -216,7 +232,7 @@ def _cond(fn, op, value, p1=None, p2=0, run=0):
 
 def build(qkey, flow):
     """{record key: entry or None}: everything the flow is, laid over what the edits hold now (one ED.apply)."""
-    steps = flow['steps']
+    steps = _steps(flow)
     base = _edid_base(flow)
     qtpl = S._template('QUST', lambda f, i, rec: set(S.GD.plugins[i].fields(rec)) <= {'EDID', 'FULL', 'DNAM', 'NEXT', 'ANAM', 'ENAM'})
     dial_tpl = S._template('DIAL', lambda f, i, rec: S.GD.plugins[i].fields(rec).get('SNAM') == b'CUST'
@@ -300,7 +316,7 @@ def build(qkey, flow):
                   'aliases': [{'alias': [qkey, '', r['id']], 'version': 5, 'objfmt': 2, 'scripts': r['scripts']}
                               for r in roles if r['scripts']]}}
     qfields = {'EDID': base, 'FULL': flow['title'].strip(), 'DNAM.flags': 0x1, 'DNAM.priority': 50,
-               'DNAM.type': int(flow.get('type', 8)), 'INDX': stages, 'QOBJ': objectives, 'ALST': aliases, 'VMAD': vm}
+               'DNAM.type': 0 if hidden(flow) else int(flow.get('type', 8)), 'INDX': stages, 'QOBJ': objectives, 'ALST': aliases, 'VMAD': vm}
     changes['%' + qkey] = _entry(qkey, 'QUST', qtpl, {'_only': ['DNAM', 'NEXT', 'ANAM']}, qfields)
     # (dialogue: a line for each Talk / Give step)
     want = set()

@@ -154,3 +154,24 @@ def land_edit(body):
     S.nav_follow_ground(changes)              # (the cells' navmeshes go up and down with the ground: the same Undo)
     S.ED.apply(body.get('label', 'Ground'), changes)
     return {'edits': S.ED.summary()}
+
+
+# ---------- Scatter's footprints: how far apart its records' things stand, known before any is drawn ----------
+def scatter_feet(keys):
+    """{record key: footprint radius} from each record's OBND (0.4 of its widest side, as ground.js gbFoot measures a
+    drawn one), so Full radius spaces its first stroke as it does the later ones (a tester, 3 Dec 2026: the first click
+    filled thick with a guessed size, the next ones thin with the measured one). None where a record has no bounds."""
+    import struct
+    out = {}
+    for k in keys:
+        try:
+            b = S.GD.fields(S._base_fid(k)).get('OBND')
+        except (KeyError, ValueError):
+            b = None
+        if b and len(b) == 12:
+            x1, y1, _z1, x2, y2, _z2 = struct.unpack('<6h', b)
+            w = max(x2 - x1, y2 - y1)
+            out[k] = round(0.4 * w, 1) if w > 0 else None
+        else:
+            out[k] = None
+    return out

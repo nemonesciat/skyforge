@@ -507,11 +507,25 @@ def voice_set(body):
         path = os.path.join(voice.source_dir(), uuid.uuid4().hex + '.wav')
         rows = next((p['value'] for p in S.record_plain(ik) if p['kind'] == 'responses'), [])
         text = rows[n - 1]['text'] if 0 < n <= len(rows) else ''
-        if body.get('wav'):
-            b = base64.b64decode(body['wav'])
+        if body.get('wav') or body.get('fuz') or body.get('xwm'):
+            # (a .fuz or .xwm too, as the game's own voices come (a tester, 3 Dec 2026): turned into the wav kept
+            # here with the CK's xWMAEncode; a .fuz's own lip file is kept beside it (<wav>.lip) and Save uses it
+            # rather than making one)
+            kind = 'fuz' if body.get('fuz') else 'xwm' if body.get('xwm') else 'wav'
+            b = base64.b64decode(body[kind])
+            lip = b''
+            if kind != 'wav':
+                if kind == 'fuz':
+                    lip, b = voice.fuz_unpack(b)
+                elif b[:4] != b'RIFF' or b[8:12] != b'XWMA':
+                    raise ValueError('That isn’t an .xwm sound.')
+                b = voice.playable(os.path.dirname(S.GD.data_dir), b, 'xwm')
             voice.check_wav(b)
             with open(path, 'wb') as f:
                 f.write(b)
+            if lip:
+                with open(path + '.lip', 'wb') as f:
+                    f.write(lip)
             label = 'Voice a line (recording)'
         else:
             if not text.strip():
@@ -535,6 +549,17 @@ def voice_set(body):
     else:
         got.update(S.game_voice_state(ik, vt or None))
     return got
+
+
+def voice_names(ik):
+    """Where the game looks for a line's voice: {lines: [{n, files: [{vt, path}]}], note}. path is under Data, without
+    its extension: the game takes .fuz, else .xwm, else .wav (+ .lip). A line made since Save has no form ID yet, so
+    no file name (a tester, 3 Dec 2026: "have information of .fuz name of dialogue")."""
+    if ik.startswith('+'):
+        return {'lines': [], 'note': 'Its file names come with its form ID: Save first.'}
+    files = S._game_line_files(ik)
+    lines = [{'n': n, 'files': [{'vt': vt, 'path': p} for vt, p in sorted(v.items())]} for n, v in sorted(files.items())]
+    return {'lines': lines, 'note': '' if lines else 'Nobody says it: no speaker with a voice type (GetIsID or its speaker).'}
 
 
 def _sound_template(rtype, tags, ok=lambda f: True):

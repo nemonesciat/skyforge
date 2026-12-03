@@ -15,7 +15,26 @@ const GB_TOOLS = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], 
 const GB_SHAPING = ['raise', 'lower', 'smooth', 'flatten', 'erode', 'terrace'];
 function gbSave(){ localStorage.setItem('skyforge-ground', JSON.stringify({tool: GB.tool, size: GB.size, strength: GB.strength, follow: GB.follow,
   tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step, like: GB.like, rdens: GB.rdens, rarea: GB.rarea,
-  meshes: GB.meshes, apart: GB.apart, pattern: GB.pattern, erase: GB.erase})); }
+  meshes: GB.meshes, apart: GB.apart, pattern: GB.pattern, erase: GB.erase, sets: gbSets(), set: GB.set || 0})); }
+// Scatter presets (a tester, 3 Dec 2026: "save a group of 3 records as Preset 1 and another of 5 as Preset 2" to switch
+// between while scattering): GB.sets holds each preset's list, GB.scatter is the one in use (kept in its slot)
+function gbSets(){
+  const sets = Array.isArray(GB.sets) && GB.sets.length ? GB.sets : [[]];
+  GB.set = Math.max(0, Math.min(sets.length - 1, GB.set || 0));
+  sets[GB.set] = GB.scatter;
+  return (GB.sets = sets);
+}
+function gbSetUse(n){
+  const sets = gbSets();
+  if (n >= sets.length){ if (sets.length >= 9) return toast('Nine presets at most'); sets.push([]); n = sets.length - 1; }
+  GB.set = n; GB.scatter = sets[n]; gbSave(); gbDraw();
+}
+function gbSetDrop(n){
+  const sets = gbSets();
+  if (sets.length < 2){ GB.scatter = sets[0] = []; GB.set = 0; gbSave(); gbDraw(); return; }
+  sets.splice(n, 1); GB.set = Math.min(GB.set >= n && GB.set > 0 ? GB.set - 1 : GB.set, sets.length - 1); GB.scatter = sets[GB.set];
+  gbSave(); gbDraw(); toast('Preset ' + (n + 1) + ' removed');
+}
 
 // ---------- the card ----------
 function groundToggle(){ GB.on ? groundOff() : groundOn(); }
@@ -43,6 +62,7 @@ function groundOff(){
 }
 function gbDraw(){
   const box = $('gb');
+  if (GB.tool === 'scatter') gbFeetAsk();
   const tex = (GB.texes || []).find(t => t.key === GB.tex);
   const strengthy = [...GB_SHAPING, 'paint', 'tint'].includes(GB.tool);
   const notes = {raise: 'Ctrl: lower instead', lower: 'Ctrl: raise instead', flatten: 'To the height where the stroke began',
@@ -76,6 +96,9 @@ function gbDraw(){
       `<label class="gb-row"><span>How thick</span><input type="range" min="1" max="10" value="${GB.density}" data-gb="density"><b class="gb-v">${GB.density}</b></label>` +
       `<label class="gb-row" title="On: what you scatter stands on whatever is highest there: the ground, or rocks, cliffs, ground and cave meshes (steep faces skipped). Off: the landscape only"><span>On meshes</span><input type="checkbox" data-gb="meshes" ${GB.meshes !== false ? 'checked' : ''}></label>` +
       `<label class="gb-row" title="On: nothing you scatter lands on another of what's in the list, placed before or in this stroke: the brush fills the gaps instead"><span>Not on each other</span><input type="checkbox" data-gb="apart" ${GB.apart ? 'checked' : ''}></label>` +
+      `<div class="gb-row"><span>Preset</span><div class="gb-areas gb-sets">${gbSets().map((l, n) =>
+        `<button class="${n === GB.set ? 'on' : ''}" data-set="${n}" title="Preset ${n + 1}: ${esc(l.map(e => e.edid).join(', ') || 'empty')} · right-click: remove it">${n + 1}</button>`).join('')}` +
+        `<button data-set="new" title="A new preset with a list of its own">${icon('plus')}</button></div></div>` +
       `<div class="gb-list">${GB.scatter.map((s, n) => `<div class="wm-row"><span>${esc(s.edid)}</span>${s.w ? `<em class="gb-w">${s.w}</em>` : ''}<button class="ib" data-scdel="${n}">${icon('x')}</button></div>`).join('') || '<div class="empty-note">Nothing to scatter yet</div>'}</div>` +
       `<div class="gb-btns"><button data-gb="scgrow" title="The trees, plants and rocks placed in the cells round you, as often as they grow there">What grows here</button>` +
       `<button data-gb="scadd" title="The record picked in the Object Window">${icon('plus')} Picked record</button></div>` : '') +
@@ -85,6 +108,10 @@ function gbDraw(){
   box.querySelector('[data-gb="close"]').onclick = groundOff;
   for (const b of box.querySelectorAll('[data-tool]')) b.onclick = () => { GB.tool = b.dataset.tool; gbRampClear(); gbSave(); gbDraw(); };
   for (const r of box.querySelectorAll('[data-tex]')) r.onclick = () => { GB.tex = r.dataset.tex; gbSave(); gbDraw(); };
+  for (const b of box.querySelectorAll('[data-set]')){
+    b.onclick = () => gbSetUse(b.dataset.set === 'new' ? 99 : +b.dataset.set);
+    if (b.dataset.set !== 'new') b.oncontextmenu = e => { e.preventDefault(); gbSetDrop(+b.dataset.set); };
+  }
   for (const b of box.querySelectorAll('[data-scdel]')) b.onclick = () => { GB.scatter.splice(+b.dataset.scdel, 1); gbSave(); gbDraw(); };
   const drop = box.querySelector('[data-gb="pick"]');
   if (drop) drop.onclick = () => { GB.picking = GB.picking === GB.tool ? null : GB.tool; gbDraw(); };
@@ -236,6 +263,7 @@ const GROUND_TOOL = {
     if (GB.tool === 'scatter'){
       if (!GB.scatter.length){ toast('Add something to scatter first: pick it in the Object Window, then + Add'); return true; }
       GB.stroke = {scatter: true, items: [], last: 0, lastAt: null};
+      gbFeetAsk();
       GB.surfaces = gbOnMeshes() ? gbSurfaces() : null;        // (gathered once a stroke)
       gbScatter(h.point);
       return true;
@@ -441,6 +469,16 @@ function gbRampClick(p){
 // footprint = a circle 0.4 of its widest side (a little overlap at the edges looks like the game's own); one not drawn
 // yet counts 32 across. Checked against what's placed of the list's records round the brush and this stroke's own.
 const GB_FOOT = new Map();
+// (the record's own bounds first, asked of the server when the list changes and as a stroke starts: before, a record
+// with nothing of it drawn yet counted 16, so Full radius's first click packed them tight and the next ones, measured,
+// came out thin; a tester, 3 Dec 2026)
+function gbFeetAsk(){
+  const want = GB.scatter.map(e => e.key).filter(k => !GB_FOOT.has(k));
+  if (!want.length) return Promise.resolve();
+  return get('/api/scatter/feet?keys=' + encodeURIComponent(want.join(','))).then(r => {
+    for (const [k, v] of Object.entries(r || {})) if (v) GB_FOOT.set(k, v);
+  }).catch(() => {});
+}
 function gbFoot(base){
   if (GB_FOOT.has(base)) return GB_FOOT.get(base);
   for (const g of W.byKey.values()){
@@ -467,7 +505,7 @@ const GB_PATTERNS = [['default', 'Default', 'As always: scattered at random in t
   ['full', 'Full radius', 'The whole circle filled evenly out to its edge, nothing on anything: a click fills a patch'],
   ['random', 'Random', 'Uneven: some steps more, some fewer, sizes more varied'],
   ['natural', 'Natural', 'In clumps: thick in the middle, thinning to the edge, bigger in the middle']];
-function gbSpots(at, n0){
+function gbSpots(at, n0, taken){
   const r = GB.size, pat = GB.pattern || 'default', out = [];
   const inCircle = R => { const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * R; return [at.x + Math.cos(a) * d, at.y + Math.sin(a) * d]; };
   if (pat === 'default'){
@@ -482,7 +520,9 @@ function gbSpots(at, n0){
     for (let miss = 0, guard = 0; miss < 60 && guard < 20000; guard++){
       const [x, y] = inCircle(R);
       if (keep && !keep(x, y)){ miss++; continue; }
-      if (out.every(o => Math.hypot(o.x - x, o.y - y) >= m)){ out.push({x, y, sc: 0.85 + Math.random() * 0.3}); miss = 0; } else miss++;
+      // (what's already there counts too, so a second click fills the gaps instead of throwing a new pattern that
+      // mostly lands on the first one's plants and is turned away)
+      if (out.every(o => Math.hypot(o.x - x, o.y - y) >= m) && !(taken && taken.some(o => Math.hypot(o.p[0] - x, o.p[1] - y) < m))){ out.push({x, y, sc: 0.85 + Math.random() * 0.3}); miss = 0; } else miss++;
     }
   };
   if (pat === 'full') fill(r);
@@ -505,9 +545,9 @@ function gbScatter(at){
   if (s.lastAt && Math.hypot(at.x - s.lastAt.x, at.y - s.lastAt.y) < GB.size / 3) return;
   s.lastAt = {x: at.x, y: at.y};
   const n = Math.max(1, Math.round(GB.density * GB.size * GB.size / (1024 * 1024)));
-  const apart = GB.apart || GB.pattern === 'full';
-  const near = apart ? gbApartNear(at) : null;
-  for (const spot of gbSpots(at, n)){
+  const apart = GB.apart || GB.pattern === 'full', pat = GB.pattern || 'default';
+  const near = apart || pat !== 'default' ? gbApartNear(at) : null;
+  for (const spot of gbSpots(at, n, pat === 'default' ? null : near.concat(s.items))){
     // (Not on each other: a Default spot touching one already there is tried again elsewhere, a few times, then left)
     for (let tries = apart && spot.again ? 8 : 1; tries > 0; tries--){
       let x = spot.x, y = spot.y;

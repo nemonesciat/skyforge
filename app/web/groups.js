@@ -50,7 +50,7 @@ grBox.onclick = e => {
   if (t.dataset.sel !== undefined){
     const keys = all[+t.dataset.sel].keys.filter(k => grThing(k));
     if (!keys.length) return toast('Its pieces are in another place: open it first');
-    select(keys); return;
+    select(keys); focusSel(); return;
   }
   if (t.dataset.ren !== undefined) return grRename(+t.dataset.ren);
   if (t.dataset.ungroup !== undefined){
@@ -73,6 +73,7 @@ grBox.onclick = e => {
     // (selectOnly, not W.sel set by hand: that left the move/turn/scale handles on the whole group's middle, so the
     // piece couldn't be moved alone (a tester, 2 Dec 2026))
     selectOnly([k]);
+    focusSel();                       // (the camera goes to it, as a Changes row does; a tester had to press F)
     if (typeof showRecord === 'function') showRecord(k, grThing(k));
   }
 };

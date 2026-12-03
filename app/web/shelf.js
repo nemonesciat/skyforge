@@ -131,7 +131,7 @@ function shfNoPic(it, cls){
   s.textContent = it.actor ? '👤' : it.type === 'LIGH' ? '✦' : '◇';
   return s;
 }
-async function shfPicDraw(it){
+async function shfPicDraw(it, px){        // (px: a bigger picture, for the Choose a model dialog)
   const got = await thingParts(Object.assign({key: it.key, bkey: it.bkey, type: it.type, model: it.model, light: it.light, actor: it.actor, box: it.box}, {}));
   const parts = got.parts || [];
   if (!parts.length || parts[0][0] === STANDIN) return null;
@@ -150,7 +150,11 @@ async function shfPicDraw(it){
   }
   g.scale.setScalar(got.scale || 1);
   g.updateMatrixWorld(true);
-  const box = new T.Box3().setFromObject(g);
+  // (framed on the solid shapes when there are any: an effect's glow or mist can be ten times the thing (the Eye of
+  // Magnus's 1,083 across a 140 orb) and left it a speck in the middle)
+  const solid = g.children.filter(m => !(m.material && m.material.userData && m.material.userData.fx));
+  const box = new T.Box3();
+  for (const m of solid.length ? solid : g.children) box.expandByObject(m);
   if (box.isEmpty()) return null;
   const c = box.getCenter(new T.Vector3()), size = box.getSize(new T.Vector3());
   const rad = Math.max(size.length() / 2, 1);
@@ -162,9 +166,12 @@ async function shfPicDraw(it){
   SHP.cam.updateProjectionMatrix();
   SHP.cam.lookAt(c);
   SHP.scene.add(g);
+  if (px) SHP.r.setSize(px, px, false);
   SHP.r.render(SHP.scene, SHP.cam);
   SHP.scene.remove(g);
-  return SHP.r.domElement.toDataURL('image/png');
+  const url = SHP.r.domElement.toDataURL('image/png');
+  if (px) SHP.r.setSize(160, 160, false);
+  return url;
 }
 
 // ---------- the strip ----------

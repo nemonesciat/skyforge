@@ -48,6 +48,7 @@ from fields_tests import *        # noqa: E402,F401,F403  (the new record fields
 from mesh_reply_tests import *     # noqa: E402,F401,F403  (mesh replies always valid JSON: no NaN in them)
 from quietpc import quiet_pc       # noqa: E402  (what's running on this PC faked: MO2, Skyrim, Steam)
 from flow_tests import *           # noqa: E402,F401,F403  (the quest flow: steps to the CK's records, shipped scripts)
+from changes_tests import *        # noqa: E402,F401,F403  (Changes over time)
 
 GD = None
 
@@ -3817,6 +3818,52 @@ def test_voice_a_game_line():
 
 def own_rel(p, base):
     return os.path.relpath(p, base).replace('\\', '/')
+
+
+def test_voice_from_fuz():
+    """A line's voice given as a .fuz (a tester, 3 Dec 2026: "the feature to replace the .fuz"): kept as a wav with
+    the .fuz's own lip file beside it, and Save puts that lip file in the .fuz it writes (not one made anew). The
+    line's voice file names (GET /api/voice/names) are where the game looks. Needs the CK's xWMAEncode; skipped
+    without it."""
+    import base64
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import server
+    import voice
+    g = game()
+    if not voice.xwma_tool(os.path.dirname(g.data_dir)):
+        print('    (no xWMAEncode here: skipped)')
+        return
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    home.HOME = out
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    ix = voice.voice_index(g)
+    f = next(f for f, (i, r) in sorted(g.forms.items()) if r.tag == 'INFO' and i == 0 and ('skyrim.esm', f & 0xFFFFFF) in ix)
+    ik = g.key(f)
+    files = voice.game_line_files(g, f)
+    vt, stem = sorted(files[1].items())[0]
+    names = server.voice_names(ik)
+    assert any(x['path'] == stem for x in names['lines'][0]['files']), names
+    assert server.voice_names('+R000801')['note'], 'an unsaved line has a file name'
+    data, ext = voice.find_voice(g, stem, archives_only=True)
+    assert ext == 'fuz'
+    lip, _x = voice.fuz_unpack(data)
+    server.voice_set({'info': ik, 'n': 1, 'vt': vt, 'fuz': base64.b64encode(data).decode()})
+    src = server.ED.records['%' + ik]['_voice']['1|' + vt.lower()]
+    assert open(src, 'rb').read(12)[8:12] == b'WAVE'
+    if lip:
+        assert open(src + '.lip', 'rb').read() == lip
+    espwrite.Writer(g, server.ED, 'FuzVoice.esp', out).write()
+    got_lip, xwm = voice.fuz_unpack(open(os.path.join(out, stem) + '.fuz', 'rb').read())
+    assert xwm[8:12] == b'XWMA' and (not lip or got_lip == lip)
+    try:
+        server.voice_set({'info': ik, 'n': 1, 'vt': vt, 'xwm': base64.b64encode(b'not a sound at all').decode()})
+        raise AssertionError('a file that isn\'t xWMA was taken')
+    except ValueError:
+        pass
 
 
 def test_save_past_own_helpers():

@@ -1655,8 +1655,10 @@ class Writer:
                             if os.path.exists(lip) and lip.lower() not in made:
                                 continue
                             try:
+                                own_lip = src + '.lip'      # (a .fuz given brought its own lip file)
+                                data = open(own_lip, 'rb').read() if os.path.isfile(own_lip) else _voice.make_lip(game_dir, path, text)
                                 with open(lip, 'wb') as f:
-                                    f.write(_voice.make_lip(game_dir, path, text))
+                                    f.write(data)
                                 made.add(lip.lower())
                             except _voice.VoiceError as e:
                                 self.warnings.append('No lip file for %s: %s' % (os.path.basename(path), e))
@@ -1742,6 +1744,8 @@ class Writer:
                     if os.path.exists(target) and target.lower() not in made:
                         self.warnings.append('%s is someone else\'s: left as it was.' % os.path.basename(target))
                         continue
+                    if (n, src) not in lips and os.path.isfile(src + '.lip'):
+                        lips[(n, src)] = open(src + '.lip', 'rb').read()      # (a .fuz given brought its own)
                     if (n, src) not in lips:
                         try:
                             lips[(n, src)] = _voice.make_lip(game_dir, src, texts.get(str(n), ''))

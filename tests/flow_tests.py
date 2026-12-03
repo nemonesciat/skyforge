@@ -163,3 +163,32 @@ def test_compiled_scripts_carry_no_names():
     assert scripts.anonymous(b'not a pex') == b'not a pex'
     import inspect
     assert 'anonymous(' in inspect.getsource(scripts.compile), 'every compile goes through it'
+
+
+def test_flow_off_the_journal():
+    """A quest kept off the journal (a tester, 3 Dec 2026: a person's own lines need a quest the player never sees):
+    quest type None, no journal text and no objectives written, as the game's own dialogue quests; no step need end
+    it. Its journal and objective rows stay in the flow, and ticking In the journal back brings them back."""
+    import flowserve
+    server, g, out = _server()
+    ysolda = g.key(_by_edid(g, 'Ysolda', 'NPC_'))
+    made = flowserve.flow_new({'title': 'Ysolda Chat'})
+    key, flow = made['key'], made['flow']
+    flow['journal'] = False
+    flow['steps'] = [{'id': 1, 'stage': 10, 'when': {'kind': 'talk', 'who': ysolda, 'player': 'How is the market?',
+                                                     'says': 'Busy as ever.'},
+                      'then': [{'kind': 'journal', 'text': 'I talked to Ysolda.'}, {'kind': 'objective', 'text': 'Talk to her'}],
+                      'ends': ''}]
+    got = flowserve.flow_set({'key': key, 'flow': flow})
+    assert got['problems'] == [], got['problems']
+    plain = {p['path']: p['value'] for p in server.record_plain(key)}
+    assert plain['DNAM.type'] == 0, plain['DNAM.type']
+    assert not plain.get('QOBJ'), plain.get('QOBJ')
+    assert all(not lg.get('text') for s in plain['INDX'] for lg in s['logs']), plain['INDX']
+    assert [e for e in server.ED.records.values() if e.get('_type') == 'INFO'], 'the line is still made'
+    assert flowserve.flow_of(key)['steps'][0]['then'][0]['kind'] == 'journal', 'the rows are kept'
+    back = dict(got['flow'], journal=True, steps=[dict(got['flow']['steps'][0], ends='done')])
+    flowserve.flow_set({'key': key, 'flow': back})
+    plain = {p['path']: p['value'] for p in server.record_plain(key)}
+    assert plain['DNAM.type'] == 8 and [o['text'] for o in plain['QOBJ']] == ['Talk to her']
+    assert plain['INDX'][0]['logs'][0]['text'] == 'I talked to Ysolda.'

@@ -1,0 +1,21 @@
+[b]Skyforge 0.11.0-test23[/b]
+
+[b]New[/b]
+[list]
+[*]Changes over time (Tools menu): a place that changes in stages, after a quest reaches a stage or some days pass, made the game's own way. No Creation Kit needed. Not tried in the game yet.
+[*]Branching dialogue in the quest flow: choices under an answer, each ending by moving the quest on, going back to the choices or ending the talk. Not tried in the game yet.
+[*]Quest flow: an In the journal tick, for quests the player never sees.
+[*]Scatter presets: numbered lists of records to scatter.
+[*]Voice file names on a line's play button; recordings can be .fuz or .xwm.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Scatter's Full radius came out thin after the first click.
+[*]The Groups tab jumped to the Record tab and didn't move the camera.
+[*]The model picker's preview had no textures.
+[*]The New plugin name box added to "MyMod" instead of replacing it.
+[*]A quest flow edit made just before clicking a button could be lost.
+[/list]
+
+Keep backups of plugins you care about.

@@ -192,3 +192,67 @@ def test_flow_off_the_journal():
     plain = {p['path']: p['value'] for p in server.record_plain(key)}
     assert plain['DNAM.type'] == 8 and [o['text'] for o in plain['QOBJ']] == ['Talk to her']
     assert plain['INDX'][0]['logs'][0]['text'] == 'I talked to Ysolda.'
+
+
+def test_flow_dialogue_tree():
+    """A Talk step whose answer branches (the owner's yes, 3 Dec 2026): two choices, one with choices of its own.
+    Each choice is a topic in the step's branch with one response; the first answer lists its choices (TCLT) and sets
+    no stage; a leaf that moves the quest on carries SkyforgeFlowLine1, Back to the choices lists the parent's choices,
+    Ends the talk has the Goodbye flag. A step with no choice moving it on is a problem. Saved: it all reads back."""
+    import espwrite
+    import flowserve
+    import gamedata
+    import struct
+    import vmad
+    server, g, out = _server()
+    ysolda = g.key(_by_edid(g, 'Ysolda', 'NPC_'))
+    made = flowserve.flow_new({'title': 'Ysolda Chat Tree'})
+    key, flow = made['key'], made['flow']
+    tree = [{'player': 'I\'ll find it.', 'says': 'Thank you.', 'end': 'next'},
+            {'player': 'What\'s in it for me?', 'says': 'A hundred gold.', 'choices': [
+                {'player': 'Deal.', 'says': 'Good.', 'end': 'next'},
+                {'player': 'Not worth it.', 'says': 'Suit yourself.', 'end': 'stop'},
+                {'player': 'Tell me more.', 'says': 'It was my mother\'s.', 'end': 'back'}]}]
+    flow['steps'] = [{'id': 1, 'stage': 10, 'when': {'kind': 'talk', 'who': ysolda, 'player': 'Need any help?',
+                                                     'says': 'I lost my ring.', 'choices': tree}, 'then': [], 'ends': 'done'}]
+    got = flowserve.flow_set({'key': key, 'flow': flow})
+    assert got['problems'] == [], got['problems']
+    ids = [c['id'] for c in flowserve._walk(got['flow']['steps'][0]['when']['choices'])]
+    assert len(set(ids)) == 5, ids
+    infos = {k[1:]: e for k, e in server.ED.records.items() if e.get('_type') == 'INFO'}
+    dials = {k[1:]: e for k, e in server.ED.records.items() if e.get('_type') == 'DIAL'}
+    assert len(dials) == 6 and len(infos) == 6, (len(dials), len(infos))
+    by_text = {e['TRDT'][0]['text']: e for e in infos.values()}
+    topic_of = {e['FULL']: k for k, e in dials.items()}
+    root = by_text['I lost my ring.']
+    assert root['TCLT'] == [topic_of['I\'ll find it.'], topic_of['What\'s in it for me?']]
+    assert not root['VMAD']['scripts'], 'the first answer sets no stage when it branches'
+    assert by_text['Thank you.']['VMAD']['scripts'][0]['name'] == 'SkyforgeFlowLine1'
+    assert by_text['Good.']['VMAD']['scripts'][0]['name'] == 'SkyforgeFlowLine1'
+    assert by_text['Suit yourself.']['ENAM.flags'] == flowserve.GOODBYE
+    assert by_text['It was my mother\'s.']['TCLT'] == [topic_of['Deal.'], topic_of['Not worth it.'], topic_of['Tell me more.']]
+    assert all(e['BNAM'] == dials[topic_of['Need any help?']]['BNAM'] for e in dials.values()), 'one branch'
+    # (no way on: a problem)
+    bad = dict(got['flow'])
+    bad['steps'] = [dict(bad['steps'][0], when=dict(bad['steps'][0]['when'], choices=[dict(tree[0], end='stop')]))]
+    assert any('moves the quest on' in p['text'] for p in flowserve.problems(bad))
+    # (a choice taken away: its records go)
+    fewer = dict(got['flow'])
+    fewer['steps'] = [dict(fewer['steps'][0], when=dict(fewer['steps'][0]['when'], choices=got['flow']['steps'][0]['when']['choices'][:1]))]
+    flowserve.flow_set({'key': key, 'flow': fewer})
+    assert len([e for e in server.ED.records.values() if e.get('_type') == 'INFO']) == 2
+    server.ED.do_undo()
+    # (Save, into a temp folder; read back)
+    w = espwrite.Writer(g, server.ED, 'TreeTest.esp', out)
+    w.build()
+    w.finish()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'TreeTest.esp')])
+    ai = g2.names.index('treetest.esp')
+    own = [f for f, (i, rec) in g2.forms.items() if i == ai and rec.tag == 'INFO']
+    assert len(own) == 6
+    with_choices = [f for f in own if 'TCLT' in g2.fields(f)]
+    assert len(with_choices) == 3, len(with_choices)
+    bye = [f for f in own if struct.unpack('<H', g2.fields(f)['ENAM'][:2])[0] & 1]
+    assert len(bye) == 1
+    scripted = [f for f in own if 'VMAD' in g2.fields(f)]
+    assert len(scripted) == 2, len(scripted)

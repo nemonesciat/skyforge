@@ -97,6 +97,17 @@ def problems(flow):
             if not (_key(w.get(f)) if f in ('who', 'item', 'thing') else (w.get(f) or '').strip()):
                 out.append({'step': s['id'], 'text': {'who': 'Who?', 'item': 'Which item?', 'thing': 'Which thing?',
                                                       'player': 'What does the player say?', 'says': 'What do they answer?'}[f]})
+        if k in ('talk', 'give') and w.get('choices'):
+            ends = []
+            for c in _walk(w['choices']):
+                if not (c.get('player') or '').strip():
+                    out.append({'step': s['id'], 'text': 'A choice has no words for the player.'})
+                if not (c.get('says') or '').strip():
+                    out.append({'step': s['id'], 'text': 'A choice has no answer.'})
+                if not c.get('choices'):
+                    ends.append(c.get('end') or 'next')
+            if 'next' not in ends:
+                out.append({'step': s['id'], 'text': 'No choice moves the quest on.'})
         for f in ('thing',) + (('who',) if k == 'kill' else ()):
             if _placed_since_save(_key(w.get(f))):
                 out.append({'step': s['id'], 'text': 'A thing placed since the last Save has no form ID yet: Save first.'})
@@ -122,6 +133,32 @@ def problems(flow):
 
 NEEDS = {'talk': ('who', 'player', 'says'), 'give': ('item', 'who', 'player', 'says'), 'pickup': ('thing',),
          'kill': ('who',), 'read': ('thing',), 'use': ('thing',), 'start': ()}
+
+
+END = {'next': 'Moves the quest on', 'back': 'Back to the choices', 'stop': 'Ends the talk'}
+GOODBYE = 0x1                   # (INFO ENAM: the response ends the conversation)
+
+
+def _walk(choices):
+    """Every choice of a tree, depth first."""
+    for c in choices or []:
+        yield c
+        yield from _walk(c.get('choices'))
+
+
+def _number_choices(flow):
+    """Each choice an id of its own, never reused (its records are found by it: '<quest>S<step>C<id>Topic')."""
+    nxt = int(flow.get('next_cid') or 1)
+    for s in flow.get('steps') or []:
+        for c in _walk((s.get('when') or {}).get('choices')):
+            if isinstance(c.get('id'), int):
+                nxt = max(nxt, c['id'] + 1)
+    for s in flow.get('steps') or []:
+        for c in _walk((s.get('when') or {}).get('choices')):
+            if not isinstance(c.get('id'), int):
+                c['id'] = nxt
+                nxt += 1
+    flow['next_cid'] = nxt
 
 
 def _ready(w):
@@ -345,16 +382,61 @@ def build(qkey, flow):
             conds.append(_cond(GET_ITEM_COUNT, 3, n, _key(w['item']), run=1))      # (run on the target: the player)
             props += [{'name': 'TakeItem', 'type': 1, 'status': 1, 'value': [_key(w['item']), '', -1]},
                       {'name': 'TakeCount', 'type': 3, 'status': 1, 'value': n}]
-        ivm = {'version': 5, 'objfmt': 2, 'scripts': [{'name': LINE, 'status': 0, 'props': props}],
-               'info': {'extra': 2, 'flags': 2, 'file': LINE, 'end': {'unknown': 1, 'script': LINE, 'function': 'Fragment_0'}}}
-        line = {'emotion': 0, 'value': 50, 'number': 1, 'flags': 0, 'text': w['says'].strip(), 'notes': '', 'edits': ''}
-        old = S.ED.records.get('%' + info) or {}
-        if old.get('TRDT') and old['TRDT'][0].get('text') == line['text']:
-            line = old['TRDT'][0]                    # (a voice given to the line stays with it)
-        changes['%' + info] = _entry(info, 'INFO', info_tpl,
-                                     {'EDID': '', '_topic': topic, '_only': ['ENAM', 'CNAM', 'TRDT', 'NAM1', 'NAM2', 'NAM3'],
-                                      'ENAM.flags': 0},
-                                     {'TRDT': [line], 'CTDA': conds, 'VMAD': ivm})
+        choices = [c for c in w.get('choices') or [] if (c.get('player') or '').strip()]
+        # (a tree: the first answer leads to its choices; a choice's answer to its own, or ends one of three ways.
+        # Each choice is a topic in the step's branch with its one response; an answer's choices are its TCLT;
+        # "Back to the choices" = the parent's TCLT again; "Ends the talk" = the Goodbye flag; "Moves the quest on"
+        # = SkyforgeFlowLine1 setting this step's stage, taking the item on a Give step)
+        tops = {}
+
+        def topic_of(c):
+            if c['id'] not in tops:
+                ted = '%sS%dC%dTopic' % (base, s['id'], c['id'])
+                tops[c['id']] = _find(ted, 'DIAL') or _fresh_key(changes)
+            return tops[c['id']]
+        for c in _walk(choices):
+            topic_of(c)
+
+        def line_vmad(stage_props):
+            return {'version': 5, 'objfmt': 2, 'scripts': [{'name': LINE, 'status': 0, 'props': stage_props}],
+                    'info': {'extra': 2, 'flags': 2, 'file': LINE, 'end': {'unknown': 1, 'script': LINE, 'function': 'Fragment_0'}}}
+
+        def response(ikey, tkey, says, cnds, vm, tclt, flags):
+            ln = {'emotion': 0, 'value': 50, 'number': 1, 'flags': 0, 'text': says.strip(), 'notes': '', 'edits': ''}
+            old = S.ED.records.get('%' + ikey) or {}
+            if old.get('TRDT') and old['TRDT'][0].get('text') == ln['text']:
+                ln = old['TRDT'][0]                  # (a voice given to the line stays with it)
+            fields = {'TRDT': [ln], 'CTDA': cnds, 'TCLT': tclt, 'ENAM.flags': flags}
+            fields['VMAD'] = vm if vm else {'version': 5, 'objfmt': 2, 'scripts': []}
+            changes['%' + ikey] = _entry(ikey, 'INFO', info_tpl,
+                                         {'EDID': '', '_topic': tkey, '_only': ['ENAM', 'CNAM', 'TRDT', 'NAM1', 'NAM2', 'NAM3']},
+                                         fields)
+        if choices:
+            response(info, topic, w['says'], conds, None, [topic_of(c) for c in choices], 0)
+        else:
+            response(info, topic, w['says'], conds, line_vmad(props), [], 0)
+
+        def grow(level, parent_list):
+            for c in level:
+                tkey = topic_of(c)
+                ikey = _info_of(tkey) or _fresh_key(changes)
+                want.update((tkey, ikey))
+                changes['%' + tkey] = _entry(tkey, 'DIAL', dial_tpl, {'_only': ['PNAM', 'DATA', 'SNAM', 'TIFC']},
+                                             {'EDID': '%sS%dC%dTopic' % (base, s['id'], c['id']), 'FULL': c['player'].strip(),
+                                              'QNAM': qkey, 'BNAM': branch, 'PNAM.priority': 50.0})
+                kids = [x for x in c.get('choices') or [] if (x.get('player') or '').strip()]
+                end = c.get('end') or 'next'
+                cnds = [_cond(GET_IS_ID, 0, 1, who)]
+                if kids:
+                    response(ikey, tkey, c.get('says') or '', cnds, None, [topic_of(x) for x in kids], 0)
+                    grow(kids, [topic_of(x) for x in kids])
+                elif end == 'back':
+                    response(ikey, tkey, c.get('says') or '', cnds, None, parent_list, 0)
+                elif end == 'stop':
+                    response(ikey, tkey, c.get('says') or '', cnds, None, [], GOODBYE)
+                else:
+                    response(ikey, tkey, c.get('says') or '', cnds, line_vmad(props), [], 0)
+        grow(choices, [topic_of(c) for c in choices])
     # (what an earlier build made and this one doesn't: new ones taken away; saved ones can't be, so never said)
     for k in _made_by(flow, base):
         if k not in want and '%' + k not in changes:
@@ -363,6 +445,11 @@ def build(qkey, flow):
             else:
                 changes['%' + k] = _silenced(k)
     return changes
+
+
+def _fresh_key(_changes):
+    """A new record key (each call a new one)."""
+    return S.ED.new_record_key()
 
 
 def _silenced(k):
@@ -379,7 +466,7 @@ def _silenced(k):
 def _made_by(flow, base):
     """The keys of every Talk/Give record made for this quest (by editor ID: '<base>S<n>Topic' / 'Branch', and the
     topics' responses)."""
-    rx = re.compile(r'^%sS\d+(Topic|Branch)$' % re.escape(base), re.I)
+    rx = re.compile(r'^%sS\d+(C\d+)?(Topic|Branch)$' % re.escape(base), re.I)
     out = []
     for k, e in S.ED.records.items():
         if '_from' in e and rx.match(e.get('EDID') or ''):
@@ -493,6 +580,7 @@ def flow_set(body):
             s['id'] = nxt
             nxt += 1
     flow['next_id'] = nxt
+    _number_choices(flow)
     S.ED.apply(body.get('label') or 'Quest: ' + (flow.get('title') or ''), build(key, flow))
     S.keep_recovery()
     return {'key': key, 'flow': flow, 'problems': problems(flow), 'edits': S.ED.summary()}

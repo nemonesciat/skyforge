@@ -59,6 +59,10 @@ CS_DRAW.flow = box => flowDraw(box, CS.key);
   .fl{container-type:inline-size}
   .fl-j{display:flex;align-items:center;gap:5px;white-space:nowrap;color:var(--muted)}
   .fl-line.fl-off{opacity:.45}
+  .fl-tree{margin-left:14px;border-left:1px solid var(--line);padding-left:10px;display:flex;flex-direction:column;gap:2px;align-items:flex-start}
+  .fl-tree > .fl-ch{align-self:stretch;padding-top:4px}
+  .fl-ch{position:relative}
+  .fl-fold{position:absolute;left:-20px;top:7px;width:19px;height:19px;padding:0;font-size:15px;line-height:17px;background:var(--panel2);border:1px solid var(--line);border-radius:3px;color:var(--text)}
   @container (max-width:540px){.fl-line{flex-wrap:wrap;row-gap:4px}.fl-line .fl-k{width:100%}.fl-line input.fl-t{flex-basis:100%}}`;
   document.head.appendChild(st);
 })();
@@ -88,6 +92,19 @@ function flowRender(){
   // (what the player says and the answer: a line each under the step, wide enough to read what's typed)
   const sayLines = (w, p) => `<div class="fl-line fl-say"><span class="fl-k">Says</span><input class="fl-t" data-f="${p}.player" value="${esc(w.player || '')}" placeholder="The player says…" title="What the player says (the topic in the dialogue menu)"></div>` +
     `<div class="fl-line fl-say"><span class="fl-k">Answer</span><input class="fl-t" data-f="${p}.says" value="${esc(w.says || '')}" placeholder="They answer…" title="What they answer (voiced with Windows' voice or your own recording on their Dialogue card)"></div>`;
+  // (the conversation as a tree, drawn in place (a tester, 2 Dec 2026; the owner's yes, 3 Dec): under an answer, the
+  // player's choices, each with its answer, which leads to choices of its own or ends one of three ways)
+  const FL_END = {next: 'Moves the quest on', back: 'Back to the choices', stop: 'Ends the talk'};
+  const tree = (list, p) => `<div class="fl-tree">${(list || []).map((c, j) => {
+      const q = `${p}.choices.${j}`, kids = (c.choices || []).length;
+      const folded = kids && FL.folded && FL.folded.has(c.id);
+      return `<div class="fl-ch"><div class="fl-line"><span class="fl-k">${kids ? `<button class="ib fl-fold" tabindex="-1" data-c="fold" data-id="${c.id}" title="${folded ? 'Show' : 'Fold away'} what follows">${folded ? '▸' : '▾'}</button>` : ''}Choice</span><input class="fl-t fl-pl" data-f="${q}.player" value="${esc(c.player || '')}" placeholder="The player says…" title="One of the player's choices">` +
+        `<button class="ib fl-x" tabindex="-1" data-c="del" data-p="${q}" title="Take this choice away (and what follows it)">${icon('x')}</button></div>` +
+        `<div class="fl-line"><span class="fl-k">Answer</span><input class="fl-t" data-f="${q}.says" value="${esc(c.says || '')}" placeholder="They answer…"></div>` +
+        (folded ? `<div class="fl-line"><span class="fl-k"></span><button class="sm" data-c="fold" data-id="${c.id}" title="Show what follows">▸ ${kids} choice${kids > 1 ? 's' : ''}, folded</button></div>`
+          : kids ? tree(c.choices, q) : `<div class="fl-line"><span class="fl-k"></span><select data-f="${q}.end" title="What happens after this answer">${opt(FL_END, c.end || 'next')}</select>` +
+          `<button class="sm" data-c="add" data-p="${q}" title="Choices for the player after this answer">+ Choice</button></div>`) + '</div>';
+    }).join('')}${(list || []).length ? `<button class="sm" data-c="add" data-p="${p}" title="Another choice here">+ Choice</button>` : ''}</div>`;
   const whenFields = (s, i) => {
     const w = s.when || {}, p = `s${i}.when`;
     switch (w.kind){
@@ -117,7 +134,8 @@ function flowRender(){
   const steps = (f.steps || []).map((s, i) => `<div class="fl-step${s.ends ? ' end' : ''}${bad.has(s.id) ? ' bad' : ''}" data-i="${i}">
       <div class="fl-num" title="Stage ${s.stage}">${s.stage}</div><div>
       <div class="fl-line"><span class="fl-k">When</span><select data-f="s${i}.when.kind" title="${esc(FL_WHEN_TIP[(s.when || {}).kind] || '')}">${opt(FL.when, (s.when || {}).kind)}</select>${whenFields(s, i)}</div>
-      ${['talk', 'give'].includes((s.when || {}).kind) ? sayLines(s.when, `s${i}.when`) : ''}
+      ${['talk', 'give'].includes((s.when || {}).kind) ? sayLines(s.when, `s${i}.when`) + ((s.when.choices || []).length ? tree(s.when.choices, `s${i}.when`)
+        : `<div class="fl-line"><span class="fl-k"></span><button class="sm" data-c="add" data-p="s${i}.when" title="Choices for the player after this answer: a conversation that branches">+ Choice</button></div>`) : ''}
       ${(s.then || []).map((t, j) => `<div class="fl-line${off && ['journal', 'objective'].includes(t.kind) ? ' fl-off' : ''}"${off && ['journal', 'objective'].includes(t.kind) ? ' title="Not in the quest while it’s off the journal (kept: tick In the journal to bring it back)"' : ''}><span class="fl-k">${j ? '' : 'Then'}</span><select data-f="s${i}.then.${j}.kind">${opt(FL.then, t.kind)}</select>${thenFields(t, i, j)}<button class="ib fl-x" data-a="unthen" data-j="${j}" title="Take this away">${icon('x')}</button></div>`).join('')}
       <div class="fl-acts"><button class="sm" data-a="then" title="Something that happens when this step is reached">+ Then</button>
         <select data-f="s${i}.ends" title="Does this step end the quest?">${opt({'': 'Goes on', done: 'Ends it: done', failed: 'Ends it: failed'}, s.ends || '')}</select>
@@ -195,6 +213,23 @@ function flowWire(box){
     if (a === 'then'){ (steps[i].then = steps[i].then || []).push({kind: 'journal', text: ''}); return flowSend('Quest: something happens', true); }
     if (a === 'unthen'){ steps[i].then.splice(+el.dataset.j, 1); return flowSend('Quest: taken away', true); }
   };
+  for (const el of box.querySelectorAll('[data-c]')) el.onclick = () => {
+    if (el.dataset.c === 'fold'){
+      FL.folded = FL.folded || new Set();
+      const id = +el.dataset.id;
+      FL.folded.has(id) ? FL.folded.delete(id) : FL.folded.add(id);
+      return flowRender();
+    }
+    if (el.dataset.c === 'add'){
+      const [o, f] = flowAt(el.dataset.p + '.choices');
+      (o[f] = o[f] || []).push({player: '', says: '', end: 'next'});
+      flowSend('Quest: a choice', true).then(() => { const inp = [...FL.box.querySelectorAll('.fl-pl')].find(x => !x.value); if (inp){ inp.focus(); inp.scrollIntoView({block: 'nearest'}); } });
+    } else {
+      const [o, f] = flowAt(el.dataset.p);
+      o.splice(+f, 1);
+      flowSend('Quest: a choice taken away', true);
+    }
+  };
   for (const el of box.querySelectorAll('.fl-prob[data-go]')) el.onclick = () => {
     const at = FL.flow.steps.findIndex(s => String(s.id) === el.dataset.go);
     const s = at >= 0 && box.querySelector(`.fl-step[data-i="${at}"]`);
@@ -205,12 +240,16 @@ function flowWire(box){
 // (the whole flow sent, the quest made again: one Undo; the page keeps what it shows, only redrawn for new parts)
 async function flowSend(label, redraw){
   const key = FL.key;
+  // (the flow as it is now goes with this send, and only the newest send's answer replaces what's shown: a field
+  // left by clicking + Choice sent the old flow, and its answer came back over the choice just added (3 Dec 2026))
+  const seq = FL.seq = (FL.seq || 0) + 1, flow = JSON.parse(JSON.stringify(FL.flow));
   const job = FL.sending = (FL.sending || Promise.resolve()).then(async () => {
-    const got = await post('/api/flow', {key, flow: FL.flow, label});
+    const got = await post('/api/flow', {key, flow, label});
     if (got.error){ fail(got.error); return flowDraw(FL.box, key); }
     if (got.edits) showEdits(got.edits);
-    if (FL.key !== key) return;
+    if (FL.key !== key || seq !== FL.seq) return;
     FL.flow = got.flow; FL.problems = got.problems;
+    if (typeof CS !== 'undefined' && CS.key === key && CS.el){ const hb = CS.el.querySelector('.cs-h b'); if (hb) hb.textContent = got.flow.title || ''; }
     if (redraw) flowRender();
     else {
       const foot = FL.box.querySelector('.fl-foot');

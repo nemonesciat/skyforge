@@ -63,3 +63,14 @@
   with what happens in it: who **says** which line, who **does** a package, a **timer**. **+ Line** searches for
   the topic, **+ Package** for the package; the arrow opens the rest (phases it runs over, mood, who they look at,
   looping). **+ if** / **+ ends** on a phase: when it starts, when it ends. A scene with scripts keeps its phases.
+
+## Quests without code
+
+Tools › New quest… makes a quest as steps: each one says what moves it on (talk to someone, give them something,
+pick up, kill, read, use) and what happens then (journal, objective, give, take, gold, make appear…). Untick **In the
+journal** for a quest the player never sees, as the game's own dialogue quests are: a home for a person's own lines.
+
+A Talk or Give step's answer can **branch**: **+ Choice** under it gives the player a choice with its own answer,
+and that answer can have choices too. Each answer that ends a branch says what happens: **Moves the quest on**,
+**Back to the choices** (the player picks again), or **Ends the talk**. The ▾ beside a choice folds away what follows
+it. At least one choice has to move the quest on.

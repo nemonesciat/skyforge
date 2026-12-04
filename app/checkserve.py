@@ -17,7 +17,7 @@ def bind(server):
     S = server
 
 
-def _mine():
+def _model_records():
     """[(key, fid or None, type, model path, edid)] of the plugin's records with a model."""
     out, seen = [], set()
     for k, e in S.ED.records.items():
@@ -61,7 +61,7 @@ def _mine():
     return out
 
 
-def _obnd(key, fid):
+def _model_obnd(key, fid):
     e = S.ED.records.get('%' + key) or {}
     if e.get('_obnd'):
         return list(e['_obnd'])
@@ -73,7 +73,7 @@ def _obnd(key, fid):
 def models_check(q=None):
     """{rows: [{key, edid, type, model, problems: [text], bounds: [6] when they differ}], checked}."""
     rows, n = [], 0
-    for key, fid, rtype, model, edid, own in _mine():
+    for key, fid, rtype, model, edid, own in _model_records():
         if not model:
             continue
         n += 1
@@ -106,7 +106,7 @@ def models_check(q=None):
             problems.append('texture%s not found: %s' % ('s' if len(missing) > 1 else '', ', '.join(missing[:3]) + (' …' if len(missing) > 3 else '')))
         # (bounds only where the plugin made them: measured over 769 of the game's own, 17% are far from their mesh's
         # on purpose: all zero (ore veins), the whole range, effect meshes' big boxes)
-        have = _obnd(key, fid) if own and 'effects' not in model.lower() else None
+        have = _model_obnd(key, fid) if own and 'effects' not in model.lower() else None
         if have is not None and (not any(have) or have == [-32768, -32768, -32768, 32767, 32767, 32767]):
             have = None
         want = assets.bounds(data) if have is not None else None

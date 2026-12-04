@@ -1,0 +1,17 @@
+[b]Skyforge 0.11.0-test31[/b]
+
+[b]New[/b]
+[list]
+[*]Render Window: Show by kind (Alt+V), Orthographic (0), Drop the camera (Alt+Z), the sun's shadows outdoors (5).
+[*]Object Window: the kind's own columns (value, weight, damage, armour rating, cost, level), sortable and chosen by right-clicking a header.
+[*]Edit › Keys…: a key of your own for any menu command.
+[*]Gameplay › Camera Paths; the Animations tree can be edited (move up, down, under).
+[*]Cell View › Loaded at top; NavMesh › Hide this navmesh; Preferences: wheel speed, what to load at start.
+[*]World › Check models, with Update bounds.
+[*]Character › Update NPC body tint colours; Export quest dialogue and Quest voice assets for one quest.
+[*]Record a line with the microphone.
+[*]Regions: Obliterate.
+[*]Quest aliases: Ctrl+Shift+R / D / O on the selected ones.
+[/list]
+
+Keep backups of plugins you care about.

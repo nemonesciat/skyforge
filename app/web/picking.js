@@ -122,6 +122,29 @@ async function resetRotation(){
   await editSel(W.sel.length > 1 ? 'Reset rotation ' + W.sel.length : 'Reset rotation', t => ({p: t.p.slice(0, 3).concat([0, 0, 0]), s: t.s || 1}));
 }
 
+// Raise by 3 (the CK's Alt+G: lifts the selection 3 units, out of the floor it was set into) and Resnap to grid (the
+// CK's Shift+K, Alt+K here: Shift+K is Sky and time): each selected thing's place onto the toolbar's grid size and its
+// turn onto its angle step (or the snap-to-reference piece's grid, turned as it is). One Undo each.
+async function raiseBy3(){
+  if (!W.sel.length) return toast('Select what to raise first');
+  await editSel(W.sel.length > 1 ? 'Raise by 3 (' + W.sel.length + ')' : 'Raise by 3', t => ({p: t.p.slice(0, 2).concat([t.p[2] + 3], t.p.slice(3)), s: t.s || 1}));
+}
+async function resnapToGrid(){
+  if (!W.sel.length) return toast('Select what to put on the grid first');
+  const step = SNAPS.gstep > 0 ? SNAPS.gstep : 64, turn = (SNAPS.astep > 0 ? SNAPS.astep : 45) * Math.PI / 180;
+  const fr = W.gizmo && W.gizmo.snapFrame, inv = fr && fr.quaternion.clone().invert();
+  const r4 = v => Math.round(v * 10000) / 10000;
+  await editSel(W.sel.length > 1 ? 'Resnap to grid (' + W.sel.length + ')' : 'Resnap to grid', t => {
+    const v = new T.Vector3(t.p[0], t.p[1], t.p[2]);
+    if (fr) v.sub(fr.origin).applyQuaternion(inv);
+    v.set(Math.round(v.x / step) * step, Math.round(v.y / step) * step, Math.round(v.z / step) * step);
+    if (fr) v.applyQuaternion(fr.quaternion).add(fr.origin);
+    const a = t.p.slice(3).map(x => r4(Math.round(x / turn) * turn));
+    return {p: [r4(v.x), r4(v.y), r4(v.z)].concat(a), s: t.s || 1};
+  });
+  toast('On the ' + step + ' grid' + (fr ? ' of ' + snapRefName() : '') + ', turned to ' + Math.round(turn * 180 / Math.PI) + '° steps');
+}
+
 (() => {
   pickLoad(); pickSave();
   setInterval(ghostTick, 400);
@@ -140,6 +163,8 @@ async function resetRotation(){
     edit.push({label: 'Select enable children', key: 'Ctrl+1', run: selectEnableChildren});
     edit.push({label: 'Select enable parent', run: selectEnableParent});
     edit.push({label: 'Reset rotation', key: 'Alt+R', run: resetRotation});
+    edit.push({label: 'Raise by 3', key: 'Alt+G', run: raiseBy3});
+    edit.push({label: 'Resnap to grid', key: 'Alt+K', run: resnapToGrid});
   }
   const _entries = viewEntries;
   viewEntries = (key, point) => {
@@ -155,13 +180,16 @@ async function resetRotation(){
       }
       if (ts[0].ep) E.push({label: 'Select enable parent', icon: 'layers', group: 'Select', run: selectEnableParent});
       E.push({label: 'Reset rotation', icon: 'turn', group: 'Transform', key: 'Alt+R', run: resetRotation});
+      E.push({label: 'Raise by 3', icon: 'move', group: 'Transform', key: 'Alt+G', run: raiseBy3});
+      E.push({label: 'Resnap to grid', icon: 'grid', group: 'Transform', key: 'Alt+K', run: resnapToGrid});
     }
     E.push({label: 'Picking…', icon: 'lock', group: 'Select', key: '/', run: pickingDialog});
     return E;
   };
   const sheet = typeof KEY_SHEET !== 'undefined' && KEY_SHEET.find(g => g[0] === 'Selecting and moving');
   if (sheet) sheet[1].push(['/', 'Picking: which kinds a click can pick'], ['Ctrl+Shift+H', 'Ghost: see-through, clicks go through (Shift+H back)'],
-    ['Ctrl+1', 'Select the enable children'], ['Alt+R', 'Reset rotation']);
+    ['Ctrl+1', 'Select the enable children'], ['Alt+R', 'Reset rotation'],
+    ['Alt+G', 'Raise by 3'], ['Alt+K', 'Resnap to grid (the toolbar\'s grid and angle)']);
   addEventListener('keydown', e => {
     if (typing(e) || document.querySelector('.dlg-back') || CM.el) return;
     const k = (e.key || '').toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
@@ -170,5 +198,7 @@ async function resetRotation(){
     else if (ctrl && e.shiftKey && !e.altKey && k === 'h') run(ghostSel);
     else if (ctrl && !e.shiftKey && !e.altKey && e.code === 'Digit1') run(selectEnableChildren);
     else if (e.altKey && !ctrl && !e.shiftKey && k === 'r') run(resetRotation);
+    else if (e.altKey && !ctrl && !e.shiftKey && k === 'g') run(raiseBy3);
+    else if (e.altKey && !ctrl && !e.shiftKey && k === 'k') run(resnapToGrid);
   }, true);
 })();

@@ -56,6 +56,8 @@ const MENU_TIPS = {
   'Select enable parent': 'Selects and flies to the thing the selected one turns on and off with.',
   'Hide enable children': 'Hides the things whose enable parent the selection is (Shift+H shows them again).',
   'Reset rotation': 'Sets the selection straight: no turn about any axis (one Undo).',
+  'Raise by 3': 'Lifts the selection 3 units, as the Creation Kit\'s Alt+G: out of a floor it was set into (one Undo).',
+  'Resnap to grid': 'Puts each selected thing on the toolbar\'s grid size and its turn on the angle step (a snap-to-reference piece\'s grid when that\'s on). One Undo.',
   'Pop out into a window of its own': "Moves the panel into a window of its own, which can go on another screen. It keeps working as before; closing the window puts it back.",
   "Pop out this dock's panels as one window": "Every panel in this dock goes into one window of its own, a tab each, instead of a window per panel.",
   'Into a window of its own': "Takes this panel out of the window it shares and gives it a window of its own.",

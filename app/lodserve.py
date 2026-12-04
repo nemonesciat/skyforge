@@ -124,7 +124,112 @@ def plan(srv, wkey):
     for xy, e in borrowed.items():
         edited.setdefault(xy, e)
     return {'own': False, 'world': wkey, 'edid': edid, 'name': gd.name(world) or edid, 'cells': sorted(edited),
-            'edited': edited, 'sw': st['sw'], 'stride': st['stride'], 'levels': st['levels'], 'folder': folder, 'why': why}
+            'edited': edited, 'sw': st['sw'], 'stride': st['stride'], 'levels': st['levels'], 'folder': folder, 'why': why,
+            'trees': tree_plan(srv, world, edid, st['sw'])}
+
+
+# ---------- distant trees (treelod.py) ----------
+
+def _slots(srv):
+    """{plugin name lower: ('full' | 'light', n)} as the game numbers the plugins that are on (File › Load order)."""
+    import loadorder
+    try:
+        lo = srv.LOADOUT if srv.LOADOUT and srv.LOADOUT.kind != 'folders' else None
+        rows = loadorder.read(srv.GD.data_dir, srv.ACTIVE, lo).get('plugins', [])
+    except Exception:
+        return {}
+    out, full, light = {}, 0, 0
+    for r in loadorder.loads_as(rows):
+        if r.get('light'):
+            out[r['name'].lower()] = ('light', light)
+            light += 1
+        else:
+            out[r['name'].lower()] = ('full', full)
+            full += 1
+    return out
+
+
+def tree_plan(srv, world, edid, sw):
+    """The trees a game world's distant tiles must show differently ({'changes', 'unsaved', 'nobillboard', 'off'}):
+    every placed tree the plugin adds, moves or removes, saved or not (read under the server's lock)."""
+    import struct as _st
+    import treelod
+    gd, ed = srv.GD, srv.ED
+    types, where, _tiles = treelod.game_index(gd, edid)
+    if not types:
+        return {'changes': {}, 'unsaved': 0, 'nobillboard': 0, 'off': False, 'none': True}
+    name = (srv.ACTIVE or '').lower()
+    act = next((i for i, n in enumerate(gd.names) if n.lower() == name), None) if name else None
+    cells = list(gd.grid(world).values())
+    pc = gd.world_persistent.get(world)
+    if pc is not None:
+        cells.append(pc)
+    touched = set()
+    if act is not None:
+        for c in cells:
+            for fid, ent in gd.cell_refs.get(c, {}).items():
+                if ent[0] == act:
+                    touched.add(fid)
+    in_world = set(cells)
+    for key in ed.refs:
+        try:
+            fid = gd.from_key(key)
+        except (KeyError, ValueError):
+            continue
+        if gd.ref_cell.get(fid) in in_world:
+            touched.add(fid)
+    unsaved = 0
+    for key, e in ed.new.items():
+        try:
+            base, c = srv._base_fid(e['base']), gd.from_key(e['cell'])
+        except (KeyError, ValueError, TypeError):
+            continue
+        if base in types and c in in_world:
+            unsaved += 1          # (no form ID before Save: the game couldn't match its billboard to it)
+    slots = _slots(srv)
+    changes, nobill, off = {}, 0, False
+    for fid in touched:
+        ent = gd.cell_refs.get(gd.ref_cell.get(fid), {}).get(fid)
+        if not ent or ent[1].tag != 'REFR':
+            continue
+        i, f = gd.ref_fields(ent)
+        if 'NAME' not in f:
+            continue
+        base = gd.to_global(i, _st.unpack_from('<I', f['NAME'])[0])
+        if base not in types:
+            if base in gd.forms and gd.forms[base][1].tag == 'TREE':
+                nobill += 1
+            continue
+        old = where.get(fid)
+        state = ed.refs.get(gd.key(fid))
+        if state is not None:
+            present = not state.get('removed')
+            p_, sc = state.get('p'), state.get('s') or 1.0
+        else:
+            present = not (ent[1].flags & 0x820)
+            d = f.get('DATA')
+            p_ = list(_st.unpack_from('<6f', d)) if d and len(d) >= 24 else None
+            x = f.get('XSCL')
+            sc = _st.unpack_from('<f', x)[0] if x else 1.0
+        new = None
+        if present and p_:
+            if old is not None:
+                uid = old[2][5]
+            else:
+                slot = slots.get(gd.names[fid >> 24].lower())
+                if slot is None:
+                    off = True
+                    continue
+                uid = treelod.runtime_id(fid, slot)
+            # (the turn isn't the tree's rotation: the game's LOD tool gives each billboard an angle of its own so the
+            # far-off trees don't all look alike (measured: trees at rotation 0 have turns from 0 to 6.28). A moved
+            # tree keeps its own; a new one gets an angle worked out from its form ID, the same every time)
+            turn = old[2][3] if old is not None else ((fid * 2654435761) & 0xFFFF) / 65536.0 * 6.283185
+            new = (types[base], p_[0], p_[1], p_[2], turn, sc, uid)
+        if old is None and new is None:
+            continue
+        changes[fid] = (old[2] if old else None, old[0] if old else None, new)
+    return {'changes': changes, 'unsaved': unsaved, 'nobillboard': nobill, 'off': off}
 
 
 def summary(p):
@@ -134,9 +239,36 @@ def summary(p):
     lv = p.get('levels') or lodgen.levels_for(p['stride'])
     job = lodgen.Job(None, p['edid'], p['sw'], p['stride'], lv)
     tiles = job.tiles_for(p['cells']) if p['cells'] else {}
+    tr = p.get('trees') or {}
+    ch = tr.get('changes') or {}
+    notes = []
+    if p['own']:
+        notes.append('Distant trees for a world of your own aren\'t made yet.')
+    if tr.get('unsaved'):
+        notes.append('%d tree%s placed since Save will show far off once saved (they have no form ID yet).' % (
+            tr['unsaved'], '' if tr['unsaved'] == 1 else 's'))
+    if tr.get('nobillboard'):
+        notes.append('%d tree%s of a kind the game has no far-off picture for stay out of the distant trees.' % (
+            tr['nobillboard'], '' if tr['nobillboard'] == 1 else 's'))
+    if tr.get('off'):
+        notes.append('Your plugin isn\'t on in the load order, so its new trees can\'t be numbered as the game will: '
+                     'switch it on in File › Load order and generate again.')
     return {'world': p['world'], 'edid': p['edid'], 'name': p['name'], 'own': p['own'], 'cells': len(p['cells']),
             'levels': lv, 'tiles': sum(len(v) for v in tiles.values()), 'folder': p['folder'], 'why': p['why'],
+            'trees': len(ch), 'tree_tiles': len(_tree_tiles(p)), 'notes': notes,
             'objects': 'Object LOD (buildings and rocks far off) isn\'t made yet.'}
+
+
+def _tree_tiles(p):
+    import treelod
+    tr = p.get('trees') or {}
+    out = set()
+    for _fid, (_old, old_tile, new) in (tr.get('changes') or {}).items():
+        if old_tile is not None:
+            out.add(old_tile)
+        if new is not None:
+            out.add(treelod.tile_of(int(new[1] // 4096), int(new[2] // 4096), p['sw']))
+    return out
 
 
 def _ground(gd, p):
@@ -174,6 +306,19 @@ def _dirty(gd, p):
 
 def generate(gd, p, out_dir, progress=None):
     """Make the files ({path under Data: bytes}); nothing is written here."""
+    files = {}
+    if p['cells']:
+        files.update(_generate_land(gd, p, out_dir, progress))
+    ch = (p.get('trees') or {}).get('changes')
+    if ch:
+        import treelod
+        tiles = treelod.game_index(gd, p['edid'])[2]
+        for (x, y), (groups, tail) in treelod.rebuild(tiles, p['sw'], ch).items():
+            files[treelod.btt_path(p['edid'], x, y)] = treelod.write_btt(groups, tail)
+    return files
+
+
+def _generate_land(gd, p, out_dir, progress=None):
     ground = _ground(gd, p)
     if p['own']:
         job = lodgen.Job(ground, p['edid'], p['sw'], p['stride'], progress=progress)
@@ -230,8 +375,8 @@ def run(srv, body):
         return summary(p)
     if not p['folder']:
         return {'error': p['why']}
-    if not p['cells']:
-        return {'error': 'You haven\'t changed any ground in %s: its distant land is the game\'s own.' % p['edid']}
+    if not p['cells'] and not (p.get('trees') or {}).get('changes'):
+        return {'error': 'You haven\'t changed any ground or trees in %s: its distant land is the game\'s own.' % p['edid']}
     if not _JOB.acquire(blocking=False):
         return {'error': 'Distant land is already being made.'}
     t = time.time()
@@ -246,8 +391,8 @@ def run(srv, body):
         PROGRESS.update(busy=False)
         _JOB.release()
     tiles = sum(1 for k in files if k.endswith('.btr'))
-    return dict(got, world=p['world'], edid=p['edid'], tiles=tiles, folder=p['folder'], seconds=round(time.time() - t, 1),
-                own=p['own'])
+    return dict(got, world=p['world'], edid=p['edid'], tiles=tiles, tree_tiles=sum(1 for k in files if k.endswith('.btt')),
+                folder=p['folder'], seconds=round(time.time() - t, 1), own=p['own'])
 
 
 def made_for(out_dir, edid):

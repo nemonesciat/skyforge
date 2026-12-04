@@ -63,3 +63,18 @@ plants, the way the game has them there:
 
 **Area**: **Brush** (drag over the ground), or click for the **Cell**, the **3 x 3** or the **5 x 5** cells round
 the click. **How thick**: 1 is as thick as the game has it. Each is one Undo, and what it placed is left selected.
+
+## Distant land and trees (World › Generate LOD)
+
+Outside, **World › Generate LOD** makes what the game shows far off, for the world you're in:
+
+- **Land**: for a world of your own, all of it; for one of the game's, only the tiles over ground you changed.
+- **Trees**: for one of the game's worlds, the distant-tree tiles over trees you added, moved or removed. Each tile
+  starts from the game's own, so its other trees stay exactly as they were.
+  - Trees placed since your last Save show far off once you've saved (they get their form IDs then).
+  - Only kinds of tree the game has a far-off picture for can be drawn.
+  - Your plugin must be switched on in **File › Load order**, so its trees are numbered as the game will.
+    Generate again if you change your load order.
+
+The files go beside your plugin as loose files. Files Skyforge didn't make are never written over. Distant trees for
+a world of your own, and distant objects (buildings, rocks), aren't made yet.

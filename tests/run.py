@@ -54,6 +54,7 @@ from group2_tests import *         # noqa: E402,F401,F403  (CK parity: record wi
 from view_tests import *           # noqa: E402,F401,F403  (CK parity: the View menu)
 from navkeys_tests import *        # noqa: E402,F401,F403  (CK parity: the NavMesh menu and keys)
 from ckreports_tests import *      # noqa: E402,F401,F403  (CK parity: Character and Gameplay reports)
+from treelod_tests import *        # noqa: E402,F401,F403  (distant trees)
 
 GD = None
 

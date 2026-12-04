@@ -1,0 +1,21 @@
+[b]Skyforge 0.11.0-test28[/b]
+
+[b]New[/b]
+[list]
+[*]Object Palette (View › Object Palette, Shift+O), as the Creation Kit's: lists of records to place with some variety; Ctrl+Alt+click places one at random.
+[*]A light's radius, brightness and beam width: drag the gold handle on the selected light's ring (Ctrl for brightness, Alt for beam width), or right-click › Light radius / intensity / FOV.
+[*]Selecting as in the Creation Kit: Picking (/), Ghost (Ctrl+Shift+H), enable children and parent, Reset rotation (Alt+R), Raise by 3 (Alt+G), Resnap to grid (Alt+K).
+[*]Create refs at drop target (Preferences): Duplicate puts the copies under the mouse; pasted things sit on the surface by their underside.
+[*]Second Object Window (View menu).
+[*]Delete a master's record: marked deleted in your plugin, asked first when it's still used; Undelete brings it back.
+[*]Pop-out windows hold several panels as tabs.
+[*]Changes panel: select several rows (drag, Ctrl or Shift+click) and take them back at once.
+[*]More record fields: message buttons, response idles and reset hours, models on projectiles, explosions and hazards, counter effects, a placed thing's emittance, multibound and attach ref.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]A browser without WebGL no longer stops the whole page loading; the view says how to turn WebGL on.
+[/list]
+
+Keep backups of plugins you care about.

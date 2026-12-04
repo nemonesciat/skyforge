@@ -1640,6 +1640,8 @@ class Handler(BaseHTTPRequestHandler):
                             return self.send(ckreports.voice_totals(sc))
                         if u.path == '/api/ck/idles':
                             return self.send(ckreports.idle_tree())
+                        if u.path == '/api/ck/camerapaths':
+                            return self.send(ckreports.camera_tree())
                         if u.path in ('/api/ck/relationships', '/api/ck/scenescripts'):
                             data, fname = (ckreports.relationships_csv(sc) if u.path == '/api/ck/relationships'
                                            else ckreports.scene_scripts(sc, q.get('quest') or None))

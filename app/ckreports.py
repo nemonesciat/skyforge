@@ -190,6 +190,31 @@ def _scene_quest(fid, i, rec):
     return S.GD.to_global(i, v) if v else 0
 
 
+def camera_tree():
+    """Gameplay › Camera Paths, as the CK's window: every camera path (CPTH) with its parent and previous sibling
+    (ANAM), its shots (SNAM) and conditions; unsaved changes to ANAM laid over. (193 in the game, 8 at the top.)"""
+    out = []
+    for fid, (i, rec) in S.GD.forms.items():
+        if rec.tag != 'CPTH':
+            continue
+        subs = list(_subs(i, rec))
+        f = dict(subs)
+        an = f.get('ANAM') or b''
+        par, prev = struct.unpack_from('<II', an) if len(an) >= 8 else (0, 0)
+        g = lambda v: S.GD.key(S.GD.to_global(i, v)) if v else ''
+        key = S.GD.key(fid)
+        row = {'key': key, 'edid': S.GD.edid(fid), 'parent': g(par), 'prev': g(prev), 'event': '',
+               'shots': sum(len(b) // 4 for t, b in subs if t == 'SNAM'), 'conds': sum(1 for t, _b in subs if t == 'CTDA'),
+               'plugin': S.GD.names[i]}
+        ch = (S.ED.records.get('%' + key) or {}) if S.ED else {}
+        for path, col in (('ANAM.parent', 'parent'), ('ANAM.previous', 'prev')):
+            if path in ch:
+                v = ch[path]
+                row[col] = (v or [''])[0] if isinstance(v, list) else v or ''
+        out.append(row)
+    return {'idles': out, 'actions': {}}
+
+
 def idle_tree():
     """Gameplay › Animations: every idle (IDLE) with its parent and previous sibling (ANAM), event and flags, for the
     tree the CK's Idle Animations window shows: the actions (AACT) at the top (a root idle's parent is its action: 65

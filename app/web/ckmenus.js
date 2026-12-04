@@ -169,106 +169,131 @@ async function ckmCompile(){
 }
 function ckmValidate(){ openPanel('health'); if (typeof hltDraw === 'function') hltDraw(); toast('Health check: every loaded plugin checked as the game reads it', 'info'); }
 
-// ---------- Animations: the idle tree ----------
-const IDL = {data: null, open: new Set(), q: ''};
-const idlBox = document.createElement('div');
-idlBox.className = 'idl-pane';
-idlBox.innerHTML = `<div class="idl-bar"><input class="dlg-in" placeholder="Filter by editor ID or event" spellcheck="false"></div><div class="idl-tree"></div>`;
-panel('idles', 'Animations', 'person', idlBox, [['refresh', 'Read again', () => { IDL.data = null; idlDraw(); }]]);
-idlBox.querySelector('input').oninput = e => { IDL.q = e.target.value.toLowerCase(); idlDraw(); };
-async function idlDraw(){
-  const tree = idlBox.querySelector('.idl-tree');
-  if (!IDL.data){
-    tree.innerHTML = '<div class="empty-note">Reading the idles…</div>';
-    const d = await get('/api/ck/idles').catch(e => ({error: e.message}));
-    if (d.error){ tree.innerHTML = `<div class="empty-note">${esc(d.error)}</div>`; return; }
-    // (children in the game's order: each names the one before it (ANAM previous))
-    const by = new Map(d.idles.map(x => [x.key, x])), kids = new Map();
-    // (the top: the actions (AACT) root idles hang under, by name, then those under no action)
-    const acts = Object.entries(d.actions || {}).sort((a, b) => a[1].localeCompare(b[1]))
-      .map(([key, edid]) => ({key, edid, event: '', action: true, conds: 0, plugin: 'action'}));
-    for (const x of d.idles){
-      const p = by.has(x.parent) ? x.parent : x.parent && (d.actions || {})[x.parent] ? x.parent : '~none';
-      if (!kids.has(p)) kids.set(p, []); kids.get(p).push(x);
+// ---------- the CK's tree windows: Animations (idles under their actions) and Camera Paths ----------
+// One maker for both: a tree from parent + previous sibling (ANAM), filtered, folded, a row opens its record, and
+// right-click › Move up / Move down / Move under… rewrites the links round the old and new places as one Undo (the
+// toolbar's Group), as the CK's Idle Animations and Camera Paths windows let you drag them.
+function ckTree(o){
+  const T = {data: null, open: new Set(), q: ''};
+  const box = document.createElement('div');
+  box.className = 'idl-pane';
+  box.innerHTML = `<div class="idl-bar"><input class="dlg-in" placeholder="${esc(o.filter)}" spellcheck="false"></div><div class="idl-tree"></div>`;
+  panel(o.id, o.title, o.icon, box, [['refresh', 'Read again', () => { T.data = null; draw(); }]]);
+  box.querySelector('input').oninput = e => { T.q = e.target.value.toLowerCase(); draw(); };
+  const siblings = x => (T.data.kids.get(x._p) || []).filter(y => !y.action);
+  async function draw(){
+    const tree = box.querySelector('.idl-tree');
+    if (!T.data){
+      tree.innerHTML = `<div class="empty-note">${esc(o.reading)}</div>`;
+      const d = await get(o.url).catch(e => ({error: e.message}));
+      if (d.error){ tree.innerHTML = `<div class="empty-note">${esc(d.error)}</div>`; return; }
+      // (children in the game's order: each names the one before it (ANAM previous))
+      const by = new Map(d.idles.map(x => [x.key, x])), kids = new Map();
+      // (the top: the actions (AACT) root idles hang under, by name, then those under none)
+      const acts = Object.entries(d.actions || {}).sort((a, b) => a[1].localeCompare(b[1]))
+        .map(([key, edid]) => ({key, edid, event: '', action: true, conds: 0, plugin: 'action'}));
+      const hasActs = acts.length > 0;
+      for (const x of d.idles){
+        const p = by.has(x.parent) ? x.parent : x.parent && (d.actions || {})[x.parent] ? x.parent : hasActs ? '~none' : '';
+        x._p = p;
+        if (!kids.has(p)) kids.set(p, []); kids.get(p).push(x);
+      }
+      if (hasActs){
+        const none = {key: '~none', edid: o.none, event: '', action: true, conds: 0, plugin: ''};
+        kids.set('', acts.concat(kids.has('~none') ? [none] : []));
+      }
+      for (const [p, list] of kids){
+        if (p === '' && hasActs) continue;
+        const after = new Map(list.map(x => [x.prev, x])), out = [], seen = new Set();
+        let cur = list.find(x => !x.prev || !list.some(y => y.key === x.prev));
+        while (cur && !seen.has(cur.key)){ out.push(cur); seen.add(cur.key); cur = after.get(cur.key); }
+        for (const x of list) if (!seen.has(x.key)) out.push(x);
+        kids.set(p, out);
+      }
+      T.data = {by, kids, n: d.idles.length};
     }
-    const none = {key: '~none', edid: 'Under no action', event: '', action: true, conds: 0, plugin: ''};
-    kids.set('', acts.concat(kids.has('~none') ? [none] : []));
-    for (const [p, list] of kids){
-      const after = new Map(list.map(x => [x.prev, x])), out = [], seen = new Set();
-      if (p === '') continue;
-      let cur = list.find(x => !x.prev || !list.some(y => y.key === x.prev));
-      while (cur && !seen.has(cur.key)){ out.push(cur); seen.add(cur.key); cur = after.get(cur.key); }
-      for (const x of list) if (!seen.has(x.key)) out.push(x);
-      kids.set(p, out);
-    }
-    IDL.data = {by, kids, n: d.idles.length};
-  }
-  const {kids} = IDL.data, q = IDL.q;
-  const tree2 = idlBox.querySelector('.idl-tree');
-  const hit = x => !q || x.edid.toLowerCase().includes(q) || x.event.toLowerCase().includes(q);
-  const under = new Map();
-  const any = x => { if (under.has(x.key)) return under.get(x.key); under.set(x.key, false); const v = hit(x) || (kids.get(x.key) || []).some(any); under.set(x.key, v); return v; };
-  const row = (x, depth) => {
-    const ch = kids.get(x.key) || [], open = IDL.open.has(x.key) || (q && ch.some(any));
-    if (q && !any(x)) return '';
-    return `<div class="idl-r${hit(x) && q ? ' hit' : ''}${x.action ? ' act' : ''}" style="padding-left:${6 + depth * 14}px" data-k="${esc(x.key)}" title="${esc(x.edid + (x.event ? ' · event ' + x.event : '') + (x.conds ? ' · ' + x.conds + ' condition' + (x.conds === 1 ? '' : 's') : '') + ' · ' + x.plugin)}">` +
-      `${ch.length ? `<button class="ib idl-f" data-f="${esc(x.key)}">${icon(open ? 'down' : 'chev')}</button>` : '<span class="idl-sp"></span>'}` +
-      `<span class="idl-n">${esc(x.edid || x.key)}</span><em>${esc(x.event)}</em></div>` + (open ? ch.map(c => row(c, depth + 1)).join('') : '');
-  };
-  tree2.innerHTML = (kids.get('') || []).map(x => row(x, 0)).join('') || '<div class="empty-note">No idles.</div>';
-  for (const b of tree2.querySelectorAll('[data-f]')) b.onclick = e => { e.stopPropagation(); const k = b.dataset.f; IDL.open.has(k) ? IDL.open.delete(k) : IDL.open.add(k); idlDraw(); };
-  for (const r of tree2.querySelectorAll('.idl-r')){
-    r.onclick = () => r.dataset.k === '~none' ? null : ckmOpenRecord(r.dataset.k);
-    r.oncontextmenu = e => {
-      const x = IDL.data.by.get(r.dataset.k); if (!x) return;
-      e.preventDefault();
-      cmShow(e, [
-        {label: 'Open the record', icon: 'record', quick: true, run: () => ckmOpenRecord(x.key)},
-        {label: 'Move up', icon: 'chev', group: 'Move', run: () => idlMove(x, -1)},
-        {label: 'Move down', icon: 'down', group: 'Move', run: () => idlMove(x, 1)},
-        {label: 'Move under…', icon: 'layers', group: 'Move', tip: 'Another idle, or an action (AACT), becomes its parent: it goes last among that one\'s', run: () => idlMoveUnder(x, r)},
-      ]);
+    const {kids} = T.data, q = T.q;
+    const hit = x => !q || x.edid.toLowerCase().includes(q) || (x.event || '').toLowerCase().includes(q);
+    const under = new Map();
+    const any = x => { if (under.has(x.key)) return under.get(x.key); under.set(x.key, false); const v = hit(x) || (kids.get(x.key) || []).some(any); under.set(x.key, v); return v; };
+    const row = (x, depth) => {
+      const ch = kids.get(x.key) || [], open = T.open.has(x.key) || (q && ch.some(any));
+      if (q && !any(x)) return '';
+      return `<div class="idl-r${hit(x) && q ? ' hit' : ''}${x.action ? ' act' : ''}" style="padding-left:${6 + depth * 14}px" data-k="${esc(x.key)}" title="${esc(o.tip(x))}">` +
+        `${ch.length ? `<button class="ib idl-f" data-f="${esc(x.key)}">${icon(open ? 'down' : 'chev')}</button>` : '<span class="idl-sp"></span>'}` +
+        `<span class="idl-n">${esc(x.edid || x.key)}</span><em>${esc(o.note(x))}</em></div>` + (open ? ch.map(c => row(c, depth + 1)).join('') : '');
     };
-  }
-}
-// (the tree edited as the CK's Idle Animations window does: an idle's place is its parent and the sibling before it
-// (ANAM). Moving one rewrites the links round its old and new places: up to three idles, one Undo (the toolbar's Group))
-function idlSiblings(x){ return (IDL.data.kids.get(x.parent) || []).filter(y => !y.action); }
-async function idlEdit(sets, label){
-  const mine = !(S.edits && S.edits.group);
-  if (mine) await post('/api/group', {on: true, name: label});
-  try {
-    for (const [key, set] of sets){
-      const r = await post('/api/record/edit', {key, set});
-      if (r.error) throw new Error(r.error);
+    tree.innerHTML = (kids.get('') || []).map(x => row(x, 0)).join('') || `<div class="empty-note">${esc(o.empty)}</div>`;
+    for (const bt of tree.querySelectorAll('[data-f]')) bt.onclick = e => { e.stopPropagation(); const k = bt.dataset.f; T.open.has(k) ? T.open.delete(k) : T.open.add(k); draw(); };
+    for (const r of tree.querySelectorAll('.idl-r')){
+      r.onclick = () => r.dataset.k === '~none' ? null : ckmOpenRecord(r.dataset.k);
+      r.oncontextmenu = e => {
+        const x = T.data.by.get(r.dataset.k); if (!x) return;
+        e.preventDefault();
+        cmShow(e, [
+          {label: 'Open the record', icon: 'record', quick: true, run: () => ckmOpenRecord(x.key)},
+          {label: 'Move up', icon: 'chev', group: 'Move', run: () => move(x, -1)},
+          {label: 'Move down', icon: 'down', group: 'Move', run: () => move(x, 1)},
+          {label: 'Move under…', icon: 'layers', group: 'Move', tip: o.underTip, run: () => moveUnder(x, r)},
+          {label: 'To the top level', icon: 'order', group: 'Move', disabled: !x.parent, run: () => moveTo(x, '')},
+        ]);
+      };
     }
-  } finally {
-    if (mine){ const r = await post('/api/group', {on: false}); if (r.edits) showEdits(r.edits); }
   }
-  IDL.data = null; await idlDraw();
+  async function edit(sets, label){
+    const mine = !(S.edits && S.edits.group);
+    if (mine) await post('/api/group', {on: true, name: label});
+    try {
+      for (const [key, set] of sets){
+        const r = await post('/api/record/edit', {key, set});
+        if (r.error) throw new Error(r.error);
+      }
+    } finally {
+      if (mine){ const r = await post('/api/group', {on: false}); if (r.edits) showEdits(r.edits); }
+    }
+    T.data = null; await draw();
+  }
+  async function move(x, d){
+    const sib = siblings(x), i = sib.findIndex(y => y.key === x.key), j = i + d;
+    if (i < 0 || j < 0 || j >= sib.length) return toast(d < 0 ? 'It\'s first already' : 'It\'s last already');
+    const order = sib.map(y => y.key);
+    [order[i], order[j]] = [order[j], order[i]];
+    const sets = [];
+    order.forEach((k, n) => { const want = n ? order[n - 1] : ''; const y = T.data.by.get(k); if ((y.prev || '') !== want) sets.push([k, {'ANAM.previous': want}]); });
+    await edit(sets, 'Move ' + (x.edid || x.key) + (d < 0 ? ' up' : ' down'));
+  }
+  async function moveTo(x, to){
+    for (let p = to; p; p = (T.data.by.get(p) || {}).parent) if (p === x.key) return fail('Not under one of its own children');
+    const after = siblings(x).find(y => y.prev === x.key);
+    const there = (T.data.kids.get(to) || []).filter(y => !y.action && y.key !== x.key);
+    const sets = [];
+    if (after) sets.push([after.key, {'ANAM.previous': x.prev || ''}]);          // (the gap it leaves closed)
+    sets.push([x.key, {'ANAM.parent': to, 'ANAM.previous': there.length ? there[there.length - 1].key : ''}]);
+    if (to) T.open.add(to);
+    await edit(sets, 'Move ' + (x.edid || x.key) + (to ? ' under ' + ((T.data.by.get(to) || {}).edid || to) : ' to the top level'));
+  }
+  async function moveUnder(x, anchor){
+    const to = await pickRecord(anchor, o.parentKinds, 'Move ' + (x.edid || x.key) + ' under');
+    if (!to || to === x.key) return;
+    return moveTo(x, to);
+  }
+  return {T, draw, open: () => { openPanel(o.id); draw(); }, siblings, move, moveTo};
 }
-async function idlMove(x, d){
-  const sib = idlSiblings(x), i = sib.findIndex(y => y.key === x.key), j = i + d;
-  if (i < 0 || j < 0 || j >= sib.length) return toast(d < 0 ? 'It\'s first already' : 'It\'s last already');
-  const order = sib.map(y => y.key);
-  [order[i], order[j]] = [order[j], order[i]];
-  const sets = [];
-  order.forEach((k, n) => { const want = n ? order[n - 1] : ''; const y = IDL.data.by.get(k); if ((y.prev || '') !== want) sets.push([k, {'ANAM.previous': want}]); });
-  await idlEdit(sets, 'Move ' + (x.edid || x.key) + (d < 0 ? ' up' : ' down'));
-}
-async function idlMoveUnder(x, anchor){
-  const to = await pickRecord(anchor, ['IDLE', 'AACT'], 'Move ' + (x.edid || x.key) + ' under');
-  if (!to || to === x.key) return;
-  for (let p = to; p; p = (IDL.data.by.get(p) || {}).parent) if (p === x.key) return fail('Not under one of its own children');
-  const old = idlSiblings(x), after = old.find(y => y.prev === x.key);
-  const there = (IDL.data.kids.get(to) || []).filter(y => !y.action && y.key !== x.key);
-  const sets = [];
-  if (after) sets.push([after.key, {'ANAM.previous': x.prev || ''}]);          // (the gap it leaves closed)
-  sets.push([x.key, {'ANAM.parent': to, 'ANAM.previous': there.length ? there[there.length - 1].key : ''}]);
-  IDL.open.add(to);
-  await idlEdit(sets, 'Move ' + (x.edid || x.key) + ' under ' + ((IDL.data.by.get(to) || {}).edid || to));
-}
-function idlOpen(){ openPanel('idles'); idlDraw(); }
+const IDLT = ckTree({id: 'idles', title: 'Animations', icon: 'person', url: '/api/ck/idles', filter: 'Filter by editor ID or event',
+  reading: 'Reading the idles…', empty: 'No idles.', none: 'Under no action', parentKinds: ['IDLE', 'AACT'],
+  underTip: 'Another idle, or an action (AACT), becomes its parent: it goes last among that one\'s',
+  tip: x => x.edid + (x.event ? ' · event ' + x.event : '') + (x.conds ? ' · ' + x.conds + ' condition' + (x.conds === 1 ? '' : 's') : '') + ' · ' + x.plugin,
+  note: x => x.event || ''});
+const IDL = IDLT.T, idlDraw = IDLT.draw;
+const idlSiblings = IDLT.siblings, idlMove = IDLT.move;
+async function idlMoveUnder(x, anchor){ const to = await pickRecord(anchor, ['IDLE', 'AACT'], 'Move ' + (x.edid || x.key) + ' under'); if (to && to !== x.key) return IDLT.moveTo(x, to); }
+function idlOpen(){ IDLT.open(); }
+const CAMT = ckTree({id: 'camerapaths', title: 'Camera Paths', icon: 'eye', url: '/api/ck/camerapaths', filter: 'Filter by editor ID',
+  reading: 'Reading the camera paths…', empty: 'No camera paths.', none: '', parentKinds: ['CPTH'],
+  underTip: 'Another camera path becomes its parent: it goes last among that one\'s',
+  tip: x => x.edid + ' · ' + x.shots + ' shot' + (x.shots === 1 ? '' : 's') + (x.conds ? ' · ' + x.conds + ' condition' + (x.conds === 1 ? '' : 's') : '') + ' · ' + x.plugin,
+  note: x => x.shots ? x.shots + ' shot' + (x.shots === 1 ? '' : 's') : ''});
+function camOpen(){ CAMT.open(); }
 
 // (Update NPC Body Tint Colors: every character of the plugin given the body tint its face's skin layer makes, as
 // the game's own have it; one Undo. faceserve.body_tints)
@@ -292,6 +317,7 @@ async function ckmBodyTints(){
     {label: 'Compile Papyrus scripts…', run: ckmCompile},
     {label: 'Validate forms', run: ckmValidate},
     {label: 'Animations', run: idlOpen},
+    {label: 'Camera Paths', run: camOpen},
     {label: 'Update NPC body tint colours', run: ckmBodyTints},
   ]);
   const css = document.createElement('style');

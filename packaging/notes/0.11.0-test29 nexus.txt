@@ -1,0 +1,16 @@
+[b]Skyforge 0.11.0-test29[/b]
+
+[b]Fixed[/b]
+[list]
+[*]Under Wine (Linux), Skyforge thought it had been started from Mod Organizer 2: File › Data greyed out the Data folders buttons and the Path box, and only the base game loaded.
+[*]A page left open in a browser tab now says "Skyforge has closed" after Quit.
+[/list]
+
+[b]New[/b]
+[list]
+[*]Alternate textures under every Model field (the Creation Kit's Model Data window).
+[*]Patrol data on placed idle markers, furniture and statics.
+[*]Race body data, and a Movement tab with the race's default movements.
+[/list]
+
+Keep backups of plugins you care about.

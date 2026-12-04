@@ -58,6 +58,7 @@ const FIELD_HELP = {
   'DATA.cost': 'The base magicka cost of the effect, before size, duration and skill.',
   'DATA.archetype': 'What the effect does: change a value, summon, light, invisibility, a script…',
   'MGEF:DATA.skill': 'The school of magic it belongs to.',
+  'MGEF:ESCE': 'Counter effects: effects that cancel this one. An effect listed here ends it when it lands on the same target (the CK\'s Counter Effects).',
   'DATA.level': 'The lowest skill level to make it with (spell tomes and enchanting).',
   CTDA: 'Conditions: it applies only while every one of these holds (OR joins a condition to the next).',
   SNDD: 'Sounds of the effect: as it is drawn, charged, cast, while it lasts, on hit.',

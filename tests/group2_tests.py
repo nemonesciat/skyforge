@@ -656,3 +656,32 @@ def test_message_buttons():
     finally:
         for p in g2.plugins:
             p.close()
+
+
+def test_magic_effect_counter_effects():
+    """Counter effects (ESCE after DATA, their count in DATA's u16 at 20): two added to a game effect, saved, read
+    back in order with the count; taken away again leaves none and a count of 0."""
+    import struct
+    import espwrite
+    import gamedata
+    import schema
+    server, g, out = _server()
+    fx = _key(g, 'MGEF', 'FireDamageFFAimed')
+    a, b = _key(g, 'MGEF', 'FrostDamageFFAimed'), _key(g, 'MGEF', 'ShockDamageFFAimed')
+    server.record_edit({'key': fx, 'set': {'ESCE': [a, b]}})
+    espwrite.Writer(g, server.ED, 'Counter.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Counter.esp')])
+    try:
+        f = g2.from_key(fx)
+        i, rec = g2.forms[f]
+        fs = list(__import__('tes4').iter_subrecords(g2.plugins[i].data(rec)))
+        tags = [t for t, _b in fs]
+        assert tags[tags.index('DATA') + 1] == 'ESCE', tags
+        got = [g2.key(g2.to_global(i, struct.unpack('<I', x)[0])) for t, x in fs if t == 'ESCE']
+        assert got == [a, b], got
+        assert struct.unpack_from('<H', dict(fs)['DATA'], 20)[0] == 2
+        back = schema.apply('MGEF', fs, {'ESCE': []}, lambda k: 0, lambda t: b'')
+        assert 'ESCE' not in [t for t, _b in back] and struct.unpack_from('<H', dict(back)['DATA'], 20)[0] == 0
+    finally:
+        for p in g2.plugins:
+            p.close()

@@ -17,7 +17,7 @@ const ITEM_TYPES = ['WEAP', 'ARMO', 'AMMO', 'MISC', 'ALCH', 'INGR', 'BOOK', 'KEY
 const FIELD_TYPES = {
   '*': {KWDA: ['KYWD'], CNTO: ITEM_TYPES, SPLO: ['SPEL', 'SHOU', 'LVSP'], PRKR: ['PERK'], PKID: ['PACK'], EITM: ['ENCH'],
         ETYP: ['EQUP'], SNAM: ['FACT'], INAM: ['LVLI'], TPLT: ['NPC_', 'LVLN'], CNAM: ['CLAS']},
-  MGEF: {'DATA.light': ['LIGH'], 'DATA.enchshader': ['EFSH'], 'DATA.hitshader': ['EFSH'], 'DATA.impact': ['IPDS'], 'DATA.dualart': ['DUAL'],
+  MGEF: {ESCE: ['MGEF'], 'DATA.light': ['LIGH'], 'DATA.enchshader': ['EFSH'], 'DATA.hitshader': ['EFSH'], 'DATA.impact': ['IPDS'], 'DATA.dualart': ['DUAL'],
          'DATA.enchart': ['ARTO'], 'DATA.castart': ['ARTO'], 'DATA.hitart': ['ARTO'], 'DATA.hitvisuals': ['RFCT'], 'DATA.enchvisuals': ['RFCT'],
          'DATA.imad': ['IMAD'], 'DATA.projectile': ['PROJ'], 'DATA.explosion': ['EXPL'], 'DATA.ability': ['SPEL'], 'DATA.perk': ['PERK']},
   PROJ: {'DATA.light': ['LIGH'], 'DATA.muzzlelight': ['LIGH'], 'DATA.explosion': ['EXPL'], 'DATA.sound': ['SNDR'], 'DATA.countdown': ['SNDR'],

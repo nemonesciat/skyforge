@@ -181,7 +181,7 @@ ORDER = {
     'RACE': ('EDID FULL DESC SPCT SPLO WNAM BOD2 KSIZ KWDA DATA MNAM ANAM MODT FNAM MTNM VTCK DNAM HCLF TINL PNAM UNAM '
              'ATKR ATKD ATKE NAM1').split(),
     # (the rest: as every record of the type in the game's plugins has them, worked out field by field)
-    'MGEF': 'EDID VMAD FULL MDOB KSIZ KWDA DATA SNDD DNAM CTDA'.split(),
+    'MGEF': 'EDID VMAD FULL MDOB KSIZ KWDA DATA ESCE SNDD DNAM CTDA'.split(),
     'COBJ': 'EDID COCT CNTO COED CTDA CIS1 CIS2 CNAM BNAM NAM1'.split(),
     'DIAL': 'EDID FULL PNAM BNAM QNAM DATA SNAM TIFC'.split(),
     'DLBR': 'EDID QNAM TNAM DNAM SNAM'.split(),
@@ -2402,7 +2402,7 @@ LIST_COUNT ={'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SP
 COED_LISTS = ('LVLO', 'CNTO')      # (lists whose entries may carry a COED (extra data) right after them)
 LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8, 'XNAM': 12, ('SHOU', 'SNAM'): 12, ('IPDS', 'PNAM'): 8}   # (by type where it differs)
 ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL', 'TCLT', 'TNAM')
-ONE_EACH_IN = {('LTEX', 'GNAM'), ('CPTH', 'SNAM'), ('HDPT', 'HNAM'), ('DLVW', 'BNAM')}     # (one form ID a field in these types only)
+ONE_EACH_IN = {('LTEX', 'GNAM'), ('CPTH', 'SNAM'), ('HDPT', 'HNAM'), ('DLVW', 'BNAM'), ('MGEF', 'ESCE')}     # (one form ID a field in these types only)
 PACKED = {('EQUP', 'PNAM'), ('MUSC', 'TNAM')}     # (…but packed into one field in these types)     # (fids lists held one form ID a field, not packed into one)
 
 
@@ -3553,6 +3553,12 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
             n = len(rows)
             block = ([(count_tag, struct.pack('<B' if count_tag == 'LLCT' else '<I', n))] if n and count_tag else []) + new
             fields[at:at] = block
+    if rtype == 'MGEF' and 'ESCE' in changes:           # (counter effects: their count in DATA, u16 at 20, as xEdit reads it)
+        for n, (t, b) in enumerate(fields):
+            if t == 'DATA' and len(b) >= 22:
+                b = bytearray(b)
+                struct.pack_into('<H', b, 20, sum(1 for x, _y in fields if x == 'ESCE'))
+                fields[n] = ('DATA', bytes(b))
     if rtype == 'SMQN' and 'DNAM.qflags' in changes:     # (quests to run: MNAM there exactly when its flag is on)
         some = int(changes['DNAM.qflags']) & 0x4
         has = any(t == 'MNAM' for t, _b in fields)
@@ -3820,3 +3826,7 @@ if 'FURN' in SHOW:
 
 # (a magic effect's sounds, as the CK's Magic Effect window lists them; CK parity, 3 Dec 2026)
 _add_fields('MGEF', [('SNDD', 'Sounds', 'mgefsounds')])
+
+# (a magic effect's counter effects: ESCE, one effect a field after DATA, their count in DATA; CK parity, 4 Dec 2026.
+# None of the game's 2,189 effects has any, but the CK's window offers them and the game reads them)
+SHOW['MGEF'].append(('ESCE', 'Counter effects', 'fids'))

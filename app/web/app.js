@@ -1034,19 +1034,24 @@ async function saveAs(){
 
 // ---------- open a place by name (Ctrl+K) ----------
 async function gotoPlace(){
-  const all = S.cells.length ? S.cells : await get('/api/cells');
+  // (the dialog opens at once, its box taking what's typed; the list fills in when the places arrive: the audit's L3,
+  // "Breezehome" typed straight after Ctrl+K came out as an empty box while the list loaded)
+  let all = S.cells && S.cells.length ? S.cells : null;
   const box = document.createElement('div');
   box.innerHTML = `<input class="dlg-in" placeholder="Type a place's name or editor ID" style="width:100%"><div class="list" style="max-height:320px;margin-top:8px"></div>`;
   const inp = box.querySelector('input'), list = box.querySelector('.list');
   let hits = [];
   const draw = () => {
+    if (!all){ list.innerHTML = '<div class="empty-note">Loading places…</div>'; return; }
     const q = inp.value.toLowerCase();
     hits = all.filter(c => !q || (c.edid + ' ' + c.name).toLowerCase().includes(q)).slice(0, 60);
     list.innerHTML = '<table>' + hits.map((c, i) => `<tr class="row${i ? '' : ' on'}" data-id="${esc(c.id)}"><td>${esc(c.name || c.edid || '(wilderness)')}</td><td class="mono">${esc(c.edid)}</td></tr>`).join('') + '</table>';
     for (const tr of list.querySelectorAll('tr.row')) tr.onclick = () => { document.querySelector('.dlg-back .primary').click(); openCellView(tr.dataset.id); };
   };
   inp.oninput = draw;
-  const go = await dialog({title: 'Open a place', body: box, width: 520, buttons: [['Cancel', null], ['Open', () => hits[0] && hits[0].id, true]], onOpen: draw});
+  if (!all) get('/api/cells').then(c => { all = c; if (box.isConnected) draw(); }).catch(fail);
+  const go = await dialog({title: 'Open a place', body: box, width: 520, buttons: [['Cancel', null], ['Open', () => hits[0] && hits[0].id, true]],
+    onOpen: () => { draw(); inp.focus(); }});
   if (go) openCellView(go);
 }
 

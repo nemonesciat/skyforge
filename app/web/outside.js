@@ -46,14 +46,39 @@ async function goOutside(worldKey, at){
   W.cam.position.set(p[0], p[1], (p[2] !== undefined && p[2] !== null ? p[2] : 0) + 160);
   W.yaw = Math.PI / 2 - (at.facing ? p[5] || 0 : 0); W.pitch = -0.12;
   OUT.settle = p[2] === undefined || p[2] === null;
+  OUT.clear = {until: performance.now() + 8000, at: W.cam.position.clone()};     // (lifted above what stands there)
   clearInterval(OUT.timer);
   OUT.timer = setInterval(outsideTick, 250);
   outsideTick();
 }
 
 function camCell(){ return [Math.floor(W.cam.position.x / CELL), Math.floor(W.cam.position.y / CELL)]; }
+// (the audit's L4: a cell opened with the camera inside a thatched roof. While the opened spot's things arrive, the
+// camera is lifted above anything over it, until it's moved or for 6 s; only ever up)
+function outsideClear(){
+  const c = OUT.clear;
+  if (!c) return;
+  if (performance.now() > c.until || W.cam.position.distanceToSquared(c.at) > 1){ OUT.clear = null; return; }
+  // (inside, or within 60 of, a nearby thing's box (a house round a roof's slope; a straight-down ray missed it
+  // beside the roof): above the highest such box. Markers and what's hidden don't count)
+  const cam = W.cam.position, near = new T.Box3(), b = new T.Box3();
+  let top = -Infinity;
+  for (const g of W.byKey.values()){
+    const t = g.userData.thing;
+    if (!t || t.marker || !g.visible || Math.abs(g.position.x - cam.x) > 3000 || Math.abs(g.position.y - cam.y) > 3000) continue;
+    b.setFromObject(g);
+    if (b.isEmpty() || b.max.z - b.min.z < 120 || b.max.z - b.min.z > 2500) continue;   // (not clutter, not a mountainside)
+    near.copy(b).expandByScalar(60);
+    if (near.containsPoint(cam)) top = Math.max(top, b.max.z);
+  }
+  if (top > -Infinity){
+    cam.z = top + 200;
+    c.at = cam.clone();
+  }
+}
 function outsideTick(){
   if (!OUT.world) return;
+  outsideClear();
   const [cx, cy] = camCell();
   const want = [];
   for (let dy = -LAND_R; dy <= LAND_R; dy++) for (let dx = -LAND_R; dx <= LAND_R; dx++) want.push([cx + dx, cy + dy, Math.max(Math.abs(dx), Math.abs(dy))]);
@@ -101,7 +126,10 @@ async function cellLoad(list){
     waterRebuild(c); borderRebuild(c);
     if (OUT.settle && c.data.land){
       const [cx, cy] = camCell();
-      if (cx === c.x && cy === c.y){ W.cam.position.z = groundAt(c.data.land, c.x, c.y, W.cam.position.x, W.cam.position.y) + 320; OUT.settle = false; }
+      if (cx === c.x && cy === c.y){
+        W.cam.position.z = groundAt(c.data.land, c.x, c.y, W.cam.position.x, W.cam.position.y) + 320; OUT.settle = false;
+        OUT.clear = {until: performance.now() + 6000, at: W.cam.position.clone()};      // (then above what stands there)
+      }
     }
   });
   if (!OUT.busy) $('st-load').textContent = OUT.cells.size + ' cells round you';

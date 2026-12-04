@@ -208,6 +208,19 @@ def _check_prop(name, v, keys):
         return ref(v, 'Multibound')
     if name == 'attach':
         return ref(v, 'Attach reference')
+    if name == 'patrol':
+        if any(_props_raw_has(k, 'XRMR') for k in keys):
+            raise ValueError('A room marker can\'t be a patrol point.')
+        t = num(v.get('time')) or 0.0
+        if t < 0:
+            raise ValueError('The idle time is 0 seconds or more.')
+        topics = []
+        for x in v.get('topics') or []:
+            if int(x.get('type') or 0) == 1:
+                topics.append({'type': 1, 'topic': None, 'subtype': str(x.get('subtype') or '')[:4]})
+            else:
+                topics.append({'type': 0, 'topic': rec(x.get('topic'), ('DIAL',), 'A patrol topic'), 'subtype': ''})
+        return {'time': t, 'idle': rec(v.get('idle'), ('IDLE',), 'The idle'), 'topics': topics}
     if name == 'count':
         n = num(v, int)
         if n is not None and not 1 <= n <= 0x7FFFFFFF:
@@ -275,7 +288,7 @@ def ref_props_set(body):
                                   'health': 'Health', 'charge': 'Charge', 'levelmod': 'Level modifier', 'radius': 'Light radius',
                                   'light': 'Light fade', 'marker': 'Map marker', 'sandbox': 'Ignored by sandbox',
                                   'opendefault': 'Open by default', 'emittance': 'Emittance', 'multibound': 'Multibound',
-                                  'attach': 'Attach reference'}.get(first, 'Properties')
+                                  'attach': 'Attach reference', 'patrol': 'Patrol data'}.get(first, 'Properties')
     if first == 'rflags' and one is not None:
         bt = S._ref_base(keys[0])[1]
         names = {b: n for b, n, _t in refprops.flag_list('NPC_' if S._ref_type(keys[0]) == 'ACHR' else bt)}
@@ -284,3 +297,14 @@ def ref_props_set(body):
         label += ' (%d things)' % len(keys)
     S.ED.apply(label, changes)
     return {'edits': S.ED.summary(), 'props': S.ref_props(keys[0]), 'skipped': skipped}
+
+
+def _props_raw_has(key, tag):
+    """Whether a placed reference of the load order carries field tag (a room marker's XRMR…); new ones don't."""
+    if str(key).startswith('+'):
+        return False
+    fid = S.GD.from_key(key)
+    if fid not in S.GD.forms:
+        return False
+    i, rec = S.GD.forms[fid]
+    return any(t == tag for t, _b in tes4.iter_subrecords(S.GD.plugins[i].data(rec)))

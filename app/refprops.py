@@ -106,11 +106,14 @@ TAGS = {
     # (CK parity, 4 Dec 2026: the Reference window's Emittance (a light or region whose light it gives off), its
     # Multibound (the multibound reference it belongs to) and Attach Ref)
     'emittance': ('XEMI',), 'multibound': ('XMBR',), 'attach': ('XATR',),
+    # (the CK's Patrol Data: idle time, idle animation, topics. Measured over the game's 4,583: always XPRD XPPA INAM,
+    # 64 with old script data (SCHR, SCTX) kept as it is, then PDTO a topic; INAM nowhere else on those references)
+    'patrol': ('XPRD', 'XPPA', 'INAM', 'SCHR', 'SCDA', 'SCTX', 'QNAM', 'SCRO', 'PDTO'),
 }
 NAMES = list(TAGS)
 # what each takes, for checking what the page sends: the record types a key must be
 KINDS = {'owner': ('FACT', 'NPC_'), 'lock': ('KEYM',), 'linked.keyword': ('KYWD',), 'loctypes': ('LCRT',),
-         'zone': ('ECZN',), 'emittance': ('LIGH', 'REGN')}
+         'zone': ('ECZN',), 'emittance': ('LIGH', 'REGN'), 'patrol.idle': ('IDLE',), 'patrol.topic': ('DIAL',)}
 
 
 def _u32(b, o=0):
@@ -151,6 +154,18 @@ def decode(subs, key_of, flags, text_of=None):
     out['loctypes'] = [k(_u32(b, o)) for b in f.get('XLRT', []) for o in range(0, len(b) - 3, 4)]
     ez = one('XEZN')
     out['zone'] = k(_u32(ez)) if ez and len(ez) >= 4 else None
+    pr = one('XPRD')
+    if pr and len(pr) >= 4:
+        idle = one('INAM')
+        topics = []
+        for b in f.get('PDTO', []):
+            if len(b) >= 8:
+                kind = _u32(b)
+                topics.append({'type': kind, 'topic': k(_u32(b, 4)) if kind == 0 else None,
+                               'subtype': b[4:8].rstrip(b'\0').decode('cp1252', 'replace') if kind == 1 else ''})
+        out['patrol'] = {'time': struct.unpack_from('<f', pr)[0], 'idle': k(_u32(idle)) if idle and len(idle) >= 4 else None, 'topics': topics}
+    else:
+        out['patrol'] = None
     for name, tag in (('emittance', 'XEMI'), ('multibound', 'XMBR'), ('attach', 'XATR')):
         b = one(tag)
         out[name] = k(_u32(b)) if b and len(b) >= 4 else None
@@ -187,6 +202,8 @@ def keys_in(props):
         out.append(x.get('ref'))
     out += props.get('loctypes') or []
     out += [props.get('zone'), props.get('emittance'), props.get('multibound'), props.get('attach')]
+    pt = props.get('patrol') or {}
+    out += [pt.get('idle')] + [x.get('topic') for x in pt.get('topics') or []]
     return [x for x in out if x]
 
 
@@ -240,6 +257,17 @@ def encode(name, v, old, fid, text):
         return [('XLRT', b''.join(struct.pack('<I', fid(x)) for x in v if x))]
     if name == 'zone':
         return [('XEZN', struct.pack('<I', fid(v)))]
+    if name == 'patrol':
+        out = [('XPRD', struct.pack('<f', float(v.get('time') or 0))), ('XPPA', b''),
+               ('INAM', struct.pack('<I', fid(v['idle']) if v.get('idle') else 0))]
+        for t in ('SCHR', 'SCDA', 'SCTX', 'QNAM', 'SCRO'):       # (old script data, kept)
+            out += [(t, b) for b in old.get(t, [])]
+        for x in v.get('topics') or []:
+            if int(x.get('type') or 0) == 1:
+                out.append(('PDTO', struct.pack('<I', 1) + str(x.get('subtype') or '').encode('cp1252', 'replace')[:4].ljust(4, b'\0')))
+            else:
+                out.append(('PDTO', struct.pack('<II', 0, fid(x['topic']) if x.get('topic') else 0)))
+        return out
     if name in ('emittance', 'multibound', 'attach'):
         return [(TAGS[name][0], struct.pack('<I', fid(v)))]
     if name in ('count', 'levelmod'):

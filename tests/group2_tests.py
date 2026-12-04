@@ -791,3 +791,30 @@ def test_alternate_textures_lay_back():
     assert dict(f2)['MODS'] == struct.pack('<II', 1, 4) + b'Body' + struct.pack('<Ii', 0x12345, 2)
     f3 = schema.apply('STAT', f2, {'MODS': []}, lambda k: int(k, 16), str.encode)
     assert f3 == f, f3
+
+
+def test_reference_patrol_data():
+    """A placed thing's Patrol data (XPRD idle time, XPPA, INAM idle, PDTO topics): set on a static, saved, read back;
+    taken off again; a room marker refused."""
+    import edits
+    import espwrite
+    import gamedata
+    server, g, out = _server()
+    cell = g.from_key(_key(g, 'CELL', 'WhiterunBreezehome'))
+    stat = next(g.key(r['ref']) for r in g.refs(cell) if g.forms.get(r['base'], (0, None))[1] is not None and g.forms[r['base']][1].tag == 'STAT')
+    wave = _key(g, 'IDLE', 'IdleWave')
+    topic = next(g.key(f) for f in sorted(g.forms) if g.forms[f][0] == 0 and g.forms[f][1].tag == 'DIAL')
+    server.ref_props_set({'keys': [stat], 'set': {'patrol': {'time': 12.5, 'idle': wave, 'topics': [{'type': 0, 'topic': topic}]}}})
+    pt = server.ref_props(stat)['props']['patrol']
+    assert pt['time'] == 12.5 and pt['idle'] == wave and pt['topics'][0]['topic'] == topic, pt
+    espwrite.Writer(g, server.ED, 'Patrol.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Patrol.esp')])
+    try:
+        server.GD, server.ED = g2, edits.Edits()
+        pt = server.ref_props(stat)['props']['patrol']
+        assert abs(pt['time'] - 12.5) < 1e-6 and pt['idle'] == wave and [x['topic'] for x in pt['topics']] == [topic], pt
+        server.ref_props_set({'keys': [stat], 'set': {'patrol': None}})
+        assert server.ref_props(stat)['props']['patrol'] is None
+    finally:
+        for x in g2.plugins:
+            x.close()

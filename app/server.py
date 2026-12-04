@@ -120,7 +120,7 @@ import viewserve  # noqa: E402
 viewserve.bind(sys.modules[__name__])
 from viewserve import (  # noqa: E402,F401
     is_marker, light_of, thing, _meshless_marker, new_thing, _base_fid, drawable, cell_things, cell_block, cell,
-    mesh, collision, model_bytes, _edited_model, mesh_find, model_import, actor_now, _asset_lock, asset_answer, texture_file, sky_here, view_refresh, grass_of)
+    mesh, collision, model_bytes, _edited_model, mesh_find, model_import, actor_now, _asset_lock, asset_answer, texture_file, sky_here, view_refresh, grass_of, GEOMETRY, model_shapes)
 import placeserve  # noqa: E402
 placeserve.bind(sys.modules[__name__])
 from placeserve import (  # noqa: E402,F401
@@ -135,7 +135,7 @@ from groundserve import (  # noqa: E402,F401
 import recordserve  # noqa: E402
 recordserve.bind(sys.modules[__name__])
 from recordserve import (  # noqa: E402,F401
-    _model_typed, _models_used, _default_objects_merged, cells, worlds, _counted, object_tree, TYPE_INDEX, _TYPE_LOCK, _NOT_RECORDS, _types, records, find_records,
+    _model_typed, DELETE_NOT, _delete_loaded, _models_used, _default_objects_merged, cells, worlds, _counted, object_tree, TYPE_INDEX, _TYPE_LOCK, _NOT_RECORDS, _types, records, find_records,
     PERK_POINTS, _TAB_BY_FUNCTION, _TAB_BY_TYPE, _TAB_BY_KEYWORD, _tab_kind, HEAD_PARTS, _head_part_info,
     race_head_parts, IDLES, GET_IS_ID, _idles, _race_anims, animations, perk_entry_points, _official, _official_set,
     _gmst_value, _same_value, game_settings, _npc_key, _rela_all, relationships, _edid_of, relationship_add,
@@ -162,7 +162,7 @@ from scriptserve import (  # noqa: E402,F401
 import refserve  # noqa: E402
 refserve.bind(sys.modules[__name__])
 from refserve import (  # noqa: E402,F401
-    _card_props, card, _ref_type, _rec_type, _ref_base, _props_of, ref_props, _check_prop, ref_props_set)
+    _card_props, card, _ref_type, _rec_type, _ref_base, _props_of, ref_props, _check_prop, ref_props_set, _props_raw_has)
 import questserve  # noqa: E402
 questserve.bind(sys.modules[__name__])
 import ckreports  # noqa: E402

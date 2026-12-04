@@ -66,8 +66,10 @@ def test_reference_flags_lay_back():
     import gamedata
     import refprops
     import tes4
+    import collections
     g = _game()
     n = 0
+    seen = collections.Counter()
     for name in gamedata.official_plugins(g.data_dir):
         p = tes4.PluginFile(os.path.join(g.data_dir, name))
         try:
@@ -81,10 +83,18 @@ def test_reference_flags_lay_back():
                 assert refprops.record_flags(rec.flags, props) == rec.flags, (name, hex(rec.formid))
                 got = refprops.apply(fields, {'opendefault': v['opendefault']}, lambda x: x, lambda s: s.encode() + b'\0')
                 assert got == fields, (name, hex(rec.formid))
+                # (emittance, multibound, attach ref and patrol data laid back too: 4 Dec 2026)
+                more = {k: v[k] for k in ('emittance', 'multibound', 'attach', 'patrol') if v[k] is not None}
+                if more:
+                    got = refprops.apply(fields, more, lambda x: x, lambda s: s.encode() + b'\0')
+                    assert got == fields, (name, hex(rec.formid), sorted(more),
+                                           [(a, b) for a, b in zip(got, fields) if a != b][:2] or (len(got), len(fields)))
+                    seen.update(more.keys())
                 n += 1
         finally:
             p.close()
-    print('    %d placements' % n)
+    assert seen['patrol'] > 4000 and seen['emittance'] > 9000, seen
+    print('    %d placements; laid back with %s' % (n, dict(seen)))
 
 
 def test_reference_flags_batch_mixed():

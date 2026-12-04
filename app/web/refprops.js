@@ -96,6 +96,19 @@ function rfpHtml(d, n){
   if (['LIGH', 'STAT', 'MSTT'].includes(bt) || v.emittance) h += row('Emittance', fid('emit', v.emittance, 'Choose a light or region whose light it gives off'));
   if (v.multibound || ['STAT', 'MSTT', 'SCOL'].includes(bt)) h += row('Multibound', fid('multi', v.multibound, '', true));
   if (v.attach) h += row('Attach ref', fid('attach', v.attach, '', true));
+  // (the CK's Patrol Data, on idle markers and furniture a patrol package walks to: how long to stay, what to do, what
+  // to say there; old script data kept)
+  if (['IDLM', 'FURN', 'STAT', 'MSTT'].includes(bt) || v.patrol){
+    const pt = v.patrol;
+    h += row('Patrol', `<div class="rp-flags">${chk('patrol', !!pt, 'Patrol point', 'A patrol package stops here: how long, with which idle, saying what')}</div>`, 'flags');
+    if (pt){
+      h += row('Idle time', `<input type="number" step="any" min="0" data-act="ptime" value="${rfpNum(pt.time)}" title="Seconds spent here">`);
+      h += row('Idle', fid('pidle', pt.idle, 'Choose an idle animation'));
+      h += row('Topics' + (pt.topics.length ? ` (${pt.topics.length})` : ''), `<div class="rfp-list">` + pt.topics.map((x, j) =>
+        `<div class="rfp-li">${x.type === 1 ? '<em>' + esc(x.subtype || 'subtype') + '</em>' : rfpLink(x.topic, N)}` + rfpBtn('ptrm', 'x', 'Take it out', `data-j="${j}"`) + '</div>').join('') +
+        `<button data-act="ptadd">${icon('plus')}Add</button></div>`, 'long');
+    }
+  }
   if (RFP_ITEMS.includes(bt) || v.count !== null) h += row('Count', `<input type="number" step="1" min="1" data-act="count" value="${rfpNum(v.count)}" placeholder="1">`);
   if (['WEAP', 'ARMO'].includes(bt) || v.health !== null) h += row('Health', `<input type="number" step="any" data-act="health" value="${rfpNum(v.health)}" placeholder="the base's" title="The CK's Health (XHLP)">`);
   if (bt === 'WEAP' || v.charge !== null) h += row('Charge', `<input type="number" step="any" data-act="charge" value="${rfpNum(v.charge)}" placeholder="full" title="An enchanted weapon's charge">`);
@@ -180,6 +193,12 @@ function rfpWire(el, key, d){
         case 'multi-x': return set('multibound', null);
         case 'attach': return viaRef('Attach reference', (r, k) => set('attach', r, k));
         case 'attach-x': return set('attach', null);
+        case 'patrol': return set('patrol', c.checked ? {time: 0, idle: null, topics: []} : null);
+        case 'ptime': return set('patrol', Object.assign({}, v.patrol, {time: num(c) || 0}));
+        case 'pidle': { const k = await pickRec(c, ['IDLE'], 'Idle at the patrol point'); if (k) set('patrol', Object.assign({}, v.patrol, {idle: k})); return; }
+        case 'pidle-x': return set('patrol', Object.assign({}, v.patrol, {idle: null}));
+        case 'ptadd': { const k = await pickRec(c, ['DIAL'], 'Topic said at the patrol point'); if (k) set('patrol', Object.assign({}, v.patrol, {topics: v.patrol.topics.concat([{type: 0, topic: k}])})); return; }
+        case 'ptrm': return set('patrol', Object.assign({}, v.patrol, {topics: v.patrol.topics.filter((_x, n) => n !== j)}));
         case 'count': return set('count', num(c, true));
         case 'health': case 'charge': case 'radius': return set(act, num(c));
         case 'levelmod': return set('levelmod', c.value === '' ? null : +c.value);

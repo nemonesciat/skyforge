@@ -162,7 +162,7 @@ from scriptserve import (  # noqa: E402,F401
 import refserve  # noqa: E402
 refserve.bind(sys.modules[__name__])
 from refserve import (  # noqa: E402,F401
-    _card_props, card, _ref_type, _rec_type, _ref_base, _props_of, ref_props, _check_prop, ref_props_set, _props_raw_has)
+    _card_props, card, _ref_type, _rec_type, _ref_base, _props_of, ref_props, _check_prop, ref_props_set, _props_raw_has, ref_cell)
 import questserve  # noqa: E402
 questserve.bind(sys.modules[__name__])
 import ckreports  # noqa: E402
@@ -176,7 +176,7 @@ navserve.bind(sys.modules[__name__])
 from navserve import (  # noqa: E402,F401
     navmesh_view, navmesh_check, _nav_decoded, NAV_SOLID, _rot, _nav_water_inside, _nav_input, _nav_where, _nav_input_out, _nav_persistent_doors,
     _mesh_tris, _nav_game, _nav_neighbour, _nav_seams, _nav_one, _nav_view, NAV_PREVIEW, _ed_token, navmesh_generate,
-    NAV_FLAGS, _nav_take, nav_follow_ground, navmesh_edit, _nav_grid, _nav_remove, _nav_import, _bounds_tris, NAV_FILTER, NAV_BOX, NAV_GROUND)
+    NAV_FLAGS, _nav_take, nav_follow_ground, navmesh_edit, _nav_grid, _nav_remove, _nav_import, _bounds_tris, NAV_FILTER, NAV_BOX, NAV_GROUND, navmesh_finalize, _door_tel, _door_arrival)
 views.bind(sys.modules[__name__])          # (views.py: dialogue views, region objects, previews)
 import landserve  # noqa: E402
 landserve.bind(sys.modules[__name__])      # (landserve.py: land generation and shaping)
@@ -1689,6 +1689,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(vmad_get(q['key']))
                 if u.path == '/api/refprops':
                     return self.send(ref_props(q['key']))
+                if u.path == '/api/ref/cell':
+                    return self.send(ref_cell(q['key']))
                 if u.path == '/api/storymanager':
                     return self.send(story_tree())
                 if u.path == '/api/esl':
@@ -2052,7 +2054,7 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
                             '/api/recovery/take': recovery_take, '/api/wip/open': wip_open,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/blank': record_blank, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/script/autofill': script_autofill,'/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/package/fragment': package_fragment_set, '/api/scene/fragment': scene_fragment_set, '/api/refprops': ref_props_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/blank': record_blank, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/script/autofill': script_autofill,'/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/package/fragment': package_fragment_set, '/api/scene/fragment': scene_fragment_set, '/api/refprops': ref_props_set, '/api/navmesh/finalize': navmesh_finalize, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/doors/pair': door_pair, '/api/move/cell': move_to_cell, '/api/place/duplicate': duplicate_place, '/api/voice': voice_set, '/api/sound/import': sound_import, '/api/model/import': model_import,
                             '/api/cell/props': cell_props_set, '/api/world/props': world_props_set, '/api/room': room_set,

@@ -56,8 +56,16 @@ def light_of(fid, rkey=None):
             fade = ch['FNAM.fade']
     fade = fade if fade == fade else 1.0
     fov = fov if fov == fov else 0.0
-    return {'radius': radius, 'color': [r, g, b], 'off': bool(flags & 0x20), 'negative': bool(flags & 0x4),
-            'fade': round(float(fade), 3), 'fov': round(float(fov), 2), 'spot': bool(flags & 0x600)}
+    out = {'radius': radius, 'color': [r, g, b], 'off': bool(flags & 0x20), 'negative': bool(flags & 0x4),
+           'fade': round(float(fade), 3), 'fov': round(float(fov), 2), 'spot': bool(flags & 0x600)}
+    # (how it moves, drawn with View › Update lighting and effects: flicker 8, flicker slow 64, pulse 128, pulse slow
+    # 256; DATA @28 period (s), @32 intensity amplitude, @36 movement amplitude)
+    if flags & (8 | 64 | 128 | 256) and len(data) >= 40:
+        period, amp, move = struct.unpack_from('<3f', data, 28)
+        ok = lambda v, d: round(float(v), 3) if v == v and abs(v) < 1e6 else d
+        out['flicker'] = {'kind': 'pulse' if flags & (128 | 256) else 'flicker', 'slow': bool(flags & (64 | 256)),
+                          'period': ok(period, 1.0), 'amp': ok(amp, 0.2), 'move': ok(move, 0.0)}
+    return out
 
 
 def thing(key, base, p, s, state='', leads=False, cell=None):

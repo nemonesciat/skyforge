@@ -555,8 +555,90 @@ def navmesh_edit(body):
                  else 'Navmesh: clear cover from %s' % what if len(tris) < len(nm['tris']) else 'Navmesh: clear all cover')
     else:
         raise ValueError('Unknown navmesh edit: %s' % op)
+    e['finalized'] = False                  # (changed by hand since: Finalize again, or Save does it)
     S.ED.apply(label, {'~' + key: e})
     return {'navmesh': S._nav_view(key, nm, e), 'edits': S.ED.summary(), 'label': label}
+
+
+def _door_tel(key):
+    """A door's teleport {door, p} as the edits have it (a link made or cut here), else the load order's XTEL; None."""
+    st = S.ED.get(key)
+    if st is not None and 'tel' in st:
+        return st['tel']
+    if str(key).startswith('+'):
+        return None
+    fid = S.GD.from_key(key)
+    if fid not in S.GD.forms:
+        return None
+    i, rec = S.GD.forms[fid]
+    x = S.GD.plugins[i].fields(rec).get('XTEL')
+    if not x or len(x) < 28:
+        return None
+    other = S.GD.to_global(i, struct.unpack_from('<I', x)[0])
+    return {'door': S.GD.key(other), 'p': list(struct.unpack_from('<6f', x, 4))} if other in S.GD.forms else None
+
+
+def _door_arrival(key):
+    """Where someone coming through a door arrives in its own cell: the point in its partner's teleport (the CK's
+    teleport marker for the door), or None when it has no partner that leads back to it."""
+    t = S._door_tel(key)
+    back = S._door_tel(t['door']) if t and t.get('door') else None
+    return back['p'][:3] if back and back.get('door') == key and back.get('p') else None
+
+
+def navmesh_finalize(body):
+    """NavMesh › Finalize cell navmeshes (POST /api/navmesh/finalize {cell}; the CK's Finalize Cell NavMeshes): each
+    door that leads somewhere is tied to the triangle under its teleport marker (where its partner brings people here;
+    the door itself when it has none): the one it has when still within navgen.DOOR_REACH and 150 up or down, else the
+    nearest such. Door triangles of doors gone are let go; doors whose marker has no navmesh by it are listed, as the
+    CK warns ("teleport marker ... is not sitting on a navmesh"). One Undo, and only when something changes. Measured
+    over 224 game interiors (385 doors): 220 left exactly as the game has them, 1 door listed; the 4 changed have
+    doors the game's navmesh has no door triangle for (AbandonedPrison01 none at all). Links to the navmeshes round it
+    are made at Save, as ever."""
+    key = body['cell']
+    e = S._nav_take(key)
+    nm = e['nvnm']
+    where = S._nav_where(key)
+    doors = S._nav_input_out(*where)[1] if where else S._nav_input(key)[1]
+    before = sorted((d[0], k or '') for d, k in zip(nm['doors'], e['doors']))
+    live = [i for i, t in enumerate(nm['tris']) if not t[6] & navmesh.TRI_DELETED]
+    have = {k: d[0] for d, k in zip(nm['doors'], e['doors']) if k}
+    want, missing = {}, []
+    for x, y, z, dk in doors:
+        # (the triangle under the door's teleport marker, where people come out here, as the CK picks it; a door with
+        # no partner leading back: where it stands)
+        at = S._door_arrival(dk)
+        if at:
+            x, y, z = at
+        # (a door already tied to a triangle still within reach keeps it: the game's own picks aren't always the
+        # nearest, and a game navmesh that's right must stay the game's)
+        t0 = have.get(dk)
+        if t0 is not None and 0 <= t0 < len(nm['tris']) and t0 not in want and not nm['tris'][t0][6] & navmesh.TRI_DELETED:
+            c = navgame.tri_centre(nm, t0)
+            if math.hypot(c[0] - x, c[1] - y) < navgen.DOOR_REACH and abs(c[2] - z) < 150:
+                want[t0] = dk
+                continue
+        best, bd = None, navgen.DOOR_REACH
+        for i in live:
+            c = navgame.tri_centre(nm, i)
+            d = math.hypot(c[0] - x, c[1] - y)
+            if d < bd and abs(c[2] - z) < 150 and i not in want:
+                best, bd = i, d
+        if best is None:
+            missing.append({'key': dk, 'name': S._rec_name(S._base_fid(S._ref_state(dk).get('base'))) if str(dk).startswith('+') else
+                            (S.GD.edid(S.GD.from_key(dk)) or dk), 'at': [round(x, 1), round(y, 1), round(z, 1)]})
+        else:
+            want[best] = dk
+    after = sorted((i, k) for i, k in want.items())
+    out = {'doors': len(want), 'missing': missing, 'changed': after != before}
+    if after != before:
+        e['doors'] = navgame.mark_doors(nm, e['doors'], [d[0] for d in nm['doors']], False, doors)
+        for i, dk in sorted(want.items()):
+            e['doors'] = navgame.mark_doors(nm, e['doors'], [i], True, [d for d in doors if d[3] == dk])
+        e['finalized'] = True
+        S.ED.apply('Finalize navmesh (%d door%s)' % (len(want), '' if len(want) == 1 else 's'), {'~' + key: e})
+        out.update(navmesh=S._nav_view(key, nm, e), edits=S.ED.summary())
+    return out
 
 
 def _nav_grid(key, pts, pad=200.0):

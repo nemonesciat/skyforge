@@ -143,6 +143,7 @@ const MENU_TIPS = {
   'Show by kind…': 'Which kinds of placed things the Render Window draws (statics, furniture, doors, items, lights, people…), as the Creation Kit\'s Show/Hide window.',
   'Orthographic': 'The view seen nearly flat, without perspective, as the Creation Kit\'s orthographic camera (0 again goes back).',
   'Drop the camera': 'Brings the camera down to just above whatever is under it.',
+  "Load the selection's cell": "Opens the cell of the placed thing selected (or shown in the Record panel), selects it and centres the view on it (the Creation Kit's Load Cell For Selected Object).",
   'Ghost': 'Draws the selection see-through and lets clicks pass through it, to reach what is behind (Shift+H brings it back).',
   'Camera': 'How the camera moves.',
   'Top view': 'Looks straight down, north up, on the selection (inside with nothing selected: the whole place). The Creation Kit\'s T.',
@@ -159,6 +160,7 @@ const MENU_TIPS = {
   'Hide this navmesh': 'Hides the navmesh of the picked triangles (else of the cell under the camera) in Skyforge\'s view, so the ones round it can be seen and picked. Nothing changes in the plugin.',
   'Show every navmesh': 'Shows again every navmesh hidden with Hide this navmesh.',
   'Check models…': 'Your plugin\'s records with a model: a mesh or texture that isn\'t there, or bounds that aren\'t the mesh\'s, with Update bounds (the Creation Kit\'s World Testing).',
+  'Finalize cell navmeshes': "Ties each door that leads somewhere to the navmesh triangle under its teleport marker (where people come out here), lets go of door triangles of doors gone, and lists doors whose marker has no navmesh by it (the Creation Kit's Finalize Cell NavMeshes; one Undo, only when something changes). Links to the navmeshes round it are made at Save.",
   'Remove cell navmesh…':'The navmesh of the cell under the camera taken away (asked first; one Undo). The game\'s is replaced by one sunk out of the way, since deleting it would break what points at it.',
   'Select triangle by number…': 'Picks a navmesh triangle by its number (as Check navmesh and the Creation Kit number them) and flies to it.',
   'Pathing test': 'Click or right-click where a walk starts, then where it ends: the way people would take across the navmesh, drawn in gold (red: there is none). The card’s Large walks it as a large creature (never over No large creatures triangles). Ctrl+right-click with the navmesh shown goes from the picked triangle.',
@@ -252,6 +254,7 @@ const MENU_TIPS = {
   'Check navmesh': 'Looks for navmesh problems: islands, broken links, one-way edges; a row flies there.',
   'Generate navmesh, this cell': 'Makes the navmesh of the cell under the camera only.',
   'Edit navmesh': 'Navmesh by hand: select, move and delete points and triangles, mark cover and water.',
+  'Update lighting and effects': "The Render Window moves as the game does: effect textures scroll at their own speeds (smoke, foam, waterfalls) and lights flicker or pulse as their records say. Off, nothing moves. The Creation Kit's World › Update Lighting and Effects.",
   'Run Havok Sim': 'Loose things fall and settle on the game\'s collision, so they don\'t spring when the cell loads.',
   // Tools
   'Gameplay': 'Tables of the game\'s rules: skills, magic, weapons and armour.',

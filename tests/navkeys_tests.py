@@ -112,3 +112,63 @@ def test_navmesh_import_options():
     server.ED.records['%' + plain['bkey']] = {'_rflags': 1 << 26}
     assert server._mesh_tris([plain]) == []
     server.ED.records.pop('%' + plain['bkey'])
+
+
+def test_navmesh_finalize():
+    """NavMesh › Finalize in Breezehome: a second Finalize changes nothing; when the door's teleport marker (the point
+    its partner outside brings people to) is moved across the floor, the door gets the triangle under it now; moved
+    far from any navmesh, the door is listed as missing and its door triangle let go; every change one Undo."""
+    import math
+    import edits
+    import navgame
+    import server
+    main = sys.modules.get('__main__')
+    if not hasattr(main, 'game'):
+        import run as main
+    g = main.game()
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    cell = g.key(next(f for f in g.forms if g.forms[f][1].tag == 'CELL' and g.edid(f) == 'WhiterunBreezehome'))
+    server.navmesh_finalize({'cell': cell})
+    again = server.navmesh_finalize({'cell': cell})
+    assert not again['changed'] and not again['missing'], again
+    door = server._nav_input(cell)[1][0][3]
+    x, y, z = server._door_arrival(door)
+    partner = server._door_tel(door)['door']
+    back = server._door_tel(partner)
+    nm = server._nav_take(cell)['nvnm']
+
+    def move_marker(p):
+        st = server._ref_state(partner)
+        server.ED.apply('Move the teleport marker', {partner: dict(st, tel={'door': door, 'p': list(p) + back['p'][3:]})})
+    # (a spot on the navmesh 100-250 from the marker, on its floor: where the marker goes)
+    spot = next(navgame.tri_centre(nm, i) for i in range(len(nm['tris']))
+                if 100 < math.hypot(navgame.tri_centre(nm, i)[0] - x, navgame.tri_centre(nm, i)[1] - y) < 250
+                and abs(navgame.tri_centre(nm, i)[2] - z) < 40)
+    move_marker([spot[0], spot[1], z])
+    got = server.navmesh_finalize({'cell': cell})
+    e = server.ED.nav['~' + cell]
+    tri = next(d[0] for d, k in zip(e['nvnm']['doors'], e['doors']) if k == door)
+    c = navgame.tri_centre(e['nvnm'], tri)
+    assert got['changed'] and math.hypot(c[0] - spot[0], c[1] - spot[1]) < 120, (c, spot)
+    move_marker([x + 20000, y, z])
+    got = server.navmesh_finalize({'cell': cell})
+    assert [m['key'] for m in got['missing']] == [door] and got['changed'], got
+    e = server.ED.nav['~' + cell]
+    assert door not in e['doors'] and len(e['nvnm']['doors']) == len(e['doors'])
+    assert all(e['nvnm']['tris'][d[0]][6] & 0x0400 for d in e['nvnm']['doors'])
+
+
+def test_navmesh_finalize_leaves_the_game_alone():
+    """Finalize on game interiors nobody touched changes nothing (their doors keep the game's door triangles), so their
+    navmeshes stay the game's: the Bannered Mare, Dragonsreach, Belethor's."""
+    import edits
+    import server
+    main = sys.modules.get('__main__')
+    if not hasattr(main, 'game'):
+        import run as main
+    g = main.game()
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    for edid in ('WhiterunBanneredMare', 'WhiterunDragonsreach', 'WhiterunBelethorsGeneralGoods'):
+        cell = g.key(next(f for f in g.forms if g.forms[f][1].tag == 'CELL' and g.edid(f) == edid))
+        got = server.navmesh_finalize({'cell': cell})
+        assert not got['changed'] and '~' + cell not in server.ED.nav, (edid, got)

@@ -115,7 +115,7 @@ function material(tex, alpha, double, shaded, glow, tint, urgent){
 function askMesh(path, tries, urgent){
   // (&f: the mesh reply's form; raised when what the server sends changes, so the browser's 10-minute copies of the
   // old one aren't used: 2 = no NaN / Infinity, 1 Dec 2026, when a NaN in a mesh hid Whiterun's guard house)
-  return asset('m:' + path, priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&f=2' + (W.fresh ? '&r=' + W.fresh : '') + '&path=' + encodeURIComponent(path), priority), urgent).catch(e => {
+  return asset('m:' + path, priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&f=3' + (W.fresh ? '&r=' + W.fresh : '') + '&path=' + encodeURIComponent(path), priority), urgent).catch(e => {
     if (tries <= 1) throw e;
     return new Promise(r => setTimeout(r, 400)).then(() => askMesh(path, tries - 1, urgent));
   });
@@ -145,6 +145,7 @@ function model(path, tex, hair, urgent){
         shaded = 'a';
       } else if (shaded) g.setAttribute('color', new T.Float32BufferAttribute(s.c, 3));
       if (s.alpha === 'fx' && s.fxb === 'mix') s.alpha = 'fx:mix';
+      if (s.uvs) g.userData.uvs = s.uvs;           // (its texture's scroll, texture widths a second: animfx.js)
       g.setIndex(s.i);
       g.computeVertexNormals();
       g.computeBoundingBox();
@@ -618,13 +619,14 @@ function assignLights(){
   list.sort((a, b) => a[0] - b[0]);
   W.pool.forEach((l, i) => {
     const e = list[i];
-    if (!e){ l.intensity = 0; return; }
+    if (!e){ l.intensity = 0; l.userData.L = null; return; }
     const [, g, L] = e;
     l.position.copy(g.position);
     l.color.setRGB(L.color[0] / 255, L.color[1] / 255, L.color[2] / 255);
     // (brightness by the light's fade, its base's plus the placement's own offset: the game's placed lights come to about
     // 2 in the middle, so 2 keeps the old look and the rest are brighter or dimmer than it, as in the game)
     l.distance = L.radius * 1.2; l.decay = 1.2; l.intensity = 1.6 * Math.max(0.15, Math.min(3, (L.fade === undefined ? 2 : L.fade) / 2));
+    l.userData.L = L; l.userData.base = l.intensity; l.userData.at = g.position;     // (animfx.js: flicker, pulse)
   });
   // with the game's light on, the room is lit mostly by its own lights
   // (outside, the sun lights everything)

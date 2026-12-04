@@ -94,6 +94,28 @@ function ntCover(find){
   if (!cell) return toast('Open a place first');
   return busy(find ? 'Finding cover along the navmesh\'s open edges' : 'Clearing cover', () => ntEdit(find ? 'findcover' : 'clearcover', {}, cell, true));
 }
+// (NavMesh › Finalize cell navmeshes, the CK's: door triangles tied to where the doors stand now; doors with no navmesh
+// by them listed, a row flies there. Links to the navmeshes round it are made at Save)
+async function ntFinalize(){
+  const cell = NAV.selCell || navCellUnderCamera() || S.openCell;
+  if (!cell) return toast('Open a place first');
+  const r = await busy('Finalizing this cell\'s navmesh', () => post('/api/navmesh/finalize', {cell}));
+  if (!r || r.error) return r && fail(r.error);
+  if (r.edits) showEdits(r.edits);
+  if (r.navmesh){ navShow(); navPut(cell, [r.navmesh]); navHighlight(); navCard(); }
+  const doors = r.doors + ' door' + (r.doors === 1 ? '' : 's');
+  if (!r.missing.length) return toast(r.changed ? 'Finalized: ' + doors + ' tied to the navmesh (one Undo)' : 'Already finalized: ' + doors + ' tied to the navmesh', 'ok');
+  const box = document.createElement('div');
+  box.innerHTML = `<p class="note">${esc(doors)} tied to the navmesh${r.changed ? ' (one Undo)' : ''}. These doors have no navmesh by them, so people can't walk to them: ` +
+    `move the door onto the navmesh or make the navmesh reach it, then Finalize again.</p><div class="list">` +
+    r.missing.map((m, i) => `<div class="row" data-i="${i}" title="Go there and select it">${esc(m.name)} <em>${m.at.map(v => Math.round(v)).join(', ')}</em></div>`).join('') + '</div>';
+  for (const row of box.querySelectorAll('.row')) row.onclick = () => {
+    const k = r.missing[+row.dataset.i].key;
+    const shut = row.closest('.dlg') && row.closest('.dlg').querySelector('.dlg-f button'); if (shut) shut.click();
+    if (W.byKey.has(k)){ select([k]); focusSel(); } else if (typeof loadSelCell === 'function'){ LCELL.last = k; loadSelCell(); }
+  };
+  dialog({title: 'Finalize navmesh', body: box, buttons: [['Close', null, true]]});
+}
 async function ntRemove(){
   const cell = navCellUnderCamera() || S.openCell;
   if (!cell) return toast('Open a place first');
@@ -327,6 +349,7 @@ function ntPathToggle(on){
             {label: 'Find cover edges', run: () => ntCover(true)},
             {label: 'Clear cover edges', run: () => ntCover(false)},
             {label: 'Remove cell navmesh…', run: ntRemove},
+            {label: 'Finalize cell navmeshes', run: ntFinalize},
             {label: 'Select triangle by number…', run: ntByNumber},
             {label: 'Pathing test', checked: () => NT.pathOn, run: () => ntPathToggle()});
   const keys = KEY_SHEET.find(g => g[0] === 'Showing');

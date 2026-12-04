@@ -370,6 +370,24 @@ def _edids_replace(keys, rep):
     return {'edits': S.ED.summary(), 'props': S.ref_props(keys[0]), 'skipped': len(keys) - len(changes)}
 
 
+def ref_cell(key):
+    """GET /api/ref/cell?key=: the cell a placed thing is in, for Ctrl+L (the CK's Load Cell For Selected Object): an
+    unsaved one's (placed or moved there), else the load order's (a world's always-loaded thing: the grid cell it
+    stands in)."""
+    import useinfo
+    if not S._ref_type(key):
+        raise ValueError('%s isn\'t a placed thing.' % key)
+    st = S.ED.get(key) or {}
+    if st.get('cell'):
+        return {'cell': st['cell']}
+    if key.startswith('+'):
+        raise ValueError('Skyforge doesn\'t know where %s is.' % key)
+    c = useinfo._where(S, S.GD.from_key(key))
+    if c is None:
+        raise ValueError('%s isn\'t in a place Skyforge can open.' % key)
+    return {'cell': S.GD.key(c)}
+
+
 def _props_raw_has(key, tag):
     """Whether a placed reference of the load order carries field tag (a room marker's XRMR…); new ones don't."""
     if str(key).startswith('+'):

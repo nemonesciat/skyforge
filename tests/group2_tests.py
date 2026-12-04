@@ -1157,3 +1157,24 @@ def test_batch_replace_editor_ids():
         except ValueError:
             pass
     assert server.ref_props(a)['props']['edid'] == 'SFTestA_New'
+
+
+def test_effects_and_light_motion():
+    """Update lighting and effects: an effect mesh's texture scroll read from its shader's controllers (Whiterun's
+    stream foam: V -0.375 a second); a flickering light's record gives its flicker (kind, period, amplitudes); a
+    steady one none; the Ctrl+L lookup gives a placed thing's cell."""
+    import edits
+    import nif
+    server, g, out = _server()
+    foam = next(p for a in g.archives() for p in a.files if p.endswith('wrstairsstreamrapids01foam.nif'))
+    shapes = nif.mesh_from_nif(g.read_file(foam))
+    assert any(s.get('uvs') == [0.0018, -0.375] for s in shapes), [s.get('uvs') for s in shapes]
+    lights = [f for f in g.forms if g.forms[f][1].tag == 'LIGH' and len(g.fields(f).get('DATA', b'')) >= 40]
+    fl = next(f for f in lights if g.fields(f)['DATA'][12] & 8)
+    steady = next(f for f in lights if not g.fields(f)['DATA'][12] & (8 | 64 | 128 | 256))
+    got = server.light_of(fl)['flicker']
+    assert got['kind'] == 'flicker' and got['period'] > 0, got
+    assert 'flicker' not in server.light_of(steady)
+    cell = next(f for f in g.forms if g.forms[f][1].tag == 'CELL' and g.edid(f) == 'WhiterunBreezehome')
+    door = next(f for f, c in g.ref_cell.items() if c == cell)
+    assert server.ref_cell(g.key(door))['cell'] == g.key(cell)

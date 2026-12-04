@@ -516,6 +516,38 @@ def _looks(nif, b):
     return fix(tex), fix(glow), blend, test, double, vcol, fx
 
 
+def _uv_scroll(nif, sh):
+    """[u, v] texture widths a second an effect shader's texture scrolls by, or None: its controllers
+    (BSEffectShaderPropertyFloatController: NiTimeController 26 bytes, interpolator, controlled variable; 6 = U offset,
+    8 = V offset) with a NiFloatInterpolator over NiFloatData keys (linear 8 bytes a key, quadratic 16, TBC 20), the
+    change first key to last over its time x frequency. Measured over the game's 670 effect meshes with controllers:
+    every controller 34 bytes; 816 U and 1,236 V offsets (smoke, foam, falls); the blended ones (NiBlendFloatInterpolator)
+    play only in an animation sequence and are left out."""
+    d = nif.data
+    out, seen = [0.0, 0.0], set()
+    c = sh.get('controller', -1)
+    while 0 <= c < len(nif.types) and c not in seen and len(seen) < 16:
+        seen.add(c)
+        o = nif.offsets[c]
+        nxt = struct.unpack_from('<i', d, o)[0]
+        if nif.types[c] == 'BSEffectShaderPropertyFloatController' and nif.sizes[c] == 34:
+            freq = struct.unpack_from('<f', d, o + 6)[0]
+            interp, var = struct.unpack_from('<iI', d, o + 26)
+            if var in (6, 8) and 0 <= interp < len(nif.types) and nif.types[interp] == 'NiFloatInterpolator':
+                data = struct.unpack_from('<i', d, nif.offsets[interp] + 4)[0]
+                if 0 <= data < len(nif.types) and nif.types[data] == 'NiFloatData':
+                    do = nif.offsets[data]
+                    nk = struct.unpack_from('<I', d, do)[0]
+                    step = {1: 8, 2: 16, 3: 20}.get(struct.unpack_from('<I', d, do + 4)[0] if nk else 0)
+                    if nk >= 2 and step and 8 + step * nk <= nif.sizes[data]:
+                        t0, v0 = struct.unpack_from('<ff', d, do + 8)
+                        t1, v1 = struct.unpack_from('<ff', d, do + 8 + step * (nk - 1))
+                        if t1 > t0 and freq == freq and abs(freq) < 100:
+                            out[0 if var == 6 else 1] += (v1 - v0) / (t1 - t0) * freq
+        c = nxt
+    return [round(out[0], 4), round(out[1], 4)] if any(abs(x) > 1e-4 for x in out) else None
+
+
 def mesh_from_nif(data, max_verts=200000, placed=True):
     """Triangles of a model in its own coordinates, with texture names, for the 3D view. The same shape as
     Morrowind Workshop's and FOLab's: [{'p', 'uv', 'i', 'tex', 'alpha', 'double'}] with positions in game units, and
@@ -612,6 +644,9 @@ def mesh_from_nif(data, max_verts=200000, placed=True):
             # fades a mist card's edges to nothing (without it the cards stack into a solid sheet))
             al = nif.block(b.get('alpha_prop', -1))
             got['fxb'] = 'mix' if al and al['flags'] & 1 and (al['flags'] >> 5) & 15 != 0 else 'add'
+            scroll = _uv_scroll(nif, sh) if sh else None
+            if scroll:
+                got['uvs'] = scroll         # (its texture scrolling, drawn with View › Update lighting and effects)
             if sh and sh['shader_flags'] & SLSF1_VERTEX_ALPHA and c and len(c) == 4 * (len(v) // 3) \
                     and any(x < 0.98 for x in c[3::4]):
                 got['a'] = [round(min(1.0, max(0.0, x)), 2) for x in c[3::4]]

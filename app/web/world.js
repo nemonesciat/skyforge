@@ -551,7 +551,7 @@ function boxSelect(x0, y0, x1, y1, how){
   if (how === 'take'){ const out = new Set(inBox); keys = was.filter(k => !out.has(k)); }
   if (W.onNote){
     if (!inBox.length) W.onNote('Nothing you can see inside the box' + (W.mineOnly ? ' (only your plugin\'s things can be picked now: P switches that off).'
-      : W.locked && W.locked.size ? ' (some kinds are locked against clicks: see the View tab).' : '.'));
+      : W.locked && W.locked.size ? ' (some kinds can\'t be picked now: View › Picking…, or the / key).' : '.'));
     else if (hid && how !== 'take') W.onNote(`${inBox.length} selected. ${hid} more behind other things were left: a box takes what you can see.`);
   }
   if (!inBox.length && how) return;

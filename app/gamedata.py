@@ -522,9 +522,14 @@ class GameData:
                 v = struct.unpack_from('<6f', f['DATA'])
                 pos, rot = v[:3], v[3:]
             scale = struct.unpack_from('<f', f['XSCL'])[0] if 'XSCL' in f else 1.0
+            es = f.get('XESP')
             out.append({'ref': rfid, 'type': entry[1].tag, 'base': base, 'pos': pos, 'rot': rot, 'scale': scale,
                         'persistent': bool(entry[1].flags & tes4.PERSISTENT), 'leads': 'XTEL' in f,
-                        'plugin': i})           # (the plugin whose record wins: the active file's own are "mine")
+                        'plugin': i,            # (the plugin whose record wins: the active file's own are "mine")
+                        # (its enable parent and whether it's the opposite of it: for the Render Window's
+                        # Select / Hide enable children, as the CK's Ctrl+1 / Shift+1)
+                        'parent': (self.to_global(i, struct.unpack_from('<I', es)[0]), bool(es[4] & 1))
+                        if es and len(es) >= 5 else None})
         return out
 
     # --- archives and loose files ---

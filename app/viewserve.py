@@ -163,13 +163,35 @@ def cell_things(fid):
             out.append(S.thing(key, r['base'], list(r['pos']) + list(r['rot']), r['scale'], '', r['leads'], ckey))
         if r.get('plugin') == mine_i:
             out[-1]['mine'] = True
+        _enable_parent(out[-1], r.get('parent'), e)
     for key, e in S.ED.new.items():
         if e['cell'] == ckey:
             t = S.new_thing(key, e, ckey)
             if t:
+                _enable_parent(t, None, e)
                 out.append(t)
     out += _moved_in(ckey, {t['key'] for t in out})
     return out
+
+
+def _enable_parent(t, game, e):
+    """A thing's enable parent for the page: t['ep'] its key, t['epo'] when it's the opposite of it. The unsaved
+    edits' properties win over the game's XESP (props 'parent' None = taken off)."""
+    props = (e or {}).get('props') or {}
+    if 'parent' in props:
+        v = props['parent']
+        ep, opp = (v.get('ref'), bool(v.get('opposite'))) if v else (None, False)
+    elif game:
+        try:
+            ep, opp = S.GD.key(game[0]), game[1]
+        except (KeyError, ValueError, IndexError):
+            ep, opp = None, False
+    else:
+        ep, opp = None, False
+    if ep:
+        t['ep'] = ep
+        if opp:
+            t['epo'] = True
 
 
 def _moved_in(ckey, have=()):
@@ -203,8 +225,14 @@ def cell_block(fid):
 def cell(key):
     if key.startswith('+C'):
         info = S.place_info(key)
-        things = [t for t in (S.new_thing(k, e, key) for k, e in S.ED.new.items() if e['cell'] == key) if t] + _moved_in(key)
-        return dict(info, things=things)
+        things = []
+        for k, e in S.ED.new.items():
+            if e['cell'] == key:
+                t = S.new_thing(k, e, key)
+                if t:
+                    _enable_parent(t, None, e)
+                    things.append(t)
+        return dict(info, things=things + _moved_in(key))
     fid = S.GD.from_key(key)
     things = []
     for c in S.cell_block(fid):

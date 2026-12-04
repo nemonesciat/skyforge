@@ -56,6 +56,7 @@ from navkeys_tests import *        # noqa: E402,F401,F403  (CK parity: the NavMe
 from ckreports_tests import *      # noqa: E402,F401,F403  (CK parity: Character and Gameplay reports)
 from treelod_tests import *        # noqa: E402,F401,F403  (distant trees)
 from objlod_tests import *         # noqa: E402,F401,F403  (far-off objects)
+from picking_tests import *        # noqa: E402,F401,F403  (enable children for the Render Window)
 
 GD = None
 

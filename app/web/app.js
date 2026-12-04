@@ -451,7 +451,10 @@ function drawCells(){
 worldInit($('view'));
 W.onNote = text => toast(text);
 W.onSelect = things => {
-  $('st-sel').textContent = things.length ? things.length + ' selected' + (things.length === 1 ? ': ' + (things[0].base || things[0].type) : '') : '';
+  // (the first thing's name and "+N more", as the Creation Kit's status bar)
+  const nm = t => t.name || t.base || t.type, st = $('st-sel');
+  st.textContent = things.length ? nm(things[0]) + (things.length > 1 ? ' +' + (things.length - 1) + ' more' : '') : '';
+  st.title = things.length ? things.length + ' selected' + (things[0].ep ? ' · enable parent ' + things[0].ep + (things[0].epo ? ' (opposite)' : '') : '') : '';
   if (things.length === 1) showRecord(things[0].key, things[0]);
 };
 W.onOpen = key => { const g = W.byKey.get(key); if (g){ openPanel('record'); showRecord(key, g.userData.thing); } };

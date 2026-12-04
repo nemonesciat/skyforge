@@ -1,6 +1,14 @@
 # Placing and changing things
 
-- **Click** selects; **Shift**-click adds, **Ctrl**-click takes away; drag on empty space for a box.
+- **Click** selects; **Shift**-click adds, **Ctrl**-click takes away; drag on empty space for a box. The status bar
+  names what's selected ("+N more" for the rest).
+- **/** (View › Picking…): which kinds of thing a click or a box can pick: switch off buildings to reach the clutter
+  on a shelf, or everything but lights. Remembered.
+- **Ctrl+Shift+H** ghosts the selection: drawn see-through, clicks go through it to what's behind. **H** hides it;
+  **Shift+H** brings back everything hidden or ghosted.
+- **Enable parents**: right-click a thing that turns on and off with another › **Select enable parent**; on the parent
+  (often a marker: **M** shows markers) **Select enable children** (**Ctrl+1**) or **Hide enable children**.
+- **Alt+R** (Edit › Reset rotation) sets the selection straight.
 - **1 2 3**: move, rotate and scale handles. **G** / **R** grab: move or turn with the mouse; **X Y Z** locks an
   axis, type a number for an exact amount.
 - **Arrows** and **PgUp / PgDn** nudge (Shift for bigger steps). **End** drops things onto what's below.

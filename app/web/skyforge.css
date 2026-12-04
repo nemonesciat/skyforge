@@ -1267,3 +1267,7 @@ table.ver td.win{font-weight:600}
 .sky-h{width:42px;flex:none;text-align:right;font-variant-numeric:tabular-nums}
 .sky-pane .kbd{margin-left:auto;font-size:11px;color:var(--muted)}
 .sky-note{font-size:11.5px;color:var(--muted);line-height:1.4}
+
+/* Picking (picking.js): one kind a row */
+.pkd-row{display:flex;align-items:center;gap:8px;padding:3px 0;cursor:pointer}
+.pkd-row input{margin:0}

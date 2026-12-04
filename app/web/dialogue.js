@@ -122,6 +122,8 @@ function voiceMenu(e, o){
      disabled: o.speech === '', title: o.speech === '' ? 'Install espeak-ng for spoken stand-ins' : '', run: () => set({female: o.female}, 'Speaking the line')},
     {label: 'Use a recording (.wav, .fuz, .xwm)…', icon: 'file', quick: true, run: pickWav,
      title: 'A .fuz keeps its own lip file; a .fuz or .xwm needs the Creation Kit’s xWMAEncode (Tools › Audio)'},
+    {label: 'Record with the microphone…', icon: 'play', quick: true, run: () => recordLine(o, set),
+     title: 'Record it here, hear it back, then use it (the Creation Kit\'s Record / Preview / Save)'},
     {label: 'Voice file names…', icon: 'list', quick: true, run: () => voiceNames(o)},
     {label: o.game ? 'Take your voice away' : 'Take the voice away', icon: 'x', danger: true, disabled: !o.on, run: () => set({remove: true}, 'Taking the voice away')},
   ].filter(Boolean), {plain: true});

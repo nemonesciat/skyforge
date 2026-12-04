@@ -120,10 +120,15 @@ function chEntries(row, drop){
 async function chDraw(){
   if (!chBox.isConnected) return;
   for (const b of chBox.querySelectorAll('.chg-sw button')) b.classList.toggle('on', b.dataset.v === CH.view);
-  if (CH.view === 'plugin') return chPlugin();
+  if (CH.view === 'plugin'){ CH.sig = null; return chPlugin(); }
   let d;
   try { d = await get('/api/changes'); } catch (e) { return; }
   if (CH.view !== 'unsaved') return;
+  // (the same list as drawn: left alone, so a press, a drag or a Shift+click under way keeps its rows; the edits'
+  // summary comes round every few seconds and had redrawn it each time)
+  const sig = JSON.stringify(d.groups) + '|' + [...CH.fold].join(',');
+  if (sig === CH.sig && chList.querySelector('.chg-g')) return;
+  CH.sig = sig;
   if (!d.groups.length){ chList.innerHTML = '<div class="empty-note">No unsaved changes. Everything since the last Save shows here, each with a way back.</div>'; return; }
   chList.innerHTML = d.groups.map(g => `<div class="chg-g${CH.fold.has(g.group) ? ' folded' : ''}" data-g="${esc(g.group)}">` +
     `<div class="chg-h">${icon('down')}<b>${esc(g.group)}</b><em>${g.rows.length}</em></div><div class="chg-rows">` +
@@ -160,6 +165,7 @@ async function chDraw(){
     showEdits(got.edits);
     if (S.openCell) refresh();
   };
+  CH.go = new Map(d.groups.flatMap(g => g.rows.map(r => [r.key, r.go || {}])));
   const have = new Set(d.groups.flatMap(g => g.rows.map(r => r.key)));
   for (const k of [...CH.sel]) if (!have.has(k)) CH.sel.delete(k);
   chPaint();
@@ -190,8 +196,22 @@ function chPaint(){
   bar.classList.toggle('few', !many);
   for (const b of bar.querySelectorAll('button')) b.disabled = !many;
 }
+// (several rows picked: the things among them that are in the view get selected there too, so they can be moved,
+// turned, put on the ground or changed together, a tester's ask, 4 Dec 2026: "can only remove, can't move them")
+function chSyncView(){
+  if (!CH.go || CH.sel.size < 2) return;
+  const keys = [...CH.sel].map(k => CH.go.get(k)).filter(go => go && go.kind === 'thing' && W.byKey.has(go.key)).map(go => go.key);
+  if (!keys.length) return;
+  if (typeof FR_DOWN !== 'undefined') FR_DOWN = {el: chBox, t: performance.now(), pan: 'changes'};
+  select(keys);
+  const away = [...CH.sel].filter(k => { const go = CH.go.get(k); return go && go.kind === 'thing' && !W.byKey.has(go.key); }).length;
+  const bar = chList.querySelector('.chg-bar span');
+  if (bar) bar.textContent = CH.sel.size + ' selected · ' + keys.length + ' in the view' + (away ? ' (' + away + ' elsewhere)' : '');
+}
+// (rows by their keys, so a redraw in between doesn't lose them)
 function chRange(a, b, keep){
-  const rows = chShown(), i = rows.indexOf(a), j = rows.indexOf(b);
+  const rows = chShown(), at = x => rows.findIndex(r => r.dataset.k === (typeof x === 'string' ? x : x && x.dataset.k));
+  const i = at(a), j = at(b);
   if (i < 0 || j < 0) return;
   const s = new Set(keep || []);
   for (let k = Math.min(i, j); k <= Math.max(i, j); k++) s.add(rows[k].dataset.k);
@@ -201,7 +221,7 @@ function chSelEntries(){
   const E = [];
   if (CH.sel.size > 1) E.push({label: 'Take back ' + CH.sel.size + ' changes', icon: 'x', quick: true, run: () => chTakeBack([...CH.sel])},
     {label: 'Select none', icon: 'x', run: () => { CH.sel.clear(); chPaint(); }});
-  E.push({label: 'Select all', icon: 'check', run: () => { CH.sel = new Set(chShown().map(r => r.dataset.k)); chPaint(); }});
+  E.push({label: 'Select all', icon: 'check', run: () => { CH.sel = new Set(chShown().map(r => r.dataset.k)); chPaint(); chSyncView(); }});
   return E;
 }
 // (new records and new places go through their own delete, one at a time: the rest together)
@@ -221,29 +241,31 @@ chList.addEventListener('pointerdown', e => {
   const r = e.target.closest('.chg-r[data-k]');
   if (e.button !== 0 || !r || e.target.closest('[data-drop]') || CH.view !== 'unsaved') return;
   CH.dragged = false;
-  if (e.shiftKey && CH.anchor && CH.anchor.isConnected) chRange(CH.anchor, r, (e.ctrlKey || e.metaKey) ? CH.sel : null);
-  else if (e.ctrlKey || e.metaKey){ CH.sel.has(r.dataset.k) ? CH.sel.delete(r.dataset.k) : CH.sel.add(r.dataset.k); CH.anchor = r; }
-  else { CH.sel = new Set([r.dataset.k]); CH.anchor = r; }
-  if (!e.shiftKey) CH.drag = {from: r, keep: (e.ctrlKey || e.metaKey) ? new Set(CH.sel) : null};
+  if (e.shiftKey && CH.anchor) chRange(CH.anchor, r, (e.ctrlKey || e.metaKey) ? CH.sel : null);
+  else if (e.ctrlKey || e.metaKey){ CH.sel.has(r.dataset.k) ? CH.sel.delete(r.dataset.k) : CH.sel.add(r.dataset.k); CH.anchor = r.dataset.k; }
+  else { CH.sel = new Set([r.dataset.k]); CH.anchor = r.dataset.k; }
+  if (!e.shiftKey) CH.drag = {from: r.dataset.k, keep: (e.ctrlKey || e.metaKey) ? new Set(CH.sel) : null};
   chPaint();
+  if (e.ctrlKey || e.metaKey || e.shiftKey) chSyncView();
 });
 chList.addEventListener('pointerover', e => {
   const d = CH.drag; if (!d || !(e.buttons & 1)) return;
   const r = e.target.closest('.chg-r[data-k]');
-  if (!r || r === d.from && !CH.dragged) return;
+  if (!r || r.dataset.k === d.from && !CH.dragged) return;
   CH.dragged = true; chList.classList.add('dragging');
   chRange(d.from, r, d.keep); chPaint();
 });
 addEventListener('pointerup', () => {
   if (!CH.drag) return;
   CH.drag = null; chList.classList.remove('dragging');
+  if (CH.dragged) chSyncView();
   setTimeout(() => { CH.dragged = false; }, 0);       // (after this press's click, which a drag doesn't follow)
 });
 chList.addEventListener('keydown', e => {
   if (CH.view !== 'unsaved') return;
   if (e.key === 'Delete' && CH.sel.size){ e.preventDefault(); e.stopPropagation(); chTakeBack([...CH.sel]); }
   else if (e.key === 'Escape' && CH.sel.size){ e.preventDefault(); e.stopPropagation(); CH.sel.clear(); chPaint(); }
-  else if ((e.ctrlKey || e.metaKey) && (e.key || '').toLowerCase() === 'a'){ e.preventDefault(); e.stopPropagation(); CH.sel = new Set(chShown().map(r => r.dataset.k)); chPaint(); }
+  else if ((e.ctrlKey || e.metaKey) && (e.key || '').toLowerCase() === 'a'){ e.preventDefault(); e.stopPropagation(); CH.sel = new Set(chShown().map(r => r.dataset.k)); chPaint(); chSyncView(); }
 });
 {
   const _edits = showEdits;

@@ -78,6 +78,7 @@ const MENU_TIPS = {
   // View
   'Panels': 'Opens any panel: it comes back where it was docked or floating.',
   'Object Window': 'Every record of the load order by kind: find, place (drag into the view), open, duplicate.',
+  'Second Object Window': 'Another Object Window with its own kind, filter and sort, as the Creation Kit lets you open: two kinds side by side, drag from one into the other\'s lists.',
   'Cell View': 'Every interior and the cells of each worldspace; the open cell\'s things below.',
   'Record': 'The selected thing or record, every field it has, editable.',
   'Scripts': 'The Papyrus scripts: read, write and compile them.',

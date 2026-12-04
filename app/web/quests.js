@@ -131,11 +131,33 @@ const FILL_LOC = [['conditions', 'Matching conditions'], ['location', 'A specifi
   ['event', 'From an event'], ['external', 'From another quest']];
 const FILL_LABEL = Object.fromEntries(FILL_REF.concat(FILL_LOC));
 
+// (the Creation Kit's alias keys, on the aliases selected (else the open ones): Ctrl+Shift+R Allow reserved, D Allow
+// disabled, O Optional, each toggled on all of them together (off when every one has it), one Undo. From the CK wiki's
+// Quest Alias Tab (an older revision of it). Heard while the mouse is over the list.)
+const ALIAS_KEYS = {r: [0x200, 'Allow reserved'], d: [0x80, 'Allow disabled'], o: [0x2, 'Optional']};
 RP_KINDS.aliases = (el, f, r, send) => {
+  if (!el._akeys){
+    el._akeys = true;
+    addEventListener('keydown', e => {
+      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || !el.isConnected || !el.matches(':hover') || typing(e)) return;
+      const k = ALIAS_KEYS[(e.key || '').toLowerCase()]; if (!k) return;
+      e.preventDefault(); e.stopPropagation();
+      const cur = el._akey; if (!cur) return;
+      const {rows, r: rr, save} = cur;
+      const ids = rr._asel && rr._asel.size ? [...rr._asel] : [...rr._aopen].map(i => rows[i] && rows[i].id).filter(x => x !== undefined);
+      if (!ids.length) return toast('Select aliases first: Ctrl+click their names');
+      const v = qCopy(rows), pick = v.filter(a => ids.includes(a.id)), [bit, name] = k;
+      const on = !pick.every(a => a.flags & bit);
+      for (const a of pick) a.flags = on ? a.flags | bit : a.flags & ~bit;
+      save(v, name + (on ? ' on' : ' off') + ' (' + pick.length + ' alias' + (pick.length === 1 ? '' : 'es') + ')');
+      toast(name + (on ? ' on' : ' off') + ' for ' + pick.length + ' alias' + (pick.length === 1 ? '' : 'es'), 'ok', 2500);
+    }, true);
+  }
   r._aopen = r._aopen || new Set();
   r._qopen = r._qopen || new Set();
   const rows = f.value;
   const save = (v, label) => send({[f.path]: v}, label);
+  el._akey = {rows, r, save};
   const aliasSel = (sel, at, loc) => `<select ${at}>${rows.filter(a => loc === undefined || a.location === loc).map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name || '#' + a.id)}</option>`).join('')}` +
     (rows.some(a => a.id === sel) ? '' : `<option selected value="${sel}">#${sel}</option>`) + '</select>';
   const link = (v, act, refOk, clear) => `<span class="rp-cf">${v ? `<a data-go="${esc(v[0])}" title="${esc(v[0])}">${esc(v[1] || v[0])}</a>` : '<em>none</em>'}` +
@@ -158,7 +180,7 @@ RP_KINDS.aliases = (el, f, r, send) => {
   el.innerHTML = rows.map((a, ai) => {
     const open = r._aopen.has(ai);
     const sum = a.fill === 'conditions' ? FILL_LABEL.conditions : FILL_LABEL[a.fill] + (a.f && a.f.what ? ': ' + (a.f.what[1] || a.f.what[0]) : '');
-    return `<div class="qs qa-a" data-ai="${ai}"><div class="qs-h qa-row" data-act="toggle" title="${open ? 'Fold' : 'Open'}">` +
+    return `<div class="qs qa-a${r._asel && r._asel.has(a.id) ? ' qa-sel' : ''}" data-ai="${ai}"><div class="qs-h qa-row" data-act="toggle" title="${open ? 'Fold' : 'Open'}; Ctrl+click or Shift+click selects several (then Ctrl+Shift+R / D / O: Allow reserved / Allow disabled / Optional)">` +
       `<span class="mono">${a.id}</span><b>${esc(a.name || '(no name)')}</b><em>${a.location ? 'location' : 'reference'} · ${esc(sum)}</em>` +
       `<span class="qa-sp"></span><button class="ib" data-act="rmalias" title="Take the alias out">${icon('x')}</button></div>` +
       (open ? `<div class="rp-cl"><label><em>Name</em><input data-af="name" value="${esc(a.name)}"></label></div>` +
@@ -204,7 +226,17 @@ RP_KINDS.aliases = (el, f, r, send) => {
   for (const b of el.querySelectorAll('[data-act]')) b.onclick = e => {
     e.stopPropagation();
     const ai = idx(b), act = b.dataset.act, v = qCopy(rows), a = v[ai];
-    if (act === 'toggle'){ r._aopen.has(ai) ? r._aopen.delete(ai) : r._aopen.add(ai); return RP_KINDS.aliases(el, f, r, send); }
+    if (act === 'toggle'){
+      // (Ctrl+click: one more or one fewer selected; Shift+click: a run from the last one; a plain click folds/opens)
+      r._asel = r._asel || new Set();
+      if (e.ctrlKey || e.metaKey){ r._asel.has(a.id) ? r._asel.delete(a.id) : r._asel.add(a.id); r._alast = ai; return RP_KINDS.aliases(el, f, r, send); }
+      if (e.shiftKey && r._alast !== undefined){
+        for (let k = Math.min(r._alast, ai); k <= Math.max(r._alast, ai); k++) r._asel.add(rows[k].id);
+        return RP_KINDS.aliases(el, f, r, send);
+      }
+      r._alast = ai;
+      r._aopen.has(ai) ? r._aopen.delete(ai) : r._aopen.add(ai); return RP_KINDS.aliases(el, f, r, send);
+    }
     if (act === 'ifa'){ const k = 'a' + ai; r._qopen.has(k) ? r._qopen.delete(k) : r._qopen.add(k); return RP_KINDS.aliases(el, f, r, send); }
     if (act === 'addref' || act === 'addloc'){
       const loc = act === 'addloc', id = nextId();
@@ -348,3 +380,7 @@ RP_KINDS.buttons = (el, f, r, send) => {
     condEditor(c, rows[i].conds, conds => { const v = qCopy(rows); v[i].conds = conds; return save(v, 'Button conditions'); });
   }
 };
+{
+  const sheet = typeof KEY_SHEET !== 'undefined' && KEY_SHEET.find(g => g[0] === 'Everything else');
+  if (sheet) sheet[1].push(['Ctrl+Shift+R / D / O', 'Quest aliases (selected with Ctrl+click): Allow reserved / Allow disabled / Optional']);
+}

@@ -54,3 +54,23 @@ def test_havok_collision():
     assert n > 100 and fixed / n > 0.98, (fixed, n)
     off.sort()
     assert off and off[len(off) // 2] < 0.02, off[len(off) // 2]
+
+
+def test_old_tri_strip_collision():
+    """The original Skyrim's triangle collision (bhkNiTriStripsShape over NiTriStripsData), left in 17 of SE's meshes,
+    reads as triangle meshes in game units: a coffin's as tall as the drawn one, Windhelm's stairs and prison too (a ladder's
+    are on a phantom, a trigger: not solid); none of them left unread."""
+    import havok
+    from run import game
+    gd = game()
+    for p, lo, hi in (('meshes/clutter/coffins/nordiccoffinstatic03.nif', 0, 35),
+                      ('meshes/dlc02/architecture/ravenrock/bulwark/rrbulwarkintend03.nif', -12, 984)):
+        c = havok.collision(gd.read_file(p.replace('/', chr(92))))
+        shapes = [s for b in c['bodies'] for s in b['shapes']]
+        assert shapes and not any('unread' in s for s in shapes), p
+        zs = [z for s in shapes if 'mesh' in s for z in s['mesh']['v'][2::3]]
+        assert abs(min(zs) - lo) < 1.5 and abs(max(zs) - hi) < 1.5, (p, min(zs), max(zs))
+    for p in ('meshes/architecture/windhelm/whvalunstrad21.nif', 'meshes/architecture/windhelm/whprison02.nif'):
+        c = havok.collision(gd.read_file(p.replace('/', chr(92))))
+        shapes = [s for b in c['bodies'] for s in b['shapes']]
+        assert any('mesh' in s and s['mesh']['t'] for s in shapes) and not any('unread' in s for s in shapes), p

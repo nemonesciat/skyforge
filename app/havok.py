@@ -147,8 +147,27 @@ class _Shapes:
             if 0 <= data < len(self.n.types) and self.n.types[data] == 'bhkCompressedMeshShapeData':
                 v, tris = _cms_data(d, self.n.offsets[data], self.n.sizes[data])
                 out.append({'mesh': {'v': v, 't': tris}, 'R': R, 't': t})
-        elif tp == 'bhkNiTriStripsShape' or tp == 'bhkPackedNiTriStripsShape':
-            out.append({'unread': tp, 'R': R, 't': t})
+        elif tp == 'bhkNiTriStripsShape':
+            # (the original Skyrim's triangle collision, left in 17 of SE's meshes (Windhelm pieces, ladders, levers,
+            # weapon plaques, Blackreach's ceiling): material, radius, 20 unused, grow-by, scale (4 floats), the
+            # NiTriStripsData blocks it uses, then a collision filter each. Measured on all 25 such shapes: every one
+            # exactly that size, scale 1, its points in GAME units (the coffin's 0..35, Raven Rock's 984 as drawn))
+            ns = struct.unpack_from('<I', d, o + 48)[0]
+            kids = struct.unpack_from('<%di' % ns, d, o + 52)
+            nl = struct.unpack_from('<I', d, o + 52 + 4 * ns)[0]
+            if 56 + 4 * ns + 4 * nl != size:
+                raise HavokError('tri-strips shape of %d bytes, %d strips %d layers' % (size, ns, nl))
+            v, tris = [], []
+            for k in kids:
+                b = self.n.block(k) if 0 <= k < len(self.n.types) and self.n.types[k] == 'NiTriStripsData' else None
+                if b and b.get('verts'):
+                    base = len(v) // 3
+                    v += [x / HAVOK for x in b['verts']]
+                    tris += [base + j for j in b['tris']]
+            if tris:
+                out.append({'mesh': {'v': v, 't': tris}, 'R': R, 't': t})
+        elif tp == 'bhkPackedNiTriStripsShape':
+            out.append({'unread': tp, 'R': R, 't': t})          # (none of the game's SE meshes has one)
         else:
             out.append({'unread': tp, 'R': R, 't': t})
         return out

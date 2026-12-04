@@ -276,6 +276,7 @@ const MENU_TIPS = {
   'Take apart': 'Splits a static collection or merged mesh back into its pieces.',
   'Merchant…': 'Makes the selected person a merchant: what they sell, their chest, their hours.',
   'Face…': 'The selected person\'s face: sliders, head parts, tints, made into the game\'s FaceGen at Save.',
+  'Update NPC body tint colours': 'Gives every character in your plugin the body colour its face\'s skin tone makes, so body and face match (the Creation Kit\'s Update NPC Body Tint Colors; one Undo).',
   // Help
   "What's this?": 'While on, pointing at anything says what it is and does. Esc ends it.',
   'Keys and mouse': 'Every key and mouse gesture.',

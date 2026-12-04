@@ -3340,6 +3340,13 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
             _race_insert(fields, tag, b)
             return
         fields.insert(where(tag), (tag, b))
+    if changes.get('_qnam') and rtype == 'NPC_':             # (Character › Update NPC Body Tint Colors: exact floats)
+        qb = struct.pack('<3f', *[float(v) for v in changes['_qnam']])
+        if any(t == 'QNAM' for t, _b in fields):
+            fields = [(t, qb if t == 'QNAM' else b) for t, b in fields]
+        else:
+            at = next((n for n, (t, _b) in enumerate(fields) if t in ('NAM9', 'NAMA', 'TINI')), len(fields))
+            fields.insert(at, ('QNAM', qb))
     if changes.get('_obnd') and any(t == 'OBND' for t, _b in fields):     # (World › Check models › Update bounds)
         fields = [(t, struct.pack('<6h', *[int(v) for v in changes['_obnd']]) if t == 'OBND' else b) for t, b in fields]
     if changes.get('_only'):

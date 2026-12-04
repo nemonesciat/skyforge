@@ -329,5 +329,72 @@ def from_nif(body):
     return out
 
 
+# ---------- Character › Update NPC Body Tint Colors (the Creation Kit's; CK parity, 4 Dec 2026) ----------
+# A character's body tint (QNAM, three floats) as the game's own have it: the race's skin-tone layer (TINP 6) for the
+# sex, its colour x amount + grey 126/255 x (1 - amount). Measured over the load order: 2,928 of the 2,934 characters
+# with a skin-tone layer agree (the 2,687 at amount 100 exactly the layer's colour). Characters without one keep theirs.
+GREY = 126 / 255
+
+
+def _skin_index(race, female, memo):
+    if (race, female) not in memo:
+        head = _val(S.record_plain(race), 'NAM0') or {}
+        tints = (head.get('female' if female else 'male') or {}).get('tints') or []
+        memo[(race, female)] = next((t['index'] for t in tints if t.get('kind') == 6), None)
+    return memo[(race, female)]
+
+
+def body_tint_of(fields, memo):
+    """(the QNAM it should have as 3 floats, the one it has) or None when there's no skin-tone layer."""
+    f = {}
+    for t, b in fields:
+        f.setdefault(t, b)
+    if 'RNAM' not in f or 'ACBS' not in f:
+        return None
+    race = S.GD.key(struct.unpack('<I', f['RNAM'])[0])
+    female = bool(struct.unpack_from('<I', f['ACBS'], 0)[0] & FEMALE)
+    skin = _skin_index(race, female, memo)
+    if skin is None:
+        return None
+    lay = next((x for x in schema._face_decode(fields)['layers'] if x['index'] == skin), None)
+    if not lay:
+        return None
+    v = max(0, min(100, lay['value'])) / 100
+    want = [c / 255 * v + GREY * (1 - v) for c in schema._unhex(lay['color'])]
+    q = f.get('QNAM')
+    have = list(struct.unpack_from('<3f', q)) if q and len(q) >= 12 else None
+    return want, have
+
+
+def body_tints(body):
+    """The plugin's characters (its own and its overrides, and the unsaved new or changed ones) given the body tint
+    their face's skin layer makes: one Undo. {changed, checked}."""
+    keys = set()
+    for k, e in S.ED.records.items():
+        try:
+            if _base(k[1:])[1] == 'NPC_':
+                keys.add(k[1:])
+        except (ValueError, KeyError):
+            pass
+    act = (S.ACTIVE or '').lower()
+    if act in S.GD.names:
+        ai = S.GD.names.index(act)
+        keys |= {S.GD.key(f) for f, (i, rec) in S.GD.forms.items() if i == ai and rec.tag == 'NPC_'}
+    memo, changes, checked = {}, {}, 0
+    for key in sorted(keys):
+        got = body_tint_of(_fields(key), memo)
+        if not got:
+            continue
+        checked += 1
+        want, have = got
+        if have is None or max(abs(a - b) for a, b in zip(want, have)) > 0.002:
+            e = dict(S.ED.records.get('%' + key) or {})
+            e['_qnam'] = [round(x, 6) for x in want]
+            changes['%' + key] = e
+    if changes:
+        S.ED.apply('Update body tint colours (%d)' % len(changes) if len(changes) > 1 else 'Update body tint colour', changes)
+    return {'edits': S.ED.summary(), 'changed': len(changes), 'checked': checked}
+
+
 GET = {'/api/face': face, '/api/face/preset': preset_get}
-POST = {'/api/face/sculpt': sculpt_set, '/api/face/copy': copy, '/api/face/preset': preset_set, '/api/face/nif': from_nif}
+POST = {'/api/face/bodytint': body_tints, '/api/face/sculpt': sculpt_set, '/api/face/copy': copy, '/api/face/preset': preset_set, '/api/face/nif': from_nif}

@@ -221,6 +221,16 @@ async function idlDraw(){
 }
 function idlOpen(){ openPanel('idles'); idlDraw(); }
 
+// (Update NPC Body Tint Colors: every character of the plugin given the body tint its face's skin layer makes, as
+// the game's own have it; one Undo. faceserve.body_tints)
+async function ckmBodyTints(){
+  const r = await busy('Working out body tints', () => post('/api/face/bodytint', {}));
+  if (r.error) return fail(r.error);
+  showEdits(r.edits);
+  toast(r.changed ? `Body tint updated on ${r.changed} of ${r.checked} character${r.checked === 1 ? '' : 's'} (one Undo)`
+    : r.checked ? `All ${r.checked} character${r.checked === 1 ? '' : 's'} already match their skin tone` : 'Your plugin has no characters with a skin tone to match', 'ok', 6000);
+}
+
 // ---------- menus ----------
 {
   const add = (menu, items) => { const m = MENUS.find(x => x[0] === menu); (m ? m[1] : MENUS.find(x => x[0] === 'World')[1]).push(...items); };
@@ -233,6 +243,7 @@ function idlOpen(){ openPanel('idles'); idlDraw(); }
     {label: 'Compile Papyrus scripts…', run: ckmCompile},
     {label: 'Validate forms', run: ckmValidate},
     {label: 'Animations', run: idlOpen},
+    {label: 'Update NPC body tint colours', run: ckmBodyTints},
   ]);
   const css = document.createElement('style');
   css.textContent = `.ckm-scope{display:flex;gap:16px;margin:2px 0 8px}.ckm-scope label{display:flex;gap:6px;align-items:center}

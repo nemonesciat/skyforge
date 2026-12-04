@@ -885,3 +885,29 @@ def test_check_models_and_update_bounds():
             x.close()
     server.record_edit({'key': key, 'set': {'MODL': {'path': 'nothere\nope.nif'}}})
     assert 'isn\'t there' in server.models_check()['rows'][0]['problems'][0]
+
+
+def test_update_body_tint_colors():
+    """Character › Update NPC Body Tint Colors: a character's body tint (QNAM) set wrong is given back the one its
+    skin-tone layer makes (the game's own, within rounding), one Undo; saved and read back."""
+    import struct
+    import espwrite
+    import faceserve
+    import gamedata
+    server, g, out = _server()
+    lydia = _key(g, 'NPC_', 'HousecarlWhiterun')
+    real = struct.unpack('<3f', g.fields(g.from_key(lydia))['QNAM'][:12])
+    server.record_edit({'key': lydia, 'set': {'_qnam': [0.0, 0.0, 0.0]}})
+    r = faceserve.body_tints({})
+    assert r['changed'] == 1 and r['checked'] >= 1, r
+    got = server.ED.records['%' + lydia]['_qnam']
+    assert max(abs(a - b) for a, b in zip(got, real)) < 0.006, (got, real)
+    assert faceserve.body_tints({})['changed'] == 0
+    espwrite.Writer(g, server.ED, 'Tint.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Tint.esp')])
+    try:
+        q = struct.unpack('<3f', g2.fields(g2.from_key(lydia))['QNAM'][:12])
+        assert max(abs(a - b) for a, b in zip(q, got)) < 1e-5, q
+    finally:
+        for x in g2.plugins:
+            x.close()

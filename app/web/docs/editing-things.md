@@ -14,6 +14,12 @@
 - **Arrows** and **PgUp / PgDn** nudge (Shift for bigger steps). **End** drops things onto what's below.
 - **Ctrl+D** duplicates, **Del** deletes, **Ctrl+C / Ctrl+V** copies and pastes at the mouse.
 - **Place something new**: double-click a record in the **Object Window**, then click where it goes.
+- **Object Palette** (**Shift+O**, View › Object Palette), as the Creation Kit's: a list of things to place by hand
+  with some variety, such as rocks, plants or clutter. Mark records in the Object Window and click **+** (or drag them on, or
+  right-click › Add to Object Palette). Each entry has its own **Turn ±°**, **Tilt ±°**, **Scale** and **Sink** ranges
+  and **Lean with slope**; tick the ones to use. **Ctrl+Alt+click** in the view places one of the ticked at random
+  under the mouse, one Undo a click; **Place** keeps every click placing until Esc. Palettes are Skyforge's own files,
+  not part of your plugin: **New**, and **⋯** to rename, copy or delete one.
 - **The shelf** (**I**, View › Shelf): pictures of things to place along the bottom of the view. **Here** shows what
   places like this one hold, by what it's for (furniture, wall hangings, rugs, lights, food…; outside, trees, rocks
   and plants), learnt from the game's own places; **Everything** is one kind at a time, the most placed first, with

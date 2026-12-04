@@ -65,6 +65,7 @@ import home
 import hostos
 import land
 import localize
+import palettes         # (Object Palette: named lists to place from, Skyforge's own files)
 import prefabs          # (prefabs, static collections, merged meshes: prefabs.py, madeforms.py)
 import madeforms
 import takeapart         # (Take apart: a static collection or merged mesh back into its pieces)
@@ -1808,6 +1809,9 @@ class Handler(BaseHTTPRequestHandler):
                 got = prefabs.get(sys.modules[__name__], u.path, q)
                 if got is not None:
                     return self.send(got)
+                got = palettes.get(sys.modules[__name__], u.path, q)
+                if got is not None:
+                    return self.send(got)
                 got = takeapart.get(sys.modules[__name__], u.path, q)
                 if got is not None:
                     return self.send(got)
@@ -2041,6 +2045,9 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path in ('/api/replace/preview', '/api/replace/textpreview'):     # (Search and replace: nothing changes)
                     fn = useinfo.replace_preview if u.path == '/api/replace/preview' else useinfo.text_preview
                     return self.send(fn(sys.modules[__name__], body))
+                got = palettes.post(sys.modules[__name__], u.path, body)
+                if got is not None:
+                    return self.send(got, code=400 if got.get('error') and got['error'] != 'exists' else 200)
                 got = prefabs.post(sys.modules[__name__], u.path, body)
                 if got is not None:
                     keep_recovery()

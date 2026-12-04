@@ -23,7 +23,7 @@ const MENU_PLAN = [
     {g: 'Camera', items: ['Top view', 'Isometric view', null, 'Free camera', 'Free camera through walls', null, 'Mouse']},
     {g: 'Sky and light', items: ['Sky', 'Sky and time…', 'Bright light']}, 'Snapping', null,
     'Refresh', 'Full view', 'Back to the start of this place', {g: 'Layout', items: ['Left dock', 'Right dock', 'Reset layout']}, null,
-    "Select only my plugin's things", 'Picking…', null, 'Theme']],
+    "Select only my plugin's things", 'Picking…', null, 'Object Palette', null, 'Theme']],
   ['World', ['Open a place by name…', 'World map', null, 'World properties', 'Regions', 'Cell properties', 'Generate LOD', null,
     'Run Havok Sim', null, 'Ground brush', 'Land…', 'Export height map', 'Import height map…', 'Cell borders', null,
     'New interior…', 'New worldspace…', 'Door to…', null, 'Focus on the selection', "Drop to what's below", null,

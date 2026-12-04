@@ -202,7 +202,7 @@ def test_more_kinds_lay_back():
         p = tes4.PluginFile(os.path.join(g.data_dir, name))
         try:
             for rec, _grp in p.walk():
-                if rec.tag not in ('MGEF', 'PROJ', 'EXPL', 'HAZD', 'NPC_', 'FURN', 'LVLN') or rec.flags & tes4.DELETED:
+                if rec.tag not in ('MGEF', 'PROJ', 'EXPL', 'HAZD', 'NPC_', 'FURN', 'LVLN', 'MESG') or rec.flags & tes4.DELETED:
                     continue
                 fields = list(tes4.iter_subrecords(p.data(rec)))
                 text = lambda t, b: ('L%d' % struct.unpack('<I', b)[0]) if p.localized and len(b) == 4 else tes4.zstr(b)
@@ -622,3 +622,37 @@ def test_world_properties():
     pf = g2.plugins[-1]
     tam_cells = [c for c, w in g2.ext_cells.items() if g2.forms[c][0] == len(g2.plugins) - 1 and w == g2.from_key(tam)]
     assert not tam_cells, len(tam_cells)
+
+
+def test_message_buttons():
+    """A message's buttons (ITXT, each with its conditions): one renamed, two swapped (their conditions go with
+    them), one added; saved, read back in that order."""
+    import espwrite
+    import gamedata
+    server, g, out = _server()
+    msg = None
+    for f in sorted(g.forms):
+        if g.forms[f][0] == 0 and g.forms[f][1].tag == 'MESG':
+            b = next((p for p in server.record_plain(g.key(f)) if p['kind'] == 'buttons'), None)
+            if b and len(b['value']) >= 2 and any(x['conds'] for x in b['value']):
+                msg, rows = g.key(f), b['value']
+                break
+    assert msg, 'no message with buttons and conditions'
+    want = [dict(x) for x in rows]
+    want[0]['text'] = 'Skyforge button'
+    want[0], want[1] = want[1], want[0]
+    want.append({'text': 'One more', 'conds': []})
+    server.record_edit({'key': msg, 'set': {'ITXT': want}})
+    espwrite.Writer(g, server.ED, 'Buttons.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Buttons.esp')])
+    try:
+        server.GD = g2
+        import edits
+        server.ED = edits.Edits()
+        got = next(p for p in server.record_plain(msg) if p['kind'] == 'buttons')['value']
+        assert [x['text'] for x in got] == [x['text'] for x in want], [x['text'] for x in got]
+        assert [len(x['conds']) for x in got] == [len(x['conds']) for x in want]
+        assert [c['fn'] for c in got[1]['conds']] == [c['fn'] for c in rows[0]['conds']]
+    finally:
+        for p in g2.plugins:
+            p.close()

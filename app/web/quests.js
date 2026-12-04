@@ -316,3 +316,35 @@ async function questMapCard(key){
     if (key && b && b.textContent === 'QUST') questMapCard(key);
   };
 }
+
+// ---------- a message's buttons (schema 'buttons': ITXT and its conditions; CK parity, 4 Dec 2026): the text the
+// player picks, shown only when its conditions hold; moved up, taken out or added, each one Undo ----------
+RP_KINDS.buttons = (el, f, r, send) => {
+  r._bopen = r._bopen || new Set();
+  const rows = f.value;
+  const save = (v, label) => send({[f.path]: v}, label);
+  el.innerHTML = (rows.length ? '' : '<div class="empty-note">No buttons: the message just shows its text (a message box gets an OK)</div>') +
+    rows.map((b, i) => `<div class="qs-l mb-row" data-i="${i}"><div class="rp-cl">` +
+      `<input data-f="text" value="${esc(b.text)}" placeholder="Button text" title="What the button says" style="flex:1;min-width:0">` +
+      `<a class="rp-if" data-act="ifs" title="Only when: the button shows only while these hold">${b.conds.length ? 'if ' + b.conds.length : '+ if'}</a>` +
+      (i ? `<button class="ib" data-act="up" title="Move up (the button's number, which a script reads, changes with it)">↑</button>` : '') +
+      `<button class="ib" data-act="rm" title="Take the button out">${icon('x')}</button></div>` +
+      (r._bopen.has(i) ? `<div class="rp-conds" data-i="${i}"></div>` : '') + `</div>`).join('') +
+    `<button class="rp-add" data-act="add" title="A button at the end (a script's ShowMessage returns its number, from 0)">${icon('plus')} Button</button>`;
+  const at = x => { const d = x.closest('[data-i]'); return d ? +d.dataset.i : -1; };
+  for (const x of el.querySelectorAll('[data-f=text]')){
+    x.onkeydown = e => { if (e.key === 'Enter') x.blur(); };
+    x.onchange = () => { const v = qCopy(rows); v[at(x)].text = x.value; save(v, 'Button text'); };
+  }
+  for (const b of el.querySelectorAll('[data-act]')) b.onclick = () => {
+    const i = at(b), v = qCopy(rows), act = b.dataset.act;
+    if (act === 'add'){ v.push({text: 'Button ' + (v.length + 1), conds: []}); return save(v, 'Add a button'); }
+    if (act === 'rm'){ v.splice(i, 1); r._bopen.clear(); return save(v, 'Take out a button'); }
+    if (act === 'up'){ [v[i - 1], v[i]] = [v[i], v[i - 1]]; r._bopen.clear(); return save(v, 'Move a button up'); }
+    if (act === 'ifs'){ r._bopen.has(i) ? r._bopen.delete(i) : r._bopen.add(i); return RP_KINDS.buttons(el, f, r, send); }
+  };
+  for (const c of el.querySelectorAll('.rp-conds')){
+    const i = +c.dataset.i;
+    condEditor(c, rows[i].conds, conds => { const v = qCopy(rows); v[i].conds = conds; return save(v, 'Button conditions'); });
+  }
+};

@@ -1175,7 +1175,7 @@ SHOW['ARMA'] = [('RNAM', 'Race', 'fid'), ('MODL', 'Other races', 'fids'),
                 ('SNDD', 'Footsteps', 'fid')]
 SHOW['MSTT'] = [NAME, ('DATA', [('flags', '<B', 0, 'Flags', 'flags', {1: 'On the local map'})]), ('SNAM', 'Sound', 'fid')]
 SHOW['MESG'] = [NAME, ('DESC', 'Text', 'lstring'), ('DNAM', [('flags', '<I', 0, 'Flags', 'flags', {1: 'Message box', 2: 'Shows by itself'})]),
-                ('TNAM', [('time', '<I', 0, 'Shows for (s)', 'int')]), ('QNAM', 'Quest', 'fid')]
+                ('TNAM', [('time', '<I', 0, 'Shows for (s)', 'int')]), ('QNAM', 'Quest', 'fid'), ('ITXT', 'Buttons', 'buttons')]
 SHOW['ECZN'] = [('DATA', [('owner', '<I', 0, 'Owner', 'fid'), ('location', '<I', 4, 'Location', 'fid'),
                           ('rank', '<b', 8, 'Rank', 'int'), ('min', '<b', 9, 'Lowest level', 'int'),
                           ('flags', '<B', 10, 'Flags', 'flags', {1: 'Never resets', 2: 'Match the player below lowest', 4: 'No combat boundary'}),
@@ -2595,6 +2595,32 @@ def _text(tag, fs, text_of):
     return text_of(tag, b) if b is not None else ''
 
 
+# ---------- a message's buttons (CK parity, 4 Dec 2026: the Message window's Menu Buttons): each an ITXT text and the
+# conditions after it, to the end of the record (the game's 6,000-odd buttons: ITXT then CTDA, nothing else) ----------
+def _buttons(fields):
+    """[[ITXT and its conditions]] and where the run lies (no buttons: at the end, after TNAM)."""
+    start = next((n for n, (t, _b) in enumerate(fields) if t == 'ITXT'), None)
+    if start is None:
+        return [], (len(fields), len(fields))
+    end = start
+    while end < len(fields) and fields[end][0] in ('ITXT',) + tuple(COND_TAGS):
+        end += 1
+    return _split(fields[start:end], 'ITXT'), (start, end)
+
+
+def _button_decode(bt, n, key_of, name_of, text_of):
+    return {'text': _text('ITXT', bt, text_of), '_n': n,
+            'conds': [cond_decode(b, x, j, key_of, name_of) for j, (b, x) in enumerate(_cond_groups(bt))]}
+
+
+def _button_encode(row, old, fid_of, text_bytes):
+    n = row.get('_n')
+    prev = old[n] if isinstance(n, int) and 0 <= n < len(old) else [('ITXT', b'')]
+    out = [('ITXT', text_bytes(str(row.get('text') or '')))] if 'text' in row else [f for f in prev if f[0] == 'ITXT'][:1] or [('ITXT', text_bytes(''))]
+    out += conds_encode(row['conds'], prev, fid_of) if 'conds' in row else [f for f in prev if f[0] in COND_TAGS]
+    return out
+
+
 def _stage_decode(st, n, key_of, name_of, text_of):
     index, flags, unk = struct.unpack_from('<HBB', st[0][1]) if len(st[0][1]) >= 4 else (0, 0, 0)
     logs = []
@@ -3140,6 +3166,9 @@ def decode(rtype, fields, name_of, key_of, text_of, show=None):
         elif kind == 'responses':
             out.append({'path': tag, 'label': label, 'kind': 'responses',
                         'value': [_line_decode(ln, n, key_of, name_of, text_of) for n, ln in enumerate(_lines(fields)[0])]})
+        elif kind == 'buttons':
+            out.append({'path': tag, 'label': label, 'kind': 'buttons',
+                        'value': [_button_decode(bt, n, key_of, name_of, text_of) for n, bt in enumerate(_buttons(fields)[0])]})
         elif kind == 'stages':
             out.append({'path': tag, 'label': label, 'kind': 'stages',
                         'value': [_stage_decode(st, n, key_of, name_of, text_of) for n, st in enumerate(_quest_blocks(fields)[0])]})
@@ -3398,6 +3427,9 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
                     fields[at] = ('ANAM', nxt)
             elif ids:
                 fields.insert(a0, ('ANAM', nxt))
+        elif spec[2] == 'buttons':
+            old, (b0, b1) = _buttons(fields)
+            fields[b0:b1] = [f for row in value for f in _button_encode(row, old, fid_of, text_bytes)]
         elif spec[2] in ('stages', 'objectives'):
             stages, objectives, (s0, s1), (o0, o1) = _quest_blocks(fields, spans=True)
             if spec[2] == 'stages':

@@ -3733,6 +3733,12 @@ def _add_fields(rtype, specs, after=None):
     SHOW[rtype][at:at] = new
 
 
+# (the menu display object: the model the magic menu shows turning beside a spell, scroll or effect; ORDER for spells
+# measured over Skyrim.esm's 827: EDID OBND FULL [MDOB] ETYP DESC SPIT, then the effects)
+ORDER['SPEL'] = 'EDID OBND FULL KSIZ KWDA MDOB ETYP DESC SPIT EFID EFIT CTDA CIS1 CIS2'.split()
+for _t in ('SPEL', 'SCRL', 'MGEF'):
+    _add_fields(_t, [('MDOB', 'Menu display', 'fid')], after='FULL')
+
 _SOUNDS = [('YNAM', 'Pick-up sound', 'fid'), ('ZNAM', 'Put-down sound', 'fid')]
 for _t in ('MISC', 'KEYM', 'SLGM', 'BOOK', 'AMMO', 'ALCH', 'INGR', 'SCRL', 'WEAP', 'ARMO', 'APPA'):
     if _t in SHOW:

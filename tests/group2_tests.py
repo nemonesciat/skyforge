@@ -202,7 +202,7 @@ def test_more_kinds_lay_back():
         p = tes4.PluginFile(os.path.join(g.data_dir, name))
         try:
             for rec, _grp in p.walk():
-                if rec.tag not in ('MGEF', 'PROJ', 'EXPL', 'HAZD', 'NPC_', 'FURN', 'LVLN', 'MESG', 'INFO', 'QUST', 'RACE') or rec.flags & tes4.DELETED:
+                if rec.tag not in ('MGEF', 'PROJ', 'EXPL', 'HAZD', 'NPC_', 'FURN', 'LVLN', 'MESG', 'INFO', 'QUST', 'RACE', 'SPEL', 'SCRL') or rec.flags & tes4.DELETED:
                     continue
                 fields = list(tes4.iter_subrecords(p.data(rec)))
                 text = lambda t, b: ('L%d' % struct.unpack('<I', b)[0]) if p.localized and len(b) == 4 else tes4.zstr(b)
@@ -1061,3 +1061,20 @@ def test_alias_override_packages():
     rows2[j]['ecor'] = ''
     back = schema.apply('QUST', q, {'ALST': rows2}, fid, tb)
     assert back == schema.apply('QUST', q, {'ALST': rows}, fid, tb) == q
+
+
+def test_spell_menu_display_goes_in_place():
+    """A spell without a menu display object given one: MDOB lands after FULL, before ETYP (as 598 of Skyrim.esm's
+    spells have it)."""
+    import schema
+    import tes4
+    g = _game()
+    p = tes4.PluginFile(os.path.join(g.data_dir, 'Skyrim.esm'))
+    try:
+        sp = next(f for f in (list(tes4.iter_subrecords(p.data(rec))) for rec, _grp in p.walk() if rec.tag == 'SPEL')
+                  if not any(t == 'MDOB' for t, _b in f) and any(t == 'FULL' for t, _b in f))
+    finally:
+        p.close()
+    out = schema.apply('SPEL', sp, {'MDOB': '0001ABCD'}, lambda k: int(k, 16) if k else 0, lambda t: t.encode('cp1252') + bytes(1))
+    tags = [t for t, _b in out]
+    assert tags.index('MDOB') == tags.index('FULL') + 1 and tags.index('ETYP') == tags.index('MDOB') + 1, tags[:8]

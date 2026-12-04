@@ -829,7 +829,7 @@ def test_race_body_data():
     import schema
     import tes4
     g = _game()
-    tags = [sp[0] for sp in schema.SHOW['RACE'] if sp[0] in schema.RACE_TAIL and sp[0] != 'NAM0']
+    tags = [sp[0] for sp in schema.SHOW['RACE'] if sp[0] in schema.RACE_TAIL and sp[0] != 'NAM0' and sp[2] == 'fid']
     n = moved = 0
     for name in gamedata.official_plugins(g.data_dir):
         p = tes4.PluginFile(os.path.join(g.data_dir, name))

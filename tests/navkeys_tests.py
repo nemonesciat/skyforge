@@ -1,0 +1,114 @@
+"""The Creation Kit's navmesh keys and NavMesh menu entries (3 Dec 2026): make a triangle (A), merge points (Q), swap
+an edge (S), drop points to the ground (F), find / clear cover, remove a cell's navmesh. Imported by tests/run.py."""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
+
+
+def _square():
+    """Two triangles making a square 0-1-2-3 (counter-clockwise), joined across the diagonal 0-2, and a lone point."""
+    import navgame
+    nm = {'version': 12, 'magic': 0xA5E9A03C, 'world': 0, 'cell': 1, 'grid': None,
+          'verts': [(0.0, 0.0, 0.0), (100.0, 0.0, 0.0), (100.0, 100.0, 0.0), (0.0, 100.0, 0.0), (200.0, 0.0, 0.0)],
+          'tris': [[0, 1, 2, -1, -1, 1, 0, 0], [0, 2, 3, 0, -1, -1, 0, 0]], 'links': [], 'doors': [], 'cover': []}
+    return navgame.lay(nm)
+
+
+def _joined(nm):
+    """Every joined edge points back, across the same two points."""
+    for i, t in enumerate(nm['tris']):
+        for k in range(3):
+            e = t[3 + k]
+            if e < 0 or t[6] & (1 << k):
+                continue
+            o = nm['tris'][e]
+            u, v = t[k], t[(k + 1) % 3]
+            assert any(o[3 + m] == i and {o[m], o[(m + 1) % 3]} == {u, v} for m in range(3)), (i, k, t, o)
+
+
+def test_navmesh_make_merge_swap():
+    import navgame
+    nm = _square()
+    # (A: a triangle on 1, 4, 2: wound counter-clockwise and joined to the square across 1-2)
+    n = navgame.make(nm, [1, 2, 4])
+    t = nm['tris'][n]
+    assert navgame._area2(nm, *t[:3]) > 0
+    assert 0 in t[3:6], t
+    _joined(nm)
+    for bad in ([1, 2, 4], [0, 1, 1]):
+        try:
+            navgame.make(nm, bad)
+            assert False, bad
+        except ValueError:
+            pass
+    # (S: the diagonal 0-2 turned to 1-3)
+    navgame.swap(nm, [0, 1])
+    assert {frozenset(nm['tris'][i][:3]) for i in (0, 1)} == {frozenset((0, 1, 3)), frozenset((1, 2, 3))}
+    assert all(navgame._area2(nm, *nm['tris'][i][:3]) > 0 for i in (0, 1))
+    _joined(nm)
+    # (Q: two points made one; a triangle squashed flat goes)
+    nm2 = _square()
+    doors, flat = navgame.merge_points(nm2, [], [1, 2])
+    assert flat == 1 and len(nm2['tris']) == 1 and len(nm2['verts']) == 3
+    _joined(nm2)
+
+
+def test_navmesh_edits_on_a_game_interior():
+    """In Breezehome: Find cover marks the foot of its walls; Clear all takes it away; Drop to ground puts a point raised a little
+    point back on the floor; Remove leaves one triangle sunk out of the way; each one Undo."""
+    import edits
+    import server
+    main = sys.modules.get('__main__')
+    if not hasattr(main, 'game'):
+        import run as main
+    g = main.game()
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    cell = g.key(next(f for f in g.forms if g.forms[f][1].tag == 'CELL' and g.edid(f) == 'WhiterunBreezehome'))
+    got = server.navmesh_edit({'cell': cell, 'op': 'clearcover'})
+    assert got['navmesh']['cover'] == 0
+    got = server.navmesh_edit({'cell': cell, 'op': 'findcover'})
+    assert got['navmesh']['cover'] > 20, got['navmesh']['cover']
+    nm = server.ED.nav['~' + cell]['nvnm']
+    v = 5
+    x, y, z = nm['verts'][v]
+    server.navmesh_edit({'cell': cell, 'op': 'move', 'verts': {str(v): [x, y, z + 60]}})
+    server.navmesh_edit({'cell': cell, 'op': 'drop', 'points': [v]})
+    z2 = server.ED.nav['~' + cell]['nvnm']['verts'][v][2]
+    assert abs(z2 - z) < 24, (z, z2)
+    got = server.navmesh_edit({'cell': cell, 'op': 'remove'})
+    assert len(got['navmesh']['tris']) == 1 and got['navmesh']['verts'][2] < -20000
+    steps = len(server.ED.undo)
+    assert steps == 5, steps
+    for _ in range(5):
+        server.undo_redo('undo')
+    assert '~' + cell not in server.ED.nav
+
+
+def test_navmesh_import_options():
+    """Generation honours the CK's navmesh import options on the base record: a filtered static (the game's
+    WRDrawbridgeSTATIC) gives nothing, a bounding-box one (NorExtRubblePiece03_HeavySN) its OBND box's 12 triangles,
+    a plain static its mesh; an unsaved change to the flags counts."""
+    import edits
+    import server
+    main = sys.modules.get('__main__')
+    if not hasattr(main, 'game'):
+        import run as main
+    g = main.game()
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+
+    def thing(edid):
+        f = next(f for f in g.forms if g.forms[f][1].tag == 'STAT' and g.edid(f) == edid)
+        modl = g.fields(f).get('MODL')
+        return {'key': '+000801', 'bkey': g.key(f), 'type': 'STAT', 'model': g.model_path('STAT', modl[:-1].decode('cp1252')),
+                'p': [0, 0, 0, 0, 0, 0], 's': 1.0}
+    assert server._nav_import(thing('WRDrawbridgeSTATIC')) == 'filter'
+    assert server._mesh_tris([thing('WRDrawbridgeSTATIC')]) == []
+    box = thing('NorExtRubblePiece03_HeavySN')
+    assert server._nav_import(box) == 'box'
+    assert len(server._mesh_tris([box])) == 12
+    plain = thing('NorRmSmWallSide01')
+    assert server._nav_import(plain) is None and len(server._mesh_tris([plain])) > 12
+    server.ED.records['%' + plain['bkey']] = {'_rflags': 1 << 26}
+    assert server._mesh_tris([plain]) == []
+    server.ED.records.pop('%' + plain['bkey'])

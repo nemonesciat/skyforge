@@ -148,7 +148,13 @@ def scene_outline(key):
                 a = struct.unpack('<i', b)[0]
                 cur['actor'] = alias_names.get(a, 'alias %d' % a)
             elif t == 'SNAM' and len(b) == 4:
-                cur['start'] = struct.unpack('<I', b)[0]
+                # (the first SNAM is the phase it starts in; a timer's second SNAM is its seconds (a float), which
+                # once overwrote the start: "phase 1,077,936,128" for 3 s, and Export scene scripts then wrote every
+                # phase up to it until the PC ran out of memory, 3 Dec 2026)
+                if 'start' not in cur:
+                    cur['start'] = struct.unpack('<I', b)[0]
+                elif cur.get('kind') == 'timer':
+                    cur['seconds'] = round(struct.unpack('<f', b)[0], 2)
             elif t == 'ENAM' and len(b) == 4:
                 cur['end'] = struct.unpack('<I', b)[0]
             elif t == 'DATA' and len(b) == 4 and g(b):

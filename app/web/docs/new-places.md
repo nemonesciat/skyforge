@@ -77,3 +77,31 @@ what could make people walk wrong: triangles with no area or pointing at nothing
 links and door triangles that lead nowhere, little islands joined to nothing, corners on top of each other. A click
 goes there with the triangles marked (seen through walls). The game's own interiors have a few of these too, so take
 them as warnings.
+
+While editing, with **Points** (V), a click picks a corner, **Shift+click** adds one, **Ctrl+click** takes one away (a
+drag still moves a corner). Then, as the Creation Kit's navmesh keys (on other letters, since A, Q and S fly here):
+
+- **M** makes a triangle on three picked points (the CK's A).
+- **J** joins the picked points into one where they are on average (the CK's Q).
+- **X** swaps the edge between two picked triangles (the CK's S).
+- **End** drops the picked points, or the corners of the picked triangles, onto what's under them (the CK's F).
+
+The NavMesh menu also has:
+
+- **Find cover edges**: cover along open edges at the foot of walls, as generation does it.
+- **Clear cover edges**: takes cover off. Both work on the picked triangles, else the whole navmesh.
+- **Select triangle by number…**
+- **Pathing test**: click (or right-click, as in the CK) where a walk starts, then where it ends, and the way people
+  would take is drawn in gold (red when there's none). **Large** on the card walks it as a large creature, never over
+  triangles marked No large creatures. **Ctrl+right-click** with the navmesh shown does it from the picked triangle.
+- **Remove cell navmesh…**: an unsaved navmesh is dropped. The game's is replaced by one sunk out of the way, since
+  deleting it would break what points at it.
+
+Each change is one Undo.
+
+**Generate navmesh** follows each object's navmesh import option, as the Creation Kit does. You set it on the base
+record (Record panel › Record flags) or on one placed thing (its Reference card):
+
+- **Navmesh filter**: the navmesh is made as if the object weren't there.
+- **Navmesh bounding box**: its bounds stand in for its shape (the game does this for rubble and many chests).
+- **Navmesh ground**: it's walked on, whatever kind of thing it is.

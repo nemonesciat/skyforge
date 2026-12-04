@@ -52,7 +52,7 @@ const MENUS = [
     {label: 'Save', key: 'Ctrl+S', run: save, off: () => !S.edits || !S.edits.dirty},
     {label: 'Save As…', key: 'Ctrl+Shift+S', run: saveAs, off: () => !S.state || !S.state.forms},
     sep,
-    {label: 'Show Data folder path', run: () => S.state && copyText(S.state.data, 'the Data folder path')},
+    {label: 'Show Data folder path', run: showDataPath},     // (shown, with Copy: copying alone left nothing when the clipboard refused; the audit's L7)
   ]],
   ['Edit', [
     {label: () => 'Undo' + (S.edits && S.edits.undo ? ' ' + S.edits.undo : ''), key: 'Ctrl+Z', run: () => undoRedo('undo'), off: () => !S.edits || !S.edits.undo},
@@ -633,6 +633,15 @@ async function undoRedo(which){
   toast(r.did ? (which === 'undo' ? 'Undid: ' : 'Redid: ') + r.did : 'Nothing to ' + which);
   const keep = W.sel.map(g => g.userData.thing.key);
   await refresh(keep);
+  // (what was selected is gone (a placing undone): the Record panel no longer shows it, so nothing can be edited
+  // there that isn't there (the audit's M3))
+  const gone = keep.filter(k => !W.byKey.has(k));
+  if (gone.length && !W.sel.length){
+    if (!S.recordShown || gone.includes(S.recordShown)){
+      S.recordShown = null;
+      $('rec-body').innerHTML = '<div class="empty-note">Select something in the Render Window, or a record in the Object Window</div>';
+    }
+  }
   if (W.sel.length === 1) showRecord(W.sel[0].userData.thing.key, W.sel[0].userData.thing);
   // (a record shown in plain fields, not a selected thing: shown again as it now is)
   else if (S.recordShown && $('rc-plain')) showRecord(S.recordShown);
@@ -849,11 +858,13 @@ async function showRecord(key, thing){
     html += '</div>';
     if (thing && thing.p){
       const t = thing;
+      // (rows X, Y, Z with Place and Turn side by side: three columns of fields left ~60 px for a coordinate, and
+      // outside they run to -18888.07 (the audit's M4: cut off))
       html += `<div class="card"><h5>${icon('move')}Position${t.state ? ' · ' + esc(t.state) : ''}</h5><div class="cb xform">` +
-        `<span></span><span>X</span><span>Y</span><span>Z</span>` +
-        `<span>Place</span>${[0, 1, 2].map(i => `<input data-i="${i}" value="${Math.round(t.p[i] * 100) / 100}">`).join('')}` +
-        `<span>Turn °</span>${[3, 4, 5].map(i => `<input data-i="${i}" value="${deg(t.p[i])}">`).join('')}` +
-        `<span>Scale</span><input data-i="s" value="${Math.round((t.s || 1) * 1000) / 1000}"><span></span><span></span></div></div>`;
+        `<span></span><span>Place</span><span>Turn °</span>` +
+        [0, 1, 2].map(i => `<span>${'XYZ'[i]}</span><input data-i="${i}" value="${Math.round(t.p[i] * 100) / 100}" title="Where it stands along ${'XYZ'[i]} (${['east', 'north', 'up'][i]}), in game units. Type a number, or the arrows / ↑↓ (Shift ×10, Ctrl ×0.1). The CK's Reference window, Position.">` +
+          `<input data-i="${i + 3}" value="${deg(t.p[i + 3])}" title="How far it's turned about ${'XYZ'[i]}, in degrees (${['tilt forward / back', 'tilt sideways', 'which way it faces'][i]}). The CK's Reference window, Rotation.">`).join('') +
+        `<span>Scale</span><input data-i="s" value="${Math.round((t.s || 1) * 1000) / 1000}" title="Its size: 1 as made, 0.01 to 10. The CK's Reference window, Scale."><span></span></div></div>`;
     }
     if (r.plain && !placedNew) html += '<div id="rc-plain"></div>';
     html += `<details class="card"${r.plain ? '' : ' open'}><summary><h5>${r.plain ? 'Raw fields' : 'Fields'}</h5></summary><div class="cb"><dl class="fields">` +
@@ -1597,3 +1608,14 @@ $('data-ok').onclick = async () => {
 
 showWelcome(true);
 poll();
+
+// File › Show Data folder path: the path where it can be read, with Copy and Show in folder
+function showDataPath(){
+  const path = S.state && S.state.data;
+  if (!path) return toast('No Data folder found yet: File › Data chooses one');
+  const body = document.createElement('div');
+  body.innerHTML = `<p class="note">The Data folder Skyforge reads the game from, and saves your plugin into.</p><input class="dlg-in selectable" readonly spellcheck="false">`;
+  body.querySelector('input').value = path;
+  dialog({title: 'Data folder', body, width: 560, buttons: [['Close', null], ['Copy', () => { copyText(path, 'the Data folder path'); return null; }, true]],
+          onOpen: back => { const i = back.querySelector('.dlg-in'); i.focus(); i.select(); }});
+}

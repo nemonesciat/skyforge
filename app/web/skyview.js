@@ -283,6 +283,8 @@ async function viewRefresh(){
   addEventListener('keydown', e => {
     if (typing(e) || e.ctrlKey || e.metaKey || document.querySelector('.dlg-back') || (typeof CM !== 'undefined' && CM.el)) return;
     if (typeof GRB !== 'undefined' && GRB.on) return;
+    // (something in hand or being moved: T is Snapping's "turn to the surface" then (the audit's M5))
+    if (W.placing || W.dragging || (typeof snMoving === 'function' && snMoving())) return;
     const k = (e.key || '').toLowerCase();
     if (e.key === 'F5' && e.altKey){ e.preventDefault(); e.stopImmediatePropagation(); viewRefresh(); return; }
     if (k === 't' && e.altKey && !e.shiftKey){ e.preventDefault(); viewIso(); return; }

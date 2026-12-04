@@ -52,6 +52,8 @@ from changes_tests import *        # noqa: E402,F401,F403  (Changes over time)
 from refflags_tests import *       # noqa: E402,F401,F403  (the Reference window's flags)
 from group2_tests import *         # noqa: E402,F401,F403  (CK parity: record windows)
 from view_tests import *           # noqa: E402,F401,F403  (CK parity: the View menu)
+from navkeys_tests import *        # noqa: E402,F401,F403  (CK parity: the NavMesh menu and keys)
+from ckreports_tests import *      # noqa: E402,F401,F403  (CK parity: Character and Gameplay reports)
 
 GD = None
 

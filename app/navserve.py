@@ -170,11 +170,74 @@ def _nav_persistent_doors(world, x0, y0, size, have):
     return out
 
 
+NAV_FILTER, NAV_BOX, NAV_GROUND = 1 << 26, 1 << 27, 1 << 30
+
+
+def _nav_import(t):
+    """The Creation Kit's navmesh import option for a placed thing: 'filter' (left out), 'box' (its bounds stand in
+    for its mesh), 'ground' (built on, whatever its kind) or None. From its base record's header flags (bits 26, 27,
+    30, where its kind has them: 445 statics and 473 containers of the game ask for the box, 86 statics and 138
+    activators for the filter) and the reference's own (where the Reference window names those bits for its base's
+    kind), unsaved changes laid over."""
+    import refprops
+    import schema
+    bits = 0
+    bk = t.get('bkey') or ''
+    if bk and not bk.startswith('+'):
+        try:
+            i, rec = S.GD.forms[S.GD.from_key(bk)]
+            bits |= schema.base_flags(rec.tag, rec.flags, S.ED.records.get('%' + bk)) & schema.base_flags_mask(rec.tag)
+        except (KeyError, ValueError):
+            pass
+    nav = 0
+    for b, n, _tip in refprops.flag_list(t['type']):
+        if n.startswith('Navmesh'):
+            nav |= 1 << b
+    if nav:
+        rf = ((S.ED.get(t['key']) or {}).get('props') or {}).get('rflags')
+        if rf is None and not t['key'].startswith('+'):
+            try:
+                rf = S.GD.forms[S.GD.from_key(t['key'])][1].flags
+            except (KeyError, ValueError):
+                rf = 0
+        bits |= (rf or 0) & nav
+    return 'filter' if bits & NAV_FILTER else 'box' if bits & NAV_BOX else 'ground' if bits & NAV_GROUND else None
+
+
+def _bounds_tris(t):
+    """A placed thing's base bounds (OBND) as a closed box of world triangles (Navmesh bounding box)."""
+    bk = t.get('bkey') or ''
+    try:
+        ob = S.GD.fields(S.GD.from_key(bk)).get('OBND') if bk and not bk.startswith('+') else None
+    except (KeyError, ValueError):
+        ob = None
+    if not ob or len(ob) < 12:
+        return []
+    x0, y0, z0, x1, y1, z1 = struct.unpack_from('<6h', ob)
+    R, s = S._rot(*t['p'][3:6]), t.get('s') or 1.0
+    px, py, pz = t['p'][:3]
+
+    def w(x, y, z):
+        x, y, z = x * s, y * s, z * s
+        return (R[0][0] * x + R[0][1] * y + R[0][2] * z + px, R[1][0] * x + R[1][1] * y + R[1][2] * z + py,
+                R[2][0] * x + R[2][1] * y + R[2][2] * z + pz)
+    c = [w(x, y, z) for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)]
+    faces = [(0, 2, 1), (1, 2, 3), (4, 5, 6), (5, 7, 6), (0, 1, 4), (1, 5, 4), (2, 6, 3), (3, 6, 7), (0, 4, 2), (2, 4, 6), (1, 3, 5), (3, 7, 5)]
+    return [(c[a], c[b], c[d]) for a, b, d in faces]
+
+
 def _mesh_tris(things):
-    """World triangles of solid things (what people walk on or round)."""
+    """World triangles of solid things (what people walk on or round), as each one's navmesh import option says
+    (_nav_import: filter, bounding box, ground)."""
     tris = []
     for t in things:
-        if t['type'] not in S.NAV_SOLID or t.get('marker') or t.get('fx') or t.get('actor') or not t['model']:
+        if t.get('marker') or t.get('fx') or t.get('actor') or not t['model']:
+            continue
+        how = S._nav_import(t)
+        if how == 'filter' or (t['type'] not in S.NAV_SOLID and how != 'ground'):
+            continue
+        if how == 'box':
+            tris += S._bounds_tris(t)
             continue
         shapes = S.mesh(t['model']).get('shapes', [])
         R, s = S._rot(*t['p'][3:6]), t.get('s') or 1.0
@@ -405,11 +468,20 @@ def nav_follow_ground(changes):
 def navmesh_edit(body):
     """A hand edit of a cell's navmesh ({cell, op, ...}), one Undo: op 'delete' {tris}; 'flag' {tris, flag: water |
     preferred | nolarge, on}; 'move' {verts: {index: [x, y, z]}}; 'door' {tris, on}; 'cover' {tris, on}; 'water'
-    (every triangle from the cell's water height). A game navmesh edited the first time is taken over whole."""
+    (every triangle from the cell's water height); the Creation Kit's keys: 'make' {points: 3} (A), 'merge' {points}
+    (Q), 'swap' {tris: 2} (S), 'drop' {points} (F: onto what's under them); 'findcover' {tris or all} (cover worked out
+    from what stands beside each open edge, as generation does), 'clearcover' {tris or all}; 'remove' (the cell's
+    navmesh: an unsaved one dropped, the game's replaced by one sunk out of the way, as a takeover keeps the rest).
+    A game navmesh edited the first time is taken over whole."""
     key, op = body['cell'], body['op']
+    if op == 'remove':
+        return S._nav_remove(key)
     e = S._nav_take(key)
     nm = e['nvnm']
     tris = sorted(set(int(t) for t in body.get('tris', []) if 0 <= int(t) < len(nm['tris'])))
+    pts = sorted(set(int(v) for v in body.get('points', []) if 0 <= int(v) < len(nm['verts'])))
+    if op in ('findcover', 'clearcover') and not tris:
+        tris = list(range(len(nm['tris'])))
     if op in ('delete', 'flag', 'door', 'cover') and not tris:
         raise ValueError('Pick triangles first.')
     n = len(tris)
@@ -446,10 +518,80 @@ def navmesh_edit(body):
             raise ValueError('This place has no water.')
         n = navgame.water(nm, level)
         label = 'Navmesh: water from the water height (%d triangles)' % n
+    elif op == 'make':
+        if len(pts) != 3:
+            raise ValueError('Pick three points (V, then click each; Shift+click adds).')
+        navgame.make(nm, pts)
+        label = 'Navmesh: new triangle'
+    elif op == 'merge':
+        e['doors'], flat = navgame.merge_points(nm, e["doors"], pts)
+        label = 'Navmesh: merge %d points' % len(pts) + (' (%d triangle%s gone)' % (flat, '' if flat == 1 else 's') if flat else '')
+    elif op == 'swap':
+        navgame.swap(nm, tris)
+        label = 'Navmesh: swap an edge'
+    elif op == 'drop':
+        if not pts:
+            raise ValueError('Pick points first (V).')
+        grid, _area = S._nav_grid(key, [nm['verts'][v] for v in pts])
+
+        def floor_at(x, y, z):
+            zs = grid.floor.get(grid.col(x, y))
+            if not zs:
+                return None
+            below = [h for h in zs if h <= z + 40]
+            return max(below) if below else min(zs, key=lambda h: abs(h - z))
+        n = navgame.drop(nm, pts, floor_at)
+        label = 'Navmesh: drop %d point%s to the ground' % (n, '' if n == 1 else 's')
+    elif op in ('findcover', 'clearcover'):
+        for i in tris:
+            nm['tris'][i][7] &= ~(0x0FFF | navgame.COVER_MARK)
+        if op == 'findcover':
+            grid, area = S._nav_grid(key, [nm['verts'][v] for i in tris for v in nm['tris'][i][:3]])
+            navgen._cover(nm['verts'], [nm['tris'][i] for i in tris], grid, area)
+            navgame.lay(nm)
+        navgame.navmesh_cover_list(nm)
+        n = sum(1 for i in tris if nm['tris'][i][7] & 0x0FFF)
+        label = ('Navmesh: find cover (%d triangle%s with cover)' % (n, '' if n == 1 else 's') if op == 'findcover'
+                 else 'Navmesh: clear cover from %s' % what if len(tris) < len(nm['tris']) else 'Navmesh: clear all cover')
     else:
         raise ValueError('Unknown navmesh edit: %s' % op)
     S.ED.apply(label, {'~' + key: e})
     return {'navmesh': S._nav_view(key, nm, e), 'edits': S.ED.summary(), 'label': label}
+
+
+def _nav_grid(key, pts, pad=200.0):
+    """navgen's grid of what's solid round the points [(x, y, z)] of a cell (its things inside; outside its ground
+    and the things standing in it), for Drop to ground and Find cover. Returns (grid, the cell's square outside)."""
+    where = S._nav_where(key)
+    if where:
+        got = S._nav_input_out(*where)
+        tris, cs, area = got[0], navgen.CS_OUT, got[3]
+    else:
+        tris, cs, area = S._nav_input(key)[0], navgen.CS, None
+    xs, ys = [p[0] for p in pts] or [0.0], [p[1] for p in pts] or [0.0]
+    x0, y0 = math.floor((min(xs) - pad) / cs) * cs, math.floor((min(ys) - pad) / cs) * cs
+    grid = navgen.Grid(x0, y0, int((max(xs) + pad - x0) / cs) + 2, int((max(ys) + pad - y0) / cs) + 2, cs)
+    grid.clip = True
+    navgen._raster(grid, tris)
+    return grid, area
+
+
+def _nav_remove(key):
+    """NavMesh › Remove cell navmeshes (the CK's): an unsaved navmesh dropped; the game's ones replaced by one
+    triangle sunk 30,000 under the cell with no links or doors (deleting a navmesh breaks what points at it; doors are
+    pointed at it at Save, as at every takeover). One Undo."""
+    game = S._nav_game(key)
+    if not game:
+        if '~' + key not in S.ED.nav:
+            raise ValueError('This place has no navmesh.')
+        S.ED.apply('Navmesh: removed', {'~' + key: None})
+        return {'navmesh': None, 'edits': S.ED.summary(), 'label': 'Navmesh: removed'}
+    e = S._nav_take(key)
+    c = navgame.centre(e['nvnm'])
+    e['nvnm'] = json.loads(json.dumps(navgame.sunk(e['nvnm'], (c[0], c[1]))))
+    e['doors'], e['how'] = [], 'removed'
+    S.ED.apply('Navmesh: removed', {'~' + key: e})
+    return {'navmesh': S._nav_view(key, e['nvnm'], e), 'edits': S.ED.summary(), 'label': 'Navmesh: removed'}
 
 
 # ---------- Check navmesh (CK parity, 3 Dec 2026: the Creation Kit's Navmesh › Check Navmeshes) ----------

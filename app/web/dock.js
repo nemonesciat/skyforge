@@ -7,7 +7,7 @@ const DOCK = {panels: {}, layout: null};
 const LAYOUT_KEY = 'skyforge-layout';
 const DEFAULT_LAYOUT = {
   left: {w: 300, hidden: false, panels: ['objwin', 'cellview']},
-  right: {w: 320, hidden: false, panels: ['record'], tabs: true},
+  right: {w: 320, hidden: false, panels: ['record', 'changes', 'groups', 'health', 'prefabs'], tabs: true},   // (as a first start lays it out: Reset layout once lost these tabs, the audit's L8)
   float: {}, folded: {}, grow: {}, closed: [], pop: {},     // (pop: panels in windows of their own, popout.js)
 };
 
@@ -18,6 +18,14 @@ function dockLoad(){
       // (layout 2: MWWS's dock widths; an old layout still at the old default 340 takes the new ones)
       if (!l.v){ if (l.left.w === 340) l.left.w = 300; if (l.right.w === 340) l.right.w = 320; l.v = 2; }
       if (l.v < 3){ l.right.tabs = true; l.v = 3; }       // (layout 3: the right dock as tabs, as MWWS's)
+      // (layout 4, 3 Dec 2026: the panels added that day (Sky and time, Minimap, Animations) had been put in the left
+      // dock at start by themselves, squeezing the Object Window to nothing (the audit's M1): closed until opened)
+      if (l.v < 4){
+        for (const id of ['sky', 'minimap', 'idles']){
+          if (l.left.panels.includes(id)){ l.left.panels = l.left.panels.filter(x => x !== id); if (!(l.closed || []).includes(id)) (l.closed = l.closed || []).push(id); }
+        }
+        l.v = 4;
+      }
       return Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_LAYOUT)), {pop: {}}, l);
     }
   } catch (e) {}
@@ -181,7 +189,9 @@ function closePanel(id){ if (popped(id)) popBack(id, 'quiet'); const L = DOCK.la
 function openPanel(id){
   if (popped(id)){ const w = POP.wins[id].win; w.focus(); DOCK.panels[id].el.classList.add('flash'); setTimeout(() => DOCK.panels[id].el.classList.remove('flash'), 600); return; }
   const L = DOCK.layout;
-  if (L.closed.includes(id) || (!sideOf(id) && !L.float[id])) dockPanel(id, 'left');
+  // (a panel not placed yet goes in as a tab of the right dock, which has room: stacked into the left one, a few of
+  // them left the Object Window and Cell View no height at all (the audit, 3 Dec 2026))
+  if (L.closed.includes(id) || (!sideOf(id) && !L.float[id])) dockPanel(id, L.right.tabs ? 'right' : 'left');
   const s = sideOf(id); if (s){ L[s].active = id; showDock(s, true); }
   foldPanel(id, false);
   DOCK.panels[id].el.classList.add('flash'); setTimeout(() => DOCK.panels[id].el.classList.remove('flash'), 600);
@@ -305,7 +315,8 @@ function dockStart(){
   DOCK.layout = dockLoad();
   for (const id of Object.keys(DOCK.panels)){
     DOCK_RO.observe(DOCK.panels[id].el);
-    if (!sideOf(id) && !DOCK.layout.float[id] && !DOCK.layout.closed.includes(id) && !(DOCK.layout.pop || {})[id]) DOCK.layout.left.panels.push(id);
+    // (a panel the layout doesn't know yet waits closed until it's opened: none is pushed into a dock by itself)
+    if (!sideOf(id) && !DOCK.layout.float[id] && !DOCK.layout.closed.includes(id) && !(DOCK.layout.pop || {})[id]) DOCK.layout.closed.push(id);
   }
   dockSplitters();
   dockPlace();

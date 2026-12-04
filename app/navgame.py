@@ -309,6 +309,149 @@ def mark_cover(nm, tris, on):
     navmesh_cover_list(nm)
 
 
+# ---------- the Creation Kit's navmesh keys (3 Dec 2026): A make a triangle, Q merge points, S swap an edge ----------
+
+def _area2(nm, a, b, c):
+    """Twice the triangle's area seen from above: > 0 when a, b, c go round counter-clockwise (as the game's do)."""
+    A, B, C = nm['verts'][a], nm['verts'][b], nm['verts'][c]
+    return (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0])
+
+
+def _open_edges(nm, near=None):
+    """{(u, v): (triangle, edge)} of every edge with nothing across it and no link (only triangles touching `near`
+    vertices when given)."""
+    out = {}
+    for i, t in enumerate(nm['tris']):
+        if near is not None and not (set(t[:3]) & near):
+            continue
+        for k in range(3):
+            if t[3 + k] == -1 and not t[6] & (1 << k):
+                out[(t[k], t[(k + 1) % 3])] = (i, k)
+    return out
+
+
+def _join_open(nm, near):
+    """Open edges among the triangles touching `near` vertices that two triangles share (u-v in one, v-u in the
+    other) joined to each other. Returns how many were joined."""
+    open_ = _open_edges(nm, near)
+    n = 0
+    for (u, v), (i, k) in list(open_.items()):
+        o = open_.get((v, u))
+        if o and nm['tris'][i][3 + k] == -1:
+            j, m = o
+            nm['tris'][i][3 + k] = j
+            nm['tris'][j][3 + m] = i
+            n += 1
+    return n
+
+
+def make(nm, vs):
+    """A new triangle on three points (vertex indices), wound counter-clockwise, joined to the triangles it shares an
+    edge with. Returns its index."""
+    vs = [int(v) for v in vs]
+    if len(set(vs)) != 3 or not all(0 <= v < len(nm['verts']) for v in vs):
+        raise ValueError('Pick three different points (V, then click each; Shift+click adds).')
+    a, b, c = vs
+    ar = _area2(nm, a, b, c)
+    if abs(ar) < 1.0:
+        raise ValueError('Those three points lie in a line: they make no triangle.')
+    if ar < 0:
+        b, c = c, b
+    have = set(frozenset(t[:3]) for t in nm['tris'])
+    if frozenset((a, b, c)) in have:
+        raise ValueError('There is a triangle on those three points already.')
+    nm['tris'].append([a, b, c, -1, -1, -1, 0, 0])
+    _join_open(nm, {a, b, c})
+    lay(nm)
+    return len(nm['tris']) - 1
+
+
+def merge_points(nm, doors, vs):
+    """Points (vertex indices) made one, where they are on average; triangles left with two corners the same go, and
+    edges that now meet are joined. Returns (the door keys as delete gives them, how many triangles went)."""
+    vs = sorted(set(int(v) for v in vs if 0 <= int(v) < len(nm['verts'])))
+    if len(vs) < 2:
+        raise ValueError('Pick two or more points to merge (V, then Shift+click each).')
+    keep = vs[0]
+    pts = [nm['verts'][v] for v in vs]
+    spot = nm['verts'][keep] = tuple(round(sum(p[k] for p in pts) / len(pts), 4) for k in range(3))
+    gone_v = set(vs[1:])
+    flat = []
+    for i, t in enumerate(nm['tris']):
+        for k in range(3):
+            if t[k] in gone_v:
+                t[k] = keep
+        if len(set(t[:3])) < 3:
+            flat.append(i)
+    # (a triangle squashed flat: its neighbours across its other edges lose it)
+    doors = delete(nm, doors, flat)
+    # (the merged point again, after delete's renumbering: found by where it is)
+    _join_open(nm, set(v for v, p in enumerate(nm['verts']) if tuple(p) == spot))
+    lay(nm)
+    return doors, len(flat)
+
+
+def swap(nm, pair):
+    """The edge two triangles share turned to the other two corners of the four-sided shape they make (the CK's S).
+    Triangles keep their numbers, flags (link bits follow their edges) and lose their cover (Find cover sets it again)."""
+    if len(pair) != 2:
+        raise ValueError('Pick the two triangles either side of the edge to swap.')
+    ia, ib = int(pair[0]), int(pair[1])
+    A, B = nm['tris'][ia], nm['tris'][ib]
+    ka = next((k for k in range(3) if A[3 + k] == ib and not A[6] & (1 << k)), None)
+    kb = next((k for k in range(3) if B[3 + k] == ia and not B[6] & (1 << k)), None)
+    if ka is None or kb is None:
+        raise ValueError('Those two triangles don\'t share an edge.')
+    p, q, r = A[ka], A[(ka + 1) % 3], A[(ka + 2) % 3]
+    s = B[(kb + 2) % 3]
+    if _area2(nm, p, s, r) <= 1.0 or _area2(nm, s, q, r) <= 1.0:
+        raise ValueError('The two triangles don\'t make a four-sided shape the edge can turn in (one corner points in).')
+
+    def outer(t, k):
+        """(neighbour or link index, is a link) across edge k."""
+        return t[3 + k], bool(t[6] & (1 << k))
+    a_qr, a_rp = outer(A, (ka + 1) % 3), outer(A, (ka + 2) % 3)
+    b_ps, b_sq = outer(B, (kb + 1) % 3), outer(B, (kb + 2) % 3)
+    fa, fb = A[6] & ~7, B[6] & ~7
+
+    def build(v, edges, flags):
+        t = [v[0], v[1], v[2], -1, -1, -1, flags, 0]
+        for k, (e, link) in enumerate(edges):
+            t[3 + k] = e
+            if link:
+                t[6] |= 1 << k
+        return t
+    nm['tris'][ia] = build((p, s, r), [b_ps, (ib, False), a_rp], fa)
+    nm['tris'][ib] = build((s, q, r), [b_sq, a_qr, (ia, False)], fb)
+    # (the triangles outside that pointed across a moved edge: at the triangle that now has it)
+    for (e, link), now, (u, v) in ((b_ps, ia, (p, s)), (a_qr, ib, (q, r))):
+        if link or e < 0:
+            continue
+        t = nm['tris'][e]
+        for k in range(3):
+            if {t[k], t[(k + 1) % 3]} == {u, v}:
+                t[3 + k] = now
+    navmesh_cover_list(nm)
+    lay(nm)
+
+
+def drop(nm, verts, floor_at):
+    """Points (vertex indices) put down onto what's under them (floor_at(x, y, z) -> the height or None). Returns how
+    many moved."""
+    n = 0
+    for v in verts:
+        v = int(v)
+        if not 0 <= v < len(nm['verts']):
+            continue
+        x, y, z = nm['verts'][v]
+        to = floor_at(x, y, z)
+        if to is not None and abs(to - z) > 0.01:
+            nm['verts'][v] = (x, y, round(to, 4))
+            n += 1
+    lay(nm)
+    return n
+
+
 def water(nm, level):
     """Triangles lying wholly under the water's surface flagged as water, the rest not. Returns how many."""
     n = 0

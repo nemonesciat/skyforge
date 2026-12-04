@@ -149,6 +149,11 @@ function wtEntry(el){
     return {el: mi, card: {t: name, c: mi.classList.contains('subm') ? 'Submenu' : 'Menu entry', k: mi.dataset.key || '',
       b: mi.getAttribute('title') || (mi.classList.contains('subm') ? 'Point at it to open its entries.' : '')}};
   }
+  // (a right-click menu entry: the same card as its menu bar twin)
+  const cr = el.closest('.cm-row');
+  if (cr && !el.closest('.cm-star')){
+    return {el: cr, card: {t: cr.dataset.label || cr.textContent.trim(), c: 'Right-click entry', k: cr.dataset.key || '', b: cr.getAttribute('title') || ''}};
+  }
   const bar = el.closest('.mb');
   if (bar){
     const name = (bar.firstChild && bar.firstChild.nodeType === 3 ? bar.firstChild.textContent : bar.childNodes[0].textContent || '').trim();

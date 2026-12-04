@@ -125,7 +125,11 @@ function coDraw(){
     if (box){ const on = new Set((W.sel || []).map(g => g.userData.thing.key)); for (const tr of box.querySelectorAll('tr.row')) tr.classList.toggle('on', on.has(tr.dataset.key)); }
     return r;
   };
-  // outside, the cell under the camera changes as you fly
+  // outside, the cell under the camera changes as you fly, and its things stream in after it's set (the audit's M2:
+  // the list stayed at 0 outside because only the cell was watched): drawn again when either changes
   let lastCell = null;
-  setInterval(() => { if (S.openCell !== lastCell){ lastCell = S.openCell; coDraw(); } }, 1000);
+  setInterval(() => {
+    const stamp = S.openCell + '|' + (W.byKey ? W.byKey.size : 0);
+    if (stamp !== lastCell){ lastCell = stamp; coDraw(); }
+  }, 1000);
 })();

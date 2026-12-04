@@ -31,7 +31,10 @@ function cmRow(en, fav){
   r.innerHTML = `${icon(en.icon || 'dots')}<span class="cm-l"></span>${en.checked !== undefined ? `<span class="cm-c">${en.checked ? icon('check') : ''}</span>` : ''}` +
     `<span class="cm-k">${esc(en.key || '')}</span>` + (fav ? `<button class="cm-star${cmFavs().has(en.label) ? ' on' : ''}" title="Favourite (Shift+F opens them)">${icon('star')}</button>` : '');
   r.querySelector('.cm-l').textContent = en.label;
-  if (en.hint) r.title = en.hint;
+  // (what it does, as the menu bar says it: the same entries' descriptions (menutips.js); the audit's L1)
+  const tip = en.hint || (typeof menuTip === 'function' ? menuTip(en.label, en) || menuTip(String(en.label).replace(/…$/, '') + '…') : '');
+  if (tip) r.title = tip;
+  r.dataset.label = en.label; if (en.key) r.dataset.key = en.key;
   r.onclick = e => {
     if (e.target.closest('.cm-star')){ e.stopPropagation(); cmToggleFav(en.label); e.target.closest('.cm-star').classList.toggle('on'); return; }
     if (en.disabled) return;

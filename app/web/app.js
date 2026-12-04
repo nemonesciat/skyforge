@@ -385,11 +385,13 @@ function okDraw(){
   const cols = all.filter(([c]) => c === 'edid' || !OK_HIDE.has(c));
   const num = (r, c) => r[c] === undefined ? '<span class="mutedv" title="Still counting (a few seconds after loading)">…</span>' : r[c] ? r[c].toLocaleString() : '<span class="mutedv">0</span>';
   const xnum = (r, c) => { const v = (r.x || {})[c]; return v === undefined ? '' : (+v).toLocaleString(undefined, {maximumFractionDigits: 2}); };
-  const width = c => c === 'edid' ? (named ? '38%' : '') : c === 'name' ? '' : c === 'id' ? '58px' : c === 'users' ? '46px' : '50px';
+  const width = c => c === 'edid' ? (named && !kindCols.length ? '38%' : '') : c === 'name' ? '' : c === 'id' ? '58px' : c === 'users' ? '46px' : '50px';
   const cell = (r, c) => c === 'edid' ? `<td title="${esc(r.edid)}">${esc(r.edid)}</td>` : c === 'name' ? `<td title="${esc(r.name)}">${esc(r.name)}</td>`
     : c === 'count' || c === 'users' ? `<td class="num">${num(r, c)}</td>` : c === 'id' ? `<td class="mono" title="${esc(r.plugin)}">${esc(r.key.split(':')[1] || 'new')}</td>`
     : `<td class="num">${xnum(r, c)}</td>`;
-  $('obj-list').innerHTML = '<table class="ok-t"><colgroup>' + cols.map(([c]) => `<col${width(c) ? ` style="width:${width(c)}"` : ''}>`).join('') + '</colgroup><tr>' +
+  // (the editor ID and name keep room for a name; past that the list scrolls sideways, as the CK's does)
+  const minW = cols.reduce((a, [c]) => a + (c === 'edid' ? 130 : c === 'name' ? 110 : parseInt(width(c)) || 50), 0);
+  $('obj-list').innerHTML = `<table class="ok-t" style="min-width:${minW}px"><colgroup>` + cols.map(([c]) => `<col${width(c) ? ` style="width:${width(c)}"` : ''}>`).join('') + '</colgroup><tr>' +
     cols.map(([c, l, t]) => `<th data-ok="${c}" class="${k === c ? 'on' : ''}" title="${esc(t)}: click to sort, right-click to choose the columns">${l}${k === c ? (srt.desc ? ' ↓' : ' ↑') : ''}</th>`).join('') + '</tr>' + rows.map(r =>
     `<tr class="row" draggable="true" data-key="${esc(r.key)}" data-name="${esc(r.name || '')}">` + cols.map(([c]) => cell(r, c)).join('') + '</tr>').join('') + '</table>' +
     (d.total > d.records.length ? `<div class="empty-note">${d.records.length} of ${d.total.toLocaleString()}: filter to find the rest (* matches anything: NorRmSm*Ex)</div>` : '');

@@ -43,11 +43,14 @@ function orthoToggle(){
     ORTHO.fov = cam.fov; ORTHO.near = cam.near; ORTHO.far = cam.far; ORTHO.back = d * (k - 1);
     cam.position.addScaledVector(dir(), -ORTHO.back);
     cam.fov = narrow; cam.near = Math.max(cam.near, ORTHO.back * 0.5); cam.far = ORTHO.far + ORTHO.back * 2;
+    // (the camera's lamp reaches 3,000: from this far it would leave the view dark; no falloff while seen flat)
+    if (W.lamp){ ORTHO.lamp = W.lamp.distance; W.lamp.distance = 0; }
     ORTHO.on = true;
     toast('Orthographic: seen nearly flat (0 again goes back)', 'info', 2500);
   } else {
     cam.position.addScaledVector(dir(), ORTHO.back);
     cam.fov = ORTHO.fov; cam.near = ORTHO.near; cam.far = ORTHO.far;
+    if (W.lamp && ORTHO.lamp !== undefined) W.lamp.distance = ORTHO.lamp;
     ORTHO.on = false;
     toast('Perspective', 'info', 1500);
   }

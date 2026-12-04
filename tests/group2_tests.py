@@ -857,3 +857,31 @@ def test_race_body_data():
             p.close()
     assert n > 150 and moved > 1000, (n, moved)
     print('    %d races, %d fields taken out and put back' % (n, moved))
+
+
+def test_check_models_and_update_bounds():
+    """World › Check models: a new static's bounds set wrong are found, Update bounds puts the mesh's back (one Undo),
+    saved and read back; a model that isn't there is said."""
+    import struct
+    import espwrite
+    import gamedata
+    server, g, out = _server()
+    r = server.record_blank({'type': 'STAT', 'edid': 'SkyforgeBoundsTest'})
+    key = r['key']
+    assert server.models_check()['rows'] == []
+    server.record_edit({'key': key, 'set': {'_obnd': [0, 0, 0, 10, 10, 10]}})
+    rows = server.models_check()['rows']
+    assert len(rows) == 1 and rows[0]['bounds'], rows
+    want = rows[0]['bounds']
+    server.models_bounds({'keys': [key]})
+    assert server.models_check()['rows'] == []
+    espwrite.Writer(g, server.ED, 'Bounds.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Bounds.esp')])
+    try:
+        f = next(f for f in g2.forms if g2.edid(f) == 'SkyforgeBoundsTest')
+        assert list(struct.unpack('<6h', g2.fields(f)['OBND'])) == want
+    finally:
+        for x in g2.plugins:
+            x.close()
+    server.record_edit({'key': key, 'set': {'MODL': {'path': 'nothere\nope.nif'}}})
+    assert 'isn\'t there' in server.models_check()['rows'][0]['problems'][0]

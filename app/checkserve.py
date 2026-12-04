@@ -91,8 +91,9 @@ def models_check(q=None):
             continue
         missing = []
         for sh in shapes:
-            for t in (sh.get('tex') or [])[:1]:
-                if not t:
+            tex = sh.get('tex')
+            for t in ([tex] if isinstance(tex, str) else list(tex or [])[:1]):
+                if not t or sh.get('fx'):
                     continue
                 tp = t if t.lower().startswith('textures') else 'textures\\' + t
                 if tp not in missing and assets.staged(tp) is None:

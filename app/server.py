@@ -182,6 +182,7 @@ import landserve  # noqa: E402
 landserve.bind(sys.modules[__name__])      # (landserve.py: land generation and shaping)
 import checkserve  # noqa: E402
 checkserve.bind(sys.modules[__name__])     # (checkserve.py: World › Check models, Update bounds)
+from checkserve import BOUND_SLACK, _mine, _obnd, models_check, models_bounds  # noqa: E402,F401
 import patchserve  # noqa: E402  (File › Make patch, File › Merge another plugin in: bound before main)
 import checkmod  # noqa: E402
 checkmod.bind(sys.modules[__name__])       # (checkmod.py: Check my mod, Overridden by)

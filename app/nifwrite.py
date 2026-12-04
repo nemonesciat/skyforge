@@ -323,7 +323,48 @@ def alpha_w(w, f):
     w.put('HB', f['flags'], f['threshold'])
 
 
+def subindex_r(r, size):
+    """BSSubIndexTriShape as distant object tiles (.bto) hold it: a BSTriShape, then its segments (flags u8, first
+    INDEX (3 x the first triangle; 0 when empty), triangles u32). At level 4 one segment a cell of the tile, column x 4
+    + row, trailing empty ones left out: the game hides a cell's part once the cell itself is loaded."""
+    f = shape_r(r, size, False)
+    f['segments'] = [r.take('BII') for _ in range(r.one('I'))]
+    return f
+
+
+def subindex_w(w, f):
+    shape_w(w, f, False)
+    w.put('I', len(f['segments']))
+    for s in f['segments']:
+        w.put('BII', *s)
+
+
+def mbnode_r(r, size):
+    f = node_r(r, size)
+    f['multibound'], f['culling'] = r.take('iI')
+    return f
+
+
+def mbnode_w(w, f):
+    node_w(w, f)
+    w.put('iI', f['multibound'], f['culling'])
+
+
+def largeref_r(r, size):
+    return {'name': r.string(), 'on': r.one('B')}
+
+
+def largeref_w(w, f):
+    w.string(f['name'])
+    w.put('B', f['on'])
+
+
 LAYOUTS = {
+    'BSSubIndexTriShape': (subindex_r, subindex_w),
+    'BSMultiBoundNode': (mbnode_r, mbnode_w),
+    'BSMultiBound': (lambda r, s: {'data': r.one('i')}, lambda w, f: w.put('i', f['data'])),
+    'BSMultiBoundAABB': (lambda r, s: {'box': list(r.take('6f'))}, lambda w, f: w.put('6f', *f['box'])),
+    'BSDistantObjectLargeRefExtraData': (largeref_r, largeref_w),
     'NiNode': (node_r, node_w), 'BSFadeNode': (node_r, node_w), 'BSFaceGenNiNode': (node_r, node_w),
     'BSTriShape': (lambda r, s: shape_r(r, s, False), lambda w, f: shape_w(w, f, False)),
     'BSDynamicTriShape': (lambda r, s: shape_r(r, s, True), lambda w, f: shape_w(w, f, True)),
@@ -347,7 +388,10 @@ REFS = {'NiNode': (('extra', 'controller', 'collision'), ('children', 'effects')
 REFS['NiNode'] = (('controller', 'collision'), ('extra', 'children', 'effects'))
 for _t in ('BSFadeNode', 'BSFaceGenNiNode'):
     REFS[_t] = REFS['NiNode']
-REFS['BSDynamicTriShape'] = REFS['BSTriShape']
+REFS['BSDynamicTriShape'] = REFS['BSSubIndexTriShape'] = REFS['BSTriShape']
+REFS['BSMultiBoundNode'] = (('controller', 'collision', 'multibound'), ('extra', 'children', 'effects'))
+REFS['BSMultiBound'] = (('data',), ())
+REFS['BSMultiBoundAABB'] = REFS['BSDistantObjectLargeRefExtraData'] = ((), ())
 REFS['BSDismemberSkinInstance'] = REFS['NiSkinInstance']
 
 

@@ -64,7 +64,7 @@ plants, the way the game has them there:
 **Area**: **Brush** (drag over the ground), or click for the **Cell**, the **3 x 3** or the **5 x 5** cells round
 the click. **How thick**: 1 is as thick as the game has it. Each is one Undo, and what it placed is left selected.
 
-## Distant land and trees (World › Generate LOD)
+## Distant land, trees and buildings (World › Generate LOD)
 
 Outside, **World › Generate LOD** makes what the game shows far off, for the world you're in:
 
@@ -75,6 +75,12 @@ Outside, **World › Generate LOD** makes what the game shows far off, for the w
   - Only kinds of tree the game has a far-off picture for can be drawn.
   - Your plugin must be switched on in **File › Load order**, so its trees are numbered as the game will.
     Generate again if you change your load order.
+- **Buildings and rocks**: for one of the game's worlds, the distant-object tiles over things with a far-off model
+  (walls, towers, big rocks: statics the game gives a LOD model) that you added, moved or removed. Each tile starts
+  from the game's own: what you moved or removed is taken out of it, and what stands there now is put in.
+  - Things placed since your last Save count too.
+  - Parts of a far-off model that are see-through (leaves, trims) are left out: the game's own distant tiles have none.
+  - Close to the player the game hides a cell's distant buildings once the cell itself is loaded, as it does for its own.
 
-The files go beside your plugin as loose files. Files Skyforge didn't make are never written over. Distant trees for
-a world of your own, and distant objects (buildings, rocks), aren't made yet.
+The files go beside your plugin as loose files. Files Skyforge didn't make are never written over. Distant trees and
+buildings for a world of your own aren't made yet.

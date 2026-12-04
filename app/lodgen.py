@@ -61,8 +61,8 @@ OBJECT_LOD = """Object LOD (BTO), measured (28 Nov and 3 Dec 2026, over Tamriel'
 - BSDistantObjectLargeRefExtraData: 5 bytes, the name and a byte 1 (all 1,142).
 - What a STAT gives: MNAM, 4 x 260 bytes, the LOD model for levels 4, 8, 16, 32 ('' none): 812 of the game's 9,908
   statics have one (meshes\\lod\\...).
-Not yet made here: which segment is which large reference (the large references' group has a segment for each; the
-WRLD's RNAM lists them by cell), the LOD models' own vertices and textures merged into groups, and an in-game check."""
+Made by objlod.py (segments: one a cell at level 4, see there); not yet: the large references' group (the game
+puts some objects in a group of their own with BSDistantObjectLargeRefExtraData; added objects go in plain groups)."""
 
 
 # ---------- where things are ----------

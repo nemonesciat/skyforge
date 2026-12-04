@@ -1,14 +1,15 @@
 // World › Generate LOD (lodserve.py): the distant land of the world you're in, beside the plugin. A world of your own
-// gets all of it; one of the game's only the tiles over ground you changed, and the distant-tree tiles (treelod.py)
-// over trees you added, moved or removed. Asks first, saying what and where.
+// gets all of it; one of the game's only the tiles over ground you changed, the distant-tree tiles (treelod.py) over
+// trees you added, moved or removed, and the object tiles (objlod.py) over things with a far-off model you added,
+// moved or removed. Asks first, saying what and where.
 async function lodGenerate(){
   const world = typeof OUT !== 'undefined' && OUT.world;
   if (!world) return toast('Go outside into a worldspace first: distant land is made for the world you\'re in');
   const s = await post('/api/lod/generate', {world, check: true});
   if (s.error) return fail(s.error);
-  if (!s.cells && !s.trees){
+  if (!s.cells && !s.trees && !s.objects){
     const why = (s.notes || []).join(' ');
-    return toast('You haven\'t changed any ground or trees in ' + s.edid + ': its distant land is the game\'s own' + (why ? '. ' + why : ''), 'info', 9000);
+    return toast('You haven\'t changed any ground, trees or far-off buildings in ' + s.edid + ': its distant land is the game\'s own' + (why ? '. ' + why : ''), 'info', 9000);
   }
   const where = s.folder ? esc(s.folder) : '<i>' + esc(s.why) + '</i>';
   const n = (k, word) => k + ' ' + word + (k === 1 ? '' : 's');
@@ -16,10 +17,11 @@ async function lodGenerate(){
   const land = !s.cells ? '' : s.own ? `All of ${esc(s.name)}: ${n(s.cells, 'cell')}, ${n(s.tiles, 'tile')} at ${lv}.`
     : `${n(s.tiles, 'tile')} of ${esc(s.name)} over the ${n(s.cells, 'cell')} whose ground you changed (${lv}).`;
   const trees = s.trees ? `${n(s.tree_tiles, 'distant-tree tile')} for the ${n(s.trees, 'tree')} you added, moved or removed.` : '';
-  const what = [land, trees].filter(Boolean).join(' ');
+  const objects = s.objects ? `${n(s.object_tiles, 'object tile')} for the ${n(s.objects, 'building or rock')} with a far-off model you added, moved or removed.` : '';
+  const what = [land, trees, objects].filter(Boolean).join(' ');
   const ok = await dialog({title: 'Distant land', width: 460, body:
     `<p>${what}</p><p class="note">Terrain meshes and textures, written as loose files beside the plugin in ${where}. ` +
-    `Files Skyforge didn't make are never written over; its own earlier ones are backed up first. ${esc(s.objects)}</p>` +
+    `Files Skyforge didn't make are never written over; its own earlier ones are backed up first.</p>` +
     ((s.notes || []).length ? `<p class="note">${s.notes.map(esc).join(' ')}</p>` : ''),
     buttons: [['Cancel', false], ['Generate', true, true]]});
   if (!ok) return;
@@ -38,6 +40,9 @@ async function lodGenerate(){
   const parts = [];
   if (r.tiles) parts.push(`${r.tiles} land tile${r.tiles === 1 ? '' : 's'}`);
   if (r.tree_tiles) parts.push(`${r.tree_tiles} tree tile${r.tree_tiles === 1 ? '' : 's'}`);
+  if (r.object_tiles) parts.push(`${r.object_tiles} object tile${r.object_tiles === 1 ? '' : 's'}`);
+  const oi = r.object_info || {};
+  if (oi.alpha) parts.push(`${oi.alpha} see-through part${oi.alpha === 1 ? '' : 's'} left out (the game's distant tiles have none)`);
   toast(`Distant land made: ${parts.join(', ')}, ${r.written} files in ${r.seconds} s` + (r.backup ? ' (the old ones backed up)' : ''), 'ok', 8000);
 }
 {

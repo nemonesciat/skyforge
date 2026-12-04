@@ -1,0 +1,406 @@
+"""Object LOD: the distant buildings, walls and rocks of a world (meshes\\terrain\\<world>\\objects\\*.bto), changed
+where a plugin adds, moves or removes things that have a far-off model.
+
+Measured from the game's files (3 Dec 2026, Tamriel's 717 tiles, every .bto of the game reads and writes back byte for
+byte through nifwrite):
+- Tiles at levels 4, 8 and 16 (<world>.<level>.<x>.<y>.bto, x and y the south-west cell, counted from the world's
+  south-west corner as the land's tiles are). A root NiNode 'Obj' (flags 14), then a group a look: BSMultiBoundNode
+  (culling 1) -> BSSubIndexTriShape 'Obj' -> BSLightingShaderProperty (type 0, flags 0x80400000 / 0x5, or 0x80000021
+  and clamp 3 where the vertices carry colours) + BSShaderTextureSet; BSMultiBound -> BSMultiBoundAABB (world
+  centre, half sizes).
+- A shape stands at its tile's corner (x * 4096, y * 4096, 0) at scale = the level, so its vertices are in 1 / level
+  units; its bounding sphere is in those units too. Vertices are the LOD meshes' own two layouts (28 bytes, or 32 with
+  colours), full floats.
+- At level 4 a shape's triangles are sorted by cell, one segment a cell of the tile (column x 4 + row; first INDEX,
+  i.e. 3 x the first triangle, 0 when empty; trailing empty ones left out): the game hides a cell's part when the cell
+  itself loads. Levels 8 and 16 have one segment.
+- What has a far-off model: a STAT's MNAM (4 x 260 bytes, the models for levels 4, 8, 16, 32): 812 of the game's
+  statics, all with the record flag 0x8000. Every placement of one that isn't initially disabled is in the tiles,
+  whatever its own 0x8000 flag (cells' triangle counts compared), minus triangles under the ground.
+- The game's tiles use one big texture atlas (the CK's); a shape may use any texture set (Tamriel has groups with
+  plain landscape textures), so the objects added here keep their LOD mesh's own textures, a group each.
+
+How a changed tile is made: the game's own tile (from the archives, so a second Generate starts afresh) with the
+triangles of every object the plugin moves or removes taken out (all three corners on that object's LOD mesh as it was
+placed: 2,000 of the game's objects were found this way, the rest partly under the ground), then a group a texture
+set for what now stands there. Placing a model = the ref's position + scale x R(ref) . (the mesh's nodes below its
+root, as nif.py draws them)."""
+import math
+import struct
+
+import nifwrite
+
+LEVELS = (4, 8, 16)
+CELL = 4096.0
+FLAGS1 = 0x80400000
+LOOK = {0x1b00000650407: (0x5, 0), 0x3b00007650408: (0x80000021, 3)}     # vertex layout -> (shader flags 2, clamp)
+MAX_VERTS = 65535
+NEAR = 2.0          # (world units: a tile's vertex counts as an object's when this close)
+
+
+def bto_path(world, level, x, y):
+    w = world.lower()
+    return 'meshes\\terrain\\%s\\objects\\%s.%d.%d.%d.bto' % (w, w, level, x, y)
+
+
+def tile_of(cx, cy, sw, level):
+    return sw[0] + (cx - sw[0]) // level * level, sw[1] + (cy - sw[1]) // level * level
+
+
+_MODELS = {}
+
+
+def lod_models(gd):
+    """{base STAT form: (level 4, level 8, level 16 model paths, '' none)}, made once a load."""
+    key = id(gd)
+    if key in _MODELS:
+        return _MODELS[key]
+    import tes4
+    out = {}
+    for fid, (i, rec) in gd.forms.items():
+        if rec.tag != 'STAT':
+            continue
+        m = gd.plugins[i].fields(rec).get('MNAM')
+        if not m or len(m) < 780:
+            continue
+        ms = tuple(m[k * 260:(k + 1) * 260].split(b'\0')[0].decode('latin-1').strip() for k in range(3))
+        if any(ms):
+            out[fid] = ms
+    _MODELS.clear()
+    _MODELS[key] = out
+    return out
+
+
+def mesh_path(m):
+    m = m.replace('/', '\\')
+    return m if m.lower().startswith('meshes\\') else 'meshes\\' + m
+
+
+# ---------- a LOD mesh's parts ----------
+
+def _rows(R9):
+    return (tuple(R9[0:3]), tuple(R9[3:6]), tuple(R9[6:9]))
+
+
+def _mul(A, B):
+    return tuple(tuple(sum(A[i][k] * B[k][j] for k in range(3)) for j in range(3)) for i in range(3))
+
+
+def _apply(R, v):
+    return (R[0][0] * v[0] + R[0][1] * v[1] + R[0][2] * v[2], R[1][0] * v[0] + R[1][1] * v[1] + R[1][2] * v[2],
+            R[2][0] * v[0] + R[2][1] * v[1] + R[2][2] * v[2])
+
+
+def _det(R):
+    return (R[0][0] * (R[1][1] * R[2][2] - R[1][2] * R[2][1]) - R[0][1] * (R[1][0] * R[2][2] - R[1][2] * R[2][0])
+            + R[0][2] * (R[1][0] * R[2][1] - R[1][1] * R[2][0]))
+
+
+I3 = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+
+
+def parts(data):
+    """A LOD mesh's shapes as [{'desc', 'textures', 'vdata', 'n', 'tris', 'R', 't', 's', 'alpha'}] with each shape's
+    place in the model (its nodes below the root), or [] when it can't be used."""
+    try:
+        nif = nifwrite.read(data)
+    except (nifwrite.NifError, struct.error, IndexError, UnicodeDecodeError):
+        return []
+    out = []
+    seen = set()
+
+    def visit(i, R, t, s, root):
+        if not 0 <= i < len(nif.blocks) or i in seen:
+            return
+        seen.add(i)
+        b = nif.blocks[i]
+        f = b.f
+        if 'flags' in f and f['flags'] & 1 and not root:
+            return                                              # (hidden)
+        if root:
+            lR, lt, ls = I3, (0.0, 0.0, 0.0), 1.0               # (the game leaves out the root's own place)
+        else:
+            lR, lt, ls = _rows(f['R']), f['t'], f['s']
+        nR = _mul(R, lR)
+        at = _apply(R, lt)
+        nt = (t[0] + s * at[0], t[1] + s * at[1], t[2] + s * at[2])
+        ns = s * ls
+        if 'children' in f:
+            for c in f['children']:
+                visit(c, nR, nt, ns, False)
+            return
+        if b.type != 'BSTriShape' or f['desc'] not in LOOK or not f['vdata'] or not f['tris']:
+            return
+        sh = nif.blocks[f['shader']] if 0 <= f['shader'] < len(nif.blocks) else None
+        if not sh or sh.type != 'BSLightingShaderProperty' or not 0 <= sh.f['texset'] < len(nif.blocks):
+            return
+        tex = tuple(nif.blocks[sh.f['texset']].f['textures'])
+        out.append({'desc': f['desc'], 'textures': tex, 'vdata': f['vdata'], 'n': f['nverts'], 'tris': f['tris'],
+                    'R': nR, 't': nt, 's': ns, 'alpha': f['alpha'] >= 0})
+
+    for r in nif.roots:
+        visit(r, I3, (0.0, 0.0, 0.0), 1.0, True)
+    return out
+
+
+def _unit(b):
+    return b / 127.5 - 1.0
+
+
+def _byte(x):
+    return max(0, min(255, int(round((x + 1.0) * 127.5))))
+
+
+def placed(part, pos, rot, scale, euler):
+    """A part where a placement puts it: (world positions [(x, y, z)], vertex bytes with turned normals, tangents and
+    bitangents (positions still to be set), triangles (wound the other way if mirrored))."""
+    Rr = euler(*rot)
+    R = _mul(Rr, part['R'])
+    tt = _apply(Rr, part['t'])
+    t = (pos[0] + scale * tt[0], pos[1] + scale * tt[1], pos[2] + scale * tt[2])
+    s = scale * part['s']
+    stride = nifwrite.stride(part['desc'])
+    vd = part['vdata']
+    world = []
+    out = bytearray(vd)
+    for k in range(part['n']):
+        o = k * stride
+        x, y, z, bx = struct.unpack_from('<4f', vd, o)
+        p = _apply(R, (x, y, z))
+        world.append((t[0] + s * p[0], t[1] + s * p[1], t[2] + s * p[2]))
+        nx, ny, nz, by = vd[o + 20], vd[o + 21], vd[o + 22], vd[o + 23]
+        tx, ty, tz, bz = vd[o + 24], vd[o + 25], vd[o + 26], vd[o + 27]
+        n = _apply(R, (_unit(nx), _unit(ny), _unit(nz)))
+        ta = _apply(R, (_unit(tx), _unit(ty), _unit(tz)))
+        bi = _apply(R, (bx, _unit(by), _unit(bz)))
+
+        def norm(v):
+            m = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) or 1.0
+            return (v[0] / m, v[1] / m, v[2] / m)
+        n, ta, bi = norm(n), norm(ta), norm(bi)
+        struct.pack_into('<f', out, o + 12, bi[0])
+        out[o + 20:o + 28] = bytes((_byte(n[0]), _byte(n[1]), _byte(n[2]), _byte(bi[1]),
+                                    _byte(ta[0]), _byte(ta[1]), _byte(ta[2]), _byte(bi[2])))
+    tris = list(part['tris'])
+    if _det(R) < 0:
+        tris = [x for k in range(0, len(tris) - 2, 3) for x in (tris[k], tris[k + 2], tris[k + 1])]
+    return world, bytes(out), tris
+
+
+# ---------- a tile ----------
+
+def _key(p):
+    return (round(p[0] / NEAR), round(p[1] / NEAR), round(p[2] / NEAR))
+
+
+def _near(keys, p):
+    bx, by, bz = _key(p)
+    return any((bx + a, by + b, bz + c) in keys for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 0, 1))
+
+
+def _shape_world(f):
+    stride = nifwrite.stride(f['desc'])
+    t, s = f['t'], f['s']
+    out = []
+    for k in range(f['nverts']):
+        x, y, z = struct.unpack_from('<3f', f['vdata'], k * stride)
+        out.append((t[0] + s * x, t[1] + s * y, t[2] + s * z))
+    return out
+
+
+def take_out(nif, gone):
+    """Takes the triangles whose three corners all lie on the placed objects (their world positions, as a set of
+    _key()s) out of every shape; returns how many went. A shape left with none goes, group and all."""
+    if not gone:
+        return 0
+    taken = 0
+    empty = set()
+    for bi, b in enumerate(nif.blocks):
+        if b.type != 'BSSubIndexTriShape':
+            continue
+        f = b.f
+        on = [_near(gone, p) for p in _shape_world(f)]
+        tris = f['tris']
+        segs = f['segments'] or [(0, 0, f['ntris'])]
+        new_tris, new_segs = [], []
+        for fl, first, cnt in segs:
+            t0 = first // 3
+            keep = []
+            for k in range(t0, t0 + cnt):
+                a, b2, c = tris[3 * k:3 * k + 3]
+                if on[a] and on[b2] and on[c]:
+                    taken += 1
+                else:
+                    keep += (a, b2, c)
+            new_segs.append((fl, len(new_tris) if keep else 0, len(keep) // 3))
+            new_tris += keep
+        f['tris'] = new_tris
+        f['ntris'] = len(new_tris) // 3
+        f['segments'] = new_segs if f['segments'] else f['segments']
+        if f['segments'] and len(f['segments']) == 1:
+            f['segments'] = [(0, 0, f['ntris'])]
+        if not new_tris:
+            empty.add(bi)
+    if empty:
+        root = nif.blocks[nif.roots[0]]
+        root.f['children'] = [c for c in root.f['children']
+                              if not any(x in empty for x in nif.blocks[c].f.get('children', ()))]
+        _compact(nif)
+    return taken
+
+
+def _compact(nif):
+    """Only the blocks reachable from the roots, numbered afresh."""
+    keep, order = set(), []
+
+    def walk(i):
+        if i < 0 or i in keep or i >= len(nif.blocks):
+            return
+        keep.add(i)
+        order.append(i)
+        one, many = nifwrite.REFS.get(nif.blocks[i].type, ((), ()))
+        f = nif.blocks[i].f
+        for k in one:
+            walk(f.get(k, -1))
+        for k in many:
+            for x in f.get(k, ()):
+                walk(x)
+    for r in nif.roots:
+        walk(r)
+    order.sort()
+    new = {old: n for n, old in enumerate(order)}
+    blocks = []
+    for old in order:
+        b = nif.blocks[old]
+        nifwrite.remap(b, lambda x: new.get(x, -1))
+        blocks.append(b)
+    nif.blocks = blocks
+    nif.roots = [new[r] for r in nif.roots if r in new]
+
+
+def empty_tile():
+    root = nifwrite.Block('NiNode', {'name': 'Obj', 'extra': [], 'controller': -1, 'flags': 14, 't': [0.0, 0.0, 0.0],
+                                     'R': [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], 's': 1.0,
+                                     'collision': -1, 'children': [], 'effects': []})
+    return nifwrite.Nif([root], [0])
+
+
+def add(nif, level, tile, pieces):
+    """Adds groups for placed parts: pieces = [(part, world positions, vertex bytes, triangles, cell (cx, cy))]; a
+    group a (texture set, vertex layout), split where it would pass 65,535 vertices."""
+    tx, ty = tile
+    ox, oy = tx * CELL, ty * CELL
+    groups = {}
+    for pc in pieces:
+        groups.setdefault((pc[0]['textures'], pc[0]['desc']), []).append(pc)
+    root = nif.blocks[nif.roots[0]]
+    for (tex, desc), items in sorted(groups.items(), key=lambda kv: kv[0]):
+        if level == 4:
+            items.sort(key=lambda pc: (pc[4][0] - tx) * 4 + (pc[4][1] - ty))
+        chunk = []
+        count = 0
+        for pc in items:
+            if chunk and count + len(pc[1]) > MAX_VERTS:
+                _group(nif, root, level, (ox, oy), tex, desc, chunk, tile)
+                chunk, count = [], 0
+            if len(pc[1]) > MAX_VERTS:
+                continue
+            chunk.append(pc)
+            count += len(pc[1])
+        if chunk:
+            _group(nif, root, level, (ox, oy), tex, desc, chunk, tile)
+
+
+def _group(nif, root, level, origin, tex, desc, items, tile):
+    stride = nifwrite.stride(desc)
+    s = float(level)
+    vdata = bytearray()
+    tris = []
+    slots = {}
+    lo = [1e30] * 3
+    hi = [-1e30] * 3
+    for part, world, vbytes, ptris, cell in items:
+        base = len(vdata) // stride
+        vb = bytearray(vbytes)
+        for k, p in enumerate(world):
+            struct.pack_into('<3f', vb, k * stride, (p[0] - origin[0]) / s, (p[1] - origin[1]) / s, p[2] / s)
+            for a in range(3):
+                lo[a] = min(lo[a], p[a])
+                hi[a] = max(hi[a], p[a])
+        vdata += vb
+        slot = max(0, min(3, cell[0] - tile[0])) * 4 + max(0, min(3, cell[1] - tile[1])) if level == 4 else 0
+        first = len(tris) // 3
+        tris += [base + x for x in ptris]
+        a, n = slots.get(slot, (first, 0))
+        slots[slot] = (a, n + len(ptris) // 3)
+    nverts = len(vdata) // stride
+    if level == 4:
+        segs = [(0, 3 * slots[k][0], slots[k][1]) if k in slots else (0, 0, 0) for k in range(max(slots) + 1)]
+    else:
+        segs = [(0, 0, len(tris) // 3)]
+    lc = [((lo[0] + hi[0]) / 2 - origin[0]) / s, ((lo[1] + hi[1]) / 2 - origin[1]) / s, (lo[2] + hi[2]) / 2 / s]
+    rad = 0.0
+    for k in range(nverts):
+        x, y, z = struct.unpack_from('<3f', vdata, k * stride)
+        rad = max(rad, (x - lc[0]) ** 2 + (y - lc[1]) ** 2 + (z - lc[2]) ** 2)
+    flags2, clamp = LOOK[desc]
+    n0 = len(nif.blocks)
+    I9 = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    node = {'name': None, 'extra': [], 'controller': -1, 'flags': 14, 't': [0.0, 0.0, 0.0], 'R': list(I9), 's': 1.0,
+            'collision': -1, 'children': [n0 + 1], 'effects': [], 'multibound': n0 + 4, 'culling': 1}
+    shape = {'name': 'Obj', 'extra': [], 'controller': -1, 'flags': 14, 't': [origin[0], origin[1], 0.0],
+             'R': list(I9), 's': s, 'collision': -1, 'sphere': lc + [math.sqrt(rad)], 'skin': -1, 'shader': n0 + 2,
+             'alpha': -1, 'desc': desc, 'nverts': nverts, 'ntris': len(tris) // 3, 'vdata': bytes(vdata),
+             'tris': tris, 'particles': None, 'psize': 0, 'segments': segs}
+    shader = {'shader_type': 0, 'name': None, 'extra': [], 'controller': -1, 'flags1': FLAGS1, 'flags2': flags2,
+              'uv': [0.0, 0.0, 1.0, 1.0], 'texset': n0 + 3, 'emissive': [0.0, 0.0, 0.0, 1.0], 'clamp': clamp,
+              'common': [1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0], 'tail': []}
+    box = [(lo[a] + hi[a]) / 2 for a in range(3)] + [(hi[a] - lo[a]) / 2 for a in range(3)]
+    nif.blocks += [nifwrite.Block('BSMultiBoundNode', node), nifwrite.Block('BSSubIndexTriShape', shape),
+                   nifwrite.Block('BSLightingShaderProperty', shader),
+                   nifwrite.Block('BSShaderTextureSet', {'textures': list(tex) + [''] * (9 - len(tex))}),
+                   nifwrite.Block('BSMultiBound', {'data': n0 + 5}), nifwrite.Block('BSMultiBoundAABB', {'box': box})]
+    root.f['children'].append(n0)
+
+
+def make_tile(game, level, tile, old, new, read_model, euler):
+    """A tile's bytes: game = the game's tile (bytes or None); old / new = [(model path, pos, rot, scale)] of the
+    objects to take out / put in at this level; read_model(path) -> bytes or None. (bytes or None when nothing's
+    left, {'taken', 'added', 'alpha', 'missing'})."""
+    nif = nifwrite.read(game) if game else empty_tile()
+    cache = {}
+
+    def model(m):
+        if m not in cache:
+            b = read_model(mesh_path(m))
+            cache[m] = parts(b) if b else None
+        return cache[m]
+    gone = set()
+    missing = alpha = 0
+    for m, pos, rot, scale in old:
+        ps = model(m)
+        if ps is None:
+            missing += 1
+            continue
+        for part in ps:
+            world, _v, _t = placed(part, pos, rot, scale, euler)
+            gone.update(_key(p) for p in world)
+    taken = take_out(nif, gone)
+    pieces = []
+    for m, pos, rot, scale in new:
+        ps = model(m)
+        if ps is None:
+            missing += 1
+            continue
+        cell = (int(math.floor(pos[0] / CELL)), int(math.floor(pos[1] / CELL)))
+        for part in ps:
+            if part['alpha']:
+                alpha += 1          # (the game's tiles have no see-through parts: leaves, trims stay out)
+                continue
+            world, vb, tr = placed(part, pos, rot, scale, euler)
+            pieces.append((part, world, vb, tr, cell))
+    add(nif, level, tile, pieces)
+    info = {'taken': taken, 'added': len(pieces), 'alpha': alpha, 'missing': missing}
+    if not game and not pieces:
+        return None, info
+    return nifwrite.write(nif), info          # (a game tile emptied is still written: else the game's would show)

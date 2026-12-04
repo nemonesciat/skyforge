@@ -134,6 +134,7 @@ const MENU_TIPS = {
   'Collision geometry': 'What the game collides with, drawn as wireframes on each thing: pink fixed, orange movable.',
   'Light radius': 'How far each light reaches, as rings.',
   'Wireframe': 'Everything drawn as lines.',
+  'Shadows': 'The sun\'s shadows outdoors, round the camera (the Creation Kit\'s 5). They cost speed; not yet indoors from the game\'s lights.',
   'Placed things': 'Things in the place on or off (to see the ground alone).',
   'Land': 'The ground on or off.',
   'Water': 'Water on or off.',

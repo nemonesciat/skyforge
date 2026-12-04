@@ -368,24 +368,46 @@ async function showKind(type){
 const OK_COLS = [['edid', 'Editor ID', 'The record’s editor ID'], ['name', 'Name', 'Its name in the game'],
   ['count', 'Count', 'How many are placed in the load order'], ['users', 'Users', 'How many records use it (lists, outfits, recipes…)'],
   ['id', 'Form ID', 'Its form ID (the plugin: hover the row’s)']];
+// (the kind's own columns too, as the CK's: value, weight, damage…, from /api/records 'columns'; right-click the header
+// row to choose which show, kept in localStorage; speed, reach and health start hidden so a docked list keeps room)
+const OK_HIDE = new Set(JSON.parse(localStorage.getItem('skyforge-okcols-hide') || 'null') || ['DNAM.speed', 'DNAM.reach', 'ACBS.health']);
 function okDraw(){
   const d = S.okData; if (!d) return;
   const srt = S.okSort || {col: 'edid', desc: false}, k = srt.col, dir = srt.desc ? -1 : 1;
-  const val = r => k === 'id' ? (r.key.split(':')[1] || '') : k === 'count' || k === 'users' ? (r[k] ?? -1) : (r[k] || '').toLowerCase();
+  const kindCols = (d.columns || []).map(([p, l]) => [p, l, l + ' (the record\'s own)', 'x']);
+  const val = r => k === 'id' ? (r.key.split(':')[1] || '') : k === 'count' || k === 'users' ? (r[k] ?? -1)
+    : k.includes('.') ? ((r.x || {})[k] ?? -Infinity) : (r[k] || '').toLowerCase();
   const rows = d.records.slice();
   if (k !== 'edid' || srt.desc) rows.sort((a, b) => (val(a) < val(b) ? -dir : val(a) > val(b) ? dir : 0));
   // (no record of this kind has a name (statics, keywords…): no Name column, so the editor IDs have the room)
   const named = rows.some(r => r.name);
-  const cols = OK_COLS.filter(([c]) => c !== 'name' || named);
+  const all = [OK_COLS[0]].concat(named ? [OK_COLS[1]] : [], kindCols, OK_COLS.slice(2));
+  const cols = all.filter(([c]) => c === 'edid' || !OK_HIDE.has(c));
   const num = (r, c) => r[c] === undefined ? '<span class="mutedv" title="Still counting (a few seconds after loading)">…</span>' : r[c] ? r[c].toLocaleString() : '<span class="mutedv">0</span>';
-  $('obj-list').innerHTML = '<table class="ok-t"><colgroup>' + (named ? '<col style="width:38%"><col>' : '<col>') + '<col style="width:50px"><col style="width:46px"><col style="width:58px"></colgroup><tr>' +
-    cols.map(([c, l, t]) => `<th data-ok="${c}" class="${k === c ? 'on' : ''}" title="${esc(t)}: click to sort">${l}${k === c ? (srt.desc ? ' ↓' : ' ↑') : ''}</th>`).join('') + '</tr>' + rows.map(r =>
-    `<tr class="row" draggable="true" data-key="${esc(r.key)}" data-name="${esc(r.name || '')}"><td title="${esc(r.edid)}">${esc(r.edid)}</td>${named ? `<td title="${esc(r.name)}">${esc(r.name)}</td>` : ''}` +
-    `<td class="num">${num(r, 'count')}</td><td class="num">${num(r, 'users')}</td><td class="mono" title="${esc(r.plugin)}">${esc(r.key.split(':')[1] || 'new')}</td></tr>`).join('') + '</table>' +
+  const xnum = (r, c) => { const v = (r.x || {})[c]; return v === undefined ? '' : (+v).toLocaleString(undefined, {maximumFractionDigits: 2}); };
+  const width = c => c === 'edid' ? (named ? '38%' : '') : c === 'name' ? '' : c === 'id' ? '58px' : c === 'users' ? '46px' : '50px';
+  const cell = (r, c) => c === 'edid' ? `<td title="${esc(r.edid)}">${esc(r.edid)}</td>` : c === 'name' ? `<td title="${esc(r.name)}">${esc(r.name)}</td>`
+    : c === 'count' || c === 'users' ? `<td class="num">${num(r, c)}</td>` : c === 'id' ? `<td class="mono" title="${esc(r.plugin)}">${esc(r.key.split(':')[1] || 'new')}</td>`
+    : `<td class="num">${xnum(r, c)}</td>`;
+  $('obj-list').innerHTML = '<table class="ok-t"><colgroup>' + cols.map(([c]) => `<col${width(c) ? ` style="width:${width(c)}"` : ''}>`).join('') + '</colgroup><tr>' +
+    cols.map(([c, l, t]) => `<th data-ok="${c}" class="${k === c ? 'on' : ''}" title="${esc(t)}: click to sort, right-click to choose the columns">${l}${k === c ? (srt.desc ? ' ↓' : ' ↑') : ''}</th>`).join('') + '</tr>' + rows.map(r =>
+    `<tr class="row" draggable="true" data-key="${esc(r.key)}" data-name="${esc(r.name || '')}">` + cols.map(([c]) => cell(r, c)).join('') + '</tr>').join('') + '</table>' +
     (d.total > d.records.length ? `<div class="empty-note">${d.records.length} of ${d.total.toLocaleString()}: filter to find the rest (* matches anything: NorRmSm*Ex)</div>` : '');
-  for (const th of $('obj-list').querySelectorAll('th[data-ok]')) th.onclick = () => {
-    const c = th.dataset.ok; S.okSort = {col: c, desc: srt.col === c ? !srt.desc : (c === 'count' || c === 'users')}; okDraw();
-  };
+  for (const th of $('obj-list').querySelectorAll('th[data-ok]')){
+    th.onclick = () => {
+      const c = th.dataset.ok; S.okSort = {col: c, desc: srt.col === c ? !srt.desc : (c === 'count' || c === 'users' || c.includes('.'))}; okDraw();
+    };
+    th.oncontextmenu = e => {
+      e.preventDefault();
+      const at = {clientX: e.clientX, clientY: e.clientY, preventDefault(){}, stopPropagation(){}};
+      const menu = () => cmShow(at, all.filter(([c]) => c !== 'edid').map(([c, l]) => ({label: l, checked: !OK_HIDE.has(c), stay: true, reopen: menu, run: () => {
+        OK_HIDE.has(c) ? OK_HIDE.delete(c) : OK_HIDE.add(c);
+        localStorage.setItem('skyforge-okcols-hide', JSON.stringify([...OK_HIDE]));
+        okDraw();
+      }})));
+      menu();
+    };
+  }
   for (const tr of $('obj-list').querySelectorAll('tr.row')){
     tr.onclick = () => { mark($('obj-list'), tr); showRecord(tr.dataset.key); };
     tr.ondblclick = () => startPlace(tr.dataset.key);
@@ -422,6 +444,12 @@ function drawCells(){
     const val = c => cs.c === 'x' || cs.c === 'y' ? (+c[cs.c] || 0) : String(c[cs.c] || '').toLowerCase();
     rows.sort((a, b) => { const x = val(a), y = val(b); if (x === '' || y === '') return (x === '') - (y === ''); return (x < y ? -1 : x > y ? 1 : 0) * cs.d; });
   }
+  // (the CK's "Loaded at top": outside, the cells drawn round the camera first, the open one first of all)
+  if (localStorage.getItem('skyforge-cells-loaded') === '1' && typeof OUT !== 'undefined' && OUT.world === S.worldKey && OUT.cells){
+    const loaded = new Set([...OUT.cells.values()].map(c => c.data && c.data.cell).filter(Boolean));
+    const rank = c => c.id === S.openCell ? 0 : loaded.has(c.id) ? 1 : 2;
+    rows.sort((a, b) => rank(a) - rank(b));
+  }
   rows.splice(4000);
   const ext = !!S.worldKey;
   const th = (c, l) => `<th data-sort="${c}" title="Sort by ${l.toLowerCase()}${cs && cs.c === c ? ' (click again: the other way)' : ''}" class="srt">${l}${cs && cs.c === c ? (cs.d > 0 ? ' ▴' : ' ▾') : ''}</th>`;
@@ -445,6 +473,9 @@ function drawCells(){
         {label: 'Open the record', icon: 'record', quick: true, run: () => showRecord(id)},
         {label: 'Copy editor ID', icon: 'copy', group: 'Copy', gicon: 'copy', run: () => copyText(edid, edid)},
         {label: 'Copy the console line (coc)', icon: 'copy', group: 'Copy', run: () => copyText('coc ' + edid, 'coc ' + edid), disabled: edid.startsWith('(')},
+        {label: 'Loaded at top', icon: 'order', group: 'View', checked: localStorage.getItem('skyforge-cells-loaded') === '1',
+          tip: 'Outside, the cells drawn round the camera first in the list (the Creation Kit\'s Loaded at top)',
+          run: () => { localStorage.setItem('skyforge-cells-loaded', localStorage.getItem('skyforge-cells-loaded') === '1' ? '0' : '1'); drawCells(); }},
       ]);
     };
   }

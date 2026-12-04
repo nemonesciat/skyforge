@@ -135,7 +135,7 @@ from groundserve import (  # noqa: E402,F401
 import recordserve  # noqa: E402
 recordserve.bind(sys.modules[__name__])
 from recordserve import (  # noqa: E402,F401
-    _model_typed, DELETE_NOT, _delete_loaded, _models_used, _default_objects_merged, cells, worlds, _counted, object_tree, TYPE_INDEX, _TYPE_LOCK, _NOT_RECORDS, _types, records, find_records,
+    _model_typed, DELETE_NOT, _delete_loaded, _VW, KIND_COLUMNS, _kind_specs, _kind_values, _models_used, _default_objects_merged, cells, worlds, _counted, object_tree, TYPE_INDEX, _TYPE_LOCK, _NOT_RECORDS, _types, records, find_records,
     PERK_POINTS, _TAB_BY_FUNCTION, _TAB_BY_TYPE, _TAB_BY_KEYWORD, _tab_kind, HEAD_PARTS, _head_part_info,
     race_head_parts, IDLES, GET_IS_ID, _idles, _race_anims, animations, perk_entry_points, _official, _official_set,
     _gmst_value, _same_value, game_settings, _npc_key, _rela_all, relationships, _edid_of, relationship_add,
@@ -180,6 +180,8 @@ from navserve import (  # noqa: E402,F401
 views.bind(sys.modules[__name__])          # (views.py: dialogue views, region objects, previews)
 import landserve  # noqa: E402
 landserve.bind(sys.modules[__name__])      # (landserve.py: land generation and shaping)
+import checkserve  # noqa: E402
+checkserve.bind(sys.modules[__name__])     # (checkserve.py: World › Check models, Update bounds)
 import patchserve  # noqa: E402  (File › Make patch, File › Merge another plugin in: bound before main)
 import checkmod  # noqa: E402
 checkmod.bind(sys.modules[__name__])       # (checkmod.py: Check my mod, Overridden by)
@@ -273,6 +275,17 @@ def _settings():
         return {}
 
 
+def start_pref_set(body):
+    """Preferences › At start: 'last' (what was loaded last time, the default) or 'game' (the game and DLC only)."""
+    v = body.get('start')
+    if v not in ('last', 'game'):
+        raise ValueError('At start is "last" or "game".')
+    s = _settings()
+    s['start'] = v
+    home.write_json(home.SETTINGS, s)
+    return {'start': v}
+
+
 def settings_reset(body=None):
     """Preferences › Reset all settings (a tester asked how, 1 Dec 2026): skyforge_settings.json (game folder, MO2
     profile, Play options, what was loaded last, recent places) moved into backups as 'settings <date time>.json', never
@@ -360,6 +373,8 @@ def _folders_state():
 
 def _last():
     """(plugins, active file) loaded last time, for the next start; ([], None) the first time: the game and DLC."""
+    if _settings().get('start') == 'game':  # (Preferences › At start: the game and DLC only, the CK's "don't load the
+        return [], None                     # active file"; 4 Dec 2026)
     s = _settings().get('last') or {}
     plugins = [p for p in s.get('plugins', []) if isinstance(p, str)]
     return plugins, s.get('active') if isinstance(s.get('active'), str) else None
@@ -602,7 +617,7 @@ def state():
     d = gamedata.find_data_dir()
     return {'version': VERSION, 'python': '%d.%d.%d' % sys.version_info[:3],
             'no_game': None if d else {'looked': gamedata.looked_in()},
-            'home': home.HOME, 'home_moved': home.MOVED_FROM,
+            'home': home.HOME, 'home_moved': home.MOVED_FROM, 'start': _settings().get('start') or 'last',
             'edition': hostos.EDITION_NAME.get(hostos.edition(d), 'Steam') if d else None,
             'licensed': any(os.path.exists(os.path.join(os.path.dirname(os.path.dirname(WEB)), n)) for n in ('LICENSE', 'LICENSE.txt')),
             'data': d, 'editable': list(schema.SHOW), 'marker_kinds': markers.KINDS,
@@ -1587,6 +1602,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(faceserve.GET[u.path](q))
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path in checkserve.GET:
+                    return self.send(checkserve.GET[u.path](q))
                 if u.path in landserve.GET:
                     try:
                         return self.send(landserve.GET[u.path](q))
@@ -1991,6 +2008,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(state())
             if GD is None or STATE['loading']:
                 return self.send({'error': 'Still loading the game.'}, code=503)
+            if u.path == '/api/startpref':          # (Preferences › At start: 'last' or 'game')
+                return self.send(start_pref_set(body))
             if u.path == '/api/settings/reset':     # (Preferences › Reset all settings: the file moved to backups)
                 return self.send(settings_reset(body))
             if u.path == '/api/playwith':           # (Play options › Start with, remembered)
@@ -2027,6 +2046,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing.update(patchserve.POST)
                 changing.update(flowserve.POST)
                 changing.update(changeserve.POST)
+                changing.update(checkserve.POST)
                 if u.path in faceserve.POST:         # (the Face window: one Undo each)
                     try:
                         got = faceserve.POST[u.path](body)

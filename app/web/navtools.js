@@ -304,8 +304,27 @@ function ntPathToggle(on){
   navReload = function(){ ntClearPts(); ntPathDraw(null); return _reload.apply(this, arguments); };
   const _off = navEditOff;
   navEditOff = function(){ ntClearPts(); if (NT.pathOn) ntPathToggle(false); return _off.apply(this, arguments); };
+  // (hide one navmesh, as the CK can: the picked triangles' cell, else the cell under the camera or the open one; a
+  // hidden navmesh can't be picked either. Shown again by Show every navmesh, or when navmesh is switched off and on)
+  NAV.hidden = new Set();
+  const _put = navPut;
+  navPut = function(cellKey){ const r = _put.apply(this, arguments); const g = NAV.cells.get(cellKey); if (g) g.visible = !NAV.hidden.has(cellKey); return r; };
+  const _meshes = navMeshes;
+  navMeshes = () => _meshes().filter(o => !NAV.hidden.has(o.userData.navCell));
+  const _toggle = navToggle;
+  navToggle = function(){ NAV.hidden.clear(); return _toggle.apply(this, arguments); };
+  const ntHide = () => {
+    const cell = NAV.selCell || navCellUnderCamera() || S.openCell;
+    if (!cell || !NAV.cells.has(cell)) return toast('No navmesh shown here to hide');
+    NAV.hidden.add(cell); NAV.cells.get(cell).visible = false;
+    if (NAV.selCell === cell) navSelect([], null);
+    toast('Navmesh hidden: NavMesh › Show every navmesh brings it back');
+  };
+  const ntShowAll = () => { for (const k of NAV.hidden){ const g = NAV.cells.get(k); if (g) g.visible = true; } NAV.hidden.clear(); };
   const menu = MENUS.find(m => m[0] === 'World')[1];
-  menu.push({label: 'Find cover edges', run: () => ntCover(true)},
+  menu.push({label: 'Hide this navmesh', run: ntHide},
+            {label: 'Show every navmesh', run: ntShowAll},
+            {label: 'Find cover edges', run: () => ntCover(true)},
             {label: 'Clear cover edges', run: () => ntCover(false)},
             {label: 'Remove cell navmesh…', run: ntRemove},
             {label: 'Select triangle by number…', run: ntByNumber},

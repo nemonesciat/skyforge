@@ -495,7 +495,7 @@ function controls(el){
   el.addEventListener('wheel', e => {
     e.preventDefault();
     if (W.placing) return placeWheel(e);                                // (placing: the wheel works on what's being placed)
-    W.cam.position.addScaledVector(dir(), -Math.sign(e.deltaY) * (W.keys.shift ? 800 : 200) * (W.speed || 1));
+    W.cam.position.addScaledVector(dir(), -Math.sign(e.deltaY) * (W.keys.shift ? 800 : 200) * (W.speed || 1) * (W.zoom || 1));
   }, {passive: false});
   addEventListener('keydown', e => {                                    // (heard first: Esc while a handle is dragged puts it back)
     if (e.key === 'Escape' && W.dragging && !W.grabbing){ cancelDrag(); e.preventDefault(); e.stopImmediatePropagation(); }   // (G/R's own: grab.js)

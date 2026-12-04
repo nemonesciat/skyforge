@@ -3340,6 +3340,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
             _race_insert(fields, tag, b)
             return
         fields.insert(where(tag), (tag, b))
+    if changes.get('_obnd') and any(t == 'OBND' for t, _b in fields):     # (World › Check models › Update bounds)
+        fields = [(t, struct.pack('<6h', *[int(v) for v in changes['_obnd']]) if t == 'OBND' else b) for t, b in fields]
     if changes.get('_only'):
         keep = set(changes['_only'])
         fields = [(t, b) for t, b in fields if t in keep]

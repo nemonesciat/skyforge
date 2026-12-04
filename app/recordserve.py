@@ -105,6 +105,56 @@ def _matcher(q):
     return lambda *texts: not q or any(q in (t or '').lower() for t in texts)
 
 
+# the Object Window's columns for a kind, as the CK's (value, weight, damage…): (path, label, scale); read from the
+# kind's own layout in schema.SHOW, the unsaved edits laid over (CK parity, 4 Dec 2026)
+_VW = [('DATA.value', 'Value', 1), ('DATA.weight', 'Weight', 1)]
+KIND_COLUMNS = {
+    'WEAP': _VW + [('DATA.damage', 'Damage', 1), ('DNAM.speed', 'Speed', 1), ('DNAM.reach', 'Reach', 1)],
+    'ARMO': _VW + [('DNAM.rating', 'Armour', 0.01)],
+    'AMMO': _VW + [('DATA.damage', 'Damage', 1)],
+    'ALCH': [('ENIT.value', 'Value', 1), ('DATA.weight', 'Weight', 1)],
+    'INGR': _VW, 'MISC': _VW, 'BOOK': _VW, 'KEYM': _VW, 'SLGM': _VW, 'SCRL': _VW + [('SPIT.cost', 'Cost', 1)],
+    'APPA': _VW, 'LIGH': _VW, 'SPEL': [('SPIT.cost', 'Cost', 1)],
+    'NPC_': [('ACBS.level', 'Level', 1), ('ACBS.health', 'Health +', 1)],
+}
+
+
+def _kind_specs(rtype):
+    """[(path, label, fmt, off, scale)] of KIND_COLUMNS that the kind's layout has."""
+    out = []
+    members = {}
+    for sp in schema.SHOW.get(rtype, []):
+        if isinstance(sp[1], list):
+            for m in sp[1]:
+                members[sp[0] + '.' + m[0]] = (m[1], m[2])
+    for path, label, scale in KIND_COLUMNS.get(rtype, []):
+        if path in members:
+            out.append((path, label) + members[path] + (scale,))
+    return out
+
+
+def _kind_values(fid, rkey, specs):
+    """{path: number} for one record (its edits laid over)."""
+    vals = {}
+    try:
+        f = S.GD.fields(fid)
+    except Exception:
+        return vals
+    ch = S.ED.records.get('%' + rkey) or {}
+    for path, _label, fmt, off, scale in specs:
+        if path in ch:
+            try:
+                vals[path] = round(float(ch[path]) * scale, 2)
+                continue
+            except (TypeError, ValueError):
+                pass
+        b = f.get(path.split('.')[0])
+        if b is not None and off + struct.calcsize(fmt) <= len(b):
+            v = struct.unpack_from(fmt, b, off)[0]
+            vals[path] = round(v * scale, 2) if isinstance(v, float) or scale != 1 else v
+    return vals
+
+
 def records(rtype, q='', limit=3000):
     ok = _matcher(q)
     out = []
@@ -134,17 +184,21 @@ def records(rtype, q='', limit=3000):
         usage.start(S.GD)
     ux = usage.current(S.GD) if usage.status(S.GD)['state'] == 'ready' else None
     shown = out[:limit]
+    specs = _kind_specs(rtype)
     for r in shown:
         f = r.pop('_f', None)
         if f is None:
             continue
+        if specs:
+            r['x'] = _kind_values(f, r['key'], specs)
         if ix:
             r['count'] = ix['uses'].get(f, 0)
         if ux:
             r['users'] = sum(1 for u in ux.of(f) if u not in S.GD.ref_cell)
     for r in out[limit:]:
         r.pop('_f', None)
-    return {'total': len(out), 'records': shown, 'counts': bool(ix), 'users': bool(ux)}
+    return {'total': len(out), 'records': shown, 'counts': bool(ix), 'users': bool(ux),
+            'columns': [[p, lab] for p, lab, _f, _o, _s in specs]}
 
 
 def find_records(q, types=None, limit=60):

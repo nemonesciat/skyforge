@@ -202,7 +202,7 @@ def test_more_kinds_lay_back():
         p = tes4.PluginFile(os.path.join(g.data_dir, name))
         try:
             for rec, _grp in p.walk():
-                if rec.tag not in ('MGEF', 'PROJ', 'EXPL', 'HAZD', 'NPC_', 'FURN', 'LVLN', 'MESG', 'INFO') or rec.flags & tes4.DELETED:
+                if rec.tag not in ('MGEF', 'PROJ', 'EXPL', 'HAZD', 'NPC_', 'FURN', 'LVLN', 'MESG', 'INFO', 'QUST') or rec.flags & tes4.DELETED:
                     continue
                 fields = list(tes4.iter_subrecords(p.data(rec)))
                 text = lambda t, b: ('L%d' % struct.unpack('<I', b)[0]) if p.localized and len(b) == 4 else tes4.zstr(b)
@@ -911,3 +911,45 @@ def test_update_body_tint_colors():
     finally:
         for x in g2.plugins:
             x.close()
+
+
+def test_quest_dialogue_and_event_conditions():
+    """A quest's two runs of conditions round NEXT edit apart: the dialogue ones moved to the event run (and the
+    dialogue run emptied) land after NEXT, the stages untouched; the event, text display globals and an INFO's audio
+    output override read as the game has them."""
+    import struct
+    import schema
+    import tes4
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fields_tests import _back
+    g = _game()
+    p = tes4.PluginFile(os.path.join(g.data_dir, 'Skyrim.esm'))
+    try:
+        got = None
+        for rec, _grp in p.walk():
+            if rec.tag != 'QUST':
+                continue
+            fields = list(tes4.iter_subrecords(p.data(rec)))
+            tags = [t for t, _b in fields]
+            nx = tags.index('NEXT')
+            if 'CTDA' in tags[:nx] and 'CTDA' not in tags[nx + 1:nx + 2] and 'ENAM' in tags:
+                got = fields
+                break
+    finally:
+        p.close()
+    assert got, 'no quest with dialogue conditions only'
+    text = lambda t, b: tes4.zstr(b)
+    shown = {x['path']: x for x in schema.decode('QUST', got, lambda v: '', lambda v: '%08X' % v, text)}
+    dia, ev = _back(shown['CTDA']), _back(shown['NEXT'])
+    assert dia and ev == [], (len(dia), ev)
+    assert any(k.startswith('ENAM') for k in shown), sorted(shown)
+    out = schema.apply('QUST', got, {'CTDA': [], 'NEXT': dia}, lambda k: int(k, 16) if k else 0,
+                       lambda t: t.encode('cp1252') + b'\0')
+    tags = [t for t, _b in out]
+    nx = tags.index('NEXT')
+    assert 'CTDA' not in tags[:nx]
+    run = [b for t, b in out[nx + 1:] if t == 'CTDA']
+    assert run[:len(dia)] == [b for t, b in got if t == 'CTDA'][:len(dia)]
+    assert [f for f in out if f[0] not in schema.COND_TAGS] == [f for f in got if f[0] not in schema.COND_TAGS]
+    assert {'QTGL', 'FLTR', 'ENAM'} <= {s[0] for s in schema.SHOW['QUST']}
+    assert any(s[0] == 'ONAM' and s[2] == 'fid' for s in schema.SHOW['INFO'])

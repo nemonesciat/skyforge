@@ -22,7 +22,8 @@ SHEETS.QUST = [
   ['objectives', 'Objectives', 'pin', ['QOBJ']],
   ['aliases', 'Aliases', 'person', ['ALST']],
   ['events', 'Event topics', 'list', null],
-  ['details', 'Details', 'info', ['FULL', 'DNAM.flags', 'DNAM.priority', 'DNAM.type']],
+  ['conds', 'Conditions', 'check', ['CTDA', 'NEXT']],
+  ['details', 'Details', 'info', ['FULL', 'DNAM.flags', 'DNAM.priority', 'DNAM.type', 'ENAM.event', 'QTGL', 'FLTR']],
 ];
 CS_DRAW.flow = box => flowDraw(box, CS.key);
 // The quest window's Misc / Combat / Favors / Detection / Service tabs (CK parity, 3 Dec 2026; views.quest_event_topics):

@@ -1224,7 +1224,8 @@ SHOW['INFO'] = [('RNAM', 'Prompt (the player\'s line, if different)', 'lstring')
                 ('ENAM', [('flags', '<H', 0, 'Flags', 'flags', INFO_FLAGS)]),
                 ('CNAM', [('favor', '<B', 0, 'Favour level', 'enum', {0: 'None', 1: 'Small', 2: 'Medium', 3: 'Large'})]),
                 ('ANAM', 'Speaker', 'fid'), ('TCLT', 'Then the player can choose', 'fids'), ('TWAT', 'Walk-away topic', 'fid'),
-                ('DNAM', 'Shared lines from', 'fid'), ('CTDA', 'Only when', 'conds')]
+                ('DNAM', 'Shared lines from', 'fid'), ('CTDA', 'Only when', 'conds'),
+                ('ONAM', 'Audio output override', 'fid')]
 SHOW['PACK'] = [('QNAM', 'Quest', 'fid'), ('PKCU', [('template', '<I', 4, 'Template', 'fid')]),
                 ('PSDT', [('month', '<b', 0, 'Month (-1 any)', 'int'),
                           ('weekday', '<b', 1, 'Day', 'enum', {-1: 'Any', 0: 'Sunday', 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday',
@@ -1503,6 +1504,13 @@ SM_EVENTS = {'ADCR': 'Crime gold', 'ADIA': 'Actor dialogue', 'AFAV': 'Player act
              'NVPE': 'New voice power', 'PFIN': 'Pay fine', 'PRFV': 'Player receives favour', 'REMP': 'Player removes item',
              'SCPT': 'Script event', 'SKIL': 'Skill increase', 'STIJ': 'Served time', 'TRES': 'Trespass'}
 SM_EVENT_CODES = {struct.unpack('<I', c.encode('ascii'))[0]: '%s (%s)' % (n, c) for c, n in SM_EVENTS.items()}
+# (a quest's own header fields, measured over the game's 2,384 quests: ENAM = the Story Manager event that starts it
+# (ADIA 906, SCPT 278, CLOC 186…), QTGL = one global a field (88 quests: the journal's text display globals), FLTR =
+# the Object Window folder; its conditions come in two runs round NEXT, which every quest has: before it the
+# dialogue conditions (every line of the quest needs them), after it the event conditions (Story Manager))
+SHOW['QUST'][1:1] = [('ENAM', [('event', '<I', 0, 'Event', 'enum', {0: 'None', **SM_EVENT_CODES})]),
+                     ('QTGL', 'Text display globals', 'fids'), ('FLTR', 'Object Window folder', 'str'),
+                     ('CTDA', 'Dialogue conditions', 'qconds'), ('NEXT', 'Event conditions', 'qconds')]
 SM_NODE_FLAGS = {0x1: 'Random', 0x2: 'Warn if no child quest starts'}
 SM_QUEST_FLAGS = {0x1: 'Do all before repeating', 0x2: 'Shares event', 0x4: 'Runs only some'}
 SM_NODE = [('PNAM', 'Parent', 'fid'), ('SNAM', 'After (sibling)', 'fid'), ('CTDA', 'Only when', 'conds')]
@@ -2402,7 +2410,9 @@ LIST_COUNT ={'LVLO': 'LLCT', 'CNTO': 'COCT', 'KWDA': 'KSIZ', 'PRKR': 'PRKZ', 'SP
 COED_LISTS = ('LVLO', 'CNTO')      # (lists whose entries may carry a COED (extra data) right after them)
 LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8, 'XNAM': 12, ('SHOU', 'SNAM'): 12, ('IPDS', 'PNAM'): 8}   # (by type where it differs)
 ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL', 'TCLT', 'TNAM')
-ONE_EACH_IN = {('LTEX', 'GNAM'), ('CPTH', 'SNAM'), ('HDPT', 'HNAM'), ('DLVW', 'BNAM'), ('MGEF', 'ESCE')}     # (one form ID a field in these types only)
+# (struct fields shown even when the record hasn't got them, as zeros, so they can be set: a quest's Event)
+SHOW_EMPTY = {('QUST', 'ENAM'): 4}
+ONE_EACH_IN = {('QUST', 'QTGL'), ('LTEX', 'GNAM'), ('CPTH', 'SNAM'), ('HDPT', 'HNAM'), ('DLVW', 'BNAM'), ('MGEF', 'ESCE')}     # (one form ID a field in these types only)
 PACKED = {('EQUP', 'PNAM'), ('MUSC', 'TNAM')}     # (…but packed into one field in these types)     # (fids lists held one form ID a field, not packed into one)
 
 
@@ -3086,6 +3096,24 @@ def _scene_apply(fields, v, fid_of, vmad_given=False):
     return fields[:p['body'][0]] + phases + actors + actions + p['tail'] + conds
 
 
+def _qust_conds(fields, which):
+    """(start, end) of a quest's dialogue conditions (which 'CTDA': the run just before NEXT) or event conditions
+    ('NEXT': the run just after it). A quest without NEXT: an empty run where NEXT would go."""
+    nx = next((n for n, (t, _b) in enumerate(fields) if t == 'NEXT'), None)
+    if nx is None:
+        nx = next((n for n, (t, _b) in enumerate(fields) if t in ('INDX', 'QOBJ', 'ANAM', 'ALST', 'ALLS')), len(fields))
+        return nx, nx
+    if which == 'CTDA':
+        a = nx
+        while a > 0 and fields[a - 1][0] in COND_TAGS:
+            a -= 1
+        return a, nx
+    b = nx + 1
+    while b < len(fields) and fields[b][0] in COND_TAGS:
+        b += 1
+    return nx + 1, b
+
+
 def _cond_block(fields):
     """(start, end) of the record's own run of conditions (outside any effect), or None."""
     eff_start, _e, eff_end = _effects(fields)
@@ -3114,6 +3142,8 @@ def decode(rtype, fields, name_of, key_of, text_of, show=None):
         tag = spec[0]
         if isinstance(spec[1], list):
             b = (by.get(tag) or [None])[0]
+            if b is None and (rtype, tag) in SHOW_EMPTY:
+                b = bytes(SHOW_EMPTY[(rtype, tag)])     # (shown as zeros so it can be set; zero again writes nothing)
             if b is None:
                 continue
             for m in spec[1]:
@@ -3264,6 +3294,10 @@ def decode(rtype, fields, name_of, key_of, text_of, show=None):
                             actor_flags=[[k, n] for k, n in SCENE_ACTOR_FLAGS.items()],
                             behaviour=[[k, n] for k, n in SCENE_BEHAVIOUR.items()],
                             action_flags=[[k, n] for k, n in SCENE_ACTION_FLAGS.items()]))
+        elif kind == 'qconds':
+            a, b = _qust_conds(fields, tag)
+            out.append({'path': tag, 'label': label, 'kind': 'conds',
+                        'value': [cond_decode(x, y, n, key_of, name_of) for n, (x, y) in enumerate(_cond_groups(fields[a:b]))]})
         elif kind == 'conds':
             block = _cond_block(fields)
             got = _cond_groups(fields[block[0]:block[1]]) if block else []
@@ -3381,6 +3415,10 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
             cur = next((b for t, b in fields if t == tag), None)
             if cur is None and (rtype, tag) == ('SMQN', 'MNAM'):
                 cur = bytes(4)              # (made with its flag: see the end)
+            if cur is None and (rtype, tag) in SHOW_EMPTY:
+                if not value:
+                    continue                # (left at none on a record that had none: nothing added)
+                cur = bytes(SHOW_EMPTY[(rtype, tag)])
             if cur is None and (rtype, tag) in MAKE_EMPTY:
                 cur = bytes(MAKE_EMPTY[(rtype, tag)])
             if cur is None:
@@ -3566,6 +3604,11 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
             if q0 == q1:
                 q0 = q1 = where('QNAM')
             fields[q0:q1] = _sm_quests_encode(value, fid_of)
+        elif spec[2] == 'qconds':
+            if not any(t == 'NEXT' for t, _b in fields):
+                fields.insert(where('NEXT'), ('NEXT', b''))
+            a, b = _qust_conds(fields, tag)
+            fields[a:b] = conds_encode(value, fields[a:b], fid_of)
         elif spec[2] == 'conds':
             block = _cond_block(fields)
             start, end = block if block else (where('CTDA'),) * 2

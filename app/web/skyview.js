@@ -252,6 +252,12 @@ function viewFrom(yaw, pitch, what){
 }
 function viewTop(){ viewFrom(Math.PI / 2, -1.5697, 'Top view: north is up'); }
 function viewIso(){ viewFrom(Math.PI / 4, -0.6155, 'Isometric view: from the south-west'); }
+function viewFront(){ viewFrom(Math.PI / 2, 0, 'Front view: from the south, looking north'); }
+function viewLeft(){ viewFrom(0, 0, 'Left view: from the west, looking east'); }
+// (the CK's Cycle camera view: top, front, left, isometric in turn, on the selection or the place)
+const VIEW_CYCLE = [viewTop, viewFront, viewLeft, viewIso];
+let viewCycleAt = -1;
+function viewCycle(){ viewCycleAt = (viewCycleAt + 1) % VIEW_CYCLE.length; VIEW_CYCLE[viewCycleAt](); }
 
 // ---------- Refresh ----------
 async function viewRefresh(){
@@ -276,6 +282,8 @@ async function viewRefresh(){
   const view = MENUS.find(m => m[0] === 'View')[1];
   view.push({label: 'Top view', key: 'T', run: viewTop},
             {label: 'Isometric view', key: 'Alt+T', run: viewIso},
+            {label: 'Front view', run: viewFront}, {label: 'Left view', run: viewLeft},
+            {label: 'Cycle camera view', key: 'Alt+Shift+T', run: viewCycle},
             {label: 'Sky', key: 'K', checked: () => SKYV.on, run: () => skyToggle()},
             {label: 'Sky and time…', key: 'Shift+K', run: skyOpen},
             {label: 'Bright light', key: 'J', checked: () => SKYV.bright, run: brightToggle},
@@ -288,6 +296,7 @@ async function viewRefresh(){
     const k = (e.key || '').toLowerCase();
     if (e.key === 'F5' && e.altKey){ e.preventDefault(); e.stopImmediatePropagation(); viewRefresh(); return; }
     if (k === 't' && e.altKey && !e.shiftKey){ e.preventDefault(); viewIso(); return; }
+    if (k === 't' && e.altKey && e.shiftKey){ e.preventDefault(); viewCycle(); return; }
     if (e.altKey) return;
     if (k === 't' && !e.shiftKey){ e.preventDefault(); viewTop(); }
     else if (k === 'k'){ e.preventDefault(); e.shiftKey ? skyOpen() : skyToggle(); }
@@ -298,6 +307,7 @@ async function viewRefresh(){
     const E = _entries(key, point);
     E.push({label: 'Top view', icon: 'map', group: 'View', key: 'T', run: viewTop},
            {label: 'Isometric view', icon: 'cube', group: 'View', key: 'Alt+T', run: viewIso},
+           {label: 'Cycle camera view', icon: 'refresh', group: 'View', key: 'Alt+Shift+T', run: viewCycle},
            {label: 'Sky', icon: 'sun', group: 'View', key: 'K', checked: SKYV.on, run: () => skyToggle()},
            {label: 'Sky and time…', icon: 'sun', group: 'View', key: 'Shift+K', run: skyOpen},
            {label: 'Bright light', icon: 'sun', group: 'View', key: 'J', checked: SKYV.bright, run: brightToggle},

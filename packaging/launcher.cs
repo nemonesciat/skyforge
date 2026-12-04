@@ -266,6 +266,15 @@ class Tray : ApplicationContext
 
     void OnExited()
     {
+        // (exit code 0: Skyforge was asked to quit (File › Quit Skyforge in the page, 4 Dec 2026), not a crash: its
+        // window closes and the tray icon goes, without "stopped unexpectedly")
+        int code = -1;
+        try { code = proc.ExitCode; } catch { }
+        if (!quitting && code == 0)
+        {
+            quitting = true;
+            try { AppWindow.Close(); } catch { }
+        }
         if (!quitting)
         {
             string tail = "";

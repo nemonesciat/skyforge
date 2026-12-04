@@ -37,6 +37,7 @@ const MENU_TIPS = {
   'New music track from a file…': 'A music file as a new music track record, ready for a music type or a place.',
   'Show in folder': 'Opens the folder holding the active file, with the file selected.',
   'Show Data folder path': 'Says where the Data folder Skyforge reads and writes is.',
+  'Quit Skyforge': 'Closes Skyforge itself (asks about unsaved changes first). The same as the tray icon\'s Quit, and the way on Linux, where there may be no tray.',
   // Edit
   'Group changes': 'While on, every change made counts as one step for Undo: for a run of edits that belong together.',
   'Copy': 'Copies the selected things, to paste into this or another place.',

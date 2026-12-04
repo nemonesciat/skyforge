@@ -83,7 +83,7 @@ const MENUS = [
     {label: 'The game\'s lights', checked: () => W.gameLight, run: toggleLight},
     {label: 'Deleted references', checked: () => !!W.show.removed, run: () => toggleShow('removed')},
     {label: 'Effects (smoke, fire, sparks)', checked: () => !!W.show.fx, run: () => toggleShow('fx')},
-    {label: 'Show hidden things', run: () => { showHidden(); toast('Everything hidden is shown again'); }},
+    {label: 'Show hidden things', key: 'Shift+H', run: () => { showHidden(); toast('Everything hidden is shown again'); }},
     {label: 'Mouse', sub: () => [['skyforge', 'Skyforge'], ['ck', 'Creation Kit'], ['blender', 'Blender']].map(([k, l]) => ({label: l, checked: () => HP.mouse === k, run: () => { HP.mouse = k; hpSave(); toast('Mouse: ' + l); }}))},
     sep,
     {label: 'Theme', sub: () => Object.entries(THEMES).map(([k, t]) => ({label: t.name, checked: () => (themePrefs().theme || 'frost') === k, run: () => setTheme({theme: k})}))
@@ -742,7 +742,7 @@ function viewEntries(key, point){
   if (S.edits && S.edits.redo) E.push({label: 'Redo ' + S.edits.redo, icon: 'redo', group: 'Edit', key: 'Ctrl+Y', run: () => undoRedo('redo')});
   E.push({label: 'Group changes', icon: 'group', group: 'Edit', checked: !!(S.edits && S.edits.group), run: groupToggle,
     hint: 'Every change from now until it’s switched off becomes one Undo'});
-  E.push({label: 'Show hidden things', icon: 'eye', group: 'View', gicon: 'eye', run: showHidden});
+  E.push({label: 'Show hidden things', icon: 'eye', group: 'View', gicon: 'eye', key: 'Shift+H', run: showHidden});
   E.push({label: 'Markers', icon: 'marker', group: 'View', checked: W.show.markers, run: () => toggleShow('markers')});
   E.push({label: 'Deleted references', icon: 'ghost', group: 'View', checked: !!W.show.removed, run: () => toggleShow('removed')});
   E.push({label: 'Full view', icon: 'full', group: 'View', key: 'F11', run: () => fullView()});

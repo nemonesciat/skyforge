@@ -1198,3 +1198,62 @@ def test_model_scene_graph():
     assert len(shapes) == 2 and all('triangles' in s['note'] for s in shapes)
     assert any(n['type'] == 'BSShaderTextureSet' and 'textures' in n['note'].lower() for n in flat)
     assert {'bhkCollisionObject', 'BSXFlags'} <= {n['type'] for n in flat}
+
+
+def test_water_flow_maps():
+    """Water flow (the CK's Water Flow Mode): a Tamriel cell's game flow map reads (64 x 64, the game's untouched
+    water 120, 0, 255, 255 somewhere); a cell painted is one Undo, put back exactly as the game's is dropped; Save writes
+    Textures/Water/skyrim.esm/Flow.x.y.dds, 64 across with its smaller copies, the same pixels read back; a file
+    Skyforge didn't make is never written over."""
+    import base64
+    import dds
+    import waterflow
+    server, g, out = _server()
+    waterflow.MADE = os.path.join(out, 'flow-made.json')
+    waterflow.OWNER = os.path.join(out, 'flow-owner.json')
+    tam = g.key(next(f for f in g.forms if g.forms[f][1].tag == 'WRLD' and g.edid(f) == 'Tamriel'))
+    got = server.waterflow_get(tam, ['-3,-14', '0,0'])
+    assert got['folder'] == 'skyrim.esm'
+    c = got['cells']['-3,-14']
+    px = bytearray(base64.b64decode(c['px']))
+    assert c['game'] and len(px) == 64 * 64 * 4 and bytes(px[:4]) == bytes((120, 0, 255, 255))
+    px[0:4] = bytes((255, 128, 255, 200))          # (the north-west corner flowing east)
+    server.waterflow_set({'world': tam, 'cells': {'-3,-14': base64.b64encode(bytes(px)).decode()}})
+    assert server.ED.summary()['undo'].startswith('Water flow')
+    assert server.waterflow_get(tam, ['-3,-14'])['cells']['-3,-14']['edited']
+    server.waterflow_set({'world': tam, 'cells': {'-3,-14': c['px']}})
+    assert '$flow' not in server.ED.meta or not server.ED.meta['$flow']
+    server.undo_redo('undo')
+    assert server.waterflow_get(tam, ['-3,-14'])['cells']['-3,-14']['edited']
+    warn = []
+    done = waterflow.write_files(server.ED.meta['$flow'], out, 'Test.esp', warn)
+    want = os.path.join(out, 'textures', 'water', 'skyrim.esm', 'flow.-3.-14.dds')
+    assert done == [want] and not warn
+    data = open(want, 'rb').read()
+    info = dds.info(data)
+    assert info['w'] == 64 and info['mips'] == 7, info
+    w, h, back = dds.decode(data, 64)
+    assert bytes(back) == bytes(px)
+    assert waterflow.plugin_files(out, 'test.esp') == [(os.path.normcase(want), 'textures/water/skyrim.esm/flow.-3.-14.dds')]
+    assert waterflow.plugin_files(out, 'Other.esp') == []
+    other = os.path.join(out, 'textures', 'water', 'skyrim.esm', 'flow.0.0.dds')
+    open(other, 'wb').write(b'not ours')
+    waterflow.write_files({'skyrim.esm|0,0': c['px']}, out, 'Test.esp', warn)
+    assert open(other, 'rb').read() == b'not ours' and warn
+
+
+def test_water_flow_in_the_changes_panel():
+    """A painted cell is a row of its own under Water flow in the Changes panel; its × takes it back (one Undo)."""
+    import base64
+    server, g, out = _server()
+    tam = g.key(next(f for f in g.forms if g.forms[f][1].tag == 'WRLD' and g.edid(f) == 'Tamriel'))
+    c = server.waterflow_get(tam, ['-3,-14'])['cells']['-3,-14']
+    px = bytearray(base64.b64decode(c['px']))
+    px[100:104] = bytes((255, 128, 255, 90))
+    server.waterflow_set({'world': tam, 'cells': {'-3,-14': base64.b64encode(bytes(px)).decode()}})
+    groups = {x['group']: x['rows'] for x in server.changes_list()['groups']}
+    row = groups['Water flow'][0]
+    assert row['go'] == {'kind': 'flow', 'cell': '-3,-14'}, row
+    server.changes_drop({'keys': [row['key']]})
+    assert not (server.ED.meta.get('$flow') or {})
+    assert 'Water flow' not in {x['group'] for x in server.changes_list()['groups']}

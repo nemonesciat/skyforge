@@ -219,8 +219,13 @@ def changes_list():
                         'sub': '%s, %d triangles%s' % (e.get('how', 'generated'), len(e['nvnm']['tris']),
                                                        ", replaces the game's" if e.get('replace') else ''),
                         'go': {'kind': 'place', 'key': k[1:]}})
-    order = ['Things placed', 'Things changed', 'New places', 'Places renamed', 'Ground', 'Navmesh', 'New records',
-             'Changed records']
+    for k in sorted(S.ED.meta.get('$flow') or {}):
+        world_file, xy = k.split('|')
+        add('Water flow', {'key': '$flow|' + k, 'label': 'Cell %s' % xy.replace(',', ', '),
+                           'sub': 'flow map painted (%s)' % ('your own world' if world_file == '+' else world_file),
+                           'go': {'kind': 'flow', 'cell': xy}})
+    order = ['Things placed', 'Things changed', 'New places', 'Places renamed', 'Ground', 'Water flow', 'Navmesh',
+             'New records', 'Changed records']
     return {'groups': [{'group': g, 'rows': groups[g]} for g in order if g in groups], 'edits': S.ED.summary()}
 
 
@@ -229,7 +234,12 @@ def changes_drop(body):
     delete (which says what's in the way)."""
     keys = body['keys']
     simple = {}
+    flow = dict(S.ED.meta.get('$flow') or {})
     for k in keys:
+        if k.startswith('$flow|'):              # (a cell's painted water flow: back to the game's)
+            flow.pop(k[len('$flow|'):], None)
+            simple['$flow'] = flow or None
+            continue
         if k.startswith('%+R'):
             if len(keys) == 1:
                 return S.record_delete({'key': k[1:]})
@@ -239,7 +249,8 @@ def changes_drop(body):
                 return S.delete_place({'id': k})
             raise ValueError('Take new places out one at a time.')
         simple[k] = None
-    S.ED.apply('Take back %d change%s' % (len(simple), '' if len(simple) == 1 else 's') if len(simple) > 1 else 'Take back a change', simple)
+    n = len([k for k in keys if not k.startswith('%+R') and not k.startswith('+C')])
+    S.ED.apply('Take back %d change%s' % (n, '' if n == 1 else 's') if n > 1 else 'Take back a change', simple)
     return {'edits': S.ED.summary()}
 _contents = [None, None, None]     # [GD, plugin index, plugin_contents()'s answer]: the saved file changes only with a load
 _CONTENT_ROWS = 300         # rows a kind shows at most (the rest are counted)

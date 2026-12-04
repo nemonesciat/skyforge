@@ -161,6 +161,7 @@ const MENU_TIPS = {
   'Show every navmesh': 'Shows again every navmesh hidden with Hide this navmesh.',
   'Check models…': 'Your plugin\'s records with a model: a mesh or texture that isn\'t there, or bounds that aren\'t the mesh\'s, with Update bounds (the Creation Kit\'s World Testing).',
   'Make a multibound round these': "A room bound placed round the selected things (a little room to spare), and each of them set to belong to it as its multibound (the Creation Kit's Create Multibound Reference); one Undo.",
+  'Water flow…': "Outside: the water's flow round the camera drawn as arrows, and painted by dragging over the water: Direction turns it the way you drag, Speed and Scale bring it toward a value (the Creation Kit's Water Flow Mode). One Undo a stroke; Save writes each painted cell's flow map beside the plugin. Only water types with Enable Flowmap use them.",
   'Show only the selection': "Everything but the selected things hidden, to work on them alone; again (Alt+I) shows everything (the Creation Kit's selection culling).",
   'Texture use…': "The textures the open place draws: how many things and triangles use each and its size; a row selects the things that use it (the Creation Kit's Texture Use).",
   'Scene graph…': "The selected thing's model block by block: nodes, shapes with their points and triangles, shaders and their textures, collision (the Creation Kit's Show Scene Graph). Read only.",

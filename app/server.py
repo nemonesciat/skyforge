@@ -183,6 +183,9 @@ landserve.bind(sys.modules[__name__])      # (landserve.py: land generation and 
 import checkserve  # noqa: E402
 checkserve.bind(sys.modules[__name__])     # (checkserve.py: World › Check models, Update bounds)
 from checkserve import BOUND_SLACK, _model_records, _model_obnd, models_check, models_bounds  # noqa: E402,F401
+import waterflow  # noqa: E402
+waterflow.bind(sys.modules[__name__])      # (waterflow.py: water flow maps, the CK's Water Flow Mode)
+from waterflow import waterflow_get, waterflow_set  # noqa: E402,F401
 import patchserve  # noqa: E402  (File › Make patch, File › Merge another plugin in: bound before main)
 import checkmod  # noqa: E402
 checkmod.bind(sys.modules[__name__])       # (checkmod.py: Check my mod, Overridden by)
@@ -1151,6 +1154,7 @@ def save(body):
     got = _finish(w)
     got['meshes'], mesh_warn = madeforms.write_meshes(ED.records, data_dir)
     got['imported'] = assets.write_files(ED.meta.get('$assets'), data_dir, mesh_warn)   # (models and textures imported)
+    got['flow'] = waterflow.write_files(ED.meta.get('$flow'), data_dir, name, mesh_warn)   # (water flow maps painted)
     if mesh_warn:
         got['warnings'] = list(got.get('warnings') or []) + mesh_warn
     if new_mod:
@@ -1691,6 +1695,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(ref_props(q['key']))
                 if u.path == '/api/ref/cell':
                     return self.send(ref_cell(q['key']))
+                if u.path == '/api/waterflow':
+                    return self.send(waterflow_get(q["world"], [c for c in q.get("cells", "").split(";") if c]))
                 if u.path == '/api/storymanager':
                     return self.send(story_tree())
                 if u.path == '/api/esl':
@@ -2054,7 +2060,7 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
                             '/api/recovery/take': recovery_take, '/api/wip/open': wip_open,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/blank': record_blank, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/script/autofill': script_autofill,'/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/package/fragment': package_fragment_set, '/api/scene/fragment': scene_fragment_set, '/api/refprops': ref_props_set, '/api/navmesh/finalize': navmesh_finalize, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/blank': record_blank, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/script/autofill': script_autofill,'/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/package/fragment': package_fragment_set, '/api/scene/fragment': scene_fragment_set, '/api/refprops': ref_props_set, '/api/navmesh/finalize': navmesh_finalize, '/api/waterflow': waterflow_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/doors/pair': door_pair, '/api/move/cell': move_to_cell, '/api/place/duplicate': duplicate_place, '/api/voice': voice_set, '/api/sound/import': sound_import, '/api/model/import': model_import,
                             '/api/cell/props': cell_props_set, '/api/world/props': world_props_set, '/api/room': room_set,

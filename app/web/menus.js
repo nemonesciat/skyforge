@@ -25,7 +25,7 @@ const MENU_PLAN = [
     'Refresh', 'Full view', 'Back to the start of this place', {g: 'Layout', items: ['Left dock', 'Right dock', 'Reset layout']}, null,
     "Select only my plugin's things", 'Picking…', null, 'Texture use…', 'Scene graph…', null, 'Object Palette', null, 'Theme']],
   ['World', ['Open a place by name…', 'World map', null, 'World properties', 'Regions', 'Cell properties', 'Generate LOD', 'Check models…', null,
-    'Run Havok Sim', 'Update lighting and effects', null, 'Ground brush', 'Land…', 'Export height map', 'Import height map…', 'Cell borders', null,
+    'Run Havok Sim', 'Update lighting and effects', null, 'Ground brush', 'Water flow…', 'Land…', 'Export height map', 'Import height map…', 'Cell borders', null,
     'New interior…', 'New worldspace…', 'Door to…', null, 'Focus on the selection', "Drop to what's below", null,
     'Play here', 'Play', 'Play here options…']],
   ['NavMesh', ['Generate navmesh', 'Generate navmesh, this cell', null, 'Edit navmesh', 'Select triangle by number…', 'Select joined triangles', 'Select the other triangles', null,

@@ -105,6 +105,8 @@ def files(data_dir, name, scripts, assets=(), script_dirs=()):
             out.append((p, rel))
     import lodserve
     out += lodserve.plugin_files(data_dir, name)         # (distant land Skyforge made for its worldspaces)
+    import waterflow
+    out += waterflow.plugin_files(data_dir, name)        # (water flow maps painted for it)
     for s in scripts:
         for folder, arc in (('Scripts', 'Scripts/%s.pex'), (os.path.join('Source', 'Scripts'), 'Source/Scripts/%s.psc')):
             ext = '.pex' if arc.endswith('.pex') else '.psc'

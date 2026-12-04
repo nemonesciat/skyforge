@@ -149,6 +149,12 @@ async function chDraw(){
       if (go.kind === 'record') showRecord(go.key);           // (shown behind: Changes stays in front)
       else if (go.kind === 'place') openCellView(go.key);
       else if (go.kind === 'world') worldProps(go.key);
+      else if (go.kind === 'flow'){              // (a cell's painted water flow: there, with the Water flow card)
+        if (!W.outdoors) return toast('Open the world it is in first');
+        const [x, y] = go.cell.split(',').map(Number);
+        W.cam.position.set(x * 4096 + 2048, y * 4096 + 2048, W.cam.position.z);
+        if (typeof wfOpen === 'function') wfOpen();
+      }
       else if (go.kind === 'thing'){
         if (go.cell && S.openCell !== go.cell && !(OUT.world && W.byKey.has(go.key))) await openCellView(go.cell);
         if (W.byKey.has(go.key)){ select([go.key]); focusSel(); }

@@ -3539,7 +3539,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
 MODEL_DATA = {'MODL': ('MODT', 'MODS'), 'MOD2': ('MO2T', 'MO2S'), 'MOD3': ('MO3T', 'MO3S'), 'MOD4': ('MO4T', 'MO4S'),
               'MOD5': ('MO5T', 'MO5S')}
 MODEL_KINDS = ('STAT', 'MSTT', 'MISC', 'WEAP', 'AMMO', 'BOOK', 'KEYM', 'ALCH', 'INGR', 'SLGM', 'SCRL', 'ACTI', 'CONT',
-               'DOOR', 'FURN', 'FLOR', 'TREE', 'LIGH', 'APPA')
+               'DOOR', 'FURN', 'FLOR', 'TREE', 'LIGH', 'APPA',
+               'PROJ', 'EXPL', 'HAZD', 'LVLN')     # (4 Dec 2026: the game's IDLM have no model; SCOL's is built from its parts)
 for _t in MODEL_KINDS:
     if _t in SHOW and not any(sp[0] == 'MODL' for sp in SHOW[_t]):
         SHOW[_t].insert(1 if SHOW[_t] and SHOW[_t][0][0] == 'FULL' else 0, ('MODL', 'Model', 'model'))

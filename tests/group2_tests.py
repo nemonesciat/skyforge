@@ -202,7 +202,7 @@ def test_more_kinds_lay_back():
         p = tes4.PluginFile(os.path.join(g.data_dir, name))
         try:
             for rec, _grp in p.walk():
-                if rec.tag not in ('MGEF', 'PROJ', 'EXPL', 'HAZD', 'NPC_', 'FURN', 'LVLN', 'MESG', 'INFO', 'QUST') or rec.flags & tes4.DELETED:
+                if rec.tag not in ('MGEF', 'PROJ', 'EXPL', 'HAZD', 'NPC_', 'FURN', 'LVLN', 'MESG', 'INFO', 'QUST', 'RACE') or rec.flags & tes4.DELETED:
                     continue
                 fields = list(tes4.iter_subrecords(p.data(rec)))
                 text = lambda t, b: ('L%d' % struct.unpack('<I', b)[0]) if p.localized and len(b) == 4 else tes4.zstr(b)
@@ -953,3 +953,79 @@ def test_quest_dialogue_and_event_conditions():
     assert [f for f in out if f[0] not in schema.COND_TAGS] == [f for f in got if f[0] not in schema.COND_TAGS]
     assert {'QTGL', 'FLTR', 'ENAM'} <= {s[0] for s in schema.SHOW['QUST']}
     assert any(s[0] == 'ONAM' and s[2] == 'fid' for s in schema.SHOW['INFO'])
+
+
+def test_race_skeleton_slots_and_attacks():
+    """A race's skeleton changed drops its MODT hashes and nothing else; an attack added lands after the others (an
+    ATKD + ATKE pair before NAM1); the first attack removed; equipment slots one QNAM each; a character's attacks read."""
+    import struct
+    import schema
+    import tes4
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fields_tests import _back
+    g = _game()
+    p = tes4.PluginFile(os.path.join(g.data_dir, 'Skyrim.esm'))
+    race = None
+    try:
+        for rec, _grp in p.walk():
+            if rec.tag == 'RACE':
+                f = list(tes4.iter_subrecords(p.data(rec)))
+                if any(t == 'ATKD' for t, _b in f):
+                    race = f
+                    break
+    finally:
+        p.close()
+    text = lambda t, b: tes4.zstr(b)
+    fid = lambda k: int(k, 16) if k else 0
+    tb = lambda t: t.encode('cp1252') + b'\0'
+    shown = {x['path']: x for x in schema.decode('RACE', race, lambda v: '', lambda v: '%08X' % v, text)}
+    assert 'ANAM.male' in shown and 'NAM3.female' in shown and shown['QNAM']['value'], sorted(shown)
+    rows = _back(shown['ATKD'])
+    n1 = [t for t, _b in race].index('NAM1')
+    out = schema.apply('RACE', race, {'ANAM.male': 'Actors/Test/skeleton.nif',
+                                      'ATKD': rows[1:] + [{'event': 'attackTest', 'damage': 2.0, 'chance': 1.0, 'flags': 4}],
+                                      'QNAM': _back(shown['QNAM'])[:1]}, fid, tb)
+    tags = [t for t, _b in out]
+    assert tags.count('MODT') == [t for t, _b in race].count('MODT') - 1
+    assert tags.count('ATKD') == len(rows) and tags.count('QNAM') == 1
+    k = tags.index('NAM1')
+    last = max(n for n, t in enumerate(tags[:k]) if t == 'ATKE')
+    assert out[last][1] == b'attackTest\0' and struct.unpack_from('<fI', out[last - 1][1], 0)[0] == 2.0
+    assert out[last - 1][1][12] == 4
+    first = tags.index('ATKD')
+    assert out[first] == race[[t for t, _b in race].index('ATKD') + 2]      # (the old second attack now first)
+    assert [b for t, b in out if t == 'ANAM'][0] == b'Actors/Test/skeleton.nif' + bytes(1)
+    assert n1 > 0
+
+
+def test_race_attacks_and_quest_event_saved():
+    """Through the server: a race's attack given a spell and a new attack, a quest's Event set and its dialogue
+    conditions emptied, saved into a plugin and read back from it."""
+    import struct
+    import espwrite
+    import gamedata
+    server, g, out = _server()
+    race = _key(g, 'RACE', 'NordRace')
+    plain = {p['path']: p for p in server.record_plain(race)}
+    rows = plain['ATKD']['value']
+    flames = _key(g, 'SPEL', 'Flames')
+    rows[0]['spell'] = flames
+    rows.append({'event': 'attackSaved', 'damage': 1.5, 'chance': 1, 'flags': 2})
+    server.record_edit({'key': race, 'set': {'ATKD': rows}})
+    q = _key(g, 'QUST', 'DialogueWhiterun')
+    server.record_edit({'key': q, 'set': {'ENAM.event': struct.unpack('<I', b'SCPT')[0]}})
+    espwrite.Writer(g, server.ED, 'Attacks.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Attacks.esp')])
+    ai = g2.names.index('attacks.esp')
+    import tes4
+    p = tes4.PluginFile(os.path.join(out, 'Attacks.esp'))
+    try:
+        recs = {rec.tag: list(tes4.iter_subrecords(p.data(rec))) for rec, _grp in p.walk() if rec.tag in ('RACE', 'QUST')}
+    finally:
+        p.close()
+    atk = [b for t, b in recs['RACE'] if t == 'ATKD']
+    ate = [b for t, b in recs['RACE'] if t == 'ATKE']
+    assert len(atk) == len(rows) and ate[-1] == b'attackSaved' + bytes(1)
+    assert g2.key(g2.to_global(ai, struct.unpack_from('<I', atk[0], 8)[0])) == flames
+    assert struct.unpack_from('<f', atk[-1], 0)[0] == 1.5 and atk[-1][12] == 2
+    assert [b for t, b in recs['QUST'] if t == 'ENAM'] == [b'SCPT']

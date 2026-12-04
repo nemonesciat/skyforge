@@ -14,7 +14,7 @@ const SHEETS = {};
 const CS_DRAW = {};      // (tabs drawn by other files (paths null): relations.js, skilltree.js: fn(box))
 SHEETS.RACE = [
   ['details', 'Details', 'person', ['FULL', 'DESC', 'DATA.flags', 'DATA.size']],
-  ['body', 'Body', 'eye', ['DATA.mheight', 'DATA.fheight', 'DATA.mweight', 'DATA.fweight', 'DATA.mass', 'WNAM', 'GNAM', 'NAM4', 'NAM5', 'NAM7', 'ONAM', 'LNAM', 'UNES', 'NAM8', 'RNAM']],
+  ['body', 'Body', 'eye', ['DATA.mheight', 'DATA.fheight', 'DATA.mweight', 'DATA.fweight', 'DATA.mass', 'WNAM', 'GNAM', 'NAM4', 'NAM5', 'NAM7', 'ONAM', 'LNAM', 'UNES', 'NAM8', 'RNAM', 'ANAM', 'NAM3', 'QNAM']],
   ['moves', 'Movement', 'play', ['WKMV', 'RNMV', 'SWMV', 'FLMV', 'SNMV', 'SPMV']],
   ['stats', 'Stats', 'star', ['DATA.health', 'DATA.magicka', 'DATA.stamina', 'DATA.hregen', 'DATA.mregen', 'DATA.sregen', 'DATA.carry', 'DATA.unarmed', 'DATA.reach']],
   ['skills', 'Skills', 'star', SKILL_PATHS],
@@ -22,6 +22,7 @@ SHEETS.RACE = [
   ['looks', 'Voices and hair', 'person', ['VTCK', 'HCLF']],
   ['head', 'Head', 'eye', ['NAM0']],
   ['anims', 'Animations', 'play', null],
+  ['attacks', 'Attacks', 'turn', ['ATKD']],
   ['keywords', 'Keywords', 'record', ['KWDA']],
 ];
 SHEETS.PERK = [
@@ -50,6 +51,7 @@ const CS_TABS = SHEETS.NPC_ = [
   ['magic', 'Magic', 'star', ['SPLO', 'PRKR']],
   ['ai', 'Behaviour', 'info', ['AIDT', 'PKID']],
   ['anims', 'Animations', 'play', null],
+  ['attacks', 'Attacks', 'turn', ['ATKR', 'ATKD']],
   ['talk', 'Talk', 'person', null],
   ['keywords', 'Keywords', 'record', ['KWDA']],
 ];

@@ -3977,3 +3977,155 @@ SHOW['RACE'] += [
     ('SNMV', 'Sneak', 'fid'), ('SPMV', 'Sprint', 'fid'),
     ('NAM8', 'Morph race', 'fid'), ('RNAM', 'Armour race', 'fid'),
 ]
+
+
+# ---------- attack data (CK parity, 4 Dec 2026: the Race window's Attack Data tab and a character's own attacks) ------
+# Measured over the game's plugins: 3,021 race and 191 character ATKD, every one 44 bytes and followed by its ATKE (the
+# animation event, zero-ended text). ATKD: damage x f32, chance f32, spell u32, flags u32, attack angle f32, strike
+# angle f32, stagger f32, attack type (KYWD) u32, knockdown f32, recovery time f32, stamina x f32 (xEdit's layout).
+# A race keeps them before NAM1. Kind 'attacks' at path ATKD: rows {event, damage, chance, spell, flags, angle, strike,
+# stagger, type, knock, recover, stamina, _n}; a row keeps the bytes it came from (_n), new rows start from zeros.
+ATTACK_FLAGS = {0x1: 'Ignore weapon', 0x2: 'Bash attack', 0x4: 'Power attack', 0x8: 'Left attack', 0x10: 'Rotating attack'}
+ATTACK_PARTS = [('damage', '<f', 0, 'Damage ×', 'float'), ('chance', '<f', 4, 'Chance', 'float'),
+                ('spell', '<I', 8, 'Spell', 'fid'), ('flags', '<I', 12, 'Flags', 'flags'),
+                ('angle', '<f', 16, 'Attack angle', 'float'), ('strike', '<f', 20, 'Strike angle', 'float'),
+                ('stagger', '<f', 24, 'Stagger', 'float'), ('type', '<I', 28, 'Attack type', 'fid'),
+                ('knock', '<f', 32, 'Knockdown', 'float'), ('recover', '<f', 36, 'Recovery time', 'float'),
+                ('stamina', '<f', 40, 'Stamina ×', 'float')]
+
+
+def _attack_span(rtype, fields):
+    """(start, end) of the record's run of ATKD/ATKE pairs; an empty run where they'd go when it has none."""
+    stop = next((n for n, (t, _b) in enumerate(fields) if t == 'NAM1'), len(fields)) if rtype == 'RACE' else len(fields)
+    idx = [n for n in range(stop) if fields[n][0] in ('ATKD', 'ATKE')]
+    if idx:
+        return idx[0], idx[-1] + 1
+    at = _order_at(rtype, fields[:stop], 'ATKD')
+    return at, at
+
+
+def _attacks_decode_rows(rtype, fields, key_of, name_of):
+    s, e = _attack_span(rtype, fields)
+    rows, n = [], 0
+    for t, b in fields[s:e]:
+        if t == 'ATKD':
+            row = {'_n': n, 'event': ''}
+            for name, fmt, off, _l, kind in ATTACK_PARTS:
+                v = struct.unpack_from(fmt, b, off)[0] if off + 4 <= len(b) else 0
+                row[name] = [key_of(v), name_of(v)] if kind == 'fid' and v else ('' if kind == 'fid' else v)
+            rows.append(row)
+            n += 1
+        elif t == 'ATKE' and rows:
+            rows[-1]['event'] = b.split(b'\0', 1)[0].decode('cp1252', 'replace')
+    return rows
+
+
+def _attacks_decode(rtype):
+    def dec(fields, key_of, name_of, text_of):
+        return [{'path': 'ATKD', 'label': 'Attacks', 'kind': 'attacks', 'value': _attacks_decode_rows(rtype, fields, key_of, name_of),
+                 'parts': [[name, label, kind] for name, _f, _o, label, kind in ATTACK_PARTS],
+                 'flags': [[k, v] for k, v in ATTACK_FLAGS.items()]}]
+    return dec
+
+
+def _attacks_apply(rtype):
+    def app(fields, path, value, fid_of, text_bytes):
+        fields = list(fields)
+        s, e = _attack_span(rtype, fields)
+        old_d, old_e = [], []
+        for t, b in fields[s:e]:
+            if t == 'ATKD':
+                old_d.append(b)
+                old_e.append(None)
+            elif t == 'ATKE' and old_d:
+                old_e[-1] = b
+        block = []
+        for row in value or []:
+            src = row.get('_n')
+            src = src if isinstance(src, int) and 0 <= src < len(old_d) else None
+            b = bytearray(old_d[src]) if src is not None and len(old_d[src]) == 44 else bytearray(44)
+            for name, fmt, off, _l, kind in ATTACK_PARTS:
+                v = row.get(name, 0)
+                if kind == 'fid':
+                    v = v[0] if isinstance(v, list) else v
+                    v = fid_of(v) if v else 0
+                elif fmt.endswith('f'):
+                    v = float(v or 0)
+                else:
+                    v = int(v or 0)
+                struct.pack_into(fmt, b, off, v)
+            ev = str(row.get('event', '') or '')
+            eb = old_e[src] if src is not None and old_e[src] is not None and \
+                old_e[src].split(b'\0', 1)[0].decode('cp1252', 'replace') == ev else ev.encode('cp1252', 'replace') + b'\0'
+            block += [('ATKD', bytes(b)), ('ATKE', eb)]
+        fields[s:e] = block
+        return fields
+    return app
+
+
+# ---------- a race's skeletons (ANAM after the body's MNAM / FNAM, before NAM1) and behaviour graphs (MODL after NAM3's
+# MNAM / FNAM): measured over the game's 204 races (all have both). A changed path drops the MODT hashes after it, as
+# a changed model does. Paths ANAM.male / ANAM.female, NAM3.male / NAM3.female.
+def _race_model_at(fields, which, sex):
+    """Index of the race's skeleton (which 'ANAM') or behaviour graph ('NAM3') path field for sex, or None."""
+    marker = 'MNAM' if sex == 'male' else 'FNAM'
+    if which == 'ANAM':
+        stop = next((n for n, (t, _b) in enumerate(fields) if t == 'NAM1'), len(fields))
+        start = 0
+        want = 'ANAM'
+    else:
+        start = next((n for n, (t, _b) in enumerate(fields) if t == 'NAM3'), None)
+        if start is None:
+            return None
+        stop = next((n for n in range(start + 1, len(fields)) if fields[n][0] in RACE_TAIL and fields[n][0] != 'NAM3'), len(fields))
+        want = 'MODL'
+    seen = False
+    for n in range(start, stop):
+        t = fields[n][0]
+        if t == marker:
+            seen = True
+        elif seen and t == want:
+            return n
+        elif seen and t in ('MNAM', 'FNAM'):
+            return None
+    return None
+
+
+def _race_models_decode(which, label):
+    def dec(fields, key_of, name_of, text_of):
+        out = []
+        for sex in ('male', 'female'):
+            n = _race_model_at(fields, which, sex)
+            if n is None:
+                continue
+            out.append({'path': '%s.%s' % (which, sex), 'label': '%s (%s)' % (label, sex), 'kind': 'text',
+                        'value': fields[n][1].split(b'\0', 1)[0].decode('cp1252', 'replace')})
+        return out
+    return dec
+
+
+def _race_models_apply(which):
+    def app(fields, path, value, fid_of, text_bytes):
+        sex = path.partition('.')[2]
+        n = _race_model_at(fields, which, sex)
+        if n is None:
+            raise ValueError('This race has no %s for %s.' % ('skeleton' if which == 'ANAM' else 'behaviour graph', sex))
+        fields = list(fields)
+        nb = str(value).encode('cp1252', 'replace') + b'\0'
+        if fields[n][1].split(b'\0', 1)[0] == nb[:-1]:
+            return fields
+        fields[n] = (fields[n][0], nb)
+        if n + 1 < len(fields) and fields[n + 1][0] == 'MODT':
+            del fields[n + 1]
+        return fields
+    return app
+
+
+SHOW['RACE'] += [
+    ('ANAM', 'Skeleton', 'custom', _race_models_decode('ANAM', 'Skeleton'), _race_models_apply('ANAM')),
+    ('NAM3', 'Behaviour graph', 'custom', _race_models_decode('NAM3', 'Behaviour graph'), _race_models_apply('NAM3')),
+    ('QNAM', 'Equipment slots', 'fids'),
+    ('ATKD', 'Attacks', 'custom', _attacks_decode('RACE'), _attacks_apply('RACE')),
+]
+SHOW['NPC_'] += [('ATKD', 'Attacks', 'custom', _attacks_decode('NPC_'), _attacks_apply('NPC_'))]
+ONE_EACH_IN.add(('RACE', 'QNAM'))

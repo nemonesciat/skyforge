@@ -217,7 +217,56 @@ async function idlDraw(){
   };
   tree2.innerHTML = (kids.get('') || []).map(x => row(x, 0)).join('') || '<div class="empty-note">No idles.</div>';
   for (const b of tree2.querySelectorAll('[data-f]')) b.onclick = e => { e.stopPropagation(); const k = b.dataset.f; IDL.open.has(k) ? IDL.open.delete(k) : IDL.open.add(k); idlDraw(); };
-  for (const r of tree2.querySelectorAll('.idl-r')) r.onclick = () => r.dataset.k === '~none' ? null : ckmOpenRecord(r.dataset.k);
+  for (const r of tree2.querySelectorAll('.idl-r')){
+    r.onclick = () => r.dataset.k === '~none' ? null : ckmOpenRecord(r.dataset.k);
+    r.oncontextmenu = e => {
+      const x = IDL.data.by.get(r.dataset.k); if (!x) return;
+      e.preventDefault();
+      cmShow(e, [
+        {label: 'Open the record', icon: 'record', quick: true, run: () => ckmOpenRecord(x.key)},
+        {label: 'Move up', icon: 'chev', group: 'Move', run: () => idlMove(x, -1)},
+        {label: 'Move down', icon: 'down', group: 'Move', run: () => idlMove(x, 1)},
+        {label: 'Move under…', icon: 'layers', group: 'Move', tip: 'Another idle, or an action (AACT), becomes its parent: it goes last among that one\'s', run: () => idlMoveUnder(x, r)},
+      ]);
+    };
+  }
+}
+// (the tree edited as the CK's Idle Animations window does: an idle's place is its parent and the sibling before it
+// (ANAM). Moving one rewrites the links round its old and new places: up to three idles, one Undo (the toolbar's Group))
+function idlSiblings(x){ return (IDL.data.kids.get(x.parent) || []).filter(y => !y.action); }
+async function idlEdit(sets, label){
+  const mine = !(S.edits && S.edits.group);
+  if (mine) await post('/api/group', {on: true, name: label});
+  try {
+    for (const [key, set] of sets){
+      const r = await post('/api/record/edit', {key, set});
+      if (r.error) throw new Error(r.error);
+    }
+  } finally {
+    if (mine){ const r = await post('/api/group', {on: false}); if (r.edits) showEdits(r.edits); }
+  }
+  IDL.data = null; await idlDraw();
+}
+async function idlMove(x, d){
+  const sib = idlSiblings(x), i = sib.findIndex(y => y.key === x.key), j = i + d;
+  if (i < 0 || j < 0 || j >= sib.length) return toast(d < 0 ? 'It\'s first already' : 'It\'s last already');
+  const order = sib.map(y => y.key);
+  [order[i], order[j]] = [order[j], order[i]];
+  const sets = [];
+  order.forEach((k, n) => { const want = n ? order[n - 1] : ''; const y = IDL.data.by.get(k); if ((y.prev || '') !== want) sets.push([k, {'ANAM.previous': want}]); });
+  await idlEdit(sets, 'Move ' + (x.edid || x.key) + (d < 0 ? ' up' : ' down'));
+}
+async function idlMoveUnder(x, anchor){
+  const to = await pickRecord(anchor, ['IDLE', 'AACT'], 'Move ' + (x.edid || x.key) + ' under');
+  if (!to || to === x.key) return;
+  for (let p = to; p; p = (IDL.data.by.get(p) || {}).parent) if (p === x.key) return fail('Not under one of its own children');
+  const old = idlSiblings(x), after = old.find(y => y.prev === x.key);
+  const there = (IDL.data.kids.get(to) || []).filter(y => !y.action && y.key !== x.key);
+  const sets = [];
+  if (after) sets.push([after.key, {'ANAM.previous': x.prev || ''}]);          // (the gap it leaves closed)
+  sets.push([x.key, {'ANAM.parent': to, 'ANAM.previous': there.length ? there[there.length - 1].key : ''}]);
+  IDL.open.add(to);
+  await idlEdit(sets, 'Move ' + (x.edid || x.key) + ' under ' + ((IDL.data.by.get(to) || {}).edid || to));
 }
 function idlOpen(){ openPanel('idles'); idlDraw(); }
 

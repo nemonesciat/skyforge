@@ -61,5 +61,11 @@ async function agentsPoll(){
   const edit = MENUS.find(m => m[0] === 'Edit')[1];
   const at = edit.findIndex(x => x.label === 'Preferences…');
   edit.splice(at, 0, {label: 'Coding agents…', run: agentsDialog});
-  setInterval(agentsPoll, 2000);
+  // (every 2 s while agents were active in the last minute, else every 8 s: the audit's L10)
+  let last = 0, lastN = null;
+  setInterval(() => {
+    const now = Date.now();
+    if (AG.n !== lastN){ lastN = AG.n; last = now; }
+    if (now - last < 60000 || document.querySelector('.dlg-back') || !AG.t || now - AG.t >= 8000){ AG.t = now; agentsPoll(); }
+  }, 2000);
 }

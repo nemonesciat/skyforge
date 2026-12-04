@@ -5,6 +5,9 @@ const LEARN = {busy: false, state: null, waiters: []};
 
 async function learnWatch(){
   if (!S.state || S.state.loading || !S.state.forms) return;
+  // (asked once, then only while learning runs or a generator waits on it: it was asked every 1.5 s all session)
+  if (LEARN.state !== null && LEARN.state !== 'running' && !LEARN.waiters.length && LEARN.stamp === S.stamp) return;
+  LEARN.stamp = S.stamp;
   let st;
   try { st = await get('/api/survey'); } catch (e) { return; }
   LEARN.state = st.state;

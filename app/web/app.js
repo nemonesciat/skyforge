@@ -198,7 +198,10 @@ async function poll(){
     $('busy').classList.toggle('on', !!s.loading || BUSY.n > 0);
     if (s.loading) $('busy').querySelector('span').textContent = s.progress || 'Loading the game…';
     $('st-forms').textContent = s.forms ? s.loaded.length + ' files · ' + s.forms.toLocaleString() + ' forms' : '';
-    showEdits(s.edits);
+    // (only when they changed: each showEdits sets the Changes panel and Take apart asking the server again; every
+    // poll used to, ~3 requests every 2.5 s for nothing: the audit's L10)
+    const ek = JSON.stringify(s.edits || null);
+    if (ek !== S.editsSeen){ S.editsSeen = ek; showEdits(s.edits); }
     const stamp = s.loaded.join('|') + '#' + s.active;
     if (!s.loading && s.forms && stamp !== S.stamp && !S.afterLoading){
       // (marked done only when it worked: a busy moment or a reload under it is tried again at the next poll)

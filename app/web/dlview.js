@@ -34,7 +34,9 @@ function dialogueViewOpen(quest){
     dockPlace(); dockSave();
   } else openPanel('dlview');
   if (quest && quest !== DV.quest){ DV.quest = quest; DV.view = 0; DV.pick = null; dvLoad(true); }
-  else if (!DV.quest) dvPickQuest();
+  // (no quest yet: the panel says so and its Quest button picks one. It used to open the picker by itself, which floated
+  // over other windows until clicked away: the audit's L6)
+  else if (!DV.quest) dvBox.querySelector('.dv-st').textContent = 'Choose a quest (the Quest button) to see its dialogue as a tree';
 }
 
 async function dvPickQuest(){

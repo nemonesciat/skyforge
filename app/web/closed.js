@@ -1,10 +1,10 @@
 // ---------- when Skyforge itself has closed (4 Dec 2026, a Linux tester: "quit button from the task bar also seems to be
 // not working") ----------
 // On Windows the tray's Quit closes Skyforge's own Edge window; in a browser tab (Linux, Wine, "Open in my web browser")
-// nothing can close the tab, so the page stayed as it was and looked as if Quit had done nothing. Every 3 s the page
-// asks the server the lightest thing it answers without the editing lock; two failures in a row (the server gone, not
-// busy) = a card over everything saying so. If a Skyforge answers again, Open it again reloads.
-const CLOSED = {fails: 0, el: null};
+// nothing can close the tab, so the page stayed as it was and looked as if Quit had done nothing. When the page's
+// own requests stop being answered at all (the server gone, not busy) a card over everything says so. If a Skyforge
+// answers again, Open it again reloads.
+const CLOSED = {el: null};
 function closedShow(on){
   if (on && !CLOSED.el){
     const el = document.createElement('div');
@@ -29,14 +29,11 @@ function closedShow(on){
 .closed-card p{margin:0 0 10px;line-height:1.45}
 .closed-n{color:var(--muted);font-size:12px}`;
   document.head.appendChild(st);
-  const ask = async () => {
-    try {
-      const r = await fetch('/api/changes?since=2000000000', {cache: 'no-store'});
-      CLOSED.fails = 0;
-      if (r.ok && CLOSED.el) closedShow(false);
-    } catch (e){
-      if (++CLOSED.fails >= 2) closedShow(true);
-    }
+  // (no requests of its own: the page's status poll runs every 2.5 s, and every failed request counts in NET.down,
+  // set back to 0 by any answer)
+  const ask = () => {
+    if (NET.down >= 5) closedShow(true);
+    else if (NET.down === 0 && CLOSED.el) closedShow(false);
   };
-  setInterval(ask, 3000);
+  setInterval(ask, 1500);
 })();

@@ -459,7 +459,8 @@ W.onSelect = things => {
 };
 W.onOpen = key => { const g = W.byKey.get(key); if (g){ openPanel('record'); showRecord(key, g.userData.thing); } };
 W.onContext = (e, key, point) => { S.ctxPoint = point; cmShow(e, viewEntries(key, point)); };
-$('view').addEventListener('pointermove', e => { S.mouse = {clientX: e.clientX, clientY: e.clientY}; });
+$('view').addEventListener('pointermove', e => { S.mouse = {clientX: e.clientX, clientY: e.clientY}; S.mouseIn = true; });
+$('view').addEventListener('pointerleave', () => { S.mouseIn = false; });
 
 // what the Render Window is still drawing, over the view ("Drawing 1,556 of 2,362" and a bar) and in the status bar;
 // placing, moving and undoing go on meanwhile (world.js: meshes a few at a time, what was just placed first)
@@ -559,16 +560,34 @@ async function revertSel(keys){
   const r = await send('/api/revert', {keys}); await refresh(keys.filter(k => !k.startsWith('+')));
   toast(r.reverted ? 'Back as the game has it' : 'Nothing to revert');
 }
+// Duplicate: in place, or (Preferences › Create refs at drop target, the Creation Kit's option; 4 Dec 2026) on the
+// surface under the mouse, laid out as they were, their underside on it
 async function duplicateSelected(){
   const ts = selThingsNow(); if (!ts.length || !S.openCell) return;
-  const r = await send('/api/place', {label: 'Duplicate', cell: S.openCell, items: ts.map(t => ({base: t.bkey, p: t.p, s: t.s}))});
+  let items = ts.map(t => ({base: t.bkey, p: t.p, s: t.s}));
+  if (HP.dropTarget && S.mouse && S.mouseIn){
+    const at = pointUnder(S.mouse);
+    items = clipOf().map(c => ({base: c.base, p: [at.x + c.d[0], at.y + c.d[1], at.z + c.d[2]].concat(c.r).map(v => Math.round(v * 100) / 100), s: c.s}));
+  }
+  const r = await send('/api/place', {label: 'Duplicate', cell: S.openCell, items});
   await refresh(r.keys);
+}
+// (the selection as copies keep it: each one's offset from the middle, height over the selection's underside: its drawn
+// bottom, not the lowest origin, so a pasted thing whose origin is at its middle doesn't sink into the floor)
+function clipOf(){
+  const ts = selThingsNow();
+  const c = [0, 1, 2].map(i => ts.reduce((a, t) => a + t.p[i], 0) / ts.length);
+  let lowZ = Infinity;
+  for (const g of W.sel){
+    const b = new T.Box3().setFromObject(g);
+    lowZ = Math.min(lowZ, b.isEmpty() ? g.userData.thing.p[2] : b.min.z);
+  }
+  if (!isFinite(lowZ)) lowZ = Math.min(...ts.map(t => t.p[2]));
+  return ts.map(t => ({base: t.bkey, d: [t.p[0] - c[0], t.p[1] - c[1], t.p[2] - lowZ], r: t.p.slice(3), s: t.s, at: t.p.slice()}));
 }
 function copySel(){
   const ts = selThingsNow(); if (!ts.length) return;
-  const c = [0, 1, 2].map(i => ts.reduce((a, t) => a + t.p[i], 0) / ts.length);
-  const lowZ = Math.min(...ts.map(t => t.p[2]));
-  S.clip = ts.map(t => ({base: t.bkey, d: [t.p[0] - c[0], t.p[1] - c[1], t.p[2] - lowZ], r: t.p.slice(3), s: t.s, at: t.p.slice()}));
+  S.clip = clipOf();
   toast('Copied ' + ts.length + (ts.length > 1 ? ' things' : ' thing'));
 }
 // Cut (Ctrl+X) and Paste in Place (Ctrl+Shift+V), as the Creation Kit's Edit menu has them (the CK audit, 2 Dec 2026):
@@ -1114,6 +1133,7 @@ async function preferences(){
     `<span class="lab">Look speed</span><div class="pf-r" title="How fast right-drag turns the view"><input type="range" id="pf-look" min="0.25" max="3" step="0.25" value="${HP.look || 1}"><output id="pf-look-v">${HP.look || 1}×</output></div>` +
     `<span class="lab">Looking</span><label title="Drag up to look down, as some games do"><input type="checkbox" id="pf-invert" ${HP.invertY ? 'checked' : ''}> Up and down the other way</label>` +
     `<span class="lab">Cell View</span><label title="As you fly outside or open a place, the Cell View shows its world and scrolls to its row (the Creation Kit's option)"><input type="checkbox" id="pf-follow" ${HP.cellFollow ? 'checked' : ''}> Follows the Render Window</label>` +
+    `<span class="lab">Duplicate</span><label title="Duplicate (Ctrl+D) puts the copies on the surface under the mouse, laid out as they were, rather than where the originals stand (the Creation Kit's Create Refs At Drop Target). Paste (Ctrl+V) always goes under the mouse"><input type="checkbox" id="pf-drop" ${HP.dropTarget ? 'checked' : ''}> Create refs at drop target</label>` +
     `<span class="lab">Outside</span><div class="pf-r" title="How far round the camera the ground is drawn outdoors (the Creation Kit's grids to load); more is further but slower"><select id="pf-land">${[[3, '3 cells round you'], [4, '4 cells round you'], [5, '5 cells round you'], [6, '6 cells round you']].map(([v, l]) => `<option value="${v}" ${(HP.landR || 4) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` +
     `<span class="lab">Calm motion</span><label><input type="checkbox" id="pf-calm" ${p.calm ? 'checked' : ''}> No animations</label>` +
     (typeof AS !== 'undefined' ? `<span class="lab">Auto-save</span><div class="pf-r" title="Unsaved changes are always kept in a recovery copy as you work. This also saves the plugin itself, as File › Save does (the previous copy kept in backups), once you've left it alone for a moment"><label><input type="checkbox" id="pf-auto" ${AS.on ? 'checked' : ''}> Save the plugin every</label>` +
@@ -1142,6 +1162,7 @@ async function preferences(){
   box.querySelector('#pf-look').oninput = e => { HP.look = W.look = +e.target.value; hpSave(); box.querySelector('#pf-look-v').textContent = e.target.value + '×'; };
   box.querySelector('#pf-invert').onchange = e => { HP.invertY = W.invertY = e.target.checked; hpSave(); };
   box.querySelector('#pf-follow').onchange = e => { HP.cellFollow = e.target.checked; hpSave(); CV_SEEN = null; };
+  box.querySelector('#pf-drop').onchange = e => { HP.dropTarget = e.target.checked; hpSave(); };
   box.querySelector('#pf-land').onchange = e => { HP.landR = +e.target.value; hpSave(); prefLandApply(); };
   await dialog({title: 'Preferences', body: box, width: 600, buttons: [['Done', true, true]]});
 }

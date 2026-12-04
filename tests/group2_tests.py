@@ -1178,3 +1178,23 @@ def test_effects_and_light_motion():
     cell = next(f for f in g.forms if g.forms[f][1].tag == 'CELL' and g.edid(f) == 'WhiterunBreezehome')
     door = next(f for f, c in g.ref_cell.items() if c == cell)
     assert server.ref_cell(g.key(door))['cell'] == g.key(cell)
+
+
+def test_model_scene_graph():
+    """Scene graph (the CK's Show Scene Graph): a coffin's model from its root: the fade node, two shapes with their
+    points and triangles, each shape's shader and texture set, its collision and BSX flags."""
+    server, g, out = _server()
+    got = server.model_graph('meshes' + chr(92) + 'clutter' + chr(92) + 'coffins' + chr(92) + 'nordiccoffinstatic03.nif')
+    root = got['root']
+    assert root['type'] == 'BSFadeNode' and got['blocks'] == 20
+    flat = []
+
+    def walk(n):
+        flat.append(n)
+        for k in n.get('kids', []):
+            walk(k)
+    walk(root)
+    shapes = [n for n in flat if n['type'] == 'BSTriShape']
+    assert len(shapes) == 2 and all('triangles' in s['note'] for s in shapes)
+    assert any(n['type'] == 'BSShaderTextureSet' and 'textures' in n['note'].lower() for n in flat)
+    assert {'bhkCollisionObject', 'BSXFlags'} <= {n['type'] for n in flat}

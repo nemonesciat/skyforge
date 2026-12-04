@@ -443,6 +443,60 @@ def model_shapes(path, gd=None):
     return {'path': path, 'shapes': names}
 
 
+def model_graph(path, gd=None):
+    """GET /api/model/graph?path=: a mesh's scene graph as the CK's Show Scene Graph lists it: from the root, each
+    block's type, name and what it holds (children, collision, shader and its textures, alpha, geometry data, skin,
+    controllers, extra data), with a short note (a shape's points and triangles, a shader's texture, a node's place).
+    Read only. At most 3,000 blocks; a block met again is listed once."""
+    m = nif.Nif(S.model_bytes(path, gd))
+    seen, count = set(), [0]
+
+    def note(i, b):
+        t = m.types[i]
+        if not b:
+            return ''
+        if 'verts' in b or 'tris' in b:
+            return '%d points, %d triangles' % (len(b.get('verts') or ()) // 3, len(b.get('tris') or ()) // 3)
+        if t == 'BSEffectShaderProperty':
+            return b.get('file') or ''
+        if t == 'BSShaderTextureSet':
+            return ', '.join(x for x in b.get('textures', []) if x)[:200]
+        if 'flags' in b and t == 'NiAlphaProperty':
+            return 'flags %04X, threshold %d' % (b['flags'], b.get('threshold', 0))
+        if 't' in b and isinstance(b['t'], (list, tuple)) and len(b['t']) == 3:
+            return 'at %s' % ', '.join('%g' % round(v, 2) for v in b['t'])
+        return ''
+
+    def walk(i, depth=0):
+        if not 0 <= i < len(m.types) or i in seen or count[0] >= 3000 or depth > 64:
+            return None
+        seen.add(i)
+        count[0] += 1
+        try:
+            b = m.block(i)
+        except Exception:
+            b = None
+        kids = []
+        if b:
+            refs = list(b.get('children', ()))
+            for k in ('collision', 'shader', 'texset', 'alpha_prop', 'data', 'skin', 'controller'):
+                v = b.get(k)
+                if isinstance(v, int):
+                    refs.append(v)
+            refs += list(b.get('extra', ()))
+            for r in refs:
+                got = walk(r, depth + 1)
+                if got:
+                    kids.append(got)
+        out = {'i': i, 'type': m.types[i], 'name': (b or {}).get('name') or '', 'note': note(i, b)}
+        if b and b.get('flags', 0) & nif.APP_CULLED and m.types[i] not in ('NiAlphaProperty',):
+            out['hidden'] = True
+        if kids:
+            out['kids'] = kids
+        return out
+    return {'path': path, 'blocks': len(m.types), 'root': walk(0)}
+
+
 def asset_answer(route, path, gd):
     """/api/mesh or /api/file read from gd without the editing lock (a Place, an Undo, the cell asked again go on
     meanwhile), but one at a time among themselves: several threads reading meshes at once fought over Python's own
@@ -454,6 +508,8 @@ def asset_answer(route, path, gd):
             return S.collision(path, gd), 'application/json'
         if route == '/api/model/shapes':
             return model_shapes(path, gd), 'application/json'
+        if route == '/api/model/graph':
+            return model_graph(path, gd), 'application/json'
         path = bsa.norm(path)
         if path.endswith('.dds') and not path.startswith('textures\\'):
             path = 'textures\\' + path         # (some meshes name their textures without the folder)

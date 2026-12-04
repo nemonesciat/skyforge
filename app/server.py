@@ -120,7 +120,7 @@ import viewserve  # noqa: E402
 viewserve.bind(sys.modules[__name__])
 from viewserve import (  # noqa: E402,F401
     is_marker, light_of, thing, _meshless_marker, new_thing, _base_fid, drawable, cell_things, cell_block, cell,
-    mesh, collision, model_bytes, _edited_model, mesh_find, model_import, actor_now, _asset_lock, asset_answer, texture_file, sky_here, view_refresh, grass_of, GEOMETRY, model_shapes)
+    mesh, collision, model_bytes, _edited_model, mesh_find, model_import, actor_now, _asset_lock, asset_answer, texture_file, sky_here, view_refresh, grass_of, GEOMETRY, model_shapes, model_graph)
 import placeserve  # noqa: E402
 placeserve.bind(sys.modules[__name__])
 from placeserve import (  # noqa: E402,F401
@@ -1575,7 +1575,7 @@ class Handler(BaseHTTPRequestHandler):
             # (meshes and textures are read without the editing lock: they only read the game's archives and loose
             # files, and a cell's hundreds of them once made a Place, an Undo or the cell asked again wait behind the
             # whole cell: 13 s in Dragonsreach. Read from the GameData of the moment; a load in between = ask again)
-            if u.path in ('/api/mesh', '/api/file', '/api/collision', '/api/model/shapes'):
+            if u.path in ('/api/mesh', '/api/file', '/api/collision', '/api/model/shapes', '/api/model/graph'):
                 gd = GD
                 try:
                     got, kind = asset_answer(u.path, q['path'], gd)

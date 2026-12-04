@@ -127,17 +127,19 @@ async function chDraw(){
   if (!d.groups.length){ chList.innerHTML = '<div class="empty-note">No unsaved changes. Everything since the last Save shows here, each with a way back.</div>'; return; }
   chList.innerHTML = d.groups.map(g => `<div class="chg-g${CH.fold.has(g.group) ? ' folded' : ''}" data-g="${esc(g.group)}">` +
     `<div class="chg-h">${icon('down')}<b>${esc(g.group)}</b><em>${g.rows.length}</em></div><div class="chg-rows">` +
-    g.rows.map((r, i) => `<div class="chg-r" data-i="${i}" title="${esc(r.key)}"><span class="chg-l">${esc(r.label || r.key)}</span>` +
+    g.rows.map((r, i) => `<div class="chg-r" data-i="${i}" data-k="${esc(r.key)}" title="${esc(r.key)}"><span class="chg-l">${esc(r.label || r.key)}</span>` +
       `<span class="chg-s">${esc(r.sub || '')}</span><button class="ib" data-drop="${esc(r.key)}" title="Take this change back">${icon('x')}</button></div>`).join('') +
     `</div></div>`).join('');
   for (const h of chList.querySelectorAll('.chg-h')) h.onclick = () => chFold(h, CH.fold, 'skyforge-changes-fold');
   for (const gEl of chList.querySelectorAll('.chg-g')){
     const g = d.groups.find(x => x.group === gEl.dataset.g);
     for (const r of gEl.querySelectorAll('.chg-r')) r.oncontextmenu = e => {
-      e.preventDefault(); cmShow(e, chEntries(g.rows[+r.dataset.i], r.querySelector('[data-drop]')));
+      e.preventDefault();
+      if (CH.sel.size > 1 && CH.sel.has(r.dataset.k)) return cmShow(e, chSelEntries());
+      cmShow(e, chEntries(g.rows[+r.dataset.i], r.querySelector('[data-drop]')).concat(chSelEntries()));
     };
     for (const r of gEl.querySelectorAll('.chg-r')) r.onclick = async e => {
-      if (e.target.closest('[data-drop]')) return;
+      if (e.target.closest('[data-drop]') || e.ctrlKey || e.metaKey || e.shiftKey || CH.dragged) return;
       const row = g.rows[+r.dataset.i], go = row.go;
       if (go.kind === 'record') showRecord(go.key);           // (shown behind: Changes stays in front)
       else if (go.kind === 'place') openCellView(go.key);
@@ -151,12 +153,98 @@ async function chDraw(){
   }
   for (const b of chList.querySelectorAll('[data-drop]')) b.onclick = async e => {
     e.stopPropagation();
+    // (the × of a selected row takes back the whole selection)
+    if (CH.sel.size > 1 && CH.sel.has(b.dataset.drop)) return chTakeBack([...CH.sel]);
     const got = await post('/api/changes/drop', {keys: [b.dataset.drop]});
     if (got.error) return fail(got.error);
     showEdits(got.edits);
     if (S.openCell) refresh();
   };
+  const have = new Set(d.groups.flatMap(g => g.rows.map(r => r.key)));
+  for (const k of [...CH.sel]) if (!have.has(k)) CH.sel.delete(k);
+  chPaint();
 }
+
+// ---------- several rows at once (a tester, 4 Dec 2026: "multiple select on Changes Window and ... mouse click to
+// block it"): Ctrl+click adds or takes away a row, Shift+click a run from the last one clicked, a press dragged over
+// rows selects them as a block (Ctrl keeps what was selected). The bar on top, a selected row's ×, Delete or
+// right-click take them all back as one Undo; Esc or None clears; Ctrl+A selects every shown row. ----------
+CH.sel = new Set(); CH.anchor = null; CH.drag = null; CH.dragged = false;
+function chShown(){ return [...chList.querySelectorAll('.chg-r[data-k]')].filter(r => r.offsetParent !== null); }
+function chPaint(){
+  for (const r of chList.querySelectorAll('.chg-r[data-k]')) r.classList.toggle('sel', CH.sel.has(r.dataset.k));
+  // (the bar stays while there are changes, its buttons off below two, so the list never moves as rows are picked)
+  let bar = chList.querySelector('.chg-bar');
+  if (CH.view !== 'unsaved' || !chList.querySelector('.chg-r[data-k]')){ if (bar) bar.remove(); return; }
+  if (!bar){
+    bar = document.createElement('div'); bar.className = 'chg-bar';
+    bar.innerHTML = '<span></span><button class="btn" data-a="back" title="Take every selected change back: one Undo (Delete)">Take back</button>' +
+      '<button class="btn" data-a="none" title="Select none (Esc)">None</button>';
+    bar.querySelector('[data-a=back]').onclick = () => chTakeBack([...CH.sel]);
+    bar.querySelector('[data-a=none]').onclick = () => { CH.sel.clear(); chPaint(); };
+    chList.prepend(bar);
+  }
+  const many = CH.sel.size > 1;
+  bar.querySelector('span').textContent = many ? CH.sel.size + ' selected' : 'Drag, Ctrl or Shift+click: several';
+  bar.querySelector('span').title = 'Drag over rows to select a block; Ctrl+click adds or takes away one, Shift+click a run, Ctrl+A all';
+  bar.classList.toggle('few', !many);
+  for (const b of bar.querySelectorAll('button')) b.disabled = !many;
+}
+function chRange(a, b, keep){
+  const rows = chShown(), i = rows.indexOf(a), j = rows.indexOf(b);
+  if (i < 0 || j < 0) return;
+  const s = new Set(keep || []);
+  for (let k = Math.min(i, j); k <= Math.max(i, j); k++) s.add(rows[k].dataset.k);
+  CH.sel = s;
+}
+function chSelEntries(){
+  const E = [];
+  if (CH.sel.size > 1) E.push({label: 'Take back ' + CH.sel.size + ' changes', icon: 'x', quick: true, run: () => chTakeBack([...CH.sel])},
+    {label: 'Select none', icon: 'x', run: () => { CH.sel.clear(); chPaint(); }});
+  E.push({label: 'Select all', icon: 'check', run: () => { CH.sel = new Set(chShown().map(r => r.dataset.k)); chPaint(); }});
+  return E;
+}
+// (new records and new places go through their own delete, one at a time: the rest together)
+async function chTakeBack(keys){
+  const own = keys.filter(k => k.startsWith('%+R') || k.startsWith('+C')), plain = keys.filter(k => !own.includes(k));
+  const one = plain.length ? plain : own.length === 1 ? own : [];
+  if (!one.length) return toast('New records and new places are taken back one at a time: each one\'s own ×', 'warn');
+  const got = await post('/api/changes/drop', {keys: one});
+  if (got.error) return fail(got.error);
+  CH.sel.clear();
+  showEdits(got.edits);
+  if (S.openCell) refresh();
+  if (plain.length && own.length) toast(own.length + ' new record' + (own.length > 1 ? 's or places are' : ' or place is') + ' left: take each back with its own ×', 'warn', 6000);
+}
+chList.tabIndex = 0;
+chList.addEventListener('pointerdown', e => {
+  const r = e.target.closest('.chg-r[data-k]');
+  if (e.button !== 0 || !r || e.target.closest('[data-drop]') || CH.view !== 'unsaved') return;
+  CH.dragged = false;
+  if (e.shiftKey && CH.anchor && CH.anchor.isConnected) chRange(CH.anchor, r, (e.ctrlKey || e.metaKey) ? CH.sel : null);
+  else if (e.ctrlKey || e.metaKey){ CH.sel.has(r.dataset.k) ? CH.sel.delete(r.dataset.k) : CH.sel.add(r.dataset.k); CH.anchor = r; }
+  else { CH.sel = new Set([r.dataset.k]); CH.anchor = r; }
+  if (!e.shiftKey) CH.drag = {from: r, keep: (e.ctrlKey || e.metaKey) ? new Set(CH.sel) : null};
+  chPaint();
+});
+chList.addEventListener('pointerover', e => {
+  const d = CH.drag; if (!d || !(e.buttons & 1)) return;
+  const r = e.target.closest('.chg-r[data-k]');
+  if (!r || r === d.from && !CH.dragged) return;
+  CH.dragged = true; chList.classList.add('dragging');
+  chRange(d.from, r, d.keep); chPaint();
+});
+addEventListener('pointerup', () => {
+  if (!CH.drag) return;
+  CH.drag = null; chList.classList.remove('dragging');
+  setTimeout(() => { CH.dragged = false; }, 0);       // (after this press's click, which a drag doesn't follow)
+});
+chList.addEventListener('keydown', e => {
+  if (CH.view !== 'unsaved') return;
+  if (e.key === 'Delete' && CH.sel.size){ e.preventDefault(); e.stopPropagation(); chTakeBack([...CH.sel]); }
+  else if (e.key === 'Escape' && CH.sel.size){ e.preventDefault(); e.stopPropagation(); CH.sel.clear(); chPaint(); }
+  else if ((e.ctrlKey || e.metaKey) && (e.key || '').toLowerCase() === 'a'){ e.preventDefault(); e.stopPropagation(); CH.sel = new Set(chShown().map(r => r.dataset.k)); chPaint(); }
+});
 {
   const _edits = showEdits;
   let t;

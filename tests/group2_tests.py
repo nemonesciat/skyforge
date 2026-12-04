@@ -202,7 +202,7 @@ def test_more_kinds_lay_back():
         p = tes4.PluginFile(os.path.join(g.data_dir, name))
         try:
             for rec, _grp in p.walk():
-                if rec.tag not in ('MGEF', 'PROJ', 'EXPL', 'HAZD', 'NPC_', 'FURN', 'LVLN', 'MESG', 'INFO', 'QUST', 'RACE', 'SPEL', 'SCRL') or rec.flags & tes4.DELETED:
+                if rec.tag not in ('MGEF', 'PROJ', 'EXPL', 'HAZD', 'NPC_', 'FURN', 'LVLN', 'MESG', 'INFO', 'QUST', 'RACE', 'SPEL', 'SCRL', 'WATR') or rec.flags & tes4.DELETED:
                     continue
                 fields = list(tes4.iter_subrecords(p.data(rec)))
                 text = lambda t, b: ('L%d' % struct.unpack('<I', b)[0]) if p.localized and len(b) == 4 else tes4.zstr(b)
@@ -1214,6 +1214,8 @@ def test_water_flow_maps():
     tam = g.key(next(f for f in g.forms if g.forms[f][1].tag == 'WRLD' and g.edid(f) == 'Tamriel'))
     got = server.waterflow_get(tam, ['-3,-14', '0,0'])
     assert got['folder'] == 'skyrim.esm'
+    w = got['cells']['-3,-14'].get('water')
+    assert w and w['key'] and isinstance(w['flowmap'], bool), got['cells']['-3,-14'].get('water')
     c = got['cells']['-3,-14']
     px = bytearray(base64.b64decode(c['px']))
     assert c['game'] and len(px) == 64 * 64 * 4 and bytes(px[:4]) == bytes((120, 0, 255, 255))
@@ -1257,3 +1259,28 @@ def test_water_flow_in_the_changes_panel():
     server.changes_drop({'keys': [row['key']]})
     assert not (server.ED.meta.get('$flow') or {})
     assert 'Water flow' not in {x['group'] for x in server.changes_list()['groups']}
+
+
+def test_water_type_flowmap_fields():
+    """A water type's Enable flowmap / Blend normals (FNAM 0x08 / 0x10, as Update.esm's river waters have them) and
+    Flowmap scale (SE's last DNAM float): an older 228-byte DNAM shows the default 1, grows to 232 only when it's
+    changed; the flow normals texture (NAM5) set."""
+    import struct
+    import schema
+    import tes4
+    g = _game()
+    p = tes4.PluginFile(os.path.join(g.data_dir, 'Skyrim.esm'))
+    try:
+        old = next(f for f in (list(tes4.iter_subrecords(p.data(rec))) for rec, _grp in p.walk() if rec.tag == 'WATR')
+                   if len(dict(f)['DNAM']) == 228)
+    finally:
+        p.close()
+    shown = {x['path']: x['value'] for x in schema.decode('WATR', old, lambda v: '', lambda v: '%08X' % v, lambda t, b: tes4.zstr(b))}
+    assert shown['DNAM.flowscale'] == 1.0
+    fid, tb = (lambda k: int(k, 16) if k else 0), (lambda t: t.encode('cp1252') + bytes(1))
+    same = schema.apply('WATR', old, {'DNAM.flowscale': 1.0}, fid, tb)
+    assert same == old
+    out = dict(schema.apply('WATR', old, {'DNAM.flowscale': 2.5, 'FNAM.flags': 0x18, 'NAM5': 'Textures/Water/RiverFlow.dds'}, fid, tb))
+    assert len(out['DNAM']) == 232 and struct.unpack_from('<f', out['DNAM'], 228)[0] == 2.5
+    assert out['DNAM'][:228] == dict(old)['DNAM'] and out['FNAM'] == bytes([0x18])
+    assert out['NAM5'] == b'Textures/Water/RiverFlow.dds' + bytes(1)

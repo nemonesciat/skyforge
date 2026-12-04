@@ -24,8 +24,22 @@ async function wfFetch(cells){
   for (const [k, v] of Object.entries(r.cells || {})){
     const bin = atob(v.px), px = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) px[i] = bin.charCodeAt(i);
-    WF.cells.set(k, {px, game: v.game, edited: v.edited});
+    WF.cells.set(k, {px, game: v.game, edited: v.edited, water: v.water || null});
   }
+}
+// (the card's line about the water under the camera: its water type, and whether that type uses flow maps at all;
+// a click opens the type, whose Enable flowmap is in its Record panel)
+function wfWaterNote(){
+  const el = $('wf-water'); if (!el) return;
+  const [cx, cy] = W.outdoors ? camCell() : [0, 0];
+  const m = WF.cells.get(wfKey(cx, cy)), w = m && m.water;
+  const sig = w ? w.key + (w.flowmap ? 1 : 0) : '-';
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  el.innerHTML = !w ? 'No water here' : `Water here: <a class="fl" data-go="${esc(w.key)}" title="Open the water type">${esc(w.name)}</a> · ` +
+    (w.flowmap ? 'uses flow maps' : '<b>Enable flowmap is off</b>: the game ignores its flow map');
+  const a = el.querySelector('[data-go]');
+  if (a) a.onclick = () => { openPanel('record'); showRecord(a.dataset.go); };
 }
 // (arrows every 4 points: from the point the way the water moves, as long as it's fast; a little head at the tip)
 function wfDraw(){
@@ -61,6 +75,7 @@ async function wfRefresh(){
   if (!WF.open) return;
   await wfFetch(wfWaterCells());
   wfDraw();
+  wfWaterNote();
 }
 
 // ---------- the brush ----------
@@ -157,13 +172,15 @@ function wfCard(){
     `<label class="gb-row"><span>Strength</span><input type="range" min="0.05" max="1" step="0.05" value="${WF.strength}" data-wf="strength"><output>${WF.strength}</output></label>` +
     (WF.mode === 'speed' ? `<label class="gb-row"><span>Speed</span><input type="range" min="0" max="255" step="1" value="${WF.speed}" data-wf="speed"><output>${WF.speed}</output></label>` : '') +
     (WF.mode === 'scale' ? `<label class="gb-row"><span>Scale</span><input type="range" min="0" max="255" step="1" value="${WF.scale}" data-wf="scale"><output>${WF.scale}</output></label>` : '') +
-    `<p class="note">Drag over the water. Arrows: the way it moves, longer when faster. Only water types with Enable Flowmap use it.</p>`;
+    `<p class="note wf-water" id="wf-water"></p>` +
+    `<p class="note">Drag over the water. Arrows: the way it moves, longer when faster.</p>`;
   for (const b of box.querySelectorAll('[data-mode]')) b.onclick = () => { WF.mode = b.dataset.mode; wfCard(); };
   for (const i of box.querySelectorAll('input[data-wf]')) i.oninput = () => {
     WF[i.dataset.wf] = +i.value; i.nextElementSibling.textContent = i.value;
   };
   box.querySelector('[data-wf=close]').onclick = wfClose;
   box.classList.add('on');
+  wfWaterNote();
 }
 async function wfOpen(){
   if (!W.outdoors) return toast('Water flow is outside: open an exterior cell first');

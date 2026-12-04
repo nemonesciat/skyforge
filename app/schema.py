@@ -1646,7 +1646,7 @@ SHOW['REGN'] = [
 REGN_SECTION = {'RDWT': 3, 'RDMP': 4, 'RDMO': 7, 'RDSA': 7, 'RDOT': 2, 'RDGS': 6}    # (the section a field belongs in: RDAT's type)
 SHOW['WATR'] = [
     NAME, ('ANAM', [('opacity', '<B', 0, 'Opacity', 'int')]),
-    ('FNAM', [('flags', '<B', 0, 'Flags', 'flags', {1: 'Causes damage'})]),
+    ('FNAM', [('flags', '<B', 0, 'Flags', 'flags', {1: 'Causes damage', 8: 'Enable flowmap', 16: 'Blend normals'})]),
     ('DATA', [('damage', '<H', 0, 'Damage per second', 'int')]),
     ('DNAM', [('shallow', '3s', 40, 'Shallow colour', 'color'), ('deep', '3s', 44, 'Deep colour', 'color'),
               ('reflection', '3s', 48, 'Reflection colour', 'color'), ('reflectivity', '<f', 20, 'Reflectivity', 'float'),
@@ -1654,7 +1654,9 @@ SHOW['WATR'] = [
               ('refraction', '<f', 152, 'Refraction', 'float'), ('sunspec', '<f', 16, 'Sun specular power', 'float'),
               ('fognear', '<f', 32, 'Fog near (above)', 'float'), ('fogfar', '<f', 36, 'Fog far (above)', 'float'),
               ('fogamount', '<f', 132, 'Fog amount (above)', 'float'), ('ufognear', '<f', 144, 'Fog near (under)', 'float'),
-              ('ufogfar', '<f', 148, 'Fog far (under)', 'float'), ('ufogamount', '<f', 140, 'Fog amount (under)', 'float')]),
+              ('ufogfar', '<f', 148, 'Fog far (under)', 'float'), ('ufogamount', '<f', 140, 'Fog amount (under)', 'float'),
+              ('flowscale', '<f', 228, 'Flowmap scale', 'float')]),
+    ('NAM5', 'Flow normals texture', 'str'),
     ('SNAM', 'Open sound', 'fid'), ('INAM', 'Image space', 'fid'), ('TNAM', 'Material', 'fid'),
 ]
 SHOW['MUSC'] = [
@@ -2371,7 +2373,7 @@ SHOW['DLVW'] = [
     ('ENAM', [('kind', '<I', 0, 'Kind', 'int')]), ('DNAM', [('all', '<B', 0, 'Shows all text', 'enum', YES_NO)]),
 ]
 # (an empty text field kept as an empty field, not taken away: the game's effect shaders have them)
-KEEP_EMPTY = {('EFSH', t) for t in ('ICON', 'ICO2', 'NAM7', 'NAM8', 'NAM9')} | {('BPTD', t) for t in BODY_PART_TEXT}
+KEEP_EMPTY = {('WATR', 'NAM5')} | {('EFSH', t) for t in ('ICON', 'ICO2', 'NAM7', 'NAM8', 'NAM9')} | {('BPTD', t) for t in BODY_PART_TEXT}
 # (a list field that keeps its count in another field of the record: (count field, its format))
 COUNTED = {('IDLM', 'IDLA'): ('IDLC', '<B'), ('COLL', 'CNAM'): ('INTV', '<I')}
 
@@ -2412,6 +2414,9 @@ LIST_SIZE = {'LVLO': 12, 'CNTO': 8, 'SNAM': 8, 'PRKR': 8, 'XNAM': 12, ('SHOU', '
 ONE_EACH = ('SPLO', 'PKID', 'PNAM', 'LNAM', 'MODL', 'TCLT', 'TNAM')
 # (struct fields shown even when the record hasn't got them, as zeros, so they can be set: a quest's Event)
 SHOW_EMPTY = {('QUST', 'ENAM'): 4}
+# (struct members some records stop short of, shown at their default and added only when changed: a water type's
+# Flowmap Scale, SE's last DNAM float (31 of Skyrim.esm's 34 have the older 228-byte DNAM); xEdit dev-4.1.6)
+MEMBER_DEFAULT = {('WATR', 'DNAM', 'flowscale'): 1.0}
 ONE_EACH_IN = {('QUST', 'QTGL'), ('LTEX', 'GNAM'), ('CPTH', 'SNAM'), ('HDPT', 'HNAM'), ('DLVW', 'BNAM'), ('MGEF', 'ESCE')}     # (one form ID a field in these types only)
 PACKED = {('EQUP', 'PNAM'), ('MUSC', 'TNAM')}     # (…but packed into one field in these types)     # (fids lists held one form ID a field, not packed into one)
 
@@ -3156,8 +3161,11 @@ def decode(rtype, fields, name_of, key_of, text_of, show=None):
             for m in spec[1]:
                 name, fmt, off, label, kind = m[:5]
                 if off + struct.calcsize(fmt) > len(b):
-                    continue
-                v = struct.unpack_from(fmt, b, off)[0]
+                    if (rtype, tag, name) not in MEMBER_DEFAULT:
+                        continue
+                    v = MEMBER_DEFAULT[(rtype, tag, name)]      # (a field older records stop short of: its default)
+                else:
+                    v = struct.unpack_from(fmt, b, off)[0]
                 if kind == 'color':
                     v = _hex(v)
                 if kind == 'hours':         # (a response's reset time: hours x 2730 in a u16, as xEdit reads it; 4
@@ -3434,6 +3442,10 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
             v = (fid_of(value) if kind == 'fid' else _unhex(value) if kind == 'color'
                  else max(0, min(65535, int(round(float(value) * 2730)))) if kind == 'hours'
                  else float(value) if fmt.endswith('f') else int(value))
+            if off + struct.calcsize(fmt) > len(b):
+                if (rtype, tag, member) in MEMBER_DEFAULT and v == MEMBER_DEFAULT[(rtype, tag, member)]:
+                    continue                # (a record stopping short of it, left at its default: nothing added)
+                b.extend(bytes(off + struct.calcsize(fmt) - len(b)))
             struct.pack_into(fmt, b, off, v)
             put(tag, bytes(b))
         elif spec[2] == 'lstring':

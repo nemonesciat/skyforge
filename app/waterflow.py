@@ -63,6 +63,39 @@ def _game(folder, x, y):
     return bytes(got[2])
 
 
+def _water_type(world, x, y):
+    """The water type a cell's water is (its XCWT, else its world's NAM2, a parent world's when it has none), and
+    whether that type has Enable flowmap (FNAM 0x08, unsaved edits laid over): (key, name, on) or None."""
+    import struct
+    if str(world).startswith('+C'):
+        return None
+    gd = S.GD
+    wf = gd.from_key(world)
+
+    def fid_in(form, tag):
+        if form is None or form not in gd.forms:
+            return None
+        b = gd.fields(form).get(tag)
+        if not b or len(b) < 4:
+            return None
+        g = gd.to_global(gd.forms[form][0], struct.unpack_from('<I', b)[0])
+        return g if g in gd.forms else None
+    wt = fid_in(gd.grid(wf).get((x, y)), 'XCWT')
+    w, hops = wf, 0
+    while wt is None and w is not None and hops < 8:
+        wt = fid_in(w, 'NAM2')
+        nxt = gd.parent_world(w, 8)
+        w, hops = (nxt if nxt != w else None), hops + 1
+    if wt is None:
+        return None
+    key = gd.key(wt)
+    flags = (gd.fields(wt).get('FNAM') or bytes(1))[0]
+    ch = S.ED.records.get('%' + key) or {}
+    if isinstance(ch.get('FNAM.flags'), int):
+        flags = ch['FNAM.flags']
+    return key, gd.edid(wt) or key, bool(flags & 8)
+
+
 def waterflow_get(world, cells):
     """GET /api/waterflow?world=&cells=x,y;x,y: each cell's flow map {'x,y': {px: base64, game, edited}} (a cell with
     none: still water, game false)."""
@@ -78,6 +111,11 @@ def waterflow_get(world, cells):
         px = _game(folder, x, y)
         out['%d,%d' % (x, y)] = {'px': base64.b64encode(px or STILL * (SIDE * SIDE)).decode('ascii'),
                                  'game': px is not None, 'edited': False}
+    for c in out:
+        x, y = (int(v) for v in c.split(','))
+        wt = _water_type(world, x, y)
+        if wt:
+            out[c]['water'] = {'key': wt[0], 'name': wt[1], 'flowmap': wt[2]}
     return {'folder': folder, 'cells': out}
 
 

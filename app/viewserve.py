@@ -420,6 +420,21 @@ def actor_now(got):
 _asset_lock = threading.Lock()
 
 
+GEOMETRY = ('BSTriShape', 'NiTriShape', 'NiTriStrips', 'BSDynamicTriShape', 'BSLODTriShape', 'BSSubIndexTriShape',
+            'BSMeshLODTriShape')
+
+
+def model_shapes(path, gd=None):
+    """A mesh's shapes by name, in the order an alternate texture's index counts them (measured: in all 401 of the
+    game's statics, furniture, containers… checked, the index is the shape's place among the mesh's shapes)."""
+    m = nif.Nif(S.model_bytes(path, gd))
+    names = []
+    for k, t in enumerate(m.types):
+        if t in GEOMETRY:
+            names.append((m.block(k) or {}).get('name') or '')
+    return {'path': path, 'shapes': names}
+
+
 def asset_answer(route, path, gd):
     """/api/mesh or /api/file read from gd without the editing lock (a Place, an Undo, the cell asked again go on
     meanwhile), but one at a time among themselves: several threads reading meshes at once fought over Python's own
@@ -429,6 +444,8 @@ def asset_answer(route, path, gd):
             return S.mesh(path, gd), 'application/json'
         if route == '/api/collision':
             return S.collision(path, gd), 'application/json'
+        if route == '/api/model/shapes':
+            return model_shapes(path, gd), 'application/json'
         path = bsa.norm(path)
         if path.endswith('.dds') and not path.startswith('textures\\'):
             path = 'textures\\' + path         # (some meshes name their textures without the folder)

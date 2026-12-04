@@ -159,3 +159,66 @@ function modelImport(){
   .md-pic{flex:none;width:220px;height:220px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}`;
   document.head.appendChild(css);
 })();
+
+// ---------- alternate textures (schema 'alttex': MODS, MO2S…; the CK's Model Data window): a texture set laid on a
+// named shape of the model instead of its own textures; the index is the shape's texture slot (0 for most) ----------
+const AT_MODEL = {MODS: 'MODL', MO2S: 'MOD2', MO3S: 'MOD3', MO4S: 'MOD4', MO5S: 'MOD5'};
+const AT_SHAPES = new Map();          // (a mesh's shape names, asked once: /api/model/shapes)
+async function atShapes(r, tag){
+  const m = (r.plain || []).find(x => x.path === AT_MODEL[tag]);
+  const path = m && m.value ? 'meshes\\' + String(m.value).replace(/^meshes[\\/]/i, '') : '';
+  if (!path) return [];
+  if (!AT_SHAPES.has(path)){
+    try { AT_SHAPES.set(path, (await get('/api/model/shapes?path=' + encodeURIComponent(path))).shapes || []); }
+    catch (e) { AT_SHAPES.set(path, []); }
+  }
+  return AT_SHAPES.get(path);
+}
+RP_KINDS.alttex = async (el, f, r, send) => {
+  const rows = f.value, shapes = await atShapes(r, f.path);
+  const copy = () => JSON.parse(JSON.stringify(rows));
+  const save = (v, label) => send({[f.path]: v}, label);
+  const pick = (cur, j) => shapes.length ?
+    `<select data-f="shape" title="The shape of the mesh it goes on">${shapes.map((nm, k) => `<option value="${k}" ${nm === cur ? 'selected' : ''}>${esc(nm || '(no name) ' + k)}</option>`).join('')}` +
+      (cur && !shapes.includes(cur) ? `<option selected value="-1">${esc(cur)} (not in this mesh)</option>` : '') + `</select>` :
+    `<input data-f="shape" value="${esc(cur)}" placeholder="Shape name" title="The shape in the mesh, by its name as NifSkope shows it">`;
+  el.innerHTML = rows.map((x, j) => `<div class="rp-cl at-row" data-j="${j}">` + pick(x.shape, j) +
+    `<span class="rp-cf" title="The texture set used on it">${x.set ? `<a data-go="${esc(x.set[0])}">${esc(x.set[1] || x.set[0])}</a>` : '<em>none</em>'}` +
+    `<button class="ib" data-act="set" title="Choose a texture set">${icon('search')}</button></span>` +
+    `<button class="ib" data-act="rm" title="Take it out">${icon('x')}</button></div>`).join('') +
+    `<button class="rp-add" data-act="add" title="Give a shape of this model another texture set">${icon('plus')} Alternate texture</button>`;
+  for (const a of el.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
+  for (const x of el.querySelectorAll('[data-f=shape]')){
+    x.onkeydown = e => { if (e.key === 'Enter') x.blur(); };
+    x.onchange = () => {
+      const v = copy(), j = +x.closest('[data-j]').dataset.j;
+      if (x.tagName === 'SELECT'){
+        const k = +x.value; if (k < 0) return;
+        v[j].shape = shapes[k]; v[j].index = k;        // (the index is the shape's place among the mesh's shapes)
+      } else {
+        if (!x.value.trim()) return fail('A shape name, as the mesh has it');
+        v[j].shape = x.value.trim();
+      }
+      save(v, 'Alternate texture');
+    };
+  }
+  for (const b of el.querySelectorAll('[data-act]')) b.onclick = async () => {
+    const v = copy(), row = b.closest('[data-j]'), j = row ? +row.dataset.j : -1;
+    if (b.dataset.act === 'rm'){ v.splice(j, 1); return save(v, 'Take out an alternate texture'); }
+    const k = await pickRecord(b, ['TXST'], 'Texture set');
+    if (!k) return;
+    if (b.dataset.act === 'set'){ v[j].set = [k, '']; return save(v, 'Alternate texture set'); }
+    // (a new one goes on the first shape that has none yet; the row's picker changes it)
+    const used = new Set(rows.map(x => x.shape));
+    let at = shapes.findIndex(nm => !used.has(nm));
+    if (!shapes.length){
+      const nm = await askText('Alternate texture', 'Which shape of the mesh (its name, as NifSkope shows it)', '');
+      if (!nm) return;
+      v.push({shape: nm.trim(), set: [k, ''], index: 0});
+    } else {
+      if (at < 0) at = 0;
+      v.push({shape: shapes[at], set: [k, ''], index: at});
+    }
+    return save(v, 'Add an alternate texture');
+  };
+};

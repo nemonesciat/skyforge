@@ -3133,6 +3133,21 @@ def decode(rtype, fields, name_of, key_of, text_of, show=None):
                 out.append(item)
             continue
         label, kind = spec[1], spec[2]
+        if kind == 'alttex':                # (alternate textures: a texture set on a named shape of the model)
+            b = (by.get(tag) or [None])[0]
+            rows = []
+            if b and len(b) >= 4:
+                p, n = 4, struct.unpack_from('<I', b, 0)[0]
+                for j in range(n):
+                    if p + 4 > len(b):
+                        break
+                    ln = struct.unpack_from('<I', b, p)[0]
+                    name = b[p + 4:p + 4 + ln].decode('cp1252', 'replace')
+                    fid, ix = struct.unpack_from('<Ii', b, p + 4 + ln)
+                    rows.append({'shape': name, 'set': [key_of(fid), name_of(fid)] if fid else '', 'index': ix, '_n': j})
+                    p += 12 + ln
+            out.append({'path': tag, 'label': label, 'kind': 'alttex', 'value': rows})
+            continue
         if kind == 'model':                 # (a model's path under meshes: Choose… and Import… in the page, models.js)
             out.append({'path': tag, 'label': label, 'kind': 'model',
                         'value': (by.get(tag) or [b''])[0].rstrip(b'\0').decode('cp1252', 'replace')})
@@ -3368,6 +3383,28 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
             if value == '' and not any(t == tag for t, _b in fields):
                 continue                    # (no text, and none there before: a name it never had isn't added)
             put(tag, text_bytes(str(value)))
+        elif spec[2] == 'alttex':
+            # (the CK's Model Data › Alternate Textures: count, then a length-prefixed shape name, texture set, index each;
+            # a row's name as typed, its bytes otherwise as the game's)
+            rows = [r for r in (value or []) if r.get('shape')]
+            b = struct.pack('<I', len(rows))
+            for r in rows:
+                nm = str(r['shape']).encode('cp1252', 'replace')
+                st = r.get('set')
+                b += struct.pack('<I', len(nm)) + nm + struct.pack('<Ii', fid_of(st[0] if isinstance(st, list) else st) if st else 0,
+                                                                   int(r.get('index') or 0))
+            have = any(t == tag for t, _b in fields)
+            if not rows and not have:
+                continue
+            if not rows:
+                fields = [(t, x) for t, x in fields if t != tag]
+            elif have:
+                put(tag, b)
+            else:                           # (after its model's texture list, else after the model)
+                model = next(m for m, (_t, sx) in MODEL_DATA.items() if sx == tag)
+                tt = MODEL_DATA[model][0]
+                at = max([n for n, (t, _x) in enumerate(fields) if t in (model, tt)] or [len(fields) - 1]) + 1
+                fields.insert(at, (tag, b))
         elif spec[2] == 'model':
             # (a new model: its path, and the bounds worked out from it (record_edit); the old model's texture list
             # and alternate textures go, being the old mesh's. The same path laid back changes nothing, byte for byte)
@@ -3845,3 +3882,12 @@ SHOW['MGEF'].append(('ESCE', 'Counter effects', 'fids'))
 # (a response's reset time: the CK's Hours Until Reset, ENAM's second u16 = hours x 2730 (measured over the game's
 # 40,746: 0.5 h 4,213, 0.1 h 1,077, 1 h 391, 24 h = 65535 the most))
 _add_members('INFO', 'ENAM', [('hours', '<H', 2, 'Can be said again after (hours)', 'hours')])
+
+# (alternate textures under each model, the CK's Model Data window: CK parity, 4 Dec 2026)
+for _t, _specs in SHOW.items():
+    for _n in range(len(_specs) - 1, -1, -1):
+        _sp = _specs[_n]
+        if not isinstance(_sp[1], list) and len(_sp) > 2 and _sp[2] == 'model' and _sp[0] in MODEL_DATA:
+            _alt = MODEL_DATA[_sp[0]][1]
+            if not any(x[0] == _alt for x in _specs):
+                _specs.insert(_n + 1, (_alt, 'Alternate textures' if _sp[0] == 'MODL' else _sp[1] + ': alternate textures', 'alttex'))

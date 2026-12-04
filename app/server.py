@@ -1543,7 +1543,7 @@ class Handler(BaseHTTPRequestHandler):
             # (meshes and textures are read without the editing lock: they only read the game's archives and loose
             # files, and a cell's hundreds of them once made a Place, an Undo or the cell asked again wait behind the
             # whole cell: 13 s in Dragonsreach. Read from the GameData of the moment; a load in between = ask again)
-            if u.path in ('/api/mesh', '/api/file', '/api/collision'):
+            if u.path in ('/api/mesh', '/api/file', '/api/collision', '/api/model/shapes'):
                 gd = GD
                 try:
                     got, kind = asset_answer(u.path, q['path'], gd)

@@ -1283,3 +1283,6 @@ table.ver td.win{font-weight:600}
 .rp-deleted button{height:22px;padding:0 8px;font-size:12px}
 .dl-idles{gap:10px;flex-wrap:wrap}
 .dl-idles small{color:var(--muted);margin-right:3px}
+.at-row select,.at-row input[data-f=shape]{flex:1 1 50%;min-width:0}
+.at-row .rp-cf{flex:1 1 50%;min-width:0;overflow:hidden}
+.at-row .rp-cf a{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

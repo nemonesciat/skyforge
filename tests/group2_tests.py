@@ -750,3 +750,44 @@ def test_reference_emittance_multibound_attach():
     finally:
         for x in g2.plugins:
             x.close()
+
+
+def test_alternate_textures_lay_back():
+    """Alternate textures (MODS, MO2S…: shape name, texture set, index) on every kind that shows a model: every record
+    of the game's own plugins laid back through them gives the same fields; one added, changed and taken away."""
+    import struct
+    import gamedata
+    import schema
+    import tes4
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from fields_tests import _back
+    g = _game()
+    kinds = {t: [sp[0] for sp in specs if len(sp) > 2 and sp[2] == 'alttex'] for t, specs in schema.SHOW.items()}
+    kinds = {t: v for t, v in kinds.items() if v}
+    seen, rows = {}, 0
+    for name in gamedata.official_plugins(g.data_dir):
+        p = tes4.PluginFile(os.path.join(g.data_dir, name))
+        try:
+            for rec, _grp in p.walk():
+                if rec.tag not in kinds or rec.flags & tes4.DELETED:
+                    continue
+                fields = list(tes4.iter_subrecords(p.data(rec)))
+                if not any(t in kinds[rec.tag] for t, _b in fields):
+                    continue
+                shown = [x for x in schema.decode(rec.tag, fields, lambda v: '', lambda v: '%08X' % v, lambda t, b: tes4.zstr(b))
+                         if x['kind'] == 'alttex']
+                got = schema.apply(rec.tag, fields, {x['path']: _back(x) for x in shown}, lambda k: int(k, 16) if k else 0,
+                                   lambda t: t.encode('cp1252') + b'\0')
+                assert got == fields, (name, rec.tag, hex(rec.formid))
+                rows += sum(len(x['value']) for x in shown)
+                seen[rec.tag] = seen.get(rec.tag, 0) + 1
+        finally:
+            p.close()
+    assert rows > 1000 and seen.get('STAT') and seen.get('ARMA'), (rows, seen)
+    print('    %d alternate textures on ' % rows + ', '.join('%d %s' % (n, t) for t, n in sorted(seen.items())))
+    f = [('EDID', b'A\0'), ('OBND', bytes(12)), ('MODL', b'a.nif\0'), ('MODT', b'\0' * 12), ('DNAM', bytes(8))]
+    f2 = schema.apply('STAT', f, {'MODS': [{'shape': 'Body', 'set': '00012345', 'index': 2}]}, lambda k: int(k, 16), str.encode)
+    assert [t for t, _b in f2] == ['EDID', 'OBND', 'MODL', 'MODT', 'MODS', 'DNAM'], f2
+    assert dict(f2)['MODS'] == struct.pack('<II', 1, 4) + b'Body' + struct.pack('<Ii', 0x12345, 2)
+    f3 = schema.apply('STAT', f2, {'MODS': []}, lambda k: int(k, 16), str.encode)
+    assert f3 == f, f3

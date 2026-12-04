@@ -39,7 +39,9 @@ const FIELD_TYPES = {
   PERK: {NNAM: ['PERK']},
   PACK: {QNAM: ['QUST'], PKCU: ['PACK'], CNAM: ['CSTY']},
   RELA: {'DATA.parent': ['NPC_'], 'DATA.child': ['NPC_'], 'DATA.assoc': ['ASTP']},     // (by the whole path where one field holds several forms)
-  RACE: {WNAM: ['ARMO'], VTCK: ['VTYP'], HCLF: ['CLFM'], DNAM: ['ARMO'], RNAM: ['RACE'], NAM8: ['RACE']},
+  RACE: {WNAM: ['ARMO'], VTCK: ['VTYP'], HCLF: ['CLFM'], DNAM: ['ARMO'], RNAM: ['RACE'], NAM8: ['RACE'], GNAM: ['BPTD'], NAM4: ['MATT'],
+         NAM5: ['IPDS'], NAM7: ['ARTO'], ONAM: ['SNDR'], LNAM: ['SNDR'], UNES: ['EQUP'], WKMV: ['MOVT'], RNMV: ['MOVT'], SWMV: ['MOVT'],
+         FLMV: ['MOVT'], SNMV: ['MOVT'], SPMV: ['MOVT']},
   // (world data and sound)
   WTHR: {MNAM: ['SPGD'], NNAM: ['RFCT'], IMSP: ['IMGS'], HNAM: ['VOLI'], SNAM: ['SNDR'], TNAM: ['STAT']},
   CLMT: {WLST: ['WTHR']}, REGN: {WNAM: ['WRLD'], RDWT: ['WTHR'], RDMO: ['MUSC'], RDSA: ['SNDR'], RDOT: ['STAT', 'TREE', 'FLOR', 'MSTT', 'ACTI', 'LIGH', 'FURN'], RDGS: ['GRAS']},

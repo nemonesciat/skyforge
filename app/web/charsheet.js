@@ -14,7 +14,8 @@ const SHEETS = {};
 const CS_DRAW = {};      // (tabs drawn by other files (paths null): relations.js, skilltree.js: fn(box))
 SHEETS.RACE = [
   ['details', 'Details', 'person', ['FULL', 'DESC', 'DATA.flags', 'DATA.size']],
-  ['body', 'Body', 'eye', ['DATA.mheight', 'DATA.fheight', 'DATA.mweight', 'DATA.fweight', 'DATA.mass', 'WNAM']],
+  ['body', 'Body', 'eye', ['DATA.mheight', 'DATA.fheight', 'DATA.mweight', 'DATA.fweight', 'DATA.mass', 'WNAM', 'GNAM', 'NAM4', 'NAM5', 'NAM7', 'ONAM', 'LNAM', 'UNES', 'NAM8', 'RNAM']],
+  ['moves', 'Movement', 'play', ['WKMV', 'RNMV', 'SWMV', 'FLMV', 'SNMV', 'SPMV']],
   ['stats', 'Stats', 'star', ['DATA.health', 'DATA.magicka', 'DATA.stamina', 'DATA.hregen', 'DATA.mregen', 'DATA.sregen', 'DATA.carry', 'DATA.unarmed', 'DATA.reach']],
   ['skills', 'Skills', 'star', SKILL_PATHS],
   ['abilities', 'Abilities', 'star', ['SPLO']],

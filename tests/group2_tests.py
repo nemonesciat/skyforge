@@ -818,3 +818,42 @@ def test_reference_patrol_data():
     finally:
         for x in g2.plugins:
             x.close()
+
+
+def test_race_body_data():
+    """A race's body data fields (body part data, material, impact data set, sounds, unarmed slot, default movements,
+    morph and armour race): every race of the game's plugins lays back through them, and each one present taken out
+    and put back again lands exactly where it was (the race order after NAM1, RACE_TAIL)."""
+    import struct
+    import gamedata
+    import schema
+    import tes4
+    g = _game()
+    tags = [sp[0] for sp in schema.SHOW['RACE'] if sp[0] in schema.RACE_TAIL and sp[0] != 'NAM0']
+    n = moved = 0
+    for name in gamedata.official_plugins(g.data_dir):
+        p = tes4.PluginFile(os.path.join(g.data_dir, name))
+        try:
+            for rec, _grp in p.walk():
+                if rec.tag != 'RACE' or rec.flags & tes4.DELETED:
+                    continue
+                fields = list(tes4.iter_subrecords(p.data(rec)))
+                shown = {x['path']: x['value'] for x in schema.decode('RACE', fields, lambda v: '', lambda v: '%08X' % v if v else '', lambda t, b: tes4.zstr(b))
+                         if x['path'] in tags}
+                fid_of = lambda k: int(k, 16) if k else 0
+                got = schema.apply('RACE', fields, shown, fid_of, lambda t: t.encode('cp1252') + b'\0')
+                assert got == fields, (name, hex(rec.formid))
+                for t in tags:
+                    v = shown.get(t)
+                    if not v:
+                        continue
+                    without = schema.apply('RACE', fields, {t: ''}, fid_of, str.encode)
+                    assert t not in [x for x, _b in without]
+                    back = schema.apply('RACE', without, {t: v}, fid_of, str.encode)
+                    assert back == fields, (name, hex(rec.formid), t)
+                    moved += 1
+                n += 1
+        finally:
+            p.close()
+    assert n > 150 and moved > 1000, (n, moved)
+    print('    %d races, %d fields taken out and put back' % (n, moved))

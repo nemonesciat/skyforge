@@ -3336,6 +3336,9 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
         if rtype == 'REGN' and tag in REGN_SECTION:
             _regn_insert(fields, tag, b)
             return
+        if rtype == 'RACE' and tag in RACE_TAIL:
+            _race_insert(fields, tag, b)
+            return
         fields.insert(where(tag), (tag, b))
     if changes.get('_only'):
         keep = set(changes['_only'])
@@ -3891,3 +3894,34 @@ for _t, _specs in SHOW.items():
             _alt = MODEL_DATA[_sp[0]][1]
             if not any(x[0] == _alt for x in _specs):
                 _specs.insert(_n + 1, (_alt, 'Alternate textures' if _sp[0] == 'MODL' else _sp[1] + ': alternate textures', 'alttex'))
+
+# ---------- a race's body data (CK parity, 4 Dec 2026: the Race window's Body Data, General Data and Movement tabs) ----
+# Fields after NAM1 that a race holds at most once (measured over the load order's 195 races), in the order the game's
+# races have them (no two races disagree): a missing one goes before the first later one, else at the end.
+# (no race has both head data (NAM0) and default movements; where the game's don't say, xEdit's order)
+RACE_TAIL = ['GNAM', 'NAM3', 'NAM4', 'NAM5', 'NAM7', 'ONAM', 'LNAM', 'NAME', 'MTYP', 'SPED', 'VNAM', 'QNAM', 'UNES', 'PHTN',
+             'PHWT', 'WKMV', 'RNMV', 'SWMV', 'FLMV', 'SNMV', 'SPMV', 'NAM0', 'DFTM', 'DFTF', 'NAM8', 'RNAM']
+
+
+def _race_insert(fields, tag, b):
+    start = next((n for n, (t, _x) in enumerate(fields) if t == 'NAM1'), None)
+    if start is None:
+        fields.append((tag, b))
+        return
+    rank = RACE_TAIL.index(tag)
+    for n in range(start + 1, len(fields)):
+        t = fields[n][0]
+        if t in RACE_TAIL and RACE_TAIL.index(t) > rank:
+            fields.insert(n, (tag, b))
+            return
+    fields.append((tag, b))
+
+
+SHOW['RACE'] += [
+    ('GNAM', 'Body part data', 'fid'), ('NAM4', 'Material', 'fid'), ('NAM5', 'Impact data set', 'fid'),
+    ('NAM7', 'Decapitation effect', 'fid'), ('ONAM', 'Open loot sound', 'fid'), ('LNAM', 'Close loot sound', 'fid'),
+    ('UNES', 'Unarmed equip slot', 'fid'),
+    ('WKMV', 'Walk', 'fid'), ('RNMV', 'Run', 'fid'), ('SWMV', 'Swim', 'fid'), ('FLMV', 'Fly', 'fid'),
+    ('SNMV', 'Sneak', 'fid'), ('SPMV', 'Sprint', 'fid'),
+    ('NAM8', 'Morph race', 'fid'), ('RNAM', 'Armour race', 'fid'),
+]

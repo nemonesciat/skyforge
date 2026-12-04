@@ -1,0 +1,15 @@
+[b]Skyforge 0.11.0-test32[/b]
+
+[b]New[/b]
+[list]
+[*]Quests: dialogue and event conditions, the Story Manager event, text display globals, Object Window folder.
+[*]Quest aliases: voice types and override package lists (spectator, observe corpse, guard warn, combat).
+[*]Responses: audio output override.
+[*]Races and characters: an Attacks tab (add, copy, remove attacks); a race's skeletons, behaviour graphs, equipment slots and biped slot names.
+[*]Placed things: an Editor ID field; find and replace in several selected things' editor IDs.
+[*]Spells, scrolls, magic effects: menu display model.
+[*]Run Havok Sim reads the older collision some game meshes still use.
+[*]Grass is tinted by the ground's painted colour.
+[/list]
+
+Keep backups of plugins you care about.

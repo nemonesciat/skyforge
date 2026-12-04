@@ -239,9 +239,42 @@ async function modelLift(path, item){
 }
 
 // ---------- scene ----------
+// the Render Window's renderer when the browser can't give WebGL: a blank canvas with the calls the page makes
+function noGLRenderer(){
+  const c = document.createElement('canvas'), none = () => {};
+  return {domElement: c, render: none, setSize: (w, h) => { c.style.width = w + 'px'; c.style.height = h + 'px'; },
+    setPixelRatio: none, setClearColor: none, getPixelRatio: () => 1, dispose: none, compile: none,
+    info: {render: {calls: 0, triangles: 0}, memory: {}}, capabilities: {}, shadowMap: {}, outputEncoding: 0};
+}
+function noGLNote(){
+  const box = W.box; if (!box || box.querySelector('.nogl')) return;
+  const el = document.createElement('div');
+  el.className = 'nogl';
+  el.style.cssText = 'position:absolute;left:50%;bottom:44px;transform:translateX(-50%);width:440px;max-width:90%;padding:12px 14px;' +
+    'background:var(--panel,#1b1814);border:1px solid var(--gold,#c9a45c);border-radius:8px;z-index:6;line-height:1.45';
+  el.innerHTML = '<b>No 3D view</b><div style="opacity:.8;margin:6px 0 10px">This browser couldn\'t start WebGL, so the Render ' +
+    'Window can\'t draw. Everything else works.</div>';
+  const b = document.createElement('button');
+  b.className = 'btn'; b.textContent = 'How to fix it';
+  b.onclick = () => (typeof dialog === 'function' ? dialog({title: 'No 3D view', width: 520, buttons: [['OK', true, true]], body:
+    '<p>Skyforge draws places with WebGL, and this browser refused it (' + String(W.noGL).replace(/</g, '&lt;') + ').</p><ul>' +
+    '<li>Turn the browser\'s hardware acceleration on (Settings › System / Performance), then restart it.</li>' +
+    '<li>Firefox: about:support shows WebGL\'s state; about:config <code>webgl.disabled</code> must be false (or set ' +
+    '<code>webgl.force-enabled</code> true for a blocked driver). Chrome / Edge: chrome://gpu.</li>' +
+    '<li>Linux: install your graphics driver\'s OpenGL / Mesa packages; under Wine, open the address in a Linux browser ' +
+    'rather than one inside Wine, or run Skyforge from its source with skyforge.sh (LINUX.md on its GitHub page).</li>' +
+    '<li>Then reload this page.</li></ul>'}) : null);
+  el.appendChild(b);
+  if (getComputedStyle(box).position === 'static') box.style.position = 'relative';
+  box.appendChild(el);
+}
 function worldInit(box){
   W.box = box;
-  W.ren = new T.WebGLRenderer({antialias: true});
+  // (a browser without WebGL, e.g. hardware acceleration off or a blocked driver: a tester on Linux, 4 Dec 2026. The
+  // view's renderer threw at the top of app.js, which stopped there, and every later script failed on KEY_SHEET: the
+  // whole page was dead. Now a stand-in that draws nothing, so menus, records and the rest still work; W.noGL says why.)
+  try { W.ren = new T.WebGLRenderer({antialias: true}); }
+  catch (e){ W.noGL = String(e && e.message || e); W.ren = noGLRenderer(); setTimeout(noGLNote, 0); }
   W.ren.setPixelRatio(window.devicePixelRatio);
   W.ren.domElement.tabIndex = 0;              // (so the view can hold the keyboard: WASD while a search box was last used)
   W.ren.domElement.style.outline = 'none';

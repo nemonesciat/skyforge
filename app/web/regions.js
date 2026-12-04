@@ -141,6 +141,19 @@ async function regionGenerate(key, scope, btn){
   finally { REG.busy = false; if (btn) btn.disabled = false; }
 }
 
+// (the Region Editor's Obliterate: what this plugin placed of the region inside it taken away, one Undo)
+async function regionObliterate(key){
+  const r = REG.data && REG.data.key === key ? REG.data : await regionPick(key);
+  if (!r) return;
+  const pv = await busy('Finding ' + r.edid + '\'s objects', () => post('/api/views/region/obliterate', {region: key, preview: true}));
+  if (pv.error) return toast(pv.error, 'warn');
+  if (!pv.count) return toast('Nothing of ' + r.edid + ' to take away: none of its objects stand inside it in your plugin');
+  if (!await ask('Obliterate', `Take away the ${pv.count} object${pv.count === 1 ? '' : 's'} of ${r.edid} your plugin placed inside it? One Undo brings them back.`, 'Take away')) return;
+  const got = await busy('Taking ' + pv.count + ' objects away', () => send('/api/views/region/obliterate', {region: key}));
+  if (typeof refresh === 'function') await refresh();
+  toast('Took away ' + got.count + ' (one Undo)', 'ok');
+}
+
 async function regionShowMap(key){
   const r = await regionPick(key);
   if (!r || !r.world) return toast('That region has no worldspace');
@@ -175,7 +188,8 @@ async function regionCard(key){
     `<div class="rg-acts"><button data-act="map" ${r.areas.length ? '' : 'disabled'}>${icon('map')} World map</button>` +
     `<button data-act="view" ${r.areas.length ? '' : 'disabled'}>${icon('eye')} Render Window</button></div>` +
     `<div class="rg-acts"><button data-act="gen" ${r.objects.length && r.areas.length ? '' : 'disabled'} title="Every cell the area covers">${icon('plus')} Generate objects</button>` +
-    `<button data-act="here" ${r.objects.length && r.areas.length ? '' : 'disabled'} title="Only the 3 x 3 cells round the camera">Round the camera</button></div>` +
+    `<button data-act="here" ${r.objects.length && r.areas.length ? '' : 'disabled'} title="Only the 3 x 3 cells round the camera">Round the camera</button>` +
+    `<button data-act="oblit" ${r.objects.length && r.areas.length ? '' : 'disabled'} title="Take away the region's objects that your plugin placed inside it (the game's are never touched): the Creation Kit's Obliterate, one Undo">${icon('x')} Obliterate</button></div>` +
     (r.objects.length ? '' : `<div class="empty-note">Add objects under Objects to generate them</div>`) + `</div>`;
   const first = body.querySelector('#rc-plain');
   first ? body.insertBefore(card, first) : body.appendChild(card);
@@ -183,6 +197,7 @@ async function regionCard(key){
   card.querySelector('[data-act=view]').onclick = () => regionShowView(key);
   card.querySelector('[data-act=gen]').onclick = e => regionGenerate(key, 'all', e.currentTarget);
   card.querySelector('[data-act=here]').onclick = e => regionGenerate(key, 'here', e.currentTarget);
+  card.querySelector('[data-act=oblit]').onclick = () => regionObliterate(key).catch(fail);
 }
 
 // ---------- reaching it ----------

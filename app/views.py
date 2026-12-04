@@ -610,6 +610,56 @@ def region_generate(body):
     return dict(got, count=len(items), cells=cells_used)
 
 
+def region_obliterate(body):
+    """The Region Editor's Obliterate: the region's objects taken away inside its areas ({region, preview}): the
+    plugin's own placed things (unsaved new ones, and its own saved ones) whose base is one of the region's objects.
+    The game's and other plugins' references are never touched. One Undo ('Obliterate region objects: <edid>')."""
+    GD = S.GD
+    r = region_data(body['region'])
+    if not r['world'] or not r['areas']:
+        raise ValueError('%s has no area here.' % r['edid'])
+    bases = {o['object'] for o in r['objects'] if o.get('object')}
+    if not bases:
+        raise ValueError('%s has no objects: nothing of it to take away.' % r['edid'])
+    world = GD.from_key(r['world'])
+    grid = GD.grid(world)
+    cells = {GD.key(c) for c in grid.values()}
+    inside = lambda x, y: any(_inside(x, y, a['points']) for a in r['areas'])
+    keys = []
+    for k, e in S.ED.new.items():                     # (placed since Save)
+        if e.get('removed') or e.get('base') not in bases:
+            continue
+        p = e.get('p') or [0, 0]
+        if (e.get('cell') in cells or str(e.get('cell', '')).startswith('+')) and inside(p[0], p[1]):
+            keys.append(k)
+    act = (S.ACTIVE or '').lower()
+    if act in GD.names:                                # (the plugin's own saved ones, in the area's cells)
+        ai = GD.names.index(act)
+        xs = [pt[0] for a in r['areas'] for pt in a['points']]
+        ys = [pt[1] for a in r['areas'] for pt in a['points']]
+        for (cx, cy), cell in grid.items():
+            if (cx + 1) * 4096 < min(xs) or cx * 4096 > max(xs) or (cy + 1) * 4096 < min(ys) or cy * 4096 > max(ys):
+                continue
+            for ref in GD.refs(cell):
+                f = ref['ref']
+                if GD.forms.get(f, (None,))[0] != ai or f in GD.versions or GD.key(ref['base']) not in bases:
+                    continue
+                k = GD.key(f)
+                st = S.ED.get(k) or {}
+                if st.get('removed'):
+                    continue
+                pos = st.get('p') or ref.get('pos') or [0, 0]
+                if inside(pos[0], pos[1]):
+                    keys.append(k)
+    if body.get('preview'):
+        return {'count': len(keys)}
+    if not keys:
+        raise ValueError('Nothing of %s to take away: none of its objects stand inside it in your plugin.' % r['edid'])
+    got = S.edit({'label': 'Obliterate region objects: %s (%d)' % (r['edid'], len(keys)),
+                  'changes': [{'key': k, 'removed': True} for k in keys]})
+    return dict(got, count=len(keys))
+
+
 # ---------- previews: what a record draws as ----------
 def preview(key):
     """{type, model, actor, tree, name} for the Object Window's turntable: the record's model, or a person's parts
@@ -703,4 +753,4 @@ GET = {'/api/views/dialogue': lambda q: dialogue_view(q['quest']),
        '/api/views/preview': lambda q: preview(q['key']),
        '/api/quest/eventtopics': lambda q: quest_event_topics(q['quest'])}
 POST = {'/api/views/topic': dialogue_topic_add,
-        '/api/views/region/generate': region_generate}
+        '/api/views/region/generate': region_generate, '/api/views/region/obliterate': region_obliterate}

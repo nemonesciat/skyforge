@@ -84,7 +84,7 @@ def test_reference_flags_lay_back():
                 got = refprops.apply(fields, {'opendefault': v['opendefault']}, lambda x: x, lambda s: s.encode() + b'\0')
                 assert got == fields, (name, hex(rec.formid))
                 # (emittance, multibound, attach ref and patrol data laid back too: 4 Dec 2026)
-                more = {k: v[k] for k in ('emittance', 'multibound', 'attach', 'patrol') if v[k] is not None}
+                more = {k: v[k] for k in ('emittance', 'multibound', 'attach', 'patrol', 'edid') if v[k] is not None}
                 if more:
                     got = refprops.apply(fields, more, lambda x: x, lambda s: s.encode() + b'\0')
                     assert got == fields, (name, hex(rec.formid), sorted(more),

@@ -56,6 +56,7 @@ function rfpHtml(d, n){
   const fid = (act, k, title, ref) => `<div class="rp-fid">${rfpLink(k, N)}` +
     rfpBtn(act, ref ? 'focus' : 'search', ref ? 'Pick: click it in the Render Window' : title) + (k ? rfpBtn(act + '-x', 'x', 'Clear') : '') + '</div>';
   let h = '';
+  if ((n || 1) === 1) h += row('Editor ID', `<input data-act="edid" value="${esc(v.edid || '')}" placeholder="none" spellcheck="false" title="The name scripts' properties, the console (prid) and other tools find this placed thing by: letters, digits and _ (the Creation Kit's Reference window). Empty = none">`);
   h += row('Flags', `<div class="rp-flags">` + chk('persistent', v.persistent, 'Persistent', 'Always loaded: scripts and quests can find it anywhere') +
     chk('disabled', v.disabled, 'Initially disabled') +
     (['FURN', 'IDLM'].includes(bt) || v.sandbox ? chk('sandbox', v.sandbox, 'Ignored by sandbox', 'People sandboxing nearby won\'t use it') : '') +
@@ -156,7 +157,7 @@ function rfpWire(el, key, d){
       const keys = rfpKeys(key), keep = W.sel.map(g => g.userData.thing.key);
       const set = async (name, value, again) => {
         let r;
-        try { r = await send('/api/refprops', {keys, set: {[name]: value}}); } catch (e) { return; }
+        try { r = await send('/api/refprops', {keys, set: {[name]: value}}); } catch (e) { if (el.isConnected) rfpDraw(el, key); return; }   // (refused: the card shows what's really set)
         if (r && r.skipped) toast(r.skipped + ' of the selected aren’t the kind that has that flag: left as they were');
         if (again && again.some(k => W.byKey.has(k))) select(again); else if (el.isConnected) rfpDraw(el, key);
       };
@@ -199,6 +200,7 @@ function rfpWire(el, key, d){
         case 'pidle-x': return set('patrol', Object.assign({}, v.patrol, {idle: null}));
         case 'ptadd': { const k = await pickRec(c, ['DIAL'], 'Topic said at the patrol point'); if (k) set('patrol', Object.assign({}, v.patrol, {topics: v.patrol.topics.concat([{type: 0, topic: k}])})); return; }
         case 'ptrm': return set('patrol', Object.assign({}, v.patrol, {topics: v.patrol.topics.filter((_x, n) => n !== j)}));
+        case 'edid': return set('edid', c.value.trim());
         case 'count': return set('count', num(c, true));
         case 'health': case 'charge': case 'radius': return set(act, num(c));
         case 'levelmod': return set('levelmod', c.value === '' ? null : +c.value);

@@ -1096,3 +1096,42 @@ def test_race_biped_object_names():
     out = schema.apply('RACE', race, {'NAME.13': 'EARS'}, lambda k: int(k, 16) if k else 0, lambda t: t.encode('cp1252') + bytes(1))
     diff = [(a, b) for a, b in zip(out, race) if a != b]
     assert len(out) == len(race) and diff == [(('NAME', b'EARS' + bytes(1)), race[[n for n, (t, _b) in enumerate(race) if t == 'NAME'][13]])]
+
+
+def test_placed_thing_editor_id():
+    """A placed thing's editor ID (the CK's Reference window): set on a game reference, saved, read back from the
+    plugin; refused when another form has it, when it isn't letters / digits / _, or for several things at once;
+    empty takes it away again."""
+    import espwrite
+    import tes4
+    server, g, out = _server()
+    refs = [g.key(f) for f in sorted(g.forms) if g.forms[f][1].tag == 'REFR' and g.forms[f][0] == 0][:2000]
+    k = next(x for x in refs if not server._props_of(x).get('edid'))
+    other = next(x for x in refs if x != k and not server._props_of(x).get('edid'))
+    for bad, why in (('IronSword', 'already'), ('Not ok', 'letters')):
+        try:
+            server.ref_props_set({'key': k, 'set': {'edid': bad}})
+            raise AssertionError('took ' + bad)
+        except ValueError as e:
+            assert why in str(e), e
+    try:
+        server.ref_props_set({'keys': [k, other], 'set': {'edid': 'SkyforgeTestRefA'}})
+        raise AssertionError('took it for two')
+    except ValueError as e:
+        assert 'one' in str(e), e
+    server.ref_props_set({'key': k, 'set': {'edid': 'SkyforgeTestRefA'}})
+    assert server.ref_props(k)['props']['edid'] == 'SkyforgeTestRefA'
+    try:
+        server.ref_props_set({'key': other, 'set': {'edid': 'skyforgetestrefa'}})
+        raise AssertionError('two things with one editor ID')
+    except ValueError as e:
+        assert 'placed thing' in str(e), e
+    espwrite.Writer(g, server.ED, 'RefEdid.esp', out).write()
+    p = tes4.PluginFile(os.path.join(out, 'RefEdid.esp'))
+    try:
+        got = [list(tes4.iter_subrecords(p.data(rec))) for rec, _grp in p.walk() if rec.tag == 'REFR']
+    finally:
+        p.close()
+    assert len(got) == 1 and got[0][0] == ('EDID', b'SkyforgeTestRefA' + bytes(1)), got[0][:2]
+    server.ref_props_set({'key': k, 'set': {'edid': ''}})
+    assert not server.ref_props(k)['props']['edid']

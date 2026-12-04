@@ -2,6 +2,7 @@
 
 Part of the server (server.py binds it at start: `S` is server.py as it runs, and every name of the
 server's own here is read through it, as a bare name in server.py was)."""
+import re
 import refinfo
 import refprops
 import tes4
@@ -175,6 +176,8 @@ def _check_prop(name, v, keys):
         return bool(v)
     if name == 'rflags':
         return int(v) & ~refprops.NOT_MINE
+    if name == 'edid':
+        return _check_ref_edid(v, keys)
     if v is None or v == '' or v == []:
         return None if name not in ('linked', 'loctypes') else []
     if name == 'owner':
@@ -288,7 +291,7 @@ def ref_props_set(body):
                                   'health': 'Health', 'charge': 'Charge', 'levelmod': 'Level modifier', 'radius': 'Light radius',
                                   'light': 'Light fade', 'marker': 'Map marker', 'sandbox': 'Ignored by sandbox',
                                   'opendefault': 'Open by default', 'emittance': 'Emittance', 'multibound': 'Multibound',
-                                  'attach': 'Attach reference', 'patrol': 'Patrol data'}.get(first, 'Properties')
+                                  'attach': 'Attach reference', 'patrol': 'Patrol data', 'edid': 'Editor ID'}.get(first, 'Properties')
     if first == 'rflags' and one is not None:
         bt = S._ref_base(keys[0])[1]
         names = {b: n for b, n, _t in refprops.flag_list('NPC_' if S._ref_type(keys[0]) == 'ACHR' else bt)}
@@ -297,6 +300,28 @@ def ref_props_set(body):
         label += ' (%d things)' % len(keys)
     S.ED.apply(label, changes)
     return {'edits': S.ED.summary(), 'props': S.ref_props(keys[0]), 'skipped': skipped}
+
+
+def _check_ref_edid(v, keys):
+    """A placed thing's editor ID as typed: none (empty) takes it away; else letters, digits and _ only, one thing's
+    own, and no other form's (the load order's, a renamed or new record's, another placed thing's unsaved one)."""
+    v = str(v or '').strip()
+    if not v:
+        return None
+    if len(keys) != 1:
+        raise ValueError('An editor ID belongs to one thing: select just one.')
+    if not re.fullmatch(r'[A-Za-z0-9_]+', v):
+        raise ValueError('An editor ID is letters, digits and _ only.')
+    own = (S._props_of(keys[0]) or {}).get('edid') or ''
+    if v.lower() == own.lower():
+        return v
+    if S._edid_taken(v):
+        raise ValueError('%s is already another form\'s editor ID.' % v)
+    for store in (S.ED.refs, S.ED.new):
+        for k, st in store.items():
+            if k != keys[0] and isinstance(st, dict) and ((st.get('props') or {}).get('edid') or '').lower() == v.lower():
+                raise ValueError('%s is already another placed thing\'s editor ID.' % v)
+    return v
 
 
 def _props_raw_has(key, tag):

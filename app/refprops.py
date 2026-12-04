@@ -109,6 +109,8 @@ TAGS = {
     # (the CK's Patrol Data: idle time, idle animation, topics. Measured over the game's 4,583: always XPRD XPPA INAM,
     # 64 with old script data (SCHR, SCTX) kept as it is, then PDTO a topic; INAM nowhere else on those references)
     'patrol': ('XPRD', 'XPPA', 'INAM', 'SCHR', 'SCDA', 'SCTX', 'QNAM', 'SCRO', 'PDTO'),
+    # (the Reference window's Editor ID: what scripts' properties, the console and other tools find it by)
+    'edid': ('EDID',),
 }
 NAMES = list(TAGS)
 # what each takes, for checking what the page sends: the record types a key must be
@@ -182,6 +184,8 @@ def decode(subs, key_of, flags, text_of=None):
         out['marker'] = {'flags': fn[0] if fn else 0, 'type': tn[0] if tn else 0, 'name': name}
     else:
         out['marker'] = None
+    ed = one('EDID')
+    out['edid'] = ed.split(b'\0', 1)[0].decode('ascii', 'replace') if ed else None
     out['sandbox'] = 'XIS2' in f
     out['opendefault'] = 'ONAM' in f            # (a door's Open by default: an empty ONAM)
     return out
@@ -285,6 +289,8 @@ def encode(name, v, old, fid, text):
         if v.get('name'):
             out.append(('FULL', text(v['name'])))
         return out + [('TNAM', bytes(tn))]
+    if name == 'edid':
+        return [('EDID', str(v).encode('ascii') + b'\0')]
     if name == 'sandbox':
         return [('XIS2', b'')]
     if name == 'opendefault':

@@ -31,7 +31,7 @@ const MENU_PLAN = [
   ['NavMesh', ['Generate navmesh', 'Generate navmesh, this cell', null, 'Edit navmesh', 'Select triangle by number…', null,
     'Find cover edges', 'Clear cover edges', null, 'Pathing test', 'Check navmesh', null, 'Hide this navmesh', 'Show every navmesh', null, 'Remove cell navmesh…']],
   ['Character', ['Skills and perks…', null, 'Dialogue library…', 'Dialogue views', 'Story Manager', 'Quest aliases…', null,
-    'List neutral emotion dialogue…', 'Quest voice asset totals…', 'Export relationship data…', 'Export scene scripts…', null,
+    'List neutral emotion dialogue…', 'Quest voice asset totals…', 'Quest voice assets…', 'Export quest dialogue…', 'Export relationship data…', 'Export scene scripts…', null,
     'Populate…', 'Face…', 'Merchant…']],
   ['Gameplay', ['Game settings…', null, 'Scripts', 'Compile Papyrus scripts…', null, 'Animations', null, 'Magic…', 'Arms and armour…', null,
     'Default objects…', 'Validate forms']],

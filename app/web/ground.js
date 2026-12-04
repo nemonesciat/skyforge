@@ -508,7 +508,7 @@ function gbApartNear(at){
 // at the How thick spacing, nothing on anything (strokes go on filling the gaps); Random, uneven counts and sizes;
 // Natural, a few clumps thick in the middle thinning to the edge, bigger in the middle, as plants grow.
 const GB_PATTERNS = [['default', 'Default', 'As always: scattered at random in the brush, as thick as How thick says'],
-  ['full', 'Full radius', 'The whole circle filled evenly out to its edge, nothing on anything: a click fills a patch'],
+  ['full', 'Full radius', 'The whole circle covered evenly out to its edge: a click fills a patch, another click only the bare spots'],
   ['random', 'Random', 'Uneven: some steps more, some fewer, sizes more varied'],
   ['natural', 'Natural', 'In clumps: thick in the middle, thinning to the edge, bigger in the middle']];
 function gbSpots(at, n0, taken){
@@ -531,7 +531,23 @@ function gbSpots(at, n0, taken){
       if (out.every(o => Math.hypot(o.x - x, o.y - y) >= m) && !(taken && taken.some(o => Math.hypot(o.p[0] - x, o.p[1] - y) < m))){ out.push({x, y, sc: 0.85 + Math.random() * 0.3}); miss = 0; } else miss++;
     }
   };
-  if (pat === 'full') fill(r);
+  if (pat === 'full'){
+    // (a tester, 3 Dec 2026, after sizes came from the records: dart throwing at a footprint apart covers about half
+    // the circle, so Full radius showed gaps. Now an even honeycomb, jittered, close enough that neighbours overlap a
+    // little at any How thick (0.45 of a plant's width at 10, 0.77 at 1). The grid is the world's, not the click's, so
+    // a second click or a drag lands on the same points and only fills the empty ones)
+    const w = foot / 0.4, sp = w * (0.45 + (10 - GB.density) * 0.035), dy = sp * 0.866;
+    for (let j = Math.floor((at.y - r) / dy); j <= Math.ceil((at.y + r) / dy); j++){
+      const shift = (j & 1) ? sp / 2 : 0;
+      for (let i = Math.floor((at.x - r - shift) / sp); i <= Math.ceil((at.x + r - shift) / sp); i++){
+        const gx = i * sp + shift, gy = j * dy;
+        if (Math.hypot(gx - at.x, gy - at.y) > r) continue;
+        if (taken && taken.some(o => Math.hypot(o.p[0] - gx, o.p[1] - gy) < sp * 0.5)) continue;
+        out.push({x: gx + (Math.random() - 0.5) * sp * 0.4, y: gy + (Math.random() - 0.5) * sp * 0.4,
+                  sc: 0.85 + Math.random() * 0.3, grid: true});
+      }
+    }
+  }
   else if (pat === 'random'){
     fill(r);
     const keep = 0.2 + Math.random() * 0.6;                 // (some strokes thick, some thin)
@@ -560,7 +576,7 @@ function gbScatter(at){
       if (tries < 8 && spot.again){ const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * GB.size; x = at.x + Math.cos(a) * d; y = at.y + Math.sin(a) * d; }
       const pick = gbScatterPick(), sc = Math.round(spot.sc * 100) / 100;
       const r = apart ? gbFoot(pick.key) * sc : 0;
-      if (apart && near.concat(s.items).some(o => Math.hypot(o.p[0] - x, o.p[1] - y) < r + (o.r || 0))) continue;
+      if (apart && !spot.grid && near.concat(s.items).some(o => Math.hypot(o.p[0] - x, o.p[1] - y) < r + (o.r || 0))) continue;
       const z = gbOnMeshes() ? gbTopZ(x, y, at.z) : gbHeight(x, y);
       if (z === null) continue;
       s.items.push({base: pick.key, p: [x, y, z - 4, 0, 0, Math.random() * Math.PI * 2].map(v => Math.round(v * 100) / 100), s: sc});

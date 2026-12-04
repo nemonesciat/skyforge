@@ -63,14 +63,15 @@ Check: File Explorer › Documents › right-click › Properties: does the loca
 
 ## New in this build: please try
 
-1. **Default objects** (Edit menu): find Lockpick with the filter, point it at another item; Save, Play: is that what
-   lockpicking uses now?
-2. **Check navmesh** (World menu) in a cell with a navmesh you made: does anything show? Click a row: does it take you
-   there with the triangles marked?
-3. **Duplicate…** an interior (right-click it in the Cell View); Save, Play into the copy (coc its editor ID).
-4. **Dialogue library › Export** with someone chosen: does the table open in your spreadsheet?
-5. **Take out of the plugin…** (Changes › In the plugin, right-click a record): is it gone after the reload, and does
-   File › Earlier versions bring the old file back?
-6. Object Window: **Ctrl+click** three records, drag one into the view: are all three placed?
-7. From earlier builds, still untried in the game: furniture markers, reference flags, Move to another cell, a weapon's
-   window, Destructible.
+1. **Distant buildings and trees** (World › Generate LOD): outside, move or delete a big building, wall or rock and
+   a few trees, add one somewhere open; Save, Generate LOD, Play and look from far off: is the old one gone, the new
+   one there, and does the distant one vanish when you walk up to it?
+2. **Scatter › Full radius** with grass or ferns: does one click cover the circle with no ground showing? Does a
+   second click beside it fill only the bare spots?
+3. **The menu bar** is now the Creation Kit's: can you find what you used before? Tell us anything that's hard to find.
+4. **View menu**: Sky (K) and Sky and time (Shift+K) outside: does it look like the game's weather? Top view (T).
+5. **NavMesh menu › Pathing test** in a cell with a navmesh: right-click two spots: does the line follow the floor?
+6. **World properties** on a world of your own: change the climate or water; Save, Play: does it show?
+7. Drag a panel (Cell View, Record) out of Skyforge's window: does it open in a window of its own?
+8. From earlier builds, still untried in the game: Default objects, Duplicate an interior, furniture markers,
+   reference flags, Move to another cell.

@@ -1,0 +1,21 @@
+[b]Skyforge 0.11.0-test27[/b]
+
+[b]New[/b]
+[list]
+[*]The Creation Kit's menu bar: File, Edit, View, World, NavMesh, Character, Gameplay, then Tools and Help.
+[*]What's this? (Shift+F1) explains every menu entry, right-click entry, panel and field.
+[*]World properties (World menu), as the Creation Kit's World Spaces window.
+[*]View menu: Top and Isometric views, Sky with the game's weathers and time of day, Bright light, show or hide Trees, Grass, Land, Water, Collision, Light radius, Current cell only, Refresh.
+[*]Minimap panel (Alt+M); drag a panel out of Skyforge to open it in a window of its own.
+[*]NavMesh menu with the Creation Kit's tools and a Pathing test.
+[*]Character and Gameplay reports, and an Animations panel.
+[*]Distant trees and buildings (World › Generate LOD) follow what your plugin adds, moves or removes.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Scatter › Full radius covers the whole circle again, without gaps; another click fills only the bare spots.
+[*]Undo clears the Record panel when what it showed is gone; the Position card in rows; the Cell View's list updates as you place things.
+[/list]
+
+Keep backups of plugins you care about.

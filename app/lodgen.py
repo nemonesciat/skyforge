@@ -47,14 +47,22 @@ CELL = 4096.0
 # bright, a little more contrast). Without it the distant land came out half as bright as the game's own.
 CALIBRATE = ((2.48, -28.7), (2.37, -25.5), (2.22, -15.4))
 
-OBJECT_LOD = """Object LOD (BTO), measured: meshes\\terrain\\<world>\\objects\\<world>.<L>.<x>.<y>.bto at levels 4, 8 and
-16 only; NiNode 'Obj' -> BSMultiBoundNode -> BSSubIndexTriShape 'Obj' (translation = the tile's corner, scale L) and a
-second 'obj-LargeRef' shape with BSDistantObjectLargeRefExtraData 'DOLRED'; every placed object's LOD model (its base
-STAT's MNAM, meshes\\lod\\...) merged into it with UVs moved into one atlas per world,
-textures\\terrain\\<world>\\objects\\<world>.objects.dds (2048 x 2048, plain 32-bit) and _n (DXT5). Missing to make
-it: a reader for the LOD models' shapes as the atlas needs them (UVs outside 0..1 must be cut or refused), packing
-their textures into the atlas, BSSubIndexTriShape's segment data, and for the game's worlds rebuilding the whole
-world's atlas (one picture shared by all its tiles), which can't be done for a few changed cells."""
+OBJECT_LOD = """Object LOD (BTO), measured (28 Nov and 3 Dec 2026, over Tamriel's 717 tiles):
+- meshes\\terrain\\<world>\\objects\\<world>.<L>.<x>.<y>.bto at levels 4, 8 and 16 (Tamriel 517 / 152 / 48).
+- A root NiNode, then one group a look: BSMultiBoundNode -> BSSubIndexTriShape (+ BSDistantObjectLargeRefExtraData
+  for the large references' group), BSLightingShaderProperty, BSShaderTextureSet (shared by later groups of the same
+  textures), BSMultiBound + BSMultiBoundAABB. Group names seen: 'Obj' (the world atlas, textures\\terrain\\<world>
+  \\objects\\<world>.objects.dds), 'objsnow', and plain textures (Textures\\Landscape\\Mountains\\MountainSlab02.dds
+  with tiling UVs): so a tile may use an object's own textures; no atlas is needed. 23 distinct block layouts.
+- BSSubIndexTriShape (Bethesda 100) = BSTriShape (u16 triangles, u16 vertices, u32 data size, packed vertices,
+  triangles, u32 particle size 0) then u32 number of segments and that many 9 bytes: u8 flags (always 0), u32 first
+  triangle, u32 triangles; they add up to all the shape's triangles (all 1,743 shapes). Vertex descriptors
+  0x1b00000650407 (1,131 shapes) and 0x3b00007650408 (612, with vertex colours).
+- BSDistantObjectLargeRefExtraData: 5 bytes, the name and a byte 1 (all 1,142).
+- What a STAT gives: MNAM, 4 x 260 bytes, the LOD model for levels 4, 8, 16, 32 ('' none): 812 of the game's 9,908
+  statics have one (meshes\\lod\\...).
+Not yet made here: which segment is which large reference (the large references' group has a segment for each; the
+WRLD's RNAM lists them by cell), the LOD models' own vertices and textures merged into groups, and an in-game check."""
 
 
 # ---------- where things are ----------

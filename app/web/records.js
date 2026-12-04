@@ -196,7 +196,8 @@ function recordPlain(box, r){
     // (titled by the kind's name as the Object Window and the CK give it, the type code beside it)
     const kindName = r.type === 'DOBJ' ? 'Default objects' : typeof otLabel === 'function' ? otLabel(r.type).name : r.type;
     if (r.bare){ box.innerHTML = `<div class="cb rp">${rows}</div>`; wire(); if (typeof fieldTips === 'function') fieldTips(box, r); return; }
-    box.innerHTML = `<div class="card"><h5>${icon('record')}${esc(kindName)}${kindName !== r.type ? ` <em>${esc(r.type)}</em>` : ''}${r.new ? ' · new' : r.changed ? ' · changed' : ''}</h5><div class="cb rp">${rows}` +
+    box.innerHTML = `<div class="card"><h5>${icon('record')}${esc(kindName)}${kindName !== r.type ? ` <em>${esc(r.type)}</em>` : ''}${r.new ? ' · new' : r.deleted ? ' · deleted' : r.changed ? ' · changed' : ''}</h5><div class="cb rp">` +
+      (r.deleted ? `<div class="rp-deleted">${icon('trash')}<span>Deleted in your plugin: the game won't have it once this plugin loads</span><button data-act="undel" title="Not deleted any more (its other changes stay)">Undelete</button></div>` : '') + `${rows}` +
       `<div class="rp-acts"><button data-act="dup" title="A new record of your own, a copy of this one (Duplicate)">${icon('copy')} Duplicate</button>` +
       (r.new ? `<button data-act="del" title="Take this new record away">${icon('trash')} Delete</button>` :
         r.changed ? `<button class="rp-revert" data-act="revert">${icon('revert')} Back to the game's own</button>` : '') + `</div></div></div>`;
@@ -257,6 +258,7 @@ function recordPlain(box, r){
         const act = b.dataset.act;
         if (act === 'dup') return duplicateRecord(r.key);
         if (act === 'del') return deleteRecord(r.key);
+        if (act === 'undel') return undeleteRecord(r.key);
         if (act === 'revert'){
           const got = await post('/api/record/revert', {key: r.key});
           if (got.error) return fail(got.error);
@@ -334,12 +336,25 @@ async function duplicateRecord(key){
   toast('A copy of your own: give it an editor ID and change what you like');
 }
 async function deleteRecord(key){
-  const got = await post('/api/record/delete', {key});
+  let got = await post('/api/record/delete', {key});
   if (got.error) return fail(got.error);
+  // (a record of the load order: marked deleted in the plugin, as the CK does; still placed or used, asked first)
+  if (got.ask){
+    if (!await ask('Delete ' + (got.edid || key) + '?', got.ask, 'Delete anyway', 'Cancel')) return;
+    got = await post('/api/record/delete', {key, sure: true});
+    if (got.error) return fail(got.error);
+  }
   showEdits(got.edits);
+  if (!key.startsWith('+R')){ toast('Deleted in your plugin: Undo, or Undelete in the Record panel, brings it back'); return showRecord(key); }
   await objectsChanged();
   $('rec-body').innerHTML = '<div class="empty-note">Deleted (Undo brings it back).</div>';
   S.recordShown = null;
+}
+async function undeleteRecord(key){
+  const got = await post('/api/record/delete', {key, back: true});
+  if (got.error) return fail(got.error);
+  showEdits(got.edits);
+  return showRecord(key);
 }
 {
   const before = recordEntries;
@@ -347,7 +362,7 @@ async function deleteRecord(key){
     const out = before(key, edid);
     if (key.startsWith('+R')){
       out.push({label: 'Delete', icon: 'trash', quick: true, run: () => deleteRecord(key)});
-    }
+    } else out.push({label: 'Delete', icon: 'trash', danger: true, key: 'Del', tip: 'Marked deleted in your plugin, as the Creation Kit deletes a record of a master (asks first when it is still placed or used)', run: () => deleteRecord(key)});
     if (EDITABLE.has(S.kind)) out.splice(1, 0, {label: 'Duplicate', icon: 'copy', quick: true, run: () => duplicateRecord(key)});
     const n = newEntry(); if (n) out.splice(1, 0, n);
     return out;
@@ -543,7 +558,7 @@ async function versionsCard(key, r){
 }
 
 // the CK's keys over the Object Window's list (the CK audit, 2 Dec 2026): Insert = New, Delete = delete (a record of
-// your own; the game's can't be deleted here yet), F1 = Use Info of the record marked in the list, F2 = rename it
+// your own goes; one of the load order is marked deleted in the plugin, 4 Dec 2026), F1 = Use Info of the record marked in the list, F2 = rename it
 addEventListener('keydown', e => {
   const list = $('obj-list');
   if (!list || !list.matches(':hover') || typing(e) || document.querySelector('.dlg-back') || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -551,7 +566,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Insert'){ e.preventDefault(); e.stopPropagation(); newRecord(S.kind); }
   else if (e.key === 'Delete' && key){
     e.preventDefault(); e.stopPropagation();
-    if (key.startsWith('+R')) deleteRecord(key); else toast('A record of the load order can’t be deleted here yet: Delete takes away records of your own');
+    deleteRecord(key).catch(fail);
   } else if (e.key === 'F1' && key && typeof useInfo === 'function'){ e.preventDefault(); e.stopPropagation(); useInfo(key); }
   else if (e.key === 'F2' && tr){ e.preventDefault(); e.stopPropagation(); renameInList(tr); }
 }, true);

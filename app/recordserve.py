@@ -747,6 +747,7 @@ def record(key):
     if schema.editable(rec.tag):
         out['plain'] = S.record_plain(fid)
         out['changed'] = '%' + key in S.ED.records
+        out['deleted'] = bool((S.ED.records.get('%' + key) or {}).get('_deleted'))
         if out['changed']:
             name = S.ED.records['%' + key].get('FULL')
             if name is not None:
@@ -1148,9 +1149,17 @@ def record_blank(body):
     return {'edits': S.ED.summary(), 'key': key, 'from': S.GD.key(fid), 'from_edid': S.GD.edid(fid)}
 
 
+DELETE_NOT = {'CELL', 'WRLD', 'DIAL', 'INFO', 'NAVM', 'NAVI', 'LAND'}   # (places and dialogue go through their own tools)
+
+
 def record_delete(body):
-    """A new record taken away (one Undo), unless something in these edits points at it."""
+    """A new record taken away (one Undo), unless something in these edits points at it. A record of the load order
+    is marked deleted in the plugin instead (the CK's Delete; CK parity, 4 Dec 2026): the override keeps its fields
+    and gets the Deleted flag, as the game's own deleted records have it (all 9 in the DLC and Update.esm). Still
+    placed or used: {'ask': sentence} first, as the CK warns; {sure: true} goes ahead. {back: true}: undeleted."""
     key = body['key']
+    if not key.startswith('+R'):
+        return _delete_loaded(key, body)
     e = S._new_rec(key)
     users = [S._rec_name(S._rfid(k[1:])) for k, v in S.ED.records.items() if k != '%' + key and key in S._keys_in(v)]
     placed = sum(1 for v in list(S.ED.new.values()) + list(S.ED.refs.values()) if v.get('base') == key)
@@ -1160,6 +1169,52 @@ def record_delete(body):
         raise ValueError('%s is still used by %s: take it out there first.' % (
             e['EDID'], ', '.join(users[:3]) + (' and others' if len(users) > 3 else '')))
     S.ED.apply('Delete %s' % e['EDID'], {'%' + key: None})
+    return {'edits': S.ED.summary()}
+
+
+def _delete_loaded(key, body):
+    fid = S.GD.from_key(key)
+    if fid not in S.GD.forms:
+        raise ValueError('%s isn\'t loaded.' % key)
+    i, rec = S.GD.forms[fid]
+    edid = S.GD.edid(fid) or key
+    have = dict(S.ED.records.get('%' + key) or {})
+    if body.get('back'):
+        if not have.get('_deleted'):
+            return {'edits': S.ED.summary()}
+        have.pop('_deleted')
+        S.ED.apply('Undelete %s' % edid, {'%' + key: have or None})
+        return {'edits': S.ED.summary()}
+    if rec.tag in DELETE_NOT:
+        raise ValueError('A %s isn\'t deleted here: %s' % (rec.tag, 'Cell View and places have their own Delete.' if rec.tag in ('CELL', 'WRLD')
+                         else 'a topic or response is taken out in its quest.' if rec.tag in ('DIAL', 'INFO') else 'its own tools take it away.'))
+    if not schema.editable(rec.tag) and not fidmap.LAYOUTS.get(rec.tag):
+        raise ValueError('%s records can\'t be written by Skyforge yet, so it can\'t mark one deleted.' % rec.tag)
+    if rec.flags & tes4.DELETED or have.get('_deleted'):
+        raise ValueError('%s is deleted already.' % edid)
+    if not body.get('sure'):
+        import shelfserve, usage
+        ix = shelfserve.index()
+        placed = ix['uses'].get(fid, 0) if ix else 0
+        placed += sum(1 for v in list(S.ED.new.values()) + list(S.ED.refs.values()) if v.get('base') == key)
+        ux = usage.current(S.GD) if usage.status(S.GD)['state'] == 'ready' else None
+        users = sum(1 for u in ux.of(fid) if u not in S.GD.ref_cell) if ux else 0
+        users += sum(1 for k, v in S.ED.records.items() if k != '%' + key and key in S._keys_in(v))
+        why = []
+        if placed:
+            why.append('placed %s time%s' % (format(placed, ','), '' if placed == 1 else 's'))
+        if users:
+            why.append('used by %s record%s' % (format(users, ','), '' if users == 1 else 's'))
+        counting = not ix or not ux
+        if why or counting:
+            said = ('%s is %s.' % (edid, ' and '.join(why))) if why else '%s may be placed or used.' % edid
+            if counting:
+                said += ' (Skyforge is still counting where it is %s: a few seconds after loading.)' % (
+                    'placed and used' if not ix and not ux else 'placed' if not ix else 'used')
+            return {'ask': said + ' Deleting a record others still point at can crash the game where they meet it; '
+                           'most mods change or disable a thing instead.', 'edid': edid, 'placed': placed, 'users': users}
+    have['_deleted'] = True
+    S.ED.apply('Delete %s' % edid, {'%' + key: have})
     return {'edits': S.ED.summary()}
 
 

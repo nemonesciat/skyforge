@@ -1277,3 +1277,7 @@ table.ver td.win{font-weight:600}
 /* Picking (picking.js): one kind a row */
 .pkd-row{display:flex;align-items:center;gap:8px;padding:3px 0;cursor:pointer}
 .pkd-row input{margin:0}
+
+.rp-deleted{display:flex;align-items:center;gap:7px;margin:0 0 6px;padding:5px 8px;border:1px solid var(--red,#c0564a);border-radius:5px;color:var(--red,#e07a6e);font-size:12px}
+.rp-deleted span{flex:1}
+.rp-deleted button{height:22px;padding:0 8px;font-size:12px}

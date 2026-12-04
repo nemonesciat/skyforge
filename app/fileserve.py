@@ -186,7 +186,7 @@ def changes_list():
         else:
             f = S.GD.from_key(key)
             add('Changed records', {'key': k, 'label': S.GD.edid(f) or S._rec_name(f) or key,
-                                    'sub': '%s · %s' % (S.GD.forms[f][1].tag, 'voice' if espwrite.voice_only(e) else
+                                    'sub': '%s · %s' % (S.GD.forms[f][1].tag, 'deleted' if e.get('_deleted') else 'voice' if espwrite.voice_only(e) else
                                                         ', '.join(sorted(p for p in e if not p.startswith('_')))[:80]),
                                     'go': {'kind': 'record', 'key': key}})
     for k, e in S.ED.refs.items():

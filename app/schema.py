@@ -4142,3 +4142,41 @@ SHOW['RACE'] += [
 ]
 SHOW['NPC_'] += [('ATKD', 'Attacks', 'custom', _attacks_decode('NPC_'), _attacks_apply('NPC_'))]
 ONE_EACH_IN.add(('RACE', 'QNAM'))
+
+
+# ---------- a race's biped object names (CK parity, 4 Dec 2026: the Race window's Biped Object Names): 32 NAME fields
+# after LNAM, one a body slot 30..61 in order (all 204 of the game's races have 32; most are empty, the human races'
+# slot 32 says BODY). Paths NAME.0 .. NAME.31.
+BIPED_SLOTS = {30: 'Head', 31: 'Hair', 32: 'Body', 33: 'Hands', 34: 'Forearms', 35: 'Amulet', 36: 'Ring', 37: 'Feet',
+               38: 'Calves', 39: 'Shield', 40: 'Tail', 41: 'Long hair', 42: 'Circlet', 43: 'Ears',
+               50: 'Decapitated head', 51: 'Decapitation', 61: 'FX01'}
+
+
+def _biped_names_at(fields):
+    stop = next((n for n, (t, _b) in enumerate(fields) if t == 'NAM1'), None)
+    return [n for n, (t, _b) in enumerate(fields) if t == 'NAME' and stop is not None and n > stop]
+
+
+def _biped_names_decode(fields, key_of, name_of, text_of):
+    out = []
+    for k, n in enumerate(_biped_names_at(fields)[:32]):
+        slot = 30 + k
+        out.append({'path': 'NAME.%d' % k, 'label': 'Slot %d%s' % (slot, ' (%s)' % BIPED_SLOTS[slot] if slot in BIPED_SLOTS else ''),
+                    'kind': 'text', 'value': fields[n][1].split(b'\0', 1)[0].decode('cp1252', 'replace')})
+    return out
+
+
+def _biped_names_apply(fields, path, value, fid_of, text_bytes):
+    k = path.partition('.')[2]
+    at = _biped_names_at(fields)
+    if not k.isdigit() or int(k) >= len(at):
+        raise ValueError('This race has no biped object name %s.' % k)
+    fields = list(fields)
+    n = at[int(k)]
+    nb = str(value or '').encode('cp1252', 'replace') + b'\0'
+    if fields[n][1].split(b'\0', 1)[0] != nb[:-1]:
+        fields[n] = ('NAME', nb)
+    return fields
+
+
+SHOW['RACE'].append(('NAME', 'Biped object names', 'custom', _biped_names_decode, _biped_names_apply))

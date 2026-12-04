@@ -1078,3 +1078,21 @@ def test_spell_menu_display_goes_in_place():
     out = schema.apply('SPEL', sp, {'MDOB': '0001ABCD'}, lambda k: int(k, 16) if k else 0, lambda t: t.encode('cp1252') + bytes(1))
     tags = [t for t, _b in out]
     assert tags.index('MDOB') == tags.index('FULL') + 1 and tags.index('ETYP') == tags.index('MDOB') + 1, tags[:8]
+
+
+def test_race_biped_object_names():
+    """A race's 32 biped object names read as slots 30..61; one renamed changes only that NAME."""
+    import schema
+    import tes4
+    g = _game()
+    p = tes4.PluginFile(os.path.join(g.data_dir, 'Skyrim.esm'))
+    try:
+        race = next(list(tes4.iter_subrecords(p.data(rec))) for rec, _grp in p.walk() if rec.tag == 'RACE')
+    finally:
+        p.close()
+    shown = [x for x in schema.decode('RACE', race, lambda v: '', lambda v: '%08X' % v, lambda t, b: tes4.zstr(b))
+             if x['path'].startswith('NAME.')]
+    assert len(shown) == 32 and shown[0]['label'].startswith('Slot 30') and shown[2]['value'] == 'BODY'
+    out = schema.apply('RACE', race, {'NAME.13': 'EARS'}, lambda k: int(k, 16) if k else 0, lambda t: t.encode('cp1252') + bytes(1))
+    diff = [(a, b) for a, b in zip(out, race) if a != b]
+    assert len(out) == len(race) and diff == [(('NAME', b'EARS' + bytes(1)), race[[n for n, (t, _b) in enumerate(race) if t == 'NAME'][13]])]

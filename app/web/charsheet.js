@@ -23,6 +23,7 @@ SHEETS.RACE = [
   ['head', 'Head', 'eye', ['NAM0']],
   ['anims', 'Animations', 'play', null],
   ['attacks', 'Attacks', 'turn', ['ATKD']],
+  ['biped', 'Biped slots', 'person', ['NAME']],
   ['keywords', 'Keywords', 'record', ['KWDA']],
 ];
 SHEETS.PERK = [

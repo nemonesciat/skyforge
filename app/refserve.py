@@ -253,6 +253,9 @@ def ref_props_set(body):
         if not S._ref_type(k):
             raise ValueError('%s isn\'t a placed reference.' % k)
     body = dict(body, set=dict(body['set']))
+    rep = body['set'].pop('edid_replace', None)
+    if rep is not None:
+        return _edids_replace(keys, rep)
     one = body['set'].pop('rflag', None)        # ({bit, on}: one header flag, each thing's other bits kept)
     if one is not None:
         bit = int(one['bit'])
@@ -322,6 +325,49 @@ def _check_ref_edid(v, keys):
             if k != keys[0] and isinstance(st, dict) and ((st.get('props') or {}).get('edid') or '').lower() == v.lower():
                 raise ValueError('%s is already another placed thing\'s editor ID.' % v)
     return v
+
+
+def _edids_replace(keys, rep):
+    """The Reference Batch Action's Replace Editor IDs: in each selected thing's editor ID, find -> with (as typed,
+    case kept); things without the text are left. Every new name checked as one typed by hand, and against each
+    other; one Undo."""
+    find, to = str(rep.get('find') or ''), str(rep.get('with') or '')
+    if not find:
+        raise ValueError('Type the part of the editor IDs to replace.')
+    cur = {}
+    for k in keys:
+        props = S._ref_state(k).get('props') or {}
+        cur[k] = props['edid'] if 'edid' in props else (S._props_of(k) or {}).get('edid')
+    new = {k: e.replace(find, to) for k, e in cur.items() if e and find in e}
+    if not new:
+        raise ValueError('None of the selected things has %s in its editor ID.' % find)
+    seen = {}
+    for k, v in new.items():
+        if v and v.lower() in seen:
+            raise ValueError('Two of them would both be %s.' % v)
+        if v:
+            seen[v.lower()] = k
+    # (names the changing things give up may be taken by each other; the unchanged selected keep theirs)
+    old_names = {cur[k].lower() for k in new}
+    for k, e in cur.items():
+        if k not in new and e and e.lower() in seen:
+            raise ValueError("%s is already another placed thing's editor ID." % e)
+    changes = {}
+    for k, v in new.items():
+        if v:
+            if not re.fullmatch(r'[A-Za-z0-9_]+', v):
+                raise ValueError('%s: an editor ID is letters, digits and _ only.' % v)
+            if v.lower() not in old_names:
+                if S._edid_taken(v):
+                    raise ValueError('%s is already another form\'s editor ID.' % v)
+                for store in (S.ED.refs, S.ED.new):
+                    for k2, st in store.items():
+                        if k2 not in new and isinstance(st, dict) and ((st.get('props') or {}).get('edid') or '').lower() == v.lower():
+                            raise ValueError('%s is already another placed thing\'s editor ID.' % v)
+        st = S._ref_state(k)
+        changes[k] = dict(st, props=dict(st.get('props') or {}, edid=v or None))
+    S.ED.apply('Editor IDs: %s to %s (%d thing%s)' % (find, to or 'nothing', len(changes), '' if len(changes) == 1 else 's'), changes)
+    return {'edits': S.ED.summary(), 'props': S.ref_props(keys[0]), 'skipped': len(keys) - len(changes)}
 
 
 def _props_raw_has(key, tag):

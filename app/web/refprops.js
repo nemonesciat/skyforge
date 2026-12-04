@@ -56,6 +56,7 @@ function rfpHtml(d, n){
   const fid = (act, k, title, ref) => `<div class="rp-fid">${rfpLink(k, N)}` +
     rfpBtn(act, ref ? 'focus' : 'search', ref ? 'Pick: click it in the Render Window' : title) + (k ? rfpBtn(act + '-x', 'x', 'Clear') : '') + '</div>';
   let h = '';
+  if ((n || 1) > 1) h += row('Editor IDs', `<div class="rfp-rep"><input data-k="find" placeholder="find" spellcheck="false" title="Text to find in each selected thing's editor ID"><input data-k="with" placeholder="replace with" spellcheck="false" title="What it becomes (empty: taken out)"><button data-act="edidrep" title="Replace it in the editor IDs of all ${n} selected (the Creation Kit's Batch Action › Replace Editor IDs): one Undo">Replace</button></div>`);
   if ((n || 1) === 1) h += row('Editor ID', `<input data-act="edid" value="${esc(v.edid || '')}" placeholder="none" spellcheck="false" title="The name scripts' properties, the console (prid) and other tools find this placed thing by: letters, digits and _ (the Creation Kit's Reference window). Empty = none">`);
   h += row('Flags', `<div class="rp-flags">` + chk('persistent', v.persistent, 'Persistent', 'Always loaded: scripts and quests can find it anywhere') +
     chk('disabled', v.disabled, 'Initially disabled') +
@@ -158,7 +159,7 @@ function rfpWire(el, key, d){
       const set = async (name, value, again) => {
         let r;
         try { r = await send('/api/refprops', {keys, set: {[name]: value}}); } catch (e) { if (el.isConnected) rfpDraw(el, key); return; }   // (refused: the card shows what's really set)
-        if (r && r.skipped) toast(r.skipped + ' of the selected aren’t the kind that has that flag: left as they were');
+        if (r && r.skipped) toast(r.skipped + (name === 'edid_replace' ? ' of the selected don’t have that in their editor ID' : ' of the selected aren’t the kind that has that flag') + ': left as they were');
         if (again && again.some(k => W.byKey.has(k))) select(again); else if (el.isConnected) rfpDraw(el, key);
       };
       // (a reference picked in the Render Window: the selection goes back to what it was, which shows the card again)
@@ -201,6 +202,11 @@ function rfpWire(el, key, d){
         case 'ptadd': { const k = await pickRec(c, ['DIAL'], 'Topic said at the patrol point'); if (k) set('patrol', Object.assign({}, v.patrol, {topics: v.patrol.topics.concat([{type: 0, topic: k}])})); return; }
         case 'ptrm': return set('patrol', Object.assign({}, v.patrol, {topics: v.patrol.topics.filter((_x, n) => n !== j)}));
         case 'edid': return set('edid', c.value.trim());
+        case 'edidrep': {
+          const box = c.closest('.rfp-rep'), find = box.querySelector('[data-k=find]').value, to = box.querySelector('[data-k=with]').value;
+          if (!find) return toast('Type the part of the editor IDs to find');
+          return set('edid_replace', {find, with: to});
+        }
         case 'count': return set('count', num(c, true));
         case 'health': case 'charge': case 'radius': return set(act, num(c));
         case 'levelmod': return set('levelmod', c.value === '' ? null : +c.value);
@@ -264,7 +270,8 @@ addEventListener('keydown', e => {
     return E;
   };
   const css = document.createElement('style');
-  css.textContent = '.rp.rfp-flash{outline:2px solid var(--gold);outline-offset:4px;transition:outline-color .8s}';
+  css.textContent = '.rp.rfp-flash{outline:2px solid var(--gold);outline-offset:4px;transition:outline-color .8s}' +
+    '.rfp-rep{display:flex;gap:4px;min-width:0}.rfp-rep input{flex:1;min-width:0}';
   document.head.appendChild(css);
 }
 

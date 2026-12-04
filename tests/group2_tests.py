@@ -1135,3 +1135,25 @@ def test_placed_thing_editor_id():
     assert len(got) == 1 and got[0][0] == ('EDID', b'SkyforgeTestRefA' + bytes(1)), got[0][:2]
     server.ref_props_set({'key': k, 'set': {'edid': ''}})
     assert not server.ref_props(k)['props']['edid']
+
+
+def test_batch_replace_editor_ids():
+    """The Batch Action's Replace Editor IDs: the selected things' editor IDs with the text replaced, one Undo; things
+    without it left (counted); a result another form has, or two alike, refused with nothing changed."""
+    server, g, out = _server()
+    refs = [g.key(f) for f in sorted(g.forms) if g.forms[f][1].tag == 'REFR' and g.forms[f][0] == 0][:3000]
+    free = [x for x in refs if not server._props_of(x).get('edid')][:3]
+    a, b, c = free
+    server.ref_props_set({'key': a, 'set': {'edid': 'SFTestA_Old'}})
+    server.ref_props_set({'key': b, 'set': {'edid': 'SFTestB_Old'}})
+    r = server.ref_props_set({'keys': [a, b, c], 'set': {'edid_replace': {'find': '_Old', 'with': '_New'}}})
+    assert r['skipped'] == 1
+    assert server.ref_props(a)['props']['edid'] == 'SFTestA_New' and server.ref_props(b)['props']['edid'] == 'SFTestB_New'
+    assert server.ED.summary()['undo'].startswith('Editor IDs')
+    for rep in ({'find': 'SFTestA_New', 'with': 'IronSword'}, {'find': 'A_', 'with': 'B_'}):
+        try:
+            server.ref_props_set({'keys': [a, b], 'set': {'edid_replace': rep}})
+            raise AssertionError('took %r' % rep)
+        except ValueError:
+            pass
+    assert server.ref_props(a)['props']['edid'] == 'SFTestA_New'

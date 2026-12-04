@@ -32,13 +32,38 @@ COMMON = [r'C:\Modding\MO2', r'C:\MO2', r'C:\Mod Organizer 2', r'C:\ModOrganizer
 PLUGIN_EXT = ('.esp', '.esm', '.esl')
 
 
-def under_mo2():
-    """Did MO2 start this program? Then its virtual folder is in this process already: Data shows the mods."""
+def in_wine():
+    """Running the Windows build under Wine (or Proton): ntdll has Wine's own export."""
     try:
         import ctypes
-        get = ctypes.windll.kernel32.GetModuleHandleW
-        get.restype = ctypes.c_void_p
-        return bool(get('usvfs_x64.dll') or get('usvfs_x86.dll'))
+        return hasattr(ctypes.windll.ntdll, 'wine_get_version')
+    except (AttributeError, OSError):
+        return False
+
+
+def under_mo2():
+    """Did MO2 start this program? Then its virtual folder is in this process already: Data shows the mods.
+    Never under Wine (4 Dec 2026, a Linux tester running the Windows build: Skyforge said "Started from Mod Organizer
+    2", locked every Data folders control and the Path box, and loaded only the base game; MO2's usvfs doesn't run
+    under Wine anyway). On Windows the library must really be loaded from a file of that name."""
+    if in_wine():
+        return False
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.GetModuleHandleW.restype = ctypes.c_void_p
+        k.GetModuleHandleW.argtypes = [ctypes.c_wchar_p]
+        k.GetModuleFileNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32]
+        for name in ('usvfs_x64.dll', 'usvfs_x86.dll'):
+            h = k.GetModuleHandleW(name)
+            if not h:
+                continue
+            buf = ctypes.create_unicode_buffer(1024)
+            n = k.GetModuleFileNameW(h, buf, 1024)
+            path = buf.value[:n] if n else ''
+            if path and os.path.basename(path).lower() == name and os.path.isfile(path):
+                return True
+        return False
     except (AttributeError, OSError):
         return False
 

@@ -403,3 +403,17 @@ def test_learners_check_memory_first():
                townserve.learn_start):
         body = inspect.getsource(fn)
         assert 0 <= body.find('need_memory') < body.find('Popen') if 'Popen' in body else 'need_memory' in body, fn.__qualname__
+
+
+def test_compat_not_under_mo2_in_wine():
+    """Under Wine (the Windows build on Linux) Skyforge is never 'started from Mod Organizer 2': a Linux tester's
+    Data dialog said so, locked every Data folders control and the Path box, and loaded only the base game
+    (4 Dec 2026). Here, outside MO2, it isn't either."""
+    import mo2
+    assert mo2.under_mo2() is False
+    real = mo2.in_wine
+    try:
+        mo2.in_wine = lambda: True
+        assert mo2.under_mo2() is False
+    finally:
+        mo2.in_wine = real

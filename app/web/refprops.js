@@ -91,6 +91,11 @@ function rfpHtml(d, n){
   h += row('Location ref type', `<div class="rp-chips">` + v.loctypes.map((k, j) => `<span class="chip">${rfpLink(k, N)}${rfpBtn('trm', 'x', 'Take it out', `data-j="${j}"`)}</span>`).join('') +
     rfpBtn('tadd', 'plus', 'Add one: search for it') + '</div>', 'long');
   h += row('Encounter zone', fid('zone', v.zone, 'Choose an encounter zone'));
+  // (the CK's Emittance (gives off a light's or region's light), Multibound and Attach Ref: shown when set, or for the
+  // kinds that use them; each a link like the enable parent)
+  if (['LIGH', 'STAT', 'MSTT'].includes(bt) || v.emittance) h += row('Emittance', fid('emit', v.emittance, 'Choose a light or region whose light it gives off'));
+  if (v.multibound || ['STAT', 'MSTT', 'SCOL'].includes(bt)) h += row('Multibound', fid('multi', v.multibound, '', true));
+  if (v.attach) h += row('Attach ref', fid('attach', v.attach, '', true));
   if (RFP_ITEMS.includes(bt) || v.count !== null) h += row('Count', `<input type="number" step="1" min="1" data-act="count" value="${rfpNum(v.count)}" placeholder="1">`);
   if (['WEAP', 'ARMO'].includes(bt) || v.health !== null) h += row('Health', `<input type="number" step="any" data-act="health" value="${rfpNum(v.health)}" placeholder="the base's" title="The CK's Health (XHLP)">`);
   if (bt === 'WEAP' || v.charge !== null) h += row('Charge', `<input type="number" step="any" data-act="charge" value="${rfpNum(v.charge)}" placeholder="full" title="An enchanted weapon's charge">`);
@@ -169,6 +174,12 @@ function rfpWire(el, key, d){
         case 'trm': return set('loctypes', v.loctypes.filter((_x, n) => n !== j));
         case 'zone': { const k = await pickRec(c, ['ECZN'], 'Encounter zone'); if (k) set('zone', k); return; }
         case 'zone-x': return set('zone', null);
+        case 'emit': { const k = await pickRec(c, ['LIGH', 'REGN'], 'Emittance'); if (k) set('emittance', k); return; }
+        case 'emit-x': return set('emittance', null);
+        case 'multi': return viaRef('Multibound', (r, k) => set('multibound', r, k));
+        case 'multi-x': return set('multibound', null);
+        case 'attach': return viaRef('Attach reference', (r, k) => set('attach', r, k));
+        case 'attach-x': return set('attach', null);
         case 'count': return set('count', num(c, true));
         case 'health': case 'charge': case 'radius': return set(act, num(c));
         case 'levelmod': return set('levelmod', c.value === '' ? null : +c.value);

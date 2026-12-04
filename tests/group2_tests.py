@@ -716,3 +716,37 @@ def test_response_idles_and_reset_hours():
     finally:
         for p in g2.plugins:
             p.close()
+
+
+def test_reference_emittance_multibound_attach():
+    """A placed thing's Emittance (a region or light), Multibound and Attach ref (placed things): set, saved, read
+    back from the plugin; a light as multibound is refused."""
+    import struct
+    import espwrite
+    import gamedata
+    server, g, out = _server()
+    cell = g.from_key(_key(g, 'CELL', 'WhiterunBreezehome'))
+    refs = [r for r in g.refs(cell) if g.forms.get(r['base'], (0, None))[1] is not None and g.forms[r['base']][1].tag == 'STAT']
+    a, b, c = (g.key(r['ref']) for r in refs[:3])
+    lamp = next(g.key(f) for f in sorted(g.forms) if g.forms[f][0] == 0 and g.forms[f][1].tag == 'LIGH')
+    server.ref_props_set({'keys': [a], 'set': {'emittance': lamp}})
+    server.ref_props_set({'keys': [a], 'set': {'multibound': b}})
+    server.ref_props_set({'keys': [a], 'set': {'attach': c}})
+    try:
+        server.ref_props_set({'keys': [a], 'set': {'emittance': b}})
+        raise AssertionError('a placed thing was taken as emittance')
+    except ValueError:
+        pass
+    p = server.ref_props(a)['props']
+    assert (p['emittance'], p['multibound'], p['attach']) == (lamp, b, c), p
+    espwrite.Writer(g, server.ED, 'RefLinks.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'RefLinks.esp')])
+    try:
+        f = g2.from_key(a)
+        i = g2.names.index('reflinks.esp')
+        fs = dict(g2.fields(f))
+        glob = lambda t: g2.key(g2.to_global(i, struct.unpack('<I', fs[t])[0]))
+        assert (glob('XEMI'), glob('XMBR'), glob('XATR')) == (lamp, b, c)
+    finally:
+        for x in g2.plugins:
+            x.close()

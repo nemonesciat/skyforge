@@ -103,11 +103,14 @@ TAGS = {
     'charge': ('XCHG',), 'levelmod': ('XLCM',), 'radius': ('XRDS',), 'light': ('XLIG',),
     'marker': ('XMRK', 'FNAM', 'FULL', 'TNAM'), 'sandbox': ('XIS2',), 'persistent': (), 'disabled': (),
     'opendefault': ('ONAM',), 'rflags': (),
+    # (CK parity, 4 Dec 2026: the Reference window's Emittance (a light or region whose light it gives off), its
+    # Multibound (the multibound reference it belongs to) and Attach Ref)
+    'emittance': ('XEMI',), 'multibound': ('XMBR',), 'attach': ('XATR',),
 }
 NAMES = list(TAGS)
 # what each takes, for checking what the page sends: the record types a key must be
 KINDS = {'owner': ('FACT', 'NPC_'), 'lock': ('KEYM',), 'linked.keyword': ('KYWD',), 'loctypes': ('LCRT',),
-         'zone': ('ECZN',)}
+         'zone': ('ECZN',), 'emittance': ('LIGH', 'REGN')}
 
 
 def _u32(b, o=0):
@@ -148,6 +151,9 @@ def decode(subs, key_of, flags, text_of=None):
     out['loctypes'] = [k(_u32(b, o)) for b in f.get('XLRT', []) for o in range(0, len(b) - 3, 4)]
     ez = one('XEZN')
     out['zone'] = k(_u32(ez)) if ez and len(ez) >= 4 else None
+    for name, tag in (('emittance', 'XEMI'), ('multibound', 'XMBR'), ('attach', 'XATR')):
+        b = one(tag)
+        out[name] = k(_u32(b)) if b and len(b) >= 4 else None
     for name, tag, fl in (('count', 'XCNT', False), ('health', 'XHLP', True), ('charge', 'XCHG', True),
                           ('levelmod', 'XLCM', False), ('radius', 'XRDS', True)):
         b = one(tag)
@@ -180,7 +186,7 @@ def keys_in(props):
     for x in (props.get('activate') or {}).get('refs', []):
         out.append(x.get('ref'))
     out += props.get('loctypes') or []
-    out.append(props.get('zone'))
+    out += [props.get('zone'), props.get('emittance'), props.get('multibound'), props.get('attach')]
     return [x for x in out if x]
 
 
@@ -191,6 +197,7 @@ def refs_in(props):
     out = [(props.get('parent') or {}).get('ref')]
     out += [x.get('ref') for x in props.get('linked') or []]
     out += [x.get('ref') for x in (props.get('activate') or {}).get('refs', [])]
+    out += [props.get('multibound'), props.get('attach')]
     return [x for x in out if x]
 
 
@@ -233,6 +240,8 @@ def encode(name, v, old, fid, text):
         return [('XLRT', b''.join(struct.pack('<I', fid(x)) for x in v if x))]
     if name == 'zone':
         return [('XEZN', struct.pack('<I', fid(v)))]
+    if name in ('emittance', 'multibound', 'attach'):
+        return [(TAGS[name][0], struct.pack('<I', fid(v)))]
     if name in ('count', 'levelmod'):
         return [(TAGS[name][0], struct.pack('<i', int(v)))]
     if name in ('health', 'charge', 'radius'):

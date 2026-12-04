@@ -202,6 +202,12 @@ def _check_prop(name, v, keys):
         return [rec(x, ('LCRT',), 'A location ref type') for x in v if x]
     if name == 'zone':
         return rec(v, ('ECZN',), 'An encounter zone')
+    if name == 'emittance':
+        return rec(v, ('LIGH', 'REGN'), 'Emittance')
+    if name == 'multibound':
+        return ref(v, 'Multibound')
+    if name == 'attach':
+        return ref(v, 'Attach reference')
     if name == 'count':
         n = num(v, int)
         if n is not None and not 1 <= n <= 0x7FFFFFFF:
@@ -268,7 +274,8 @@ def ref_props_set(body):
                                   'persistent': 'Persistent', 'disabled': 'Initially disabled', 'count': 'Count',
                                   'health': 'Health', 'charge': 'Charge', 'levelmod': 'Level modifier', 'radius': 'Light radius',
                                   'light': 'Light fade', 'marker': 'Map marker', 'sandbox': 'Ignored by sandbox',
-                                  'opendefault': 'Open by default'}.get(first, 'Properties')
+                                  'opendefault': 'Open by default', 'emittance': 'Emittance', 'multibound': 'Multibound',
+                                  'attach': 'Attach reference'}.get(first, 'Properties')
     if first == 'rflags' and one is not None:
         bt = S._ref_base(keys[0])[1]
         names = {b: n for b, n, _t in refprops.flag_list('NPC_' if S._ref_type(keys[0]) == 'ACHR' else bt)}

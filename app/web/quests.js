@@ -134,6 +134,13 @@ const FILL_LABEL = Object.fromEntries(FILL_REF.concat(FILL_LOC));
 // (the Creation Kit's alias keys, on the aliases selected (else the open ones): Ctrl+Shift+R Allow reserved, D Allow
 // disabled, O Optional, each toggled on all of them together (off when every one has it), one Undo. From the CK wiki's
 // Quest Alias Tab (an older revision of it). Heard while the mouse is over the list.)
+// (an alias's override package lists, as the CK's alias window: each a form list of packages used instead of the
+// person's own in that situation)
+const ALIAS_OVERRIDES = [
+  ['spor', 'Spectator packages', 'Packages it runs while watching a fight or a crime instead of its own (SPOR)'],
+  ['ocor', 'Observe corpse packages', 'Packages it runs on finding a body instead of its own (OCOR)'],
+  ['gwor', 'Guard warn packages', 'Packages it runs when a guard warns it instead of its own (GWOR)'],
+  ['ecor', 'Combat packages', 'Packages it runs in combat instead of its own (ECOR; the game sets these on 296 aliases)']];
 const ALIAS_KEYS = {r: [0x200, 'Allow reserved'], d: [0x80, 'Allow disabled'], o: [0x2, 'Optional']};
 RP_KINDS.aliases = (el, f, r, send) => {
   if (!el._akeys){
@@ -197,7 +204,9 @@ RP_KINDS.aliases = (el, f, r, send) => {
           `<div class="rp-cl"><em>Inventory</em><span class="rp-chips">${a.items.map((it, j) => `<span class="chip"><a data-go="${esc(it.item[0])}">${esc(it.item[1] || it.item[0])}</a>` +
             `<input type="number" data-af="count" data-j="${j}" value="${it.count}" title="How many"><button class="ib" data-act="rm-items" data-j="${j}">${icon('x')}</button></span>`).join('')}` +
             `<button class="ib" data-act="add-items" title="Add the record picked in the Object Window">${icon('plus')}</button></span></div>` +
-          `<div class="rp-cl"><em>Display name</em>${link(a.display, 'display', false, 'nodisplay')}</div>`) : '') + '</div>';
+          `<div class="rp-cl"><em>Display name</em>${link(a.display, 'display', false, 'nodisplay')}</div>` +
+          `<div class="rp-cl" title="Voice types it must have (a form list or one voice type): the CK's Voice Types on the alias"><em>Voice types</em>${link(a.voice, 'ov-voice', false, 'noov-voice')}</div>` +
+          ALIAS_OVERRIDES.map(([k, l, tip]) => `<div class="rp-cl" title="${esc(tip)}"><em>${esc(l)}</em>${link(a[k], 'ov-' + k, false, 'noov-' + k)}</div>`).join('')) : '') + '</div>';
   }).join('') + `<div class="rp-cl"><button class="rp-add" data-act="addref">${icon('plus')} Reference alias</button><button class="rp-add" data-act="addloc">${icon('plus')} Location alias</button></div>`;
   for (const a of el.querySelectorAll('[data-go]')) a.onclick = e => { e.stopPropagation(); showRecord(a.dataset.go); };
   const idx = x => { const a = x.closest('[data-ai]'); return a ? +a.dataset.ai : -1; };
@@ -260,6 +269,8 @@ RP_KINDS.aliases = (el, f, r, send) => {
     if (act === 'quest') return pickInto(x => { a.f.quest = x; }, 'quest');
     if (act === 'display') return pickInto(x => { a.display = x; }, 'display name');
     if (act === 'nodisplay'){ a.display = ''; return save(v, (a.name || 'Alias') + ': display name'); }
+    if (act.startsWith('ov-')){ const k = act.slice(3); return pickInto(x => { a[k] = x; }, k === 'voice' ? 'voice types' : 'override packages'); }
+    if (act.startsWith('noov-')){ a[act.slice(5)] = ''; return save(v, (a.name || 'Alias') + ': ' + (act === 'noov-voice' ? 'voice types' : 'override packages')); }
     const m = act.match(/^(add|rm)-(\w+)$/);
     if (m){
       const list = m[2];

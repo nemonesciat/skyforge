@@ -1029,3 +1029,35 @@ def test_race_attacks_and_quest_event_saved():
     assert g2.key(g2.to_global(ai, struct.unpack_from('<I', atk[0], 8)[0])) == flames
     assert struct.unpack_from('<f', atk[-1], 0)[0] == 1.5 and atk[-1][12] == 2
     assert [b for t, b in recs['QUST'] if t == 'ENAM'] == [b'SCPT']
+
+
+def test_alias_override_packages():
+    """A reference alias given a combat override package list: ECOR lands in the game's order (after the inventory,
+    before ALDN / VTCK); taken away again, the alias is as it was; its voice types read."""
+    import schema
+    g = _game()
+    import tes4
+    p = tes4.PluginFile(os.path.join(g.data_dir, 'Skyrim.esm'))
+    try:
+        q = next(list(tes4.iter_subrecords(p.data(rec))) for rec, _grp in p.walk()
+                 if rec.tag == 'QUST' and any(t == 'ALST' for t, _b in tes4.iter_subrecords(p.data(rec))))
+    finally:
+        p.close()
+    text = lambda t, b: tes4.zstr(b)
+    fid = lambda k: int(k, 16) if k else 0
+    tb = lambda t: t.encode('cp1252') + bytes(1)
+    shown = {x['path']: x for x in schema.decode('QUST', q, lambda v: '', lambda v: '%08X' % v, text)}
+    rows = shown['ALST']['value']
+    j = next(n for n, a in enumerate(rows) if not a['location'])
+    assert 'ecor' in rows[j] and 'voice' in rows[j]
+    rows2 = [dict(a) for a in rows]
+    rows2[j]['ecor'] = ['0001ABCD', 'x']
+    out = schema.apply('QUST', q, {'ALST': rows2}, fid, tb)
+    tags = [t for t, _b in out]
+    k = tags.index('ECOR')
+    nxt = [t for t in tags[k + 1:] if t in ('ALDN', 'ALSP', 'ALFC', 'ALPC', 'VTCK', 'ALED')]
+    assert nxt and nxt[-1] == 'ALED' and 'CNTO' not in tags[k + 1:tags.index('ALED', k)]
+    assert [b for t, b in out if t == 'ECOR'] == [bytes.fromhex('CDAB0100')]
+    rows2[j]['ecor'] = ''
+    back = schema.apply('QUST', q, {'ALST': rows2}, fid, tb)
+    assert back == schema.apply('QUST', q, {'ALST': rows}, fid, tb) == q

@@ -2821,7 +2821,9 @@ def _alias_decode(a, n, key_of, name_of):
             'name': by.get('ALID', [b''])[0].rstrip(b'\0').decode('cp1252', 'replace'), 'flags': u32('FNAM'),
             'fill': fill, 'f': f, 'conds': conds, 'keywords': [form(v) for v in kw], 'items': items,
             'spells': fids('ALSP'), 'factions': fids('ALFC'), 'packages': fids('ALPC'),
-            'display': form(u32('ALDN'))}
+            'display': form(u32('ALDN')), 'voice': form(u32('VTCK')),
+            # (override package lists, the CK alias window's: spectator, observe corpse, guard warn, combat)
+            'spor': form(u32('SPOR')), 'ocor': form(u32('OCOR')), 'gwor': form(u32('GWOR')), 'ecor': form(u32('ECOR'))}
 
 
 def _alias_encode(row, old_aliases, fid_of):
@@ -2881,6 +2883,11 @@ def _alias_encode(row, old_aliases, fid_of):
             groups[t] = [(t, fid(x)) for x in row[k] if key(x)]
     if 'display' in row:
         groups['ALDN'] = [('ALDN', fid(row['display']))] if key(row['display']) else []
+    for t, k in (('SPOR', 'spor'), ('OCOR', 'ocor'), ('GWOR', 'gwor'), ('ECOR', 'ecor')):
+        if k in row:
+            groups[t] = [(t, fid(row[k]))] if key(row[k]) else []
+    if 'voice' in row and not row.get('location'):
+        groups['VTCK'] = [('VTCK', fid(row['voice']))]           # (none = 0, as the game's own reference aliases)
     if 'VTCK' not in groups and not row.get('location'):
         groups['VTCK'] = [('VTCK', b'\0\0\0\0')]                  # (every reference alias has one: none)
     groups['ALED'] = [('ALED', b'')]

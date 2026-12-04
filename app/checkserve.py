@@ -41,7 +41,8 @@ def _mine():
         if model is None:
             b = S.GD.fields(src).get('MODL')
             model = b.rstrip(b'\0').decode('cp1252', 'replace') if b else ''
-        out.append((key, fid, rtype, model, e.get('EDID') or S.GD.edid(src)))
+        own = fid is None or v is not None          # (a new record, or its model changed here: its bounds are the plugin's)
+        out.append((key, fid, rtype, model, e.get('EDID') or S.GD.edid(src), own))
         seen.add(key)
     act = (S.ACTIVE or '').lower()
     if act in S.GD.names:
@@ -54,7 +55,9 @@ def _mine():
                 continue
             b = S.GD.fields(fid).get('MODL')
             if b:
-                out.append((key, fid, rec.tag, b.rstrip(b'\0').decode('cp1252', 'replace'), S.GD.edid(fid)))
+                # (the plugin's own form, not an override of a master's (only one file has it): its bounds are its own)
+                own = fid not in S.GD.versions
+                out.append((key, fid, rec.tag, b.rstrip(b'\0').decode('cp1252', 'replace'), S.GD.edid(fid), own))
     return out
 
 
@@ -70,7 +73,7 @@ def _obnd(key, fid):
 def models_check(q=None):
     """{rows: [{key, edid, type, model, problems: [text], bounds: [6] when they differ}], checked}."""
     rows, n = [], 0
-    for key, fid, rtype, model, edid in _mine():
+    for key, fid, rtype, model, edid, own in _mine():
         if not model:
             continue
         n += 1
@@ -100,8 +103,12 @@ def models_check(q=None):
                         missing.append(tp)
         if missing:
             problems.append('texture%s not found: %s' % ('s' if len(missing) > 1 else '', ', '.join(missing[:3]) + (' …' if len(missing) > 3 else '')))
-        have = _obnd(key, fid)
-        want = assets.bounds(data)
+        # (bounds only where the plugin made them: measured over 769 of the game's own, 17% are far from their mesh's
+        # on purpose: all zero (ore veins), the whole range, effect meshes' big boxes)
+        have = _obnd(key, fid) if own and 'effects' not in model.lower() else None
+        if have is not None and (not any(have) or have == [-32768, -32768, -32768, 32767, 32767, 32767]):
+            have = None
+        want = assets.bounds(data) if have is not None else None
         if have is not None and any(abs(a - b) > BOUND_SLACK for a, b in zip(have, want)):
             problems.append('bounds %s, the mesh %s' % (have, want))
             fix = want

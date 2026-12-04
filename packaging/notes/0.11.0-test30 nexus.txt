@@ -1,0 +1,18 @@
+[b]Skyforge 0.11.0-test30[/b]
+
+[b]Fixed[/b]
+[list]
+[*]Changes panel: several rows selected also select those things in the Render Window, to move or change them together; the list no longer redraws under the mouse.
+[*]File › Quit Skyforge (Ctrl+Q) closes Skyforge from the page (the way to quit on Linux).
+[*]Quitting when started from Mod Organizer 2 no longer waits for MO2 to close.
+[*]Opening a place outside no longer leaves the camera inside a house; Open a place keeps what you type straight away.
+[*]Dialogue views no longer opens a quest picker by itself.
+[/list]
+
+[b]New[/b]
+[list]
+[*]Preferences › Handles: the size of the move, turn and scale handles.
+[*]Show hidden things shows its key, Shift+H.
+[/list]
+
+Keep backups of plugins you care about.

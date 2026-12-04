@@ -278,7 +278,7 @@ async function navEdit(op, extra, cell){
   const r = await post('/api/navmesh/edit', Object.assign({cell, op, tris: [...NAV.sel]}, extra || {}));
   if (r.error) return fail(r.error);
   if (r.edits) showEdits(r.edits);
-  navPut(cell, [r.navmesh]);
+  navPut(cell, r.navmeshes || [r.navmesh]);
   if (op === 'delete') navSelect([], null); else { navHighlight(); navCard(); }
   toast(r.label.replace(/^Navmesh: /, 'Navmesh: '), 'ok');
 }

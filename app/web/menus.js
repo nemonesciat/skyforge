@@ -29,7 +29,7 @@ const MENU_PLAN = [
     'New interior…', 'New worldspace…', 'Door to…', null, 'Focus on the selection', "Drop to what's below", null,
     'Play here', 'Play', 'Play here options…']],
   ['NavMesh', ['Generate navmesh', 'Generate navmesh, this cell', null, 'Edit navmesh', 'Select triangle by number…', 'Select joined triangles', 'Select the other triangles', null,
-    'Find cover edges', 'Clear cover edges', null, 'Pathing test', 'Pathing test kind…', 'Check navmesh', null, 'Hide this navmesh', 'Show every navmesh', null, 'Finalize cell navmeshes', 'Remove cell navmesh…']],
+    'Find cover edges', 'Clear cover edges', null, 'Pathing test', 'Pathing test kind…', 'Check navmesh', null, 'Hide this navmesh', 'Show every navmesh', null, 'Finalize cell navmeshes', 'Move selection to separate navmesh', 'Remove cell navmesh…']],
   ['Character', ['Skills and perks…', null, 'Dialogue library…', 'Dialogue views', 'Story Manager', 'Quest aliases…', null,
     'List neutral emotion dialogue…', 'Quest voice asset totals…', 'Quest voice assets…', 'Export quest dialogue…', 'Export relationship data…', 'Export scene scripts…', null,
     'Populate…', 'Face…', 'Update NPC body tint colours', 'Merchant…']],

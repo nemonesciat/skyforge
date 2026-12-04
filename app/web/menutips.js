@@ -171,6 +171,7 @@ const MENU_TIPS = {
   'Scene graph…': "The selected thing's model block by block: nodes, shapes with their points and triangles, shaders and their textures, collision (the Creation Kit's Show Scene Graph). Read only.",
   'Select joined triangles': "From the picked navmesh triangles, every triangle joined to them (the Creation Kit's flood fill).",
   'Select the other triangles': "Every navmesh triangle of the cell not joined to the picked ones: islands and stray pieces (the Creation Kit's inverse flood fill).",
+  'Move selection to separate navmesh': "The picked navmesh triangles become a navmesh of their own in the cell (the Creation Kit's Move Selection To Separate NavMesh); Save writes each as its own record, joined to the rest along the cut. One Undo.",
   'Finalize cell navmeshes': "Ties each door that leads somewhere to the navmesh triangle under its teleport marker (where people come out here), lets go of door triangles of doors gone, and lists doors whose marker has no navmesh by it (the Creation Kit's Finalize Cell NavMeshes; one Undo, only when something changes). Links to the navmeshes round it are made at Save.",
   'Remove cell navmesh…':'The navmesh of the cell under the camera taken away (asked first; one Undo). The game\'s is replaced by one sunk out of the way, since deleting it would break what points at it.',
   'Select triangle by number…': 'Picks a navmesh triangle by its number (as Check navmesh and the Creation Kit number them) and flies to it.',

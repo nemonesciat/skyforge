@@ -176,7 +176,7 @@ navserve.bind(sys.modules[__name__])
 from navserve import (  # noqa: E402,F401
     navmesh_view, navmesh_check, _nav_decoded, NAV_SOLID, _rot, _nav_water_inside, _nav_input, _nav_where, _nav_input_out, _nav_persistent_doors,
     _mesh_tris, _nav_game, _nav_neighbour, _nav_seams, _nav_one, _nav_view, NAV_PREVIEW, _ed_token, navmesh_generate,
-    NAV_FLAGS, _nav_take, nav_follow_ground, navmesh_edit, _nav_grid, _nav_remove, _nav_import, _bounds_tris, NAV_FILTER, NAV_BOX, NAV_GROUND, navmesh_finalize, _door_tel, _door_arrival)
+    NAV_FLAGS, _nav_take, nav_follow_ground, navmesh_edit, _nav_grid, _nav_remove, _nav_import, _bounds_tris, NAV_FILTER, NAV_BOX, NAV_GROUND, navmesh_finalize, _door_tel, _door_arrival, _nav_views, _nav_piece)
 views.bind(sys.modules[__name__])          # (views.py: dialogue views, region objects, previews)
 import landserve  # noqa: E402
 landserve.bind(sys.modules[__name__])      # (landserve.py: land generation and shaping)

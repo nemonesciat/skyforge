@@ -216,8 +216,9 @@ def changes_list():
                        'go': {'kind': 'place', 'key': k[1:]}})
     for k, e in S.ED.nav.items():
         add('Navmesh', {'key': k, 'label': S._cell_label(k[1:]) or k[1:],
-                        'sub': '%s, %d triangles%s' % (e.get('how', 'generated'), len(e['nvnm']['tris']),
-                                                       ", replaces the game's" if e.get('replace') else ''),
+                        'sub': '%s, %d triangles%s%s' % (e.get('how', 'generated'), len(e['nvnm']['tris']),
+                                                         ' + %d separate' % len(e['extra']) if e.get('extra') else '',
+                                                         ", replaces the game's" if e.get('replace') else ''),
                         'go': {'kind': 'place', 'key': k[1:]}})
     for k in sorted(S.ED.meta.get('$flow') or {}):
         world_file, xy = k.split('|')

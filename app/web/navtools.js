@@ -62,9 +62,9 @@ async function ntEdit(op, extra, cell, keepPts){
   if (r.error) return fail(r.error);
   if (r.edits) showEdits(r.edits);
   navShow();
-  navPut(cell, r.navmesh ? [r.navmesh] : []);
+  navPut(cell, r.navmeshes || (r.navmesh ? [r.navmesh] : []));
   if (!keepPts) ntClearPts(); else ntPtsDraw();
-  if (op === 'swap' || op === 'remove' || op === 'merge') navSelect([], null); else { navHighlight(); navCard(); }
+  if (op === 'swap' || op === 'remove' || op === 'merge' || op === 'separate') navSelect([], null); else { navHighlight(); navCard(); }
   toast(r.label, 'ok');
   return r;
 }
@@ -102,7 +102,7 @@ async function ntFinalize(){
   const r = await busy('Finalizing this cell\'s navmesh', () => post('/api/navmesh/finalize', {cell}));
   if (!r || r.error) return r && fail(r.error);
   if (r.edits) showEdits(r.edits);
-  if (r.navmesh){ navShow(); navPut(cell, [r.navmesh]); navHighlight(); navCard(); }
+  if (r.navmesh){ navShow(); navPut(cell, r.navmeshes || [r.navmesh]); navHighlight(); navCard(); }
   const doors = r.doors + ' door' + (r.doors === 1 ? '' : 's');
   if (!r.missing.length) return toast(r.changed ? 'Finalized: ' + doors + ' tied to the navmesh (one Undo)' : 'Already finalized: ' + doors + ' tied to the navmesh', 'ok');
   const box = document.createElement('div');
@@ -115,6 +115,12 @@ async function ntFinalize(){
     if (W.byKey.has(k)){ select([k]); focusSel(); } else if (typeof loadSelCell === 'function'){ LCELL.last = k; loadSelCell(); }
   };
   dialog({title: 'Finalize navmesh', body: box, buttons: [['Close', null, true]]});
+}
+// (the CK's Move Selection To Separate NavMesh: the picked triangles become a navmesh of their own in the cell, joined
+// to the rest at Save; one Undo. Mods often keep what they add apart, so they touch less of the game's navmesh)
+function ntSeparate(){
+  if (!NAV.selCell || !NAV.sel.size) return toast('Pick the triangles to move first (Edit navmesh, T, click or drag a box)');
+  return ntEdit('separate', {}, NAV.selCell);
 }
 async function ntRemove(){
   const cell = navCellUnderCamera() || S.openCell;
@@ -278,7 +284,8 @@ function ntPathToggle(on){
       b('clearcover', 'No cover', 'Cover taken off the picked triangles, else the whole navmesh') +
       b('path', 'Path test', 'Click (or right-click, as the Creation Kit) a start, then an end: the way people would walk. Ctrl+right-click goes from the picked triangle', false, NT.pathOn) +
       b('large', 'Large', 'The pathing test as a large creature walks: never over triangles marked No large creatures', false, NT.large) +
-      b('num', 'Number…', 'Select a triangle by its number');
+      b('num', 'Number…', 'Select a triangle by its number') +
+      b('separate', 'Separate', 'The picked triangles moved to a navmesh of their own (the Creation Kit’s Move Selection To Separate NavMesh); joined to the rest at Save', !NAV.sel.size);
     const note = box.querySelector('.note');
     box.insertBefore(row, note);
     if (NT.pts.size){
@@ -291,7 +298,7 @@ function ntPathToggle(on){
   addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('[data-nt]'); if (!b || b.disabled) return;
     ({make: ntMake, merge: ntMerge, swap: ntSwap, drop: ntDrop, findcover: () => ntCover(true), clearcover: () => ntCover(false),
-      path: () => ntPathToggle(), num: ntByNumber,
+      path: () => ntPathToggle(), num: ntByNumber, separate: ntSeparate,
       large: () => { NT.large = !NT.large; localStorage.setItem('skyforge-path-large', NT.large ? '1' : '0'); navCard(); toast(NT.large ? 'Pathing test: as a large creature' : 'Pathing test: as a person'); }})[b.dataset.nt]();
   });
   addEventListener('keydown', e => {
@@ -350,6 +357,7 @@ function ntPathToggle(on){
             {label: 'Clear cover edges', run: () => ntCover(false)},
             {label: 'Remove cell navmesh…', run: ntRemove},
             {label: 'Finalize cell navmeshes', run: ntFinalize},
+            {label: 'Move selection to separate navmesh', run: ntSeparate},
             {label: 'Select triangle by number…', run: ntByNumber},
             {label: 'Pathing test', checked: () => NT.pathOn, run: () => ntPathToggle()});
   const keys = KEY_SHEET.find(g => g[0] === 'Showing');

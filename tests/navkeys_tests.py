@@ -172,3 +172,55 @@ def test_navmesh_finalize_leaves_the_game_alone():
         cell = g.key(next(f for f in g.forms if g.forms[f][1].tag == 'CELL' and g.edid(f) == edid))
         got = server.navmesh_finalize({'cell': cell})
         assert not got['changed'] and '~' + cell not in server.ED.nav, (edid, got)
+
+
+def test_navmesh_separate_pieces():
+    """The CK's Move Selection To Separate NavMesh in Breezehome: 30 triangles become a navmesh of their own (the views
+    two, every triangle still there once); an edit picked in the piece changes the piece; Save writes two NAVM in the
+    cell, joined along the cut both ways and each with its own NVMI; taking all of the piece's triangles takes it away."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import navmesh
+    import server
+    import tes4
+    main = sys.modules.get('__main__')
+    if not hasattr(main, 'game'):
+        import run as main
+    g = main.game()
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    cell = g.key(next(f for f in g.forms if g.forms[f][1].tag == 'CELL' and g.edid(f) == 'WhiterunBreezehome'))
+    before = sum(len(v['tris']) for v in server.navmesh_view(cell))
+    got = server.navmesh_edit({'cell': cell, 'op': 'separate', 'tris': list(range(30))})
+    views = got['navmeshes']
+    assert len(views) == 2 and len(views[1]['tris']) == 30 and sum(len(v['tris']) for v in views) == before
+    main_n = len(views[0]['tris'])
+    got = server.navmesh_edit({'cell': cell, 'op': 'flag', 'flag': 'preferred', 'on': True, 'tris': [main_n, main_n + 1]})
+    piece = server.ED.nav['~' + cell]['extra'][0]['nvnm']
+    assert piece['tris'][0][6] & 0x0800 and piece['tris'][1][6] & 0x0800
+    try:
+        server.navmesh_edit({'cell': cell, 'op': 'flag', 'flag': 'preferred', 'on': True, 'tris': [0, main_n]})
+        raise AssertionError('picks in two navmeshes taken')
+    except ValueError as e:
+        assert 'separate navmeshes' in str(e)
+    server.navmesh_finalize({'cell': cell})
+    espwrite.Writer(g, server.ED, 'Pieces.esp', out).write()
+    p = tes4.PluginFile(os.path.join(out, 'Pieces.esp'))
+    try:
+        navs = {rec.formid: navmesh.decode(dict(tes4.iter_subrecords(p.data(rec)))['NVNM'])
+                for rec, _grp in p.walk() if rec.tag == 'NAVM'}
+        navi = [b for rec, _grp in p.walk() if rec.tag == 'NAVI' for t, b in tes4.iter_subrecords(p.data(rec)) if t == 'NVMI']
+    finally:
+        p.close()
+    up = [f for f in navs if navs[f]['tris'][0][0] is not None and min(v[2] for v in navs[f]['verts']) > -20000]
+    assert len(up) == 2, sorted(navs)
+    a, b = up
+    assert any(l[1] == b for l in navs[a]['links']) and any(l[1] == a for l in navs[b]['links'])
+    ids = {__import__('struct').unpack_from('<I', x)[0] for x in navi}
+    assert a in ids and b in ids
+    n = len(server.ED.nav['~' + cell]['extra'][0]['nvnm']['tris'])
+    got = server.navmesh_edit({'cell': cell, 'op': 'delete', 'tris': list(range(main_n, main_n + n))})
+    assert len(got['navmeshes']) == 1 and not server.ED.nav['~' + cell].get('extra')

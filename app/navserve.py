@@ -26,8 +26,8 @@ def navmesh_view(cell_key):
     """[{key, plugin, verts: [x, y, z, ...], tris: [[a, b, c, flags, cover], ...], doors, links}] for each navmesh
     of a cell (the winning version of each)."""
     made = S.ED.nav.get('~' + cell_key)
-    if made:                            # (a generated or hand-edited one waiting for Save)
-        return [S._nav_view(cell_key, made['nvnm'], made)]
+    if made:                            # (a generated or hand-edited one waiting for Save; its separate pieces after it)
+        return S._nav_views(cell_key, made)
     if cell_key.startswith('+C'):
         return []
     cell = S.GD.from_key(cell_key)
@@ -330,6 +330,40 @@ def _nav_one(key, batch=()):
     return nm, stats, order, [S.GD.key(f) for f, _i, _r in S._nav_game(key)]
 
 
+def _nav_views(key, e):
+    """A cell's navmesh edit as the page draws it: the main navmesh, then each separate piece (the CK's Move Selection
+    To Separate NavMesh), in that order: the page numbers triangles and points across them so."""
+    out = [S._nav_view(key, e['nvnm'], e)]
+    for j, x in enumerate(e.get('extra') or []):
+        v = S._nav_view(key, x['nvnm'], e)
+        v['key'], v['piece'] = '~%s#%d' % (key, j + 1), j + 1
+        out.append(v)
+    return out
+
+
+def _nav_piece(e, tris, pts):
+    """Which piece of a navmesh edit the picked triangles (and points) are in, by the page's numbering across pieces:
+    (piece index (0 the main one), triangles and points of that piece). Picks in two pieces are refused."""
+    pieces = [e] + list(e.get('extra') or [])
+    toff = voff = 0
+    spans = []
+    for x in pieces:
+        nm = x['nvnm']
+        spans.append((toff, toff + len(nm['tris']), voff, voff + len(nm['verts'])))
+        toff += len(nm['tris'])
+        voff += len(nm['verts'])
+    hit = set()
+    for t in tris:
+        hit |= {n for n, (a, b, _c, _d) in enumerate(spans) if a <= t < b}
+    for v in pts:
+        hit |= {n for n, (_a, _b, c, d) in enumerate(spans) if c <= v < d}
+    if len(hit) > 1:
+        raise ValueError('The picked triangles are in %d separate navmeshes: pick in one at a time.' % len(hit))
+    n = hit.pop() if hit else 0
+    a, b, c, d = spans[n]
+    return n, [t - a for t in tris if a <= t < b], [v - c for v in pts if c <= v < d]
+
+
 def _nav_view(key, nm, entry=None):
     entry = entry or {}
     return {'key': '~' + key, 'cell': key, 'plugin': entry.get('how', 'generated'), 'verts': [c for v in nm['verts'] for c in v],
@@ -458,7 +492,9 @@ def nav_follow_ground(changes):
             continue
         if not old or len(old) != 1089:
             continue
-        n = navgame.follow_ground(e['nvnm'], old, changes[k]['h'], x * S.GD.CELL_SIZE, y * S.GD.CELL_SIZE)
+        n = 0
+        for piece in [e] + list(e.get('extra') or []):     # (its separate navmeshes follow the ground too)
+            n += navgame.follow_ground(piece['nvnm'], old, changes[k]['h'], x * S.GD.CELL_SIZE, y * S.GD.CELL_SIZE)
         if n:
             changes['~' + key] = e
             moved += n
@@ -477,9 +513,23 @@ def navmesh_edit(body):
     if op == 'remove':
         return S._nav_remove(key)
     e = S._nav_take(key)
-    nm = e['nvnm']
-    tris = sorted(set(int(t) for t in body.get('tris', []) if 0 <= int(t) < len(nm['tris'])))
-    pts = sorted(set(int(v) for v in body.get('points', []) if 0 <= int(v) < len(nm['verts'])))
+    pi, tris, pts = S._nav_piece(e, sorted(set(int(t) for t in body.get('tris', []))), sorted(set(int(v) for v in body.get('points', []))))
+    x = e if pi == 0 else e['extra'][pi - 1]          # (the piece the picks are in: its navmesh and door keys)
+    nm = x['nvnm']
+    tris = sorted(set(t for t in tris if 0 <= t < len(nm['tris'])))
+    pts = sorted(set(v for v in pts if 0 <= v < len(nm['verts'])))
+    if op == 'separate':
+        if not tris:
+            raise ValueError('Pick the triangles to move into a navmesh of their own first.')
+        if len(tris) >= len(nm['tris']):
+            raise ValueError('That is the whole navmesh already: pick only part of it.')
+        piece, piece_doors, x['doors'] = navgame.split(nm, x['doors'], tris)
+        e.setdefault('extra', []).append({'nvnm': piece, 'doors': piece_doors})
+        e['finalized'] = False
+        label = 'Navmesh: %d triangle%s moved to a navmesh of their own' % (len(tris), '' if len(tris) == 1 else 's')
+        S.ED.apply(label, {'~' + key: e})
+        views = S._nav_views(key, e)
+        return {'navmesh': views[0], 'navmeshes': views, 'edits': S.ED.summary(), 'label': label}
     if op in ('findcover', 'clearcover') and not tris:
         tris = list(range(len(nm['tris'])))
     if op in ('delete', 'flag', 'door', 'cover') and not tris:
@@ -488,8 +538,13 @@ def navmesh_edit(body):
     what = '%d triangle%s' % (n, '' if n == 1 else 's')
     if op == 'delete':
         if n >= len(nm['tris']):
-            raise ValueError('A navmesh needs at least one triangle.')
-        e['doors'] = navgame.delete(nm, e['doors'], tris)
+            if pi == 0:
+                raise ValueError('A navmesh needs at least one triangle.')
+            e['extra'].pop(pi - 1)          # (a separate piece taken away whole)
+            S.ED.apply('Navmesh: a separate navmesh taken away', {'~' + key: e})
+            views = S._nav_views(key, e)
+            return {'navmesh': views[0], 'navmeshes': views, 'edits': S.ED.summary(), 'label': 'Navmesh: a separate navmesh taken away'}
+        x['doors'] = navgame.delete(nm, x['doors'], tris)
         label = 'Navmesh: delete ' + what
     elif op == 'flag':
         bit = S.NAV_FLAGS[body['flag']]
@@ -505,7 +560,7 @@ def navmesh_edit(body):
     elif op == 'door':
         where = S._nav_where(key)
         doors = S._nav_input_out(*where)[1] if where else S._nav_input(key)[1]
-        e['doors'] = navgame.mark_doors(nm, e['doors'], tris, bool(body.get('on', True)), doors)
+        x['doors'] = navgame.mark_doors(nm, x['doors'], tris, bool(body.get('on', True)), doors)
         label = 'Navmesh: %s door triangle%s' % (('mark %d' if body.get('on', True) else 'unmark %d') % n, '' if n == 1 else 's')
     elif op == 'cover':
         navgame.mark_cover(nm, tris, bool(body.get('on', True)))
@@ -524,7 +579,7 @@ def navmesh_edit(body):
         navgame.make(nm, pts)
         label = 'Navmesh: new triangle'
     elif op == 'merge':
-        e['doors'], flat = navgame.merge_points(nm, e["doors"], pts)
+        x['doors'], flat = navgame.merge_points(nm, x["doors"], pts)
         label = 'Navmesh: merge %d points' % len(pts) + (' (%d triangle%s gone)' % (flat, '' if flat == 1 else 's') if flat else '')
     elif op == 'swap':
         navgame.swap(nm, tris)
@@ -557,7 +612,8 @@ def navmesh_edit(body):
         raise ValueError('Unknown navmesh edit: %s' % op)
     e['finalized'] = False                  # (changed by hand since: Finalize again, or Save does it)
     S.ED.apply(label, {'~' + key: e})
-    return {'navmesh': S._nav_view(key, nm, e), 'edits': S.ED.summary(), 'label': label}
+    views = S._nav_views(key, e)
+    return {'navmesh': views[0], 'navmeshes': views, 'edits': S.ED.summary(), 'label': label}
 
 
 def _door_tel(key):
@@ -597,12 +653,13 @@ def navmesh_finalize(body):
     are made at Save, as ever."""
     key = body['cell']
     e = S._nav_take(key)
-    nm = e['nvnm']
+    pieces = [e] + list(e.get('extra') or [])        # (a door may be tied to any of the cell's navmeshes)
     where = S._nav_where(key)
     doors = S._nav_input_out(*where)[1] if where else S._nav_input(key)[1]
-    before = sorted((d[0], k or '') for d, k in zip(nm['doors'], e['doors']))
-    live = [i for i, t in enumerate(nm['tris']) if not t[6] & navmesh.TRI_DELETED]
-    have = {k: d[0] for d, k in zip(nm['doors'], e['doors']) if k}
+    before = sorted((pi, d[0], k or '') for pi, x in enumerate(pieces) for d, k in zip(x['nvnm']['doors'], x['doors']))
+    live = [(pi, i) for pi, x in enumerate(pieces) for i, t in enumerate(x['nvnm']['tris']) if not t[6] & navmesh.TRI_DELETED]
+    have = {k: (pi, d[0]) for pi, x in enumerate(pieces) for d, k in zip(x['nvnm']['doors'], x['doors']) if k}
+    centre = lambda pt: navgame.tri_centre(pieces[pt[0]]['nvnm'], pt[1])
     want, missing = {}, []
     for x, y, z, dk in doors:
         # (the triangle under the door's teleport marker, where people come out here, as the CK picks it; a door with
@@ -613,31 +670,36 @@ def navmesh_finalize(body):
         # (a door already tied to a triangle still within reach keeps it: the game's own picks aren't always the
         # nearest, and a game navmesh that's right must stay the game's)
         t0 = have.get(dk)
-        if t0 is not None and 0 <= t0 < len(nm['tris']) and t0 not in want and not nm['tris'][t0][6] & navmesh.TRI_DELETED:
-            c = navgame.tri_centre(nm, t0)
+        if t0 is not None and 0 <= t0[1] < len(pieces[t0[0]]['nvnm']['tris']) and t0 not in want \
+                and not pieces[t0[0]]['nvnm']['tris'][t0[1]][6] & navmesh.TRI_DELETED:
+            c = centre(t0)
             if math.hypot(c[0] - x, c[1] - y) < navgen.DOOR_REACH and abs(c[2] - z) < 150:
                 want[t0] = dk
                 continue
         best, bd = None, navgen.DOOR_REACH
-        for i in live:
-            c = navgame.tri_centre(nm, i)
+        for pt in live:
+            c = centre(pt)
             d = math.hypot(c[0] - x, c[1] - y)
-            if d < bd and abs(c[2] - z) < 150 and i not in want:
-                best, bd = i, d
+            if d < bd and abs(c[2] - z) < 150 and pt not in want:
+                best, bd = pt, d
         if best is None:
             missing.append({'key': dk, 'name': S._rec_name(S._base_fid(S._ref_state(dk).get('base'))) if str(dk).startswith('+') else
                             (S.GD.edid(S.GD.from_key(dk)) or dk), 'at': [round(x, 1), round(y, 1), round(z, 1)]})
         else:
             want[best] = dk
-    after = sorted((i, k) for i, k in want.items())
+    after = sorted((pi, i, k) for (pi, i), k in want.items())
     out = {'doors': len(want), 'missing': missing, 'changed': after != before}
     if after != before:
-        e['doors'] = navgame.mark_doors(nm, e['doors'], [d[0] for d in nm['doors']], False, doors)
-        for i, dk in sorted(want.items()):
-            e['doors'] = navgame.mark_doors(nm, e['doors'], [i], True, [d for d in doors if d[3] == dk])
+        for pi, x in enumerate(pieces):
+            nm = x['nvnm']
+            x['doors'] = navgame.mark_doors(nm, x['doors'], [d[0] for d in nm['doors']], False, doors)
+            for (wpi, i), dk in sorted(want.items()):
+                if wpi == pi:
+                    x['doors'] = navgame.mark_doors(nm, x['doors'], [i], True, [d for d in doors if d[3] == dk])
         e['finalized'] = True
         S.ED.apply('Finalize navmesh (%d door%s)' % (len(want), '' if len(want) == 1 else 's'), {'~' + key: e})
-        out.update(navmesh=S._nav_view(key, nm, e), edits=S.ED.summary())
+        views = S._nav_views(key, e)
+        out.update(navmesh=views[0], navmeshes=views, edits=S.ED.summary())
     return out
 
 
@@ -671,7 +733,7 @@ def _nav_remove(key):
     e = S._nav_take(key)
     c = navgame.centre(e['nvnm'])
     e['nvnm'] = json.loads(json.dumps(navgame.sunk(e['nvnm'], (c[0], c[1]))))
-    e['doors'], e['how'] = [], 'removed'
+    e['doors'], e['how'], e['extra'] = [], 'removed', []
     S.ED.apply('Navmesh: removed', {'~' + key: e})
     return {'navmesh': S._nav_view(key, e['nvnm'], e), 'edits': S.ED.summary(), 'label': 'Navmesh: removed'}
 
@@ -685,7 +747,7 @@ def _nav_decoded(cell_key):
     """[(navmesh key, plugin, decoded NVNM)] of a cell: the unsaved one if there is one, else each of the game's."""
     made = S.ED.nav.get('~' + cell_key)
     if made:
-        return [('~' + cell_key, made.get('how', 'generated'), made['nvnm'])]
+        return [('~' + cell_key, made.get('how', 'generated'), made['nvnm'])] +             [('~%s#%d' % (cell_key, j + 1), 'separate', x['nvnm']) for j, x in enumerate(made.get('extra') or [])]
     if cell_key.startswith('+C'):
         return []
     cell = S.GD.from_key(cell_key)

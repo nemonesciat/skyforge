@@ -995,6 +995,10 @@ class Writer:
                 continue
             self.nav_fid[ck] = own | next_id
             next_id += 1
+        for ck, v in self.navs:                     # (a cell's separate navmeshes: a form ID each)
+            for j in range(len(v.get('extra') or [])):
+                self.nav_fid[(ck, j + 1)] = own | next_id
+                next_id += 1
         self.made = made
         try:
             mergein.write(self, ORDER)              # (the merged plugins' records, before edits that may change them)
@@ -1118,9 +1122,11 @@ class Writer:
         gd = self.gd
         plan = self.navplan
         made = []                                   # (ck, fid, nm, door refs, where): where = (world fid, x, y) outside
-        for ck, v in self.navs:
+        # (a cell's navmesh and its separate pieces (the CK's Move Selection To Separate NavMesh): a NAVM each)
+        for ck, v, pi in [(ck, piece, pi) for ck, top in self.navs
+                          for pi, piece in enumerate([top] + list(top.get('extra') or []))]:
             nm = json.loads(json.dumps(v['nvnm']))
-            fid = self.nav_fid[ck]
+            fid = self.nav_fid[ck if pi == 0 else (ck, pi)]
             where = None
             if ck.startswith('+C') and '|' in ck:
                 w, xy = ck.split('|')[:2]
@@ -1168,16 +1174,25 @@ class Writer:
             released = navgame.release(d, gone)
             kept.append((g, i, rec, d, w, c, released))
         world_of = lambda wf: self.local(wf)
+        # (a cell's pieces joined to each other along the cuts between them, before anything else: their NVMI name them)
+        inside = {}
+        by_cell = {}
+        for ck, fid, nm, _r, _w, _k in made:
+            by_cell.setdefault(ck, []).append((fid, nm))
+        for ck, lst in by_cell.items():
+            if len(lst) > 1:
+                for f, js in navgame.join_pieces(lst).items():
+                    inside.setdefault(f, set()).update(js)
         joined = navgame.join([(fid, nm, where, False) for _ck, fid, nm, _r, where, _k in made if where] +
                               [(self.local(g), d, (world_of(w[0]), w[1], w[2]), True) for g, _i, _rec, d, w, _c, _n in kept],
                               gd.CELL_SIZE)
         entries = {}
         for ck, fid, nm, refs, where, door_keys in made:
             self._put_navm(fid, 0, [('NVNM', navmesh.encode(nm))], ck if ck.startswith('+C') else gd.from_key(ck))
-            targets = set(l[1] for l in nm['links']) | joined.get(fid, set())
+            targets = set(l[1] for l in nm['links']) | joined.get(fid, set()) | inside.get(fid, set())
             entries[fid] = navgame.nvmi_encode(navgame.nvmi_new(fid, nm, targets, [x for x in refs if x]))
-            if ck in plan['primary']:
-                self._nav_doors(ck, fid, nm, door_keys)
+            if ck in plan['primary'] and fid == self.nav_fid[ck]:
+                self._nav_doors(ck, fid, nm, door_keys, [(f, n, k) for c, f, n, _r, _w, k in made if c == ck])
         for f, i, rec in plan['sunk']:              # (the cell's other game navmeshes: kept, out of the way)
             d = navgame.decode_global(gd, i, rec)
             local = self._nav_local(d)
@@ -1271,19 +1286,20 @@ class Writer:
                  cell=loc(o['cell']) if not o['world'] else None)
         return navgame.nvmi_encode(o)
 
-    def _nav_doors(self, ck, fid, nm, door_keys):
+    def _nav_doors(self, ck, fid, nm, door_keys, pieces=None):
         """Doors whose XNDP named a navmesh this one replaces: re-pointed to it and to their door triangle here (the
         nearest triangle when it has none), each reference overridden (or changed where it's written already)."""
         gd = self.gd
-        tri_of = {}
-        for (tri, _crc, _ref), k in zip(nm['doors'], door_keys):
-            if k and not k.startswith('+'):
-                tri_of[gd.from_key(k)] = tri
+        tri_of = {}                                 # (door form ID: (the navmesh it's tied to, its triangle there))
+        for pf, pnm, pkeys in pieces or [(fid, nm, door_keys)]:
+            for (tri, _crc, _ref), k in zip(pnm['doors'], pkeys):
+                if k and not k.startswith('+'):
+                    tri_of[gd.from_key(k)] = (pf, tri)
         cell = gd.from_key(ck)
         for g, (i, rec) in sorted(self.navplan['xndp'].items()):
             if self.navplan['replaced'].get(gd.to_global(i, struct.unpack_from('<I', gd.plugins[i].fields(rec)['XNDP'])[0])) != ck:
                 continue
-            tri = tri_of.get(g)
+            to, tri = tri_of.get(g, (fid, None))
             if tri is None:
                 p = struct.unpack_from('<3f', gd.plugins[i].fields(rec)['DATA'])
                 tri = min(range(len(nm['tris'])), key=lambda n: sum((navgame.tri_centre(nm, n)[k] - p[k]) ** 2 for k in range(3)))
@@ -1301,7 +1317,7 @@ class Writer:
             out = []
             for t, b in fields:
                 if t == 'XNDP':
-                    b = struct.pack('<IH', fid, tri) + bytes(b[6:8]) if len(b) >= 8 else struct.pack('<IHH', fid, tri, 0)
+                    b = struct.pack('<IH', to, tri) + bytes(b[6:8]) if len(b) >= 8 else struct.pack('<IHH', to, tri, 0)
                 out.append((t, b))
             r.set_data(fidmap.encode(out), r.flags)
 

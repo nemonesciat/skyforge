@@ -26,6 +26,7 @@ The generated border takes the neighbour's border points exactly (navgen seams),
 Links inside an edited navmesh are kept as [type, '', triangle] ('' = itself); links to other navmeshes are worked
 out again at Save from where the borders lie.
 """
+import json
 import math
 
 import navmesh
@@ -173,6 +174,44 @@ def delete(nm, doors, tris):
     navmesh_cover_list(nm)
     lay(nm)
     return nk
+
+
+def split(nm, doors, tris):
+    """The CK's Move Selection To Separate NavMesh: the triangles tris taken out into a navmesh of their own, returned
+    with its door keys as (piece, piece door keys); nm keeps the rest in place and the rest's door keys are returned
+    third. Edges between the two are left open here (Save joins them, as it joins navmeshes of neighbouring cells)."""
+    sel = set(tris)
+    piece = json.loads(json.dumps(nm))
+    piece_doors = delete(piece, list(doors), [i for i in range(len(nm['tris'])) if i not in sel])
+    rest_doors = delete(nm, list(doors), sorted(sel))
+    return piece, piece_doors, rest_doors
+
+
+def join_pieces(navs):
+    """Navmeshes of one cell joined where an open edge of one has the same two ends as an open edge of another (the
+    cut a Move Selection To Separate NavMesh leaves): a link each way, as join() links neighbouring cells'. navs:
+    [(form ID, nm)]. Returns {form ID: {joined form IDs}}."""
+    key = lambda p: (round(p[0]), round(p[1]), round(p[2] / 4))
+    ends = {}
+    for fid, nm in navs:
+        for (u, v), (ti, k) in _open_edges(nm).items():
+            ends.setdefault((key(nm['verts'][u]), key(nm['verts'][v])), []).append((fid, nm, ti, k))
+    joined = {}
+    for (a, b), mine in ends.items():
+        theirs = ends.get((b, a)) or []
+        for fid, nm, ti, k in mine:
+            if nm['tris'][ti][6] & (1 << k):
+                continue
+            for ofid, onm, oti, ok in theirs:
+                if ofid == fid or onm['tris'][oti][6] & (1 << ok):
+                    continue
+                for f, n, t, e, of, ot in ((fid, nm, ti, k, ofid, oti), (ofid, onm, oti, ok, fid, ti)):
+                    n['links'].append([0, of, ot])
+                    n['tris'][t][3 + e] = len(n['links']) - 1
+                    n['tris'][t][6] |= 1 << e
+                    joined.setdefault(f, set()).add(of)
+                break
+    return joined
 
 
 def set_flag(nm, tris, bit, on):

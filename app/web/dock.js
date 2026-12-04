@@ -187,7 +187,7 @@ function floatPanel(id, x, y){
 }
 function closePanel(id){ if (popped(id)) popBack(id, 'quiet'); const L = DOCK.layout; unplace(id); L.closed.push(id); dockPlace(); }
 function openPanel(id){
-  if (popped(id)){ const w = POP.wins[id].win; w.focus(); DOCK.panels[id].el.classList.add('flash'); setTimeout(() => DOCK.panels[id].el.classList.remove('flash'), 600); return; }
+  if (popped(id)){ popShow(id); DOCK.panels[id].el.classList.add('flash'); setTimeout(() => DOCK.panels[id].el.classList.remove('flash'), 600); return; }
   const L = DOCK.layout;
   // (a panel not placed yet goes in as a tab of the right dock, which has room: stacked into the left one, a few of
   // them left the Object Window and Cell View no height at all (the audit, 3 Dec 2026))
@@ -212,10 +212,12 @@ function panelMenu(id, e){
     {label: 'Back into Skyforge: left dock', icon: 'layers', run: () => popBack(id, 'menu', 'left')},
     {label: 'Back into Skyforge: right dock', icon: 'layers', run: () => popBack(id, 'menu', 'right')},
     {label: 'Back into Skyforge: float over the view', icon: 'full', run: () => popBack(id, 'menu', 'float')},
+    ...(typeof popEntries === 'function' ? popEntries(id) : []),
     {label: 'Close', icon: 'x', run: () => closePanel(id)},
   ], {plain: true});
   cmShow(e, [
     {label: 'Pop out into a window of its own', icon: 'full', run: () => { if (!popOut(id)) toast('The window didn\'t open: the browser stopped it. Allow pop-ups for Skyforge and try again', 'warn', 8000); }},
+    ...(typeof popEntries === 'function' ? popEntries(id) : []),
     {label: 'Dock left', icon: 'layers', run: () => dockPanel(id, 'left'), disabled: s === 'left'},
     {label: 'Dock right', icon: 'layers', run: () => dockPanel(id, 'right'), disabled: s === 'right'},
     {label: 'Float over the view', icon: 'full', run: () => floatPanel(id), disabled: !!L.float[id]},

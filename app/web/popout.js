@@ -15,7 +15,7 @@ const POP = {wins: {}, regs: [], docRegs: [], last: null, closingAll: false};
   const MIRROR = new Set(['keydown', 'keyup', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'mousedown',
     'mousemove', 'mouseup', 'click', 'contextmenu']);
   const cap = o => !!(o === true || (o && o.capture));
-  const wins = () => Object.values(POP.wins).filter(p => p.ready && p.win && !p.win.closed);
+  const wins = () => [...new Set(Object.values(POP.wins))].filter(p => p.ready && p.win && !p.win.closed);
   const mirror = (target, list, each) => {
     const add = target.addEventListener.bind(target), rem = target.removeEventListener.bind(target);
     target.addEventListener = function(type, fn, opts){
@@ -104,29 +104,54 @@ addEventListener('load', () => {
 });
 
 // ---------- opening and closing ----------
-function popOut(id, at){
-  const L = DOCK.layout, p = DOCK.panels[id];
-  if (!p) return false;
-  if (POP.wins[id] && !POP.wins[id].win.closed){ POP.wins[id].win.focus(); return true; }
-  const r = p.el.getBoundingClientRect();
+// A window may hold several panels as tabs (a tester, 4 Dec 2026: "pop out into a window but still merge as 1
+// window"): POP.wins[panel id] is the window's record P {gid, win, ids, active, ready}, the same P for each of its
+// panels. The layout keeps L.pop[id] {from, x, y, w, h, group} so they come back out together.
+function popGroups(){ return [...new Set(Object.values(POP.wins))]; }
+function popOut(ids, at, into){
+  const L = DOCK.layout;
+  ids = [].concat(ids).filter(id => DOCK.panels[id]);
+  if (!ids.length) return false;
+  if (into){                                          // (into a window that's open already)
+    for (const id of ids){
+      if (POP.wins[id] === into) continue;
+      if (POP.wins[id]) popBack(id, 'quiet');
+      const g = L.pop[into.ids[0]] || {};
+      L.pop[id] = {from: sideOf(id) || (L.float[id] ? 'float' : 'left'), x: g.x, y: g.y, w: g.w, h: g.h, group: into.gid};
+      for (const s of ['left', 'right']) L[s].panels = L[s].panels.filter(x => x !== id);
+      delete L.float[id];
+      L.closed = L.closed.filter(x => x !== id);
+      POP.wins[id] = into; into.ids.push(id); into.active = id;
+      if (into.ready) popAdd(into, id);
+    }
+    dockPlace(); dockSave(); into.win.focus();
+    return true;
+  }
+  if (ids.length === 1 && POP.wins[ids[0]] && !POP.wins[ids[0]].win.closed){ popShow(ids[0]); return true; }
+  const r = DOCK.panels[ids[0]].el.getBoundingClientRect();
   const g = at || {x: Math.round(screenX + Math.max(0, r.left) + 60), y: Math.round(screenY + Math.max(0, r.top) + 60),
     w: Math.round(Math.max(320, r.width || 340)), h: Math.round(Math.max(380, Math.min(r.height || 520, 800)))};
-  const win = window.open('/web/popout.html', 'skyforge-' + id, `popup,width=${g.w},height=${g.h},left=${g.x},top=${g.y}`);
+  const gid = ids[0];
+  const win = window.open('/web/popout.html', 'skyforge-' + gid, `popup,width=${g.w},height=${g.h},left=${g.x},top=${g.y}`);
   if (!win) return false;
-  const from = sideOf(id) || (L.float[id] ? 'float' : (L.pop[id] && L.pop[id].from) || 'left');
-  POP.wins[id] = {id, win, ready: false};
-  L.pop[id] = {from, x: g.x, y: g.y, w: g.w, h: g.h};
-  for (const s of ['left', 'right']) L[s].panels = L[s].panels.filter(x => x !== id);
-  delete L.float[id];
-  L.closed = L.closed.filter(x => x !== id);
+  const P = {gid, win, ids: [], active: ids[0], ready: false};
+  for (const id of ids){
+    if (POP.wins[id]) popBack(id, 'quiet');
+    const from = sideOf(id) || (L.float[id] ? 'float' : (L.pop[id] && L.pop[id].from) || 'left');
+    POP.wins[id] = P; P.ids.push(id);
+    L.pop[id] = {from, x: g.x, y: g.y, w: g.w, h: g.h, group: gid};
+    for (const s of ['left', 'right']) L[s].panels = L[s].panels.filter(x => x !== id);
+    delete L.float[id];
+    L.closed = L.closed.filter(x => x !== id);
+  }
   dockPlace();
   return true;
 }
 
-// (popout.html calls this once it has loaded)
-function popReady(id, win){
-  const P = POP.wins[id], p = DOCK.panels[id];
-  if (!P || !p || P.win !== win){ try { win.close(); } catch (e) {} return; }
+// (popout.html calls this once it has loaded; its name is the window's group)
+function popReady(gid, win){
+  const P = popGroups().find(p => p.gid === gid);
+  if (!P || P.win !== win){ try { win.close(); } catch (e) {} return; }
   const d = win.document;
   // the main page's looks: its style sheets, its theme's variables and classes, kept in step
   const copyLooks = () => {
@@ -142,13 +167,7 @@ function popReady(id, win){
   P.looks = new MutationObserver(() => { if (!win.closed) copyLooks(); });
   P.looks.observe(document.head, {childList: true});
   P.looks.observe(document.documentElement, {attributes: true, attributeFilter: ['style', 'class']});
-  d.title = p.title + ' · Skyforge';
-  // the panel itself
   d.body.querySelectorAll('.popwait').forEach(x => x.remove());
-  p.el.classList.remove('floating', 'intab', 'folded');
-  p.el.style.cssText = '';
-  p.el.classList.add('popped');
-  d.body.appendChild(p.el);
   // the page's keys, drags and outside clicks, here too
   for (const [t, fn, o] of POP.regs) win.addEventListener(t, fn, o);
   for (const [t, fn, o] of POP.docRegs) d.addEventListener(t, fn, o);
@@ -160,15 +179,71 @@ function popReady(id, win){
   d.addEventListener('contextmenu', e => { if (!(e.target.closest && e.target.closest('input, textarea'))) e.preventDefault(); });
   // where it stands, kept as it moves (there is no event for moving a window: looked at twice a second)
   const keep = () => {
-    if (win.closed || !DOCK.layout.pop[id]) return;
-    const g = DOCK.layout.pop[id], now = {x: win.screenX, y: win.screenY, w: win.innerWidth, h: win.innerHeight};
-    if (now.w > 50 && (g.x !== now.x || g.y !== now.y || g.w !== now.w || g.h !== now.h)){ Object.assign(g, now); dockSave(); }
+    if (win.closed) return;
+    const now = {x: win.screenX, y: win.screenY, w: win.innerWidth, h: win.innerHeight};
+    if (now.w <= 50) return;
+    let changed = false;
+    for (const id of P.ids){
+      const g = DOCK.layout.pop[id];
+      if (g && (g.x !== now.x || g.y !== now.y || g.w !== now.w || g.h !== now.h)){ Object.assign(g, now); changed = true; }
+    }
+    if (changed) dockSave();
   };
   P.keep = setInterval(keep, 500);
-  win.addEventListener('pagehide', () => popBack(id, 'closed'));
+  win.addEventListener('pagehide', () => { for (const id of P.ids.slice()) popBack(id, 'closed'); });
   P.ready = true;
+  for (const id of P.ids) popAdd(P, id, true);
+  popDraw(P);
   if (typeof onLayout === 'function') onLayout();
   popStatus();
+}
+
+// a panel into its window (already open and set up)
+function popAdd(P, id, quiet){
+  const p = DOCK.panels[id], d = P.win.document;
+  p.el.classList.remove('floating', 'intab', 'folded');
+  p.el.style.cssText = '';
+  p.el.classList.add('popped');
+  d.body.appendChild(p.el);
+  if (!quiet){ popDraw(P); if (typeof onLayout === 'function') onLayout(); }
+}
+
+// the window's tab strip (when it holds more than one panel) and which panel shows
+function popDraw(P){
+  if (!P.ready || P.win.closed) return;
+  const d = P.win.document;
+  if (!P.ids.includes(P.active)) P.active = P.ids[0];
+  let strip = d.getElementById('pop-tabs');
+  const many = P.ids.length > 1;
+  if (many && !strip){ strip = d.createElement('div'); strip.id = 'pop-tabs'; strip.className = 'dtabs'; d.body.insertBefore(strip, d.body.firstChild); }
+  if (!many && strip){ strip.remove(); strip = null; }
+  if (strip){
+    strip.innerHTML = '';
+    for (const id of P.ids){
+      const t = d.createElement('div');
+      t.className = 'dtab' + (id === P.active ? ' on' : '');
+      t.dataset.p = id;
+      t.innerHTML = icon(DOCK.panels[id].ico) + '<span></span>';
+      t.querySelector('span').textContent = DOCK.panels[id].title;
+      t.title = DOCK.panels[id].title + ': right-click for where it goes';
+      t.onclick = () => { P.active = id; popDraw(P); };
+      t.oncontextmenu = e => { e.preventDefault(); P.active = id; popDraw(P); panelMenu(id, e); };
+      strip.appendChild(t);
+    }
+    if (typeof dtabFit === 'function') try { dtabFit(strip); } catch (e) {}
+  }
+  for (const id of P.ids){
+    const el = DOCK.panels[id].el;
+    el.classList.toggle('intab', many);
+    el.classList.toggle('pop-hidden', many && id !== P.active);
+  }
+  d.title = (many ? P.ids.map(id => DOCK.panels[id].title).join(', ') : DOCK.panels[P.active].title) + ' · Skyforge';
+}
+function popShow(id){
+  const P = POP.wins[id];
+  if (!P) return;
+  P.active = id; popDraw(P);
+  P.win.focus();
 }
 
 // the panel back into Skyforge's window: where it came from, or `where` ('left', 'right', 'float')
@@ -176,17 +251,37 @@ function popBack(id, why, where){
   const P = POP.wins[id], p = DOCK.panels[id], L = DOCK.layout;
   if (!P) return;
   delete POP.wins[id];
-  clearInterval(P.keep);
-  if (P.looks) P.looks.disconnect();
-  if (p){ p.el.classList.remove('popped'); document.getElementById('floats').appendChild(p.el); }
+  P.ids = P.ids.filter(x => x !== id);
+  if (p){ p.el.classList.remove('popped', 'pop-hidden', 'intab'); document.getElementById('floats').appendChild(p.el); }
   const was = L.pop[id] || {};
   if (!POP.closingAll) delete L.pop[id];
   if (why !== 'quiet'){
     const to = where || was.from || 'left';
     if (to === 'float') floatPanel(id); else dockPanel(id, to === 'right' ? 'right' : 'left');
   }
+  if (P.ids.length){ popDraw(P); popStatus(); return; }   // (the window stays for the panels still in it)
+  clearInterval(P.keep);
+  if (P.looks) P.looks.disconnect();
   if (why !== 'closed' && !P.win.closed) P.win.close();
   popStatus();
+}
+
+// the panel menu's window entries (dock.js panelMenu): the whole dock out as one window, into a window that's open
+function popEntries(id){
+  const L = DOCK.layout, s = sideOf(id), E = [], P = POP.wins[id];
+  const fail = () => toast('The window didn\'t open: the browser stopped it. Allow pop-ups for Skyforge and try again', 'warn', 8000);
+  if (!P && s){
+    const all = L[s].panels.filter(x => DOCK.panels[x] && !L.closed.includes(x) && !L.float[x] && !popped(x));
+    if (all.length > 1) E.push({label: 'Pop out this dock\'s panels as one window', icon: 'full',
+      tip: all.map(x => DOCK.panels[x].title).join(', ') + ': one window, a tab each', run: () => { if (!popOut(all)) fail(); }});
+  }
+  if (P && P.ids.length > 1) E.push({label: 'Into a window of its own', icon: 'full', run: () => { popBack(id, 'quiet'); if (!popOut(id)) { fail(); dockPanel(id, 'right'); } }});
+  for (const G of popGroups()){
+    if (G === P || G.win.closed) continue;
+    const names = G.ids.map(x => DOCK.panels[x].title);
+    E.push({label: 'Into the window with ' + (names.length > 2 ? names.slice(0, 2).join(', ') + '…' : names.join(' and ')), icon: 'layers', run: () => popOut(id, null, G)});
+  }
+  return E;
 }
 
 // (Skyforge closing: the pop-outs close with it, remembered to open again)
@@ -216,14 +311,21 @@ function popRestore(){
 }
 function popStatus(){
   let el = document.getElementById('st-pop');
-  const n = (POP.waiting || []).filter(id => !POP.wins[id]).length;
+  const left = (POP.waiting || []).filter(id => !POP.wins[id]);
+  const n = new Set(left.map(id => (DOCK.layout.pop[id] || {}).group || id)).size;
   if (!n){ if (el) el.remove(); return; }
   if (!el){
     el = document.createElement('a');
     el.id = 'st-pop'; el.className = 'fl';
     const bar = document.getElementById('st-edits');
     if (bar) bar.parentElement.insertBefore(el, bar);
-    el.onclick = () => { const ids = POP.waiting.slice(); POP.waiting = []; for (const id of ids) popOut(id, DOCK.layout.pop[id]); popStatus(); };
+    el.onclick = () => {
+      // (panels that shared a window come out in one again)
+      const ids = POP.waiting.slice(), groups = new Map(); POP.waiting = [];
+      for (const id of ids){ const g = (DOCK.layout.pop[id] || {}).group || id; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(id); }
+      for (const gs of groups.values()) popOut(gs, DOCK.layout.pop[gs[0]]);
+      popStatus();
+    };
   }
   el.textContent = n + ' window' + (n === 1 ? '' : 's') + ' · Open';
   el.title = 'Panels you had in windows of their own: a click puts them back out where they were';

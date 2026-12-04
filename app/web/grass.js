@@ -5,7 +5,8 @@
 // of its grasses, which grows there by its density (% of spots), between its least and most slope, moved off its
 // spot by up to its position range, sized by its height range, leaning with the ground when it fits to slope (every
 // GRAS in the game does: flags 6). Hidden quarters (the walled cities' streets) grow none. The same spots each time
-// (seeded by the cell). Not as the game: no colour from the ground's vertex colours, no wind, no fading out.
+// (seeded by the cell). Each grows tinted by the ground's vertex colours under it (VCLR, as the game tints grass to
+// match painted ground; 4 Dec 2026). Not as the game: no wind, no fading out.
 const GRASS = {lists: {}, busy: false, token: 0};
 const GRASS_STEP = 64, GRASS_R = 1;
 
@@ -32,6 +33,16 @@ function grassGround(h, lx, ly){
   const dx = ((z10 - z00) * (1 - v) + (z11 - z01) * v) / 128, dy = ((z01 - z00) * (1 - u) + (z11 - z10) * u) / 128;
   return {z, dx, dy};
 }
+// (the ground's vertex colour at a point of the cell, 0..1 each: the 33 x 33 VCLR grid, rows from the south;
+// white where the cell has none)
+function grassTint(rgb, lx, ly, out){
+  if (!rgb) return out.setRGB(1, 1, 1);
+  const fx = Math.min(31.999, Math.max(0, lx / 128)), fy = Math.min(31.999, Math.max(0, ly / 128));
+  const c = Math.floor(fx), r = Math.floor(fy), u = fx - c, v = fy - r;
+  const at = (rr, cc, k) => rgb[(rr * 33 + cc) * 3 + k];
+  const ch = k => (at(r, c, k) * (1 - u) * (1 - v) + at(r, c + 1, k) * u * (1 - v) + at(r + 1, c, k) * (1 - u) * v + at(r + 1, c + 1, k) * u * v) / 255;
+  return out.setRGB(ch(0), ch(1), ch(2));
+}
 // (the texture on top at a point of a quarter: qx, qy from the quarter's corner, 0..2048)
 function grassTexture(quarter, qx, qy){
   const fx = Math.min(15.999, Math.max(0, qx / 128)), fy = Math.min(15.999, Math.max(0, qy / 128));
@@ -55,6 +66,11 @@ async function grassCell(c){
   await grassLists([...keys].filter(Boolean));
   if (token !== GRASS.token || !OUT.cells.has(c.x + ',' + c.y)) return null;
   const rnd = grassRand(c.x * 73856093 ^ c.y * 19349663);
+  let rgb = null;
+  if (d.c && d.c.length >= 33 * 33 * 6){
+    rgb = new Uint8Array(33 * 33 * 3);
+    for (let i = 0; i < rgb.length; i++) rgb[i] = parseInt(d.c.substr(i * 2, 2), 16);
+  }
   const by = new Map();
   const n = CELL / GRASS_STEP, m = new T.Matrix4(), q4 = new T.Quaternion(), up = new T.Vector3(0, 0, 1), turn = new T.Quaternion();
   for (let gy = 0; gy < n; gy++) for (let gx = 0; gx < n; gx++){
@@ -76,7 +92,7 @@ async function grassCell(c){
     if (g.flags & 4) q4.setFromUnitVectors(up, new T.Vector3(-at.dx, -at.dy, 1).normalize()).multiply(turn); else q4.copy(turn);
     m.compose(new T.Vector3(c.x * CELL + lx, c.y * CELL + ly, at.z), q4, new T.Vector3(s, s, s));
     if (!by.has(g.model)) by.set(g.model, []);
-    by.get(g.model).push(m.clone());
+    by.get(g.model).push([m.clone(), grassTint(rgb, lx, ly, new T.Color())]);
   }
   const grp = new T.Group(); grp.userData.grass = true;
   let count = 0;
@@ -85,8 +101,9 @@ async function grassCell(c){
     if (token !== GRASS.token) return null;
     for (const [geo, mat] of parts){
       const im = new T.InstancedMesh(geo, mat, mats.length);
-      mats.forEach((x, i) => im.setMatrixAt(i, x));
+      mats.forEach(([x, tint], i) => { im.setMatrixAt(i, x); im.setColorAt(i, tint); });
       im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
       im.frustumCulled = false;            // (the shape's own bounds don't cover the instances)
       grp.add(im);
     }

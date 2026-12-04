@@ -273,6 +273,22 @@ def _settings():
         return {}
 
 
+def _hard_exit(code):
+    """Ends the process at once. On Windows by TerminateProcess, not ExitProcess (os._exit): a tester running Skyforge
+    from Mod Organizer 2 (Linux, 4 Dec 2026) found Quit did nothing until MO2 closed; MO2's usvfs library, loaded into
+    every program MO2 starts, can hold up the libraries' tidying-up at exit. Everything worth keeping is written first."""
+    if os.name == 'nt':
+        try:
+            import ctypes
+            k = ctypes.windll.kernel32
+            k.GetCurrentProcess.restype = ctypes.c_void_p
+            k.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+            k.TerminateProcess(k.GetCurrentProcess(), code)
+        except Exception:
+            pass
+    os._exit(code)
+
+
 def settings_reset(body=None):
     """Preferences › Reset all settings (a tester asked how, 1 Dec 2026): skyforge_settings.json (game folder, MO2
     profile, Play options, what was loaded last, recent places) moved into backups as 'settings <date time>.json', never
@@ -1892,7 +1908,7 @@ class Handler(BaseHTTPRequestHandler):
                             traceback.print_exc()
                         _running_gone()
                         sys.stdout.flush()
-                        os._exit(0)
+                        _hard_exit(0)
                 threading.Thread(target=bye, daemon=True).start()
                 return
             if u.path == '/api/gamefolder':

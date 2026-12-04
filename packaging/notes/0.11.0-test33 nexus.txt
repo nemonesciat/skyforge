@@ -1,0 +1,13 @@
+[b]Skyforge 0.11.0-test33[/b]
+
+[b]New[/b]
+[list]
+[*]Water flow (World › Water flow…, Alt+W): see and paint the direction, speed and scale of flowing water; saved per cell beside the plugin.
+[*]Water types: Enable flowmap, Blend normals, Flowmap scale, Flow normals texture.
+[*]Ctrl+L: load the selection's cell.
+[*]NavMesh › Finalize cell navmeshes.
+[*]World › Update lighting and effects: flickering lights, scrolling effects.
+[*]Show only the selection (Alt+I), Texture use (Alt+U), Scene graph, Make a multibound round these, navmesh flood fill.
+[/list]
+
+Keep backups of plugins you care about.

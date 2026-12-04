@@ -13,6 +13,9 @@
   it (Shift for single units), one Undo a drag. Right-click › **Light radius…** types it; **Back to the base's radius**
   takes the light's own away. Like the Creation Kit's, this is the placed light's own radius: the base light, and
   every other light made from it, stays as it is. The view now lights each light by its own radius, as the game does.
+  **Ctrl+drag** the dot for its **intensity** (up brighter) and **Alt+drag** for its **FOV** (a spotlight's cone), or
+  right-click › Light intensity… / Light FOV…; they're kept as the light's own offsets over its base, as the Creation
+  Kit keeps them, and the view shows each light as bright as its fade.
 - **1 2 3**: move, rotate and scale handles. **G** / **R** grab: move or turn with the mouse; **X Y Z** locks an
   axis, type a number for an exact amount.
 - **Arrows** and **PgUp / PgDn** nudge (Shift for bigger steps). **End** drops things onto what's below.

@@ -47,7 +47,17 @@ def light_of(fid, rkey=None):
             radius, r, g, b, flags = (ch.get('DATA.radius', radius), ch.get('DATA.r', r), ch.get('DATA.g', g),
                                       ch.get('DATA.b', b), ch.get('DATA.flags', flags))
     flags = int(flags or 0)
-    return {'radius': radius, 'color': [r, g, b], 'off': bool(flags & 0x20), 'negative': bool(flags & 0x4)}
+    # (fade: FNAM, how bright; FOV: DATA @20, a spotlight's cone, degrees)
+    fn = S.GD.fields(fid).get('FNAM', b'')
+    fade = struct.unpack('<f', fn[:4])[0] if len(fn) >= 4 else 1.0
+    fov = struct.unpack_from('<f', data, 20)[0] if len(data) >= 24 else 0.0
+    for ch in (S.ED.records.get('%' + S.GD.key(fid)) if S.ED else None, S.ED.records.get('%' + rkey) if S.ED and rkey else None):
+        if ch and isinstance(ch.get('FNAM.fade'), (int, float)):
+            fade = ch['FNAM.fade']
+    fade = fade if fade == fade else 1.0
+    fov = fov if fov == fov else 0.0
+    return {'radius': radius, 'color': [r, g, b], 'off': bool(flags & 0x20), 'negative': bool(flags & 0x4),
+            'fade': round(float(fade), 3), 'fov': round(float(fov), 2), 'spot': bool(flags & 0x600)}
 
 
 def thing(key, base, p, s, state='', leads=False, cell=None):
@@ -217,6 +227,23 @@ def _own_radius(t, ref, e):
     L = t['light'] = dict(L, base=L['radius'])
     if own is not None and own == own and own > 0:
         L['radius'], L['own'] = round(float(own), 2), True
+    # (XLIG: FOV and fade offsets over the base's, the CK's Alt+S and Ctrl+Alt+S drags)
+    if 'light' in props:
+        lg = props['light']
+    elif ref is not None:
+        try:
+            x = S.GD.fields(ref).get('XLIG', b'')
+            lg = dict(zip(('fov', 'fade', 'cap', 'bias'), struct.unpack_from('<4f', x))) if len(x) >= 16 else None
+        except (KeyError, ValueError, struct.error):
+            lg = None
+    else:
+        lg = None
+    L['fadeBase'], L['fovBase'] = L.get('fade', 1.0), L.get('fov', 0.0)
+    if lg:
+        ok = lambda v: float(v) if isinstance(v, (int, float)) and v == v else 0.0
+        L['xlig'] = {k: ok(lg.get(k)) for k in ('fov', 'fade', 'cap', 'bias')}
+        L['fade'] = round(L['fadeBase'] + L['xlig']['fade'], 3)
+        L['fov'] = round(L['fovBase'] + L['xlig']['fov'], 2)
 
 
 def _moved_in(ckey, have=()):

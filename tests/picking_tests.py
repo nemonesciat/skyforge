@@ -68,3 +68,34 @@ def test_lights_draw_their_own_radius():
     now = {t['key']: t['light'] for t in server.cell_things(cell) if t.get('light')}
     assert now[a['key']]['radius'] == now[a['key']]['base'] and not now[a['key']].get('own')
     assert now[b['key']]['radius'] == 333 and now[b['key']]['own']
+
+
+def test_lights_draw_their_own_intensity_and_fov():
+    """A placed light's XLIG offsets (fade, FOV) lie over its base's FNAM fade and DATA FOV, as the game reads them, and
+    an unsaved 'light' property wins (most of the game's placed lights have XLIG; Whiterun's interiors 90 of 328)."""
+    import struct
+    import edits
+    import server
+    main = sys.modules.get('__main__')
+    if not hasattr(main, 'game'):
+        import run as main
+    g = main.game()
+    server.GD, server.ED, server.ACTIVE, server.LOADOUT = g, edits.Edits(), None, None
+    lights = []
+    for c in [f for f in g.interiors if g.edid(f).startswith('Whiterun')][:30]:
+        lights += [t for t in server.cell_things(c) if t.get('light')]
+    withx = [t for t in lights if t['light'].get('xlig')]
+    assert len(withx) >= 50, (len(withx), len(lights))
+    for t in withx[:40]:
+        x = struct.unpack_from('<4f', g.fields(g.from_key(t['key']))['XLIG'])
+        base = g.fields(g.from_key(t['bkey']))
+        fade0 = struct.unpack('<f', base['FNAM'][:4])[0]
+        fov0 = struct.unpack_from('<f', base['DATA'], 20)[0]
+        L = t['light']
+        assert abs(L['fadeBase'] - fade0) < 1e-3 and abs(L['fovBase'] - fov0) < 0.01
+        assert abs(L['fade'] - (fade0 + x[1])) < 1e-2 and abs(L['fov'] - (fov0 + x[0])) < 0.02
+    a = withx[0]
+    server.ref_props_set({'keys': [a['key']], 'set': {'light': {'fov': -30, 'fade': 1.5, 'cap': 0, 'bias': 1}}})
+    cell = g.from_key(a['cell']) if a.get('cell') else None
+    now = next(t for t in server.cell_things(cell) if t['key'] == a['key'])['light']
+    assert abs(now['fade'] - (now['fadeBase'] + 1.5)) < 1e-3 and abs(now['fov'] - (now['fovBase'] - 30)) < 0.01

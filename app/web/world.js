@@ -589,7 +589,9 @@ function assignLights(){
     const [, g, L] = e;
     l.position.copy(g.position);
     l.color.setRGB(L.color[0] / 255, L.color[1] / 255, L.color[2] / 255);
-    l.distance = L.radius * 1.2; l.decay = 1.2; l.intensity = 1.6;
+    // (brightness by the light's fade, its base's plus the placement's own offset: the game's placed lights come to about
+    // 2 in the middle, so 2 keeps the old look and the rest are brighter or dimmer than it, as in the game)
+    l.distance = L.radius * 1.2; l.decay = 1.2; l.intensity = 1.6 * Math.max(0.15, Math.min(3, (L.fade === undefined ? 2 : L.fade) / 2));
   });
   // with the game's light on, the room is lit mostly by its own lights
   // (outside, the sun lights everything)

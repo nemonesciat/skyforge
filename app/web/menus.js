@@ -14,7 +14,7 @@ const MENU_PLAN = [
     {g: 'Import', items: ['New sound from a file…', 'New music track from a file…']},
     null, 'Preferences…', 'Skyrim settings…', null, 'Show in folder', 'Show Data folder path']],
   ['Edit', ['Group changes', null, 'Cut', 'Copy', 'Paste', 'Paste in place', 'Duplicate', 'Delete', null,
-    'Search and replace…', 'Find Text…', null, 'New record…', 'Revert to the game', 'Move to another cell…', 'Reset rotation', null,
+    'Search and replace…', 'Find Text…', null, 'New record…', 'Revert to the game', 'Move to another cell…', 'Reset rotation', 'Light radius…', null,
     'Select all', 'Select none', 'Select enable children', 'Select enable parent', null, 'Coding agents…']],
   ['View', ['Object Window', 'Cell View', 'Changes', 'Panels', 'Shelf', 'Minimap', null,
     {g: 'Show', items: ['Markers', 'Room bounds', 'The game\'s lights', 'Deleted references', 'Effects (smoke, fire, sparks)', 'Navmesh',

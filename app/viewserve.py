@@ -164,11 +164,13 @@ def cell_things(fid):
         if r.get('plugin') == mine_i:
             out[-1]['mine'] = True
         _enable_parent(out[-1], r.get('parent'), e)
+        _own_radius(out[-1], r['ref'], e)
     for key, e in S.ED.new.items():
         if e['cell'] == ckey:
             t = S.new_thing(key, e, ckey)
             if t:
                 _enable_parent(t, None, e)
+                _own_radius(t, None, e)
                 out.append(t)
     out += _moved_in(ckey, {t['key'] for t in out})
     return out
@@ -192,6 +194,29 @@ def _enable_parent(t, game, e):
         t['ep'] = ep
         if opp:
             t['epo'] = True
+
+
+def _own_radius(t, ref, e):
+    """A placed light's own radius (the reference's XRDS, the CK's Reference window Radius) over its base's, so the
+    Render Window lights and rings it as the game does: t['light'] gets 'radius' (its own when it has one), 'base' (the
+    base's) and 'own'. The unsaved edits' properties win (props 'radius' None = the base's again)."""
+    L = t.get('light')
+    if not L:
+        return
+    props = (e or {}).get('props') or {}
+    if 'radius' in props:
+        own = props['radius']
+    elif ref is not None:
+        try:
+            x = S.GD.fields(ref).get('XRDS', b'')
+            own = struct.unpack('<f', x[:4])[0] if len(x) >= 4 else None
+        except (KeyError, ValueError, struct.error):
+            own = None
+    else:
+        own = None
+    L = t['light'] = dict(L, base=L['radius'])
+    if own is not None and own == own and own > 0:
+        L['radius'], L['own'] = round(float(own), 2), True
 
 
 def _moved_in(ckey, have=()):
@@ -231,6 +256,7 @@ def cell(key):
                 t = S.new_thing(k, e, key)
                 if t:
                     _enable_parent(t, None, e)
+                    _own_radius(t, None, e)
                     things.append(t)
         return dict(info, things=things + _moved_in(key))
     fid = S.GD.from_key(key)

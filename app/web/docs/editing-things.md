@@ -9,6 +9,10 @@
 - **Enable parents**: right-click a thing that turns on and off with another › **Select enable parent**; on the parent
   (often a marker: **M** shows markers) **Select enable children** (**Ctrl+1**) or **Hide enable children**.
 - **Alt+R** (Edit › Reset rotation) sets the selection straight.
+- **A light's radius**: select one light and a gold ring shows how far it reaches; drag the dot on the ring to change
+  it (Shift for single units), one Undo a drag. Right-click › **Light radius…** types it; **Back to the base's radius**
+  takes the light's own away. Like the Creation Kit's, this is the placed light's own radius: the base light, and
+  every other light made from it, stays as it is. The view now lights each light by its own radius, as the game does.
 - **1 2 3**: move, rotate and scale handles. **G** / **R** grab: move or turn with the mouse; **X Y Z** locks an
   axis, type a number for an exact amount.
 - **Arrows** and **PgUp / PgDn** nudge (Shift for bigger steps). **End** drops things onto what's below.

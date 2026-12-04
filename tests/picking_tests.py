@@ -38,3 +38,33 @@ def test_enable_parents_reach_the_page():
     now = {t['key']: t for t in server.cell_things(cell)}
     assert not now[a['key']].get('ep')
     assert now[b['key']].get('ep') == a['ep'] and now[b['key']].get('epo')
+
+
+def test_lights_draw_their_own_radius():
+    """A placed light's own radius (XRDS) is what the Render Window lights and rings, not only its base's (the Bannered
+    Mare: 12 of its 18 lights have their own); an unsaved radius wins, and None puts the base's back."""
+    import struct
+    import edits
+    import server
+    main = sys.modules.get('__main__')
+    if not hasattr(main, 'game'):
+        import run as main
+    g = main.game()
+    server.GD, server.ED, server.ACTIVE, server.LOADOUT = g, edits.Edits(), None, None
+    cell = g.from_key('Skyrim.esm:01605E')
+    lights = [t for t in server.cell_things(cell) if t.get('light')]
+    own = [t for t in lights if t['light'].get('own')]
+    assert len(lights) >= 10 and len(own) >= 5, (len(lights), len(own))
+    for t in own:
+        x = g.fields(g.from_key(t['key']))['XRDS']
+        assert abs(t['light']['radius'] - struct.unpack('<f', x[:4])[0]) < 0.01
+        assert t['light']['base'] == server.light_of(g.from_key(t['bkey']))['radius']
+    for t in lights:
+        if not t['light'].get('own'):
+            assert t['light']['radius'] == t['light']['base']
+    a, b = own[0], next(t for t in lights if not t['light'].get('own'))
+    server.ref_props_set({'keys': [a['key']], 'set': {'radius': None}})
+    server.ref_props_set({'keys': [b['key']], 'set': {'radius': 333}})
+    now = {t['key']: t['light'] for t in server.cell_things(cell) if t.get('light')}
+    assert now[a['key']]['radius'] == now[a['key']]['base'] and not now[a['key']].get('own')
+    assert now[b['key']]['radius'] == 333 and now[b['key']]['own']

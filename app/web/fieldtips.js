@@ -6,6 +6,7 @@ const FIELD_HELP = {
   EDID: 'The record\'s editor ID: the name scripts, the console and other tools know it by. Letters, digits and _ only, one a record.',
   FULL: 'The name the player sees in the game.',
   DESC: 'The text the player reads about it.',
+  'INFO:ENAM.hours': 'How long before this response can be said again, in game hours (the CK\'s Hours Until Reset; 0 = any time, at most 24).',
   'MESG:ITXT': 'The buttons the player picks from, in order: a script\'s ShowMessage gets the number of the one picked (0 for the first). A button with conditions shows only while they hold.',
   'BOOK:DESC': 'What the book says when it is read, with the game\'s own markup (<p>, <font>, [pagebreak]).',
   MODL: 'The mesh (.nif under meshes\\) drawn for it in the world.',

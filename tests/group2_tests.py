@@ -202,7 +202,7 @@ def test_more_kinds_lay_back():
         p = tes4.PluginFile(os.path.join(g.data_dir, name))
         try:
             for rec, _grp in p.walk():
-                if rec.tag not in ('MGEF', 'PROJ', 'EXPL', 'HAZD', 'NPC_', 'FURN', 'LVLN', 'MESG') or rec.flags & tes4.DELETED:
+                if rec.tag not in ('MGEF', 'PROJ', 'EXPL', 'HAZD', 'NPC_', 'FURN', 'LVLN', 'MESG', 'INFO') or rec.flags & tes4.DELETED:
                     continue
                 fields = list(tes4.iter_subrecords(p.data(rec)))
                 text = lambda t, b: ('L%d' % struct.unpack('<I', b)[0]) if p.localized and len(b) == 4 else tes4.zstr(b)
@@ -682,6 +682,37 @@ def test_magic_effect_counter_effects():
         assert struct.unpack_from('<H', dict(fs)['DATA'], 20)[0] == 2
         back = schema.apply('MGEF', fs, {'ESCE': []}, lambda k: 0, lambda t: b'')
         assert 'ESCE' not in [t for t, _b in back] and struct.unpack_from('<H', dict(back)['DATA'], 20)[0] == 0
+    finally:
+        for p in g2.plugins:
+            p.close()
+
+
+def test_response_idles_and_reset_hours():
+    """A response's speaker / listener idles (SNAM, LNAM after a line) and its reset time (ENAM u16 at 2, hours x
+    2730): set, saved, read back; a line's idle taken away again."""
+    import struct
+    import edits
+    import espwrite
+    import gamedata
+    server, g, out = _server()
+    info = 'Skyrim.esm:013123'
+    wave = _key(g, 'IDLE', 'IdleWave')
+    lines = next(p for p in server.record_plain(info) if p['kind'] == 'responses')['value']
+    lines[0]['speaker'] = [wave, '']
+    lines[0]['listener'] = [wave, '']
+    server.record_edit({'key': info, 'set': {'TRDT': lines, 'ENAM.hours': 2}})
+    espwrite.Writer(g, server.ED, 'Idles.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'Idles.esp')])
+    try:
+        server.GD, server.ED = g2, edits.Edits()
+        plain = {p['path']: p for p in server.record_plain(info)}
+        ln = plain['TRDT']['value'][0]
+        assert ln['speaker'][0] == wave and ln['listener'][0] == wave, ln
+        assert abs(plain['ENAM.hours']['value'] - 2) < 1e-3
+        assert struct.unpack_from('<H', g2.fields(g2.from_key(info))['ENAM'], 2)[0] == 5460
+        ln['speaker'] = ''
+        server.record_edit({'key': info, 'set': {'TRDT': [ln] + plain['TRDT']['value'][1:]}})
+        assert next(p for p in server.record_plain(info) if p['kind'] == 'responses')['value'][0]['speaker'] == ''
     finally:
         for p in g2.plugins:
             p.close()

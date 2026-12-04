@@ -194,7 +194,11 @@ RP_KINDS.responses = (el, f, r, send) => {
     `<div class="rp-cl"><select data-f="emotion" title="Emotion">${EMOTION.map((e, k) => `<option value="${k}" ${k === ln.emotion ? 'selected' : ''}>${e}</option>`).join('')}</select>` +
     `<input type="number" data-f="value" value="${ln.value}" min="0" max="100" title="How strongly (0-100)" style="width:56px">` +
     `<input data-f="notes" value="${esc(ln.notes)}" placeholder="Notes for the voice actor" style="flex:1;min-width:80px">` +
-    `<button class="ib" data-act="rm" title="Take the line out">${icon('x')}</button></div></div>`).join('') +
+    `<button class="ib" data-act="rm" title="Take the line out">${icon('x')}</button></div>` +
+    // (the CK's Speaker / Listener Idle Anim: an animation played with the line)
+    `<div class="rp-cl dl-idles">` + [['speaker', 'Speaker idle', 'An animation the speaker plays with this line'], ['listener', 'Listener idle', 'An animation the one spoken to plays']].map(([k, l, t]) =>
+      `<span class="rp-cf" title="${t}"><small>${l}</small> ${ln[k] ? `<a data-go="${esc(ln[k][0])}">${esc(ln[k][1] || ln[k][0])}</a><button class="ib" data-act="noidle" data-k="${k}" title="None">${icon('x')}</button>` : '<em>none</em>'}` +
+      `<button class="ib" data-act="idle" data-k="${k}" title="Choose an idle animation">${icon('search')}</button></span>`).join('') + `</div></div>`).join('') +
     `<button class="rp-add" data-act="add">${icon('plus')} Line</button>`;
   for (const x of el.querySelectorAll('[data-f]')){
     x.onkeydown = e => { if (e.key === 'Enter' && x.tagName === 'INPUT') x.blur(); };
@@ -204,8 +208,16 @@ RP_KINDS.responses = (el, f, r, send) => {
       return save(v, 'Line ' + (j + 1));
     };
   }
-  for (const b of el.querySelectorAll('[data-act]')) b.onclick = () => {
+  for (const a of el.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
+  for (const b of el.querySelectorAll('[data-act]')) b.onclick = async () => {
     const v = qCopy(rows);
+    if (b.dataset.act === 'idle' || b.dataset.act === 'noidle'){
+      const j = +b.closest('[data-j]').dataset.j, k = b.dataset.k;
+      const got = b.dataset.act === 'noidle' ? '' : await pickRecord(b, ['IDLE'], k === 'speaker' ? 'Speaker idle' : 'Listener idle');
+      if (got === null || got === undefined) return;
+      v[j][k] = got ? [got, ''] : '';
+      return save(v, (k === 'speaker' ? 'Speaker' : 'Listener') + ' idle, line ' + (j + 1));
+    }
     if (b.dataset.act === 'add'){ v.push({emotion: 0, value: 50, number: v.length + 1, flags: 0, text: '', notes: '', edits: '', sound: ''}); return save(v, 'Add a line'); }
     v.splice(+b.closest('[data-j]').dataset.j, 1);
     v.forEach((x, k) => { x.number = k + 1; });

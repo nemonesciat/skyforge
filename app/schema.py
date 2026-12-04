@@ -2716,9 +2716,10 @@ def _line_decode(ln, n, key_of, name_of, text_of):
     sound, flags = struct.unpack_from('<IB', trdt, 16)
     by = {t: b for t, b in ln[1:]}
     z = lambda t: by.get(t, b'').rstrip(b'\0').decode('cp1252', 'replace')
+    idle = lambda t: (lambda v: [key_of(v), name_of(v)] if v else '')(struct.unpack('<I', by[t])[0] if len(by.get(t, b'')) == 4 else 0)
     return {'emotion': emo, 'value': val, 'number': num, 'sound': [key_of(sound), name_of(sound)] if sound else '',
             'flags': flags, 'text': text_of('NAM1', by['NAM1']) if 'NAM1' in by else '', 'notes': z('NAM2'),
-            'edits': z('NAM3'), '_n': n}
+            'edits': z('NAM3'), 'speaker': idle('SNAM'), 'listener': idle('LNAM'), '_n': n}
 
 
 def _line_encode(row, old_lines, fid_of, text_bytes):
@@ -2734,7 +2735,14 @@ def _line_encode(row, old_lines, fid_of, text_bytes):
     out.append(('NAM1', text_bytes(row['text']) if 'text' in row else by.get('NAM1', b'\0')))
     z = lambda k, t: str(row[k]).encode('cp1252', 'replace') + b'\0' if k in row else by.get(t, b'\0')
     out += [('NAM2', z('notes', 'NAM2')), ('NAM3', z('edits', 'NAM3'))]
-    out += [(t, by[t]) for t in ('SNAM', 'LNAM') if t in by]
+    # (the speaker's and listener's idles, the CK's Speaker / Listener Idle Anim: an IDLE each, or none)
+    for k, t in (('speaker', 'SNAM'), ('listener', 'LNAM')):
+        if k in row:
+            v = row[k]
+            if v:
+                out.append((t, struct.pack('<I', fid_of(v[0] if isinstance(v, list) else v))))
+        elif t in by:
+            out.append((t, by[t]))
     return out
 
 
@@ -3115,6 +3123,8 @@ def decode(rtype, fields, name_of, key_of, text_of, show=None):
                 v = struct.unpack_from(fmt, b, off)[0]
                 if kind == 'color':
                     v = _hex(v)
+                if kind == 'hours':         # (a response's reset time: hours x 2730 in a u16, as xEdit reads it; 4
+                    v, kind = round(v / 2730, 4), 'float'     # decimals so every one of the game's lays back exactly)
                 item = {'path': tag + '.' + name, 'label': label, 'kind': kind, 'value': v}
                 if kind in ('enum', 'flags'):
                     item['choices'] = [[k, n] for k, n in m[5].items()]
@@ -3350,6 +3360,7 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
                 raise ValueError('%s has no %s to change.' % (rtype, tag))
             b = bytearray(cur)
             v = (fid_of(value) if kind == 'fid' else _unhex(value) if kind == 'color'
+                 else max(0, min(65535, int(round(float(value) * 2730)))) if kind == 'hours'
                  else float(value) if fmt.endswith('f') else int(value))
             struct.pack_into(fmt, b, off, v)
             put(tag, bytes(b))
@@ -3830,3 +3841,7 @@ _add_fields('MGEF', [('SNDD', 'Sounds', 'mgefsounds')])
 # (a magic effect's counter effects: ESCE, one effect a field after DATA, their count in DATA; CK parity, 4 Dec 2026.
 # None of the game's 2,189 effects has any, but the CK's window offers them and the game reads them)
 SHOW['MGEF'].append(('ESCE', 'Counter effects', 'fids'))
+
+# (a response's reset time: the CK's Hours Until Reset, ENAM's second u16 = hours x 2730 (measured over the game's
+# 40,746: 0.5 h 4,213, 0.1 h 1,077, 1 h 391, 24 h = 65535 the most))
+_add_members('INFO', 'ENAM', [('hours', '<H', 2, 'Can be said again after (hours)', 'hours')])

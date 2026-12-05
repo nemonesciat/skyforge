@@ -34,6 +34,40 @@ def test_dialogue_view_reads_the_cks_layouts():
     print('    %d of Skyrim.esm\'s %d dialogue views have the CK\'s diagram' % (found, len(dlvw)))
 
 
+def test_dialogue_where_a_line_sits():
+    """A tester's case (4 Dec 2026): Find Text's "got some" row, Adrianne's Skyrim.esm:02AB9A, sits in Whiterun City
+    Dialogue's Hello topic (Misc, no branch, hundreds of responses); its Record panel's Open the dialogue view sent the
+    quest's first letter ('S') and the server's ValueError was "The dialogue couldn't be read". Now a key that isn't a
+    quest is a sentence, and dialogue_where gives quest > branch > topic > response, the branch's too for DA01's."""
+    import edits
+    import server
+    import views
+    g = _game()
+    server.GD, server.ED = g, edits.Edits()
+    bad = views.dialogue_view('S')
+    assert 'error' in bad and 'quest' in bad['error'], bad
+    assert 'error' in views.dialogue_where('S')
+    w = views.dialogue_where('Skyrim.esm:02AB9A')
+    assert w['type'] == 'INFO' and w['info']['key'] == 'Skyrim.esm:02AB9A' and 'Got some good pieces' in w['info']['line']
+    t = w['topic']
+    assert t['key'] == 'Skyrim.esm:02707A' and t['shared'] and t['subtype'] == 'HELO' and t['category_name'] == 'Misc', t
+    assert t['responses'] > 200 and 1 <= t['at'] <= t['responses'], t
+    assert w['branch'] is None and w['quest']['edid'] == 'DialogueWhiterun', w
+    d = views.dialogue_view(w['quest']['key'])            # (what Open the dialogue view asks for now)
+    assert t['key'] in d['topics'] and any(t['key'] in v['loose'] for v in d['views'])
+    assert views.dialogue_where(t['key'])['topic']['at'] == 0
+    q = next(r for r in views.views_list() if r['edid'] == 'DA01')
+    d = views.dialogue_view(q['key'])
+    br = next(b for b in d['branches'].values() if b['topics'])
+    tk = br['topics'][0]
+    ik = d['topics'][tk]['responses'][0]['info']
+    w = views.dialogue_where(ik)
+    assert w['branch']['key'] == br['key'] and w['topic']['key'] == tk and not w['topic']['shared'], w
+    assert w['quest']['edid'] == 'DA01' and w['topic']['at'] == 1
+    wb = views.dialogue_where(br['key'])
+    assert wb['type'] == 'DLBR' and wb['topic'] is None and wb['quest']['key'] == q['key']
+
+
 def test_dialogue_view_adds_topics_and_links():
     """From a view: a topic into an existing branch of a game quest, after one of its responses (one Undo, the
     response leads to it); a second as a new branch of the quest; a link made with record_edit. Saved and read back:

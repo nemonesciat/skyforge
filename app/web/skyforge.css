@@ -613,6 +613,13 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 .tpc-r{border:1px solid var(--line);border-radius:5px;padding:4px 7px;margin-bottom:4px;font-size:12px;cursor:pointer}
 .tpc-r:hover{background:var(--hover)}
 .tpc-r.new{border-color:var(--accent)}
+.tpc-r.on{border-color:var(--gold);box-shadow:inset 3px 0 0 var(--gold)}
+.dvw{margin-bottom:6px}
+.dvw-c{font-size:12px;line-height:1.7}
+.dvw-c small{color:var(--muted)}
+.dvw-s{color:var(--muted);margin:0 2px}
+.dvw-nb{color:var(--muted);font-style:italic}
+.dvw-n{font-size:11.5px;color:var(--muted);margin-top:3px}
 .tpc-r small{display:block;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tpc-l{display:flex;gap:4px;align-items:flex-start}
 .tpc-l>span{flex:1;min-width:0}

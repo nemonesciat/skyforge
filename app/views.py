@@ -205,11 +205,31 @@ def _responses(topic):
     return out
 
 
+def _known(key, tags):
+    """The record type of a key if it's one of tags (a form in the load order, or a new record), else ''."""
+    if not isinstance(key, str) or ':' not in key and not key.startswith('+R'):
+        return ''
+    if key.startswith('+R'):
+        e = S.ED.records.get('%' + key) or {}
+        t = e.get('_type') or ''
+    else:
+        try:
+            f = S.GD.from_key(key)
+        except Exception:
+            return ''
+        t = S.GD.forms[f][1].tag if f in S.GD.forms else ''
+    return t if t in tags else ''
+
+
 def dialogue_view(quest):
     """A quest's dialogue as boxes and lines, a view at a time: {quest, name, views: [{key, edid, ck, branches:
     [{key, edid, top, start, box, topics: [topic keys]}]}], topics: {key: {edid, text, branch, box, responses}},
     links: [[from info, from topic, to topic]], more}."""
     GD, ED = S.GD, S.ED
+    # (a key that isn't a quest is said in words: the page once sent the first letter of one, 'S', and got a
+    # ValueError, shown as "The dialogue couldn't be read"; a tester, 4 Dec 2026)
+    if not _known(quest, ('QUST',)):
+        return {'error': "%s isn't a quest in the plugins loaded now" % quest}
     qp = _now(quest)
     branches, topics, views = _quest_records(quest)
     more = max(0, len(topics) - MAX_TOPICS)
@@ -746,7 +766,82 @@ def quest_event_topics(quest):
                      for t in dict.fromkeys(order) if t in by]}
 
 
+CATEGORIES = {0: 'Topic', 1: 'Favor', 2: 'Scene', 3: 'Combat', 4: 'Favors', 5: 'Detection', 6: 'Service', 7: 'Misc'}
+
+
+def _topic_kind(tk):
+    """(category number, category name, subtype code, subtype name) of a topic (DIAL DATA byte 1, SNAM)."""
+    GD = S.GD
+    if tk.startswith('+R'):
+        e = S.ED.records.get('%' + tk) or {}
+        if not e.get('_from'):
+            return 0, CATEGORIES[0], 'CUST', 'Custom'
+        src = GD.from_key(e['_from'])
+    else:
+        src = GD.from_key(tk)
+    f = GD.fields(src)
+    d = f.get('DATA', b'')
+    cat = d[1] if len(d) >= 2 else 0
+    p = _now(tk)
+    if isinstance((p.get('DATA.category') or {}).get('value'), int):
+        cat = p['DATA.category']['value']
+    code = f.get('SNAM', b'').decode('latin-1', 'replace').strip(chr(0)) or 'CUST'
+    name = subtype_name(SUBTYPE_CODES[code]) if code in SUBTYPE_CODES else code
+    return cat, CATEGORIES.get(cat, str(cat)), code, name
+
+
+def dialogue_where(key):
+    """Where a line sits: {info, topic, branch, quest} for a response (INFO), a topic (DIAL) or a branch (DLBR), each
+    {key, edid, name...} or None. topic has category / subtype (the game's shared topics, Hello, Idle, Misc...: the
+    game picks a line of theirs by its conditions, not from a branch), responses (how many) and, for a response, at
+    (its place among them, from 1). The Record panel's 'Where it sits' line (a tester, 4 Dec 2026: "i can't track
+    the branch of the dialogue of this dialogue")."""
+    GD, ED = S.GD, S.ED
+    t = _known(key, ('INFO', 'DIAL', 'DLBR'))
+    if not t:
+        return {'error': "%s isn't a response, topic or branch" % key}
+    out = {'info': None, 'topic': None, 'branch': None, 'quest': None, 'type': t}
+
+    def name_of(k):
+        p = _now(k)
+        return (p.get('FULL') or {}).get('value') or ''
+    tk = bk = None
+    if t == 'INFO':
+        if key.startswith('+R'):
+            tk = (ED.records.get('%' + key) or {}).get('_topic')
+        else:
+            g = GD.info_topic.get(GD.from_key(key))
+            tk = GD.key(g) if g else (ED.records.get('%' + key) or {}).get('_topic')
+        p = _now(key)
+        lines = [r['text'] for r in p['TRDT']['value']] if 'TRDT' in p else []
+        out['info'] = {'key': key, 'edid': _edid(key), 'line': (lines[0] if lines else '') or '',
+                       'prompt': (p.get('RNAM') or {}).get('value') or ''}
+    elif t == 'DIAL':
+        tk = key
+    else:
+        bk = key
+    if tk:
+        p = _now(tk)
+        cat, cname, code, sname = _topic_kind(tk)
+        rs = [r['info'] for r in _responses(tk)]
+        out['topic'] = {'key': tk, 'edid': _edid(tk), 'name': name_of(tk), 'category': cat, 'category_name': cname,
+                        'subtype': code, 'subtype_name': sname, 'responses': len(rs),
+                        'shared': cat not in (0, 2),
+                        'at': rs.index(key) + 1 if t == 'INFO' and key in rs else 0}
+        bk = _val_key(p, 'BNAM') or None
+        q = _val_key(p, 'QNAM')
+    if bk:
+        bp = _now(bk)
+        out['branch'] = {'key': bk, 'edid': _edid(bk), 'top': bool((bp.get('DNAM.flags', {}).get('value') or 0) & 1),
+                         'start': _val_key(bp, 'SNAM')}
+        q = _val_key(bp, 'QNAM') if not tk else q
+    if q and _known(q, ('QUST',)):
+        out['quest'] = {'key': q, 'edid': _edid(q), 'name': name_of(q)}
+    return out
+
+
 GET = {'/api/views/dialogue': lambda q: dialogue_view(q['quest']),
+       '/api/dialogue/where': lambda q: dialogue_where(q['key']),
        '/api/views/quests': lambda q: views_list(),
        '/api/views/region': lambda q: region_data(q['key']),
        '/api/views/regions': lambda q: regions(q['world']),

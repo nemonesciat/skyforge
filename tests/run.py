@@ -4854,6 +4854,28 @@ def test_lod_water_segmented_at_level_4():
         checked += 1
     assert checked >= 10, checked
     assert dry_but_ours <= cells * 0.10, (dry_but_ours, cells)     # (2.4% over 2,380 cells; this sample is small)
+    # (tiles with water at several heights: a shape a height, lowest first, each with its own segments)
+    multi = 0
+    for f in names:
+        theirs = nifwrite.read(next(bytes(a.read(f)) for a in arcs if f in a.files))
+        tws = [b for b in theirs.blocks if b.type == 'BSSubIndexTriShape']
+        if len(tws) < 2:
+            continue
+        av, at = [], []
+        for w in tws:
+            st = len(w.f['vdata']) // w.f['nverts']
+            base = len(av) // 3
+            av += [c for i in range(w.f['nverts']) for c in struct.unpack_from('<3f', w.f['vdata'], i * st)]
+            at += [base + i for i in w.f['tris']]
+        tx, ty = (int(v) for v in f.split('\\')[-1].split('.')[2:4])
+        mine = nifwrite.read(lodgen.btr(4, land, (av, at), lodgen.texture_names('Tamriel', 4, tx, ty)))
+        mws = [b for b in mine.blocks if b.type == 'BSSubIndexTriShape']
+        assert [b.type for b in mine.blocks] == [b.type for b in theirs.blocks], f
+        assert [[tuple(s) for s in b.f['segments']] for b in mws] == [[tuple(s) for s in b.f['segments']] for b in tws], f
+        multi += 1
+        if multi >= 6:
+            break
+    assert multi >= 6, multi
     eight =nifwrite.read(lodgen.btr(8, land, ([0.0, 0, 0, 512, 0, 0, 0, 512, 0, 512, 512, 0], [0, 1, 2, 1, 3, 2]), lodgen.texture_names('Tamriel', 8, 0, 0)))
     assert 'BSSubIndexTriShape' not in [b.type for b in eight.blocks]
 

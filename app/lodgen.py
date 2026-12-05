@@ -212,6 +212,26 @@ def water_segments(verts, tris):
     return struct.pack('<I', 16) + b''.join(struct.pack('<BII', *s) for s in segs)
 
 
+def water_levels(verts, tris):
+    """The water quads split by height, lowest first: [(verts, tris)], each re-numbered from 0, quads in their order."""
+    by = {}
+    for q in range(len(tris) // 6):
+        idx = tris[6 * q:6 * q + 6]
+        z = verts[3 * idx[0] + 2]
+        by.setdefault(z, []).append(idx)
+    out = []
+    for z in sorted(by):
+        gv, gt, at = [], [], {}
+        for idx in by[z]:
+            for v in idx:
+                if v not in at:
+                    at[v] = len(gv) // 3
+                    gv += verts[3 * v:3 * v + 3]
+                gt.append(at[v])
+        out.append((gv, gt))
+    return out
+
+
 def btr(level, land, water=None, textures=None, bitangents=None, name='land'):
     """A .btr's bytes. land: (verts, uvs, tris) in the tile's units; water: (verts, tris) or None; textures: the
     diffuse and normal paths as the texture set names them."""
@@ -220,13 +240,18 @@ def btr(level, land, water=None, textures=None, bitangents=None, name='land'):
     blocks = [None, shape, SHADER, texset(textures)]
     types = ['BSMultiBoundNode', 'BSTriShape', 'BSLightingShaderProperty', 'BSShaderTextureSet']
     if water and water[1]:
-        wshape, wbox = _shape(-1, float(level), water[0], None, water[1], -1, (bitangents or {}).get('water'))
-        wtype = 'BSTriShape'
-        if level == 4:
-            wshape, wtype = wshape + water_segments(water[0], water[1]), 'BSSubIndexTriShape'
-        blocks += [_mb_node(2, [5], 6), wshape, struct.pack('<i', 7), _aabb(wbox, level)]
-        types += ['BSMultiBoundNode', wtype, 'BSMultiBound', 'BSMultiBoundAABB']
-        blocks[0] = _mb_node(0, [1, 4], 8)
+        # (level 4: one segmented shape a water height, lowest first, as the game's 41 tiles with more than one level
+        # have it; above it one plain shape)
+        groups = water_levels(water[0], water[1]) if level == 4 else [water]
+        shapes, wtype = [], 'BSSubIndexTriShape' if level == 4 else 'BSTriShape'
+        for gv, gt in groups:
+            sh, _b = _shape(-1, float(level), gv, None, gt, -1, (bitangents or {}).get('water'))
+            shapes.append(sh + water_segments(gv, gt) if level == 4 else sh)
+        _s, wbox = _shape(-1, float(level), water[0], None, water[1], -1)
+        k = len(shapes)
+        blocks += [_mb_node(2, list(range(5, 5 + k)), 5 + k)] + shapes + [struct.pack('<i', 6 + k), _aabb(wbox, level)]
+        types += ['BSMultiBoundNode'] + [wtype] * k + ['BSMultiBound', 'BSMultiBoundAABB']
+        blocks[0] = _mb_node(0, [1, 4], 7 + k)
         strings = ['chunk', name, 'WATER']
     else:
         blocks[0] = _mb_node(0, [1], 4)

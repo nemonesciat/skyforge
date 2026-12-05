@@ -125,7 +125,38 @@ function rgEnd(){
   rgShow();
 }
 
+// (the CK's Alt+drag on a ragdoll: during the sim, Alt+press on a falling body part grabs it; it follows the mouse in the
+// plane facing the camera, the rest of the body hanging from it by its joints; let go, it falls again. Alt+drag
+// elsewhere still orbits the camera)
+function rgGrab(e){
+  if (!HV.on || !e.altKey || e.button !== 0 || !RG.shown || e.target !== W.ren.domElement) return;
+  const hit = ray(e).intersectObjects(RG.shown.children, true)[0];
+  if (!hit) return;
+  let part = null;
+  for (const d of RG.dolls) for (const p of d.parts){ let o = hit.object; while (o && o !== p.shown) o = o.parent; if (o) part = p; }
+  if (!part) return;
+  e.preventDefault(); e.stopPropagation();
+  const t = part.body.translation(), n = dir().clone().negate();
+  RG.grab = {part, plane: new T.Plane().setFromNormalAndCoplanarPoint(n, hit.point), off: new T.Vector3(t.x, t.y, t.z).sub(hit.point)};
+  part.body.setBodyType(HV.R.RigidBodyType.KinematicPositionBased, true);
+  for (const d of RG.dolls) for (const p of d.parts) p.body.wakeUp();
+}
+
 (() => {
+  addEventListener('pointerdown', rgGrab, true);
+  addEventListener('pointermove', e => {
+    const G = RG.grab; if (!G) return;
+    const at = ray(e).ray.intersectPlane(G.plane, new T.Vector3()); if (!at) return;
+    at.add(G.off);
+    G.part.body.setNextKinematicTranslation({x: at.x, y: at.y, z: at.z});
+    for (const d of RG.dolls) for (const p of d.parts) p.body.wakeUp();
+  }, true);
+  addEventListener('pointerup', () => {
+    const G = RG.grab; if (!G) return;
+    RG.grab = null;
+    G.part.body.setBodyType(HV.R.RigidBodyType.Dynamic, true);
+    G.part.body.setLinvel({x: 0, y: 0, z: 0}, true);
+  }, true);
   const _start = hvStart;
   hvStart = async function(){
     if (HV.on || HV.loading) return _start.apply(this, arguments);
@@ -133,7 +164,7 @@ function rgEnd(){
     RG.want = rgCandidates(C, picked);
     if (RG.want.length) await busy('Reading the ragdolls', () => rgFetch(RG.want));
     const r = await _start.apply(this, arguments);
-    if (HV.on && RG.dolls.length) toast(RG.dolls.length + (RG.dolls.length === 1 ? ' character falls' : ' characters fall') + ' as a ragdoll (Starts dead)', 'ok', 5000);
+    if (HV.on && RG.dolls.length) toast(RG.dolls.length + (RG.dolls.length === 1 ? ' character falls' : ' characters fall') + ' as a ragdoll (Starts dead): Alt+drag a body part to move it', 'ok', 6000);
     return r;
   };
   const _build = hvBuild;

@@ -3347,6 +3347,30 @@ def test_agent_tools_steer_small_models():
     assert 'EMPTY' in desc['new_interior'] and 'FURN' in desc['search_records']
 
 
+def test_agent_answers_help_small_models():
+    """Every agent answer within ~24,000 characters (a long list keeps its first items and says how many more); a call
+    with a missing or unknown argument is refused before it runs, with a correct call to copy; a script that won't
+    compile answers with each error's line and a hint (5 Dec 2026, after a local model's run)."""
+    import json
+    import mcpserver
+    big = {'place': 'x', 'things': [{'ref': '+%06d' % i, 'edid': 'Thing%d' % i, 'x': i, 'y': i, 'z': 0} for i in range(3000)]}
+    got = mcpserver.bounded(big, 'look_around')
+    assert len(json.dumps(got)) <= mcpserver.ANSWER_MOST + 2000 and got['things'] and 'more not shown' in got['note']
+    small = {'a': 1}
+    assert mcpserver.bounded(small, 'x') is small
+    import server
+    r, sid = mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+                                       'params': {'protocolVersion': '2025-06-18', 'clientInfo': {'name': 'tester'}}}, None)
+    res = mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
+                                 'params': {'name': 'place_objects', 'arguments': {'itemz': []}}}, sid)['result']
+    text = res['content'][0]['text']
+    assert res['isError'] and 'Missing: items' in text and 'itemz' in text and 'A correct call: place_objects(items:' in text, text
+    src = chr(10).join(['Scriptname T extends ObjectReference', 'Event OnInit()', '    Debug.Notification("hi")',
+                        '    x = 3', 'EndEvent'])
+    msg = mcpserver.script_errors('T', src, [{'file': 'T.psc', 'line': 4, 'col': 4, 'text': 'variable x is undefined'}], '')
+    assert 'line 4' in msg and 'the line: x = 3' in msg and 'Declare it first' in msg, msg
+
+
 def test_mcp_agent():
     """A coding agent through the MCP handler: initialize, the tool list, a new interior, things placed in it (one
     Undo, marked with the agent's name), a refusal said as an error result, and undo_last_change taking back only the

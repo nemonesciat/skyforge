@@ -494,9 +494,13 @@ class Agent:
     def x_write_script(self, name, text):
         import scripts
         try:
-            return self.srv.script_post('/api/script/compile', {'name': name, 'text': text})
+            got = self.srv.script_post('/api/script/compile', {'name': name, 'text': text})
         except scripts.ScriptError as e:
             raise ValueError(str(e))
+        if got.get('ok') is False or (got.get('errors') and not got.get('pex')):
+            raise ValueError(script_errors(name, text, got.get('errors') or [], got.get('log') or ''))
+        got.pop('log', None)                    # (the compiler's whole log: long, and nothing in it the agent needs)
+        return got
 
     def x_get_attached_scripts(self, key):
         return self.srv.vmad_get(key)
@@ -533,6 +537,105 @@ def _result(mid, result):
 
 def _error(mid, code, message):
     return {'jsonrpc': '2.0', 'id': mid, 'error': {'code': code, 'message': message}}
+
+
+# (Papyrus compiler messages a model reads as noise, said plainly: small models went round in circles on a script that
+# wouldn't compile, the terse message their only help. 5 Dec 2026)
+SCRIPT_HINTS = [
+    (r"mismatched input|missing EOF|extraneous input", 'A block is closed wrongly or not at all: every If needs EndIf, '
+     'Function EndFunction, Event EndEvent, While EndWhile, State EndState.'),
+    (r"variable (\w+) is undefined", 'Declare it first (Int n = 0, Actor a = ...) or, for a record you set in Skyforge, '
+     'make it a Property (Actor Property MyNPC Auto).'),
+    (r"(\w+) is not a function or does not exist", 'That function isn\'t on this type. Cast first (akRef as Actor), or '
+     'call a global one through its script: Debug.Notification, Game.GetPlayer, Utility.Wait.'),
+    (r"type mismatch|cannot cast|cannot convert", 'The types don\'t match: cast with "as" (akActionRef as Actor), or use '
+     'a variable of the right type.'),
+    (r"unknown type (\w+)|script (\w+) does not exist|cannot find", 'That type or script isn\'t known: check its '
+     'spelling, and that its source is unpacked (list_scripts finds it).'),
+    (r"no viable alternative|required \(\.\.\.\)\+ loop", 'Papyrus syntax: no ; at line ends (; starts a comment), '
+     'no { } blocks, and every statement inside a Function or Event.'),
+    (r"already (been )?defined", 'The same name is declared twice: rename one.'),
+    (r"Scriptname|script name", 'The first line must be "Scriptname <the script\'s own name> extends <type>".'),
+]
+
+
+def script_errors(name, text, errors, log):
+    """A failed compile as the agent should read it: each error with its line of the source and a hint."""
+    lines = (text or '').splitlines()
+    out = ['%s did not compile (%d error%s). Fix these and call write_script again:' % (
+        name, len(errors), '' if len(errors) == 1 else 's')]
+    for e in errors[:12]:
+        n = int(e.get('line') or 0)
+        src = lines[n - 1].strip() if 0 < n <= len(lines) and e.get('file', '').lower() in ('', name.lower() + '.psc') else ''
+        out.append('- line %s, column %s: %s' % (n, e.get('col'), e.get('text')))
+        if src:
+            out.append('    the line: %s' % src[:160])
+        hint = next((h for pat, h in SCRIPT_HINTS if re.search(pat, e.get('text') or '', re.I)), None)
+        if hint:
+            out.append('    hint: %s' % hint)
+    if len(errors) > 12:
+        out.append('(%d more errors: often caused by the first ones)' % (len(errors) - 12))
+    if not errors:
+        out.append('The compiler gave no line numbers; its last words: ' + ' '.join(log.split())[-600:])
+    return '\n'.join(out)
+
+
+# ---- every answer bounded (small models' working memory): lists cut with a count, big parts named, how to ask for less
+ANSWER_MOST = 24000         # (characters, about 6,000 tokens)
+
+
+def bounded(out, tool):
+    try:
+        text = json.dumps(out, ensure_ascii=False, indent=1, default=str)
+    except (TypeError, ValueError):
+        return out
+    if len(text) <= ANSWER_MOST or not isinstance(out, (dict, list)):
+        return out
+    budget = ANSWER_MOST // 2
+
+    def cut(v):
+        if isinstance(v, list):
+            kept, used = [], 0
+            for x in v:
+                n = len(json.dumps(x, ensure_ascii=False, default=str))
+                if used + n > budget and kept:
+                    break
+                kept.append(x)
+                used += n
+            return kept, len(v) - len(kept)
+        return v, 0
+    if isinstance(out, list):
+        kept, more = cut(out)
+        return {'items': kept, 'more': more, 'note': '%s listed %d; %d more not shown: ask with a filter or limit.'
+                % (tool, len(out), more)}
+    got, notes = {}, []
+    for k, v in out.items():
+        n = len(json.dumps(v, ensure_ascii=False, default=str))
+        if n <= budget // 2:
+            got[k] = v
+        elif isinstance(v, list):
+            got[k], more = cut(v)
+            if more:
+                notes.append('%s: %d more not shown' % (k, more))
+        else:
+            got[k] = {'left_out': '%d characters' % n}
+            notes.append('%s left out (too big)' % k)
+    got['note'] = ('The answer was too long (%d characters): %s. Ask for less: a filter, a smaller area or radius, a '
+                   'limit, or one record at a time.' % (len(text), '; '.join(notes)))
+    return got
+
+
+def example_call(tool):
+    """A correct call of a tool, made from its own schema: what a refusal shows."""
+    t = next((t for t in TOOLS if t['name'] == tool), None)
+    if not t:
+        return ''
+    sch = t.get('inputSchema') or {}
+    props, req = sch.get('properties') or {}, sch.get('required') or []
+    sample = {'string': '"..."', 'number': '0', 'integer': '10', 'boolean': 'true', 'array': '[...]', 'object': '{...}'}
+    parts = ['%s: %s' % (k, sample.get((props.get(k) or {}).get('type'), '...')) for k in req]
+    opt = [k for k in props if k not in req]
+    return '%s(%s)%s' % (tool, ', '.join(parts), ('  optional: ' + ', '.join(opt)) if opt else '')
 
 
 def handle(srv, msg, session):
@@ -577,6 +680,15 @@ def handle(srv, msg, session):
         tool, args = params.get('name'), params.get('arguments') or {}
         if tool not in TOOL_NAMES:
             return _error(mid, -32602, 'There is no tool called %s.' % tool)
+        want = next((t.get('inputSchema') or {} for t in TOOLS if t['name'] == tool), {})
+        missing = [k for k in want.get('required') or [] if k not in args]
+        unknown = [k for k in args if want.get('properties') is not None and k not in want['properties']]
+        if missing or unknown:
+            # (said before anything runs, with a correct call to copy: small models learn from an example)
+            return _result(mid, {'content': [{'type': 'text', 'text': '%s%s. A correct call: %s' % (
+                'Missing: %s' % ', '.join(missing) if missing else '',
+                ('%sNot arguments of %s: %s' % ('. ' if missing else '', tool, ', '.join(unknown))) if unknown else '',
+                example_call(tool))}], 'isError': True})
         if srv.GD is None or srv.STATE.get('loading'):
             return _result(mid, {'content': [{'type': 'text', 'text': 'Skyforge is still loading the game: try again in a '
                                                                       'few seconds.'}], 'isError': True})
@@ -615,11 +727,12 @@ def handle(srv, msg, session):
                            'refs': list(agent.shown)[:60], 'changed': True})
                     said = label
             ok = True
+            out = bounded(out, tool)
             return _result(mid, {'content': [{'type': 'text', 'text': json.dumps(out, ensure_ascii=False, indent=1,
                                                                                   default=str)}], 'isError': False})
         except Exception as e:                          # (a refusal, a wrong argument: said to the agent, not raised)
             if isinstance(e, TypeError):
-                text = 'Wrong arguments for %s: %s' % (tool, e)
+                text = 'Wrong arguments for %s: %s. A correct call: %s' % (tool, e, example_call(tool))
             elif isinstance(e, KeyError):
                 text = 'Not found: %s' % e
             else:

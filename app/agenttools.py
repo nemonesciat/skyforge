@@ -236,8 +236,8 @@ def x_skyforge_api(agent, route, method='GET', query=None, body=None):
     return _fit(_http(method, route, query, body), route)
 
 
-REPLY_MOST = 200000         # (characters of JSON an answer may be: a land preview's ~12 MB dropped the agent's link)
-PART_MOST = 20000
+REPLY_MOST = 24000          # (characters of JSON an answer may be: a land preview's ~12 MB dropped the agent's link;
+PART_MOST = 6000            #  200,000 was still ~50k tokens, past a local model's whole working memory, 5 Dec 2026)
 
 
 def _fit(got, route):

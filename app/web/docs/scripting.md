@@ -160,6 +160,7 @@ call('/api/record/edit', {'key': sword, 'set': {'DATA.damage': 9}})
 
 ## Coding agents
 
-**Edit › Coding agents** switches on Skyforge's MCP server, so Claude Code or another agent can find records,
-change them, place things, make interiors and navmeshes in the open window while you watch. Its changes are
-marked with the agent's name in Undo, and it never saves or starts the game: you decide.
+**Edit › Coding agents** switches on Skyforge's MCP server, so Claude Code or another agent can build a whole mod in
+the open window while you watch: places, characters, quests, dialogue, voices and models. Its changes are marked
+with the agent's name in Undo, and it never saves or starts the game: you decide. The guide **Making a mod with a
+coding agent** says how to connect one and what it can do.

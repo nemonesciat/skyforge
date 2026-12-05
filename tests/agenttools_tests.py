@@ -1,0 +1,141 @@
+"""The tools for making a whole mod through a coding agent (agenttools.py through mcpserver.handle)."""
+import io
+import json
+import os
+import struct
+import sys
+import tempfile
+import wave
+import zlib
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
+
+
+def _png(w, h, rgba):
+    rows = b''.join(b'\x01' + bytes(
+        (rgba[(y * w + x) * 4 + c] - (rgba[(y * w + x - 1) * 4 + c] if x else 0)) & 255
+        for x in range(w) for c in range(4)) for y in range(h))      # (filter 1, Sub, on every row)
+
+    def chunk(t, d):
+        return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xFFFFFFFF)
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) +
+            chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
+
+
+def _agent_setup():
+    import edits
+    import home
+    import mcpserver
+    import server
+    import assets
+    main = sys.modules.get('__main__')
+    if not hasattr(main, 'game'):
+        import run as main
+    g = main.game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    assets.STAGE = os.path.join(out, 'imported')
+    server.GD, server.ED, server.ACTIVE, server.NEW_NAME = g, edits.Edits(), None, 'AgentMod.esp'
+    r, sid = mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+                                       'params': {'protocolVersion': '2025-06-18', 'clientInfo': {'name': 'tester'}}}, None)
+
+    def call(tool, **a):
+        res = mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call',
+                                        'params': {'name': tool, 'arguments': a}}, sid)['result']
+        text = res['content'][0]['text']
+        return res['isError'], (json.loads(text) if not res['isError'] else text)
+    return server, g, out, call, sid
+
+
+def test_agent_png_to_dds():
+    """A colour PNG (filtered rows) reads back exactly; it becomes a compressed DDS the page's reader takes."""
+    import agenttools
+    import dds
+    w, h = 8, 4
+    px = b''.join(bytes(t) for t in [(x * 30, y * 60, 200, 255 if x < 6 else 128) for y in range(h) for x in range(w)])
+    ww, hh, back = agenttools.png_rgba(_png(w, h, px))
+    assert (ww, hh) == (w, h) and back == px
+    d = agenttools.to_dds(_png(w, h, px), 'x.png')
+    assert d[:4] == b'DDS ' and d[84:88] == b'DXT5', d[84:88]
+    assert dds.info(d)
+
+
+def test_agent_tools_make_a_mod():
+    """Through the MCP handler: the tool list has the new tools; a quest flow made and changed; a character's line
+    added, voiced from a .wav and listed; a game mesh copied with a picture of one's own (its texture path changed,
+    every other byte the same) and its PNG made a texture; a placed thing's properties read and set; the routes listed
+    with their documentation; Save refused through skyforge_api. Every change one Undo marked with the agent's name."""
+    import agenttools
+    import assets
+    import mcpserver
+    import nif
+    server, g, out, call, sid = _agent_setup()
+    names = {t['name'] for t in mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}, sid)['result']['tools']}
+    assert {'quest_flow', 'set_quest_flow', 'voice_line', 'import_model', 'skyforge_api', 'ask_user_to_save'} <= names
+    # quest flow
+    err, got = call('quest_flow', new_title='The Hollow Cairn')
+    assert not err, got
+    q = got['key']
+    assert server.ED.undo[-1][0].startswith(mcpserver.MARK + 'tester: ')
+    flow = got['flow']
+    flow['steps'][0]['name'] = 'Ask the hunter'
+    err, got = call('set_quest_flow', quest=q, flow=flow)
+    assert not err and got['flow']['steps'][0]['name'] == 'Ask the hunter', got
+    assert isinstance(got['problems'], list)
+    # a character's line, voiced
+    npc = g.key(next(f for f in g.forms if g.forms[f][1].tag == 'NPC_' and g.edid(f).startswith('Lucan')))
+    err, got = call('add_dialogue', npc=npc, player='Any news?', says='Only that the Golden Claw is still missing.')
+    assert not err, got
+    err, got = call('person_dialogue', npc=npc)
+    mine = [ln for t in got['topics'] for ln in t['lines'] if ln.get('new')]
+    assert mine and 'Golden Claw' in mine[0]['text'][0], [ln for t in got['topics'] for ln in t['lines'] if ln.get('new')]
+    wav = os.path.join(out, 'line.wav')
+    with wave.open(wav, 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050)
+        w.writeframes(b'\0\0' * 22050)
+    err, got = call('voice_line', info=mine[0]['info'], file=wav)
+    assert not err, got
+    assert server.ED.undo[-1][0].startswith(mcpserver.MARK + 'tester: ')
+    # a game mesh with a picture of one's own
+    mesh = None
+    for f, (i, rec) in g.forms.items():
+        if rec.tag == 'MISC':
+            m = (g.plugins[i].fields(rec).get('MODL') or b'').split(b'\0')[0].decode('cp1252')
+            if not m:
+                continue
+            try:
+                data = g.read_file('meshes\\' + m)
+            except (FileNotFoundError, OSError, KeyError):
+                continue
+            if assets.textures_named(data):
+                mesh = ('meshes\\' + m, data)
+                break
+    assert mesh
+    old_tex = assets.textures_named(mesh[1])[0]
+    png = os.path.join(out, 'MyPicture.png')
+    with open(png, 'wb') as fh:
+        fh.write(_png(4, 4, bytes([200, 30, 30, 255] * 16)))
+    new, n = agenttools.retexture(mesh[1], {old_tex: 'textures\\AgentMod\\MyPicture.dds'})
+    assert n >= 1 and 'textures\\AgentMod\\MyPicture.dds'.lower() in [t.lower() for t in assets.textures_named(new)]
+    a, b = nif.Nif(mesh[1]), nif.Nif(new)
+    assert a.types == b.types and all(a.data[a.offsets[k]:a.offsets[k] + a.sizes[k]] == b.data[b.offsets[k]:b.offsets[k] + b.sizes[k]]
+                                      for k in range(len(a.types)) if a.types[k] != 'BSShaderTextureSet')
+    err, got = call('import_model', game_model=mesh[0], retexture_map={old_tex: png}, name='RedThing')
+    assert not err, got
+    assert got['model'].lower().startswith('agentmod\\') and got['retextured'] >= 1
+    assert assets.staged('textures\\agentmod\\mypicture.dds')[:4] == b'DDS '
+    assert 'textures\\agentmod\\mypicture.dds' in server.ED.meta['$assets']
+    # placed things' properties
+    door = next(g.key(f) for f, (i, r) in g.forms.items() if r.tag == 'REFR')
+    err, got = call('thing_properties', ref=door)
+    assert not err and 'properties' in got, got
+    # routes and refusals
+    err, got = call('skyforge_api_routes', query='companion')
+    assert not err and any(r['route'] == '/api/companion' for r in got['routes']), got
+    err, got = call('skyforge_api_routes', route='/api/companion')
+    assert not err and any(h['doc'] and 'follower' in h['doc'] for h in got['handlers']), got
+    err, text = call('skyforge_api', route='/api/save', method='POST', body={})
+    assert err and 'isn\'t for agents' in text
+    err, text = call('skyforge_api', route='/api/play', method='POST', body={})
+    assert err

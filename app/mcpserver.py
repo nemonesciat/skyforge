@@ -44,6 +44,15 @@ Papyrus: list_scripts / read_script read sources; write_script saves one and com
 compiler (refused with its errors: fix and write again). get_attached_scripts / set_attached_scripts read and set the \
 scripts on a record or a placed thing (vmad shape as get_attached_scripts returns it).
 
+Making a whole mod: quests without scripts with quest_flow / set_quest_flow (steps: talk, give, pick up, kill, read, \
+use; journal, objectives, dialogue trees with choices); a character's own lines with add_dialogue and person_dialogue; \
+voices with voice_line (Windows' voice, or a .wav you made); models with import_model (a .nif of your own, or a game \
+mesh with your own .png pictures: retexture_map) and import_texture / import_sound; places with build_house, \
+build_dungeon, new_interior and furnish_room; placed things' properties (owner, lock, enable parent, flags) with \
+thing_properties / set_thing_properties. Everything else Skyforge's window can do is a route: skyforge_api_routes lists \
+them with what they take (query by words: ground, land, water flow, companion, merchant, package, scene, changes over \
+time, perk, cell, world...), skyforge_api calls one. Before you finish, check_plugin, then ask_user_to_save.
+
 Finish with a short summary of what you changed. The user can undo any step; undo_last_change takes back your own \
 last one."""
 
@@ -188,6 +197,8 @@ TOOLS = [
     _tool('show_user', 'Show the user', READ, 'Point the user\'s window at a place and things in it.',
           {'place': PLACE, 'refs': {'type': 'array', 'items': S}}),
 ]
+import agenttools                                       # noqa: E402  (the tools for making a whole mod)
+TOOLS += [_tool(n, t, a, d, p, r) for n, t, a, d, p, r in agenttools.TOOLS]
 TOOL_NAMES = {t['name'] for t in TOOLS}
 
 
@@ -200,6 +211,8 @@ class Agent:
         self.srv, self.name, self.cell, self.shown = srv, name, None, []
 
     def call(self, tool, args):
+        if tool in agenttools.FUNCS:
+            return agenttools.FUNCS[tool](self, **args)
         return getattr(self, 'x_' + tool)(**args)
 
     def _place(self, place):
@@ -467,10 +480,18 @@ def handle(srv, msg, session):
             c['tool'] = tool
             STATE['busy'] = {'agent': agent.name, 'tool': tool, 'title': _title(tool), 'since': time.time()}
         try:
-            with srv._lock:
-                before = len(srv.ED.undo)
+            if tool in agenttools.NOLOCK:
+                # (these take the lock themselves, or go through Skyforge's own routes, or wait on a thread: holding it
+                # here would stop them, and the user's window, for as long as they take)
+                with srv._lock:
+                    before = len(srv.ED.undo)
                 agent.shown = []
                 out = agent.call(tool, args)
+            with srv._lock:
+                if tool not in agenttools.NOLOCK:
+                    before = len(srv.ED.undo)
+                    agent.shown = []
+                    out = agent.call(tool, args)
                 # (each new Undo step marked as this agent's: "🤖 name: Place 3")
                 for n in range(before, len(srv.ED.undo)):
                     label, states = srv.ED.undo[n]
@@ -537,6 +558,7 @@ def http(handler, srv, method):
         if body:
             handler.wfile.write(body)
 
+    agenttools.PORT['port'] = handler.server.server_address[1]
     origin = handler.headers.get('Origin')
     if origin and not re.match(r'^https?://(127\.0\.0\.1|localhost)(:\d+)?$', origin):
         return send(403, _error(None, -32000, 'Requests from web pages are refused.'))

@@ -59,6 +59,7 @@ from treelod_tests import *        # noqa: E402,F401,F403  (distant trees)
 from objlod_tests import *         # noqa: E402,F401,F403  (far-off objects)
 from picking_tests import *        # noqa: E402,F401,F403  (enable children for the Render Window)
 from palette_tests import *        # noqa: E402,F401,F403  (Object Palette files)
+from agenttools_tests import *     # noqa: E402,F401,F403  (coding agents making a whole mod)
 
 GD = None
 

@@ -53,6 +53,10 @@ async function agentsPoll(){
         await refresh(a.refs && a.refs.length ? a.refs : undefined);
         if (typeof changesRefresh === 'function') changesRefresh();
       } else if (a.refs && a.refs.length) select(a.refs.filter(k => W.byKey.has(k)));
+      if (a.kind === 'save'){            // (an agent never saves: it asks, and the user says)
+        ask('Save the plugin?', '🤖 ' + a.agent + ': ' + (a.text || 'asks you to save'), 'Save').then(yes => { if (yes) save(); });
+        continue;
+      }
       if (a.text) toast('🤖 ' + a.agent + ': ' + a.text, 'info', 5000);
     }
   } catch (e) {}

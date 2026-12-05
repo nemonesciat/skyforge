@@ -9,6 +9,7 @@ const GUIDES = [
   ['skyrim-settings', 'Skyrim\'s settings', 'gear'],
   ['scripts', 'Scripts', 'file'],
   ['scripting', 'Scripting and automation', 'keyboard'],
+  ['coding-agents', 'Making a mod with a coding agent', 'person'],
 ];
 const TIPS = [
   'Character › Dialogue library: every line in the game, by who says it, with its voice to hear or export.',

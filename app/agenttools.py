@@ -1,0 +1,750 @@
+"""More tools for coding agents (mcpserver.py), so an agent can make a whole mod from prompts (the owner, 4 Dec 2026:
+"I want a user with a coding agent to be able to do this easily with Skyforge", as FOLab's mods were made: custom
+assets, scripted quests, voiced dialogue).
+
+Three kinds:
+- skyforge_api_routes / skyforge_api: every route the page uses, with the docstring (and on request the source) of the
+  function behind it, and a way to call it as the page does (through Skyforge's own HTTP server, so the same checks,
+  the same Undo, the same window updates). Routes that save, start the game, change the user's settings or files
+  outside the plugin, or take back the user's own work are refused (DENY).
+- File tools: what the page does with a file the user picks (models, textures, sounds, voices), from a path on this PC
+  instead; a .png becomes the game's .dds; a game mesh can be copied with textures of one's own (retexture).
+- Shortcuts for the main parts of a mod: quest flow, a person's dialogue, a placed thing's properties, houses,
+  dungeons, furnishing, checking, and asking the user to save.
+
+Each tool is fn(agent, **args). Those in NOLOCK run outside server._lock (they wait on threads or call the HTTP server,
+whose routes take the lock themselves); mcpserver marks their Undo steps afterwards."""
+import base64
+import json
+import os
+import re
+import struct
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zlib
+
+S = {'type': 'string'}
+N = {'type': 'number'}
+I = {'type': 'integer'}
+B = {'type': 'boolean'}
+O = {'type': 'object'}
+READ = {'readOnlyHint': True, 'openWorldHint': False}
+WRITE = {'readOnlyHint': False, 'destructiveHint': False, 'openWorldHint': False}
+PORT = {'port': None}            # (Skyforge's own port: set by mcpserver.http from the request it answers)
+
+# (routes an agent may not call: Save, the game, the user's settings and files outside the plugin, other people's work,
+# windows on the user's screen. Prefixes end with '/'.)
+DENY = ('/api/save', '/api/play', '/api/play/', '/api/playwith', '/api/quit', '/api/gamefolder', '/api/source',
+        '/api/load', '/api/newplugin', '/api/loadorder', '/api/loadorder/', '/api/settings/', '/api/startpref',
+        '/api/mcp', '/api/mcp/', '/api/agents', '/api/recover', '/api/recovery/', '/api/wip/', '/api/gamesettings',
+        '/api/gamesettings/', '/api/scripts/unpack', '/api/folders/', '/api/file/', '/api/esl/', '/api/clean',
+        '/api/oldmod/', '/api/undo', '/api/redo', '/api/changes/drop', '/api/clienterror', '/api/lod/generate',
+        '/api/plugin/takeout', '/api/thumb', '/api/view/refresh', '/api/group')
+DENY_POST_ONLY = ('/api/clean', '/api/esl', '/api/loadorder')
+
+
+def _denied(method, route):
+    for d in DENY:
+        if route == d or (d.endswith('/') and route.startswith(d)):
+            if method == 'GET' and d in ('/api/file/', '/api/esl/', '/api/agents', '/api/clean') and route not in ('/api/file/show',):
+                return False         # (reading these is harmless)
+            return True
+    if method == 'POST' and route in DENY_POST_ONLY:
+        return True
+    return False
+
+
+# ------------------------------------------------------------------ the page's routes, with their documentation
+_ROUTES = {}
+
+
+def _route_index(srv):
+    """{route: [(method or '', module, function name)]}, read once from Skyforge's own source."""
+    if _ROUTES:
+        return _ROUTES
+    here = os.path.dirname(os.path.abspath(__file__))
+    found = {}
+    for fn in sorted(os.listdir(here)):
+        if not fn.endswith('.py'):
+            continue
+        try:
+            with open(os.path.join(here, fn), encoding='utf-8') as f:
+                src = f.read()
+        except OSError:
+            continue
+        mod = fn[:-3]
+        # (route tables: GET = {...}, POST = {...}, FREE = {...}, the do_POST 'changing' table)
+        for m in re.finditer(r"""'(/api/[\w/.-]+)':\s*(lambda\b|[A-Za-z_][\w.]*)""", src):
+            route, name = m.group(1), m.group(2)
+            line_start = src.rfind('\n', 0, m.start())
+            before = src[max(0, line_start - 400):m.start()]
+            method = 'GET' if re.search(r'\bGET\s*=\s*\{[^}]*$', before) else 'POST'
+            found.setdefault(route, []).append((method, mod, None if name == 'lambda' else name))
+        # (if u.path == '/api/x': ... return self.send(fn(...)))
+        for m in re.finditer(r"u\.path == '(/api/[\w/.-]+)':\s*\n(?:[^\n]*\n){0,3}?\s*return self\.send\(([A-Za-z_][\w.]*)\(", src):
+            route, name = m.group(1), m.group(2)
+            head = src[:m.start()]
+            method = 'POST' if head.rfind('def do_POST') > head.rfind('def do_GET') else 'GET'
+            found.setdefault(route, []).append((method, mod, name))
+        for m in re.finditer(r"u\.path == '(/api/[\w/.-]+)'", src):
+            found.setdefault(m.group(1), [])
+    for route, rows in found.items():
+        seen, keep = set(), []
+        for r in rows:
+            if (r[0], r[2]) not in seen:
+                seen.add((r[0], r[2]))
+                keep.append(r)
+        _ROUTES[route] = keep
+    return _ROUTES
+
+
+_SNIPS = {}
+
+
+def _snippet(route):
+    """The request handler's own lines for a route (server.py and the bound modules' handlers): what it reads from the
+    query or body and what it calls, for routes whose function says little."""
+    if not _SNIPS:
+        here = os.path.dirname(os.path.abspath(__file__))
+        for fn in sorted(os.listdir(here)):
+            if not fn.endswith('.py'):
+                continue
+            try:
+                with open(os.path.join(here, fn), encoding='utf-8') as f:
+                    lines = f.read().split('\n')
+            except OSError:
+                continue
+            for i, ln in enumerate(lines):
+                if not re.search(r"u\.path (==|in) \(?'/api/", ln):
+                    continue
+                ind = len(ln) - len(ln.lstrip())
+                body = [ln]
+                for nx in lines[i + 1:i + 30]:
+                    if nx.strip() and len(nx) - len(nx.lstrip()) <= ind:
+                        break
+                    body.append(nx)
+                for r2 in re.findall(r"'(/api/[\w/.-]+)'", ln):
+                    _SNIPS.setdefault(r2, []).append('%s:%d\n' % (fn, i + 1) + '\n'.join(body))
+    return _SNIPS.get(route, [])
+
+
+def _comment(route):
+    for sn in _snippet(route):
+        for ln in sn.split('\n')[1:4]:
+            m = re.search(r'#\s*\(?(.+?)\)?\s*$', ln)
+            if m:
+                return m.group(1)[:220]
+    return ''
+
+
+def _function(srv, mod, name):
+    import sys
+    if not name:
+        return None
+    parts = name.split('.')
+    for start in (sys.modules.get(mod), srv):
+        obj = start
+        for p in parts:
+            obj = getattr(obj, p, None) if obj is not None else None
+        if callable(obj):
+            return obj
+    return None
+
+
+def x_skyforge_api_routes(agent, route=None, query=None, source=False):
+    import inspect
+    idx = _route_index(agent.srv)
+    if not route:
+        q = (query or '').lower()
+        rows = []
+        for r in sorted(idx):
+            fns = [f for f in (_function(agent.srv, m, n) for _meth, m, n in idx[r]) if f]
+            for sn in _snippet(r):          # (a handler that only calls a function: that function's own words)
+                for nm in re.findall(r'(?:self\.send\(|got = |return )([A-Za-z_][\w.]*)\(', sn):
+                    f = _function(agent.srv, sn.split('.py')[0], nm)
+                    if f and f not in fns and nm not in ('self.send', 'dict', 'str', 'int', 'float', 'list'):
+                        fns.append(f)
+            doc = next((inspect.getdoc(f) for f in fns if inspect.getdoc(f)), '') or ''
+            first = doc.split('\n\n')[0].replace('\n', ' ')[:220] or _comment(r)
+            if not first:
+                calls = [ln.strip() for sn in _snippet(r) for ln in sn.split('\n') if 'self.send(' in ln or ' = ' in ln]
+                first = ('code: ' + calls[0])[:220] if calls else ''
+            hay = (r.replace('/', ' ') + ' ' + r.replace('/', '') + ' ' + doc).lower()
+            if q and not all(w in hay for w in q.split()):
+                continue
+            methods = sorted({meth for meth, _m, _n in idx[r]}) or ['?']
+            rows.append({'route': r, 'methods': methods, 'denied': _denied('POST', r) and _denied('GET', r), 'about': first})
+        return {'routes': rows, 'count': len(rows),
+                'how': 'skyforge_api_routes {route} for one route\'s whole description (source: true for the code); '
+                       'skyforge_api {method, route, query | body} calls it as Skyforge\'s window does.'}
+    out = {'route': route, 'handlers': []}
+    for meth, m, n in idx.get(route, []):
+        f = _function(agent.srv, m, n)
+        h = {'method': meth, 'module': m, 'function': n, 'doc': inspect.getdoc(f) if f else None}
+        if f:
+            try:
+                h['signature'] = str(inspect.signature(f))
+                if source:
+                    h['source'] = inspect.getsource(f)[:20000]
+            except (TypeError, ValueError, OSError):
+                pass
+        out['handlers'].append(h)
+    out['handler_code'] = [sn[:3000] for sn in _snippet(route)][:4]
+    out['denied'] = {'GET': _denied('GET', route), 'POST': _denied('POST', route)}
+    if not out['handlers']:
+        out['note'] = 'Handled inside server.py\'s request handler: ask with source: true on a nearby route, or read app\\server.py.'
+    return out
+
+
+def _http(method, route, query=None, body=None, timeout=900):
+    if not PORT['port']:
+        raise ValueError('Skyforge\'s port isn\'t known yet: connect over HTTP (Edit > Coding agents).')
+    url = 'http://127.0.0.1:%d%s' % (PORT['port'], route)
+    if query:
+        url += '?' + urllib.parse.urlencode({k: (json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in query.items()})
+    data = json.dumps(body or {}).encode('utf-8') if method == 'POST' else None
+    req = urllib.request.Request(url, data=data, method=method, headers={'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            ctype, raw = r.headers.get('Content-Type') or '', r.read()
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            msg = json.loads(raw.decode('utf-8')).get('error')
+        except (ValueError, AttributeError):
+            msg = None
+        raise ValueError(msg or 'Skyforge answered %d for %s.' % (e.code, route))
+    if 'json' in ctype:
+        return json.loads(raw.decode('utf-8'))
+    return {'content_type': ctype, 'bytes': len(raw), 'note': 'Not text: Skyforge\'s window uses this to draw or play.'}
+
+
+def x_skyforge_api(agent, route, method='GET', query=None, body=None):
+    method = (method or 'GET').upper()
+    route = '/' + route.lstrip('/') if not route.startswith('/api/') else route
+    route = route.split('?')[0]
+    if method not in ('GET', 'POST'):
+        raise ValueError('method is GET or POST.')
+    if not route.startswith('/api/'):
+        raise ValueError('Routes start with /api/ (skyforge_api_routes lists them).')
+    if _denied(method, route):
+        raise ValueError('%s %s isn\'t for agents: it saves, starts the game, changes the user\'s settings or files outside '
+                         'the plugin, or takes back their own work. Ask the user to do it (ask_user_to_save for Save).'
+                         % (method, route))
+    return _http(method, route, query, body)
+
+
+# ------------------------------------------------------------------ files from this PC
+def _read(path, what):
+    if not path or not os.path.isfile(path):
+        raise ValueError('%s: no such file (%s).' % (what, path))
+    with open(path, 'rb') as f:
+        return f.read()
+
+
+def png_rgba(data):
+    """(width, height, RGBA bytes rows from the top) of an 8- or 16-bit PNG that isn't interlaced (grey, RGB, palette,
+    grey + alpha, RGBA)."""
+    if not data.startswith(b'\x89PNG\r\n\x1a\n'):
+        raise ValueError('That isn\'t a PNG image.')
+    p, idat, plte, trns, head = 8, bytearray(), None, None, None
+    while p + 8 <= len(data):
+        n, tag = struct.unpack_from('>I4s', data, p)
+        body = data[p + 8:p + 8 + n]
+        p += 12 + n
+        if tag == b'IHDR':
+            head = struct.unpack('>IIBBBBB', body)
+        elif tag == b'PLTE':
+            plte = body
+        elif tag == b'tRNS':
+            trns = body
+        elif tag == b'IDAT':
+            idat += body
+        elif tag == b'IEND':
+            break
+    if not head:
+        raise ValueError('That PNG has no header.')
+    w, h, depth, ctype, _c, _f, inter = head
+    if inter:
+        raise ValueError('Interlaced PNGs aren\'t read: save it again without interlacing.')
+    chans = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(ctype)
+    if chans is None or depth not in (8, 16) or (ctype == 3 and depth != 8):
+        raise ValueError('That PNG\'s kind isn\'t read (8 or 16 bits a channel, not interlaced).')
+    bpp = chans * depth // 8
+    raw = zlib.decompress(bytes(idat))
+    stride = w * bpp
+    out, prev, at = bytearray(), bytearray(stride), 0
+    for _y in range(h):
+        ft = raw[at]
+        line = bytearray(raw[at + 1:at + 1 + stride])
+        at += 1 + stride
+        for i in range(stride):
+            a = line[i - bpp] if i >= bpp else 0
+            b = prev[i]
+            c = prev[i - bpp] if i >= bpp else 0
+            if ft == 1:
+                line[i] = (line[i] + a) & 255
+            elif ft == 2:
+                line[i] = (line[i] + b) & 255
+            elif ft == 3:
+                line[i] = (line[i] + ((a + b) >> 1)) & 255
+            elif ft == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        out += line
+        prev = line
+    rgba = bytearray(w * h * 4)
+    step = depth // 8
+    for k in range(w * h):
+        px = out[k * bpp:(k + 1) * bpp:step]
+        if ctype == 0:
+            r = g = bl = px[0]; al = 255
+        elif ctype == 2:
+            r, g, bl = px; al = 255
+        elif ctype == 3:
+            r, g, bl = plte[px[0] * 3:px[0] * 3 + 3]
+            al = trns[px[0]] if trns and px[0] < len(trns) else 255
+        elif ctype == 4:
+            r = g = bl = px[0]; al = px[1]
+        else:
+            r, g, bl, al = px
+        rgba[k * 4:k * 4 + 4] = bytes((r, g, bl, al))
+    return w, h, bytes(rgba)
+
+
+def to_dds(data, name):
+    """A texture's bytes for the game: a .dds as it is; a .png made DXT1 (DXT5 with see-through pixels) with mipmaps."""
+    import dds
+    if data[:4] == b'DDS ':
+        return data
+    if data.startswith(b'\x89PNG'):
+        w, h, rgba = png_rgba(data)
+        if w > 4096 or h > 4096:
+            raise ValueError('%s is %d x %d: at most 4096 across.' % (name, w, h))
+        return dds.compress(dds.encode(w, h, rgba))
+    raise ValueError('%s isn\'t a .png or .dds.' % name)
+
+
+def _tex_norm(p):
+    p = (p or '').replace('/', '\\').strip().lstrip('\\').lower()
+    i = p.find('textures\\')
+    return p[i:] if i >= 0 else 'textures\\' + p
+
+
+def retexture(data, mapping):
+    """A mesh's bytes with texture paths in its texture sets changed (mapping {old path: new path}, either with or
+    without 'textures\\'); every other byte kept. Returns (bytes, how many paths changed)."""
+    import nif
+    n = nif.Nif(data)
+    r = nif.Reader(data, data.find(b'\n') + 1)
+    r.u32(); r.u8(); r.u32(); count = r.u32(); bsver = r.u32()
+    r.short()
+    if bsver > 130:
+        r.u32()
+    r.short(); r.short()
+    if bsver == 130:
+        r.short()
+    for _ in range(r.u16()):
+        r.sized()
+    r.many('H', count)
+    sizes_at = r.p
+    want = {_tex_norm(k): v for k, v in mapping.items()}
+    out, changed = bytearray(data), 0
+    for i in reversed(range(len(n.types))):
+        if n.types[i] != 'BSShaderTextureSet':
+            continue
+        o, size = n.offsets[i], n.sizes[i]
+        k = struct.unpack_from('<i', data, o)[0]
+        p, paths = o + 4, []
+        for _ in range(k):
+            m = struct.unpack_from('<I', data, p)[0]
+            paths.append(data[p + 4:p + 4 + m].decode('cp1252', 'replace'))
+            p += 4 + m
+        new = []
+        for s in paths:
+            got = want.get(_tex_norm(s)) if s.strip() else None
+            if got is not None:
+                changed += 1
+                s = got
+            new.append(s)
+        body = struct.pack('<i', k) + b''.join(struct.pack('<I', len(s.encode('cp1252'))) + s.encode('cp1252') for s in new)
+        out[o:o + size] = body
+        struct.pack_into('<I', out, sizes_at + 4 * i, len(body))
+    return bytes(out), changed
+
+
+def _plugin_folder(srv):
+    import assets
+    plugin = srv.ACTIVE or srv.NEW_NAME
+    if not plugin:
+        raise ValueError('Start a plugin first (the user: File > New plugin...).')
+    return assets.safe_stem(os.path.splitext(plugin)[0])
+
+
+def _stage_textures(srv, files):
+    """[(path under Data, bytes)] kept like imported textures (one Undo when apply)."""
+    import assets
+    for rel, b in files:
+        assets._stage(rel, b)
+    have = dict(srv.ED.meta.get('$assets') or {})
+    have.update({assets.norm(rel): True for rel, _b in files})
+    return have
+
+
+def x_import_texture(agent, file, name=None):
+    srv = agent.srv
+    import assets
+    data = _read(file, 'file')
+    stem = assets.safe_stem(name or os.path.basename(file))
+    b = to_dds(data, os.path.basename(file))            # (outside the lock: a big picture takes a while)
+    with srv._lock:
+        folder = _plugin_folder(srv)
+        rel = 'textures\\%s\\%s.dds' % (folder, stem)
+        have = _stage_textures(srv, [(rel, b)])
+        srv.ED.apply('Import ' + stem + '.dds', {'$assets': have})
+        srv.keep_recovery()
+    return {'texture': rel, 'bytes': len(b),
+            'use': 'Give this path to a texture set (TXST) or to retexture in import_model.'}
+
+
+def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_map=None, name=None):
+    """(see TOOLS)"""
+    srv = agent.srv
+    import assets
+    if bool(nif) == bool(game_model):
+        raise ValueError('Give either nif (a .nif file on this PC) or game_model (a mesh the game has, e.g. '
+                         'meshes\\clutter\\goblet01.nif).')
+    if nif:
+        data, nm = _read(nif, 'nif'), os.path.basename(nif)
+    else:
+        gm = game_model.replace('/', '\\').lstrip('\\')
+        if not gm.lower().startswith('meshes\\'):
+            gm = 'meshes\\' + gm
+        with srv._lock:
+            try:
+                data = srv.GD.read_file(gm)
+            except (FileNotFoundError, OSError, KeyError):
+                raise ValueError('The game has no %s (search with skyforge_api GET /api/meshes?q=...).' % gm)
+        nm = os.path.basename(gm)
+    extra, new_tex, changed = [], {}, 0
+    folder = None
+    if retexture_map:
+        with srv._lock:
+            folder = _plugin_folder(srv)
+        mapping = {}
+        for old, src in retexture_map.items():
+            b = to_dds(_read(src, 'texture'), os.path.basename(src))
+            rel = 'textures\\%s\\%s.dds' % (folder, assets.safe_stem(os.path.basename(src)))
+            new_tex[rel] = b
+            mapping[old] = rel
+        data, changed = retexture(data, mapping)
+        if not changed:
+            raise ValueError('None of those textures is in the mesh. Its textures: %s' % assets.textures_named(data))
+    for t in textures or []:
+        extra.append({'name': os.path.basename(t), 'data': base64.b64encode(to_dds(_read(t, 'texture'), t)).decode('ascii')})
+    nm = (name or os.path.splitext(nm)[0]) + '.nif'
+    with srv._lock:
+        if new_tex:
+            have = _stage_textures(srv, list(new_tex.items()))
+            srv.ED.meta['$assets'] = have          # (laid in with the model's own Undo below)
+        got = srv.model_import({'name': nm, 'data': base64.b64encode(data).decode('ascii'), 'textures': extra})
+        srv.keep_recovery()
+    got.pop('edits', None)
+    got['retextured'] = changed
+    got['use'] = ('Set it as a record\'s model: edit_record {key, set: {"MODL": "%s"}} (get_record shows the model '
+                  'field\'s path), or new_record from a similar record with that set.' % got['model'])
+    return got
+
+
+def x_import_sound(agent, file, edid=None, kind='sound', loop=False, marker=False):
+    srv = agent.srv
+    data = _read(file, 'file')
+    with srv._lock:
+        got = srv.sound_import({'kind': kind, 'name': os.path.basename(file), 'data': base64.b64encode(data).decode('ascii'),
+                                'edid': edid, 'loop': bool(loop), 'marker': bool(marker)})
+        srv.keep_recovery()
+    got.pop('edits', None)
+    return got
+
+
+def x_voice_line(agent, info, n=1, speak=False, file=None, remove=False, vt=None):
+    srv = agent.srv
+    body = {'info': info, 'n': int(n or 1)}
+    if vt:
+        body['vt'] = vt
+    if remove:
+        body['remove'] = True
+    elif file:
+        ext = os.path.splitext(file)[1].lower().lstrip('.')
+        if ext not in ('wav', 'fuz', 'xwm'):
+            raise ValueError('A voice file is a .wav (16-bit PCM), .fuz or .xwm.')
+        body[ext] = base64.b64encode(_read(file, 'file')).decode('ascii')
+    elif speak:
+        body['speak'] = True
+    else:
+        raise ValueError('Say how: speak (Windows\' own voice), file (a recording on this PC) or remove.')
+    with srv._lock:
+        got = srv.voice_set(body)
+        srv.keep_recovery()
+    got.pop('edits', None)
+    return dict(got, note='Save writes the voice where the game looks, with its lip file when the Creation Kit\'s '
+                          'tools are installed.')
+
+
+# ------------------------------------------------------------------ the parts of a mod
+def x_quest_flow(agent, quest=None, new_title=None):
+    srv = agent.srv
+    with srv._lock:
+        if new_title:
+            got = srv.flowserve.flow_new({'title': new_title})
+            got.pop('edits', None)
+            got['note'] = 'A new quest that starts with the game. Change it with set_quest_flow.'
+            return got
+        if quest:
+            return srv.flowserve.flow_get({'key': quest})
+        return {'quests': srv.flowserve.flow_list({})}
+
+
+def x_set_quest_flow(agent, quest, flow, label=None):
+    srv = agent.srv
+    with srv._lock:
+        got = srv.flowserve.flow_set({'key': quest, 'flow': flow, 'label': label or 'Quest flow'})
+        srv.keep_recovery()
+        now = srv.flowserve.flow_get({'key': quest})
+    return {'flow': now['flow'], 'problems': now['problems']}
+
+
+def x_person_dialogue(agent, npc):
+    with agent.srv._lock:
+        return agent.srv.npc_dialogue(npc)
+
+
+def x_add_dialogue(agent, npc, says, player=None, greeting=False, topic=None):
+    srv = agent.srv
+    with srv._lock:
+        if greeting:
+            got = srv.dialogue_greeting({'npc': npc, 'says': says})
+        else:
+            if not player and not topic:
+                raise ValueError('Say what the player says (player), or give a topic to answer in.')
+            body = {'npc': npc, 'says': says}
+            if player:
+                body['player'] = player
+            if topic:
+                body['topic'] = topic
+            got = srv.dialogue_add(body)
+        srv.keep_recovery()
+    got = dict(got)
+    got.pop('edits', None)
+    got['next'] = 'person_dialogue lists the line with its info key; voice_line gives it a voice.'
+    return got
+
+
+def x_edit_dialogue_line(agent, info, text, n=1):
+    srv = agent.srv
+    with srv._lock:
+        got = srv.dialogue_line({'info': info, 'text': text, 'n': int(n or 1)})
+        srv.keep_recovery()
+    got = dict(got)
+    got.pop('edits', None)
+    return got
+
+
+def x_thing_properties(agent, ref):
+    srv = agent.srv
+    with srv._lock:
+        return {'properties': srv.ref_props(ref), 'card': srv.card(ref)}
+
+
+def x_set_thing_properties(agent, refs, set):
+    srv = agent.srv
+    with srv._lock:
+        got = srv.ref_props_set({'keys': list(refs), 'set': set})
+        srv.keep_recovery()
+    agent.shown = list(refs)
+    got = dict(got)
+    got.pop('edits', None)
+    return got
+
+
+def x_furnish_room(agent, x, y, z, place=None, kind=None, fullness='normal', seed=0, owner=None, navmesh=False):
+    srv = agent.srv
+    with srv._lock:
+        cell = agent._place(place)
+        if not kind:
+            kind = srv.furnish_kinds(cell, [float(x), float(y), float(z)]).get('suggested')
+        body = {'cell': cell, 'point': [float(x), float(y), float(z)], 'fullness': fullness, 'seed': int(seed or 0),
+                'navmesh': bool(navmesh)}
+        if kind:
+            body['kind'] = kind
+        if owner:
+            body['owner'] = owner
+        got = srv.furnish_room(body)
+        srv.keep_recovery()
+    agent.shown = list(got.get('keys') or [])[:60]
+    got = dict(got)
+    got.pop('edits', None)
+    got['keys'] = len(got.get('keys') or [])
+    return got
+
+
+def _wait(route, ready, what, limit=600):
+    t0 = time.time()
+    while True:
+        st = _http('GET', route)
+        if ready(st):
+            return st
+        if st.get('state') == 'error':
+            raise ValueError(st.get('error') or st.get('what') or what + ' failed.')
+        if time.time() - t0 > limit:
+            raise ValueError('%s is taking too long (%s): try again in a minute.' % (what, st.get('what') or st.get('state')))
+        time.sleep(1.5)
+
+
+def x_build_house(agent, name, kit=None, size='medium', kind='home', seed=0, furnish=True, home=False, navmesh=True):
+    st = _http('GET', '/api/house')
+    if st.get('state') != 'ready':
+        _http('POST', '/api/house/learn', body={})
+        st = _wait('/api/house', lambda s: s.get('state') == 'ready', 'Listing the game\'s houses')
+    kits = st.get('kits') or []
+    if kit is None:
+        kit = kits[0]['id'] if kits else None
+    plan = _http('POST', '/api/house/plan', body={'kit': kit, 'size': size, 'kind': kind, 'seed': int(seed or 0)})
+    if plan.get('state') != 'ready':
+        plan = _wait('/api/house/plan', lambda s: s.get('state') == 'ready', 'Choosing a house')
+    got = _http('POST', '/api/house', body={'job': plan['id'], 'name': name, 'furnish': bool(furnish), 'home': bool(home),
+                                            'navmesh': bool(navmesh)})
+    agent.cell = got.get('key') or agent.cell
+    got.pop('edits', None)
+    got['from'] = (plan.get('preview') or {}).get('name')
+    got['styles'] = kits
+    return got
+
+
+def x_build_dungeon(agent, name, style=None, size='medium', seed=0, contents='furnish', options=None):
+    st = _http('GET', '/api/dungeon')
+    if st.get('state') != 'ready':
+        _http('POST', '/api/dungeon/learn', body={})
+        st = _wait('/api/dungeon', lambda s: s.get('state') == 'ready', 'Learning the game\'s dungeons', limit=900)
+    kits = st.get('kits') or []
+    if style is None:
+        style = kits[0]['id'] if kits else None
+    body = dict(options or {}, style=style, size=size, seed=int(seed or 0), contents=contents)
+    plan = _http('POST', '/api/dungeon/plan', body=body)
+    plan = _wait('/api/dungeon/plan', lambda s: s.get('state') == 'ready', 'Laying out the dungeon', limit=900)
+    got = _http('POST', '/api/dungeon', body={'job': plan.get('id'), 'name': name, 'contents': contents})
+    agent.cell = got.get('key') or agent.cell
+    got.pop('edits', None)
+    got['styles'] = kits
+    return got
+
+
+def x_check_plugin(agent):
+    out = {'health': _http('GET', '/api/health').get('findings')}
+    try:
+        out['check_my_mod'] = _http('GET', '/api/checkmod')
+    except ValueError as e:
+        out['check_my_mod'] = str(e)
+    return out
+
+
+def x_ask_user_to_save(agent, why=''):
+    import mcpserver
+    mcpserver._note({'agent': agent.name, 'tool': 'ask_user_to_save', 'title': 'Save', 'kind': 'save',
+                     'text': why or 'asks you to save', 'cell': None, 'refs': [], 'changed': False})
+    return {'asked': True, 'note': 'Skyforge\'s window asks the user to save. Wait for them: skyforge_status says '
+                                   'whether there are unsaved edits.'}
+
+
+FLOW_HELP = ('A flow: {title, type (8 side quest, 6 miscellaneous, 7 Daedric), journal (false: off the journal), steps: '
+             '[{id, stage (10, 20...), name, when, then, ends ("" | "done" | "failed")}]}. when: {kind: start | talk | give '
+             '| pickup | kill | read | use, who: [npc key, name] (talk, give, kill), item: [key, name] (give, pickup, '
+             'read), thing: [placed ref key, name] (use, pickup of a placed thing), count, player: what the player says, '
+             'says: the answer, choices: [{id, player, says, end: "next" | "back" | "stop", choices}] (a dialogue tree)}. '
+             'then: [{kind: journal | objective | give | take | gold | enable | disable | friendship, text, item, count, '
+             'thing, target, rank}]. Ids are never reused (flow.next_id / next_cid). quest_flow returns the lists of kinds '
+             'and the problems that stop it working; fix every problem.')
+
+TOOLS = [
+    ('skyforge_api_routes', 'Skyforge routes', READ,
+     'Every route Skyforge\'s own window uses (what it reads and changes), with what each does. Give route for one '
+     'route\'s whole description and its function\'s parameters; source: true adds its code. query filters the list by '
+     'words. Use it to find anything the other tools don\'t cover (ground, land shapes, water flow, cells, worlds, '
+     'scenes, packages, perks, companions, merchants, changes over time, room bounds, navmesh tools, LOD...).',
+     {'route': S, 'query': S, 'source': B}, []),
+    ('skyforge_api', 'Call Skyforge', WRITE,
+     'Call one of Skyforge\'s routes as its window does: GET with query {name: value}, POST with body {...} (the '
+     'shapes skyforge_api_routes describes). Changes are the user\'s unsaved edits, one Undo each, marked as yours. '
+     'Saving, starting the game, the user\'s settings and files outside the plugin are refused.',
+     {'route': S, 'method': S, 'query': O, 'body': O}, ['route']),
+    ('import_model', 'Import a model', WRITE,
+     'A model of your own for the plugin: nif = a .nif on this PC (Skyrim SE), textures = the .dds/.png files it uses '
+     '(found by file name); or game_model = a mesh the game has (meshes\\...) copied, with retexture_map {texture path in '
+     'the mesh: a .png or .dds on this PC} giving it pictures of your own (a .png becomes the game\'s .dds). Drawn at '
+     'once; Save copies it into the plugin\'s folder. Returns the model path for a record\'s MODL.',
+     {'nif': S, 'game_model': S, 'textures': {'type': 'array', 'items': S}, 'retexture_map': O, 'name': S}, []),
+    ('import_texture', 'Import a texture', WRITE,
+     'A .png (made the game\'s .dds, with mipmaps) or .dds on this PC kept as textures\\<plugin>\\<name>.dds for the '
+     'plugin (texture sets, retextures). Save copies it beside the plugin.', {'file': S, 'name': S}, ['file']),
+    ('import_sound', 'Import a sound', WRITE,
+     'A sound (.wav) or music track from this PC as a new sound record (kind sound | music; loop; marker: also a sound '
+     'marker to place). Returns its keys.', {'file': S, 'edid': S, 'kind': S, 'loop': B, 'marker': B}, ['file']),
+    ('voice_line', 'Voice a line', WRITE,
+     'Give a dialogue response (info key from person_dialogue) a voice: speak = Windows\' own voice reading its text; '
+     'file = a recording on this PC (.wav 16-bit PCM, or .fuz / .xwm), e.g. one you made with a speech tool; remove '
+     'takes it away. n = which spoken line of the response (from 1). Save makes the lip file.',
+     {'info': S, 'n': I, 'speak': B, 'file': S, 'remove': B, 'vt': S}, ['info']),
+    ('quest_flow', 'Quest flow', READ,
+     'Quests without scripts, as Skyforge\'s quest flow makes them (steps: when this happens, then that; journal, '
+     'objectives, dialogue trees). No arguments: the plugin\'s flow quests. quest: one quest\'s flow and its problems. '
+     'new_title: a new quest (a change). ' + FLOW_HELP, {'quest': S, 'new_title': S}, []),
+    ('set_quest_flow', 'Change a quest flow', WRITE,
+     'Make a quest again from its whole flow (as quest_flow returns it, changed): stages, journal, objectives, '
+     'aliases, dialogue and the shipped scripts. One Undo. Returns the flow and its problems. ' + FLOW_HELP,
+     {'quest': S, 'flow': O, 'label': S}, ['quest', 'flow']),
+    ('person_dialogue', 'A person\'s dialogue', READ,
+     'What a character (NPC_ key) says: their lines by topic, with each response\'s info key (for voice_line, '
+     'edit_dialogue_line).', {'npc': S}, ['npc']),
+    ('add_dialogue', 'Add a line', WRITE,
+     'A new line for a character, as the Creation Kit makes it: player = what the player says (a new topic), says = '
+     'the answer, only when talking to them; greeting: true = what they say when you talk to them (their Hello); '
+     'topic = a topic key to answer in instead. For quest dialogue with choices, use the quest flow.',
+     {'npc': S, 'says': S, 'player': S, 'greeting': B, 'topic': S}, ['npc', 'says']),
+    ('edit_dialogue_line', 'Change a line', WRITE, 'A response\'s text (info key; n: which spoken line).',
+     {'info': S, 'text': S, 'n': I}, ['info', 'text']),
+    ('thing_properties', 'A placed thing\'s properties', READ,
+     'A placed thing\'s properties (flags, owner, lock, enable parent, linked refs, light, editor ID, count, '
+     'teleport...) with the names set_thing_properties takes, and its card.', {'ref': S}, ['ref']),
+    ('set_thing_properties', 'Set placed things\' properties', WRITE,
+     'Set properties on placed things ({name: value}, the names thing_properties shows; e.g. owner, lock, parent '
+     '(enable parent), rflag {bit, on}). One Undo.', {'refs': {'type': 'array', 'items': S}, 'set': O}, ['refs', 'set']),
+    ('furnish_room', 'Furnish a room', WRITE,
+     'Furnish the room round a point of the open place (or place) as that kind of place is in the game (kind: inn, '
+     'house, castle, store... default: the place\'s own), with lights; fullness sparse | normal | full; owner = a '
+     'faction or person key; navmesh: made again round what\'s placed. One Undo.',
+     {'x': N, 'y': N, 'z': N, 'place': S, 'kind': S, 'fullness': S, 'seed': I, 'owner': S, 'navmesh': B}, ['x', 'y', 'z']),
+    ('build_house', 'Build a house', WRITE,
+     'A new interior rebuilt from one of the game\'s own houses (size small | medium | large | huge; kind home | '
+     'noble...; kit: a style from the list returned; seed picks another), furnished with its own things, with a '
+     'navmesh; home: made a player home. Takes up to a minute the first time. Returns the place key and its entrance '
+     'door for link_doors.', {'name': S, 'kit': S, 'size': S, 'kind': S, 'seed': I, 'furnish': B, 'home': B,
+                              'navmesh': B}, ['name']),
+    ('build_dungeon', 'Build a dungeon', WRITE,
+     'A new dungeon interior from the game\'s own pieces (style: Nordic tomb, Imperial fort, cave...; size small | '
+     'medium | large; contents furnish | empty; options: sprawl, complexity, climb, loot, danger, water). The first '
+     'time Skyforge learns the game\'s dungeons (about a minute or two). Returns the place, its rooms and entrance.',
+     {'name': S, 'style': S, 'size': S, 'seed': I, 'contents': S, 'options': O}, ['name']),
+    ('check_plugin', 'Check the plugin', READ,
+     'Skyforge\'s checks over the plugin and the load order (missing masters, ITMs, deleted references, light plugin '
+     'limits, Check my mod\'s warnings). Run it before asking the user to save.', {}, []),
+    ('ask_user_to_save', 'Ask the user to save', READ,
+     'Ask the user, in Skyforge\'s window, to save the plugin (you never save yourself). Say why in a few words.',
+     {'why': S}, []),
+]
+
+NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture', 'import_sound', 'voice_line',
+          'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
+          'set_thing_properties', 'furnish_room', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save'}
+FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

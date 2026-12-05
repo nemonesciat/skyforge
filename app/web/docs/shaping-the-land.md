@@ -16,6 +16,15 @@ Open an outside cell, then the **Ground** card (toolbar, or **World › Ground b
   you set.
 - **[ ]** size the brush. Each stroke is one Undo; things standing on the ground move with it.
 
+## Inside: scatter on the floors
+
+Skyrim's interiors have no ground: a cave or a room's floor is made of meshes, so there is nothing to raise, lower or
+paint. Opened inside, the **Ground** card keeps **Scatter** only (the other tools are greyed, saying why), and what
+you scatter lands on the room's own floor pieces (cave, dungeon and house meshes), not on walls, shelves or tables.
+**What lies here** fills the list with the rubble, stones, bones, mushrooms, hay or scrap that lie on the floors of
+the game's interiors built of the same pieces: rock piles and dirt mounds in a cave, rubble in a Nordic ruin, scrap in
+a Dwemer one, hay in a house. Patterns, Not on each other, Erase and presets work as outside. Each stroke is one Undo.
+
 ## Ground the game hides
 
 The walled cities switch their ground off where street and floor meshes stand in for it (in Whiterun's middle

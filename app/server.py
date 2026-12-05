@@ -131,7 +131,7 @@ from placeserve import (  # noqa: E402,F401
 import groundserve  # noqa: E402
 groundserve.bind(sys.modules[__name__])
 from groundserve import (  # noqa: E402,F401
-    HM_PX, _hm_area, heightmap_export, heightmap_import, own_world_png, _landtex, land_textures, land_edit, scatter_feet)
+    HM_PX, _hm_area, heightmap_export, heightmap_import, own_world_png, _landtex, land_textures, land_edit, scatter_feet, scatter_inside)
 import recordserve  # noqa: E402
 recordserve.bind(sys.modules[__name__])
 from recordserve import (  # noqa: E402,F401
@@ -1834,6 +1834,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(dungeon_job())
                 if u.path == '/api/wip':
                     return self.send(wip_list())
+                if u.path == '/api/scatter/inside':
+                    return self.send(scatter_inside(q.get('cell', '')))
                 if u.path == '/api/scatter/feet':
                     return self.send(scatter_feet([k for k in q.get('keys', '').split(',') if k]))
                 if u.path == '/api/furnish/kinds':

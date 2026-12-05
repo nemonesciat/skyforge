@@ -1,4 +1,4 @@
-// ---------- the Ground brush: shape, paint, tint and dress the ground outside (after FOLab's ground.js) ----------
+// ---------- the Ground brush: shape, paint, tint and dress the ground outside, scatter on floors inside ----------
 // The toolbar's Ground button (outside) opens the card. Drag on the ground: Raise and Lower (Ctrl: the other way),
 // Smooth, Flatten (to where the stroke began), Paint a landscape texture (Shift+click: take the one under the brush),
 // Tint the ground's colour (Ctrl: back to plain), Scatter what you picked (rocks, plants…, each turned and sized a
@@ -19,8 +19,8 @@ const GB_SCATTER_MIN = 8;
 const gbSizeMin = () => GB.tool === 'scatter' ? GB_SCATTER_MIN : 64;
 const gbSizeStep = () => GB.tool === 'scatter' ? 8 : 64;              // (the slider and number box)
 const gbKeyStep = () => GB.tool === 'scatter' && GB.size < 128 ? 8 : 64;  // ([ and ]: fine only when small)
-function gbSave(){ localStorage.setItem('skyforge-ground', JSON.stringify({tool: GB.tool, size: GB.size, strength: GB.strength, follow: GB.follow,
-  tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step, like: GB.like, rdens: GB.rdens, rarea: GB.rarea,
+function gbSave(){ localStorage.setItem('skyforge-ground', JSON.stringify({tool: GB.back ? GB.back.tool : GB.tool, size: GB.size, strength: GB.strength, follow: GB.follow,
+  tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step, like: GB.back ? GB.back.like : GB.like, rdens: GB.rdens, rarea: GB.rarea,
   meshes: GB.meshes, apart: GB.apart, pattern: GB.pattern, erase: GB.erase, sets: gbSets(), set: GB.set || 0})); }
 // Scatter presets (a tester, 3 Dec 2026: "save a group of 3 records as Preset 1 and another of 5 as Preset 2" to switch
 // between while scattering): GB.sets holds each preset's list, GB.scatter is the one in use (kept in its slot)
@@ -44,13 +44,24 @@ function gbSetDrop(n){
 
 // ---------- the card ----------
 function groundToggle(){ GB.on ? groundOff() : groundOn(); }
+// Inside (5 Dec 2026, a tester: "is it possible to make the ground tools also available on interiors?"): Skyrim's
+// interiors have no ground (no LAND record: cave and room floors are meshes), so only Scatter works there, on the floor
+// pieces; the other tools stay on the card, switched off, saying why. The outside tool and Like wait in GB.back.
+const GB_INSIDE_WHY = 'Interiors have no ground in Skyrim: their floors are meshes. Inside, only Scatter works (on the floor pieces)';
+function gbInside(){ return !OUT.world; }
+function gbEnterMode(){
+  if (gbInside() && !GB.back){ GB.back = {tool: GB.tool, like: GB.like}; GB.tool = 'scatter'; GB.like = ''; gbRampClear(); }
+  else if (!gbInside() && GB.back){ GB.tool = GB.back.tool; GB.like = GB.back.like; GB.back = null; }
+  GB.mode = gbInside() ? 'in' : 'out';
+}
 async function groundOn(){
-  if (!OUT.world){ toast('The Ground brush works outside: open an outside cell or a worldspace'); return; }
+  if (!OUT.world && !S.openCell){ toast('Open a place first: outside, the Ground brush shapes the land; inside, it scatters on the floors'); return; }
   GB.on = true; W.tool = GROUND_TOOL;
+  gbEnterMode();
   $('t-ground').classList.add('on');
   $('gb').classList.add('on');
   gbDraw();
-  if (!GB.texes){
+  if (!GB.texes && !gbInside()){
     // (the game's own first, then the DLC's and Creation Club's, each by name; one retry if the first ask is dropped)
     const official = k => /^(skyrim|update|dawnguard|hearthfires|dragonborn)\.esm:/i.test(k) ? 0 : 1;
     for (let tries = 0; tries < 2 && !GB.texes; tries++){
@@ -65,12 +76,13 @@ function groundOff(){
   $('t-ground').classList.remove('on'); $('gb').classList.remove('on');
   if (GB.ring){ W.scene.remove(GB.ring); GB.ring = null; }
   gbRampClear();
+  if (GB.back){ GB.tool = GB.back.tool; GB.like = GB.back.like; GB.back = null; }
 }
 function gbDraw(){
   const box = $('gb');
   if (GB.tool === 'scatter') gbFeetAsk();
   const tex = (GB.texes || []).find(t => t.key === GB.tex);
-  const strengthy = [...GB_SHAPING, 'paint', 'tint'].includes(GB.tool);
+  const strengthy = [...GB_SHAPING, 'paint', 'tint'].includes(GB.tool), inside = gbInside();
   const notes = {raise: 'Ctrl: lower instead', lower: 'Ctrl: raise instead', flatten: 'To the height where the stroke began',
     ramp: GB.ramp ? 'Now click where the slope ends' : 'Click where the slope starts, then where it ends',
     tint: 'Ctrl: back to plain · the eyedropper (or Shift+click) takes the ground\'s colour',
@@ -79,7 +91,7 @@ function gbDraw(){
     terrace: 'Steps of this height'};
   if (!CARDWIN.gb) cardWindow(box, 'gb', 'Ground', 'terrain', groundOff);
   box.innerHTML = `<div class="gb-h">${icon('terrain')}<b>Ground</b><span class="sp"></span>${cardDockBtn('gb')}<button class="ib" data-gb="close" title="Close">${icon('x')}</button></div>` +
-    `<div class="gb-tools">${GB_TOOLS.map(([k, l]) => `<button class="${GB.tool === k ? 'on' : ''}" data-tool="${k}">${l}</button>`).join('')}</div>` +
+    `<div class="gb-tools">${GB_TOOLS.map(([k, l]) => `<button class="${GB.tool === k ? 'on' : ''}" data-tool="${k}"${inside && k !== 'scatter' ? ` disabled title="${GB_INSIDE_WHY}"` : ''}>${l}</button>`).join('')}</div>` +
     `<label class="gb-row"><span>Size</span><input type="range" min="${gbSizeMin()}" max="4096" step="${gbSizeStep()}" value="${GB.size}" data-gb="size"><input type="number" min="${gbSizeMin()}" max="8192" step="${gbSizeStep()}" value="${GB.size}" data-gb="sizen" title="Radius in game units (ground points are 128 apart; Scatter goes down to ${GB_SCATTER_MIN} for a single plant)"></label>` +
     (strengthy ? `<label class="gb-row"><span>Strength</span><input type="range" min="1" max="10" value="${GB.strength}" data-gb="strength"><b class="gb-v">${GB.strength}</b></label>` : '') +
     // (the eyedropper, as Morrowind Workshop's 💧 Pick: the next click on the ground takes its texture or colour;
@@ -92,7 +104,7 @@ function gbDraw(){
     (GB.tool === 'terrace' ? `<label class="gb-row"><span>Step</span><input type="range" min="32" max="1024" step="16" value="${GB.step}" data-gb="step"><input type="number" value="${GB.step}" data-gb="stepn"></label>` : '') +
     (GB.tool === 'tint' ? `<div class="gb-row"><span>Colour</span><input type="color" value="${GB.color}" data-gb="color">` +
       `<button class="ib gb-drop${GB.picking === 'tint' ? ' on' : ''}" data-gb="pick" title="Eyedropper: click the ground to take its colour (or Shift+click it any time)">${icon('dropper')}</button></div>` : '') +
-    (GB.tool === 'scatter' ? gbLikeRow() : '') +
+    (GB.tool === 'scatter' && !inside ? gbLikeRow() : '') +
     (GB.tool === 'scatter' && GB.like ? `<div class="gb-row"><span>Area</span><div class="gb-areas">${GB_AREAS.map(([k, l, t]) =>
         `<button class="${GB.rarea === k ? 'on' : ''}" data-ra="${k}" title="${esc(t)}">${l}</button>`).join('')}</div></div>` +
       `<label class="gb-row" title="1: as thick as the game has the region, slope by slope"><span>How thick</span><input type="range" min="0.25" max="2" step="0.05" value="${GB.rdens}" data-gb="rdens"><b class="gb-v">${GB.rdens}</b></label>` +
@@ -100,17 +112,18 @@ function gbDraw(){
     (GB.tool === 'scatter' && !GB.like ? `<div class="gb-row"><span>Brush</span><div class="gb-areas"><button class="${GB.erase ? '' : 'on'}" data-se="0" title="Scatter what's in the list">Scatter</button><button class="${GB.erase ? 'on' : ''}" data-se="1" title="Take away what's in the list under the brush (Ctrl+drag does it too)">Erase</button></div></div>` +
       `<label class="gb-row"><span>Pattern</span><select data-gb="pattern">${GB_PATTERNS.map(([k, l, t]) => `<option value="${k}" title="${esc(t)}"${(GB.pattern || 'default') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` +
       `<label class="gb-row"><span>How thick</span><input type="range" min="1" max="10" value="${GB.density}" data-gb="density"><b class="gb-v">${GB.density}</b></label>` +
-      `<label class="gb-row" title="On: what you scatter stands on whatever is highest there: the ground, or rocks, cliffs, ground and cave meshes (steep faces skipped). Off: the landscape only"><span>On meshes</span><input type="checkbox" data-gb="meshes" ${GB.meshes !== false ? 'checked' : ''}></label>` +
+      (inside ? '' : `<label class="gb-row" title="On: what you scatter stands on whatever is highest there: the ground, or rocks, cliffs, ground and cave meshes (steep faces skipped). Off: the landscape only"><span>On meshes</span><input type="checkbox" data-gb="meshes" ${GB.meshes !== false ? 'checked' : ''}></label>`) +
       `<label class="gb-row" title="On: nothing you scatter lands on another of what's in the list, placed before or in this stroke: the brush fills the gaps instead"><span>Not on each other</span><input type="checkbox" data-gb="apart" ${GB.apart ? 'checked' : ''}></label>` +
       `<div class="gb-row"><span>Preset</span><div class="gb-areas gb-sets">${gbSets().map((l, n) =>
         `<button class="${n === GB.set ? 'on' : ''}" data-set="${n}" title="Preset ${n + 1}: ${esc(l.map(e => e.edid).join(', ') || 'empty')} · right-click: remove it">${n + 1}</button>`).join('')}` +
         `<button data-set="new" title="A new preset with a list of its own">${icon('plus')}</button></div></div>` +
       `<div class="gb-list">${GB.scatter.map((s, n) => `<div class="wm-row"><span>${esc(s.edid)}</span>${s.w ? `<em class="gb-w">${s.w}</em>` : ''}<button class="ib" data-scdel="${n}">${icon('x')}</button></div>`).join('') || '<div class="empty-note">Nothing to scatter yet</div>'}</div>` +
-      `<div class="gb-btns"><button data-gb="scgrow" title="The trees, plants and rocks placed in the cells round you, as often as they grow there">What grows here</button>` +
+      `<div class="gb-btns">${inside ? `<button data-gb="scgrow" title="The rubble, stones, bones, mushrooms and scrap that lie on the floors of the game's interiors built of the same pieces as this one, as often as they lie there">What lies here</button>`
+        : `<button data-gb="scgrow" title="The trees, plants and rocks placed in the cells round you, as often as they grow there">What grows here</button>`}` +
       `<button data-gb="scadd" title="The record picked in the Object Window">${icon('plus')} Picked record</button></div>` : '') +
     ([...GB_SHAPING, 'ramp'].includes(GB.tool) ? `<label class="gb-row"><input type="checkbox" data-gb="follow" ${GB.follow ? 'checked' : ''}> Things on the ground move with it</label>` : '') +
     `<div class="gb-row gb-hide" id="gb-hide"></div>` +
-    `<div class="note">${esc(notes[GB.tool] || '')}${notes[GB.tool] ? ' · ' : ''}[ ] size · each stroke is one Undo</div>`;
+    `<div class="note">${inside ? 'Inside: Scatter on the floor pieces · ' : ''}${esc(notes[GB.tool] || '')}${notes[GB.tool] ? ' · ' : ''}[ ] size · each stroke is one Undo</div>`;
   box.querySelector('[data-gb="close"]').onclick = groundOff;
   for (const b of box.querySelectorAll('[data-tool]')) b.onclick = () => { GB.tool = b.dataset.tool; GB.size = Math.max(gbSizeMin(), GB.size); gbRampClear(); gbSave(); gbDraw(); };
   for (const r of box.querySelectorAll('[data-tex]')) r.onclick = () => { GB.tex = r.dataset.tex; gbSave(); gbDraw(); };
@@ -122,7 +135,7 @@ function gbDraw(){
   const drop = box.querySelector('[data-gb="pick"]');
   if (drop) drop.onclick = () => { GB.picking = GB.picking === GB.tool ? null : GB.tool; gbDraw(); };
   const grow = box.querySelector('[data-gb="scgrow"]');
-  if (grow) grow.onclick = () => gbWhatGrows();
+  if (grow) grow.onclick = () => inside ? gbWhatLies() : gbWhatGrows();
   const add = box.querySelector('[data-gb="scadd"]');
   if (add) add.onclick = () => {
     const tr = $('obj-list').querySelector('tr.on');
@@ -151,7 +164,7 @@ function gbDraw(){
   const learn = box.querySelector('[data-gb="learn"]');
   if (learn) learn.onclick = async () => { await lgLearn(); GB.regions = null; gbDraw(); };
   for (const b of box.querySelectorAll('[data-ra]')) b.onclick = () => { GB.rarea = b.dataset.ra; gbSave(); gbDraw(); };
-  if (GB.tool === 'scatter' && !GB.regions) gbRegions();
+  if (GB.tool === 'scatter' && !GB.regions && !inside) gbRegions();
   on('color', e => { GB.color = e.target.value; gbSave(); });
   on('find', e => { GB.q = e.target.value.toLowerCase(); const pos = e.target.selectionStart; gbDraw(); const f = box.querySelector('[data-gb="find"]'); f.focus(); f.setSelectionRange(pos, pos); });
   const fo = box.querySelector('[data-gb="follow"]'); if (fo) fo.onchange = e => { GB.follow = e.target.checked; gbSave(); };
@@ -170,8 +183,15 @@ addEventListener('keydown', e => {
     if (at && at.c.data.cell){ e.preventDefault(); gbHideToggle(at.c, at.q); }
   }
 });
-// (leaving the outside closes the card)
-(() => { const _leave = leaveOutside; leaveOutside = () => { if (GB.on) groundOff(); _leave(); }; })();
+// (the card follows the place: opening an interior from outside (or back) switches it to that place's tools)
+(() => {
+  const _open = openCellView;
+  openCellView = async function(){
+    const r = await _open.apply(this, arguments);
+    if (GB.on && GB.mode !== (gbInside() ? 'in' : 'out')){ GB.stroke = null; gbEnterMode(); gbDraw(); }
+    return r;
+  };
+})();
 
 // ---------- the ground's points, across cells ----------
 // (only cells whose ground can be changed: their own LAND, or the parent world's they borrow)
@@ -225,13 +245,16 @@ function gbHit(e){
 // With On meshes (Scatter only, on by default), what's scattered stands on whatever is highest at its spot: the
 // landscape, or a solid placed thing (rocks, cliffs, ground and cave meshes); steep faces are skipped.
 const GB_STEEP = 0.57;                    // (cos 55°: a face steeper than this isn't stood on)
-function gbOnMeshes(){ return GB.tool === 'scatter' && !GB.like && GB.meshes !== false; }
+function gbOnMeshes(){ return GB.tool === 'scatter' && (gbInside() || (!GB.like && GB.meshes !== false)); }
+// (inside: the room's own pieces only (architecture, dungeon and landscape meshes), not a static shelf or table)
+const GB_ARCH = /^(meshes[\\/])?(dlc0\d[\\/])?(architecture|dungeons|landscape)[\\/]/i;
 function gbSurfaces(){
   // (statics only: rocks, cliffs, ground, street and building meshes. Not trees, shrubs and plants (TREE, FLOR: a
   // fern on a tree's crown, measured in Whiterun), not furniture, containers or things that move)
   const things = (typeof visibleGroups === 'function' ? visibleGroups() : []).filter(g => {
     const t = g.userData.thing;
-    return t && t.type === 'STAT' && !t.marker && !t.fx && t.state !== 'removed';
+    if (!t || !['STAT', 'MSTT'].includes(t.type) || t.marker || t.fx || t.state === 'removed') return false;
+    return t.type === 'STAT' && !gbInside() || GB_ARCH.test(t.model || '');
   });
   return things.concat(W.lands ? [...W.lands] : []);
 }
@@ -242,8 +265,11 @@ function gbSolid(o){
 // (the highest solid, not-too-steep surface under (x, y) that is at most GB_REACH above the brush's own point (near):
 // rocks, steps and ground meshes the stroke passes over, not a roof towering above it; null when there is none)
 const GB_REACH = 400;
+// (inside a lower one: from 400 up a cave's ray starts above its ceiling and lands on the rock's top. A floor rising
+// more than this within the brush is a slope too steep to scatter on anyway)
+const GB_REACH_IN = 150;
 function gbTopZ(x, y, near){
-  const from = new T.Vector3(x, y, near === undefined ? 100000 : near + GB_REACH);
+  const from = new T.Vector3(x, y, near === undefined ? 100000 : near + (gbInside() ? GB_REACH_IN : GB_REACH));
   const hits = new T.Raycaster(from, new T.Vector3(0, 0, -1), 0, 8000).intersectObjects(GB.surfaces || gbSurfaces(), true);
   for (const h of hits){
     if (!h.face || !gbSolid(h.object)) continue;
@@ -255,6 +281,8 @@ function gbTopZ(x, y, near){
 }
 const GROUND_TOOL = {
   down(e){
+    if (gbInside() && !S.openCell) return false;          // (no place open: the start card)
+    if (GB.mode && GB.mode !== (gbInside() ? 'in' : 'out')){ gbEnterMode(); gbDraw(); }
     const h = gbHit(e); if (!h) return false;
     if ((e.shiftKey || GB.picking === GB.tool) && (GB.tool === 'paint' || GB.tool === 'tint')){ GB.picking = null; gbPick(h.point); return true; }
     if (GB.tool === 'ramp'){ gbRampClick(h.point); return true; }
@@ -683,7 +711,7 @@ function gbRing(e){
 
 // ---------- the toolbar ----------
 (() => {
-  $('t-map').insertAdjacentHTML('beforebegin', `<button class="tb" id="t-ground" title="Ground: shape, paint and dress the land (outside)">${icon('terrain')}</button>`);
+  $('t-map').insertAdjacentHTML('beforebegin', `<button class="tb" id="t-ground" title="Ground: shape, paint and dress the land outside; inside, scatter on the floors">${icon('terrain')}</button>`);
   $('t-ground').onclick = groundToggle;
   const world = MENUS.find(m => m[0] === 'World')[1];
   const at = world.findIndex(x => x.label === 'Cell borders');
@@ -825,6 +853,26 @@ function gbWhatGrows(){
   if (!top.length){ toast('Nothing grows in the cells round here to copy: pick records in the Object Window instead'); return; }
   GB.scatter = top; gbSave(); gbDraw();
   toast('Scattering what grows here: ' + top.slice(0, 3).map(e => e.edid).join(', ') + (top.length > 3 ? ' and ' + (top.length - 3) + ' more' : ''), 'ok');
+}
+// Inside: what lies on the floors of the game's interiors built of the same pieces as this one (server
+// groundserve.scatter_inside, from the shelf's index): rubble and rock piles in caves, bones and rubble in Nordic
+// ruins, scrap in Dwemer ones, hay in houses; at most three from one mesh folder, weighted as often as they lie there.
+async function gbWhatLies(tries = 0){
+  if (tries === 0 && GB.lying) return;                     // (already waiting for the index: one wait, one toast)
+  GB.lying = true;
+  let r;
+  try { r = await get('/api/scatter/inside?cell=' + encodeURIComponent(S.openCell || '')); }
+  catch (e){ GB.lying = false; toast('Couldn\'t work out what lies here: ' + e.message); return; }
+  if (r.building){
+    if (tries === 0) toast(r.what || 'Learning what stands where in the game…');
+    setTimeout(() => { if (tries < 40 && GB.on && gbInside()) gbWhatLies(tries + 1); else GB.lying = false; }, 1500);
+    return;
+  }
+  GB.lying = false;
+  if (!r.items.length){ toast('Nothing to copy from places like this: pick records in the Object Window instead'); return; }
+  GB.scatter = r.items; gbSave(); gbDraw();
+  toast('Scattering what lies ' + (r.kind ? 'in a ' + r.kind + ' like this' : 'in places like this') + ': ' +
+        r.items.slice(0, 3).map(e => e.edid).join(', ') + (r.items.length > 3 ? ' and ' + (r.items.length - 3) + ' more' : ''), 'ok');
 }
 // (picked as often as each grows; things added by hand count once)
 function gbScatterPick(){

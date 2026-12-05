@@ -255,13 +255,12 @@ def _cell_now(cell_key):
     return out
 
 
-def here(cell_key, per_group=48):
-    """The groups for the open cell: {groups: [{name, items}], similar, outside} or {building: true}."""
-    ix = index()
-    if ix is None:
-        return waiting()
+def scores_here(cell_key, ix, now=None):
+    """(weights {cell: weight}, scores {base: score}, outside) for the open cell: the cells like it (an interior: those
+    built from its own pieces, the more shared the more they count; outside: the 7 x 7 cells round it), and how much
+    each base stands in them. Used by the shelf's Here and by Scatter's What's on floors like this (inside)."""
     gd = S.GD
-    now = _cell_now(cell_key)
+    now = _cell_now(cell_key) if now is None else now
     outside = False
     weights = {}
     own = {f for f, _m, _t in now}
@@ -305,6 +304,17 @@ def here(cell_key, per_group=48):
             scores[b] = scores.get(b, 0) + wt
     for f in own:                           # (what's here already counts as at home here too)
         scores[f] = scores.get(f, 0) + 1
+    return weights, scores, outside
+
+
+def here(cell_key, per_group=48):
+    """The groups for the open cell: {groups: [{name, items}], similar, outside} or {building: true}."""
+    ix = index()
+    if ix is None:
+        return waiting()
+    gd = S.GD
+    now = _cell_now(cell_key)
+    weights, scores, outside = scores_here(cell_key, ix, now)
     groups = {}
     for b in scores:
         if b not in gd.forms:

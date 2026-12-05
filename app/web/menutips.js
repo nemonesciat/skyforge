@@ -254,7 +254,7 @@ const MENU_TIPS = {
   'World map': 'The worldspace from above with its map markers: click to go there.',
   'Regions': 'The world\'s regions (areas with their own weather, sounds and scattered things): outlines on the map and the ground, and Generate objects inside one.',
   'Cell borders': 'Lines between outside cells (4096 units a side).',
-  'Ground brush': 'Shapes, paints and dresses the land: raise, lower, smooth, flatten, paint, tint, scatter.',
+  'Ground brush': 'Shapes, paints and dresses the land: raise, lower, smooth, flatten, paint, tint, scatter. Inside (interiors have no ground) it scatters on the floor pieces.',
   'Land…': 'Makes land: hills, mountains, rivers, roads, shaped as the game\'s regions are.',
   'Export height map': 'The ground round the camera as a 16-bit picture, to edit in a paint program.',
   'Import height map…': 'Lays an edited height-map picture back on the ground, as one Undo.',

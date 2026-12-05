@@ -159,3 +159,36 @@ def test_plugin_cell_and_mine():
             p.close()
     finally:
         home.BACKUPS, server.GD, server.ED, server.ACTIVE = keep
+
+
+def test_scatter_inside_what_lies_here():
+    """Scatter inside (groundserve.scatter_inside): what lies on the floors of interiors built like the open one, from
+    the shelf's index. Embershard Mine: the mine's own rock piles and dirt mounds; Bleak Falls Barrow: Nordic rubble;
+    Breezehome: hay, not its floor tiles. Small loose dressing only: no markers, walls, floors, pipes or furniture; at
+    most three from one mesh folder; an outside cell refused (What grows here works there)."""
+    import os.path
+    import survey
+    server, shelfserve = _shelf_server()
+    gd = server.GD
+    def at(edid):
+        return gd.key(next(c for c in gd.interiors if gd.edid(c) == edid))
+    mine = server.scatter_inside(at('EmbershardMine01'))
+    assert mine['kind'] == 'mine' and mine['similar'] >= 10 and 3 <= len(mine['items']) <= 8, mine
+    models = [survey._norm(gd.describe(gd.from_key(i['key']))[3]) for i in mine['items']]
+    assert any('dungeons'+chr(92)+'mines'+chr(92) in m for m in models), models
+    for m in models:
+        assert not any(w in m for w in ('marker', 'wall', 'floor', 'pipe', 'door')), m
+    folders = [os.path.dirname(m) for m in models]
+    assert max(folders.count(f) for f in folders) <= 3, folders
+    assert mine['items'][0]['w'] == 10 and all(1 <= i['w'] <= 10 for i in mine['items'])
+    bfb = server.scatter_inside(at('BleakFallsBarrow01'))
+    assert bfb['kind'] == 'Nordic ruin' and any(i['edid'].startswith('NorRubble') for i in bfb['items']), bfb
+    home = server.scatter_inside(at('WhiterunBreezehome'))
+    assert any(i['edid'].startswith('Hay') for i in home['items']), home
+    assert not any('Floor' in i['edid'] for i in home['items']), home
+    rw = next(c for c in gd.ext_cells if gd.cell_grid(c) == (5, -11) and gd.edid(gd.ext_cells[c]) == 'Tamriel')
+    try:
+        server.scatter_inside(gd.key(rw))
+        raise AssertionError('an outside cell must be refused')
+    except ValueError:
+        pass

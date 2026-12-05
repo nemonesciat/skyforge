@@ -188,3 +188,110 @@ def scatter_feet(keys):
                 w = 0
         out[k] = round(0.4 * w, 1) if w > 0 else None
     return out
+
+
+# ---------- Scatter inside: what lies on the floors of interiors like this one ----------
+# Interiors have no ground in Skyrim (no LAND: cave and room floors are meshes), so of the Ground card only Scatter
+# works inside, on the floor pieces. What to scatter comes from the game's own interiors built of the same pieces as
+# this one (the shelf's index: the cells sharing its architecture), kept to small loose floor dressing: rubble,
+# stones, bones, mushrooms, roots, straw, leaves, scrap; weighted by how often it stands in those cells.
+FLOOR_WORDS = ('rubble', 'debris', 'rock', 'stone', 'pebble', 'gravel', 'bone', 'skull', 'skeleton', 'ribcage',
+               'mushroom', 'fungus', 'shroom', 'root', 'straw', 'hay', 'leaves', 'leaf', 'twig', 'branch', 'scrap',
+               'dirt', 'ashpile', 'icechunk', 'ice_chunk', 'snowpile', 'dust', 'cinder', 'slag', 'orepile', 'gear')
+FLOOR_NOT = ('marker', 'floor', 'pipe', 'wall', 'ceiling', 'pillar', 'column', 'door', 'gate', 'stairs', 'bridge', 'cobweb', 'web',
+             'hanging', 'hang', 'icicle', 'stalactite', 'chain', 'banner', 'fx', 'light', 'torch', 'candle', 'brazier',
+             'trap', 'lever', 'chest', 'urn', 'coffin', 'sarcophag', 'altar', 'shelf', 'table', 'chair', 'bed',
+             'throne', 'statue', 'shrine', 'minecart', 'ladder', 'plank', 'scaffold')
+PER_FOLDER = 3              # (most kept from one mesh folder)
+FLOOR_MAX = 420             # (widest side, game units: a boulder bigger than this is a piece of the room, not dressing)
+KIT_WORDS = (('cave', 'cave'), ('mine', 'mine'), ('nordic', 'Nordic ruin'), ('dwemer', 'Dwemer ruin'),
+             ('imperial', 'fort'), ('fort', 'fort'), ('falmer', 'Falmer hive'), ('ice', 'ice cave'),
+             ('sewer', 'sewer'), ('ratway', 'sewer'), ('riften', 'sewer'), ('castle', 'castle'), ('apocrypha', 'Apocrypha'),
+             ('architecture', 'house'))
+
+
+def _floor_dressing(fid):
+    """Is this base small loose floor dressing (rubble, bones, mushrooms…)? By model path and editor ID, and size."""
+    import struct
+    import survey
+    try:
+        btype, edid, _name, model = S.GD.describe(fid)
+    except (KeyError, ValueError):
+        return False
+    if btype not in ('STAT', 'MSTT', 'FLOR', 'MISC', 'INGR') or not model:
+        return False
+    words = survey._norm(model) + ' ' + edid.lower()
+    if words.startswith('meshes\\effects\\') or S.is_marker(btype, edid, model):
+        return False
+    if not any(w in words for w in FLOOR_WORDS) or any(w in words for w in FLOOR_NOT):
+        return False
+    try:
+        b = S.GD.fields(fid).get('OBND')
+    except (KeyError, ValueError):
+        b = None
+    if b and len(b) == 12:
+        x1, y1, _z1, x2, y2, _z2 = struct.unpack('<6h', b)
+        if max(x2 - x1, y2 - y1) > FLOOR_MAX:
+            return False
+    return True
+
+
+def _kind_inside(now):
+    """A word for the interior's kind from its commonest architecture folder (dungeons\\caves -> cave), or ''."""
+    import shelfserve
+    import survey
+    count = {}
+    for _f, m, t in now:
+        if shelfserve.is_arch(t, m):
+            parts = survey._norm(m).split('\\')
+            if parts and parts[0] == 'meshes':
+                parts = parts[1:]
+            k = '\\'.join(parts[:2])
+            count[k] = count.get(k, 0) + 1
+    if not count:
+        return ''
+    top = max(count, key=count.get)
+    for w, said in KIT_WORDS:
+        if w in top:
+            return said
+    return top.split('\\')[-1]
+
+
+def scatter_inside(cell_key, limit=8):
+    """{items: [{key, edid, w}], kind, similar} for Scatter inside the open interior: the floor dressing most often
+    found in the game's interiors built of the same pieces (weighted by how much a cell is like this one and how many
+    of it stand there), or {building: true, what} while the shelf's index is made (a few seconds, once a load)."""
+    import shelfserve
+    ix = shelfserve.index()
+    if ix is None:
+        return shelfserve.waiting()
+    gd = S.GD
+    now = shelfserve._cell_now(cell_key)
+    weights, _scores, outside = shelfserve.scores_here(cell_key, ix, now)
+    if outside:
+        raise ValueError('That is an outside cell: What grows here reads the cells round you there')
+    score = {}
+    for c, wt in weights.items():
+        for b, n in (ix['cell_bases'].get(c) or {}).items():
+            score[b] = score.get(b, 0) + wt * min(n, 20)
+    # (at most PER_FOLDER from one mesh folder, so rock piles don't crowd out the bones, mushrooms and rubble beside
+    # them: Bleak Falls Barrow's like cells hold far more cave rock piles than anything else)
+    import os.path
+    import survey
+    keep, per = [], {}
+    for b in sorted(score, key=score.get, reverse=True):
+        if len(keep) >= limit:
+            break
+        if b not in gd.forms or not _floor_dressing(b):
+            continue
+        folder = os.path.dirname(survey._norm(gd.describe(b)[3]))
+        if per.get(folder, 0) >= PER_FOLDER:
+            continue
+        per[folder] = per.get(folder, 0) + 1
+        keep.append(b)
+    top = score[keep[0]] if keep else 1
+    items = []
+    for b in keep:
+        _t, edid, _n, _m = gd.describe(b)
+        items.append({'key': gd.key(b), 'edid': edid or gd.key(b), 'w': max(1, round(10 * score[b] / top))})
+    return {'items': items, 'kind': _kind_inside(now), 'similar': len(weights)}

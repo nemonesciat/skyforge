@@ -384,6 +384,7 @@ static class Uninstaller
         bool srcKept = false;
         if (keepData)
             try { if (Directory.Exists(src)) { Directory.Move(src, keptSrc); srcKept = true; } } catch { }
+        Common.CloseAgentLinks(root);       // (Claude Code's links hold the Python folder: it was left behind)
         foreach (var d in gone)
             try { Common.DeleteTree(Path.Combine(root, d)); } catch { }
         if (srcKept)

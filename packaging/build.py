@@ -276,7 +276,7 @@ def compile_cs(sources, exe, icon, resources=()):
     args = [CSC, '/nologo', '/optimize+', '/target:winexe', '/platform:anycpu', '/out:' + exe, '/win32icon:' + icon,
             '/win32manifest:' + os.path.join(HERE, 'app.manifest'),
             '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.IO.Compression.dll',
-            '/r:System.IO.Compression.FileSystem.dll']
+            '/r:System.IO.Compression.FileSystem.dll', '/r:System.Management.dll']
     args += ['/resource:%s,%s' % (path, name) for path, name in resources]
     args += sources
     r = subprocess.run(args, capture_output=True, text=True)

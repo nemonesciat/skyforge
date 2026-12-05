@@ -303,12 +303,18 @@ class SetupForm : Form
         return "Still running from that folder: " + string.Join(", ", names) + ". Close it and try again.";
     }
 
+    public static int Links;            // (coding agent links closed by the last Extract: said when it's done)
+
     // Replace the program files in target with the ones in this setup (backups etc. are left alone).
     public static void Extract(string target, Action<string, int> say)
     {
         if (say == null) say = (t, p) => { };
         Directory.CreateDirectory(Common.Long(target));
         say("Removing the old program files…", 5);
+        int links = Common.CloseAgentLinks(target);
+        if (links > 0)
+            say("Closed " + links + " coding agent link" + (links == 1 ? "" : "s") + " to Skyforge (Claude Code: type /mcp to reconnect)…", 6);
+        Links = links;
         foreach (var d in new[] { "python", "app" })
         {
             string p = Path.Combine(target, d);
@@ -357,7 +363,8 @@ class SetupForm : Form
         done.Visible = true;
         done.Controls["doneText"].Text = "Skyforge " + BuildInfo.Version + " is installed in\n" + target +
             "\n\nStart it from the Start menu" + (desktop.Checked ? " or the desktop" : "") +
-            ". It opens in a window of its own; its icon by the clock lets you reopen or quit it.";
+            ". It opens in a window of its own; its icon by the clock lets you reopen or quit it." +
+            (Links > 0 ? "\n\nClaude Code (or another coding agent) was linked to Skyforge: type /mcp there to reconnect." : "");
         install.Text = "Finish";
         install.Enabled = true;
         cancel.Visible = false;

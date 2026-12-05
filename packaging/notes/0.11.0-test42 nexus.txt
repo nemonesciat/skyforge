@@ -1,0 +1,11 @@
+[b]Skyforge 0.11.0-test42[/b]
+
+[b]Fixed[/b]
+[list]
+[*]Updating works while Claude Code (or another coding agent) is linked: Setup used to stop with "Could not replace ...\python". It now closes those links itself; type /mcp in Claude Code to reconnect. Uninstalling closes them too.
+[/list]
+
+[b]New[/b]
+[list]
+[*]Papyrus in colour in the Scripts window and every fragment box: keywords, types, function calls, strings, numbers and comments, in the theme's colours.
+[/list]

@@ -44,6 +44,40 @@ static class Common
         return @"\\?\" + Path.GetFullPath(p);
     }
 
+    // Coding agents' links to Skyforge (app\mcp_stdio.py run by this folder's Python: Claude Code starts one per open
+    // session, and keeps it as long as the session lives). They only pass messages to Skyforge's own server, so updating
+    // or removing Skyforge closes them; their sessions reconnect (Claude Code: /mcp) or are restarted. Before test42 they
+    // kept the Python folder in use and Setup stopped with "Could not replace …\python" (the owner, 5 Dec 2026).
+    // Returns how many were closed.
+    public static int CloseAgentLinks(string root)
+    {
+        int n = 0;
+        string py = Path.GetFullPath(Path.Combine(root, "python")).TrimEnd('\\') + "\\";
+        try
+        {
+            using (var q = new System.Management.ManagementObjectSearcher(
+                "SELECT ProcessId, ExecutablePath, CommandLine FROM Win32_Process WHERE Name = 'python.exe' OR Name = 'pythonw.exe'"))
+                foreach (System.Management.ManagementObject o in q.Get())
+                {
+                    string exe = o["ExecutablePath"] as string, cmd = o["CommandLine"] as string;
+                    if (exe == null || cmd == null) continue;
+                    try { exe = Path.GetFullPath(exe); } catch { }      // (short 8.3 names and long ones alike)
+                    if (!exe.StartsWith(py, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (cmd.IndexOf("mcp_stdio.py", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    try
+                    {
+                        var p = Process.GetProcessById(Convert.ToInt32(o["ProcessId"]));
+                        p.Kill();
+                        p.WaitForExit(5000);
+                        n++;
+                    }
+                    catch { }
+                }
+        }
+        catch { }
+        return n;
+    }
+
     public static void DeleteTree(string dir)
     {
         string d = Long(dir);

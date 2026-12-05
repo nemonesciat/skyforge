@@ -1139,6 +1139,12 @@ BLANK_NOT = {'INFO': 'A response belongs to a topic: add it from a person\'s Dia
              'QUST': 'Tools › New quest… makes a quest with its stages, objectives and lines.'}
 BLANK_SKIP = re.compile(r'(?i)test|delete|dummy|unused|^aaa|^zz|^xx|template|^cut|marker|^lvl|^dlc|^cw|^ms\d|^mq\d|^da\d|fake|^fx|^ench|example|^ff')
 _BLANK = {}
+# (a new character came out a necromancer: a template, the Necromancer faction, warlock loot and spells, from the
+# commonest-fields pick; a tester, 5 Dec 2026, "make an entirely new actor without it automatically picking from a
+# template". The CK's New gives a plain actor. So: an ordinary person of the game's with no template and a face of their
+# own, then their factions, inventory, spells, packages and template ticks emptied)
+BLANK_NEED = {'NPC_': lambda tags: 'TPLT' not in tags and {'FULL', 'PNAM', 'NAM9', 'RNAM', 'DOFT'} <= tags}
+BLANK_CLEAR = {'NPC_': {'SNAM': [], 'CNTO': [], 'SPLO': [], 'PKID': [], 'ACBS.uses': 0}}
 
 
 def blank_template(rtype):
@@ -1158,7 +1164,8 @@ def blank_template(rtype):
             continue
         seen.append((fid, {t for t, _b in fields}, sum(len(b) + 6 for _t, b in fields)))
     best = None
-    seen = [x for x in seen if not BLANK_SKIP.search(S.GD.edid(x[0]) or '') and 'VMAD' not in x[1]]
+    seen = [x for x in seen if not BLANK_SKIP.search(S.GD.edid(x[0]) or '') and 'VMAD' not in x[1]
+            and BLANK_NEED.get(rtype, lambda tags: True)(x[1])]
     if seen:
         # (the commonest set of fields the kind has: a typical one, not a stub; of those, the one nearest the middle
         # in size)
@@ -1201,6 +1208,8 @@ def record_blank(body):
     has_full = any(t == 'FULL' for t, _b in tes4.iter_subrecords(S.GD.plugins[i].data(rec)))
     if name and has_full and 'FULL' in [s[0] for s in schema.SHOW.get(rtype, [])]:
         e['FULL'] = name
+    for path, v in BLANK_CLEAR.get(rtype, {}).items():
+        e[path] = v
     key = S.ED.new_record_key()
     S.ED.apply('New %s' % edid, {'%' + key: e})
     return {'edits': S.ED.summary(), 'key': key, 'from': S.GD.key(fid), 'from_edid': S.GD.edid(fid)}

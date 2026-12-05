@@ -752,6 +752,15 @@ RECOVERY = os.path.join(home.HOME, 'recovery.json')
 _recovery_waiting = [os.path.exists(RECOVERY)]     # last time's copy, not yet brought back or thrown away
 
 
+def _from_earlier_run():
+    """recovery.json is a copy from an earlier run (or one put back there from backups/ to be brought back), still
+    waiting for its answer: not this run's own copy of the work in hand. Asked for every offer and answer: a second
+    page opened on a running Skyforge was offered "Unsaved edits from last time … Throw away" for the first page's
+    live edits (4 Dec 2026), because the offer had been made whenever the work in hand looked empty, and the answer
+    acted on whatever recovery.json held by then."""
+    return bool(_recovery_waiting[0]) and os.path.exists(RECOVERY)
+
+
 def keep_recovery():
     """After every change: the unsaved edits written beside Skyforge, so a crash or a closed window loses nothing.
     Last time's copy, while the page hasn't answered for it yet, is never written over: it's put in backups/ first."""
@@ -781,8 +790,10 @@ def drop_recovery(why='thrown'):
 
 
 def recovery_found():
-    """Unsaved edits left from last time, while nothing's been changed since: what the page offers to bring back."""
-    if ED or not os.path.exists(RECOVERY):
+    """Unsaved edits left from last time, while nothing's been changed since: what the page offers to bring back. Only
+    a copy from an earlier run: never this run's own (a second page, or the work in hand looking empty while a prefab
+    workspace is open)."""
+    if prefabs.main_edits(ED) or not _recovery_waiting[0] or not os.path.exists(RECOVERY):
         return None
     try:
         with open(RECOVERY, encoding='utf-8') as f:
@@ -797,10 +808,15 @@ def recovery_found():
         return None
 
 
+_IN_HAND = 'Those are the edits in hand in this Skyforge (another page may show them), not a copy left from an earlier run.'
+
+
 def recover(body):
     """Bring last time's unsaved edits back (keep) or throw them away. Edits to forms that aren't loaded now are
     left out, and said."""
     global ED
+    if not _from_earlier_run():
+        return {'error': _IN_HAND, 'edits': ED.summary()}
     _recovery_waiting[0] = False
     with open(RECOVERY, encoding='utf-8') as f:
         d = json.load(f)
@@ -915,7 +931,7 @@ def recoveries(limit=12):
     """Unsaved work kept on disk, newest first: [{id, when, plugin, changed, new, last}]. The session's own live copy
     isn't one (it's the work in hand)."""
     out = []
-    if _recovery_waiting[0] and os.path.exists(RECOVERY):
+    if _from_earlier_run():
         s = _recovery_summary(RECOVERY)
         if s and s['changed'] + s['new']:
             out.append(dict(s, id='recovery.json', last=True))
@@ -1011,13 +1027,16 @@ def recovery_take(body):
         return {'edits': ED.summary(), 'recoveries': recoveries()}
     rid = body.get('id')
     path = _recovery_path(rid)
+    if rid == 'recovery.json' and not _from_earlier_run():
+        # (this run's own copy: answered already from another page, or the live work's. Never thrown away from here)
+        return {'error': _IN_HAND, 'edits': ED.summary(), 'recoveries': recoveries()}
     if not body.get('keep'):
         if not _THROWN.match(rid or ''):           # (thrown away already: it stays as it is)
             home.replace(path, _aside_name('-thrown'))
         if rid == 'recovery.json':
             _recovery_waiting[0] = False
         return {'edits': ED.summary(), 'recoveries': recoveries()}
-    if ED:
+    if prefabs.main_edits(ED):
         return {'error': 'unsaved', 'edits': ED.summary()}
     s = _recovery_summary(path) or {}
     need = _recovery_needs(s.get('load'))

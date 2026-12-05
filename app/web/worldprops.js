@@ -70,8 +70,7 @@ function wpHold(){
   return DOCK.panels.worldcard.el.querySelector('.cs-hold');
 }
 function wpShowDocked(){
-  if (!sideOf('worldcard') && !DOCK.layout.float.worldcard) dockPanel('worldcard', 'right');
-  openPanel('worldcard');
+  openPanel('worldcard', {side: 'right'});                 // (the first time; then where it was closed)
 }
 function wpDock(on){
   WP.docked = !!on;

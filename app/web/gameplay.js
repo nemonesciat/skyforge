@@ -44,14 +44,9 @@ function gpPanel(id, title, ico, el){
     DOCK.layout.closed.push(id);
 }
 function gpOpen(id, w, h){
-  const L = DOCK.layout;
-  if (L.closed.includes(id) && !L.float[id]){
-    openPanel(id);
-    const r = document.getElementById('render').getBoundingClientRect();
-    floatPanel(id, r.left + 24, r.top + 24);
-    L.float[id].w = Math.max(560, Math.min(w, r.width - 48)); L.float[id].h = Math.max(360, Math.min(h, r.height - 48));
-    dockPlace(); dockSave();
-  } else openPanel(id);
+  // (the first time over the Render Window; after that where it was left)
+  const r = document.getElementById('render').getBoundingClientRect();
+  openPanel(id, {x: r.left + 24, y: r.top + 24, w: Math.max(560, Math.min(w, r.width - 48)), h: Math.max(360, Math.min(h, r.height - 48))});
 }
 // (a record opened: its sheet when it has one, else the Record panel)
 async function gpOpenRecord(key, type){

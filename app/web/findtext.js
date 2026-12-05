@@ -19,14 +19,9 @@ new ResizeObserver(() => { if (ftBox.offsetWidth && !ftBox.childElementCount) ft
 
 function findTextOpen(tab){
   if (tab) FT.tab = tab;
-  const L = DOCK.layout;
-  if (L.closed.includes('findtext') && !L.float.findtext){
-    openPanel('findtext');
-    const r = document.getElementById('render').getBoundingClientRect();
-    floatPanel('findtext', r.left + 40, r.top + 40);       // (the lines want room: over the Render Window)
-    L.float.findtext.w = Math.max(360, Math.min(820, innerWidth - r.left - 60)); L.float.findtext.h = Math.min(620, r.height - 70);
-    dockPlace(); dockSave();
-  } else openPanel('findtext');
+  // (the first time over the Render Window: the lines want room; after that where it was left)
+  const r = document.getElementById('render').getBoundingClientRect();
+  openPanel('findtext', {x: r.left + 40, y: r.top + 40, w: Math.max(360, Math.min(820, innerWidth - r.left - 60)), h: Math.min(620, r.height - 70)});
   ftDraw();
   const q = ftBox.querySelector('.ft-q'); if (q){ q.focus(); q.select(); }
 }

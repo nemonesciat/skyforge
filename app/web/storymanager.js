@@ -106,8 +106,7 @@ RP_KINDS.smquests = (el, f, r, send) => {
 
 function smOpen(){
   // (first time: a tab in the right dock beside Record, Changes and Health; after that wherever it was put)
-  if (!sideOf('storymanager') && !DOCK.layout.float.storymanager) dockPanel('storymanager', 'right');
-  openPanel('storymanager'); smDraw();
+  openPanel('storymanager', {side: 'right'}); smDraw();
 }
 {
   const _edits = showEdits;

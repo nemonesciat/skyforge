@@ -9,6 +9,7 @@ const DEFAULT_LAYOUT = {
   left: {w: 300, hidden: false, panels: ['objwin', 'cellview']},
   right: {w: 320, hidden: false, panels: ['record', 'changes', 'groups', 'health', 'prefabs'], tabs: true},   // (as a first start lays it out: Reset layout once lost these tabs, the audit's L8)
   float: {}, folded: {}, grow: {}, closed: [], pop: {},     // (pop: panels in windows of their own, popout.js)
+  was: {},          // (where a closed panel was: {side, at} or {float: {x, y, w, h}}; opening it puts it back there)
 };
 
 function dockLoad(){
@@ -26,7 +27,7 @@ function dockLoad(){
         }
         l.v = 4;
       }
-      return Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_LAYOUT)), {pop: {}}, l);
+      return Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_LAYOUT)), {pop: {}, was: {}}, l);
     }
   } catch (e) {}
   return JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
@@ -52,6 +53,19 @@ function panel(id, title, ico, content, acts){
   el.querySelector('.ph').addEventListener('pointerdown', e => panelDrag(id, e));
   el.querySelector('.ph').addEventListener('dblclick', e => { if (!e.target.closest('button')) foldPanel(id); });
   DOCK.panels[id] = {id, title, ico, el};
+  if (DOCK.layout) dockArrive(id);
+}
+
+// (a panel registered after the layout was first laid out at start, as all but the first three are (dockStart runs
+// in app.js, before the other scripts): it gets what the first ones got there. Before, a late panel saved in a dock or
+// floating wasn't shown at start until something else laid the docks out again, one saved in a pop-out window was
+// put back into its dock by its own script with its pop-out still wanted for ever and no "windows · Open", and a
+// floating one's new size wasn't kept (the owner, 4 Dec 2026: "skyforge isnt remembering my window choices"))
+function dockArrive(id){
+  DOCK_RO.observe(DOCK.panels[id].el);
+  const L = DOCK.layout;
+  if (L.pop[id] && !popped(id) && typeof popWait === 'function') popWait(id);
+  if (!DOCK.soon){ DOCK.soon = true; queueMicrotask(() => { DOCK.soon = false; dockPlace(); }); }
 }
 
 function dockPlace(){
@@ -65,14 +79,16 @@ function dockPlace(){
     // drag a panel by (the owner, 2 Dec 2026))
     const tabbed = !!(L[side].tabs && ids.length > 1);
     d.classList.toggle('tabbed', tabbed);
+    // (the active tab is kept while it's a panel whose script hasn't registered it yet: at start, before)
+    const active = ids.includes(L[side].active) ? L[side].active : ids[0];
+    if (tabbed && active !== L[side].active && (DOCK.panels[L[side].active] || !L[side].panels.includes(L[side].active))) L[side].active = active;
     if (tabbed){
       // (tabs: one strip on top, the active panel below it; a tab drags out like a title bar)
-      if (!ids.includes(L[side].active)) L[side].active = ids[0];
       const strip = document.createElement('div');
       strip.className = 'dtabs';
       for (const id of ids){
         const t = document.createElement('div');                // (not a button: a press on it may start a drag)
-        t.className = 'dtab' + (id === L[side].active ? ' on' : '');
+        t.className = 'dtab' + (id === active ? ' on' : '');
         t.dataset.p = id;
         t.innerHTML = icon(DOCK.panels[id].ico) + '<span></span>';
         t.querySelector('span').textContent = DOCK.panels[id].title;
@@ -83,7 +99,7 @@ function dockPlace(){
       }
       const menu = document.createElement('button');
       menu.className = 'ib dtab-menu'; menu.title = 'Dock, float or close'; menu.innerHTML = icon('dots');
-      menu.onclick = e => { e.stopPropagation(); panelMenu(L[side].active, e); };
+      menu.onclick = e => { e.stopPropagation(); panelMenu(ids.includes(L[side].active) ? L[side].active : ids[0], e); };
       strip.appendChild(menu);
       d.appendChild(strip);
       requestAnimationFrame(() => dtabFit(strip));
@@ -95,7 +111,7 @@ function dockPlace(){
       p.classList.toggle('folded', !tabbed && !!L.folded[id]);
       p.classList.toggle('intab', tabbed);
       p.style.flexGrow = tabbed ? 1 : L.folded[id] ? 0 : (L.grow[id] || 1);
-      if (tabbed && id !== L[side].active) p.style.display = 'none';
+      if (tabbed && id !== active) p.style.display = 'none';
       d.appendChild(p);
     });
     const empty = !ids.length;
@@ -169,7 +185,14 @@ function dockSplitters(){
 // (a panel in a window of its own: popout.js)
 function popped(id){ return typeof POP !== 'undefined' && !!POP.wins[id]; }
 function sideOf(id){ const L = DOCK.layout; return L.left.panels.includes(id) ? 'left' : L.right.panels.includes(id) ? 'right' : null; }
-function unplace(id){ const L = DOCK.layout; for (const s of ['left', 'right']) L[s].panels = L[s].panels.filter(x => x !== id); delete L.float[id]; L.closed = L.closed.filter(x => x !== id); }
+// (placed anew by hand: no longer wanted in a pop-out window at the next start either; docking a panel that waited for
+// its window kept that wish for ever)
+function unplace(id){
+  const L = DOCK.layout;
+  for (const s of ['left', 'right']) L[s].panels = L[s].panels.filter(x => x !== id);
+  delete L.float[id]; L.closed = L.closed.filter(x => x !== id);
+  if (!popped(id) && L.pop[id]){ delete L.pop[id]; if (typeof popStatus === 'function'){ POP.waiting = (POP.waiting || []).filter(x => x !== id); popStatus(); } }
+}
 function foldPanel(id, on){ const L = DOCK.layout; L.folded[id] = on === undefined ? !L.folded[id] : on; dockPlace(); }
 function dockPanel(id, side, at){
   if (popped(id)){ POP.wins[id].win.focus(); return; }     // (asked to show it: it's in its own window)
@@ -185,13 +208,42 @@ function floatPanel(id, x, y){
   L.folded[id] = false;
   dockPlace();
 }
-function closePanel(id){ if (popped(id)) popBack(id, 'quiet'); const L = DOCK.layout; unplace(id); L.closed.push(id); dockPlace(); }
-function openPanel(id){
+// (where it was is kept, so opening it again puts it back there)
+function closePanel(id){
+  const L = DOCK.layout;
+  if (!L.closed.includes(id)){
+    const s = sideOf(id), f = L.float[id], g = L.pop[id];
+    const was = s ? {side: s, at: L[s].panels.indexOf(id)} : f ? {float: Object.assign({}, f)} : g && g.from ? (g.from === 'float' ? null : {side: g.from}) : null;
+    if (was) L.was[id] = was;
+  }
+  if (popped(id)) popBack(id, 'quiet');
+  unplace(id); L.closed.push(id); dockPlace();
+}
+// first: where a panel goes the first time it's opened ({side} or a floating {x, y, w, h}); after that it goes back
+// where it was closed. (Find Text, Scripts, Dialogue views and the Gameplay panels floated whenever they were opened
+// from closed, so one docked and closed came back floating; the cards and others went to the right dock)
+function openPanel(id, first){
   if (popped(id)){ popShow(id); DOCK.panels[id].el.classList.add('flash'); setTimeout(() => DOCK.panels[id].el.classList.remove('flash'), 600); return; }
   const L = DOCK.layout;
-  // (a panel not placed yet goes in as a tab of the right dock, which has room: stacked into the left one, a few of
-  // them left the Object Window and Cell View no height at all (the audit, 3 Dec 2026))
-  if (L.closed.includes(id) || (!sideOf(id) && !L.float[id])) dockPanel(id, L.right.tabs ? 'right' : 'left');
+  if (L.closed.includes(id) || (!sideOf(id) && !L.float[id])){
+    const was = L.was[id];
+    if (was && was.float){
+      unplace(id);
+      const f = was.float, r = document.getElementById('render').getBoundingClientRect();
+      const w = Math.max(280, Math.min(f.w || 340, innerWidth - 20)), h = Math.max(240, Math.min(f.h || 420, innerHeight - 60));
+      L.float[id] = {x: Math.min(Math.max(0, f.x), Math.max(0, innerWidth - w)), y: Math.min(Math.max(r.top || 34, f.y), Math.max(34, innerHeight - h - 26)), w, h};
+      L.folded[id] = false;
+      dockPlace();
+    } else if (was && was.side) dockPanel(id, was.side, Math.max(0, Math.min(was.at === undefined ? 1e9 : was.at, L[was.side].panels.length)));
+    else if (first && first.x !== undefined){
+      floatPanel(id, first.x, first.y);
+      if (first.w) L.float[id].w = first.w; if (first.h) L.float[id].h = first.h;
+      dockPlace();
+    }
+    // (a panel not placed yet goes in as a tab of the right dock, which has room: stacked into the left one, a few of
+    // them left the Object Window and Cell View no height at all (the audit, 3 Dec 2026))
+    else dockPanel(id, (first && first.side) || (L.right.tabs ? 'right' : 'left'));
+  }
   const s = sideOf(id); if (s){ L[s].active = id; showDock(s, true); }
   foldPanel(id, false);
   DOCK.panels[id].el.classList.add('flash'); setTimeout(() => DOCK.panels[id].el.classList.remove('flash'), 600);
@@ -318,7 +370,7 @@ function dockStart(){
   for (const id of Object.keys(DOCK.panels)){
     DOCK_RO.observe(DOCK.panels[id].el);
     // (a panel the layout doesn't know yet waits closed until it's opened: none is pushed into a dock by itself)
-    if (!sideOf(id) && !DOCK.layout.float[id] && !DOCK.layout.closed.includes(id) && !(DOCK.layout.pop || {})[id]) DOCK.layout.closed.push(id);
+    if (!sideOf(id) && !DOCK.layout.float[id] && !DOCK.layout.closed.includes(id) && !DOCK.layout.pop[id]) DOCK.layout.closed.push(id);
   }
   dockSplitters();
   dockPlace();

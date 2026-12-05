@@ -2845,6 +2845,69 @@ def test_unsaved_work():
     server.NEW_NAME = None
 
 
+def test_recovery_not_the_work_in_hand():
+    """A second page opened on a running Skyforge is never offered this run's own recovery copy as "Unsaved edits from
+    last time" (4 Dec 2026: it offered Throw away for the first page's live edits): only a copy from an earlier run,
+    unanswered, is offered or listed; answering for recovery.json once it's this run's (from a page opened earlier, or
+    while the work in hand looks empty: a prefab workspace open) is refused and the copy left as it was."""
+    import tempfile
+    import edits
+    import home
+    import prefabs
+    import server
+    keep = (home.BACKUPS, server.RECOVERY, server.ED, server.GD, server._recovery_waiting[0], prefabs.WS)
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    try:
+        home.BACKUPS = os.path.join(out, 'backups')
+        server.RECOVERY = os.path.join(out, 'recovery.json')
+        server.GD = None
+        live = edits.Edits()
+        live.records['Skyrim.esm:01A26F'] = {'EDID': 'Changed'}
+        # (this run's own work, kept as it goes)
+        server.ED, server._recovery_waiting[0] = live, False
+        server.keep_recovery()
+        assert os.path.exists(server.RECOVERY)
+        mine = open(server.RECOVERY, encoding='utf-8').read()
+        # (the work in hand looking empty: a prefab workspace open, or a copy left behind): still not offered
+        prefabs.WS = {'name': 'ws', 'file': 'ws.json', 'cell': '+C1', 'main': live}
+        server.ED = edits.Edits()
+        assert server.recovery_found() is None, 'the live copy offered while a prefab workspace is open'
+        prefabs.WS = None
+        assert server.recovery_found() is None, "this run's own copy offered"
+        assert not [r for r in server.recoveries() if r['id'] == 'recovery.json']
+        for body in ({'id': 'recovery.json', 'keep': False}, {'id': 'recovery.json', 'keep': True}):
+            assert 'error' in server.recovery_take(body), body
+        assert 'error' in server.recover({'keep': False})
+        assert open(server.RECOVERY, encoding='utf-8').read() == mine, 'the live copy was touched'
+        assert not os.path.isdir(home.BACKUPS) or not os.listdir(home.BACKUPS)
+        # (a copy from an earlier run, found at start: offered, and listed)
+        server.ED, server._recovery_waiting[0] = edits.Edits(), True
+        found = server.recovery_found()
+        assert found and found['changed'] == 1, found
+        assert [r['id'] for r in server.recoveries()] == ['recovery.json']
+        # (two pages offered it: the first throws it away, the second's answer is refused, not acted on)
+        server.recovery_take({'id': 'recovery.json', 'keep': False})
+        assert not os.path.exists(server.RECOVERY) and server.recovery_found() is None
+        assert 'error' in server.recovery_take({'id': 'recovery.json', 'keep': False})
+        # (an earlier run's copy, unanswered, then this run makes a change: the earlier copy is set aside, the new one
+        # is the work in hand; a page still showing the old offer can't throw it away)
+        server.ED, server._recovery_waiting[0] = edits.Edits(), False
+        with open(server.RECOVERY, 'w', encoding='utf-8') as f:
+            f.write(mine)
+        server._recovery_waiting[0] = True
+        assert server.recovery_found()
+        server.ED = live
+        server.keep_recovery()
+        assert server.recovery_found() is None
+        now = open(server.RECOVERY, encoding='utf-8').read()
+        server.ED = edits.Edits()
+        assert 'error' in server.recovery_take({'id': 'recovery.json', 'keep': False})
+        assert open(server.RECOVERY, encoding='utf-8').read() == now
+        assert [r['id'] != 'recovery.json' for r in server.recoveries() if not r['thrown']] == [True], 'the earlier copy, set aside, is listed'
+    finally:
+        home.BACKUPS, server.RECOVERY, server.ED, server.GD, server._recovery_waiting[0], prefabs.WS = keep
+
+
 def test_work_in_progress():
     """File › Save / Open work in progress: the unsaved changes kept in a named file (the plugin not written), listed,
     opened again as one Undo (the plugin it belongs to opened first when another is loaded, refused over changes in

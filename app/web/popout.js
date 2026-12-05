@@ -291,22 +291,23 @@ addEventListener('pagehide', () => {
   dockSave();
 });
 
-// at start: the panels that were in windows wait in their docks; the status bar opens them again where they were
+// at start: the panels that were in windows wait in their docks; the status bar opens them again where they were.
+// (not opened by themselves: browsers let a page open windows only on a click, and a window of the last session
+// still closing under the same name hung the page when reused at start; the status bar asks for that click)
 function popRestore(){
-  const L = DOCK.layout, want = Object.keys(L.pop || {}).filter(id => DOCK.panels[id]);
-  POP.waiting = [];
-  for (const id of want){
-    const g = L.pop[id];
-    // (not opened by itself: browsers let a page open windows only on a click, and a window of the last session
-    // still closing under the same name hung the page when reused at start; the status bar asks for that click)
-    {
-      POP.waiting.push(id);
-      const from = g.from || 'left';
-      if (from === 'float') floatPanel(id); else dockPanel(id, from === 'right' ? 'right' : 'left');
-      L.pop[id] = g;                    // (still wanted out)
-      dockSave();
-    }
-  }
+  POP.waiting = POP.waiting || [];
+  for (const id of Object.keys(DOCK.layout.pop || {})) if (DOCK.panels[id] && !POP.wins[id]) popWait(id);
+  popStatus();
+}
+// (one panel: at start, or when its script registers it later, dock.js dockArrive)
+function popWait(id){
+  const L = DOCK.layout, g = L.pop[id];
+  if (!g || POP.wins[id]) return;
+  const from = g.from || 'left';
+  if (from === 'float') floatPanel(id); else dockPanel(id, from === 'right' ? 'right' : 'left');
+  L.pop[id] = g;                    // (still wanted out: placing it by hand forgets that, dock.js unplace)
+  POP.waiting = (POP.waiting || []).filter(x => x !== id).concat([id]);
+  dockSave();
   popStatus();
 }
 function popStatus(){

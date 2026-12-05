@@ -24,7 +24,7 @@ panel('dlview', 'Dialogue views', 'chat', dvBox, [['refresh', 'Read again', () =
 if (!['left', 'right'].some(s => DOCK.layout[s].panels.includes('dlview')) && !DOCK.layout.float.dlview &&
     !DOCK.layout.closed.includes('dlview')) DOCK.layout.closed.push('dlview');
 
-function dialogueViewOpen(quest){
+function dialogueViewOpen(quest, focus){
   const L = DOCK.layout;
   if (L.closed.includes('dlview') && !L.float.dlview){
     openPanel('dlview');
@@ -33,7 +33,10 @@ function dialogueViewOpen(quest){
     L.float.dlview.w = Math.max(420, Math.min(1100, r.width - 48)); L.float.dlview.h = Math.max(320, Math.min(720, r.height - 48));
     dockPlace(); dockSave();
   } else openPanel('dlview');
-  if (quest && quest !== DV.quest){ DV.quest = quest; DV.view = 0; DV.pick = null; dvLoad(true); }
+  if (quest && (quest !== DV.quest || focus)){
+    if (quest !== DV.quest){ DV.quest = quest; DV.view = 0; DV.pick = null; }
+    dvLoad(!focus).then(() => focus && dvFocus(focus));
+  }
   // (no quest yet: the panel says so and its Quest button picks one. It used to open the picker by itself, which floated
   // over other windows until clicked away: the audit's L6)
   else if (!DV.quest) dvBox.querySelector('.dv-st').textContent = 'Choose a quest (the Quest button) to see its dialogue as a tree';
@@ -131,6 +134,28 @@ function dvFit(){
   DV.z = Math.max(0.15, Math.min(1, Math.min((c.clientWidth - 40) / (x1 - x0), (c.clientHeight - 40) / (y1 - y0))));
   DV.x = 20 - x0 * DV.z + Math.max(0, (c.clientWidth - 40 - (x1 - x0) * DV.z) / 2); DV.y = 20 - y0 * DV.z;
   dvPlace();
+}
+
+// (opened from a record: the view that holds its topic or branch, that box picked and in the middle)
+function dvFocus(f){
+  const d = DV.data; if (!d || !f) return;
+  const tk = f.kind === 'branch' ? null : (f.topic || f.key);
+  const n = d.views.findIndex(v => tk ? v.loose.includes(tk) || v.branches.some(bk => d.branches[bk].topics.includes(tk)) : v.branches.includes(f.key));
+  if (n < 0) return toast(tk && d.more ? 'Its topic is past the first ' + Object.keys(d.topics).length + ' drawn' : 'It isn\'t in the quest\'s views');
+  DV.view = n;
+  const t = tk && d.topics[tk];
+  DV.pick = f.kind === 'info' && t && t.responses.slice(0, 8).some(r => r.info === f.key) ? {kind: 'info', key: f.key, topic: tk}
+    : tk ? {kind: 'topic', key: tk} : {kind: 'branch', key: f.key};
+  dvDraw();
+  const box = t ? t.box : d.branches[f.key].box, c = dvBox.querySelector('.dv-c');
+  if (!box) return dvFit();
+  const go = () => {
+    if (!c.clientWidth) return;
+    DV.z = Math.max(DV.z, 0.8);
+    DV.x = c.clientWidth / 2 - (box[0] + box[2] / 2) * DV.z; DV.y = Math.min(60, c.clientHeight / 6) - box[1] * DV.z;
+    DV.fitted = true; dvPlace();
+  };
+  c.clientWidth ? go() : requestAnimationFrame(go);
 }
 
 // ---------- picking, opening, panning ----------
@@ -294,21 +319,68 @@ async function dvUnlink(info, topic){
   showRecord = async (key, thing) => {
     await _show(key, thing);
     const body = $('rec-body'), b = body && body.querySelector('.rc-head .badge');
-    if (!key || !b || !['QUST', 'DIAL', 'DLBR'].includes(b.textContent) || body.querySelector('.dv-card')) return;
+    if (!key || !b || !['QUST', 'DIAL', 'DLBR', 'INFO'].includes(b.textContent) || body.querySelector('.dv-card')) return;
+    const kind = b.textContent;
     const card = document.createElement('div');
     card.className = 'card dv-card';
-    card.innerHTML = `<h5>${icon('chat')}Dialogue view</h5><div class="cb"><button data-act="dv">${icon('chat')} Open the dialogue view</button></div>`;
+    card.innerHTML = `<h5>${icon('chat')}${kind === 'QUST' ? 'Dialogue view' : 'Where it sits'}</h5><div class="cb"><div class="dvw"></div>` +
+      `<button data-act="dv">${icon('chat')} Open the dialogue view</button></div>`;
     const first = body.querySelector('#rc-plain');
     first ? body.insertBefore(card, first) : body.appendChild(card);
+    let w = null;
     card.querySelector('[data-act=dv]').onclick = async () => {
-      let q = key;
-      if (b.textContent !== 'QUST'){
-        const r = await get('/api/record?key=' + encodeURIComponent(key));
-        const qn = (r.plain || []).find(x => x.path === 'QNAM');
-        q = qn && qn.value && qn.value[0];
-        if (!q) return toast('It belongs to no quest');
-      }
-      dialogueViewOpen(q);
+      if (kind === 'QUST') return dialogueViewOpen(key);
+      if (!w) w = await get('/api/dialogue/where?key=' + encodeURIComponent(key));
+      if (!w || w.error || !w.quest) return toast(w && w.error || 'It belongs to no quest');
+      // (opens on the topic, or the branch; a response's row is picked when its topic box draws it, the first 8)
+      dialogueViewOpen(w.quest.key, w.topic ? {kind: w.info ? 'info' : 'topic', key: w.info ? w.info.key : w.topic.key, topic: w.topic.key}
+        : w.branch ? {kind: 'branch', key: w.branch.key} : null);
     };
+    if (kind === 'QUST') return card.querySelector('.dvw').remove();
+    w = await get('/api/dialogue/where?key=' + encodeURIComponent(key));
+    if (!w || w.error || !card.isConnected) return;
+    if (w.info && w.topic) DV_MARK.topic = w.topic.key, DV_MARK.info = w.info.key;
+    dvWhere(card.querySelector('.dvw'), w, key);
+  };
+}
+
+// ---------- where a line sits: quest › branch › topic › response (views.dialogue_where), each a link ----------
+// (a tester, 4 Dec 2026: a Find Text row dropped them into a topic of 291 lines with no branch, "i can't track the
+// branch of the dialogue of this dialogue". The response shown last is marked in its topic's Responses list.)
+const DV_MARK = {topic: null, info: null};
+function dvWhere(el, w, key){
+  const t = w.topic, br = w.branch, q = w.quest;
+  const a = (k, text, tip) => `<a class="fl" data-go="${esc(k)}" title="${esc(tip || k)}">${esc(text)}</a>`;
+  const tname = t ? (t.name ? '“' + t.name + '”' : (t.shared ? t.subtype_name : t.edid || t.key)) : '';
+  const parts = [q ? 'Quest ' + a(q.key, q.name || q.edid, (q.edid || '') + ' · ' + q.key) : '<em>in no quest</em>'];
+  if (br) parts.push('Branch ' + a(br.key, br.edid || br.key, (br.top ? 'A top-level branch: the player can start it' : 'A branch the player reaches from another') + ' · ' + br.key));
+  else if (t) parts.push(`<span class="dvw-nb">not in a branch</span>`);
+  if (t) parts.push('Topic ' + a(t.key, tname, `${t.edid || '(no editor ID)'} · ${t.category_name}${t.subtype !== 'CUST' ? ' › ' + t.subtype_name : ''} · ${t.key}`) +
+    (t.shared ? ` <small>(${esc(t.category_name)})</small>` : ''));
+  const info = w.info || (t && DV_MARK.topic === t.key && DV_MARK.info ? {key: DV_MARK.info} : null);
+  if (info && t) parts.push(info.key === key ? `<b>response ${t.at || '?'} of ${t.responses}</b>`
+    : a(info.key, 'the response you came from', info.line || info.key));
+  else if (t) parts.push(`${t.responses} response${t.responses === 1 ? '' : 's'}`);
+  const why = !t ? '' : t.shared ? `One of the game's shared topics (${t.category_name} › ${t.subtype_name}): it has no branch and no player line. ` +
+      `When the moment comes, the game picks one of its ${t.responses} responses whose conditions fit (who speaks, where, quest stage).`
+    : t.category === 2 ? 'A scene\'s topic: the scene says it, not the player.'
+    : !br ? 'Not in a branch: the player reaches it only from a response that lists it under Then the player can choose, if any.'
+    : br.start === t.key ? 'Where the branch starts: the player can pick it when the branch is offered.'
+    : 'The player reaches it from a response in the branch that leads here.';
+  el.innerHTML = `<div class="dvw-c">${parts.join(' <span class="dvw-s">›</span> ')}</div>` + (why ? `<div class="dvw-n">${esc(why)}</div>` : '');
+  for (const x of el.querySelectorAll('[data-go]')) x.onclick = () => showRecord(x.dataset.go);
+}
+// (a topic opened after one of its responses: that response marked and scrolled to in the Responses list)
+{
+  const _tc = topicCard;
+  topicCard = async key => {
+    await _tc(key);
+    const card = $('rec-body') && $('rec-body').querySelector('.tpc-card');
+    if (!card || DV_MARK.topic !== key) return;
+    const row = [...card.querySelectorAll('.tpc-r')].find(r => r.dataset.go === DV_MARK.info);
+    if (!row) return;
+    row.classList.add('on');
+    row.title = 'The response you came from · ' + DV_MARK.info;
+    row.scrollIntoView({block: 'center'});
   };
 }

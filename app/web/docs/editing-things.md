@@ -157,6 +157,34 @@ your own (a recording or Windows' voice, saved at the game's own path), or shows
 writes every line the filters find as a table for voice actors (voice type, file, quest, topic, what the player said,
 the line, emotion, notes), as the Creation Kit's Export Dialogue does; it opens in a spreadsheet.
 
+## How dialogue fits together
+
+Dialogue is four kinds of record, one inside the other, as in the Creation Kit:
+
+- **Quest** (QUST): every topic belongs to one. The game's everyday talk lives in quests the player never sees in the
+  journal (Whiterun City Dialogue, Generic dialogue…).
+- **Branch** (DLBR): a conversation the player can follow, starting at its **Starting topic**. A *top-level* branch
+  shows its first line in the list when you talk to someone; the rest are reached from a response that leads there.
+- **Topic** (DIAL): one line the player can say (**Player says**) and everything that may be said back. Its
+  **Category** tells which kind it is. *Topic* is the player's own choices, always in a branch. *Scene* topics are said
+  by a scene. The others (Misc, Combat, Detection, Favors, Service) are the game's **shared topics**: Hello, Idle,
+  Goodbye, Attack, Lost track of the player… They have **no branch and no player line**: when the moment comes, the
+  game looks through every response of every such topic and says one whose conditions fit (who speaks, where, which
+  quest stage). So a Hello topic with 291 responses is normal: one line for each person and place.
+- **Response** (INFO): what is said, with its conditions, and the topics it lets the player say next (**Then the player can choose**).
+
+Open any response, topic or branch and the Record panel's **Where it sits** line shows its chain, quest › branch ›
+topic › this response, each part a link. A topic opened from one of its responses has that response marked in its
+**Responses** list.
+
+Which window does what:
+- **Find Text** (Edit) and the **Dialogue library** (Character): find a line by its words, by who says it or by
+  quest. A row opens the response.
+- **Record panel**: one record's fields, to read and change, with Where it sits at the top.
+- **Dialogue views** (World, Ctrl+Shift+D, or **Open the dialogue view** in the Record panel): a quest's branches and
+  topics as boxes, with lines from a response to the topics it leads to; add topics and links there. It opens on the
+  record you came from. Shared topics are drawn loose, outside any branch, in the view called *Other* (or *All*).
+
 ## Seeing more
 
 View › Show, and right-click › View:

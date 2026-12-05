@@ -1,0 +1,73 @@
+# The view and its panels
+
+The **View** menu. Most of it is also on right-click (View) and on keys; F1 lists every key.
+
+## Panels
+
+- **Object Window** (every record by kind: find, drag into the view to place, open, duplicate), **Second Object Window**
+  (another one with its own kind and filter, to drag between them), **Cell View** (every interior and each world's
+  cells, the open cell's things below), **Changes** (every unsaved change, each with a way back) are at the top.
+- **Panels** opens any other panel: Record, Scripts, Groups, Health, Find Text, Prefabs, Object Palette, Sky and time,
+  Minimap, Agent activity, and the Character and Gameplay windows (Story Manager, Animations, Camera Paths, Dialogue
+  views, Skills and perks, Magic, Arms and armour, Check my mod).
+- A panel docks left or right, shares a dock as a tab, folds, floats, pops out into a window of its own, or closes:
+  its title bar's **⋯** has all of it; drag its title to move it. **Layout › Left dock / Right dock** fold a dock away,
+  **Reset layout** puts every panel back where it starts.
+- **Shelf** (I): pictures of what suits the open place along the bottom of the view; click one to place it.
+  **Minimap** (Alt+M): a small map that follows the camera; click to go there.
+
+## What's drawn (View › Show)
+
+- **Markers** (M) shows every kind of marker; its own list switches them by kind: light bulbs, idle and furniture
+  markers, patrol and travel, dragon, COC, map and door markers, critter spawns, sounds, trigger and collision boxes,
+  water currents, activators, black planes. **Select all / Deselect all** switch them all.
+- **Room bounds** (rooms, portals, occlusion planes), **The game's lights** (the place's own lighting instead of an even
+  work light), **Deleted references** (what your plugin took out, to select and put back), **Effects** (smoke, mist,
+  fire), **Navmesh** (N).
+- **Draw calls** (in the status bar: how many shapes the game draws where you look), **Collision geometry** (F4: what
+  the game collides with, pink fixed, orange movable), **Light radius** (rings), **Wireframe**, **Shadows** (5: the
+  sun's, outdoors).
+- **Placed things**, **Land**, **Water**, **Trees**, **Grass** (grown from the ground's textures as the game does),
+  **Fog** each on or off; **Current cell only** draws only the cell under the camera outside.
+- **Ghost** (Ctrl+Shift+H) makes the selection see-through and lets clicks pass through it; **Show hidden things**
+  (Shift+H) brings back what you hid with H and ghosted things; **Show only the selection** (Alt+I) hides everything
+  else until pressed again (it lets go when you open another place); **Show by kind…** (Alt+V) chooses which kinds the
+  view draws.
+
+## The camera (View › Camera)
+
+- **Top view** (T), **Front view**, **Left view**, **Isometric view** (Alt+T) look at the selection, or the whole place;
+  **Cycle camera view** (Alt+Shift+T) steps through them. **Orthographic** (0) flattens the view.
+- **Drop the camera** (Alt+Z) brings it down to just above what's under it; **Load the selection's cell** (Ctrl+L)
+  opens the selected thing's cell and centres on it; **Back to the start of this place** (Home).
+- **Free camera** (C): the mouse looks round with no button held, W A S D Q E fly, the wheel sets the speed; **Free
+  camera through walls** (V while flying) or stop at walls and slide along them.
+- **Mouse**: **Skyforge** (right-drag looks, a drag moves the selection), **Creation Kit** (drag slides on the ground,
+  Z+drag raises, right-drag turns), **Blender** (middle button circles, Shift+middle slides).
+- **Sky and light**: **Sky** (K) the sky, sun and fog of a weather the region has, at the hour set in **Sky and time…**
+  (Shift+K, a panel with the hour and the weather); **Bright light** (J) lights everything evenly.
+
+## Snapping (View › Snapping)
+
+**Snap to surfaces** (hold Shift while moving; Shift+Tab keeps it on) rests a moved thing on what's under the mouse;
+**Turn to the surface** (T while moving) lets its up follow the slope. **Snap to vertices** (hold V) and **Snap to
+edges** (hold E) put its nearest corner on another mesh's; **Snap the origin, not a corner** (O) uses its origin.
+**Line up with pieces** joins walls, floors and halls to their neighbours' edges. Grid and angle snapping are on the
+toolbar; every kind of snapping can be switched off.
+
+## Picking and looking closer
+
+- **Select only my plugin's things** (P): clicks and box select pick only what your plugin placed or changed.
+- **Picking…** (/): which kinds of thing a click or a box can pick (buildings, rocks and plants, lights, markers…).
+- **Texture use…** (Alt+U): the textures the open place draws, how many things and triangles use each; a row selects
+  the things that use it.
+- **Scene graph…**: the selected thing's model block by block (nodes, shapes, shaders and textures, collision).
+- **Object Palette** (Shift+O): lists of things to place with some variety (turn, tilt, size, sink, lean with the
+  slope); Ctrl+Alt+click in the view places one.
+- **Refresh** (Alt+F5) reads meshes and textures again, for files changed on disk while Skyforge runs. **Full view**
+  (F11) folds the docks away.
+
+## Theme
+
+**View › Theme**: Frost (the first), Ember, Nord Stone, Parchment, High Contrast (the easiest to read), or **Your
+own…** colours. Text size is in **File › Preferences**.

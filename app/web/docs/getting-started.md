@@ -11,3 +11,9 @@ Skyforge works the way the Creation Kit does: **your plugin is the project**.
 Unsaved edits are kept if Skyforge closes; it offers them back when it starts.
 
 Skyrim's own files (Skyrim.esm, the DLC, Creation Club) are never changed.
+
+## Help
+
+**Help › Keys and mouse** (F1) lists every key; **Guides** are these pages; **What's this?** (the **?** after the
+menus, or Shift+F1) explains anything you point at; **Welcome** brings back the start card (also a click on the logo);
+**About Skyforge** says which version you have.

@@ -25,6 +25,9 @@
   Undo and opens it at the entrance, and **Make another dungeon** tries another layout. The first time, Skyforge
   learns the game's dungeons (a minute or two). Then link the entrance door to the world with **Door to…** or
   **Lead to…**, and **Generate navmesh** (a big dungeon's navmesh is cut into several, as the game needs).
+- **New town…** (Tools menu, right-click › Tools, or Ctrl+Shift+T): a settlement outside laid out as the game's own,
+  a street with buildings of one kit facing it and an interior behind each, furnished. **Make another town** tries
+  again; **Populate…** (Ctrl+Shift+X) gives it people.
 - **New house…** (Tools menu, right-click › Tools, or search): one of the game's own houses rebuilt as a new interior
   of your own, with its stairs and floors. Pick the **Style** (the town's kit: Whiterun, Riften, Windhelm, Solitude,
   Markarth…), the **Size** and the **Kind** (home, a noble's house…), then **Choose a house**: the preview shows it
@@ -43,6 +46,13 @@
   place on the parent's map, its bounds and LOD. As the Creation Kit's World Spaces window. Each change is one
   Undo; Save writes the worldspace into your plugin (only the world, none of its cells unless you changed them).
   Works on your own worldspaces too.
+
+- **Regions** (Ctrl+Shift+Y): the world's regions (areas with their own weather, sounds and scattered things), their
+  outlines on the map and the ground, and Generate objects inside one.
+- **Check models…**: your plugin's records whose mesh or texture isn't there, or whose bounds aren't the mesh's, with
+  **Update bounds**.
+- **Update lighting and effects**: the view moves as the game does (smoke, foam and waterfalls scroll, lights flicker).
+- **Cell borders**: lines between outside cells.
 
 ## Changes over time
 
@@ -72,7 +82,8 @@ same way.
 ## Navmesh
 
 Where people can walk. **View › Show › Navmesh** (N) shows it: green to walk on, gold through doors, blue water.
-**NavMesh › Generate navmesh** makes one for the open interior, or the cells round the camera outside (more than
+**NavMesh › Generate navmesh** makes one for the open interior, or the cells round the camera outside (**Generate
+navmesh, this cell**: only the one under the camera) (more than
 the game's 32,767 triangles: cut into separate navmeshes of the cell, joined at Save); **Edit navmesh**
 (Shift+N) picks triangles and corners to move, delete, or mark as door, cover or water. **NavMesh › Check navmesh** lists
 what could make people walk wrong: triangles with no area or pointing at nothing, neighbours that don't point back,
@@ -96,6 +107,13 @@ The NavMesh menu also has:
 - **Pathing test**: click (or right-click, as in the CK) where a walk starts, then where it ends, and the way people
   would take is drawn in gold (red when there's none). **Large** on the card walks it as a large creature, never over
   triangles marked No large creatures. **Ctrl+right-click** with the navmesh shown does it from the picked triangle.
+- **Select joined triangles** / **Select the other triangles**: from the picked triangles, all those joined to them,
+  or everything not joined (islands and stray pieces), as the Creation Kit's flood fills.
+- **Pathing test kind…**: Normal, Close point, Safe straight line, Line of sight, and Flee / Hide / Cover / Dodge.
+- **Hide this navmesh** / **Show every navmesh**: in Skyforge's view only, to reach the ones round it.
+- **Finalize cell navmeshes**: ties each door that leads somewhere to the triangle under its teleport marker, as the
+  Creation Kit's Finalize; Save does it too.
+- **Move selection to separate navmesh**: the picked triangles become a navmesh of their own in the cell.
 - **Remove cell navmesh…**: an unsaved navmesh is dropped. The game's is replaced by one sunk out of the way, since
   deleting it would break what points at it.
 

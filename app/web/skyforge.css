@@ -528,6 +528,16 @@ tr.rp-sub>td{padding:2px 0 6px 8px}
 .sc-gut{margin:0;padding:6px 6px 6px 4px;text-align:right;color:var(--muted);font:12px/1.45 ui-monospace,Consolas,monospace;overflow:hidden;user-select:none;min-width:34px;background:var(--panel)}
 .sc-ta{flex:1;resize:none;border:0;outline:0;padding:6px;font:12px/1.45 ui-monospace,Consolas,monospace;tab-size:4;white-space:pre;overflow:auto;background:transparent;color:var(--text)}
 .sc-errs{max-height:130px;overflow:auto;font-size:12px}
+/* Papyrus in colour (papyrus.js): the textarea's text is see-through under a coloured copy with the same metrics */
+.pap-wrap{position:relative;display:flex;min-width:0}
+.pap-wrap.pap-big{flex:1}
+.pap-wrap:not(.pap-big){width:100%}
+.pap-hl{position:absolute;left:0;top:0;right:0;bottom:0;margin:0;overflow:hidden;white-space:pre;pointer-events:none;color:var(--text);border-style:solid;border-color:transparent;box-sizing:border-box;background:transparent;z-index:1}
+.pap-ta{position:relative;color:transparent!important;caret-color:var(--text);flex:1;min-width:0}
+.pap-ta::placeholder{color:var(--muted)}
+.pap-ta::selection{color:transparent;background:color-mix(in srgb,var(--accent) 35%,transparent)}
+.syn-kw{color:var(--syn-kw)}.syn-type{color:var(--syn-type)}.syn-def{color:var(--syn-def)}
+.syn-fn{color:var(--syn-fn)}.syn-str{color:var(--syn-str)}.syn-num{color:var(--syn-num)}.syn-com{color:var(--syn-com)}
 .sc-err{display:flex;align-items:center;gap:6px;padding:2px 4px;cursor:pointer;color:#e06c6c}
 .sc-err:hover{background:var(--line)}
 .sc-ok{display:flex;align-items:center;gap:6px;color:var(--accent)}

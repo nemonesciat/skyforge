@@ -42,6 +42,16 @@ function applyTheme(p){
   r.setProperty('--hover', mix(t.panel, t.text, t.light ? 0.06 : 0.05));
   r.setProperty('--accent-dim', mix(t.panel, t.accent, 0.45));
   r.setProperty('--fs', (p.size || 13) + 'px');
+  // (Papyrus in colour, papyrus.js: the theme's own accent for keywords, gold for types; strings, numbers and function
+  // names in hues mixed toward the theme's text so they sit with it, darker on a light theme)
+  const L = !!t.light;
+  r.setProperty('--syn-kw', t.accent);
+  r.setProperty('--syn-type', t.gold);
+  r.setProperty('--syn-def', t.accent2);
+  r.setProperty('--syn-fn', mix(t.text, L ? '#1f5fa8' : '#8fc7ff', 0.55));
+  r.setProperty('--syn-str', mix(t.text, L ? '#2e7d32' : '#a5d6a7', 0.7));
+  r.setProperty('--syn-num', mix(t.text, L ? '#ad1457' : '#f4a3c4', 0.65));
+  r.setProperty('--syn-com', t.muted);
   document.documentElement.classList.toggle('light', !!t.light);
   document.documentElement.classList.toggle('calm', !!p.calm);
   if (typeof W !== 'undefined' && W.scene) W.scene.background = new THREE.Color(t.view);

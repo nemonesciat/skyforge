@@ -1,0 +1,12 @@
+[b]Skyforge 0.11.0-test36[/b]
+
+After installing: Edit › Coding agents… › Set up again (if it says set up for an older Skyforge), then start a new Claude Code session.
+
+[b]New[/b]
+[list]
+[*]Agent activity (Edit menu, or click the agent in the status bar): every step a coding agent takes, live, with what it changed, what failed and what the agent says.
+[*]Coding agents shows only what's true: whether Claude Code is set up, and which agents are talking to Skyforge now with all their tools.
+[*]Claude Code connects through Skyforge's own bridge: every tool in every new session, Skyforge started when needed, found again after an update.
+[/list]
+
+Keep backups of plugins you care about.

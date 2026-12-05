@@ -4825,7 +4825,7 @@ def test_lod_water_segmented_at_level_4():
     ground = lodgen.game_ground(g, tam)
     arcs = [bsa.Archive(p) for p in sorted(glob.glob(os.path.join(g.data_dir, 'Skyrim - Meshes*.bsa')))]
     names = sorted(f for a in arcs for f in a.files if f.startswith('meshes\\terrain\\tamriel\\tamriel.4.') and f.endswith('.btr'))
-    checked = 0
+    checked = dry_but_ours = cells = 0
     for f in names[::40]:
         theirs = next(nifwrite.read(bytes(a.read(f))) for a in arcs if f in a.files)
         tw = [b for b in theirs.blocks if b.type == 'BSSubIndexTriShape']
@@ -4844,9 +4844,17 @@ def test_lod_water_segmented_at_level_4():
         wv, wt = lodgen.water_mesh(ground, 4, tx, ty)
         cols = [(int(wv[3 * wt[6 * q]] // 1024), int(wv[3 * wt[6 * q] + 1] // 1024)) for q in range(len(wt) // 6)]
         assert cols == sorted(cols), f
+        # (which cells: water only over ground that dips under it, as the game's; a cell of the map that the game's
+        # tile leaves dry gets none here either, but for a few with water just over their lowest point)
+        for k in range(16):
+            cx, cy = tx + k // 4, ty + k % 4
+            if (cx, cy) in g.grid(tam) and not tf['segments'][k][2] and ground.water(cx, cy) is not None:
+                dry_but_ours += 1
+            cells += (cx, cy) in g.grid(tam)
         checked += 1
     assert checked >= 10, checked
-    eight = nifwrite.read(lodgen.btr(8, land, ([0.0, 0, 0, 512, 0, 0, 0, 512, 0, 512, 512, 0], [0, 1, 2, 1, 3, 2]), lodgen.texture_names('Tamriel', 8, 0, 0)))
+    assert dry_but_ours <= cells * 0.10, (dry_but_ours, cells)     # (2.4% over 2,380 cells; this sample is small)
+    eight =nifwrite.read(lodgen.btr(8, land, ([0.0, 0, 0, 512, 0, 0, 0, 512, 0, 512, 512, 0], [0, 1, 2, 1, 3, 2]), lodgen.texture_names('Tamriel', 8, 0, 0)))
     assert 'BSSubIndexTriShape' not in [b.type for b in eight.blocks]
 
 

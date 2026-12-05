@@ -685,8 +685,15 @@ def game_ground(gd, world, edited=None, colour=None):
     grid = gd.grid(world)
 
     def water(cx, cy):
+        # (a cell's distant water only where some of its ground lies under it, as the CK's tiles have it: 97.6% of
+        # 2,380 cells of Tamriel's level-4 tiles agree, 25% when every cell with the water flag got a quad: inland
+        # cells with the world's sea far under their ground)
         c = grid.get((cx, cy))
-        return outside.water_of(gd, world, c) if c is not None else None
+        w = outside.water_of(gd, world, c) if c is not None else None
+        if w is None:
+            return None
+        h = heights(cx, cy)
+        return w if h is None or min(h) < w else None
 
     default = outside.world_water(gd, world)[0]
     return Ground(heights, looks, water, colour or texture_colours(gd), default)

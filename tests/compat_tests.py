@@ -417,3 +417,22 @@ def test_compat_not_under_mo2_in_wine():
         assert mo2.under_mo2() is False
     finally:
         mo2.in_wine = real
+
+
+
+def test_page_helpers_not_shadowed():
+    """No page script declares a local named esc, icon or toast: ui.js's helpers every template uses. A local
+    'const esc' inside pickRecord (5 Dec 2026) made its earlier esc(title) throw before the picker opened, so every
+    record picker in the page was dead; nothing but the page showed it."""
+    import glob
+    import re
+    web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'web')
+    bad = []
+    pat = re.compile(r'\b(const|let|var)\s+(esc|icon|toast)\s*=')
+    for path in glob.glob(os.path.join(web, '*.js')):
+        if os.path.basename(path) == 'ui.js':
+            continue
+        for n, line in enumerate(open(path, encoding='utf-8'), 1):
+            if pat.search(line):
+                bad.append('%s:%d %s' % (os.path.basename(path), n, line.strip()[:80]))
+    assert not bad, bad

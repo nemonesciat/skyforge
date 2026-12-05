@@ -101,3 +101,31 @@ def test_replace_dialogue_lines():
     finally:
         for p in g2.plugins:
             p.close()
+
+
+def test_voice_for_a_line_added_to_a_game_response():
+    """A line added to a game response (as the Record panel's + Line does: the next number) can be given a voice like
+    the game's own lines: it has a file name per voice type, the siblings' with its number (a tester, 5 Dec 2026: no
+    play button on it). A line taken out has none."""
+    import edits
+    import server
+    import voice
+    g = _game()
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    ik = 'Skyrim.esm:0CC7AF'
+    base = server._game_line_files(ik)
+    assert base, 'the game voices this response'
+    rows = [dict(r) for r in next(p['value'] for p in server.record_plain(ik) if p['kind'] == 'responses')]
+    n_new = len(rows) + 1
+    rows.append(dict(rows[-1], number=n_new, text='An added line.', notes='', edits=''))
+    server.record_edit({'key': ik, 'set': {'TRDT': rows}})
+    got = server._game_line_files(ik)
+    assert n_new in got and set(got[n_new]) == set(base[min(base)])
+    for vt, stem in got[n_new].items():
+        assert stem.endswith('_%d' % n_new) and stem[:stem.rfind('_')] == base[min(base)][vt][:base[min(base)][vt].rfind('_')]
+    st = server.game_voice_state(ik)
+    assert str(n_new) in st['types'], st
+    # (a voice can be given to it)
+    r = server.voice_set({'info': ik, 'n': n_new, 'female': False})
+    assert n_new in r['voiced'], r
+    assert voice.with_lines({1: {'a': 'x_1'}, 2: {'a': 'x_2'}}, [{'number': 1}]) == {1: {'a': 'x_1'}}

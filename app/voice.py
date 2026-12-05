@@ -392,6 +392,23 @@ def game_line_files(gd, fid):
                      for vt in types} for n in nums}
 
 
+def with_lines(files, rows):
+    """game_line_files' answer for a response whose lines were changed here (rows: its edited TRDT rows, or None): a
+    line added gets its own file name, as its siblings' with its number, for the voice types they're said in; a line
+    taken out has none (a tester, 5 Dec 2026: an added line had no play button, so no voice could be given to it)."""
+    if not files or not isinstance(rows, list):
+        return files
+    files = dict(files)
+    like = files[min(files)]                    # (a sibling: same quest, topic and form ID; only the number differs)
+    nums = []
+    for k, row in enumerate(rows):
+        n = int((row or {}).get('number') or k + 1)
+        nums.append(n)
+        if n not in files:
+            files[n] = {vt: stem[:stem.rfind('_')] + '_%d' % n for vt, stem in like.items()}
+    return {n: v for n, v in files.items() if n in nums}
+
+
 def find_voice(gd, rel_stem, archives_only=False):
     """The game's file for a voice path without its extension: (bytes, extension) of the one there (.fuz, then
     .xwm, then .wav; loose before archives, as GameData.read_file), or None. archives_only: the game's own as it

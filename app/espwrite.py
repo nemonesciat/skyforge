@@ -1813,7 +1813,7 @@ class Writer:
             voices = {str(k).lower(): v for k, v in e['_voice'].items()}
             texts = e.get('_voice_text') or {}
             try:
-                files = _voice.game_line_files(self.gd, self.gd.from_key(key))
+                files = _voice.with_lines(_voice.game_line_files(self.gd, self.gd.from_key(key)), e.get('TRDT'))
             except (KeyError, ValueError):
                 files = {}
             if not files:

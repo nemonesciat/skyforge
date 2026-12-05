@@ -447,11 +447,15 @@ def _voice_made():
 
 
 def _game_line_files(ik):
-    """{n: {voice type folder: path under Data without extension}} of a response that isn't the plugin's own."""
+    """{n: {voice type folder: path under Data without extension}} of a response that isn't the plugin's own. A line
+    added here to a game response (its lines changed in the edits) gets its file name too, as its siblings' with its
+    own number, for the voice types they're said in (a tester, 5 Dec 2026: the added line had no play button, so no
+    voice could be given to it)."""
     try:
-        return voice.game_line_files(S.GD, S.GD.from_key(ik))
+        files = voice.game_line_files(S.GD, S.GD.from_key(ik))
     except (KeyError, ValueError, IndexError):
         return {}
+    return voice.with_lines(files, (S.ED.records.get('%' + ik) or {}).get('TRDT'))
 
 
 def _saved_game_voice(stem, made=None):

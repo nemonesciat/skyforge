@@ -3755,9 +3755,20 @@ def test_voiced_line_and_lip():
         assert os.path.isfile(lip) and open(lip, 'rb').read()[:4] == bytes([1, 0, 0, 0]), w.warnings
     else:
         print('    (no LipGenerator here: lip files not checked)')
-
-
-def test_fuz_layout():
+    # (Save again with nothing new: the voice saved before must stay. Save clears the edits, so the line had no voice in
+    # hand and the next Save wrote silence over the recording; the owner, 5 Dec 2026: "are they getting lost?")
+    import gamedata
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Voiced.esp')])
+    try:
+        w2 = espwrite.Writer(g2, edits.Edits(), 'Voiced.esp', out)
+        assert w2.ai is not None
+        w2.build()
+        g2.plugins[w2.ai].close()           # (as Save does: let go of the file before it's replaced)
+        w2.finish()
+    finally:
+        for p in g2.plugins:
+            p.close()
+    assert open(wavs[0], 'rb').read() == b, 'the saved voice was written over by a second Save'
     """The game's .fuz files (Skyrim - Voices_en0.bsa) are 'FUZE', 1, lip size, lip, xWMA: split and put back
     together, every 40th comes out byte for byte. With the CK's xWMAEncode: one of them decoded to a wav and made
     into a .fuz again has the game's own sound format (WMA 2, 44.1 kHz mono, 32 kbps)."""

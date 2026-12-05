@@ -379,8 +379,15 @@ static class Uninstaller
                 }
             }
             catch { }
+        // (and the recordings waiting for Save: unsaved work kept in recovery.json points at them)
+        string src = Path.Combine(root, "cache", "voice-src"), keptSrc = Path.Combine(root, "voice-src-kept");
+        bool srcKept = false;
+        if (keepData)
+            try { if (Directory.Exists(src)) { Directory.Move(src, keptSrc); srcKept = true; } } catch { }
         foreach (var d in gone)
             try { Common.DeleteTree(Path.Combine(root, d)); } catch { }
+        if (srcKept)
+            try { Directory.CreateDirectory(Path.Combine(root, "cache")); Directory.Move(keptSrc, src); } catch { }
         if (lists.Count > 0)
             try
             {

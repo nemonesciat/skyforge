@@ -92,6 +92,21 @@ def _flags_version(gd, i, rec):
     return bytes(p.mm[rec.offset + 16:rec.offset + 24])
 
 
+_GONE = ("The voice given to line %s of %s is gone from Skyforge's cache (it's kept there until Save): give it again. "
+         "Whatever that line had before was left as it was.")
+
+
+def _silent_wav(path):
+    """True for one of Save's own silent stand-in voice files (nothing but zeros after the header), which may be made
+    again; a voice someone gave the line is never written over by one."""
+    try:
+        with open(path, 'rb') as f:
+            data = f.read()
+    except OSError:
+        return False
+    return data[:4] == b'RIFF' and not any(data[44:])
+
+
 class Writer:
     def __init__(self, gd, edits, name, data_dir, light=None, author='', description=''):
         self.gd, self.edits, self.name, self.data_dir = gd, edits, name, data_dir
@@ -1740,6 +1755,9 @@ class Writer:
                             continue
                         os.makedirs(folder, exist_ok=True)
                         src = sources.get(str(num or 1))
+                        if src and not os.path.isfile(src):
+                            self.warnings.append(_GONE % (num or 1, '%08X' % info.formid))
+                            continue                        # (what was saved before stays)
                         if src and os.path.isfile(src):
                             shutil.copyfile(src, path)
                             made.add(path.lower())
@@ -1755,6 +1773,10 @@ class Writer:
                             except _voice.VoiceError as e:
                                 self.warnings.append('No lip file for %s: %s' % (os.path.basename(path), e))
                             continue
+                        if src is None and os.path.exists(path) and not _silent_wav(path):
+                            continue    # (a voice saved before, with nothing new in hand: kept. Save clears the edits,
+                            #  so every later Save wrote silence over it; the owner, 5 Dec 2026: "are they getting
+                            #  lost?". '' = taken away on purpose: back to silence.)
                         if os.path.exists(lip) and lip.lower() in made:
                             os.remove(lip)                  # (back to silence: its old lip file goes too)
                         secs = min(20.0, 1.2 + len(text) / 14.0)
@@ -1831,6 +1853,7 @@ class Writer:
                             drop(at + ext)
                         continue
                     if not os.path.isfile(src):
+                        self.warnings.append(_GONE % (n, key))
                         continue
                     target = at + ('.fuz' if fuz else '.wav')
                     if os.path.exists(target) and target.lower() not in made:

@@ -1,0 +1,8 @@
+[b]Skyforge 0.11.0-test41[/b]
+
+[b]Fixed[/b]
+[list]
+[*]Voices on your own lines are no longer replaced with silence on the next Save (the first Save wrote them correctly; the next wrote a silent file over them). If one of your lines went quiet, give it its voice again and Save. The game's own lines weren't affected.
+[*]A voice that can't be found at Save is named instead of skipped silently.
+[*]Uninstalling while keeping your data keeps voices waiting for Save.
+[/list]

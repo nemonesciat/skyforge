@@ -5,7 +5,7 @@
 // dialog: settings left, Preview draws the plan on the right, Another layout tries the next; Make lays it on as one
 // Undo with an interior behind every building that has one in the game (its look and walls copied, the door linked
 // both ways, furnished by Furnish this room), and optionally a navmesh.
-// Populate (Character › Populate…, right-click › Tools, Ctrl+Shift+H): a town of your own, a house, an inn or a New dungeon
+// Populate (Character › Populate…, right-click › Tools, Ctrl+Shift+X): a town of your own, a house, an inn or a New dungeon
 // gets its people as the game has them: households with jobs, homes and owned beds, a day of sleeping, eating and
 // work from the game's own packages, a town and crime faction; a dungeon its style's leveled enemies and a boss.
 const TOWN = {last: null, open: null, set: JSON.parse(localStorage.getItem('skyforge-town') || '{}')};
@@ -306,7 +306,7 @@ async function populateNew(){
   const world = MENUS.find(m => m[0] === 'World')[1];
   const at = world.findIndex(x => x.label === 'New dungeon…');
   world.splice(at >= 0 ? at + 1 : world.length, 0, {label: 'New town…', key: 'Ctrl+Shift+T', run: () => townNew()},
-    {label: 'Populate…', key: 'Ctrl+Shift+H', run: populateNew});
+    {label: 'Populate…', key: 'Ctrl+Shift+X', run: populateNew});
   world.push({label: 'Make another town', run: townAgain,
     off: () => !TOWN.last || !((S.edits && S.edits.undo) || '').startsWith('New town')});
   addEventListener('keydown', e => {
@@ -314,16 +314,16 @@ async function populateNew(){
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey){
       const k = (e.key || '').toLowerCase();
       if (k === 't'){ e.preventDefault(); townNew(); }
-      else if (k === 'h'){ e.preventDefault(); populateNew(); }
+      else if (k === 'x'){ e.preventDefault(); populateNew(); }   // (Ctrl+Shift+H is Ghost, the CK's: picking.js)
     }
   });
   const keys = KEY_SHEET.find(g => g[0] === 'Everything else');
-  if (keys) keys[1].splice(keys[1].length - 1, 0, ['Ctrl+Shift+T', 'New town'], ['Ctrl+Shift+H', 'Populate']);
+  if (keys) keys[1].splice(keys[1].length - 1, 0, ['Ctrl+Shift+T', 'New town'], ['Ctrl+Shift+X', 'Populate']);
   const _entries = viewEntries;
   viewEntries = (key, point) => {
     const E = _entries(key, point);
     if (OUT.world) E.push({label: 'New town…', icon: 'plus', group: 'Tools', key: 'Ctrl+Shift+T', run: () => townNew(point)});
-    E.push({label: 'Populate…', icon: 'plus', group: 'Tools', key: 'Ctrl+Shift+H', run: populateNew});
+    E.push({label: 'Populate…', icon: 'plus', group: 'Tools', key: 'Ctrl+Shift+X', run: populateNew});
     return E;
   };
 }

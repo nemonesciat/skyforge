@@ -650,6 +650,13 @@ def x_check_plugin(agent):
     return out
 
 
+def x_tell_user(agent, text):
+    """(the sentence goes into the Agent activity panel through mcpserver's log; nothing else happens)"""
+    if not (text or '').strip():
+        raise ValueError('Say something.')
+    return {'shown': True}
+
+
 def x_ask_user_to_save(agent, why=''):
     import mcpserver
     mcpserver._note({'agent': agent.name, 'tool': 'ask_user_to_save', 'title': 'Save', 'kind': 'save',
@@ -739,6 +746,10 @@ TOOLS = [
     ('check_plugin', 'Check the plugin', READ,
      'Skyforge\'s checks over the plugin and the load order (missing masters, ITMs, deleted references, light plugin '
      'limits, Check my mod\'s warnings). Run it before asking the user to save.', {}, []),
+    ('tell_user', 'Tell the user', READ,
+     'One or two plain sentences for the user, shown in Skyforge\'s Agent activity panel beside every call you make: '
+     'say what you\'re about to build before each part, and what you found when something didn\'t work.',
+     {'text': S}, ['text']),
     ('ask_user_to_save', 'Ask the user to save', READ,
      'Ask the user, in Skyforge\'s window, to save the plugin (you never save yourself). Say why in a few words.',
      {'why': S}, []),
@@ -746,5 +757,6 @@ TOOLS = [
 
 NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
-          'set_thing_properties', 'furnish_room', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save'}
+          'set_thing_properties', 'furnish_room', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
+          'tell_user'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

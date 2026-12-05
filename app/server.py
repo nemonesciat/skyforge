@@ -1522,7 +1522,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == '/api/mcp':
                 return self.send(mcpserver.status(self.server.server_address[1]))
             if u.path == '/api/agents':             # (what agents did since n: the window follows, web/agents.js)
-                return self.send(mcpserver.activity(int(q.get('since') or 0)))
+                return self.send(mcpserver.activity(int(q.get('since') or 0), int(q['log']) if q.get('log') else None))
             if u.path in ('/', '/index.html'):
                 return self.file(os.path.join(WEB, 'index.html'))
             if u.path.startswith('/web/'):

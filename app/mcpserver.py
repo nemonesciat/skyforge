@@ -30,6 +30,9 @@ user's unsaved edits as one step they can undo, marked with your name; nothing i
 saves (you never save, start the game, or control the screen, mouse or keyboard: these tools are the only way in). \
 The user watches in Skyforge's window: it opens the place you work in and selects what you place or move.
 
+The user follows you in Skyforge's Agent activity panel, which lists every call you make: before each part of the \
+work, tell_user in a sentence what you're about to do, and tell them when something didn't work.
+
 Start with skyforge_status. Places: find_places, then open_place before look_around, place_objects, move_objects or \
 delete_objects. Positions are game units (a person is about 128 tall); X east, Y north, Z up; an exterior cell is \
 4096 square; interiors have their own coordinates. Rotations are in degrees (rz turns clockwise seen from above). \
@@ -487,7 +490,10 @@ def handle(srv, msg, session):
             c['calls'] += 1
             c['last'] = time.time()
             c['tool'] = tool
-            STATE['busy'] = {'agent': agent.name, 'tool': tool, 'title': _title(tool), 'since': time.time()}
+            STATE['busy'] = {'agent': agent.name, 'tool': tool, 'title': _title(tool), 'since': time.time(),
+                             'what': _what(tool, args)}
+        entry = _log_start(agent.name, tool, args)
+        ok, said = False, ''
         try:
             if tool in agenttools.NOLOCK:
                 # (these take the lock themselves, or go through Skyforge's own routes, or wait on a thread: holding it
@@ -512,6 +518,8 @@ def handle(srv, msg, session):
                     label = srv.ED.undo[-1][0][len(MARK) + len(agent.name) + 2:]    # (the window adds the name)
                     _note({'agent': agent.name, 'tool': tool, 'title': _title(tool), 'text': label, 'cell': agent.cell,
                            'refs': list(agent.shown)[:60], 'changed': True})
+                    said = label
+            ok = True
             return _result(mid, {'content': [{'type': 'text', 'text': json.dumps(out, ensure_ascii=False, indent=1,
                                                                                   default=str)}], 'isError': False})
         except Exception as e:                          # (a refusal, a wrong argument: said to the agent, not raised)
@@ -521,10 +529,12 @@ def handle(srv, msg, session):
                 text = 'Not found: %s' % e
             else:
                 text = str(e) or e.__class__.__name__
+            said = text
             return _result(mid, {'content': [{'type': 'text', 'text': text}], 'isError': True})
         finally:
             with STATE['lock']:
                 STATE['busy'] = None
+            _log_end(entry, ok, said)
     return _error(mid, -32601, 'Method not found: %s' % method)
 
 
@@ -541,11 +551,68 @@ def _note(a):
         STATE['acts'] = (STATE['acts'] + [a])[-40:]
 
 
-def activity(since):
+def activity(since, log_since=None):
+    """What agents did since n (the window follows it), and with log_since the activity log's entries started or
+    finished since that version (the Agent activity panel)."""
     with STATE['lock']:
         b = STATE['busy']
-        return {'n': STATE['act_n'], 'acts': [a for a in STATE['acts'] if a['n'] > since],
-                'busy': dict(b, secs=round(time.time() - b['since'])) if b else None}
+        out = {'n': STATE['act_n'], 'acts': [a for a in STATE['acts'] if a['n'] > since],
+               'busy': dict(b, secs=round(time.time() - b['since'])) if b else None}
+        if log_since is not None:
+            out['log_v'] = STATE['log_v']
+            out['log'] = [dict(e) for e in STATE['log'] if e['v'] > log_since]
+        return out
+
+
+# ------------------------------------------------------------------ the activity log (the Agent activity panel)
+# (the owner, 4 Dec 2026: "is there a way to actually see what claude code is doing?": every call, in words, with
+# how it went; the agent's own sentences come through tell_user)
+STATE.update(log=[], log_v=0, log_n=0)
+
+
+def _short(v, n=80):
+    s = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
+    s = ' '.join(s.split())
+    return s if len(s) <= n else s[:n - 1] + '…'
+
+
+def _what(tool, args):
+    """A call's arguments in a few words."""
+    a = args or {}
+    if tool == 'tell_user':
+        return _short(a.get('text') or '', 400)
+    if tool == 'skyforge_api':
+        return '%s %s' % ((a.get('method') or 'GET').upper(), a.get('route') or '')
+    if tool in ('place_objects',):
+        return '%d thing%s' % (len(a.get('items') or []), '' if len(a.get('items') or []) == 1 else 's')
+    if tool in ('move_objects',):
+        return '%d thing%s' % (len(a.get('moves') or []), '' if len(a.get('moves') or []) == 1 else 's')
+    for k in ('name', 'new_title', 'title', 'query', 'edid', 'says', 'route', 'place', 'quest', 'key', 'npc', 'info',
+              'ref', 'file', 'nif', 'game_model', 'why'):
+        if a.get(k):
+            return _short(a[k])
+    return ''
+
+
+def _log_start(agent, tool, args):
+    with STATE['lock']:
+        STATE['log_v'] += 1
+        STATE['log_n'] += 1
+        e = {'n': STATE['log_n'], 'v': STATE['log_v'], 'agent': agent, 'tool': tool, 'title': _title(tool),
+             'what': _what(tool, args), 't': time.time(), 'state': 'say' if tool == 'tell_user' else 'running',
+             'secs': None, 'text': ''}
+        STATE['log'] = (STATE['log'] + [e])[-300:]
+        return e
+
+
+def _log_end(e, ok, text):
+    with STATE['lock']:
+        STATE['log_v'] += 1
+        e['v'] = STATE['log_v']
+        e['secs'] = round(time.time() - e['t'], 1)
+        if e['state'] != 'say':
+            e['state'] = 'done' if ok else 'failed'
+        e['text'] = _short(text or '', 300)
 
 
 # ------------------------------------------------------------------ HTTP (Streamable HTTP, answered as JSON)

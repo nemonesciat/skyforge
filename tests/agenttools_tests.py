@@ -139,3 +139,20 @@ def test_agent_tools_make_a_mod():
     assert err and 'isn\'t for agents' in text
     err, text = call('skyforge_api', route='/api/play', method='POST', body={})
     assert err
+
+
+def test_agent_activity_log():
+    """Every call goes into the activity log in words: the agent's own sentence (tell_user), a step done with what it
+    changed, a refusal with its reason; asked by version, only what's new comes back."""
+    import mcpserver
+    server, g, out, call, sid = _agent_setup()
+    v0 = mcpserver.activity(0, 0)['log_v']
+    call('tell_user', text='Starting with the quest.')
+    call('quest_flow', new_title='Log Test')
+    call('skyforge_api', route='/api/save', method='POST', body={})
+    got = mcpserver.activity(0, v0)
+    rows = {e['tool']: e for e in got['log']}
+    assert rows['tell_user']['state'] == 'say' and rows['tell_user']['what'] == 'Starting with the quest.'
+    assert rows['quest_flow']['state'] == 'done' and rows['quest_flow']['what'] == 'Log Test' and 'Log Test' in rows['quest_flow']['text']
+    assert rows['skyforge_api']['state'] == 'failed' and "isn't for agents" in rows['skyforge_api']['text']
+    assert mcpserver.activity(0, got['log_v'])['log'] == []

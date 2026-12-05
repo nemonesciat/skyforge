@@ -71,6 +71,7 @@ const MENU_TIPS = {
   'Add to Object Palette': "Puts the record (or every record marked in the Object Window) on the Object Palette shown now.",
   'Picking…': "Which kinds of thing a click or a box can pick (buildings, rocks and plants, lights, markers…), as the Creation Kit's Picking Preferences. The rest stays drawn.",
   'Keys…': 'Give any menu command a key of your own (the Creation Kit\'s editable hotkeys). Its own key still works; a key already in use is refused.',
+  'Agent activity': 'Every step a coding agent takes in Skyforge, as it happens: what it is doing now, what each step changed, what failed and why, and what the agent says.',
   'Coding agents…': 'Lets a coding agent (Claude Code and the like) work in Skyforge through its own connection: off until you switch it on.',
   'Default objects…': 'The game\'s default objects (gold, lockpicks, the keyword for each kind of thing…) and which plugin set each, as the Creation Kit\'s list.',
   'Preferences…': 'How Skyforge looks and feels: text size, theme, mouse, camera speed, auto-save, what the view draws.',

@@ -11,13 +11,20 @@ function soloToggle(){
   const keys = (W.sel || []).map(g => g.userData.thing && g.userData.thing.key).filter(Boolean);
   if (!keys.length) return toast('Select what to keep in view first');
   SOLO.keys = new Set(keys);
+  SOLO.at = soloPlace();
   restyle();
   toast('Only the selection shown (Alt+I again shows everything)', 'ok', 2500);
 }
 {
   const _visible = thingVisible;
-  thingVisible = function(t){ return _visible(t) && (!SOLO.keys || SOLO.keys.has(t.key)); };
+  // (another place: everything shown again; kept on, the next place came up empty, its things not in the set. Outside
+  // the place is the worldspace: the open cell changes as the camera moves)
+  thingVisible = function(t){
+    if (SOLO.keys && SOLO.at !== soloPlace()) SOLO.keys = null;
+    return _visible(t) && (!SOLO.keys || SOLO.keys.has(t.key));
+  };
 }
+function soloPlace(){ return (typeof OUT !== 'undefined' && OUT.world) || S.openCell || null; }
 
 // ---------- Texture use ----------
 function textureUse(){

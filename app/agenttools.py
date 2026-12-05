@@ -40,7 +40,7 @@ DENY = ('/api/save', '/api/play', '/api/play/', '/api/playwith', '/api/quit', '/
         '/api/load', '/api/newplugin', '/api/loadorder', '/api/loadorder/', '/api/settings/', '/api/startpref',
         '/api/mcp', '/api/mcp/', '/api/agents', '/api/recover', '/api/recovery/', '/api/wip/', '/api/gamesettings',
         '/api/gamesettings/', '/api/scripts/unpack', '/api/folders/', '/api/file/', '/api/esl/', '/api/clean',
-        '/api/oldmod/', '/api/undo', '/api/redo', '/api/changes/drop', '/api/clienterror', '/api/lod/generate',
+        '/api/oldmod/', '/api/undo', '/api/redo', '/api/changes/drop', '/api/clienterror',
         '/api/plugin/takeout', '/api/thumb', '/api/view/refresh', '/api/group')
 DENY_POST_ONLY = ('/api/clean', '/api/esl', '/api/loadorder')
 

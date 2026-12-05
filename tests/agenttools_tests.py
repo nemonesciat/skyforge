@@ -141,6 +141,15 @@ def test_agent_tools_make_a_mod():
     assert err
 
 
+def test_agents_may_generate_lod():
+    """World > Generate LOD is open to agents (the owner, 4 Dec 2026): it writes only beside the plugin, never over a file
+    Skyforge didn't make, and backs up its own first. Save and Play stay refused."""
+    import agenttools
+    assert not agenttools._denied('POST', '/api/lod/generate')
+    assert not agenttools._denied('GET', '/api/lod/progress')
+    assert agenttools._denied('POST', '/api/save') and agenttools._denied('POST', '/api/play')
+
+
 def test_agent_activity_log():
     """Every call goes into the activity log in words: the agent's own sentence (tell_user), a step done with what it
     changed, a refusal with its reason; asked by version, only what's new comes back."""

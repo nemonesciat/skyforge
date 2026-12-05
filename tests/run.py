@@ -2258,6 +2258,12 @@ def test_mo2_profile():
     assert lo.plugin_path('SkyforgeMod.esp') == os.path.join(mod, 'SkyforgeMod.esp')
     assert lo.who('textures\\skyforgetest\\probe.dds') == 'Test Mod'
     assert ('SkyforgeMod.esp', True) in lo.listed() and lo.listed()[0] == ('Skyrim.esm', True)
+    # (the load order through the profile is the profile's, not the game's plugins.txt: Generate LOD numbered a mod's
+    # trees by it and called a plugin that was on "not on", 4 Dec 2026)
+    import loadorder
+    rows = loadorder.read(data, None, lo)['plugins']
+    assert next(r for r in rows if r['name'] == 'SkyforgeMod.esp')['on'], 'the profile has it on'
+    assert [r['name'] for r in loadorder.loads_as(rows)][-1] == 'SkyforgeMod.esp'
     files = server.data_files(data, lo)
     row = next(f for f in files if f['name'] == 'SkyforgeMod.esp')
     assert row['on'] and row['mod'] == 'Test Mod' and row['path'].startswith(mod)

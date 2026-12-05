@@ -80,7 +80,8 @@ def busy_reason():
 def read(data_dir=None, active=None, lo=None):
     """{plugins: [{name, on, official, master, light, masters, missing, error, folder}], busy, path, backups}: the
     game's always-loaded plugins first, then plugins.txt's order, then the plugins in Data it doesn't mention (off).
-    lo: extra data folders (datafolders.Folders): their plugins count as present too, each row saying its folder."""
+    lo: extra data folders (datafolders.Folders): their plugins count as present too, each row saying its folder; or
+    an MO2 profile (mo2.Loadout): its own order and which are on, which is what the game gets when MO2 starts it."""
     data_dir = data_dir or gamedata.find_data_dir()
     where = {}
     if lo is not None:
@@ -93,7 +94,10 @@ def read(data_dir=None, active=None, lo=None):
     here = lambda low: where[low][0] if low in where else os.path.join(data_dir, present[low])
     official = gamedata.official_plugins(data_dir)
     off_low = {n.lower() for n in official}
-    listed, _head = read_txt()
+    if lo is not None and getattr(lo, 'kind', '') == 'mo2':
+        listed = lo.listed()        # (the profile's loadorder.txt and plugins.txt: MO2 hands the game those, not ours)
+    else:
+        listed, _head = read_txt()
     out, seen = [], set()
 
     def add(name, on, official=False):

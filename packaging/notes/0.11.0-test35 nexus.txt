@@ -1,0 +1,9 @@
+[b]Skyforge 0.11.0-test35[/b]
+
+[b]New[/b]
+[list]
+[*]Coding agents (Edit › Coding agents…) can build a whole mod while you watch: places, houses, dungeons, quests, dialogue, voices, models and textures of their own. Every step is one Undo; the agent never saves or starts the game.
+[*]Help › Guides: Making a mod with a coding agent.
+[/list]
+
+Keep backups of plugins you care about.

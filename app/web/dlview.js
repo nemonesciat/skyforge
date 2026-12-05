@@ -25,14 +25,9 @@ if (!['left', 'right'].some(s => DOCK.layout[s].panels.includes('dlview')) && !D
     !DOCK.layout.closed.includes('dlview')) DOCK.layout.closed.push('dlview');
 
 function dialogueViewOpen(quest, focus){
-  const L = DOCK.layout;
-  if (L.closed.includes('dlview') && !L.float.dlview){
-    openPanel('dlview');
-    const r = document.getElementById('render').getBoundingClientRect();
-    floatPanel('dlview', r.left + 24, r.top + 24);          // (a picture wants room: over the Render Window)
-    L.float.dlview.w = Math.max(420, Math.min(1100, r.width - 48)); L.float.dlview.h = Math.max(320, Math.min(720, r.height - 48));
-    dockPlace(); dockSave();
-  } else openPanel('dlview');
+  // (the first time over the Render Window: a picture wants room; after that where it was left)
+  const r = document.getElementById('render').getBoundingClientRect();
+  openPanel('dlview', {x: r.left + 24, y: r.top + 24, w: Math.max(420, Math.min(1100, r.width - 48)), h: Math.max(320, Math.min(720, r.height - 48))});
   if (quest && (quest !== DV.quest || focus)){
     if (quest !== DV.quest){ DV.quest = quest; DV.view = 0; DV.pick = null; }
     dvLoad(!focus).then(() => focus && dvFocus(focus));

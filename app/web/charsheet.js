@@ -127,9 +127,7 @@ function csHold(){
   return DOCK.panels.sheet.el.querySelector('.cs-hold');
 }
 function csShowDocked(){
-  const L = DOCK.layout;
-  if (!sideOf('sheet') && !L.float.sheet) dockPanel('sheet', 'right');
-  openPanel('sheet');
+  openPanel('sheet', {side: 'right'});                     // (the first time; then where it was closed)
 }
 function csDock(on){
   CS.docked = !!on;

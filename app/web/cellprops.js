@@ -62,8 +62,7 @@ function cpHold(){
   return DOCK.panels.cellcard.el.querySelector('.cs-hold');
 }
 function cpShowDocked(){
-  if (!sideOf('cellcard') && !DOCK.layout.float.cellcard) dockPanel('cellcard', 'right');
-  openPanel('cellcard');
+  openPanel('cellcard', {side: 'right'});                  // (the first time; then where it was closed)
 }
 function cpDock(on){
   CP.docked = !!on;

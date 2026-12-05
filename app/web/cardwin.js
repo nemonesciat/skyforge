@@ -60,8 +60,7 @@ function cardWindow(el, id, title, ico, close){
 
 function cardShowDocked(w){
   DOCK.panels[w.id].el.querySelector('.cw-hold').appendChild(w.el);
-  if (!sideOf(w.id) && !DOCK.layout.float[w.id]) dockPanel(w.id, w.side || 'right');
-  openPanel(w.id);
+  openPanel(w.id, {side: w.side || 'right'});              // (the first time; then where it was closed)
 }
 
 // (the panel closed from its own menu: the card closes as its own close button would)

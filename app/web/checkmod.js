@@ -11,12 +11,7 @@ const CMM_SHOW = 6;             // (rows a finding shows before "Show all")
 
 // (opened beside the Health panel, in the right dock, unless it was put somewhere else)
 function cmmOpen(){
-  const L = DOCK.layout;
-  if (!['left', 'right'].some(x => L[x].panels.includes('checkmod')) && !L.float.checkmod){
-    L.closed = L.closed.filter(x => x !== 'checkmod');
-    L.right.panels.push('checkmod');
-  }
-  openPanel('checkmod');
+  openPanel('checkmod', {side: 'right'});
 }
 function cmmPlugin(){ return S.state && (S.state.active || S.state.new_name); }
 function cmmFixes(got){ return (got && got.findings || []).filter(x => x.level === 'fix'); }

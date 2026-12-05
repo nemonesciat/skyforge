@@ -18,14 +18,9 @@ if (!['left', 'right'].some(s => DOCK.layout[s].panels.includes('scripts')) && !
 new ResizeObserver(() => { if (scBox.offsetWidth && !scBox.childElementCount && SC.view === 'list') scList().catch(() => {}); }).observe(scBox);
 
 function scriptsOpen(){
-  const L = DOCK.layout;
-  if (L.closed.includes('scripts') && !L.float.scripts){
-    openPanel('scripts');
-    const r = document.getElementById('render').getBoundingClientRect();
-    floatPanel('scripts', r.left + 30, r.top + 30);           // (an editor wants room: over the Render Window)
-    L.float.scripts.w = Math.max(320, Math.min(760, innerWidth - r.left - 50)); L.float.scripts.h = Math.min(640, r.height - 60);
-    dockPlace(); dockSave();
-  } else openPanel('scripts');
+  // (the first time over the Render Window: an editor wants room; after that where it was left)
+  const r = document.getElementById('render').getBoundingClientRect();
+  openPanel('scripts', {x: r.left + 30, y: r.top + 30, w: Math.max(320, Math.min(760, innerWidth - r.left - 50)), h: Math.min(640, r.height - 60)});
   if (SC.view === 'list') scList();
 }
 

@@ -61,3 +61,43 @@ def test_replace_text_in_more_fields():
             p.close()
     server.ED.do_undo()
     assert not server.ED.records
+
+
+
+def test_replace_dialogue_lines():
+    """Dialogue lines (each response's NAM1) are found and replaced (a tester, 5 Dec 2026: Find Text found 186 lines with
+    Talos, Replace offered ~10, the prompts). With only Dialogue lines (types INFO) no book or armour is touched; the
+    change lays over the response's lines as the Dialogue card does, saved into a temp plugin and read back."""
+    import edits
+    import espwrite
+    import gamedata
+    import home
+    import server
+    import tes4
+    import useinfo
+    g = _game()
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    body = {'find': 'Talos', 'replace': 'Tiber', 'case': True, 'word': True,
+            'fields': ['FULL', 'DESC', 'CNAM', 'DNAM', 'RNAM', 'SHRT', 'TNAM', 'RDMP', 'NAM1'], 'types': ['INFO']}
+    tp = useinfo.text_preview(server, body)
+    assert len(tp['rows']) > 100, len(tp['rows'])
+    assert {r['type'] for r in tp['rows']} == {'INFO'} and any(r['field'] == 'NAM1' for r in tp['rows'])
+    one = next(r for r in tp['rows'] if r['field'] == 'NAM1')
+    got = useinfo.text_apply(server, dict(body, only=[one['id']]))
+    assert got['changed'] == 1 and len(server.ED.undo) == 1
+    # (the preview again sees the changed line from the edits, not the game's)
+    again = useinfo.text_preview(server, dict(body, find='Tiber', replace='Talos'))
+    assert any(r['key'] == one['key'] and r['n'] == one['n'] for r in again['rows'])
+    espwrite.Writer(g, server.ED, 'ReplaceLines.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'ReplaceLines.esp')])
+    try:
+        fid = g2.from_key(one['key'])
+        i, rec = g2.forms[fid]
+        assert i == len(g2.plugins) - 1
+        lines = [g2.text(i, 'INFO', 'NAM1', b, fid) for t, b in tes4.iter_subrecords(g2.plugins[i].data(rec)) if t == 'NAM1']
+        assert lines[one['n']] == one['after'], (lines, one)
+    finally:
+        for p in g2.plugins:
+            p.close()

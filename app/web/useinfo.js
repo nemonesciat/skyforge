@@ -174,7 +174,9 @@ async function searchReplace(opts){
       `<label class="sr-chk"><input type="checkbox" class="sr-word"> Whole words</label>` +
       `<label class="sr-chk"><input type="checkbox" class="sr-full" checked> Names</label>` +
       `<label class="sr-chk"><input type="checkbox" class="sr-desc" checked title="Descriptions, a book's text, a magic effect's description"> Descriptions</label>` +
-      `<label class="sr-chk" title="Activate prompts and what the player says, short names, words of power, map names (dialogue lines and journal text aren't replaced here; a book's text is its description)"><input type="checkbox" class="sr-other" checked> Other text</label></div>` +
+      `<label class="sr-chk" title="What people say in dialogue: each response's lines"><input type="checkbox" class="sr-lines" checked> Dialogue lines</label>` +
+      `<label class="sr-chk" title="Activate prompts and what the player says, short names, words of power, map names (journal text isn't replaced here; a book's text is its description)"><input type="checkbox" class="sr-other" checked> Other text</label></div>` +
+      `<div class="sr-only" style="display:none"></div>` +
     `</div>` +
     `<div class="sr-bar"><button class="sr-go">${icon('search')}Preview</button><span class="sr-sum"></span><span class="grow"></span>` +
       `<button class="sr-lnk sr-all">All</button><button class="sr-lnk sr-none">None</button></div>` +
@@ -183,9 +185,18 @@ async function searchReplace(opts){
   q('.sr-refs').value = opts.refs || '';
   if (opts.find) q('.sr-find').value = opts.find;      // (from Find Text: what it was looking for)
   if (opts.case) q('.sr-case').checked = true;
+  // (from Find Text with a kind chosen: only that kind, said and undoable with ×)
+  st.types = opts.types && opts.types.length ? opts.types : null;
+  const only = q('.sr-only');
+  const drawOnly = () => {
+    only.style.display = st.types ? '' : 'none';
+    only.innerHTML = st.types ? `Only ${esc(opts.kindName || st.types.join(', '))} <button class="ib" title="Every kind">${icon('x')}</button>` : '';
+    const x = only.querySelector('button'); if (x) x.onclick = () => { st.types = null; drawOnly(); stale(); };
+  };
   q('.sr-recs').checked = opts.records !== undefined ? opts.records : !opts.refs;    // (from the Render Window: the place's copies only)
   const pickLabel = async which => { const b = q(`.sr-pick[data-which="${which}"]`); b.textContent = st[which] ? await srName(st[which]) : 'Pick a record…'; };
   const stale = () => { st.rows = null; q('.sr-list').innerHTML = '<div class="empty-note">Preview lists what would change; untick what should stay.</div>'; q('.sr-sum').textContent = ''; canApply(); };
+  drawOnly();
   for (const b of el.querySelectorAll('.sr-pick')) b.onclick = async () => {
     const got = await pickRecord(b, null, b.dataset.which === 'old' ? 'Find' : 'Replace with');
     if (!got) return;
@@ -204,7 +215,8 @@ async function searchReplace(opts){
     ? {old: st.old, new: st.new, refs: q('.sr-refs').value, cell: S.openCell || '', records: q('.sr-recs').checked}
     : {find: q('.sr-find').value, replace: q('.sr-with').value, case: q('.sr-case').checked, word: q('.sr-word').checked,
        fields: [...(q('.sr-full').checked ? ['FULL'] : []), ...(q('.sr-desc').checked ? ['DESC', 'CNAM', 'DNAM'] : []),
-         ...(q('.sr-other').checked ? ['RNAM', 'SHRT', 'TNAM', 'RDMP'] : [])]};
+         ...(q('.sr-other').checked ? ['RNAM', 'SHRT', 'TNAM', 'RDMP'] : []), ...(q('.sr-lines').checked ? ['NAM1'] : [])],
+       types: st.types};
   let applyBtn = null;
   const chosen = () => [...el.querySelectorAll('.sr-list input[data-id]:checked')].map(i => i.dataset.id);
   const canApply = () => {
@@ -217,7 +229,7 @@ async function searchReplace(opts){
     if (st.tab === 'rec' && (!b.old || !b.new)) return toast('Pick what to find and what to put in its place');
     if (st.tab === 'rec' && !b.refs && !b.records) return toast('Choose placed copies, records, or both');
     if (st.tab === 'text' && !b.find) return toast('Type the text to look for');
-    if (st.tab === 'text' && !b.fields.length) return toast('Tick names, descriptions or other text');
+    if (st.tab === 'text' && !b.fields.length) return toast('Tick names, descriptions, dialogue lines or other text');
     q('.sr-list').innerHTML = '<div class="uinf-wait"><i class="spin"></i>Looking…</div>';
     const got = await post(st.tab === 'rec' ? '/api/replace/preview' : '/api/replace/textpreview', b);
     if (got.error){ q('.sr-list').innerHTML = `<div class="empty-note">${esc(got.error)}</div>`; return; }

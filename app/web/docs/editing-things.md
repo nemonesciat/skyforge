@@ -155,15 +155,18 @@ with how many responses each has. A row opens the topic.
 
 ## Finding text and dialogue
 
-**Edit › Find Text…** (Ctrl+F), as the Creation Kit's: every text the player sees, in one search: names,
+**Edit › Find Text…** (Ctrl+Alt+F), as the Creation Kit's: every text the player sees, in one search: names,
 descriptions, books, what people say and what the player says, journal entries, objectives, message buttons. Type the
 words as they appear (case doesn't matter); join parts with **+** when each must be there in any order
 (`bleak + falls`). Narrow it to one kind, click a row to open its record, right-click it for its topic, quest and who
 says it. Unsaved changes count: a renamed sword is found by its new name.
 
-**Replace…** in it (or Ctrl+H) replaces what you typed with other text: names, descriptions, a book's text, prompts,
-short names. Match case and Whole words are there; it lists every change first, untick what should stay, and the
-whole replace is one Undo. Dialogue lines and journal text aren't replaced this way: open the line or the stage.
+**Replace…** in it (or Ctrl+H) replaces what you typed with other text: names, descriptions, a book's text, dialogue
+lines, prompts, short names. With a kind chosen in Find Text (Dialogue lines, Books…) only that kind is changed: the
+dialog says "Only …", × widens it again. Match case and Whole words are there; it lists every change first, untick
+what should stay, and the whole replace is one Undo. Journal text isn't replaced this way: open the stage.
+
+**Ctrl+F** is the browser's own find, for the words on the page or in any window.
 
 **Character › Dialogue library…** is the same window's **Dialogue** tab: only lines, with who says them, what the player
 said before, and the quest. Narrow it by **who says it** (the lines kept for them by name, or everything their voice

@@ -3,8 +3,10 @@
 // ... the .fuz voice file for each line, play, export or replace". textserve.py reads every text the load order shows
 // (names, descriptions, books, lines, prompts, journal, objectives, buttons) once a load; the page searches it.
 // Two tabs: All text (any kind) and Dialogue (lines only, by who says them, voice type, quest; each line's voice can be
-// heard, exported or replaced). A row opens its record. Edit › Find Text… (Ctrl+F, as text editors have it; Ctrl+Alt+F
-// too), Character › Dialogue library…. Replace… (Ctrl+H in the box) takes what's typed to Search and replace's Text tab.
+// heard, exported or replaced). A row opens its record. Edit › Find Text… (Ctrl+Alt+F), Character › Dialogue library….
+// Ctrl+F stays the browser's own find, which works in every window (a tester, 5 Dec 2026, after a build had taken it
+// for Find Text: "the version before this build was good"). Replace… (Ctrl+H) takes what's typed, and the kind
+// chosen (Dialogue lines only replaces lines), to Search and replace's Text tab.
 const FT = {player: false, also: true, speakerVt: '', tab: 'all', q: '', kind: '', speaker: null, vt: '', quest: null, rows: [], seq: 0, vts: null, more: false, total: 0};
 const FT_KINDS = [['', 'Every kind'], ['INFO', 'Dialogue lines'], ['DIAL', 'Topics'], ['QUST', 'Quests'], ['BOOK', 'Books'],
   ['MESG', 'Messages'], ['NPC_', 'Characters'], ['WEAP', 'Weapons'], ['ARMO', 'Armour'], ['MISC', 'Misc. items'],
@@ -81,7 +83,9 @@ async function ftReplace(){
   const q = ftBox.querySelector('.ft-q');
   if (q) FT.q = q.value;
   const find = FT.q.includes('+') || /"/.test(FT.q) ? '' : FT.q.trim();
-  await searchReplace({text: true, find});
+  // (the kind chosen in Find Text goes along: Dialogue lines replaces only lines; a tester, 5 Dec 2026)
+  await searchReplace({text: true, find, types: FT.kind ? [FT.kind] : null,
+                       kindName: FT.kind ? (FT_KINDS.find(k => k[0] === FT.kind) || [, FT.kind])[1] : ''});
   if (FT.q) ftSearch();
 }
 
@@ -229,13 +233,12 @@ function ftEntries(r){
   const edit = MENUS.find(m => m[0] === 'Edit')[1];
   const at = edit.findIndex(x => x && x.label === 'Search and replace…');
   edit.splice(at >= 0 ? at + 1 : edit.length, 0,
-    {label: 'Find Text…', key: 'Ctrl+F', run: () => findTextOpen('all')},
+    {label: 'Find Text…', key: 'Ctrl+Alt+F', run: () => findTextOpen('all')},
     {label: 'Dialogue library…', run: () => findTextOpen('dialogue')});
   addEventListener('keydown', e => {
-    // (Ctrl+F as in text editors, and the browser's own find bar kept away; Ctrl+Alt+F as before. Selected text is
-    // looked for at once.)
-    if (!(e.ctrlKey && !e.shiftKey && (e.key === 'f' || e.key === 'F'))) return;
-    if (e.altKey && typing(e)) return;
+    // (Ctrl+Alt+F, the Creation Kit's key; Ctrl+F is left to the browser's find bar. Selected text is looked for at
+    // once.)
+    if (!(e.ctrlKey && e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F' || e.code === 'KeyF'))) return;
     if (document.querySelector('.dlg-back')) return;
     e.preventDefault();
     const sel = String(getSelection() || '').trim();
@@ -243,7 +246,7 @@ function ftEntries(r){
   });
   if (typeof KEY_SHEET !== 'undefined'){
     const g = KEY_SHEET.find(x => x[0] === 'Editing');
-    if (g) g[1].push(['Ctrl+F', 'Find Text (Replace… in it, or Ctrl+H)']);
+    if (g) g[1].push(['Ctrl+Alt+F', 'Find Text (Replace… in it, or Ctrl+H)'], ['Ctrl+F', 'Find on the page or in a window (the browser\'s own)']);
   }
   const css = document.createElement('style');
   css.textContent = `.ft{display:flex;flex-direction:column;height:100%;min-height:0}

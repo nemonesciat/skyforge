@@ -49,7 +49,7 @@ const MENU_TIPS = {
   'Delete': 'Takes the selection out. A thing from the game is marked disabled and sunk, as the Creation Kit does; Undo brings it back.',
   'Revert to the game': 'Drops your plugin\'s changes to the selected things or record: they are as the game (or the master) has them again.',
   'Search and replace…': 'Swaps one base for another in the open place or everywhere (every chair of one kind for another), or replaces text in records.',
-  'Find Text…': 'Searches every text the player sees: names, books, dialogue, journal entries, messages. Replace… in it changes names, descriptions, book text and prompts.',
+  'Find Text…': 'Searches every text the player sees: names, books, dialogue, journal entries, messages. Replace… in it changes names, descriptions, book text, dialogue lines and prompts (only the kind chosen, if one is). Ctrl+F stays the browser’s find.',
   'Dialogue library…': 'Every line of dialogue, by who says it, their voice type and the quest. Play the game\'s recording, export it, or voice it yourself.',
   'Select all': 'Selects everything in the open place that can be selected.',
   'Select none': 'Clears the selection.',

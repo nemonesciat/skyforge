@@ -381,10 +381,12 @@ def replace_apply(sv, body):
 # (every plain text field the Record panel edits on its own: names, descriptions (a book's DESC is its text, its CNAM
 # the short description), a magic effect's description, activate prompts and what the player says (RNAM), short
 # names, a word of power, a map name; dialogue lines and journal text sit inside lists and aren't replaced here)
-TEXT_FIELDS = ('FULL', 'DESC', 'CNAM', 'DNAM', 'RNAM', 'SHRT', 'TNAM', 'RDMP')
+TEXT_FIELDS = ('FULL', 'DESC', 'CNAM', 'DNAM', 'RNAM', 'SHRT', 'TNAM', 'RDMP', 'NAM1')
+# (NAM1: a response's spoken lines, one a response (TRDT + NAM1 each), changed through the record's 'TRDT' rows as
+# the Dialogue card does: a tester, 5 Dec 2026, found 186 lines with Find Text and only 10 to replace (prompts))
 FIELD_WORDS = {'FULL': 'name', 'DESC': 'description', 'CNAM': 'description', 'DNAM': 'description', 'RNAM': 'prompt',
                'SHRT': 'short name', 'TNAM': 'word', 'RDMP': 'map name', ('BOOK', 'DESC'): 'book text',
-               ('INFO', 'RNAM'): 'player says'}
+               ('INFO', 'RNAM'): 'player says', 'NAM1': 'line', ('INFO', 'NAM1'): 'line'}
 
 
 def _text_types(fields):
@@ -393,6 +395,8 @@ def _text_types(fields):
         tags = [s[0] for s in specs if s[0] in fields and not isinstance(s[1], list) and s[2] == 'lstring']
         if tags:
             out[t] = tags
+    if 'NAM1' in fields:
+        out.setdefault('INFO', []).append('NAM1')
     return out
 
 
@@ -435,6 +439,23 @@ def text_preview(sv, body):
         changes = ed.records.get('%' + k) or {}
         raw = None
         for tag in types.get(rtype, ()):
+            if tag == 'NAM1':
+                if 'TRDT' in changes:
+                    lines = [(r or {}).get('text') or '' for r in changes['TRDT']]
+                else:
+                    i, rec = gd.forms[src]
+                    lines = [gd.text(i, rtype, 'NAM1', b, src) for t, b in tes4.iter_subrecords(gd.plugins[i].data(rec)) if t == 'NAM1']
+                for n, text in enumerate(lines):
+                    if not text or not pat.search(text):
+                        continue
+                    total += 1
+                    after = pat.sub(lambda m: rep, text)
+                    if after != text and len(rows) < MAX_ROWS:
+                        rows.append({'id': '%s|NAM1|%d' % (k, n), 'key': k, 'type': rtype, 'n': n,
+                                     'edid': changes.get('EDID') if k.startswith('+R') else gd.edid(src),
+                                     'field': 'NAM1', 'what': 'line %d' % (n + 1) if len(lines) > 1 else 'line',
+                                     'before': text, 'after': after})
+                continue
             if tag in changes:
                 text = changes[tag]
             else:
@@ -465,13 +486,25 @@ def text_apply(sv, body):
     prev = text_preview(sv, body)
     only = set(body['only']) if body.get('only') is not None else None
     changes = {}
+    lines = {}                                  # (a response's lines: its TRDT rows, laid over as the Dialogue card does)
     for r in prev['rows']:
         if only is not None and r['id'] not in only:
             continue
         k = '%' + r['key']
         now = changes.get(k) or dict(ed.records.get(k, {}))
-        now[r['field']] = r['after']
+        if r['field'] == 'NAM1':
+            if k not in lines:
+                lines[k] = [dict(x) for x in next(p['value'] for p in sv.record_plain(r['key']) if p['kind'] == 'responses')]
+            lines[k][r['n']]['text'] = r['after']
+            now['TRDT'] = lines[k]
+        else:
+            now[r['field']] = r['after']
         changes[k] = now
+    import recordserve
+    for k, rows_ in lines.items():
+        key = k[1:]
+        fid = sv.GD.from_key(sv._new_rec(key)['_from']) if key.startswith('+R') else sv.GD.from_key(key)
+        changes[k] = recordserve._laid('INFO', fid, changes[k], {'TRDT': rows_})
     if not changes:
         raise ValueError('Nothing to change.')
     ed.apply('Replace "%s" in %d record%s' % (body['find'], len(changes), '' if len(changes) == 1 else 's'), changes)

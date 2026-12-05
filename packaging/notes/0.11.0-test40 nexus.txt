@@ -1,0 +1,14 @@
+[b]Skyforge 0.11.0-test40[/b]
+
+[b]Fixed[/b]
+[list]
+[*]A line added to one of the game's responses keeps its voice and play button after Save, and lines up with the others.
+[*]The record header's list of files no longer repeats after a Save.
+[*]A clearer message when a voice file is already there: what it is, and that deleting it and saving again puts your voice there.
+[*]Uninstalling while keeping your data keeps Skyforge's notes of the files it made, so a reinstalled Skyforge still recognises them.
+[/list]
+
+[b]New[/b]
+[list]
+[*]File › Data ticks a plugin's masters for you, and says which.
+[/list]

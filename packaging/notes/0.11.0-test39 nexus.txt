@@ -2,5 +2,6 @@
 
 [b]Fixed[/b]
 [list]
+[*]Your settings come along with an update (mouse style, up and down the other way, layout, theme): a Skyforge started on another port came up without them. If test38 lost yours, set them once more.
 [*]A line added to one of the game's responses can be voiced: it had no play button. It now gets its own voice file name, for the same voice types as the response's other lines, and Save writes its voice where the game looks.
 [/list]

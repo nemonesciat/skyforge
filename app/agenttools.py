@@ -852,10 +852,73 @@ def _buildings(srv, place, x, y):
         c, s_ = math.cos(rot), math.sin(rot)
         dx, dy = float(x) - px, float(y) - py
         lx, ly = dx * c - dy * s_, dx * s_ + dy * c                 # (world -> the building's own frame)
-        qx, qy = min(max(lx, x1), x2), min(max(ly, y1), y2)         # (the nearest point of its outline)
+        inside = x1 < lx < x2 and y1 < ly < y2
+        if inside:                  # (within its outline: the nearest side, a step outside it; run 4's door stood
+            sides = [(lx - x1, x1 - 24, ly), (x2 - lx, x2 + 24, ly), (ly - y1, lx, y1 - 24), (y2 - ly, lx, y2 + 24)]
+            _d, ex, ey = min(sides)  # inside Farmhouse02, 5 Dec 2026)
+            qx, qy = min(max(ex, x1), x2), min(max(ey, y1), y2)
+            exit_w = (px + ex * c + ey * s_, py - ex * s_ + ey * c)
+        else:
+            qx, qy = min(max(lx, x1), x2), min(max(ly, y1), y2)     # (the nearest point of its outline)
+            exit_w = None
         wx, wy = px + qx * c + qy * s_, py - qx * s_ + qy * c        # (back to the world)
-        out.append((math.hypot(float(x) - wx, float(y) - wy), what, (wx, wy), t['p']))
+        out.append((0.0 if inside else math.hypot(float(x) - wx, float(y) - wy), what, (wx, wy), t['p'], exit_w))
     out.sort(key=lambda r: r[0])
+    return out
+
+
+FURNISHING = ('table', 'chair', 'bench', 'stool', 'bed', 'chest', 'barrel', 'crate', 'wardrobe', 'dresser', 'cupboard',
+              'shelf', 'shelves', 'desk', 'throne', 'sack', 'basket', 'cabinet', 'drawer', 'counter', 'workbench', 'anvil',
+              'forge', 'grindstone', 'tanning', 'enchant', 'alchemy', 'cooking', 'spit')
+
+
+def _box(gd, bkey, p, s):
+    """A placed thing's box in the world (its base's bounds, scaled and turned): (x0, y0, z0, x1, y1, z1), or None."""
+    import math
+    import struct
+    try:
+        ob = gd.fields(gd.from_key(bkey)).get('OBND', b'')
+    except (KeyError, ValueError, TypeError):
+        return None
+    if len(ob) != 12:
+        return None
+    x1, y1, z1, x2, y2, z2 = (v * float(s or 1) for v in struct.unpack('<6h', ob))
+    c, s_ = math.cos(p[5]), math.sin(p[5])
+    xs, ys = [], []
+    for lx in (x1, x2):
+        for ly in (y1, y2):
+            xs.append(p[0] + lx * c + ly * s_)
+            ys.append(p[1] - lx * s_ + ly * c)
+    return (min(xs), min(ys), p[2] + z1, max(xs), max(ys), p[2] + z2)
+
+
+def overlaps(srv, place, keys):
+    """New things that stand inside furniture already there (run 4 put a chest into the house's own table, 5 Dec
+    2026): [{placed, edid, overlaps, ref, by}] where the boxes share over 10 units on every axis."""
+    gd = srv.GD
+    things = srv.cell(place)['things']
+    mine = set(keys)
+    boxes = []
+    for t in things:
+        low = str(t.get('base') or '').lower()
+        if t['key'] in mine or t.get('state') == 'removed':
+            continue
+        if t.get('type') in ('FURN', 'CONT') or (t.get('type') == 'STAT' and any(w in low for w in FURNISHING)):
+            b = _box(gd, t.get('bkey'), t['p'], t.get('s'))
+            if b:
+                boxes.append((t['key'], t.get('base'), b))
+    out = []
+    for t in things:
+        if t['key'] not in mine:
+            continue
+        a = _box(gd, t.get('bkey'), t['p'], t.get('s'))
+        if not a:
+            continue
+        for k, what, b in boxes:
+            share = [min(a[i + 3], b[i + 3]) - max(a[i], b[i]) for i in range(3)]
+            if min(share) > 10:
+                out.append({'placed': t['key'], 'edid': t.get('base'), 'overlaps': what, 'ref': k,
+                            'by': round(min(share))})
     return out
 
 
@@ -886,6 +949,18 @@ def x_door_outside(agent, door, place, x, y, rz=None, base=None):
         arrive_in = [p[0] + 100 * math.sin(h), p[1] + 100 * math.cos(h), p[2], 0.0, 0.0, round(h % (2 * math.pi), 4)]
         near_b = _buildings(srv, place, x, y)
         by = near_b[0] if near_b and near_b[0][0] <= 300 else None
+        moved_out = None
+        if by and by[4]:            # (the spot was inside the building: put at its nearest wall, outside)
+            moved_out = (float(x), float(y))
+            x, y = by[4]
+            was = agent.cell
+            agent.cell = place
+            try:
+                g = x_ground_at(agent, [[x, y]], things=True)['points'][0]
+            finally:
+                agent.cell = was
+            if g.get('ground') is None:
+                raise ValueError('That spot is inside %s and there is no ground beside it: choose another.' % by[1])
         if rz is not None:
             turn = math.radians(float(rz))
         elif by:
@@ -898,14 +973,19 @@ def x_door_outside(agent, door, place, x, y, rz=None, base=None):
                              'p': [float(x), float(y), g['ground'], 0.0, 0.0, turn]})
     out = {'door': got['key'], 'in': place, 'at': [x, y, g['ground']], 'linked_to': door,
            'turned': round(math.degrees(turn) % 360), 'near': [n['what'] for n in (g.get('near') or [])[:6]]}
-    if by:
+    if by and moved_out:
+        out['building'] = {'what': by[1], 'wall_distance': 24}
+        out['at'] = [round(x), round(y), g['ground']]
+        out['note'] = ('%s, %s is inside the walls of %s: the door was put just outside its nearest wall, at %d, %d, '
+                       'facing out.' % (round(moved_out[0]), round(moved_out[1]), by[1], round(x), round(y)))
+    elif by:
         out['building'] = {'what': by[1], 'wall_distance': round(by[0])}
         if by[0] > 80:
             out['note'] = ('The door is %d from the wall of %s: move it closer (move_objects) so it sits against the '
                            'wall.' % (by[0], by[1]))
     else:
         out['buildings_near'] = [{'what': w, 'wall_at': [round(q[0]), round(q[1])], 'distance': round(d)}
-                                 for d, w, q, _p in near_b[:4]]
+                                 for d, w, q, _p, _e in near_b[:4]]
         out['note'] = ('No building stands within 300 of this door, so it stands alone in the open. '
                        + ('Move it (move_objects, with the door key) to a wall_at point of one of buildings_near, at '
                           'the ground height there (ground_at); with no rz it turns its back to that wall.' if near_b else

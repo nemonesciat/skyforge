@@ -428,8 +428,15 @@ class Agent:
         # (said where they went: a local model placed a chest "by the table" into the outdoor cell it had opened last
         # and reported it inside the house, 5 Dec 2026)
         info = self.srv.cell(place)
-        return {'placed': got.get('keys', []), 'in': {'place': place, 'name': info.get('name') or info.get('edid') or place},
-                'unsaved': got.get('edits')}
+        out = {'placed': got.get('keys', []), 'in': {'place': place, 'name': info.get('name') or info.get('edid') or place},
+               'unsaved': got.get('edits')}
+        clash = agenttools.overlaps(self.srv, place, got.get('keys', []))
+        if clash:
+            out['overlaps'] = clash[:12]
+            out['note'] = ('Some of what you placed stands inside furniture that was already there (overlaps): move it '
+                           'clear with move_objects, or delete it if the room already has one (look_around near the spot '
+                           'shows what is there).')
+        return out
 
     def x_move_objects(self, moves):
         s = self.srv

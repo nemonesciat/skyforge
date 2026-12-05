@@ -3356,13 +3356,28 @@ def test_agent_tools_steer_small_models():
     fence = next(t for t in stats if str(t.get('base')).startswith('Stonewall'))
     house, fence = {'x': house['p'][0], 'y': house['p'][1]}, {'x': fence['p'][0], 'y': fence['p'][1]}
     by_house = call('door_outside', door=inside['placed'][0], place='Skyrim.esm:009732', x=house['x'] + 120, y=house['y'])
-    assert 'note' not in by_house, by_house
+    assert by_house.get('building') and ('note' not in by_house or 'inside the walls' in by_house['note']), by_house
     by_fence = call('door_outside', door=inside['placed'][0], place='Skyrim.esm:009732', x=fence['x'] + 100, y=fence['y'])
     assert 'stands alone' in by_fence.get('note', ''), by_fence
     assert by_fence['buildings_near'] and by_fence['buildings_near'][0]['distance'] > 300, by_fence
     # (run 3's spot: a thatched house stands right behind it, its centre far off: measured to its wall now)
     run3 = call('door_outside', door=inside['placed'][0], place='Skyrim.esm:009732', x=21000, y=-47000)
     assert 'building' in run3 and run3['building']['wall_distance'] <= 300, run3
+    # (run 4's door: a spot inside Farmhouse02's walls is moved out to its nearest wall, and said)
+    fh = next(t for t in stats if t.get('base') == 'Farmhouse02')
+    run4 = call('door_outside', door=inside['placed'][0], place='Skyrim.esm:009732', x=fh['p'][0], y=fh['p'][1])
+    assert 'inside the walls of Farmhouse' in run4.get('note', ''), run4
+    assert abs(run4['at'][0] - fh['p'][0]) + abs(run4['at'][1] - fh['p'][1]) > 100, run4
+    # (run 4's chest: placed into a table already there, named)
+    mare = next(k for k, pl in [(f, None) for f in [server.GD.key(fid) for fid, (i, rec) in server.GD.forms.items()
+                if rec.tag == 'CELL' and server.GD.edid(fid) == 'WhiterunBanneredMare']])
+    table = next(t for t in server.cell(mare)['things'] if 'table' in str(t.get('base')).lower() and t.get('type') == 'STAT')
+    got = call('place_objects', place=mare, items=[{'base': 'Skyrim.esm:06B30E', 'x': table['p'][0], 'y': table['p'][1],
+                                                     'z': table['p'][2]}])
+    assert got.get('overlaps') and any(o['ref'] == table['key'] for o in got['overlaps']) and 'note' in got, got
+    clear = call('place_objects', place=mare, items=[{'base': 'Skyrim.esm:06B30E', 'x': table['p'][0] + 3000,
+                                                       'y': table['p'][1] + 3000, 'z': table['p'][2]}])
+    assert not clear.get('overlaps'), clear
     # (ground_at takes a world by editor ID or by one of its cells; anything else is said, not answered "no ground")
     for w in ('Tamriel', 'Skyrim.esm:00003C', 'Skyrim.esm:009732'):
         g = call('ground_at', points=[[21800, -47000]], world=w)

@@ -80,10 +80,10 @@ function pickRecord(anchor, types, title){
     const input = pop.querySelector('input'), list = pop.querySelector('.pk-list');
     let rows = [], at = 0, timer = null, seq = 0;
     const picked = pickedRecord();
-    const close = v => { pop.remove(); removeEventListener('pointerdown', outside, true); removeEventListener('keydown', esc, true); done(v); };
+    const close = v => { pop.remove(); removeEventListener('pointerdown', outside, true); removeEventListener('keydown', onEsc, true); done(v); };
     const outside = e => { if (!pop.contains(e.target)) close(null); };
     // (Esc closes it wherever the focus went: a window opened meanwhile took it, and the picker stayed; the 1.0 walk)
-    const esc = e => { if (e.key === 'Escape' && pop.isConnected && !pop.contains(document.activeElement)){ e.preventDefault(); e.stopPropagation(); close(null); } };
+    const onEsc = e => { if (e.key === 'Escape' && pop.isConnected && !pop.contains(document.activeElement)){ e.preventDefault(); e.stopPropagation(); close(null); } };
     const draw = () => {
       list.innerHTML = rows.length ? rows.map((x, n) => `<div class="pk-r${n === at ? ' on' : ''}" data-n="${n}" data-key="${esc(x.key)}"><b>${esc(x.name || x.edid)}</b>` +
         `<span>${esc(x.name ? x.edid : '')}${!x.type || (types && types.length === 1) ? '' : ' · ' + esc(x.type)}${x.plugin === 'new' ? ' · new' : ''}</span></div>`).join('')
@@ -107,7 +107,7 @@ function pickRecord(anchor, types, title){
       else if (e.key === 'ArrowUp'){ e.preventDefault(); at = Math.max(0, at - 1); draw(); }
       else if (e.key === 'Enter'){ e.preventDefault(); if (rows[at]) close(rows[at].key); }
     };
-    setTimeout(() => { addEventListener('pointerdown', outside, true); addEventListener('keydown', esc, true); }, 0);
+    setTimeout(() => { addEventListener('pointerdown', outside, true); addEventListener('keydown', onEsc, true); }, 0);
     input.focus();
     if (types) search(); else draw();
   });

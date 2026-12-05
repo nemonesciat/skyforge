@@ -1630,9 +1630,33 @@ function drawData(){
     `<td class="mono">${f.error ? 'unreadable' : f.official ? 'game' : f.cc ? 'Creation Club' : f.on ? (S.source && S.source.mo2 ? 'on in profile' : 'on in game') : ''}</td></tr>`).join('') + '</table>';
   for (const tr of $('data-list').querySelectorAll('tr.row')){
     const i = +tr.dataset.i, f = S.data[i];
-    tr.onclick = e => { S.dataSel = i; if (e.target.type === 'checkbox') f.tick = e.target.checked; mark($('data-list'), tr); dataSide(f); };
-    tr.ondblclick = () => { if (!f.official){ f.tick = !f.tick; drawData(); } };
+    tr.onclick = e => {
+      S.dataSel = i;
+      if (e.target.type === 'checkbox'){ f.tick = e.target.checked; if (f.tick && dataTickMasters(f)){ drawData(); dataSide(f); return; } }
+      mark($('data-list'), tr); dataSide(f);
+    };
+    tr.ondblclick = () => { if (!f.official){ f.tick = !f.tick; if (f.tick) dataTickMasters(f); drawData(); } };
   }
+}
+// (ticking a plugin ticks its masters too, theirs as well, as the CK does; a tester, 5 Dec 2026: "the masters for the
+// plugin have to be selected manually". Unticking leaves them: they may be wanted for themselves.) Returns how many.
+function dataTickMasters(f){
+  const by = new Map(S.data.map(d => [d.name.toLowerCase(), d])), added = [], missing = [], seen = new Set();
+  const walk = p => {
+    for (const m of p.masters || []){
+      const low = m.toLowerCase();
+      if (seen.has(low)) continue;
+      seen.add(low);
+      const d = by.get(low);
+      if (!d){ missing.push(m); continue; }
+      if (!d.tick && !d.official){ d.tick = true; added.push(d.name); }
+      walk(d);
+    }
+  };
+  walk(f);
+  if (added.length) toast('Ticked its master' + (added.length === 1 ? '' : 's') + ' too: ' + added.join(', '), 'ok');
+  if (missing.length) toast(f.name + ' needs ' + missing.join(', ') + ", which isn't in the list: it won't load without " + (missing.length === 1 ? 'it' : 'them'), 'err');
+  return added.length;
 }
 function dataSide(f){
   $('data-side').innerHTML = `<div style="font-size:14px;color:var(--accent2)">${esc(f.name)}</div>` +
@@ -1646,7 +1670,7 @@ function dataSide(f){
 $('data-activate').onclick = () => {
   const f = S.data[S.dataSel]; if (!f) return;
   if (f.official || f.cc){ toast(f.name + ' is one of the game\'s own files: it can\'t be the active file'); return; }
-  S.dataActive = f.name; f.tick = true; drawData();
+  S.dataActive = f.name; f.tick = true; dataTickMasters(f); drawData();
 };
 $('data-noactive').onclick = () => { S.dataActive = null; drawData(); };
 // New Plugin: the ticked files load, with a new blank plugin as the active file, ready to edit (Save writes it)

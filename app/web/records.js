@@ -529,7 +529,10 @@ async function versionsCard(key, r){
   const body = $('rec-body');
   if (!r || !r.versions || r.versions.length < 2) return;
   const head = body.querySelector('.rc-s');
-  if (head && !head.querySelector('.rc-vers')){
+  // (one line of files, replaced on a redraw: it sits after .rc-s, so looking inside it never found it and every redraw
+  // after a Save added another; a tester, 5 Dec 2026)
+  for (const old of body.querySelectorAll('.rc-vers')) old.remove();
+  if (head){
     const s = document.createElement('div');
     s.className = 'rc-vers';
     // (which file wins and which lose, and which is yours: the active file)
@@ -562,14 +565,18 @@ async function versionsCard(key, r){
     card.querySelector('.ver-only input').onchange = e => { localStorage.setItem('skyforge-ver-only', e.target.checked ? '1' : '0'); card.dataset.done = ''; fill(); };
   };
 }
+let VC_SHOWN = 0;
 {
   const _show = showRecord;
   showRecord = async (key, thing) => {
     await _show(key, thing);
     if (!key || key.startsWith('+')) return;
     const k = thing && thing.bkey && thing.bkey !== key && !key.includes(':') ? thing.bkey : key;
-    try { versionsCard(k, await get('/api/record?key=' + encodeURIComponent(k))); } catch (e) {}
-  };
+    const n = ++VC_SHOWN;
+    let r;
+    try { r = await get('/api/record?key=' + encodeURIComponent(k)); } catch (e) { return; }
+    if (n === VC_SHOWN) versionsCard(k, r);       // (only for the record still shown: a slower answer for the one before
+  };                                              // had put its files under the next record's name)
 }
 
 // the CK's keys over the Object Window's list (the CK audit, 2 Dec 2026): Insert = New, Delete = delete (a record of

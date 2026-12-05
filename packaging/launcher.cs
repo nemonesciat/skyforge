@@ -2,6 +2,7 @@
 // an icon in the notification area to open it again, see its log, or quit.
 // "Skyforge.exe /uninstall" removes it (Windows' "Installed apps" calls that).
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -362,8 +363,31 @@ static class Uninstaller
             gone.AddRange(new[] { "releases", "backups" });
             files.AddRange(new[] { "skyforge_settings.json", "recovery.json" });
         }
+        // (kept with the data: cache's lists of files Skyforge made itself (voices, faces, LOD, imported models, water flow…).
+        // Without them a reinstalled Skyforge took its own earlier files for someone else's and wouldn't replace them; a
+        // tester, 5 Dec 2026: "…_1.fuz is someone else's")
+        var lists = new List<KeyValuePair<string, byte[]>>();
+        if (keepData)
+            try
+            {
+                foreach (var f in Directory.GetFiles(Path.Combine(root, "cache"), "*.json"))
+                {
+                    string n = Path.GetFileName(f).ToLowerInvariant();
+                    if (n.EndsWith("-made.json") || n.EndsWith("-owner.json") || n == "voice-game.json" || n == "imported.json"
+                        || n == "made-meshes.json")
+                        lists.Add(new KeyValuePair<string, byte[]>(n, File.ReadAllBytes(f)));
+                }
+            }
+            catch { }
         foreach (var d in gone)
             try { Common.DeleteTree(Path.Combine(root, d)); } catch { }
+        if (lists.Count > 0)
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(root, "cache"));
+                foreach (var kv in lists) File.WriteAllBytes(Path.Combine(root, "cache", kv.Key), kv.Value);
+            }
+            catch { }
         foreach (var f in files)
             try { File.Delete(Path.Combine(root, f)); } catch { }
         foreach (var lnk in new[] { Common.StartMenuLink(), Common.DesktopLink() })

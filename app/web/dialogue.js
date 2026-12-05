@@ -155,7 +155,8 @@ async function voiceNames(o){
 // (a game line's button: l.types {n: [voice types]} from the server; for a person, only their own voice type)
 function gameVoiceButton(l, n, vt){
   const types = (l.types || {})[n + 1] || [];
-  if (!types.length) return '';
+  // (a line no voice type says keeps the button's room, so its text lines up with the others; a tester, 5 Dec 2026)
+  if (!types.length) return `<button class="ib dl-v" disabled title="No voice type says this line, so it can't have a voice file">${icon('play')}</button>`;
   const mine = vt ? types.find(t => t.toLowerCase() === vt.toLowerCase()) || '' : '';
   if (vt && !mine) return '';
   const on = (l.voiced || []).includes(n + 1);

@@ -375,11 +375,14 @@ def game_line_files(gd, fid):
     without extension}}. The game's own files say it for the lines it voices (every voice type it ships); for one it
     doesn't, the speakers' voice types (GetIsID, its speaker) with the CK's file name."""
     origin = os.path.basename(gd.plugins[fid >> 24].path)
-    got = voice_index(gd).get((origin.lower(), fid & 0xFFFFFF))
-    if got:
-        return {n: dict(v) for n, v in got.items()}
     i, _rec = gd.forms[fid]
     fields = list(tes4.iter_subrecords(gd.plugins[i].data(gd.forms[fid][1])))
+    got = voice_index(gd).get((origin.lower(), fid & 0xFFFFFF))
+    if got:
+        # (the lines the record has as it wins now: one a plugin added to the game's response is named as its
+        # siblings; a tester, 5 Dec 2026: after Save the added line lost its play button, the game's files knowing
+        # only the game's own lines)
+        return with_record({n: dict(v) for n, v in got.items()}, fields)
     types = _speaker_types(gd, i, fields)
     dial = gd.info_topic.get(fid)
     if not types or dial is None:
@@ -407,6 +410,12 @@ def with_lines(files, rows):
         if n not in files:
             files[n] = {vt: stem[:stem.rfind('_')] + '_%d' % n for vt, stem in like.items()}
     return {n: v for n, v in files.items() if n in nums}
+
+
+def with_record(files, fields):
+    """with_lines for a record's own TRDT fields (its lines as they are in the file that wins)."""
+    rows = [{'number': b[12] or k + 1} for k, b in enumerate(b for t, b in fields if t == 'TRDT' and len(b) >= 13)]
+    return with_lines(files, rows) if rows else files
 
 
 def find_voice(gd, rel_stem, archives_only=False):

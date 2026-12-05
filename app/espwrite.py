@@ -1834,7 +1834,12 @@ class Writer:
                         continue
                     target = at + ('.fuz' if fuz else '.wav')
                     if os.path.exists(target) and target.lower() not in made:
-                        self.warnings.append('%s is someone else\'s: left as it was.' % os.path.basename(target))
+                        # (said as it is: Skyforge's list of files it made doesn't have it: another mod's, or made by
+                        # a Skyforge whose list was lost (uninstalling removed it before test40); and what to do)
+                        self.warnings.append('%s was already in %s and Skyforge has no note of making it (another '
+                                             'mod\'s, or made before Skyforge was reinstalled): left as it was. To use '
+                                             'your voice instead, delete that file and Save again.' % (
+                                                 os.path.basename(target), os.path.dirname(target)))
                         continue
                     if (n, src) not in lips and os.path.isfile(src + '.lip'):
                         lips[(n, src)] = open(src + '.lip', 'rb').read()      # (a .fuz given brought its own)

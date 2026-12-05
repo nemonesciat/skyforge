@@ -129,3 +129,26 @@ def test_voice_for_a_line_added_to_a_game_response():
     r = server.voice_set({'info': ik, 'n': n_new, 'female': False})
     assert n_new in r['voiced'], r
     assert voice.with_lines({1: {'a': 'x_1'}, 2: {'a': 'x_2'}}, [{'number': 1}]) == {1: {'a': 'x_1'}}
+
+    # (after Save: the plugin's response wins with the added line, and the line still has its file names, so its play
+    # button stays; a tester, 5 Dec 2026: it was gone after Save, the game's files knowing only the game's lines)
+    import espwrite
+    import gamedata
+    import home
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    was_home, was_backups = home.HOME, home.BACKUPS
+    home.HOME, home.BACKUPS = out, os.path.join(out, 'backups')      # (Skyforge's lists of files it made: the temp's)
+    try:
+        espwrite.Writer(g, server.ED, 'VoiceLine.esp', out).write()
+    finally:
+        home.HOME, home.BACKUPS = was_home, was_backups
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'VoiceLine.esp')])
+    try:
+        fid = g2.from_key(ik)
+        assert g2.forms[fid][0] == len(g2.plugins) - 1, 'the saved response wins'
+        after = voice.game_line_files(g2, fid)
+        assert n_new in after and after[n_new] == got[n_new], (after, got)
+    finally:
+        for p in g2.plugins:
+            p.close()
+    server.ED = edits.Edits()

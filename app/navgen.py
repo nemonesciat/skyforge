@@ -376,8 +376,10 @@ def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=Tr
         emit(p00, p10, p11); emit(p00, p11, p01)
     if strip:
         tris_out = _seam(verts, tris_out, strip, seams, x0, y0, CS, grid.nx - 1)
-    if len(tris_out) > 32000:
-        return None, dict(stats, why='Too many triangles for one navmesh (%d; the most is 32,767).' % len(tris_out))
+    # (over the game's 32,767 a navmesh is cut into separate ones afterwards: navgame.cut; past this many something
+    # is wrong with the input, and holding it all would take too much memory)
+    if len(tris_out) > MOST_TRIS:
+        return None, dict(stats, why='Too many triangles to walk (%d): is the place one level of floors?' % len(tris_out))
 
     # edges: the triangle across each one
     at = {}
@@ -443,7 +445,8 @@ def _onward(seams, grid):
     return onward
 
 
-SEAM_Z = 48.0        # outside: a neighbour's border edge this near in height is the same ground
+MOST_TRIS = 400000   # (more than this: refused; up to it a navmesh is cut into separate ones, navgame.cut)
+SEAM_Z = 48.0       # outside: a neighbour's border edge this near in height is the same ground
 
 
 def _seam(verts, tris_out, strip, seams, x0, y0, CS, last):

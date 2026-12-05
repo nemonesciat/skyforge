@@ -426,19 +426,24 @@ def navmesh_generate(body):
         made.append((k, nm, stats, order, replace))
     asks = 0
     for k, nm, stats, order, replace in made:
-        views.append(S._nav_view(k, nm))
-        for f in total:
+        # (over the game's limit: cut into separate navmeshes of the cell, joined along the cuts at Save)
+        main, main_doors, extra = navgame.cut(json.loads(json.dumps(nm)), order)
+        entry = {'nvnm': main, 'doors': main_doors, 'replace': replace, 'how': 'generated'}
+        if extra:
+            entry['extra'] = [{'nvnm': p, 'doors': d} for p, d in extra]
+            total['pieces'] = total.get('pieces', 0) + 1 + len(extra)
+        views.extend(S._nav_views(k, entry))
+        for f in ('triangles', 'doors', 'doors_wanted', 'water', 'cover'):
             total[f] += stats.get(f, 0) or 0
         if body.get('preview') or (replace and not body.get('replace')):
             previews += 1
             asks += bool(replace)
         else:
-            keep['~' + k] = {'nvnm': json.loads(json.dumps(nm)), 'doors': order, 'replace': replace,
-                             'how': 'generated'}
+            keep['~' + k] = entry
     if not views:
         raise ValueError(why or 'Nothing walkable was found.')
     # (the time it took to make them, also when the yes reuses the preview)
-    total.update(seconds=round(max(time.time() - t0, sum(m[2].get('seconds', 0) for m in made)), 1), cells=len(views),
+    total.update(seconds=round(max(time.time() - t0, sum(m[2].get('seconds', 0) for m in made)), 1), cells=len(made),
                  previews=previews)
     out = {'navmeshes': views, 'navmesh': next((v for v in views if v['cell'] == key), views[0]), 'stats': total,
            'preview': not keep}

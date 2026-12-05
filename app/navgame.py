@@ -187,6 +187,33 @@ def split(nm, doors, tris):
     return piece, piece_doors, rest_doors
 
 
+PIECE_MOST = 30000      # (triangles in one navmesh: the game counts them in 16 bits, 32,767 at most)
+
+
+def cut(nm, doors, most=None):
+    """A navmesh too big for the game cut into as few navmeshes as hold it, in strips across its longest side (each
+    triangle by its middle): (the first, its door keys, [(piece, piece door keys)] for the rest). Each is what split()
+    would leave, so Save joins them along the cuts as it joins any separate navmesh (join_pieces)."""
+    most = most or PIECE_MOST
+    n = len(nm['tris'])
+    if n <= most:
+        return nm, list(doors), []
+    k = -(-n // most)
+    v = nm['verts']
+    mid = [[sum(v[t[i]][a] for i in range(3)) / 3 for a in (0, 1)] for t in nm['tris']]
+    xs, ys = [m[0] for m in mid], [m[1] for m in mid]
+    axis = 0 if max(xs) - min(xs) >= max(ys) - min(ys) else 1
+    order = sorted(range(n), key=lambda i: mid[i][axis])
+    size = -(-n // k)
+    groups = [set(order[g * size:(g + 1) * size]) for g in range(k)]
+    out = []
+    for g in groups:
+        piece = json.loads(json.dumps(nm))
+        keys = delete(piece, list(doors), [i for i in range(n) if i not in g])
+        out.append((piece, keys))
+    return out[0][0], out[0][1], out[1:]
+
+
 def join_pieces(navs):
     """Navmeshes of one cell joined where an open edge of one has the same two ends as an open edge of another (the
     cut a Move Selection To Separate NavMesh leaves): a link each way, as join() links neighbouring cells'. navs:

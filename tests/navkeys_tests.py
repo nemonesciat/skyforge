@@ -2,6 +2,7 @@
 an edge (S), drop points to the ground (F), find / clear cover, remove a cell's navmesh. Imported by tests/run.py."""
 import os
 import sys
+import json
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
 
@@ -224,3 +225,58 @@ def test_navmesh_separate_pieces():
     n = len(server.ED.nav['~' + cell]['extra'][0]['nvnm']['tris'])
     got = server.navmesh_edit({'cell': cell, 'op': 'delete', 'tris': list(range(main_n, main_n + n))})
     assert len(got['navmeshes']) == 1 and not server.ED.nav['~' + cell].get('extra')
+
+
+def test_navmesh_too_big_is_cut():
+    """A generated navmesh over the game's 32,767 triangles is cut into separate navmeshes of the cell (a coding agent's
+    ice cave made 175,831, 4 Dec 2026), here with a small limit on Breezehome: every piece within it, no triangle lost
+    or doubled, the doors kept once each, and Save writes a NAVM a piece, joined to the others across every cut."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import navgame
+    import navgen
+    import navmesh
+    import server
+    import tes4
+    main = sys.modules.get('__main__')
+    if not hasattr(main, 'game'):
+        import run as main
+    g = main.game()
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    cell = g.key(next(f for f in g.forms if g.forms[f][1].tag == 'CELL' and g.edid(f) == 'WhiterunBreezehome'))
+    tris, doors = server._nav_input(cell)
+    nm, stats = navgen.generate(tris, [(x, y, z, 0) for x, y, z, _k in doors])
+    keys = [min(doors, key=lambda d: (d[0] - nm['verts'][nm['tris'][t][0]][0]) ** 2 + (d[1] - nm['verts'][nm['tris'][t][0]][1]) ** 2)[3]
+            for t, _c, _r in nm['doors']]
+    n = len(nm['tris'])
+    most = n // 3 + 10
+    first, first_doors, rest = navgame.cut(json.loads(json.dumps(nm)), keys, most)
+    pieces = [(first, first_doors)] + rest
+    assert len(pieces) == 3 and all(len(p['tris']) <= most for p, _d in pieces), [len(p['tris']) for p, _d in pieces]
+    assert sum(len(p['tris']) for p, _d in pieces) == n
+    assert sorted(k for _p, d in pieces for k in d) == sorted(keys)
+    assert navgame.cut(nm, keys)[2] == [], 'under the game\'s limit nothing is cut'
+    # (open edges after the pieces are joined: the cuts all close, only the navmesh's own edges stay open)
+    own_open = len(navgame._open_edges(nm))
+    pcs = [json.loads(json.dumps(p)) for p, _d in pieces]
+    navgame.join_pieces(list(enumerate(pcs)))
+    assert sum(1 for p in pcs for _e, (ti, k) in navgame._open_edges(p).items() if not p['tris'][ti][6] & (1 << k)) <= own_open
+    # Save: a NAVM a piece, each joined to another
+    server.ED.nav['~' + cell] = {'nvnm': first, 'doors': first_doors, 'how': 'generated', 'replace': [],
+                                 'extra': [{'nvnm': p, 'doors': d} for p, d in rest]}
+    espwrite.Writer(g, server.ED, 'Cut.esp', out).write()
+    p = tes4.PluginFile(os.path.join(out, 'Cut.esp'))
+    try:
+        navs = {rec.formid: navmesh.decode(dict(tes4.iter_subrecords(p.data(rec)))['NVNM'])
+                for rec, _grp in p.walk() if rec.tag == 'NAVM'}
+    finally:
+        p.close()
+    mine = [f for f in navs if min(v[2] for v in navs[f]['verts']) > -20000 and sum(len(x['tris']) for x, _d in pieces) and
+            len(navs[f]['tris']) in [len(x['tris']) for x, _d in pieces]]
+    assert len(mine) == 3, sorted(navs)
+    for f in mine:
+        assert any(l[1] in mine and l[1] != f for l in navs[f]['links']), 'piece %08X not joined to the others' % f

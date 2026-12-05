@@ -1,0 +1,11 @@
+[b]Skyforge 0.11.0-test34[/b]
+
+[b]New[/b]
+[list]
+[*]Ragdolls: corpses lie as the game lays them out; in Run Havok Sim, Starts dead characters fall as ragdolls (Alt+drag a body part), and Keep saves the pose.
+[*]NavMesh › Move selection to separate navmesh.
+[*]Pathing test kinds: Normal, Close point, Safe straight line, Line of sight, Flee / Hide / Cover / Dodge.
+[*]Front view, Left view, Cycle camera view (Alt+Shift+T).
+[/list]
+
+Keep backups of plugins you care about.

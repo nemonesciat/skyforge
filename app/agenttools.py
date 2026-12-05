@@ -519,11 +519,11 @@ def x_voice_line(agent, info, n=1, speak=False, file=None, remove=False, vt=None
 
 
 # ------------------------------------------------------------------ the parts of a mod
-def x_quest_flow(agent, quest=None, new_title=None):
+def x_quest_flow(agent, quest=None, new_title=None, edid=None):
     srv = agent.srv
     with srv._lock:
         if new_title:
-            got = srv.flowserve.flow_new({'title': new_title})
+            got = srv.flowserve.flow_new({'title': new_title, 'edid': edid or ''})
             got.pop('edits', None)
             got['note'] = 'A new quest that starts with the game. Change it with set_quest_flow.'
             return got
@@ -596,6 +596,7 @@ def x_set_thing_properties(agent, refs, set):
 
 def x_furnish_room(agent, x, y, z, place=None, kind=None, fullness='normal', seed=0, owner=None, navmesh=False):
     srv = agent.srv
+    _survey_ready()
     with srv._lock:
         cell = agent._place(place)
         if not kind:
@@ -615,6 +616,55 @@ def x_furnish_room(agent, x, y, z, place=None, kind=None, fullness='normal', see
     return got
 
 
+def _door_near(agent, cell, at):
+    """The door placed in a new place nearest a point (build_house / build_dungeon give the way in as a point; an agent
+    wants the door's key for link_doors)."""
+    srv = getattr(agent, 'srv', None)
+    if srv is None or not cell:
+        return None
+    best = None
+    with srv._lock:
+        for k, st in srv.ED.new.items():
+            if not st or st.get('cell') != cell or not isinstance(st.get('base'), str) or st['base'].startswith('+'):
+                continue
+            try:
+                tag = srv.GD.forms[srv.GD.from_key(st['base'])][1].tag
+            except (KeyError, ValueError):
+                continue
+            if tag != 'DOOR':
+                continue
+            d = sum((a - b) ** 2 for a, b in zip(st['p'][:3], at[:3])) if at else 0
+            if best is None or d < best[0]:
+                best = (d, k, st['base'])
+    return {'key': best[1], 'base': best[2]} if best else None
+
+
+def _survey_ready():
+    """Skyforge's learning of the game's rooms (World › Learn from the game), started and waited for: furnishing
+    needs it. Several minutes the first time a load order is used; then it's kept."""
+    st = _http('GET', '/api/survey')
+    if st.get('state') == 'ready':
+        return
+    if st.get('state') != 'running':
+        _http('POST', '/api/survey', body={})
+    _wait('/api/survey', lambda x: x.get('state') == 'ready', 'Learning how the game furnishes rooms', limit=1500)
+
+
+def _style(kits, style):
+    """A dungeon style by its id or its label, any case ('Nordic tomb' or 'nordic')."""
+    if style is None:
+        return kits[0]['id'] if kits else None
+    want = str(style).strip().lower()
+    for k in kits:
+        if want in (str(k.get('id', '')).lower(), str(k.get('label', '')).lower()):
+            return k['id']
+    for k in kits:
+        if want in str(k.get('label', '')).lower() or want in str(k.get('id', '')).lower():
+            return k['id']
+    raise ValueError('No dungeon style "%s". Styles: %s.' % (style, ', '.join(
+        '%s (%s)' % (k.get('label'), k.get('id')) for k in kits)))
+
+
 def _wait(route, ready, what, limit=600):
     t0 = time.time()
     while True:
@@ -628,7 +678,8 @@ def _wait(route, ready, what, limit=600):
         time.sleep(1.5)
 
 
-def x_build_house(agent, name, kit=None, size='medium', kind='home', seed=0, furnish=True, home=False, navmesh=True):
+def x_build_house(agent, name, kit=None, size='medium', kind='home', seed=0, furnish=True, home=False, navmesh=True,
+                  edid=None):
     st = _http('GET', '/api/house')
     if st.get('state') != 'ready':
         _http('POST', '/api/house/learn', body={})
@@ -640,22 +691,26 @@ def x_build_house(agent, name, kit=None, size='medium', kind='home', seed=0, fur
     if plan.get('state') != 'ready':
         plan = _wait('/api/house/plan', lambda s: s.get('state') == 'ready', 'Choosing a house')
     got = _http('POST', '/api/house', body={'job': plan['id'], 'name': name, 'furnish': bool(furnish), 'home': bool(home),
-                                            'navmesh': bool(navmesh)})
+                                            'navmesh': bool(navmesh), 'edid': edid or ''})
     agent.cell = got.get('key') or agent.cell
     got.pop('edits', None)
     got['from'] = (plan.get('preview') or {}).get('name')
     got['styles'] = kits
+    got['door'] = _door_near(agent, got.get('key'), got.get('entrance'))
+    if got.get('navmesh'):
+        got['navmesh_note'] = 'After link_doors, generate_navmesh again (or NavMesh › Finalize) so the door is on it.'
     return got
 
 
-def x_build_dungeon(agent, name, style=None, size='medium', seed=0, contents='furnish', options=None):
+def x_build_dungeon(agent, name, style=None, size='medium', seed=0, contents='furnish', options=None, edid=None):
     st = _http('GET', '/api/dungeon')
     if st.get('state') != 'ready':
         _http('POST', '/api/dungeon/learn', body={})
         st = _wait('/api/dungeon', lambda s: s.get('state') == 'ready', 'Learning the game\'s dungeons', limit=900)
     kits = st.get('kits') or []
-    if style is None:
-        style = kits[0]['id'] if kits else None
+    style = _style(kits, style)
+    if contents == 'furnish':
+        _survey_ready()                       # (without it every room came back unfurnished, "furnished": 0)
     body = dict(options or {}, style=style, size=size, seed=int(seed or 0), contents=contents)
     plan = _http('POST', '/api/dungeon/plan', body=body)
     # (wait for THIS layout: right after the POST the status can still be the last one's 'ready', and its layout
@@ -663,11 +718,150 @@ def x_build_dungeon(agent, name, style=None, size='medium', seed=0, contents='fu
     want = plan.get('id')
     plan = _wait('/api/dungeon/plan', lambda s: s.get('state') == 'ready' and (want is None or s.get('id') == want),
                  'Laying out the dungeon', limit=900)
-    got = _http('POST', '/api/dungeon', body={'job': plan.get('id'), 'name': name, 'contents': contents})
+    got = _http('POST', '/api/dungeon', body={'job': plan.get('id'), 'name': name, 'contents': contents,
+                                              'edid': edid or ''})
     agent.cell = got.get('key') or agent.cell
     got.pop('edits', None)
     got['styles'] = kits
+    got['door'] = _door_near(agent, got.get('key'), got.get('entrance'))
     return got
+
+
+def _world_of(agent, world):
+    """The worldspace key: as given, else the open outdoor place's."""
+    srv = agent.srv
+    if world:
+        return world
+    cell = agent.cell
+    if cell and cell.startswith('+C') and '|' in cell:
+        return cell.split('|')[0]
+    if cell and not cell.startswith('+'):
+        fid = srv.GD.from_key(cell)
+        w = srv.GD.ext_cells.get(fid)
+        if w:
+            return srv.GD.key(w)
+    raise ValueError('Give world (e.g. "Skyrim.esm:00003C" for Skyrim), or open an outdoor place first.')
+
+
+ROADISH = ('road', 'path', 'bridge', 'trigger', 'marker')
+
+
+def x_ground_at(agent, points, world=None, things=False):
+    """The ground's height (unsaved ground edits counted) and the water's at each [x, y]; things: what stands within
+    400 (roads, triggers and markers first), so a hill or a house doesn't land on a road."""
+    import navgame
+    srv = agent.srv
+    pts = [(float(p[0]), float(p[1])) for p in (points or [])][:200]
+    if not pts:
+        raise ValueError('Give points: [[x, y], ...].')
+    with srv._lock:
+        world = _world_of(agent, world)
+        size = srv.GD.CELL_SIZE
+        want = sorted({(int(x // size), int(y // size)) for x, y in pts})
+        cells = {}
+        for i in range(0, len(want), 64):
+            for c in srv.world_cells(world, want[i:i + 64], things=bool(things)):
+                cells[(c['x'], c['y'])] = c
+        out = []
+        for x, y in pts:
+            cx, cy = int(x // size), int(y // size)
+            c = cells.get((cx, cy)) or {}
+            row = {'x': x, 'y': y, 'cell': [cx, cy]}
+            land = c.get('land')
+            row['ground'] = round(navgame.ground_at(land['h'], cx * size, cy * size, x, y, size), 1) if land else None
+            row['water'] = c.get('water')
+            if things:
+                near = []
+                for t in c.get('things') or []:
+                    tp = t.get('p') or [0, 0, 0]
+                    d = ((tp[0] - x) ** 2 + (tp[1] - y) ** 2) ** 0.5
+                    if d <= 400:
+                        label = t.get('base') or t.get('name') or t.get('bkey') or ''
+                        near.append({'ref': t.get('key'), 'base': t.get('bkey'), 'what': label, 'd': round(d),
+                                     'z': round(tp[2], 1)})
+                near.sort(key=lambda r: (not any(w in str(r['what']).lower() for w in ROADISH), r['d']))
+                row['near'] = near[:12]
+            out.append(row)
+    return {'world': world, 'points': out}
+
+
+def x_flatten_ground(agent, x, y, r, level=None, edge=0.4, world=None):
+    """The ground made level round a point outside (a yard, a house's footing, a terrace), the rim blended back into
+    the ground round it; things standing on the ground there go up and down with it. One Undo."""
+    import math
+    import navgame
+    srv = agent.srv
+    x, y, r = float(x), float(y), float(r)
+    if not 64 <= r <= 4096:
+        raise ValueError('r is the radius in game units: 64 to 4096 (a cell is 4096 across).')
+    edge = min(0.9, max(0.05, float(edge)))
+    inner = r * (1 - edge)
+    with srv._lock:
+        world = _world_of(agent, world)
+        size = srv.GD.CELL_SIZE
+        xs = range(int(math.floor((x - r) / size)), int(math.floor((x + r) / size)) + 1)
+        ys = range(int(math.floor((y - r) / size)), int(math.floor((y + r) / size)) + 1)
+        got = srv.world_cells(world, [(cx, cy) for cy in ys for cx in xs], things=True)
+        mid = next((c for c in got if c.get('land') and c['x'] == int(x // size) and c['y'] == int(y // size)), None)
+        if mid is None:
+            raise ValueError('There is no ground at that point.')
+        if level is None:
+            level = navgame.ground_at(mid['land']['h'], mid['x'] * size, mid['y'] * size, x, y, size)
+        level = float(level)
+        step = size / 32
+        cells, moves, roads, skipped = [], [], [], []
+        for c in got:
+            if not c.get('land'):
+                continue
+            if not c.get('cell'):
+                skipped.append([c['x'], c['y']])
+                continue
+            old = c['land']['h']
+            ox, oy = c['x'] * size, c['y'] * size
+            h = list(old)
+            changed = False
+            for rr in range(33):
+                for kk in range(33):
+                    d = math.hypot(ox + kk * step - x, oy + rr * step - y)
+                    if d >= r:
+                        continue
+                    t = 1.0 if d <= inner else 1 - (d - inner) / (r - inner)
+                    t = t * t * (3 - 2 * t)                   # (smooth into the ground round it)
+                    v = old[rr * 33 + kk] + (level - old[rr * 33 + kk]) * t
+                    if abs(v - h[rr * 33 + kk]) > 0.01:
+                        h[rr * 33 + kk] = round(v, 2)
+                        changed = True
+            if not changed:
+                continue
+            land = dict(c['land'], h=h)
+            cells.append({'cell': c['cell'], 'land': {'h': h, 'c': land.get('c'), 'q': land['q'],
+                                                      'hide': land.get('hide', 0)}})
+            for t in c.get('things') or []:
+                tp = t.get('p') or [0, 0, 0]
+                if not (ox <= tp[0] < ox + size and oy <= tp[1] < oy + size):
+                    continue
+                was = navgame.ground_at(old, ox, oy, tp[0], tp[1], size)
+                if abs(tp[2] - was) > 160:                     # (only what stands on the ground: not roofs, bridges)
+                    continue
+                dz = navgame.ground_at(h, ox, oy, tp[0], tp[1], size) - was
+                if abs(dz) < 0.5:
+                    continue
+                moves.append({'key': t['key'], 'p': [tp[0], tp[1], tp[2] + dz] + list(tp[3:6])})
+                what = str(t.get('base') or '')
+                if any(w in what.lower() for w in ('road', 'path', 'bridge')):
+                    roads.append({'ref': t['key'], 'what': what, 'dz': round(dz)})
+        if not cells:
+            return {'changed': 0, 'note': 'The ground there is level at %.0f already.' % level}
+        srv.land_edit({'cells': cells, 'moves': moves, 'label': 'Level the ground (%d across)' % round(2 * r)})
+        srv.keep_recovery()
+    out = {'level': round(level, 1), 'cells': len(cells), 'moved': len(moves)}
+    if roads:
+        out['warning'] = ('%d road or path pieces moved with the ground: a road through here now goes up and down. '
+                          'undo_last_change, then choose a spot off the road (ground_at with things: true).' % len(roads))
+        out['roads'] = roads[:12]
+    if skipped:
+        out['not_changed'] = skipped
+    return out
 
 
 def x_check_plugin(agent):
@@ -696,12 +890,16 @@ def x_ask_user_to_save(agent, why=''):
 
 FLOW_HELP = ('A flow: {title, type (8 side quest, 6 miscellaneous, 7 Daedric), journal (false: off the journal), steps: '
              '[{id, stage (10, 20...), name, when, then, ends ("" | "done" | "failed")}]}. when: {kind: start | talk | give '
-             '| pickup | kill | read | use, who: [npc key, name] (talk, give, kill), item: [key, name] (give, pickup, '
-             'read), thing: [placed ref key, name] (use, pickup of a placed thing), count, player: what the player says, '
-             'says: the answer, choices: [{id, player, says, end: "next" | "back" | "stop", choices}] (a dialogue tree)}. '
-             'then: [{kind: journal | objective | give | take | gold | enable | disable | friendship, text, item, count, '
-             'thing, target, rank}]. Ids are never reused (flow.next_id / next_cid). quest_flow returns the lists of kinds '
-             'and the problems that stop it working; fix every problem.')
+             '| pickup | kill | read | use, who: [NPC_ record key, name] (talk, give: the character\'s RECORD, not a placed '
+             'person; kill: the placed person), item: [record key, name] (give, pickup), thing: [placed ref key, name] '
+             '(use, read: the placed book or note, pickup of a placed thing), count, player: what the player says, says: '
+             'the answer, choices: [{id, player, says, end: "next" | "back" | "stop", choices}] (a dialogue tree)}. then: '
+             '[{kind: journal | objective | give | take | gold | enable | disable | friendship, text, item, count, thing, '
+             'rank}] (friendship, enable, disable: thing = the placed person or thing). No "reach a place" kind: use a '
+             'placed door or marker with use. Things placed since the last Save have no form ID yet: once they are '
+             'placed, ask_user_to_save before naming them in a flow (Save keeps the flow\'s keys right). Ids are never '
+             'reused (flow.next_id / next_cid). quest_flow returns the lists of kinds and the problems that stop it '
+             'working; fix every problem.')
 
 TOOLS = [
     ('skyforge_api_routes', 'Skyforge routes', READ,
@@ -719,7 +917,9 @@ TOOLS = [
      'A model of your own for the plugin: nif = a .nif on this PC (Skyrim SE), textures = the .dds/.png files it uses '
      '(found by file name); or game_model = a mesh the game has (meshes\\...) copied, with retexture_map {texture path in '
      'the mesh: a .png or .dds on this PC} giving it pictures of your own (a .png becomes the game\'s .dds). Drawn at '
-     'once; Save copies it into the plugin\'s folder. Returns the model path for a record\'s MODL.',
+     'once; Save copies it into the plugin\'s folder. Returns the model path for a record\'s MODL. A weapon has a '
+     'second, first-person model: its WNAM static\'s MODL (often a separate _1st mesh): import that too and give the '
+     'weapon a copied static (new_record) with it, or the player sees the old look in first person.',
      {'nif': S, 'game_model': S, 'textures': {'type': 'array', 'items': S}, 'retexture_map': O, 'name': S}, []),
     ('import_texture', 'Import a texture', WRITE,
      'A .png (made the game\'s .dds, with mipmaps) or .dds on this PC kept as textures\\<plugin>\\<name>.dds for the '
@@ -735,7 +935,8 @@ TOOLS = [
     ('quest_flow', 'Quest flow', READ,
      'Quests without scripts, as Skyforge\'s quest flow makes them (steps: when this happens, then that; journal, '
      'objectives, dialogue trees). No arguments: the plugin\'s flow quests. quest: one quest\'s flow and its problems. '
-     'new_title: a new quest (a change). ' + FLOW_HELP, {'quest': S, 'new_title': S}, []),
+     'new_title: a new quest (a change; edid: its editor ID, e.g. your plugin\'s prefix + a word). ' + FLOW_HELP,
+     {'quest': S, 'new_title': S, 'edid': S}, []),
     ('set_quest_flow', 'Change a quest flow', WRITE,
      'Make a quest again from its whole flow (as quest_flow returns it, changed): stages, journal, objectives, '
      'aliases, dialogue and the shipped scripts. One Undo. Returns the flow and its problems. ' + FLOW_HELP,
@@ -764,14 +965,28 @@ TOOLS = [
     ('build_house', 'Build a house', WRITE,
      'A new interior rebuilt from one of the game\'s own houses (size small | medium | large | huge; kind home | '
      'noble...; kit: a style from the list returned; seed picks another), furnished with its own things, with a '
-     'navmesh; home: made a player home. Takes up to a minute the first time. Returns the place key and its entrance '
-     'door for link_doors.', {'name': S, 'kit': S, 'size': S, 'kind': S, 'seed': I, 'furnish': B, 'home': B,
-                              'navmesh': B}, ['name']),
+     'navmesh; home: made a player home. Takes up to a minute the first time. Returns the place key, its entrance '
+     'point and door ({key, base}: the key for link_doors). edid: the cell\'s editor ID (default from the name; give '
+     'one with your plugin\'s prefix so it can\'t clash with a quest of the same name).',
+     {'name': S, 'kit': S, 'size': S, 'kind': S, 'seed': I, 'furnish': B, 'home': B, 'navmesh': B, 'edid': S}, ['name']),
     ('build_dungeon', 'Build a dungeon', WRITE,
-     'A new dungeon interior from the game\'s own pieces (style: Nordic tomb, Imperial fort, cave...; size small | '
-     'medium | large; contents furnish | empty; options: sprawl, complexity, climb, loot, danger, water). The first '
-     'time Skyforge learns the game\'s dungeons (about a minute or two). Returns the place, its rooms and entrance.',
-     {'name': S, 'style': S, 'size': S, 'seed': I, 'contents': S, 'options': O}, ['name']),
+     'A new dungeon interior from the game\'s own pieces (style: a label or id from the styles returned, e.g. Nordic '
+     'tomb / nordic, Imperial fort, a cave; size small | medium | large; contents furnish | empty; options: sprawl, '
+     'complexity, climb, loot, danger, water). The first time Skyforge learns the game\'s dungeons (a minute or two), '
+     'and furnishing learns the game\'s rooms (several minutes, once). Returns the place, its rooms, entrance point '
+     'and door ({key, base}).',
+     {'name': S, 'style': S, 'size': S, 'seed': I, 'contents': S, 'options': O, 'edid': S}, ['name']),
+    ('ground_at', 'Ground height', READ,
+     'The ground\'s height at points outside (unsaved ground edits counted) and the water level there: use it to set z '
+     'when placing on the ground (a house\'s or door\'s z; the game sinks a house\'s foot a little into the ground). '
+     'things: true also lists what stands within 400 of each point (roads, triggers and markers first), so land shapes '
+     'and houses keep off roads. points: [[x, y], ...] (up to 200); world: a worldspace key, default the open one.',
+     {'points': {'type': 'array', 'items': {'type': 'array', 'items': N}}, 'world': S, 'things': B}, ['points']),
+    ('flatten_ground', 'Level the ground', WRITE,
+     'Level the ground outside round a point (x, y) for a yard, a house\'s footing or a terrace: inside the radius r '
+     'it becomes level (default: the height at the point), the outer edge share (0.4) blends into the ground round '
+     'it. Things standing on the ground there move with it; road pieces moved are warned about. One Undo.',
+     {'x': N, 'y': N, 'r': N, 'level': N, 'edge': N, 'world': S}, ['x', 'y', 'r']),
     ('check_plugin', 'Check the plugin', READ,
      'Skyforge\'s checks over the plugin and the load order (missing masters, ITMs, deleted references, light plugin '
      'limits, Check my mod\'s warnings). Run it before asking the user to save.', {}, []),
@@ -787,5 +1002,5 @@ TOOLS = [
 NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
-          'tell_user'}
+          'tell_user', 'ground_at', 'flatten_ground'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

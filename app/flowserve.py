@@ -108,6 +108,9 @@ def problems(flow):
                     ends.append(c.get('end') or 'next')
             if 'next' not in ends:
                 out.append({'step': s['id'], 'text': 'No choice moves the quest on.'})
+        if k in ('talk', 'give') and _is_placed(_key(w.get('who'))):
+            out.append({'step': s['id'], 'text': 'Who: the character\'s record (NPC_), not a placed person: the line '
+                                                  'is kept for whoever has that record.'})
         for f in ('thing',) + (('who',) if k == 'kill' else ()):
             if _placed_since_save(_key(w.get(f))):
                 out.append({'step': s['id'], 'text': 'A thing placed since the last Save has no form ID yet: Save first.'})
@@ -171,6 +174,19 @@ def _ready(w):
         if not v or (f in ('who', 'thing') and _placed_since_save(v)):
             return False
     return True
+
+
+def _is_placed(k):
+    """A placed thing's key (a reference of the load order or one placed since Save), not a record."""
+    if not k or not isinstance(k, str):
+        return False
+    if k.startswith('+'):
+        return not k.startswith(('+R', '+C'))
+    try:
+        f = S.GD.from_key(k)
+    except (KeyError, ValueError):
+        return False
+    return f in S.GD.forms and S.GD.forms[f][1].tag in ('REFR', 'ACHR')
 
 
 def _placed_since_save(k):
@@ -547,13 +563,20 @@ def flow_list(q=None):
 
 
 def flow_new(body):
-    """POST /api/flow/new {title}: a new quest made in the flow (one Undo). {key, flow, problems}."""
+    """POST /api/flow/new {title, edid?}: a new quest made in the flow (one Undo). {key, flow, problems}."""
     title = (body.get('title') or '').strip()
     if not title:
         raise ValueError('Name the quest.')
     if not flowscripts.shipped().get(QUEST) or not flowscripts.shipped().get(LINE):
         raise ValueError('Skyforge\'s quest scripts are missing from this copy (app\\data\\scripts): reinstall Skyforge.')
     flow = blank(title)
+    want = (body.get('edid') or '').strip()
+    if want:                                    # (an editor ID asked for: the quest's, and its records' start)
+        if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,60}', want):
+            raise ValueError('An editor ID is letters, digits and _ only, starting with a letter.')
+        if S._edid_taken(want):
+            raise ValueError('%s is taken: editor IDs are one a record.' % want)
+        flow['edid'] = want
     base = _edid_base(flow)
     edid, n = base, 1
     while S._edid_taken(edid):

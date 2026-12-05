@@ -111,7 +111,7 @@ def _master_fields(gd, i, local):
     loc_i, loc_j = gd.plugins[i].localized, gd.plugins[j].localized
     text = (lambda b, tag='FULL': b) if loc_i == loc_j else \
         (lambda b, tag='FULL': gd.text(j, hit.tag, tag, b).encode('utf-8') + b'\0')
-    return [(t, fidmap.field(hit.tag, t, b, lambda v: to_i(gd.to_global(j, v)) if v else 0, text))
+    return [(t, fidmap.field(hit.tag, t, b, lambda v: to_i(gd.to_global(j, v)) if v and v != 0xFFFFFFFF else v, text))
             for t, b in tes4.iter_subrecords(gd.plugins[j].data(hit))]
 
 

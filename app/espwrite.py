@@ -20,6 +20,7 @@ that needs a master it doesn't have is refused with the name of that master.
 Writing: to a temporary file beside the plugin, then swapped in; the old plugin is first copied to backups/."""
 import json
 import math
+import copy
 import os
 import shutil
 import re
@@ -47,6 +48,7 @@ import sound as _sound
 import tes4
 
 
+NONE_FID = 0xFFFFFFFF   # (the game's 'no form' in some fields: never re-based)
 _RECORD_KEY = re.compile(r'^(\+R[0-9A-F]{6}|[^:/\\]+\.es[mpl]:[0-9A-F]{6})$', re.I)    # (a record key, not text)
 
 
@@ -118,7 +120,9 @@ class Writer:
         gd = self.gd
         i, rec = gd.forms[g]
         src = gd.plugins[i]
-        local_fn = lambda v: fn(gd.to_global(i, v)) if v else 0
+        # (0xFFFFFFFF is the game's 'none' (a book that teaches nothing, an unset slot): kept as it is; re-based it
+        # became Skyrim.esm:FFFFFF, a form that isn't there)
+        local_fn = lambda v: fn(gd.to_global(i, v)) if v and v != NONE_FID else v
         ours_localized = False
         lstring = (lambda b, tag='FULL': tes4.text_bytes(gd.text(i, rec.tag, tag, b, g))) \
             if src.localized and not ours_localized else None
@@ -560,10 +564,35 @@ class Writer:
             parent.kids.append(g)
         return g
 
+    _KEY_IN_TEXT = re.compile(r'"(\+[RC]?[0-9A-F]{6})"')
+
+    def _keys_saved(self, changes):
+        """changes with the unsaved keys ('+…' things, '+R…' records, '+C…' places) inside a script's text properties
+        (the quest flow's Flow, Changes over time's Change: JSON the scripts carry) written as this Save names them.
+        After Save the flow had still held '+' keys, so every step it named said "Save first" again (an agent's mod,
+        4 Dec 2026)."""
+        v = changes.get('VMAD') if isinstance(changes, dict) else None
+        if not v or not any(p.get('type') == 2 and isinstance(p.get('value'), str) and '"+' in p['value']
+                            for sc in v.get('scripts') or [] for p in sc.get('props') or []):
+            return changes
+
+        def saved(m):
+            k = m.group(1)
+            f = (self.new_records.get(k) if k.startswith('+R') else self.place_fid.get(k) if k.startswith('+C')
+                 else (getattr(self, 'made', None) or {}).get(k))
+            return '"%s:%06X"' % (self.name, f & 0xFFFFFF) if f else m.group(0)
+        v = copy.deepcopy(v)
+        for sc in v.get('scripts') or []:
+            for p in sc.get('props') or []:
+                if p.get('type') == 2 and isinstance(p.get('value'), str) and '"+' in p['value']:
+                    p['value'] = self._KEY_IN_TEXT.sub(saved, p['value'])
+        return dict(changes, VMAD=v)
+
     def _write_record(self, g, changes):
         """A record with its plain fields changed (schema.py): the load order's own copied in (or the active file's
         own changed in place), the changes laid over, in its type's top group."""
         gd = self.gd
+        changes = self._keys_saved(changes)
         lf = self.local(g)
         text = tes4.text_bytes
         fid_of = self._rec_fid
@@ -627,6 +656,7 @@ class Writer:
         """A new record: its source's fields (form IDs re-pointed), its changes and editor ID laid over, under a form
         ID of this plugin's own."""
         gd = self.gd
+        e = self._keys_saved(e)
         src = gd.from_key(e['_from'])
         i, rec, fields = self._copy_fields(src, self.local)
         tag = rec.tag
@@ -1623,7 +1653,7 @@ class Writer:
         if g not in self.gd.forms:
             return None, {}
         i, rec = self.gd.forms[g]
-        fn = lambda v: self.local(self.gd.to_global(i, v)) if v else 0
+        fn = lambda v: self.local(self.gd.to_global(i, v)) if v and v != NONE_FID else v
         out = {}
         for t, b in tes4.iter_subrecords(self.gd.plugins[i].data(rec)):
             if t in ('EDID', 'VTCK', 'TPLT', 'ACBS') and t not in out:

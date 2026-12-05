@@ -1116,6 +1116,9 @@ def record_new(body):
         body['set']['EDID'] = want
     for k, v in (body.get('set') or {}).items():        # (changes made with it, in the same Undo)
         e[k] = v
+    if body.get('set'):                                  # (checked as an edit is: a value the field can't hold refused now)
+        src = S.GD.from_key(S._new_rec(frm)['_from']) if frm.startswith('+R') else S.GD.from_key(frm)
+        e = _laid(e['_type'], src, e, body['set'])
     if (body.get('set') or {}).get('EDID'):
         label = 'New %s' % e['EDID']
     key = S.ED.new_record_key()
@@ -1324,7 +1327,7 @@ def record_edit(body):
             body['set'][path] = {'path': v, 'obnd': assets.bounds(data)} if data else v
     now = dict(S.ED.records.get('%' + key, {}))
     now.update(body['set'])
-    schema.apply(rec.tag, S._global_fields(fid), now, lambda k: S._rfid(k) if k else 0, lambda t: t.encode('utf-8') + b'\0')
+    now = _laid(rec.tag, fid, now, body['set'])
     label = body.get('label') or 'Change %s' % (now.get('EDID') if new else S.GD.edid(fid) or key)
     S.ED.apply(label, dict({'%' + key: now}, **extra))
     if extra:
@@ -1392,6 +1395,43 @@ def record_revert(body):
 
 
 _RECORD_KEY = re.compile(r'^(\+R[0-9A-F]{6}|[^:/\\]+\.es[mpl]:[0-9A-F]{6})$', re.I)    # (a record key, not text)
+
+
+def _unpair(v):
+    """A value with every [key, name] pair (as the Record panel and get_record show form fields) turned into its key."""
+    if isinstance(v, list):
+        if len(v) == 2 and isinstance(v[0], str) and S._RECORD_KEY.match(v[0]) and (v[1] is None or isinstance(v[1], str)):
+            return v[0]
+        return [_unpair(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _unpair(x) for k, x in v.items()}
+    return v
+
+
+def _laid(rtype, fid, now, changed):
+    """now (a record's changes) laid over its source to prove the fields can hold them, form fields given as
+    [key, name] pairs (what get_record shows; agents send it back, 4 Dec 2026) taken as their keys.
+    A value no field takes raises a sentence, so nothing broken is stored."""
+    def lay(d):
+        schema.apply(rtype, S._global_fields(fid), d, lambda k: S._rfid(k) if k else 0,
+                     lambda t: t.encode('utf-8') + bytes(1))
+    # (keys first: a pair laid over without complaint was once stored and broke the record's reading; a field that
+    # really holds pairs is tried as given after)
+    fixed = dict(now)
+    for k in changed:
+        if k in fixed:
+            fixed[k] = _unpair(fixed[k])
+    first = None
+    for d in ([fixed, now] if fixed != now else [now]):
+        try:
+            lay(d)
+            return d
+        except Exception as e:
+            first = first or e
+    if isinstance(first, ValueError):
+        raise first
+    raise ValueError('%s can\'t hold that: %s (form fields take a record key such as "Skyrim.esm:012EB7").'
+                     % (', '.join(sorted(changed)) or 'The record', first))
 
 
 def _keys_in(v):

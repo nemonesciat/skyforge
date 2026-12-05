@@ -63,6 +63,7 @@ from palette_tests import *        # noqa: E402,F401,F403  (Object Palette files
 from agenttools_tests import *     # noqa: E402,F401,F403  (coding agents making a whole mod)
 from bridge_tests import *         # noqa: E402,F401,F403  (Claude Code's bridge to Skyforge)
 from findreplace_tests import *    # noqa: E402,F401,F403  (Find Text's Replace over every text field)
+from agentfix_tests import *       # noqa: E402,F401,F403  (what an agent ran into making a whole mod)
 
 GD = None
 

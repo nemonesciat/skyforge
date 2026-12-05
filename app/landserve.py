@@ -305,7 +305,18 @@ LABEL = {'new': 'Make land', 'fit': 'Fit to %s', 'shapes': 'Land shapes'}
 
 
 def make(body):
-    """Make (or with preview: only work out) land over a rectangle: one Undo."""
+    """Make (or with preview: only work out) land over a rectangle: one Undo.
+    Body: {world: "Skyrim.esm:00003C" (a worldspace key; own worlds '+C…'), x0, y0, x1, y1: cells (at most 12 x 12;
+    the rectangle's edge never changes), mode: "shapes" (only the shapes, the ground round them kept) | "fit" (the
+    region's roughness over the shape there, game worlds) | "new" (own worlds only), like: a region key (GET
+    /api/landgen/regions), shapes: [{kind: "hill" | "mountain", at: [x, y], r: 2048, height: 1000 (over the rim; a
+    second hill near one stacks)}, {kind: "plateau", at: [x, y], r | pts: [[x, y], ...] (3+), height: 600 (from the
+    ground round it)}, {kind: "valley", pts: [[x, y], [x, y]], width: 2048, depth: 600}, {kind: "river" | "road",
+    pts: [...]}, {kind: "lake", at: [x, y], r}], rough: 1.0, seed, scatter: true (trees, rocks as the region has them;
+    default off for shapes), things: 1.0 (how many), textures: true, preview: true (work it out only, nothing changed).
+    Example: {"world": "Skyrim.esm:00003C", "x0": 2, "y0": -13, "x1": 4, "y1": -11, "mode": "shapes",
+    "shapes": [{"kind": "hill", "at": [12450, -49500], "r": 1500, "height": 400}]}. The report says what each shape
+    made, what floats or is buried, and roads_moved when road pieces went up or down with the ground."""
     world = body['world']
     rect = _rect(body)
     if body.get('mode', 'new') == 'new' and not world.startswith('+C'):
@@ -338,6 +349,15 @@ def make(body):
         S.ED.apply(label, changes)
         S.keep_recovery()
         got['report']['scattered'] = added
+        # (roads follow the ground they're on: a hill on a road lifts the road with it, and nothing had said so; an
+        # agent's barrow hill raised the Helgen road by 500, 4 Dec 2026)
+        names = {t['key']: str(t.get('base') or '') for c in area['cells'].values() for t in c.get('things') or []}
+        roads = [m['key'] for m in got['moves'] if any(w in names.get(m['key'], '').lower() for w in ('road', 'bridge'))]
+        if roads:
+            got['report']['roads_moved'] = len(roads)
+            got['report'].setdefault('warnings', []).append(
+                '%d road pieces moved with the ground: a road through here now climbs and dips. Undo, then shape the '
+                'land off the road.' % len(roads))
         if not world.startswith('+C'):
             try:                                # (beyond the world's border: the player can't go there until let)
                 got['report']['beyond_border'] = len(_cells_outside(S.GD.from_key(world), rect))

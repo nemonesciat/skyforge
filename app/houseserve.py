@@ -89,7 +89,8 @@ def plan_start(body):
         raise ValueError("Skyforge is still listing the game's houses: try again in a few seconds.")
     kit = body.get('kit')
     if kit not in cat:
-        raise ValueError('The game has no houses built from that style of pieces.')
+        raise ValueError('The game has no houses built from that style of pieces. The styles: %s.' % ', '.join(
+            house.KITS.get(k, k) for k in cat))
     old = _JOB['job']
     opts = {k: body[k] for k in OPTS if k in body}
     opts['seed'] = int(opts.get('seed', 0))

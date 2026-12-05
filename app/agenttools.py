@@ -650,8 +650,9 @@ def _survey_ready():
     _wait('/api/survey', lambda x: x.get('state') == 'ready', 'Learning how the game furnishes rooms', limit=1500)
 
 
-def _style(kits, style):
-    """A dungeon style by its id or its label, any case ('Nordic tomb' or 'nordic')."""
+def _style(kits, style, what='dungeon'):
+    """A style by its id or its label, any case, or a word of it ('Nordic tomb', 'nordic'; for houses 'windhelm' or
+    'Nordic stone'). None: the first."""
     if style is None:
         return kits[0]['id'] if kits else None
     want = str(style).strip().lower()
@@ -661,8 +662,8 @@ def _style(kits, style):
     for k in kits:
         if want in str(k.get('label', '')).lower() or want in str(k.get('id', '')).lower():
             return k['id']
-    raise ValueError('No dungeon style "%s". Styles: %s.' % (style, ', '.join(
-        '%s (%s)' % (k.get('label'), k.get('id')) for k in kits)))
+    raise ValueError('No %s style "%s". The styles: %s. Give one of these names (a word of it is enough).' % (
+        what, style, ', '.join(str(k.get('label')) for k in kits)))
 
 
 def _wait(route, ready, what, limit=600):
@@ -685,8 +686,9 @@ def x_build_house(agent, name, kit=None, size='medium', kind='home', seed=0, fur
         _http('POST', '/api/house/learn', body={})
         st = _wait('/api/house', lambda s: s.get('state') == 'ready', 'Listing the game\'s houses')
     kits = st.get('kits') or []
-    if kit is None:
-        kit = kits[0]['id'] if kits else None
+    # (a local model asked for kit "nordic" and was told only that no houses were built from it; it built a Whiterun
+    # house, then a second one, 5 Dec 2026: a word of a style's name finds it, and a miss lists them)
+    kit = _style(kits, kit, 'house')
     plan = _http('POST', '/api/house/plan', body={'kit': kit, 'size': size, 'kind': kind, 'seed': int(seed or 0)})
     if plan.get('state') != 'ready':
         plan = _wait('/api/house/plan', lambda s: s.get('state') == 'ready', 'Choosing a house')
@@ -964,7 +966,9 @@ TOOLS = [
      {'x': N, 'y': N, 'z': N, 'place': S, 'kind': S, 'fullness': S, 'seed': I, 'owner': S, 'navmesh': B}, ['x', 'y', 'z']),
     ('build_house', 'Build a house', WRITE,
      'A new interior rebuilt from one of the game\'s own houses (size small | medium | large | huge; kind home | '
-     'noble...; kit: a style from the list returned; seed picks another), furnished with its own things, with a '
+     'noble...; kit: a style, by name or a word of it: Whiterun (plains wood), Riften (wood), Windhelm (Nordic stone), '
+     'Solitude (Imperial), Farmhouse, Markarth (Dwemer stone), Winterhold, Shack, Orc longhouse, Raven Rock, Skaal '
+     'village; the answer lists those this load order has; seed picks another), furnished with its own things, with a '
      'navmesh; home: made a player home. Takes up to a minute the first time. Returns the place key, its entrance '
      'point and door ({key, base}: the key for link_doors). edid: the cell\'s editor ID (default from the name; give '
      'one with your plugin\'s prefix so it can\'t clash with a quest of the same name).',

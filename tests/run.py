@@ -3369,6 +3369,16 @@ def test_agent_answers_help_small_models():
                         '    x = 3', 'EndEvent'])
     msg = mcpserver.script_errors('T', src, [{'file': 'T.psc', 'line': 4, 'col': 4, 'text': 'variable x is undefined'}], '')
     assert 'line 4' in msg and 'the line: x = 3' in msg and 'Declare it first' in msg, msg
+    # (build_house's styles by a word of their name; a miss lists them)
+    import agenttools
+    import house
+    kits = [{'id': k, 'label': v} for k, v in house.KITS.items()]
+    assert agenttools._style(kits, 'nordic', 'house') == chr(92).join(['architecture', 'windhelm', 'interiorkits'])
+    try:
+        agenttools._style(kits, 'elven', 'house')
+        raise AssertionError('an unknown style was taken')
+    except ValueError as e:
+        assert 'Windhelm (Nordic stone)' in str(e) and 'Shack' in str(e)
 
 
 def test_mcp_agent():

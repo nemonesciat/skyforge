@@ -3959,6 +3959,41 @@ _add_members('HAZD', 'DATA', [('isradius', '<f', 12, 'Image space radius', 'floa
                                                                     16: 'Drop to ground'}),
                               ('impact', '<I', 32, 'Impact data set', 'fid')])
 _add_fields('HAZD', [('MNAM', 'Image space modifier', 'fid')])
+# (CK parity, 1.0, 4 Dec 2026: the fields these record windows still lacked, measured over the game and DLC.)
+# explosions: the rest of DATA (52 bytes in 271 of 278; three 40, three 44, one 48: a record stopping short shows
+# the default and stays short unless changed, MEMBER_DEFAULT). Flags and sound level after xEdit.
+_add_members('EXPL', 'DATA', [
+    ('vertical', '<f', 40, 'Vertical offset ×', 'float'),
+    ('xflags', '<I', 44, 'Flags', 'flags', {0x2: 'Always uses world orientation', 0x4: 'Knock down: always',
+                                            0x8: 'Knock down: by formula', 0x10: 'Ignores line of sight',
+                                            0x20: 'Pushes the source only', 0x40: 'Ignores image space swap',
+                                            0x80: 'Chain', 0x100: 'No controller vibration'}),
+    ('soundlevel', '<I', 48, 'Sound level', 'enum', {0: 'Loud', 1: 'Normal', 2: 'Silent', 3: 'Very loud'})])
+MEMBER_DEFAULT.update({('EXPL', 'DATA', 'vertical'): 0.0, ('EXPL', 'DATA', 'xflags'): 0,
+                       ('EXPL', 'DATA', 'soundlevel'): 1})
+# projectiles: the decal and collision layer after the relaunch interval (84 and 88; form IDs, FIDS has them)
+_add_members('PROJ', 'DATA', [('decal', '<I', 84, 'Decal (texture set)', 'fid'),
+                              ('collision', '<I', 88, 'Collision layer', 'fid')])
+MEMBER_DEFAULT.update({('PROJ', 'DATA', 'decal'): 0, ('PROJ', 'DATA', 'collision'): 0})
+# texture sets: flags and decal data (DODT 36 bytes in all 59: sizes, depth, shininess, parallax, flags, colour)
+_add_fields('TXST', [
+    ('DNAM', [('flags', '<H', 0, 'Flags', 'flags', {1: 'No specular map', 2: 'FaceGen textures',
+                                                   4: 'Has model space normal map'})]),
+    ('DODT', [('minw', '<f', 0, 'Decal: least width', 'float'), ('maxw', '<f', 4, 'Decal: most width', 'float'),
+              ('minh', '<f', 8, 'Decal: least height', 'float'), ('maxh', '<f', 12, 'Decal: most height', 'float'),
+              ('depth', '<f', 16, 'Decal: depth', 'float'), ('shine', '<f', 20, 'Decal: shininess', 'float'),
+              ('pscale', '<f', 24, 'Decal: parallax scale', 'float'), ('passes', '<B', 28, 'Decal: parallax passes', 'int'),
+              ('dflags', '<B', 29, 'Decal: flags', 'flags', {1: 'Parallax', 2: 'Alpha blending', 4: 'Alpha testing',
+                                                             8: 'No subtextures'}),
+              ('colour', '3s', 32, 'Decal: colour', 'color')])])
+# water: the noise textures and how the surface moves (NAM0 linear, NAM1 angular velocity: three floats each)
+_add_fields('WATR', [
+    ('NNAM', 'Noise map', 'str'), ('NAM2', 'Noise layer 1', 'str'), ('NAM3', 'Noise layer 2', 'str'),
+    ('NAM4', 'Noise layer 3', 'str'),
+    ('NAM0', [('x', '<f', 0, 'Linear velocity X', 'float'), ('y', '<f', 4, 'Linear velocity Y', 'float'),
+              ('z', '<f', 8, 'Linear velocity Z', 'float')]),
+    ('NAM1', [('x', '<f', 0, 'Angular velocity X', 'float'), ('y', '<f', 4, 'Angular velocity Y', 'float'),
+              ('z', '<f', 8, 'Angular velocity Z', 'float')])])
 # characters: bleedout override, far-away model and distance, geared-up weapons, sound level, inherited sounds, the
 # override package lists, default package list, gift filter, attack race
 _add_members('NPC_', 'ACBS', [('bleedout', '<H', 22, 'Bleedout override', 'int')])

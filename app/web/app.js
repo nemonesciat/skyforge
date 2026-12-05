@@ -195,8 +195,19 @@ async function poll(){
     // (written only when it changes: every poll once wrote over "Drawing n of m" and the place's own count)
     const el = $('st-load'), msg = s.error ? 'Error: ' + s.error : s.loading ? '' : s.progress;
     if (msg !== S.loadMsg && (s.error || !S.drawing)){ el.className = s.error ? 'err' : ''; el.textContent = msg; S.loadMsg = msg; }
-    $('busy').classList.toggle('on', !!s.loading || BUSY.n > 0);
-    if (s.loading) $('busy').querySelector('span').textContent = s.progress || 'Loading the game…';
+    // (loading the game, then the lists made after it: what's being done, with a bar; a tester, 5 Dec 2026: "user
+    // can't say for sure if the program is loading or already done")
+    const working = !!s.loading || !!s.after;
+    $('busy').classList.toggle('on', working || BUSY.n > 0);
+    if (working) $('busy').querySelector('span').textContent = s.loading ? (s.progress || 'Loading the game…') : s.after;
+    // (the page's own jobs say how far in words, "… 52%": the bar follows)
+    const pct = !working && BUSY.n ? /(\d+)%\s*$/.exec($('busy').querySelector('span').textContent) : null;
+    const frac = working && s.total ? Math.max(0, Math.min(1, s.done / s.total)) : pct ? Math.min(1, +pct[1] / 100) : null;
+    $('busy').classList.toggle('measured', frac !== null);
+    $('busy').querySelector('.busy-bar b').style.width = frac === null ? '' : Math.round(frac * 100) + '%';
+    const lb = $('loadbar');
+    if (lb){ lb.classList.toggle('on', !!s.loading); lb.classList.toggle('measured', frac !== null);
+             lb.firstChild.style.width = s.loading && frac !== null ? Math.round(frac * 100) + '%' : ''; }
     $('st-forms').textContent = s.forms ? s.loaded.length + ' files · ' + s.forms.toLocaleString() + ' forms' : '';
     // (only when they changed: each showEdits sets the Changes panel and Take apart asking the server again; every
     // poll used to, ~3 requests every 2.5 s for nothing: the audit's L10)
@@ -220,7 +231,7 @@ async function poll(){
   } catch (e) {
     $('st-load').textContent = 'Skyforge isn\'t answering: is its window still open?'; $('st-load').className = 'err';
   }
-  setTimeout(poll, S.state && S.state.loading ? 500 : 2500);
+  setTimeout(poll, S.state && (S.state.loading || S.state.after) ? 500 : 2500);
 }
 // Skyrim not found by itself (not in a Steam library, nor where the game's own launcher or GOG put it): ask once,
 // remembered after (gamedata.remember_data_dir); the game loads as soon as the answer is right

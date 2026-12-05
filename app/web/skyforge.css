@@ -271,6 +271,15 @@ dl.fields dd{margin:0;font-family:var(--mono);word-break:break-all;color:var(--t
 #status .grow{flex:1}
 #status .err{color:var(--red)} #status .ok{color:var(--ok)}
 #busy{display:none;align-items:center;gap:7px;color:var(--warn)} #busy.on{display:inline-flex}
+/* (a bar with the busy line: filled as far as it has got when the server says, else sliding) */
+#busy .busy-bar{position:relative;width:70px;height:4px;border-radius:2px;background:color-mix(in srgb,var(--warn) 22%,transparent);overflow:hidden;flex:none}
+#busy .busy-bar b{position:absolute;left:0;top:0;bottom:0;width:30%;background:var(--warn);border-radius:2px;animation:busy-slide 1.2s ease-in-out infinite}
+#busy.measured .busy-bar b{animation:none;transition:width .3s}
+@keyframes busy-slide{0%{left:-30%}100%{left:100%}}
+/* (the Render Window's top edge while the game loads: drawn over it, nothing moves) */
+#loadbar{position:absolute;left:0;right:0;top:36px;height:3px;z-index:6;display:none;pointer-events:none;background:color-mix(in srgb,var(--accent) 20%,transparent);overflow:hidden}
+#loadbar.on{display:block} #loadbar b{position:absolute;left:0;top:0;bottom:0;width:30%;background:var(--accent);animation:busy-slide 1.2s ease-in-out infinite}
+#loadbar.measured b{animation:none;transition:width .3s}
 .spin{width:11px;height:11px;border:2px solid var(--line2);border-top-color:var(--warn);border-radius:50%;animation:spin .8s linear infinite;display:inline-block}
 #st-edits{color:var(--gold)}
 

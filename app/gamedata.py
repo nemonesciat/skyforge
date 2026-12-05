@@ -270,7 +270,7 @@ class GameData:
     A global form ID here is (plugin index << 24) | object ID, whatever kind of plugin: the game itself packs light
     plugins into FE xxx, but Skyforge only needs each form told apart, and keys ('Skyrim.esm:01A26F') are what lasts."""
 
-    def __init__(self, data_dir=None, plugins=None):
+    def __init__(self, data_dir=None, plugins=None, progress=None):
         self.data_dir = data_dir or find_data_dir()
         if not self.data_dir:
             raise FileNotFoundError('Skyrim Special Edition Data folder not found (set SKYFORGE_DATA)')
@@ -295,8 +295,20 @@ class GameData:
         self.land = {}              # CELL -> (plugin index, LAND Record)
         self._grids = {}            # WRLD -> {(x, y): CELL}, filled when asked
         self._persist_grid = {}     # WRLD -> {(x, y): [ref form ID]}, its persistent refs by where they stand
+        # (progress(done, total, what): bytes read so far of all of them, for the page's bar; a tester, 5 Dec 2026:
+        # "user can't say for sure if the program is loading or already done")
+        sizes = [os.path.getsize(p.path) if os.path.isfile(p.path) else 0 for p in self.plugins]
+        total, done = sum(sizes) or 1, 0
         for i, p in enumerate(self.plugins):
-            self._index(i, p)
+            tick = None
+            if progress:
+                what = 'Reading %s (%d of %d)' % (os.path.basename(p.path), i + 1, len(self.plugins))
+                progress(done, total, what)
+                tick = lambda off, d=done, w=what: progress(d + off, total, w)
+            self._index(i, p, tick)
+            done += sizes[i]
+        if progress:
+            progress(total, total, 'Read %d files' % len(self.plugins))
         self._archives = None
         self.overlay = None         # the open mod's own files, looked for first (library.Overlay)
         self.view = None            # an MO2 loadout: loose files and archives come through it (loadout.py)
@@ -336,12 +348,16 @@ class GameData:
         """(plugin index, Record) of the winning record for a form, as the game would load it."""
         return self.forms[fid]
 
-    def _index(self, i, p):
+    def _index(self, i, p, tick=None):
         tab = self._table(i)
         g = lambda fid: tab[fid >> 24] | (fid & 0xFFFFFF)
         forms, versions, cell_refs, ref_cell = self.forms, self.versions, self.cell_refs, self.ref_cell
         ref_groups = (tes4.G_CELL_PERSISTENT, tes4.G_CELL_TEMPORARY, tes4.G_CELL_VWD)
+        n = 0
         for rec, path in p.walk():
+            n += 1
+            if tick is not None and not n & 0x7FFF:     # (how far into the file, every 32,768 records: the bar moves)
+                tick(rec.offset)
             f = rec.formid
             fid = tab[f >> 24] | (f & 0xFFFFFF)
             entry = (i, rec)

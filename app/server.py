@@ -86,7 +86,7 @@ PORT = 8781
 GD = None                   # gamedata.GameData of what's loaded
 ACTIVE = None               # the active file's name (the plugin edits go into), or None
 ED = edits.Edits()          # what's changed since the last Save
-STATE = {'loading': False, 'error': '', 'progress': ''}
+STATE = {'loading': False, 'error': '', 'progress': '', 'done': 0, 'total': 0, 'after': ''}
 _lock = threading.RLock()
 _meshes = {}
 _collisions = {}          # (Havok collision by mesh path, for Run Havok Sim: viewserve.collision)
@@ -547,10 +547,12 @@ def load(names, active=None):
                 stack.append(m.lower())
     chosen = [f for f in files if f['name'].lower() in want or f.get('official')]
     order = [f['path'] if lo else f['name'] for f in chosen if 'error' not in f]
-    STATE.update(loading=True, error='', progress='Loading %d files' % len(order) + (' from MO2 (%s)' % lo.title if lo and lo.kind == 'mo2' else ' with extra folders' if lo else ''))
+    STATE.update(loading=True, error='', done=0, total=0, after='', progress='Loading %d files' % len(order) + (' from MO2 (%s)' % lo.title if lo and lo.kind == 'mo2' else ' with extra folders' if lo else ''))
     try:
         t = time.time()
-        gd = gamedata.GameData(data_dir, order)
+        def read(done, total, what):        # (the bar: bytes read of all the plugins)
+            STATE.update(done=done, total=total, progress=what)
+        gd = gamedata.GameData(data_dir, order, progress=read)
         gd.view = lo                    # (loose files and archives through the profile's mods, or the extra folders, too)
         with _lock:
             GD, ACTIVE, LOADOUT, LOADED_SOURCE = gd, active, lo, (json.loads(json.dumps(src)) if src else None)
@@ -575,15 +577,18 @@ def load(names, active=None):
         STATE.update(error=str(e))
     finally:
         STATE['loading'] = False
-    # (the editor IDs and type counts gathered now, not on the first Duplicate: a few seconds over a million forms)
+    # (the editor IDs and type counts gathered now, not on the first Duplicate: a few seconds over a million forms;
+    # each step said in the status bar, with a bar, so a few quiet seconds after loading aren't taken for a hang)
     if GD is not None:
-        _edid_taken('')
-        object_tree()
-        _said_index()                       # (who says what: the Dialogue card's lines)
-        globals()['DOOR_DATA'] = None
-        _door_data()                        # (which doors suit which rooms, for Door to…)
-        _types()                            # (records by type, for lists and search boxes)
-        perk_entry_points()                 # (the perk sheet's entry points, learned from the game's perks)
+        steps = [('editor IDs', lambda: _edid_taken('')), ('the Object Window', object_tree),
+                 ('who says what', _said_index), ('doors', lambda: (globals().__setitem__('DOOR_DATA', None), _door_data())),
+                 ('records by kind', _types), ('perks', perk_entry_points)]
+        try:
+            for n, (what, fn) in enumerate(steps):
+                STATE.update(after='Getting lists ready: %s (%d of %d)' % (what, n + 1, len(steps)), done=n, total=len(steps))
+                fn()
+        finally:
+            STATE.update(after='', done=0, total=0)
         usage.start(GD)                     # (Use info: who points at what, gathered in a thread of its own)
 
 

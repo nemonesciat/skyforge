@@ -164,6 +164,15 @@ def encode(entry, original, link, beyond=None):
     subs += [('VNML', encode_normals(entry['h'], beyond)), ('VHGT', encode_heights(entry['h']))]
     if entry.get('c'):
         subs.append(('VCLR', bytes.fromhex(entry['c'])))
+    # (DATA's bits follow what's written, as in all 54,079 of the game's LAND: 0x1 heights, 0x2 = VCLR, 0x4 whenever
+    # there are BTXT/ATXT (the game draws no layers without it: its default dirt instead). Ground painted on a cell
+    # that had none, the old DATA said "no layers": a coding agent's snowy island came out grey-brown, 4 Dec 2026)
+    textured = any(q.get('bkey') or any(l.get('key') for l in q['layers']) for q in entry['q'])
+    d = struct.unpack_from('<I', subs[0][1])[0] | 0x1
+    d = (d | 0x2) if entry.get('c') else (d & ~0x2)
+    if textured:
+        d |= 0x4
+    subs[0] = ('DATA', struct.pack('<I', d) + subs[0][1][4:])
     for q, quarter in enumerate(entry['q']):
         if quarter.get('bkey'):
             subs.append(('BTXT', struct.pack('<IBBh', link(quarter['bkey']), q, 0, -1)))

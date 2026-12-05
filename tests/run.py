@@ -4,6 +4,7 @@ import os
 os.environ['SKYFORGE_NO_GAME'] = '1'      # (nothing in the tests may start the game: playtest.no_game_check)
 import random
 import struct
+import json
 import sys
 import time
 import traceback
@@ -4778,6 +4779,35 @@ def test_lod_counts_saved_ground():
     srv.ACTIVE = name
     p = lodserve.plan(srv, g.key(tam))
     assert xy in p['cells'] and len(p['cells']) == len(mine), len(p['cells'])
+
+
+def test_land_data_says_layers():
+    """LAND's DATA bits follow what's written (as in all the game's LAND): ground painted on a sea-floor cell that had
+    no layers gets 0x4 'has layers' (without it the game draws its default dirt: a coding agent's snowy island came
+    out grey-brown, 4 Dec 2026); 0x2 only with vertex colours; a textured game cell written back keeps its DATA."""
+    import land
+    import outside
+    g = game()
+    tam = next(w for w in g.worlds() if g.edid(w) == 'Tamriel')
+    snow = g.key(next(f for f, (_i, r) in g.forms.items() if r.tag == 'LTEX' and g.edid(f) == 'LSnow01'))
+    link = lambda k: g.from_key(k) & 0xFFFFFF
+
+    def data_of(subs):
+        return struct.unpack_from('<I', dict(subs)['DATA'])[0]
+
+    def original(x, y):
+        i, rec = g.land_at(tam, x, y)
+        return list(tes4.iter_subrecords(g.plugins[i].data(rec)))
+    sea = original(4, 45)                      # (open sea north of Winterhold: no layers, no vertex colours)
+    assert not data_of(sea) & 0x4, '%x' % data_of(sea)
+    L = json.loads(json.dumps(outside.land_of(g, tam, 4, 45)))
+    for q in L['q']:
+        q['bkey'] = snow
+    got = data_of(land.encode(L, sea, link))
+    assert got & 0x4 and got & 0x1 and not got & 0x2, '%x' % got
+    town = original(29, 24)                    # (Winterhold: textured, coloured)
+    W = outside.land_of(g, tam, 29, 24)
+    assert data_of(land.encode(W, town, link)) == data_of(town)
 
 
 def test_lod_water_segmented_at_level_4():

@@ -111,11 +111,10 @@ def address(port):
 
 
 def stdio_line():
-    """The command an agent that starts a program runs (installed: Skyforge's own Python)."""
-    import os
-    import sys
-    app = os.path.dirname(os.path.abspath(__file__))
-    return '"%s" "%s"' % (sys.executable, os.path.join(app, 'mcp_stdio.py'))
+    """The command an agent that starts a program runs (installed: Skyforge's own Python): the same as Claude Code's
+    entry, so python.exe even when Skyforge itself runs under pythonw.exe (which has no output to answer through)."""
+    e = stdio_entry()
+    return ' '.join('"%s"' % p for p in [e['command']] + e['args'])
 
 
 # ------------------------------------------------------------------ the tools
@@ -691,33 +690,61 @@ def claude_cli():
     return None
 
 
-def claude_code(addr):
-    """{'here': Claude Code on this PC, 'connected': 'yes' | 'old' (an earlier address) | 'no'}."""
+def stdio_entry():
+    """What Claude Code keeps for Skyforge: the stdio bridge in this copy, run by this copy's Python (the owner, 4 Dec
+    2026: with the address, an agent session started before an update kept the old tools and one started while
+    Skyforge was closed had none; the bridge gives every tool and starts Skyforge when a tool is used)."""
     import os
-    url = None
+    import sys
+    py = sys.executable
+    if os.name == 'nt' and py.lower().endswith('pythonw.exe') and os.path.isfile(py[:-11] + 'python.exe'):
+        py = py[:-11] + 'python.exe'
+    return {'type': 'stdio', 'command': py,
+            'args': [os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mcp_stdio.py')], 'env': {}}
+
+
+def _same_entry(e):
+    import os
+    want = stdio_entry()
+    if not isinstance(e, dict) or e.get('url') or not e.get('command'):
+        return False
+
+    def norm(p):
+        return os.path.normcase(os.path.abspath(str(p)))
+    return norm(e['command']) == norm(want['command']) and \
+        [norm(a) for a in (e.get('args') or [])] == [norm(a) for a in want['args']]
+
+
+def claude_code(addr):
+    """{'here': Claude Code on this PC, 'connected': 'yes' | 'old' (an address, or another copy's bridge) | 'no'}."""
+    import os
+    entry = None
     try:
         with open(_claude_json(), encoding='utf-8') as f:
             d = json.load(f)
-        url = ((d.get('mcpServers') or {}).get(SERVER_NAME) or {}).get('url')
+        entry = (d.get('mcpServers') or {}).get(SERVER_NAME)
     except (OSError, ValueError, AttributeError):
         pass
     here = bool(claude_cli() or os.path.isfile(_claude_json()))
-    return {'here': here, 'connected': 'no' if not url else 'yes' if url == addr else 'old'}
+    return {'here': here, 'connected': 'no' if not entry else 'yes' if _same_entry(entry) else 'old'}
 
 
 def connect_claude_code(addr):
-    """Give Claude Code Skyforge's address, for every folder."""
+    """Give Claude Code Skyforge's stdio bridge, for every folder (agents must be let in: the bridge talks to the
+    address)."""
     import os
     import subprocess
     if not addr:
         raise ValueError('Tick "Let coding agents connect" first.')
+    entry = stdio_entry()
     cli = claude_cli()
     if cli:
         def run(*a):
             return subprocess.run([cli] + list(a), capture_output=True, text=True, encoding='utf-8', errors='replace',
-                                  timeout=120, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                                  timeout=120, stdin=subprocess.DEVNULL,
+                                  creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         run('mcp', 'remove', '--scope', 'user', SERVER_NAME)
-        r = run('mcp', 'add', '--scope', 'user', '--transport', 'http', SERVER_NAME, addr)
+        r = run('mcp', 'add-json', '--scope', 'user', SERVER_NAME, json.dumps(entry))
         if r.returncode != 0:
             raise ValueError('Claude Code said: ' + ((r.stderr or '') + (r.stdout or '')).strip()[:300])
     elif os.path.isfile(_claude_json()):
@@ -733,7 +760,7 @@ def connect_claude_code(addr):
         os.makedirs(home.BACKUPS, exist_ok=True)
         shutil.copy2(p, os.path.join(home.BACKUPS, time.strftime('claude.json-%Y%m%d-%H%M%S')))
         servers = d.get('mcpServers') if isinstance(d.get('mcpServers'), dict) else {}
-        servers[SERVER_NAME] = {'type': 'http', 'url': addr}
+        servers[SERVER_NAME] = entry
         d['mcpServers'] = servers
         tmp = p + '.skyforge-new'
         with open(tmp, 'w', encoding='utf-8') as f:

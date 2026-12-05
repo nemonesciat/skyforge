@@ -3360,6 +3360,9 @@ def test_agent_tools_steer_small_models():
     by_fence = call('door_outside', door=inside['placed'][0], place='Skyrim.esm:009732', x=fence['x'] + 100, y=fence['y'])
     assert 'stands alone' in by_fence.get('note', ''), by_fence
     assert by_fence['buildings_near'] and by_fence['buildings_near'][0]['distance'] > 300, by_fence
+    # (run 3's spot: a thatched house stands right behind it, its centre far off: measured to its wall now)
+    run3 = call('door_outside', door=inside['placed'][0], place='Skyrim.esm:009732', x=21000, y=-47000)
+    assert 'building' in run3 and run3['building']['wall_distance'] <= 300, run3
     # (ground_at takes a world by editor ID or by one of its cells; anything else is said, not answered "no ground")
     for w in ('Tamriel', 'Skyrim.esm:00003C', 'Skyrim.esm:009732'):
         g = call('ground_at', points=[[21800, -47000]], world=w)

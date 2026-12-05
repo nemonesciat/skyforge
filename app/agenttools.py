@@ -829,10 +829,41 @@ BUILDINGISH = ('house', 'hall', 'shack', 'tower', 'inn0', 'inn1', 'store', 'shop
 NOT_BUILDING = ('walkway', 'table', 'fence', 'stonewall', 'rail', 'sign', 'stairs', 'step', 'debris', 'rubble')
 
 
-def x_door_outside(agent, door, place, x, y, rz=0, base=None):
+def _buildings(srv, place, x, y):
+    """The buildings in an outdoor cell nearest to (x, y), measured to their outline (the base's bounds, scaled and
+    turned as placed), not their centre: a house's centre can be 400 from its wall (run 3's door stood by a house and
+    was told it stood alone, 5 Dec 2026). [(distance, edid, nearest wall point (x, y), centre p)]."""
+    import math
+    import struct
+    gd = srv.GD
+    out = []
+    for t in srv.cell(place)['things']:
+        what = str(t.get('base') or '')
+        low = what.lower()
+        if t.get('type') != 'STAT' or not any(w in low for w in BUILDINGISH) or any(w in low for w in NOT_BUILDING):
+            continue
+        try:
+            ob = gd.fields(gd.from_key(t['bkey'])).get('OBND', b'')
+        except (KeyError, ValueError, TypeError):
+            ob = b''
+        sc = float(t.get('s') or 1)
+        x1, y1, _z1, x2, y2, _z2 = (v * sc for v in struct.unpack('<6h', ob)) if len(ob) == 12 else (0, 0, 0, 0, 0, 0)
+        px, py, rot = t['p'][0], t['p'][1], t['p'][5]
+        c, s_ = math.cos(rot), math.sin(rot)
+        dx, dy = float(x) - px, float(y) - py
+        lx, ly = dx * c - dy * s_, dx * s_ + dy * c                 # (world -> the building's own frame)
+        qx, qy = min(max(lx, x1), x2), min(max(ly, y1), y2)         # (the nearest point of its outline)
+        wx, wy = px + qx * c + qy * s_, py - qx * s_ + qy * c        # (back to the world)
+        out.append((math.hypot(float(x) - wx, float(y) - wy), what, (wx, wy), t['p']))
+    out.sort(key=lambda r: r[0])
+    return out
+
+
+def x_door_outside(agent, door, place, x, y, rz=None, base=None):
     """An interior's door given its other side outside: a door placed on the ground at (x, y) in the outdoor cell, the
-    two leading to each other (a local model needed three tries through the raw route, 5 Dec 2026, and stood the door
-    in an empty field: what stands near the spot is said, and a door with no building by it is warned about)."""
+    two leading to each other (a local model needed three tries through the raw route, 5 Dec 2026). With no rz, a
+    door by a building turns its back to the building's wall; one with no building near is warned about, with the
+    nearest buildings to move it to."""
     import math
     srv = agent.srv
     with srv._lock:
@@ -847,36 +878,37 @@ def x_door_outside(agent, door, place, x, y, rz=0, base=None):
                              % (x, y, place))
         st = srv.ED.get(door) or (srv._game_state(door) if not door.startswith('+') else None)
         if st is None:
-            raise ValueError('%s isn\'t a placed door: look_around with type DOOR in the interior finds it.' % door)
+            raise ValueError('%s is not a placed door: look_around with type DOOR in the interior finds it.' % door)
         dbase = st.get('base') if door.startswith('+') else srv.GD.key(srv._base_of(door))
+        nbase = base or dbase
         p = st['p']
         h = p[5] + srv.door_front(dbase)
         arrive_in = [p[0] + 100 * math.sin(h), p[1] + 100 * math.cos(h), p[2], 0.0, 0.0, round(h % (2 * math.pi), 4)]
-        got = srv.door_pair({'a': door, 'cell': place, 'base': base or dbase, 'arrive': arrive_in,
-                             'p': [float(x), float(y), g['ground'], 0.0, 0.0, math.radians(float(rz or 0))]})
-    near = g.get('near') or []
-    houses = [n for n in near if n['d'] <= 300 and any(w in str(n['what']).lower() for w in BUILDINGISH)
-              and not any(w in str(n['what']).lower() for w in NOT_BUILDING)]
+        near_b = _buildings(srv, place, x, y)
+        by = near_b[0] if near_b and near_b[0][0] <= 300 else None
+        if rz is not None:
+            turn = math.radians(float(rz))
+        elif by:
+            wx, wy = by[2]
+            away = math.atan2(float(x) - wx, float(y) - wy) if (float(x), float(y)) != (wx, wy) else 0.0
+            turn = away - srv.door_front(nbase)            # (its front facing out from the wall)
+        else:
+            turn = 0.0
+        got = srv.door_pair({'a': door, 'cell': place, 'base': nbase, 'arrive': arrive_in,
+                             'p': [float(x), float(y), g['ground'], 0.0, 0.0, turn]})
     out = {'door': got['key'], 'in': place, 'at': [x, y, g['ground']], 'linked_to': door,
-           'near': [n['what'] for n in near[:6]]}
-    if not houses:
-        # (the nearest buildings in the cell, so the agent has somewhere to move it: run 3 read the warning, offered to
-        # move the door, and had nowhere to look)
-        with srv._lock:
-            things = srv.cell(place)['things']
-        nearest = []
-        for t in things:
-            what = str(t.get('base') or '')
-            low = what.lower()
-            if t.get('type') == 'STAT' and any(w in low for w in BUILDINGISH) and not any(w in low for w in NOT_BUILDING):
-                d = math.hypot(t['p'][0] - float(x), t['p'][1] - float(y))
-                nearest.append((d, what, t['p']))
-        nearest.sort()
-        out['buildings_near'] = [{'what': w, 'x': round(p_[0]), 'y': round(p_[1]), 'z': round(p_[2]), 'distance': round(d)}
-                                 for d, w, p_ in nearest[:4]]
+           'turned': round(math.degrees(turn) % 360), 'near': [n['what'] for n in (g.get('near') or [])[:6]]}
+    if by:
+        out['building'] = {'what': by[1], 'wall_distance': round(by[0])}
+        if by[0] > 80:
+            out['note'] = ('The door is %d from the wall of %s: move it closer (move_objects) so it sits against the '
+                           'wall.' % (by[0], by[1]))
+    else:
+        out['buildings_near'] = [{'what': w, 'wall_at': [round(q[0]), round(q[1])], 'distance': round(d)}
+                                 for d, w, q, _p in near_b[:4]]
         out['note'] = ('No building stands within 300 of this door, so it stands alone in the open. '
-                       + ('Move it (move_objects, with the door key) to just beside one of buildings_near, against its '
-                          'wall, at the ground height there (ground_at).' if nearest else
+                       + ('Move it (move_objects, with the door key) to a wall_at point of one of buildings_near, at '
+                          'the ground height there (ground_at); with no rz it turns its back to that wall.' if near_b else
                           'There are no buildings in this cell: place a house exterior by it, or choose a spot in a town.'))
     agent.shown = [got['key']]
     return out
@@ -1084,8 +1116,9 @@ TOOLS = [
      {'points': {'type': 'array', 'items': {'type': 'array', 'items': N}}, 'world': S, 'things': B}, ['points']),
     ('door_outside', 'Door to outside', WRITE,
      'Give an interior\'s door its other side outside: a door (the same kind, or base) placed on the ground at x, y in an '
-     'outdoor cell (place: a key from find_places), facing rz degrees, the two leading to each other. Best against a '
-     'building\'s wall: the answer says what stands near and warns when nothing does. Returns the new door\'s key.',
+     'outdoor cell (place: a key from find_places), the two leading to each other. Best against a building\'s wall: '
+     'with no rz the door turns its back to the nearest wall; the answer says how far that wall is, and when no '
+     'building is near it lists the nearest buildings\' walls to move it to. Returns the new door\'s key.',
      {'door': S, 'place': S, 'x': N, 'y': N, 'rz': N, 'base': S}, ['door', 'place', 'x', 'y']),
     ('flatten_ground', 'Level the ground', WRITE,
      'Level the ground outside round a point (x, y) for a yard, a house\'s footing or a terrace: inside the radius r '

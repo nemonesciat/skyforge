@@ -74,10 +74,17 @@ def replace(src, dst, seconds=10.0):
         time.sleep(0.15)
 
 
+import itertools
+_TMP_N = itertools.count()
+
+
 def write_text(path, text, encoding='utf-8', newline=None):
     """A file written whole or not at all: into a temp file beside it, then swapped in (`replace`: tried again while
     something holds the file). As MWWS's project.write_json."""
-    tmp = '%s.%d.tmp' % (path, os.getpid())
+    # (a temp name of its own for each write: two threads writing the same file at once had shared one, and the second
+    # found it already swapped in: FileNotFoundError, seen in the smoke check of test42, 5 Dec 2026)
+    import threading
+    tmp = '%s.%d.%d.%d.tmp' % (path, os.getpid(), threading.get_ident(), next(_TMP_N))
     with open(tmp, 'w', encoding=encoding, newline=newline) as f:
         f.write(text)
         f.flush()

@@ -297,6 +297,14 @@ def page_state():
 def page_state_set(body):
     """POST /api/pagestate {items: {key: value or None}}: the page's settings, kept (None: taken away)."""
     items = body.get('items') or {}
+    with _PAGE_LOCK:                    # (the page sends these outside the main lock, two at once now and then: one at a
+        return _page_state_set(items)   # time, or one write undid the other's)
+
+
+_PAGE_LOCK = threading.Lock()
+
+
+def _page_state_set(items):
     s = _settings()
     page = dict(s.get('page') or {})
     for k, v in items.items():

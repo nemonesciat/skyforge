@@ -456,3 +456,36 @@ def test_plugin_reopens_after_a_failed_save():
         assert isinstance(p, tes4.PluginFile)
     finally:
         g.plugins[0].close()
+
+
+def test_page_settings_saved_at_once_from_many_threads():
+    """The page's settings (/api/pagestate) arrive outside the main lock, sometimes two at once: each write had the same
+    temp file name, so the second found it gone (FileNotFoundError in test42's smoke check, 5 Dec 2026), and a write
+    could undo another's. 8 threads x 15 saves: none fails and every key is kept."""
+    import tempfile
+    import threading
+    import home
+    import server
+    d = tempfile.mkdtemp(prefix='skyforge-test-')
+    was = home.SETTINGS
+    home.SETTINGS = os.path.join(d, 'skyforge_settings.json')
+    errors = []
+
+    def work(t):
+        for i in range(15):
+            try:
+                server.page_state_set({'items': {'skyforge-t%d-%d' % (t, i): 'v'}})
+            except Exception as e:
+                errors.append(repr(e))
+    try:
+        ts = [threading.Thread(target=work, args=(t,)) for t in range(8)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        assert not errors, errors[:3]
+        kept = server.page_state()
+        assert len([k for k in kept if k.startswith('skyforge-t')]) == 120, len(kept)
+        assert not [f for f in os.listdir(d) if f.endswith('.tmp')], 'temp files left behind'
+    finally:
+        home.SETTINGS = was

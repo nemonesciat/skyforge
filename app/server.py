@@ -2039,6 +2039,11 @@ class Handler(BaseHTTPRequestHandler):
         except GONE:
             return              # (the page dropped the request: no answer, nothing to log)
         except Exception as e:
+            if _gone_key(e):
+                # (something since taken away (Undo, a recovery): the page's panel still showed it; answered "not
+                # found" in a line, not a stack of KeyError tracebacks in the log)
+                print('GET %s: %s is gone' % (u.path, e.args[0]), flush=True)
+                return self.send({'error': 'Not found: %s (taken away since)' % e.args[0], 'gone': True}, code=404)
             traceback.print_exc()
             code, msg = _error_answer(e)
             return self.send({'error': msg}, code=code)
@@ -2390,6 +2395,14 @@ def _finite(v):
     if isinstance(v, (list, tuple)):
         return [_finite(x) for x in v]
     return v
+
+
+_KEYLIKE = re.compile(r'^(\+[RC]?[0-9A-F]{6}|[^:]+\.(esm|esp|esl):[0-9A-F]{6})$', re.I)
+
+
+def _gone_key(e):
+    """A KeyError for a record or thing key: something the page still showed but that's gone (or not loaded)."""
+    return isinstance(e, KeyError) and len(e.args) == 1 and isinstance(e.args[0], str) and bool(_KEYLIKE.match(e.args[0]))
 
 
 def _error_answer(e):

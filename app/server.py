@@ -2335,6 +2335,14 @@ def _error_answer(e):
         return 500, 'Not found: %s' % (e.args[0] if e.args else '?')
     if isinstance(e, PermissionError):
         where = getattr(e, 'filename', None) or ''
+        # (who has it, when Windows can say: named instead of guessed)
+        try:
+            held = [h for h in hostos.file_holders(where) if h['pid'] != os.getpid()] if where and os.path.exists(where) else []
+        except Exception:
+            held = []
+        if held:
+            return 500, ('Windows wouldn\'t let Skyforge write "%s": %s has it open. Close it there and try again.'
+                         % (where, ', '.join(sorted({h['name'] or os.path.basename(h['exe']) for h in held}))))
         return 500, ('Windows wouldn\'t let Skyforge write %s. Something may be holding it (the game, xEdit, a mod '
                      'manager), it may be read-only, or Windows Security\'s "Controlled folder access" may be blocking '
                      'it (Windows Security > Virus & threat protection > Ransomware protection: allow Skyforge\'s '

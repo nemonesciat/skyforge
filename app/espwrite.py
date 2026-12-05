@@ -1467,7 +1467,7 @@ class Writer:
                     if self.loc and self.loc.pending:
                         self.loc.pending.drop()
                     os.remove(tmp)
-                    raise CantSave('%s is held open by another program (xEdit, Mod Organizer, an antivirus?): close it '
+                    raise CantSave('%s is held open by another program: close it '
                                    'and Save again. Nothing was changed.' % self.name)
                 time.sleep(0.2)
         strings_got = self.loc.commit() if self.loc else None

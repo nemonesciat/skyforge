@@ -221,6 +221,52 @@ def _http(method, route, query=None, body=None, timeout=900):
     return {'content_type': ctype, 'bytes': len(raw), 'note': 'Not text: Skyforge\'s window uses this to draw or play.'}
 
 
+# (a route that has a tool of its own: the tool knows the arguments; run 5 went round /api/room and /api/furnish for 20
+# steps, 5 Dec 2026, with furnish_room right there)
+ROUTE_TOOLS = {'/api/furnish': 'furnish_room', '/api/house': 'build_house', '/api/house/plan': 'build_house',
+               '/api/dungeon': 'build_dungeon', '/api/dungeon/plan': 'build_dungeon', '/api/doors/pair': 'door_outside',
+               '/api/doors/link': 'link_doors', '/api/place': 'place_objects', '/api/edit': 'move_objects',
+               '/api/newplace': 'new_interior', '/api/navmesh/generate': 'generate_navmesh', '/api/record/edit': 'edit_record',
+               '/api/flow': 'set_quest_flow', '/api/voice': 'voice_line', '/api/model/import': 'import_model',
+               '/api/refprops': 'set_thing_properties', '/api/vmad': 'set_attached_scripts'}
+
+
+def _route_fields(agent, route):
+    """The body fields a route's code reads: (needed, optional), from body['x'] and body.get('x')."""
+    import inspect
+    srcs = []
+    for _meth, m, n in _route_index(agent.srv).get(route, []):
+        f = _function(agent.srv, m, n)
+        if f:
+            try:
+                srcs.append(inspect.getsource(f))
+            except (TypeError, OSError):
+                pass
+    srcs += _snippet(route)
+    # (a handler that hands the body on, rooms.room_set(..., body, ...): that function's code too, one call deep)
+    import importlib
+    for src in list(srcs):
+        for mod, fn in re.findall(r"\b([A-Za-z_]\w*)\.([A-Za-z_]\w*)\([^)]*\bbody\b", src):
+            try:
+                owner = agent.srv if mod == 'S' else importlib.import_module(mod)
+                srcs.append(inspect.getsource(getattr(owner, fn)))
+            except (ImportError, AttributeError, TypeError, OSError):
+                pass
+    text = chr(10).join(srcs)
+    need = set(re.findall(r"body\[['\"](\w+)['\"]\]", text))
+    opt = set(re.findall(r"body\.get\(['\"](\w+)['\"]", text))
+    # (and the {field, other?: ...} a docstring gives, as Skyforge's functions write their bodies: ? = optional)
+    for doc in re.findall(r'"""([\s\S]*?)"""', text):
+        m = re.search(r'\{([^{}]*)\}', doc)
+        if not m:
+            continue
+        for part in re.sub(r'\[[^\]]*\]|\([^)]*\)', '', m.group(1)).split(','):
+            w = re.match(r'\s*([A-Za-z_]\w*)(\?)?', part)
+            if w:
+                (opt if w.group(2) else need).add(w.group(1))
+    return sorted(need), sorted(opt - need)
+
+
 def x_skyforge_api(agent, route, method='GET', query=None, body=None):
     method = (method or 'GET').upper()
     route = '/' + route.lstrip('/') if not route.startswith('/api/') else route
@@ -233,7 +279,24 @@ def x_skyforge_api(agent, route, method='GET', query=None, body=None):
         raise ValueError('%s %s isn\'t for agents: it saves, starts the game, changes the user\'s settings or files outside '
                          'the plugin, or takes back their own work. Ask the user to do it (ask_user_to_save for Save).'
                          % (method, route))
-    return _fit(_http(method, route, query, body), route)
+    tool = ROUTE_TOOLS.get(route)
+    try:
+        got = _http(method, route, query, body)
+    except ValueError as e:
+        msg = str(e)
+        m = re.match(r"^Not found: '?([A-Za-z_]\w*)'?$", msg)
+        if m:                               # (a field the route reads wasn't given: say so, with the fields it reads)
+            need, opt = _route_fields(agent, route)
+            msg = ('%s needs "%s" in its %s, which was not given.%s%s' % (
+                route, m.group(1), 'body' if method == 'POST' else 'query',
+                (' Needed: %s.' % ', '.join(need)) if need else '', (' Optional: %s.' % ', '.join(opt)) if opt else ''))
+        if tool:
+            msg += ' This route has a tool of its own: use %s instead.' % tool
+        raise ValueError(msg)
+    got = _fit(got, route)
+    if tool and isinstance(got, dict):
+        got.setdefault('note', 'Next time use the %s tool: it does this with plain arguments.' % tool)
+    return got
 
 
 REPLY_MOST = 24000          # (characters of JSON an answer may be: a land preview's ~12 MB dropped the agent's link;

@@ -741,6 +741,7 @@ def handle(srv, msg, session):
                            'refs': list(agent.shown)[:60], 'changed': True})
                     said = label
             ok = True
+            agent.__dict__.setdefault('fails', {}).pop(tool + ('|' + str(args.get('route')) if tool == 'skyforge_api' else ''), None)
             out = bounded(out, tool)
             return _result(mid, {'content': [{'type': 'text', 'text': json.dumps(out, ensure_ascii=False, indent=1,
                                                                                   default=str)}], 'isError': False})
@@ -751,6 +752,16 @@ def handle(srv, msg, session):
                 text = 'Not found: %s' % e
             else:
                 text = str(e) or e.__class__.__name__
+            # (the same tool failing again and again: run 5 called two routes 20 times, 5 Dec 2026, and used up its
+            # working memory; from the third failure in a row of one tool (one route), a stop sign)
+            what = tool + ('|' + str(args.get('route')) if tool == 'skyforge_api' else '')
+            fails = agent.__dict__.setdefault('fails', {})
+            fails[what] = fails.get(what, 0) + 1
+            if fails[what] >= 3:
+                text += ('  STOP: %s has failed %d times in a row. Do not try it again with other arguments: use a '
+                         'dedicated tool instead (the tool list; skyforge_api_routes says which route a tool covers), '
+                         'or tell_user what you could not do and move on to the rest of the task.' % (
+                             tool if tool != 'skyforge_api' else args.get('route'), fails[what]))
             said = text
             return _result(mid, {'content': [{'type': 'text', 'text': text}], 'isError': True})
         finally:

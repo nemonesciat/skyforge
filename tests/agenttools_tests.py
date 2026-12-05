@@ -204,3 +204,30 @@ def test_agent_dungeon_waits_for_its_own_layout():
         agenttools._http, agenttools.time.sleep = keep
     made = [b for m, r, b in calls if m == 'POST' and r == '/api/dungeon']
     assert made and made[0]['job'] == 4, calls
+
+
+def test_agent_routes_say_what_they_need_and_when_to_stop():
+    """Run 5 (5 Dec 2026) called /api/room and /api/furnish twenty times, each answered "Not found: key", until its
+    working memory ran out: a missing field is named with the fields the route reads, a route with a tool of its own
+    names the tool, and the third failure in a row of one route says stop."""
+    import threading
+    import agenttools
+    import server
+    srv_, g, out, call, sid = _agent_setup()
+    httpd = server.Server(('127.0.0.1', 0), server.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    agenttools.PORT['port'] = httpd.server_address[1]
+    try:
+        err, text = call('skyforge_api', route='/api/furnish', method='POST', body={'cell': 'nowhere'})
+        assert err and 'furnish_room' in text, text
+        texts = []
+        for _n in range(3):
+            err, text = call('skyforge_api', route='/api/room', method='POST', body={'cell': '+C000800'})
+            assert err, text
+            texts.append(text)
+        assert 'needs "key"' in texts[0] and 'Not found' not in texts[0], texts[0]
+        assert 'STOP' not in texts[1] and 'STOP' in texts[2], texts
+        need, _opt = agenttools._route_fields(agenttools.Agent if False else type('A', (), {'srv': server})(), '/api/room')
+        assert 'key' in need, need
+    finally:
+        httpd.shutdown()

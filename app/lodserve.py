@@ -75,6 +75,26 @@ def _cell_xy(gd, key):
     return w, xy
 
 
+def saved_ground(gd, active, world):
+    """{(x, y): land as land.decode gives it (with 'hide')} for the cells of a game world whose LAND the active file
+    has (the winning one, since the active file loads last)."""
+    import land
+    import outside
+    name = (active or '').lower()
+    act = next((i for i, n in enumerate(gd.names) if n.lower() == name), None) if name else None
+    if act is None:
+        return {}
+    out = {}
+    for c, entry in gd.land.items():
+        if entry[0] != act or gd.ext_cells.get(c) != world:
+            continue
+        xy = gd.cell_grid(c)
+        if xy is None:
+            continue
+        out[tuple(xy)] = dict(land.decode(gd, entry, {}), hide=outside.hidden_quarters(gd, c))
+    return out
+
+
 def plan(srv, wkey):
     """What Generate LOD would do for a world (read under the server's lock): the job's inputs, or {'error'}."""
     gd, ed = srv.GD, srv.ED
@@ -123,6 +143,9 @@ def plan(srv, wkey):
             borrowed[tuple(xy)] = json.loads(json.dumps(e))
     for xy, e in borrowed.items():
         edited.setdefault(xy, e)
+    # and the ground the active file itself carries (saved): after a Save the edits are empty, and the island or
+    # mountain made before it would otherwise never get distant land (found by a coding agent, 4 Dec 2026)
+    edited.update({xy: e for xy, e in saved_ground(gd, srv.ACTIVE, world).items() if xy not in edited})
     return {'own': False, 'world': wkey, 'edid': edid, 'name': gd.name(world) or edid, 'cells': sorted(edited),
             'edited': edited, 'sw': st['sw'], 'stride': st['stride'], 'levels': st['levels'], 'folder': folder, 'why': why,
             'trees': tree_plan(srv, world, edid, st['sw']),

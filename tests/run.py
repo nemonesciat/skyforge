@@ -4747,6 +4747,33 @@ def test_lod_changed_game_cell():
     assert abs(z - raised['h'][16 * 33 + 16]) < 1, z
 
 
+def test_lod_counts_saved_ground():
+    """Generate LOD over a game world counts the ground the active file has saved, not only unsaved edits (a coding
+    agent's island got 0 cells after Save, 4 Dec 2026). Stand-in: a DLC as the active file, its winning Tamriel LAND."""
+    import tempfile
+    import edits
+    import lodserve
+    import outside
+    g = game()
+    tam = next(w for w in g.worlds() if g.edid(w) == 'Tamriel')
+    for name in ('Dragonborn.esm', 'Dawnguard.esm', 'Update.esm'):
+        i = next((n for n, p in enumerate(g.names) if p.lower() == name.lower()), None)
+        mine = [c for c, e in g.land.items() if e[0] == i and g.ext_cells.get(c) == tam]
+        if mine:
+            break
+    assert mine, 'no DLC wins any Tamriel LAND to stand in for a saved plugin'
+    got = lodserve.saved_ground(g, name, tam)
+    assert len(got) == len(mine)
+    c = mine[0]
+    xy = tuple(g.cell_grid(c))
+    assert got[xy]['h'] == outside.land_of(g, tam, *xy)['h']
+    assert lodserve.saved_ground(g, 'NotLoaded.esp', tam) == {}
+    srv = _lod_srv(g, edits.Edits(), tempfile.mkdtemp(prefix='skyforge-test-'))
+    srv.ACTIVE = name
+    p = lodserve.plan(srv, g.key(tam))
+    assert xy in p['cells'] and len(p['cells']) == len(mine), len(p['cells'])
+
+
 def _keyed():
     """(to_key, to_fid) that turn form IDs into stand-in keys and back, for laying fields back as they were."""
     back = {}

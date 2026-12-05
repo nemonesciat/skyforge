@@ -12,6 +12,7 @@
 [*][b]Record windows:[/b] explosions' vertical offset, flags and sound level; projectiles' decal and collision layer; texture sets' flags and decal data; water's noise textures and surface movement.
 [*][b]Help:[/b] three new guides, every guide brought up to date, and how to use a model on your own PC as a coding agent.
 [*][b]Scatter[/b] goes down to a brush of 8.
+[*][b]Scatter inside:[/b] interiors have no ground in Skyrim (their floors are meshes), so inside the Ground card keeps Scatter, on the room's floor pieces; What lies here fills the list with what lies on the floors of the game's interiors built of the same pieces.
 [*][b]Find and replace:[/b] Ctrl+F opens Find Text with the selected text searched; Replace... (Ctrl+H) changes text in names, descriptions, book text, what the player says and more.
 [*][b]Where a line sits:[/b] a response's Record panel shows its quest > branch > topic, and the dialogue view opens on it.
 [/list]

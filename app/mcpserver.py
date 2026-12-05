@@ -94,10 +94,12 @@ def status(port):
     st = settings()
     now = time.time()
     with STATE['lock']:
-        clients = [{'name': n, 'last': round(now - c['last']), 'calls': c['calls'], 'last_tool': c.get('tool')}
+        clients = [{'name': n, 'last': round(now - c['last']), 'calls': c['calls'], 'last_tool': c.get('tool'),
+                    'last_title': _title(c['tool']) if c.get('tool') else None,
+                    'tools': c.get('tools'), 'bridge': bool(c.get('bridge'))}
                    for n, c in sorted(STATE['clients'].items(), key=lambda kv: -kv[1]['last'])]
     return {'on': st['on'], 'address': address(port), 'clients': clients[:6], 'claude': claude_code(address(port)),
-            'stdio': stdio_line()}
+            'stdio': stdio_line(), 'tools': len(TOOLS)}
 
 
 def address(port):
@@ -450,6 +452,8 @@ def handle(srv, msg, session):
         sid = session or uuid.uuid4().hex
         with STATE['lock']:
             STATE['sessions'][sid] = {'agent': Agent(srv, name), 'name': name}
+            c = STATE['clients'].setdefault(name, {'calls': 0, 'last': 0})
+            c['last'] = time.time()
         return _result(mid, {'protocolVersion': want if want in PROTOCOLS else PROTOCOLS[0],
                              'capabilities': {'tools': {'listChanged': False}},
                              'serverInfo': {'name': SERVER_NAME, 'title': 'Skyforge', 'version': srv.VERSION},
@@ -457,6 +461,11 @@ def handle(srv, msg, session):
     if method == 'ping':
         return _result(mid, {})
     if method == 'tools/list':
+        # (which agent has which list, for Edit > Coding agents: the owner, 4 Dec 2026, after a session that "was
+        # connected" had only an older Skyforge's tools. The stdio bridge asks with id 'bridge-tools'.)
+        with STATE['lock']:
+            c = STATE['clients'].setdefault(sess['name'] if sess else 'agent', {'calls': 0, 'last': 0})
+            c.update(last=time.time(), tools=len(TOOLS), bridge=mid == 'bridge-tools')
         return _result(mid, {'tools': TOOLS})
     if method in ('prompts/list',):
         return _result(mid, {'prompts': []})

@@ -4,38 +4,67 @@
 // name; this window goes to the place it works in and selects what it placed or moved, with a line saying what it did.
 const AG = {n: null, busy: null};
 
+// The dialog says only what's true (the owner, 4 Dec 2026: it said "Claude Code is connected" on a button while no
+// Claude Code session had the tools): whether Claude Code is SET UP to reach this Skyforge, and which agents are
+// actually talking to it now with how many of its tools. Address, command and key are folded away under Other agents.
+function agAgo(s){ return s < 5 ? 'just now' : s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; }
+
 async function agentsDialog(){
   let st = await get('/api/mcp');
   const box = document.createElement('div');
   box.className = 'ag';
+  let open = false;                                   // (Other agents unfolded: kept across redraws)
   const draw = () => {
-    const cc = st.claude || {};
+    const cc = st.claude || {}, n = st.tools || 0;
+    let claude;
+    if (!cc.here) claude = `<div class="ag-state"><span class="ag-dot off"></span><div><b>Claude Code isn't on this PC</b><div class="ag-sub">Other agents: see Other agents below.</div></div></div>`;
+    else if (cc.connected === 'yes') claude = `<div class="ag-state"><span class="ag-dot ok"></span><div><b>Claude Code is set up</b><div class="ag-sub">Every Claude Code session started from now on has Skyforge's ${n} tools. Sessions that were already open don't: start a new one.</div></div><button id="ag-cc" class="ag-act">Set up again</button></div>`;
+    else if (cc.connected === 'old') claude = `<div class="ag-state"><span class="ag-dot warn"></span><div><b>Claude Code is set up for an older Skyforge</b><div class="ag-sub">Its sessions get old tools or none. Set it up again, then start a new session.</div></div><button id="ag-cc" class="ag-act primary">Set up again</button></div>`;
+    else claude = `<div class="ag-state"><span class="ag-dot off"></span><div><b>Claude Code isn't set up</b><div class="ag-sub">One click gives Claude Code Skyforge's ${n} tools, in every folder. Then start a new Claude Code session.</div></div><button id="ag-cc" class="ag-act primary">Set up Claude Code</button></div>`;
+    const rows = (st.clients || []).map(c => {
+      const tools = c.tools == null ? `<span class="ag-warn">its tool list is from before Skyforge started: if a tool is missing, start a new session</span>`
+        : c.tools < n ? `<span class="ag-warn">has an older list (${c.tools} of ${n} tools): start a new session</span>`
+        : `<span class="ag-good">all ${n} tools</span>`;
+      const did = c.last_title ? esc(c.last_title) + ', ' : '';
+      return `<div class="ag-agent"><span class="ag-dot ${c.tools != null && c.tools >= n ? 'ok' : 'warn'}"></span><div><b>${esc(c.name)}</b> · ${tools}<div class="ag-sub">${c.calls ? did + c.calls + (c.calls === 1 ? ' call' : ' calls') + ' · ' : ''}last heard ${agAgo(c.last)}</div></div></div>`;
+    }).join('');
     box.innerHTML = `<label class="ag-on"><input type="checkbox" id="ag-on" ${st.on ? 'checked' : ''}> Let coding agents connect</label>` +
-      (st.on ? `<div class="ag-lab">Address (for agents that connect by address)</div>` +
+      (!st.on ? `<div class="ag-sub">Off: no agent can reach Skyforge.</div>` :
+        `<div class="ag-h">Claude Code</div>${claude}` +
+        `<div class="ag-h">Agents talking to Skyforge</div>` +
+        (rows || `<div class="ag-sub">None since Skyforge started. An agent shows here the moment it connects.</div>`) +
+        `<details class="ag-more" ${open ? 'open' : ''}><summary>Other agents</summary>` +
+        `<div class="ag-lab">Address (agents that connect by address)</div>` +
         `<div class="ag-row"><input readonly id="ag-addr" value="${esc(st.address)}"><button id="ag-copy">Copy</button><button id="ag-key" title="A new key: the old address stops working">New key</button></div>` +
-        `<div class="ag-lab">Command (for agents that start a program)</div>` +
-        `<div class="ag-row"><input readonly id="ag-cmd" value="${esc(st.stdio)}"><button id="ag-copy2">Copy</button></div>` +
-        `<div class="ag-row"><button id="ag-cc" ${cc.here ? '' : 'disabled'}>${cc.connected === 'yes' ? 'Claude Code is connected' : cc.connected === 'old' ? 'Update Claude Code' : 'Connect Claude Code'}</button>` +
-        `<span class="ag-seen">${cc.here ? (cc.connected === 'old' ? 'Claude Code has an earlier address' : '') : 'Claude Code isn\'t on this PC'}</span></div>` +
-        (st.clients.length ? `<div class="ag-lab">Seen</div>` + st.clients.map(c => `<div class="ag-seen"><b>${esc(c.name)}</b> · ${c.calls} calls · ${c.last}s ago${c.last_tool ? ' · ' + esc(c.last_tool) : ''}</div>`).join('') : '')
-        : '') +
-      `<p class="note">Agents work in your unsaved edits, each step one Undo marked 🤖; you Save. They never start the game or use your screen.</p>`;
+        `<div class="ag-lab">Command (agents that start a program)</div>` +
+        `<div class="ag-row"><input readonly id="ag-cmd" value="${esc(st.stdio)}"><button id="ag-copy2">Copy</button></div></details>`) +
+      `<p class="note">Agents work in your unsaved edits, one Undo a step, marked 🤖. They never save, start the game or use your screen.</p>`;
     box.querySelector('#ag-on').onchange = async e => { st = await post('/api/mcp', {on: e.target.checked}); draw(); };
     if (!st.on) return;
+    const more = box.querySelector('.ag-more');
+    more.ontoggle = () => { open = more.open; };
     box.querySelector('#ag-copy').onclick = () => copyText(st.address, 'the address');
     box.querySelector('#ag-copy2').onclick = () => copyText(st.stdio, 'the command');
     box.querySelector('#ag-key').onclick = async () => {
       if (!(await ask('A new key?', 'Agents using the old address stop working until they get the new one.', 'New key'))) return;
       st = await post('/api/mcp/newkey', {}); draw();
     };
-    box.querySelector('#ag-cc').onclick = async () => {
-      const r = await busy('Connecting Claude Code', () => post('/api/mcp/claude', {}));
+    const setup = box.querySelector('#ag-cc');
+    if (setup) setup.onclick = async () => {
+      const r = await busy('Setting up Claude Code', () => post('/api/mcp/claude', {}));
       if (r.error) return fail(r.error);
-      st = r; draw(); toast('Claude Code can use Skyforge now: start a new Claude Code session', 'ok', 6000);
+      st = r; draw(); toast('Claude Code is set up: start a new Claude Code session to use Skyforge', 'ok', 6000);
     };
   };
   draw();
-  await dialog({title: 'Coding agents', body: box, width: 600, buttons: [['Done', true, true]]});
+  // (who's talking to Skyforge, kept current while the dialog is open)
+  const tick = setInterval(async () => {
+    if (!box.isConnected) return clearInterval(tick);
+    if (box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox') return;
+    try { const r = await get('/api/mcp'); if (JSON.stringify(r) !== JSON.stringify(st)){ st = r; draw(); } } catch (e) {}
+  }, 3000);
+  try { await dialog({title: 'Coding agents', body: box, width: 600, buttons: [['Done', true, true]]}); }
+  finally { clearInterval(tick); }
 }
 
 // the window follows what agents do

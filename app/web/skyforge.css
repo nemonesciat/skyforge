@@ -821,6 +821,19 @@ table.ver td.win{font-weight:600}
 .ag .ag-on{display:flex;gap:8px;align-items:center;font-weight:500;margin-bottom:8px}
 .ag .ag-seen{font-size:12px;color:var(--muted);margin:2px 0}
 .ag .ag-seen b{color:var(--text);font-weight:500}
+.ag .ag-h{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:14px 0 6px}
+.ag .ag-state,.ag .ag-agent{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r);margin-bottom:6px}
+.ag .ag-state>div,.ag .ag-agent>div{flex:1;min-width:0}
+.ag .ag-state b,.ag .ag-agent b{color:var(--text);font-weight:500}
+.ag .ag-sub{font-size:12px;color:var(--muted);margin-top:2px}
+.ag .ag-act{flex:none;align-self:center}
+.ag .ag-dot{flex:none;width:9px;height:9px;border-radius:50%;margin-top:5px;background:var(--muted)}
+.ag .ag-dot.ok{background:var(--ok)}
+.ag .ag-dot.warn{background:var(--warn)}
+.ag .ag-good{color:var(--ok)}
+.ag .ag-warn{color:var(--warn)}
+.ag .ag-more{margin-top:12px}
+.ag .ag-more summary{cursor:pointer;color:var(--muted);font-size:12px}
 /* the Story Manager panel (storymanager.js): one row a node, indented by depth; quests under their quest node */
 .sm{overflow:auto;height:100%;padding:4px 0}
 .sm-r{display:flex;align-items:center;gap:6px;min-height:24px;padding-right:6px;font-size:12.5px;white-space:nowrap}

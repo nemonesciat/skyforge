@@ -33,14 +33,15 @@ The user watches in Skyforge's window: it opens the place you work in and select
 The user follows you in Skyforge's Agent activity panel, which lists every call you make: before each part of the \
 work, tell_user in a sentence what you're about to do, and tell them when something didn't work.
 
-Start with skyforge_status. Places: find_places, then open_place before look_around, place_objects, move_objects or \
-delete_objects. Positions are game units (a person is about 128 tall); X east, Y north, Z up; an exterior cell is \
+Start with skyforge_status. Places: find_places, then open_place before look_around, move_objects or delete_objects; \
+place_objects always names its place (interiors and the outside world have their own coordinates). Positions are game units (a person is about 128 tall); X east, Y north, Z up; an exterior cell is \
 4096 square; interiors have their own coordinates. Rotations are in degrees (rz turns clockwise seen from above). \
 Records: search_records and get_record to find and read (record keys look like 'Skyrim.esm:01A26F'); new_record \
 copies an existing one under a new editor ID (prefix it with something short of the plugin's own); edit_record \
 changes fields by the paths get_record shows. A new record's key starts with '+R' until the user saves.
 
-Doors: link_doors makes two placed doors lead to each other. new_interior makes an EMPTY interior (no walls): for a \
+Doors: link_doors makes two placed doors lead to each other; door_outside gives an interior's door a matching door \
+outside, on the ground at a spot you choose (best against a building's wall). new_interior makes an EMPTY interior (no walls): for a \
 house use build_house, for a cave or tomb build_dungeon, then furnish_room. \
 generate_navmesh makes a navmesh for a place of the plugin's own (outside: the 3 x 3 cells round a cell).
 
@@ -173,11 +174,13 @@ TOOLS = [
           {'key': S, 'set': {'type': 'object'},
            'full': dict(B, description='Answer with the whole record (big); otherwise only the fields changed.')},
           ['key', 'set']),
-    _tool('place_objects', 'Place objects', WRITE, 'Place things in the open place: base record keys with a position '
-          '(z is required: look_around shows floor heights), rotation in degrees and scale. Returns their keys.',
+    _tool('place_objects', 'Place objects', WRITE, 'Place things in a place: base record keys with a position '
+          '(z is required: look_around shows floor heights), rotation in degrees and scale. place is required: the '
+          'interior or outdoor cell to put them in (interiors and the outside world have separate coordinates, so a '
+          'spot in a house put outside lands somewhere in the world). Returns their keys and the place they went in.',
           {'place': PLACE, 'items': {'type': 'array', 'items': {'type': 'object', 'properties': {
               'base': S, 'x': N, 'y': N, 'z': N, 'rx': N, 'ry': N, 'rz': N, 'scale': N},
-              'required': ['base', 'x', 'y', 'z'], 'additionalProperties': False}}}, ['items']),
+              'required': ['base', 'x', 'y', 'z'], 'additionalProperties': False}}}, ['place', 'items']),
     _tool('move_objects', 'Move objects', WRITE, 'Move, turn or rescale placed things ([{ref, x, y, z, rx, ry, rz, '
           'scale}], each value optional: what is left out stays).',
           {'moves': {'type': 'array', 'items': {'type': 'object', 'properties': dict(SPOT['properties'], ref=S),
@@ -422,7 +425,11 @@ class Agent:
             {'base': it['base'], 'p': [float(it['x']), float(it['y']), float(it['z']), _deg(it.get('rx')), _deg(it.get('ry')),
                                        _deg(it.get('rz'))], 's': float(it.get('scale') or 1)} for it in items]})
         self.shown = got.get('keys', [])
-        return {'placed': got.get('keys', []), 'unsaved': got.get('edits')}
+        # (said where they went: a local model placed a chest "by the table" into the outdoor cell it had opened last
+        # and reported it inside the house, 5 Dec 2026)
+        info = self.srv.cell(place)
+        return {'placed': got.get('keys', []), 'in': {'place': place, 'name': info.get('name') or info.get('edid') or place},
+                'unsaved': got.get('edits')}
 
     def x_move_objects(self, moves):
         s = self.srv

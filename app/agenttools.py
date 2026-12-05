@@ -787,6 +787,51 @@ def x_ground_at(agent, points, world=None, things=False):
     return {'world': world, 'points': out}
 
 
+# (buildings by their editor IDs, measured on Riverwood: Farmhouse02, FarmInn01, FarmLumbermill01, FarmhouseSmith01;
+# not fences, walls, walkways or tables that share a word: StonewallEndR01Ivy, Farmhouse02Walkway, ExteriorWoodenTable01)
+BUILDINGISH = ('house', 'hall', 'shack', 'tower', 'inn0', 'inn1', 'store', 'shop', 'barn', 'mill', 'smith', 'cabin',
+               'hut0', 'stable', 'temple', 'keep', 'castle', 'tent', 'longhouse', 'manor', 'tavern', 'cottage')
+NOT_BUILDING = ('walkway', 'table', 'fence', 'stonewall', 'rail', 'sign', 'stairs', 'step', 'debris', 'rubble')
+
+
+def x_door_outside(agent, door, place, x, y, rz=0, base=None):
+    """An interior's door given its other side outside: a door placed on the ground at (x, y) in the outdoor cell, the
+    two leading to each other (a local model needed three tries through the raw route, 5 Dec 2026, and stood the door
+    in an empty field: what stands near the spot is said, and a door with no building by it is warned about)."""
+    import math
+    srv = agent.srv
+    with srv._lock:
+        was = agent.cell
+        agent.cell = place
+        try:
+            g = x_ground_at(agent, [[x, y]], things=True)['points'][0]
+        finally:
+            agent.cell = was
+        if g.get('ground') is None:
+            raise ValueError('There is no ground at %s, %s in %s: give an outdoor cell (find_places) and a point in it.'
+                             % (x, y, place))
+        st = srv.ED.get(door) or (srv._game_state(door) if not door.startswith('+') else None)
+        if st is None:
+            raise ValueError('%s isn\'t a placed door: look_around with type DOOR in the interior finds it.' % door)
+        dbase = st.get('base') if door.startswith('+') else srv.GD.key(srv._base_of(door))
+        p = st['p']
+        h = p[5] + srv.door_front(dbase)
+        arrive_in = [p[0] + 100 * math.sin(h), p[1] + 100 * math.cos(h), p[2], 0.0, 0.0, round(h % (2 * math.pi), 4)]
+        got = srv.door_pair({'a': door, 'cell': place, 'base': base or dbase, 'arrive': arrive_in,
+                             'p': [float(x), float(y), g['ground'], 0.0, 0.0, math.radians(float(rz or 0))]})
+    near = g.get('near') or []
+    houses = [n for n in near if n['d'] <= 300 and any(w in str(n['what']).lower() for w in BUILDINGISH)
+              and not any(w in str(n['what']).lower() for w in NOT_BUILDING)]
+    out = {'door': got['key'], 'in': place, 'at': [x, y, g['ground']], 'linked_to': door,
+           'near': [n['what'] for n in near[:6]]}
+    if not houses:
+        out['note'] = ('No building stands within 300 of this door, so it stands alone in the open. Put it against a '
+                       'house wall (move_objects; ground_at with things: true lists what stands near a point), or '
+                       'place a house exterior there.')
+    agent.shown = [got['key']]
+    return out
+
+
 def x_flatten_ground(agent, x, y, r, level=None, edge=0.4, world=None):
     """The ground made level round a point outside (a yard, a house's footing, a terrace), the rim blended back into
     the ground round it; things standing on the ground there go up and down with it. One Undo."""
@@ -986,6 +1031,11 @@ TOOLS = [
      'things: true also lists what stands within 400 of each point (roads, triggers and markers first), so land shapes '
      'and houses keep off roads. points: [[x, y], ...] (up to 200); world: a worldspace key, default the open one.',
      {'points': {'type': 'array', 'items': {'type': 'array', 'items': N}}, 'world': S, 'things': B}, ['points']),
+    ('door_outside', 'Door to outside', WRITE,
+     'Give an interior\'s door its other side outside: a door (the same kind, or base) placed on the ground at x, y in an '
+     'outdoor cell (place: a key from find_places), facing rz degrees, the two leading to each other. Best against a '
+     'building\'s wall: the answer says what stands near and warns when nothing does. Returns the new door\'s key.',
+     {'door': S, 'place': S, 'x': N, 'y': N, 'rz': N, 'base': S}, ['door', 'place', 'x', 'y']),
     ('flatten_ground', 'Level the ground', WRITE,
      'Level the ground outside round a point (x, y) for a yard, a house\'s footing or a terrace: inside the radius r '
      'it becomes level (default: the height at the point), the outer edge share (0.4) blends into the ground round '

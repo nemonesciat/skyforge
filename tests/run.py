@@ -3343,6 +3343,22 @@ def test_agent_tools_steer_small_models():
     assert 'FURN' in stat.get('note', ''), stat
     room = call('new_interior', name='Agent Room')
     assert 'build_house' in room['note']
+    # (an interior's door given its other side outside: on the ground, linked both ways; alone in a field, warned)
+    inside = call('place_objects', place=room['key'], items=[{'base': 'Skyrim.esm:037E41', 'x': 0, 'y': 0, 'z': 0}])
+    assert inside['in']['place'] == room['key']
+    out = call('door_outside', door=inside['placed'][0], place='Skyrim.esm:009732', x=21800, y=-47000)
+    assert out['door'] and abs(out['at'][2] - (-86)) < 40, out
+    assert server.ED.new[out['door']]['tel']['door'] == inside['placed'][0]
+    assert server.ED.new[inside['placed'][0]]['tel']['door'] == out['door']
+    assert 'stands alone' in out.get('note', ''), out
+    stats = server.cell('Skyrim.esm:009732')['things']          # (straight from Skyforge: the agent's answer is cut)
+    house = next(t for t in stats if t.get('base') == 'Farmhouse04')
+    fence = next(t for t in stats if str(t.get('base')).startswith('Stonewall'))
+    house, fence = {'x': house['p'][0], 'y': house['p'][1]}, {'x': fence['p'][0], 'y': fence['p'][1]}
+    by_house = call('door_outside', door=inside['placed'][0], place='Skyrim.esm:009732', x=house['x'] + 120, y=house['y'])
+    assert 'note' not in by_house, by_house
+    by_fence = call('door_outside', door=inside['placed'][0], place='Skyrim.esm:009732', x=fence['x'] + 100, y=fence['y'])
+    assert 'stands alone' in by_fence.get('note', ''), by_fence
     desc = {t['name']: t['description'] for t in mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}, sid)['result']['tools']}
     assert 'EMPTY' in desc['new_interior'] and 'FURN' in desc['search_records']
 
@@ -3364,7 +3380,8 @@ def test_agent_answers_help_small_models():
     res = mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
                                  'params': {'name': 'place_objects', 'arguments': {'itemz': []}}}, sid)['result']
     text = res['content'][0]['text']
-    assert res['isError'] and 'Missing: items' in text and 'itemz' in text and 'A correct call: place_objects(items:' in text, text
+    assert res['isError'] and 'Missing: place, items' in text and 'itemz' in text, text
+    assert 'A correct call: place_objects(place: "...", items: [...])' in text, text
     src = chr(10).join(['Scriptname T extends ObjectReference', 'Event OnInit()', '    Debug.Notification("hi")',
                         '    x = 3', 'EndEvent'])
     msg = mcpserver.script_errors('T', src, [{'file': 'T.psc', 'line': 4, 'col': 4, 'text': 'variable x is undefined'}], '')
@@ -3408,12 +3425,14 @@ def test_mcp_agent():
         return res['isError'], res['content'][0]['text']
     err, text = call('new_interior', name='Agent Room')
     assert not err, text
-    err, text = call('place_objects', items=[{'base': 'Skyrim.esm:0132FD', 'x': 0, 'y': 0, 'z': 0, 'rz': 90}])
+    room = json.loads(text)['key']
+    err, text = call('place_objects', place=room, items=[{'base': 'Skyrim.esm:0132FD', 'x': 0, 'y': 0, 'z': 0, 'rz': 90}])
     assert not err and json.loads(text)['placed'], text
+    assert json.loads(text)['in'] == {'place': room, 'name': 'Agent Room'}, text
     assert server.ED.undo[-1][0] == mcpserver.MARK + 'tester: Place'
     k = json.loads(text)['placed'][0]
     assert abs(server.ED.new[k]['p'][5] - math.pi / 2) < 1e-4
-    err, text = call('place_objects', items=[{'base': 'Skyrim.esm:FFFFFF', 'x': 0, 'y': 0, 'z': 0}])
+    err, text = call('place_objects', place=room, items=[{'base': 'Skyrim.esm:FFFFFF', 'x': 0, 'y': 0, 'z': 0}])
     assert err                                           # (a refusal: an error result, nothing changed)
     server.ED.apply('The user\'s own', {'@Skyrim.esm:0165A8': {'edid': 'X', 'name': 'X'}})
     err, text = call('undo_last_change')

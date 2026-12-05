@@ -63,17 +63,17 @@ Check: File Explorer › Documents › right-click › Properties: does the loca
 
 ## New in this build: please try
 
-1. **Distant land no longer crashes the game**: outside, raise or paint some ground (or make land with the Land card),
-   Save, **World › Generate LOD**, then Play there: does the game load, and does the land show from far off? If you
-   made LOD with an earlier build, generate it again first.
-2. **Land past the map's edge**: make land out at sea beyond the world's edge with the Land card; when it says cells
-   are out of bounds, click **Let the player go there**, Save, Play: can you walk on it and swim to and from it?
-3. **A big dungeon's navmesh**: New dungeon (large), then NavMesh › Generate navmesh: does it make one (several
-   pieces), and do followers walk through the whole dungeon in the game?
-4. **Painted ground on open sea floor** (Land card or Ground › Paint out at sea, then raise it): Save, Play: does it
-   show your textures, not grey dirt?
-5. **Scatter** with a brush of 8–32: single plants and tight clumps.
-6. **Help › Guides**: three new ones. Anything you looked for and didn't find?
-7. **Coding agents with a model on your own PC** (Help › Guides › Making a mod with a coding agent): did it connect?
-8. From earlier builds, still untried in the game: Default objects, Duplicate an interior, furniture markers,
-   reference flags, Move to another cell, distant buildings and trees.
+1. **Saving after Play through Mod Organizer**: Play (with your MO2 profile chosen), quit the game, then Save in
+   Skyforge. Does it save? Does Mod Organizer close by itself shortly after the game? If Save still refuses, the
+   message now names the program holding your plugin: send us that message.
+2. **Your settings after updating**: install this build over the last one. Are your mouse style, "Up and down the other
+   way", theme and panels as you left them?
+3. **The loading bar**: does the bottom-left show what it's reading, with a bar (and a thin bar along the top of the 3D
+   view) while the game loads?
+4. **Find and replace**: Ctrl+F is the small find bar again; Find Text is Ctrl+Alt+F. Replace with "Dialogue lines"
+   chosen in Find Text: does it change only dialogue?
+5. **Voice an added line**: add a line to one of the game's responses (+ Line), then its ▶: can you give it a voice,
+   Save, and hear it in the game?
+6. **Scatter inside**: in a cave or ruin, the Ground card's Scatter with What lies here.
+7. From earlier builds, still untried in the game: distant land and land past the map's edge, a big dungeon's
+   navmesh, Default objects, Duplicate an interior, furniture markers, reference flags, Move to another cell.

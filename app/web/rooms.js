@@ -164,7 +164,7 @@ function roomCardWire(box, t){
     const E = _entries(key, point);
     E.push({label: 'Room bounds', icon: 'cube', group: 'View', checked: !!W.show.rooms, run: roomsToggle});
     if (S.openCell) for (const k of ['room', 'portal', 'plane'])
-      E.push({label: ROOMS.names[k], icon: 'plus', group: 'Place', gicon: 'plus', run: () => { if (!W.show.rooms) roomsToggle(); startPlace(ROOMS.bases[k]); }});
+      E.push({label: k === 'room' ? 'Room bound' : ROOMS.names[k], icon: 'plus', group: 'Place', gicon: 'plus', run: () => { if (!W.show.rooms) roomsToggle(); startPlace(ROOMS.bases[k]); }});
     const ts = W.sel.map(g => g.userData.thing).filter(t => t.prim);
     const rs = ts.filter(t => t.prim.kind === 'room'), ps = ts.filter(t => t.prim.kind === 'portal');
     if (rs.length === 2 && ts.length === 2){

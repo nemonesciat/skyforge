@@ -214,6 +214,7 @@ const MENU_TIPS = {
   'Snap to this one': 'Lays the snapping grid from this piece, turned as it is: the Creation Kit’s Snap to Reference.',
   'Back to the last place': 'Goes back to where you were before the last door or jump (Alt+←).',
   'Show navmesh': 'Shows the navmesh: where people can walk (N).',
+  'Room bound': 'Places a room bound here: a box the game treats as one room, drawing only what its portals let it see (View › Room bounds shows them).',
   'Portal': 'Places a portal here: a doorway between room bounds that lets the game draw the next room.',
   'Occlusion plane': 'Places an occlusion plane: a flat sheet that stops the game drawing what’s behind it.',
   'Show every kind of marker': 'Shows all markers: spawn points, idle markers, sound markers and the rest.',

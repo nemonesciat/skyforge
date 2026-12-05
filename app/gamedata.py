@@ -155,7 +155,10 @@ def remember_data_dir(path):
 
 
 def looked_in():
-    """Every place Skyforge looks for the game by itself, for saying where it looked."""
+    """Every place Skyforge looks for the game by itself, for saying where it looked. SKYFORGE_HIDE_GAME (tests and
+    page walks only): nowhere, as on a PC without Skyrim, so the first start's "where is Skyrim?" can be walked."""
+    if os.environ.get('SKYFORGE_HIDE_GAME'):
+        return []
     out = [os.path.join(lib, 'steamapps', 'common', GAME_FOLDER) for lib in _steam_libraries()]
     out += [os.path.normpath(v) for v in (_registry(*k) for k in _GAME_KEYS) if v]
     if hostos.windows():

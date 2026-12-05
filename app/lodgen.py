@@ -198,6 +198,20 @@ def texset(paths):
     return struct.pack('<I', 9) + b''.join(_sized(p) for p in paths) + struct.pack('<I', 0) * (9 - len(paths))
 
 
+def water_segments(verts, tris):
+    """A level-4 tile's water as the game keeps it: a BSSubIndexTriShape whose 16 segments are the tile's cells
+    (column x 4 + row), each (flags 0, first INDEX = 3 x its first triangle, 2 triangles: its quad) or (0, 0, 0) where
+    the cell has no water. The game hides a cell's water once the cell is loaded, by its segment: written as a plain
+    BSTriShape (as Skyforge did until 4 Dec 2026) the game crashed when the player came into such a tile's cells.
+    Measured over all 1,444 level-4 water shapes of Tamriel, 17,958 segments. The quads come in that order."""
+    segs = [(0, 0, 0)] * 16
+    for q in range(len(tris) // 6):
+        v = tris[6 * q]
+        col, row = int(verts[3 * v] // 1024), int(verts[3 * v + 1] // 1024)
+        segs[col * 4 + row] = (0, 6 * q, 2)
+    return struct.pack('<I', 16) + b''.join(struct.pack('<BII', *s) for s in segs)
+
+
 def btr(level, land, water=None, textures=None, bitangents=None, name='land'):
     """A .btr's bytes. land: (verts, uvs, tris) in the tile's units; water: (verts, tris) or None; textures: the
     diffuse and normal paths as the texture set names them."""
@@ -207,8 +221,11 @@ def btr(level, land, water=None, textures=None, bitangents=None, name='land'):
     types = ['BSMultiBoundNode', 'BSTriShape', 'BSLightingShaderProperty', 'BSShaderTextureSet']
     if water and water[1]:
         wshape, wbox = _shape(-1, float(level), water[0], None, water[1], -1, (bitangents or {}).get('water'))
+        wtype = 'BSTriShape'
+        if level == 4:
+            wshape, wtype = wshape + water_segments(water[0], water[1]), 'BSSubIndexTriShape'
         blocks += [_mb_node(2, [5], 6), wshape, struct.pack('<i', 7), _aabb(wbox, level)]
-        types += ['BSMultiBoundNode', 'BSTriShape', 'BSMultiBound', 'BSMultiBoundAABB']
+        types += ['BSMultiBoundNode', wtype, 'BSMultiBound', 'BSMultiBoundAABB']
         blocks[0] = _mb_node(0, [1, 4], 8)
         strings = ['chunk', name, 'WATER']
     else:
@@ -334,8 +351,10 @@ def water_mesh(ground, level, tx, ty):
     """(verts, tris): a quad a cell at its water height, for the tile's cells with water."""
     verts, tris = [], []
     unit = 4096.0 / level
-    for cy in range(ty, ty + level):
-        for cx in range(tx, tx + level):
+    # (level 4: column by column, as the game's segments go: segment column x 4 + row; above it, row by row)
+    order = ([(cx, cy) for cx in range(tx, tx + level) for cy in range(ty, ty + level)] if level == 4 else
+             [(cx, cy) for cy in range(ty, ty + level) for cx in range(tx, tx + level)])
+    for cx, cy in order:
             w = ground.water(cx, cy)
             if w is None:
                 continue

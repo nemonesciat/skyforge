@@ -4780,6 +4780,46 @@ def test_lod_counts_saved_ground():
     assert xy in p['cells'] and len(p['cells']) == len(mine), len(p['cells'])
 
 
+def test_lod_water_segmented_at_level_4():
+    """A level-4 tile's water is a BSSubIndexTriShape with the game's 16 segments (column x 4 + row): Skyforge wrote
+    it as a plain BSTriShape and the game crashed when the player came into such a tile (a coding agent's island, 4 Dec
+    2026). Over sample level-4 tiles of Tamriel that have water: their own water quads written again give the game's
+    segments; Skyforge's water quads at level 4 come column by column; levels 8 up stay plain, as all the game's are.
+    (Which cells get a quad differs from the game's: Skyforge gives every cell its world's water, buried or not.)"""
+    import glob
+    import bsa
+    import lodgen
+    import nifwrite
+    g = game()
+    tam = next(w for w in g.worlds() if g.edid(w) == 'Tamriel')
+    ground = lodgen.game_ground(g, tam)
+    arcs = [bsa.Archive(p) for p in sorted(glob.glob(os.path.join(g.data_dir, 'Skyrim - Meshes*.bsa')))]
+    names = sorted(f for a in arcs for f in a.files if f.startswith('meshes\\terrain\\tamriel\\tamriel.4.') and f.endswith('.btr'))
+    checked = 0
+    for f in names[::40]:
+        theirs = next(nifwrite.read(bytes(a.read(f))) for a in arcs if f in a.files)
+        tw = [b for b in theirs.blocks if b.type == 'BSSubIndexTriShape']
+        if not tw:
+            continue
+        tx, ty = (int(v) for v in f.split('\\')[-1].split('.')[2:4])
+        tf = tw[0].f
+        stride = len(tf['vdata']) // tf['nverts']
+        gv = [c for i in range(tf['nverts']) for c in struct.unpack_from('<3f', tf['vdata'], i * stride)]
+        land = ([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0], [0.0] * 6, [0, 1, 2])
+        mine = nifwrite.read(lodgen.btr(4, land, (gv, list(tf['tris'])), lodgen.texture_names('Tamriel', 4, tx, ty)))
+        mw = [b for b in mine.blocks if b.type == 'BSSubIndexTriShape']
+        assert len(mw) == 1, (f, [b.type for b in mine.blocks])
+        assert [tuple(s) for s in mw[0].f['segments']] == [tuple(s) for s in tf['segments']], f
+        # (Skyforge's own quads for the tile: column by column)
+        wv, wt = lodgen.water_mesh(ground, 4, tx, ty)
+        cols = [(int(wv[3 * wt[6 * q]] // 1024), int(wv[3 * wt[6 * q] + 1] // 1024)) for q in range(len(wt) // 6)]
+        assert cols == sorted(cols), f
+        checked += 1
+    assert checked >= 10, checked
+    eight = nifwrite.read(lodgen.btr(8, land, ([0.0, 0, 0, 512, 0, 0, 0, 512, 0, 512, 512, 0], [0, 1, 2, 1, 3, 2]), lodgen.texture_names('Tamriel', 8, 0, 0)))
+    assert 'BSSubIndexTriShape' not in [b.type for b in eight.blocks]
+
+
 def test_border_let_player_go():
     """Land past Tamriel's border (BorderRegionSkyrim: "You cannot go that way") opened as Dawnguard opened Castle
     Volkihar's sea: a border region of the plugin's own (a copy of Skyrim's, border flag kept) whose one area covers the

@@ -125,7 +125,7 @@ function otTrim(){
 {
   const _show = showKind;
   showKind = async type => {
-    $('obj-tree').classList.remove('open');
+    if ($('obj-tree')) $('obj-tree').classList.remove('open');
     const r = otRecent().filter(t => t !== type);
     r.unshift(type);
     localStorage.setItem(OT_KEY, JSON.stringify(r.slice(0, 12)));
@@ -137,9 +137,10 @@ function otTrim(){
   drawTree = tree => { _tree(tree); otFold(); otDraw(); };
   addEventListener('pointerdown', e => {
     const t = $('obj-tree');
-    if (t.classList.contains('open') && !t.contains(e.target) && !e.target.closest('#ot-pick')) t.classList.remove('open');
+    if (t && t.classList.contains('open') && !t.contains(e.target) && !e.target.closest('#ot-pick')) t.classList.remove('open');
   });
-  addEventListener('keydown', e => { if (e.key === 'Escape') $('obj-tree').classList.remove('open'); });
+  // (the Object Window may be closed: its picker isn't in the page then; Escape threw on every press)
+  addEventListener('keydown', e => { if (e.key === 'Escape' && $('obj-tree')) $('obj-tree').classList.remove('open'); });
   otDraw();
 }
 

@@ -1,5 +1,9 @@
 // ---------- Skyforge's interface kit: icons, toasts, dialogs, busy marks ----------
-const $ = id => document.getElementById(id);
+// (an element of a closed panel isn't in the page (dock.js takes it out) but still exists: found there too, so code
+// that fills a closed panel works quietly; "is it in the page" (isConnected) still says whether it's open. The page
+// walk, 4 Dec 2026: with the Object Window closed every Escape threw)
+const $ = id => document.getElementById(id) || (typeof DOCK !== 'undefined' && DOCK.panels ?
+  Object.values(DOCK.panels).reduce((hit, p) => hit || (p.el && !p.el.isConnected && p.el.querySelector('#' + CSS.escape(id))), null) : null);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 // Line icons drawn in the theme's colour (stroke: currentColor), so every theme recolours them; no emoji.
 const ICONS = {

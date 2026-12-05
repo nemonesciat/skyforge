@@ -191,6 +191,8 @@ def test_agent_dungeon_waits_for_its_own_layout():
             return {'state': 'ready', 'kits': [{'id': 'ice'}]} if method == 'GET' else {'key': '+C1', 'job': body['job']}
         if route == '/api/dungeon/plan':
             return {'id': 4, 'state': 'working'} if method == 'POST' else next(status)
+        if route == '/api/survey':                  # (furnishing asks for the game's rooms first)
+            return {'state': 'ready'}
         raise AssertionError(route)
     keep = agenttools._http, agenttools.time.sleep
     agenttools._http, agenttools.time.sleep = http, lambda s: None

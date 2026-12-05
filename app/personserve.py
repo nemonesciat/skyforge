@@ -203,9 +203,11 @@ def companion_get(npc):
 
 
 def companion_set(body):
-    """{npc, follower, spouse, voice (a voice type key, or none to keep), behave (the game's followers' behaviour)}:
-    the person made (or no longer) a follower / someone to marry, as the game's own are; made the player's friend
-    when either is on and they aren't one yet. One Undo."""
+    """{npc, follower, spouse, voice (a voice type key, or none to keep), behave (the game's followers' behaviour),
+    friend (default true)}: the person made (or no longer) a follower / someone to marry, as the game's own are; made
+    the player's friend when either is on and they aren't one yet, unless friend is false (a quest makes them a friend
+    later: until then the "Follow me" line doesn't show). One Undo. 'warnings': what would still stop it working in the
+    game (not unique; a voice the game's follower or marriage lines don't have)."""
     npc = S._npc_key(body['npc'])
     now = S.companion_get(npc)
     p = S._plain_of(npc)
@@ -233,14 +235,28 @@ def companion_set(body):
     label = 'Companion: %s' % who
     start = len(S.ED.undo)
     S.record_edit({'key': npc, 'set': ch, 'label': label})
-    if (body.get('follower') or body.get('spouse')) and not now['friend']:
+    if (body.get('follower') or body.get('spouse')) and not now['friend'] and body.get('friend', True) is not False:
         if now['friend_key']:           # (an acquaintance or worse already: raised to Friend, not a second one made)
             S.record_edit({'key': now['friend_key'], 'set': {'DATA.rank': 3}, 'label': label})
         else:
             S.relationship_add({'npc': npc, 'other': S.COMPANION['player'], 'rank': 3})     # (Friend: rank 1 in game terms)
     if len(S.ED.undo) - start > 1:
         S.ED.merge_last(len(S.ED.undo) - start, label)
-    return {'edits': S.ED.summary(), 'companion': S.companion_get(npc)}
+    got = S.companion_get(npc)
+    warn = []
+    if (body.get('follower') or body.get('spouse')) and not got['unique']:
+        warn.append('Not unique (ACBS.flags 0x20): a follower or spouse should be one person; set it in the record.')
+    for role in ('follower', 'spouse'):
+        if body.get(role) and not got['voice_ok'][role]:
+            warn.append('%s can\'t be a %s\'s voice: the game\'s %s lines are only in %s.' % (
+                got['voice'][1] or 'No voice', role, role, ', '.join(v[1] for v in got['voices'][role][:8]) or 'none'))
+    if (body.get('follower') or body.get('spouse')) and not got['friend']:
+        warn.append('Not the player\'s friend yet: the "Follow me" line waits until something makes them one '
+                    '(a quest step\'s friendship).')
+    out = {'edits': S.ED.summary(), 'companion': got}
+    if warn:
+        out['warnings'] = warn
+    return out
 
 
 def relationship_remove(body):

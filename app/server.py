@@ -686,6 +686,23 @@ def edit(body):
     return {'edits': ED.summary()}
 
 
+def _not_placeable(key, base):
+    """Why a key can't be placed, in words: a placed reference given for its base says which base it has (agents mix
+    look_around's ref and base up)."""
+    if base in GD.forms and GD.forms[base][1].tag in ('REFR', 'ACHR'):
+        try:
+            b = GD.forms[base][1]
+            i = GD.forms[base][0]
+            name = GD.to_global(i, struct.unpack('<I', GD.plugins[i].fields(b)['NAME'][:4])[0])
+            return '%s is a placed thing, not a record to place; its base is %s (%s): place that.' % (
+                key, GD.key(name), GD.edid(name) or GD.name(name) or '?')
+        except (KeyError, ValueError, struct.error):
+            return '%s is a placed thing, not a record to place: place its base record.' % key
+    if base not in GD.forms:
+        return '%s isn\'t a record of the load order.' % key
+    return '%s can\'t be placed in the world (a %s record has nothing to draw).' % (key, GD.forms[base][1].tag)
+
+
 def place(body):
     """New references of a base, in the open cell (outside: the grid cell each lands in)."""
     own = body['cell'].startswith('+C')
@@ -698,7 +715,7 @@ def place(body):
     for it in body['items']:
         base = _base_fid(it['base'])       # (a new record places as the record it copies is drawn)
         if base not in GD.forms or GD.forms[base][1].tag not in gamedata.MODEL_TYPES | ACTORS:
-            raise ValueError('%s can\'t be placed in the world' % it['base'])
+            raise ValueError(_not_placeable(it['base'], base))
         c = opened
         if own_w:
             wk = body['cell'].split('|')[0]

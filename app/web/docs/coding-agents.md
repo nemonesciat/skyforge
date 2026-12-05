@@ -43,7 +43,7 @@ Only programs on this PC can connect. **New key** stops every agent using the ol
 
 What the model needs:
 
-- **Room**: Skyforge's 41 tools and their instructions take about 7,000 tokens before any work, and some answers are
+- **Room**: Skyforge's 43 tools and their instructions take about 7,000 tokens before any work, and some answers are
   big (everything in a large room: about 12,000). Below a 32,000-token context it runs out of room.
 - **Good tool use**: a mod is dozens of calls in a row with exact arguments. Small models often send wrong arguments
   or lose track; a bigger model, or one made for tool calling, does better.
@@ -52,7 +52,8 @@ What the model needs:
 ## What it can do
 
 - **Places**: find and open places, look at what's in them, place, move and delete things, link doors, new
-  interiors, houses rebuilt from the game's own, dungeons from the game's own pieces, furnishing, navmesh.
+  interiors, houses rebuilt from the game's own, dungeons from the game's own pieces, furnishing, navmesh; the
+  ground's height at any point outside, and level ground for a yard or a house (it warns when a road moves).
 - **Records**: find, read, copy and change any record Skyforge edits in plain fields (weapons, armour, characters,
   races, spells, packages…).
 - **Quests**: the quest flow (talk, give, pick up, kill, read, use; journal entries, objectives, dialogue trees with

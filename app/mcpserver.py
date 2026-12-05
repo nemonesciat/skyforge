@@ -152,7 +152,8 @@ TOOLS = [
           'record, type, name, position (x, y, z), rotation in degrees, scale; doors say where they lead.',
           {'place': PLACE, 'x': N, 'y': N, 'radius': dict(N, description='Only things this close to x, y (default: all).'),
            'type': dict(S, description='Only bases of this record type (STAT, DOOR, NPC_, CONT, LIGH, FURN...).'),
-           'limit': dict(I, description='At most this many (default 300).')}),
+           'limit': dict(I, description='At most this many (default 300).'),
+           'removed': dict(B, description='Also list things taken away (state "removed"); default left out.')}),
     _tool('search_records', 'Search records', READ, 'Find records by words in their editor ID or name, optionally of one '
           'type (WEAP, ARMO, STAT, DOOR, NPC_, QUST, MISC, LVLI, COBJ...). Returns keys for get_record and place_objects.',
           {'query': S, 'type': S, 'limit': dict(I, description='At most this many (default 40).')}, ['query']),
@@ -163,8 +164,11 @@ TOOLS = [
           'changed at once (set: {path: value}, the paths get_record shows). Returns its key (\'+R...\').',
           {'from': S, 'edid': S, 'set': {'type': 'object'}}, ['from', 'edid']),
     _tool('edit_record', 'Edit a record', WRITE, 'Change fields of a record ({path: value}, the paths and value shapes '
-          'get_record shows; lists are given whole). A record of the load order is overridden in the user\'s plugin.',
-          {'key': S, 'set': {'type': 'object'}}, ['key', 'set']),
+          'get_record shows; a form field takes a record key, [key, name] as get_record shows it works too; lists are given '
+          'whole). A record of the load order is overridden in the user\'s plugin. Answers with the changed fields only.',
+          {'key': S, 'set': {'type': 'object'},
+           'full': dict(B, description='Answer with the whole record (big); otherwise only the fields changed.')},
+          ['key', 'set']),
     _tool('place_objects', 'Place objects', WRITE, 'Place things in the open place: base record keys with a position '
           '(z is required: look_around shows floor heights), rotation in degrees and scale. Returns their keys.',
           {'place': PLACE, 'items': {'type': 'array', 'items': {'type': 'object', 'properties': {
@@ -262,11 +266,13 @@ class Agent:
             kinds[t['type']] = kinds.get(t['type'], 0) + 1
         return {'key': place, 'name': info.get('name'), 'edid': info.get('edid'), 'things': len(things), 'by_type': kinds}
 
-    def x_look_around(self, place=None, x=None, y=None, radius=None, type=None, limit=300):
+    def x_look_around(self, place=None, x=None, y=None, radius=None, type=None, limit=300, removed=False):
         place = self._place(place)
         out = []
         for t in self.srv.cell(place)['things']:
             if type and t['type'] != type:
+                continue
+            if t.get('state') == 'removed' and not removed:     # (taken away: drawn where it stood, but it's gone)
                 continue
             if radius is not None and x is not None and y is not None and math.hypot(t['p'][0] - x, t['p'][1] - y) > radius:
                 continue
@@ -321,10 +327,48 @@ class Agent:
             raise ValueError('An editor ID is letters, digits and _ only, starting with a letter.')
         if s._edid_taken(edid):
             raise ValueError('%s is taken: editor IDs are one a record.' % edid)
-        return s.record_new({'from': frm, 'set': dict(set or {}, EDID=edid)})
+        got = s.record_new({'from': frm, 'set': dict(set or {}, EDID=edid)})
+        out = {'key': got['key'], 'unsaved': got.get('edits')}
+        note = self._same_name(got['key'], (set or {}).get('FULL'))
+        if note:
+            out['note'] = note
+        return out
 
-    def x_edit_record(self, key, set):
-        return self.srv.record_edit({'key': key, 'set': set})
+    def x_edit_record(self, key, set, full=False):
+        # (only what changed comes back, as the record now shows it: a whole NPC_ was ~20k tokens an edit)
+        got = self.srv.record_edit({'key': key, 'set': set})
+        plain = got.get('plain') or []
+        if full:
+            return got
+        heads = {p.split('.')[0] for p in set}
+        out = {'key': key, 'changed': {f['path']: f.get('value') for f in plain
+                                       if f['path'] in set or f['path'].split('.')[0] in heads},
+               'unsaved': got.get('edits')}
+        note = self._same_name(key, set.get('FULL'))
+        if note:
+            out['note'] = note
+        return out
+
+    def _same_name(self, key, name):
+        """A note when other records of the kind already have this name (Riverwood has a Hilde of its own)."""
+        if not name or not isinstance(name, str):
+            return None
+        s = self.srv
+        try:
+            rtype = s.record(key).get('type')
+        except Exception:
+            return None
+        want = name.strip().lower()
+        same = []
+        for fid in s._types()[0].get(rtype, ()):
+            if (s.GD.name(fid) or '').strip().lower() == want and s.GD.key(fid) != key:
+                same.append(s.GD.edid(fid) or s.GD.key(fid))
+                if len(same) >= 5:
+                    break
+        if not same:
+            return None
+        return 'Already named "%s" in the load order: %s. Players may mix them up; a different name is clearer.' % (
+            name, ', '.join(same))
 
     def x_place_objects(self, items, place=None):
         place = self._place(place)

@@ -336,6 +336,7 @@ async function lgRun(preview, btn){
       await outsideResync();
       await lgArea();
       toast(`${r.label}: ${r.report.floating} floating, ${r.report.buried} buried (one Undo)`, 'ok', 6000);
+      if (r.report.roads_moved) toast(r.report.warnings[0], 'err', 10000);     // (a road lifted with a hill)
     });
   } catch (e){ /* (send has said why) */ }
   finally { LG.busy = false; lgDraw(); }

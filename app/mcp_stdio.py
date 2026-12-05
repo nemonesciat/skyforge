@@ -267,6 +267,13 @@ def _version():
 
 
 def main():
+    # (MCP over stdio is UTF-8 both ways; on Windows a pipe otherwise gets the console's code page, so a "›" in an
+    # answer reached the agent as a byte that isn't UTF-8 and the line couldn't be read)
+    for s in (sys.stdin, sys.stdout):
+        try:
+            s.reconfigure(encoding='utf-8', newline='\n' if s is sys.stdout else None)
+        except (AttributeError, ValueError):
+            pass
     link = Link()
     for line in sys.stdin:
         line = line.strip()

@@ -1,0 +1,6 @@
+[b]Skyforge 0.11.0-test39[/b]
+
+[b]Fixed[/b]
+[list]
+[*]A line added to one of the game's responses can be voiced: it had no play button. It now gets its own voice file name, for the same voice types as the response's other lines, and Save writes its voice where the game looks.
+[/list]

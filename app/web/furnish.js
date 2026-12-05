@@ -26,7 +26,10 @@ async function furnishRoom(point){
   const k = await get('/api/furnish/kinds?cell=' + encodeURIComponent(S.openCell) + '&at=' + [at.x, at.y, at.z].map(Math.round).join(','));
   if (!k.ready || !k.kinds.length){ fail('Nothing learnt to furnish with'); return; }
   // (a New dungeon's room: furnished as the place it came from in the game, first)
-  const first = !k.room && FURN.kind && k.kinds.some(x => x.kind === FURN.kind) ? FURN.kind : (k.suggested || k.kinds[0].kind);
+  // (this place's own kind first when the game has it: the one remembered from last time ("Any" at first) had won, so a
+  // house copied from Heimskr's was furnished as "Any (no location)"; the 1.0 walk, 5 Dec 2026)
+  const has = kind => kind && k.kinds.some(x => x.kind === kind);
+  const first = has(k.suggested) ? k.suggested : has(FURN.kind) ? FURN.kind : k.kinds[0].kind;
   const body = document.createElement('div');
   body.className = 'furn-dlg';
   const opt = x => `<option value="${esc(x.kind)}" ${x.kind === first ? 'selected' : ''}>${esc(x.label)} (${x.cells})</option>`;

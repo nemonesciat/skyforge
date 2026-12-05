@@ -22,6 +22,9 @@ function fmClose(){
   return fmLoad({plugins: [], active: null}, 'Closed: the game and its DLC, no plugin open');
 }
 async function fmVersions(){
+  // (a new plugin, or none: no file yet, so nothing earlier; it used to say "No earlier copies of null")
+  if (!S.state.active) return toast(S.state.new_name ? S.state.new_name + ' hasn\'t been saved yet: each Save after the first keeps the copy it writes over'
+                                                     : 'No plugin is open: File › Data chooses one');
   const list = await get('/api/file/versions');
   if (!list.length) return toast('No earlier copies of ' + S.state.active + ' yet: Save keeps one each time it writes over the file');
   const box = document.createElement('div');

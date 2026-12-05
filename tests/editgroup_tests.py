@@ -47,3 +47,39 @@ def test_edit_group():
     e.group_close()
     assert len(e.undo) == 2 and e.undo[0][0] == 'Move' and e.undo[1][0].startswith('Group: 1 change')
     assert e.group_close() is None, 'closing a closed group does nothing'
+
+
+def test_command_group_named_by_itself():
+    """A command's own group (Multibound, Havok sim: a name given) is one Undo named by the command alone; the toolbar's
+    Group (no name) says how many and when. The 1.0 walk saw "Multibound round 3 things: 3 changes, 07:05-07:05"."""
+    import edits
+    e = edits.Edits()
+    e.group_open('Multibound round 3 things')
+    for x in (1, 2, 3):
+        e.apply('Move', {'A%d' % x: {'p': [x]}})
+    assert e.group_close() == 'Multibound round 3 things' and e.undo[-1][0] == 'Multibound round 3 things'
+    e.do_undo()
+    assert not e.refs, 'one Undo takes the command back'
+
+
+def test_changes_list_plugin_details_and_imports():
+    """The Changes panel lists the plugin's details and imported files (kept beside the edits, ED.meta), each with a
+    way back: before the 1.0 walk neither showed, so they couldn't be taken back from the panel."""
+    import edits
+    import fileserve
+    import server
+    NIF, DDS = chr(92).join(('meshes', 'Walk', 'rock.nif')), chr(92).join(('textures', 'Walk', 'rock.dds'))
+    server.ED = edits.Edits()
+    server.ED.apply('Plugin details', {'$header': {'author': 'Walker', 'description': ''}})
+    server.ED.apply('Import', {'$assets': {NIF: True, DDS: True}})
+    d = {g['group']: g['rows'] for g in fileserve.changes_list()['groups']}
+    assert [r['label'] for r in d['Plugin']] == ['Plugin details'] and 'Walker' in d['Plugin'][0]['sub']
+    assert sorted(r['label'] for r in d['Imported files']) == ['rock.dds', 'rock.nif']
+    fileserve.changes_drop({'keys': ['$assets|' + NIF]})
+    assert list(server.ED.meta['$assets']) == [DDS]
+    fileserve.changes_drop({'keys': ['$header']})
+    assert not server.ED.meta.get('$header')
+    d = {g['group'] for g in fileserve.changes_list()['groups']}
+    assert 'Plugin' not in d and 'Imported files' in d
+    server.ED.do_undo()
+    assert server.ED.meta.get('$header'), 'taking it back is one Undo'

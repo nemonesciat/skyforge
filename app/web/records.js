@@ -80,8 +80,10 @@ function pickRecord(anchor, types, title){
     const input = pop.querySelector('input'), list = pop.querySelector('.pk-list');
     let rows = [], at = 0, timer = null, seq = 0;
     const picked = pickedRecord();
-    const close = v => { pop.remove(); removeEventListener('pointerdown', outside, true); done(v); };
+    const close = v => { pop.remove(); removeEventListener('pointerdown', outside, true); removeEventListener('keydown', esc, true); done(v); };
     const outside = e => { if (!pop.contains(e.target)) close(null); };
+    // (Esc closes it wherever the focus went: a window opened meanwhile took it, and the picker stayed; the 1.0 walk)
+    const esc = e => { if (e.key === 'Escape' && pop.isConnected && !pop.contains(document.activeElement)){ e.preventDefault(); e.stopPropagation(); close(null); } };
     const draw = () => {
       list.innerHTML = rows.length ? rows.map((x, n) => `<div class="pk-r${n === at ? ' on' : ''}" data-n="${n}" data-key="${esc(x.key)}"><b>${esc(x.name || x.edid)}</b>` +
         `<span>${esc(x.name ? x.edid : '')}${!x.type || (types && types.length === 1) ? '' : ' · ' + esc(x.type)}${x.plugin === 'new' ? ' · new' : ''}</span></div>`).join('')
@@ -105,7 +107,7 @@ function pickRecord(anchor, types, title){
       else if (e.key === 'ArrowUp'){ e.preventDefault(); at = Math.max(0, at - 1); draw(); }
       else if (e.key === 'Enter'){ e.preventDefault(); if (rows[at]) close(rows[at].key); }
     };
-    setTimeout(() => addEventListener('pointerdown', outside, true), 0);
+    setTimeout(() => { addEventListener('pointerdown', outside, true); addEventListener('keydown', esc, true); }, 0);
     input.focus();
     if (types) search(); else draw();
   });
@@ -384,6 +386,17 @@ function newEntry(){
 }
 async function newRecord(type){
   type = type || S.kind;
+  if (!type){
+    // (Edit › New record… with no kind chosen in the Object Window: ask which, as the CK's Object Window New does
+    // by the tree's selection; it used to stop at "Choose a kind of record first": the 1.0 walk, 5 Dec 2026)
+    const kinds = ((S.state && S.state.editable) || []).filter(t => NEW_ELSEWHERE[t] || newKindOk(t))
+      .map(t => [t, otLabel(t).name]).sort((a, b) => a[1].localeCompare(b[1]));
+    if (!kinds.length) return toast('Choose a kind of record first');
+    const box = document.createElement('div');
+    box.innerHTML = `<div class="rp-row"><span>Kind</span><select class="nr-kind">${kinds.map(([t, n]) => `<option value="${t}"${t === 'WEAP' ? ' selected' : ''}>${esc(n)} (${t})</option>`).join('')}</select></div>`;
+    type = await dialog({title: 'New record', body: box, width: 380, buttons: [['Cancel', null], ['Next', b => b.querySelector('.nr-kind').value, true]]});
+    if (!type) return;
+  }
   if (NEW_ELSEWHERE[type]) return NEW_ELSEWHERE[type]();
   if (!newKindOk(type)) return toast(type ? 'New isn\'t offered for this kind: Duplicate one of the list instead' : 'Choose a kind of record first');
   const kind = otLabel(type).name;

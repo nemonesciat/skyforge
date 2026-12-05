@@ -149,6 +149,7 @@ async function chDraw(){
       if (go.kind === 'record') showRecord(go.key);           // (shown behind: Changes stays in front)
       else if (go.kind === 'place') openCellView(go.key);
       else if (go.kind === 'world') worldProps(go.key);
+      else if (go.kind === 'header') pluginDetails();
       else if (go.kind === 'flow'){              // (a cell's painted water flow: there, with the Water flow card)
         if (!W.outdoors) return toast('Open the world it is in first');
         const [x, y] = go.cell.split(',').map(Number);

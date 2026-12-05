@@ -192,7 +192,7 @@ class Plan:
         x0, y0, z0 = point
         got = self.room.below(x0, y0, z0 + 60, arch=True)
         if got is None:
-            raise ValueError('There\'s no floor under that point.')
+            raise ValueError("There's no floor under that point: look at the room's floor (or right-click it) and try again.")
         h0 = got[0]
         floor = {(0, 0): h0}
         todo = [(0, 0)]

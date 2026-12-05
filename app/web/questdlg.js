@@ -47,7 +47,9 @@ async function questVoiceAssets(key){
   if (go) questExportDialogue(key);
 }
 (() => {
-  const ch = (MENUS.find(m => m[0] === 'Character') || [])[1];
+  // (any menu: menus.js, loaded last, makes the Character menu and moves these into it by label. Asking for
+  // 'Character' here found none, so both entries were never in the menus: the 1.0 walk, 5 Dec 2026)
+  const ch = (MENUS.find(m => m[0] === 'Character') || MENUS.find(m => m[0] === 'World') || MENUS[0])[1];
   if (ch) ch.push({label: 'Export quest dialogue…', run: () => questExportDialogue().catch(fail)},
     {label: 'Quest voice assets…', run: () => questVoiceAssets().catch(fail)});
   const before = recordEntries;

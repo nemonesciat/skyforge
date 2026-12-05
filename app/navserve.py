@@ -531,7 +531,7 @@ def navmesh_edit(body):
         piece, piece_doors, x['doors'] = navgame.split(nm, x['doors'], tris)
         e.setdefault('extra', []).append({'nvnm': piece, 'doors': piece_doors})
         e['finalized'] = False
-        label = 'Navmesh: %d triangle%s moved to a navmesh of their own' % (len(tris), '' if len(tris) == 1 else 's')
+        label = 'Navmesh: %d triangle%s moved to a navmesh of %s own' % (len(tris), '' if len(tris) == 1 else 's', 'its' if len(tris) == 1 else 'their')
         S.ED.apply(label, {'~' + key: e})
         views = S._nav_views(key, e)
         return {'navmesh': views[0], 'navmeshes': views, 'edits': S.ED.summary(), 'label': label}

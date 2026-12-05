@@ -225,8 +225,19 @@ def changes_list():
         add('Water flow', {'key': '$flow|' + k, 'label': 'Cell %s' % xy.replace(',', ', '),
                            'sub': 'flow map painted (%s)' % ('your own world' if world_file == '+' else world_file),
                            'go': {'kind': 'flow', 'cell': xy}})
+    # (the plugin's own details and imported files: kept beside the edits (ED.meta), so they were missing here and
+    # couldn't be taken back from the panel; found by the 1.0 walk, 5 Dec 2026)
+    h = S.ED.meta.get('$header')
+    if h:
+        add('Plugin', {'key': '$header', 'label': 'Plugin details',
+                       'sub': ' · '.join(x for x in ('author: ' + h['author'] if h.get('author') else '',
+                                                     'description' if h.get('description') else '') if x) or 'cleared',
+                       'go': {'kind': 'header'}})
+    for path in sorted(S.ED.meta.get('$assets') or {}):
+        add('Imported files', {'key': '$assets|' + path, 'label': path.split(chr(92))[-1], 'sub': path,
+                               'go': {'kind': 'asset', 'path': path}})
     order = ['Things placed', 'Things changed', 'New places', 'Places renamed', 'Ground', 'Water flow', 'Navmesh',
-             'New records', 'Changed records']
+             'New records', 'Changed records', 'Imported files', 'Plugin']
     return {'groups': [{'group': g, 'rows': groups[g]} for g in order if g in groups], 'edits': S.ED.summary()}
 
 
@@ -236,10 +247,18 @@ def changes_drop(body):
     keys = body['keys']
     simple = {}
     flow = dict(S.ED.meta.get('$flow') or {})
+    have = dict(S.ED.meta.get('$assets') or {})
     for k in keys:
         if k.startswith('$flow|'):              # (a cell's painted water flow: back to the game's)
             flow.pop(k[len('$flow|'):], None)
             simple['$flow'] = flow or None
+            continue
+        if k == '$header':                      # (the plugin's author and description: as before)
+            simple['$header'] = None
+            continue
+        if k.startswith('$assets|'):            # (an imported model or texture: not copied at Save)
+            have.pop(k[len('$assets|'):], None)
+            simple['$assets'] = have or None
             continue
         if k.startswith('%+R'):
             if len(keys) == 1:

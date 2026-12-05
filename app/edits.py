@@ -148,8 +148,10 @@ class Edits:
         n = len(self.undo) - g['start']
         if n <= 0:
             return None
-        label = '%s: %d change%s, %s-%s' % (g['name'] or 'Group', n, '' if n == 1 else 's',
-                                            time.strftime('%H:%M', time.localtime(g['since'])), time.strftime('%H:%M'))
+        # (a command's own group (Multibound, Havok sim…) is named by it alone; Edit › Group changes says how many and
+        # when: "Multibound round 3 things: 3 changes, 07:05-07:05" read oddly in Undo; the 1.0 walk)
+        label = g['name'] or 'Group: %d change%s, %s-%s' % (n, '' if n == 1 else 's',
+                                                           time.strftime('%H:%M', time.localtime(g['since'])), time.strftime('%H:%M'))
         if n == 1:
             self.undo[-1] = (label, self.undo[-1][1])
         else:

@@ -131,7 +131,12 @@ function ftMark(text){
   // (what was looked for, marked in the text; the rest as it is)
   const parts = [...(FT.q.match(/"([^"]+)"/g) || []).map(x => x.slice(1, -1)), ...FT.q.replace(/"[^"]*"/g, ' ').split('+')]
     .map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean);
-  let h = esc(text.replace(/\s+/g, ' '));
+  // (a book's text carries the game's markup (<font face='$HandwrittenBold'>, <p align>, [pagebreak]): shown without
+  // it, and a long text from a little before the first match, so the row shows the words looked for; the 1.0 walk)
+  let t = text.replace(/<[^>]*>/g, ' ').replace(/\[pagebreak\]/gi, ' ').replace(/\s+/g, ' ').trim();
+  const first = parts.length ? t.toLowerCase().indexOf(parts[0].toLowerCase()) : -1;
+  if (first > 120){ const at = t.lastIndexOf(' ', first - 60); t = '…' + t.slice(at > 0 ? at + 1 : first - 60); }
+  let h = esc(t);
   for (const p of parts){
     const re = new RegExp(esc(p).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+').replace(/'/g, "['\u2019]"), 'gi');
     h = h.replace(re, m => `<mark>${m}</mark>`);

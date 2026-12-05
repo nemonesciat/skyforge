@@ -126,7 +126,7 @@ async function townDialog(point){
       plan = r;
       bar.style.width = '100%';
       const p = r.report, k = p.kinds || {};
-      stEl.textContent = `${p.buildings} buildings (${Object.entries(k).map(([a, n]) => n + ' ' + a).join(', ')}), ` +
+      stEl.textContent = `${p.buildings} building${p.buildings === 1 ? "" : "s"} (${Object.entries(k).map(([a, n]) => n + ' ' + (n === 1 ? a : a.replace(/y$/, 'ie') + 's')).join(', ')}), ` +
         `${p.yard + p.street} things, ${p.removed} trees and rocks cleared · nothing floating`;
       stEl.title = `Like ${(p.like || []).join(', ')}: buildings ${p.spacing} apart, doors ${p.setback} from a street ${p.width} wide` +
         (p.buildings < p.asked ? ` · ${p.asked} asked: the rest found no level ground clear of the streets` : '');
@@ -299,7 +299,7 @@ async function populateNew(){
   if (S.openCell && !OUT.world) await refresh(); else if (OUT.world) await outsideResync();
   const p = r.report;
   toast(st.kind === 'dungeon' ? `${r.label}: ${p.placed} enemies${p.boss ? ', a boss' : ''} (one Undo)` :
-    `${r.label}: ${Object.entries(p.roles).map(([a, n]) => n + ' ' + a).join(', ')}; ` + (p.beds_owned ? `${p.beds_owned} beds owned` : 'no beds there to own yet (Furnish this room)') + ' (one Undo)', 'ok', 8000);
+    `${r.label}: ${Object.entries(p.roles).map(([a, n]) => n + ' ' + a).join(', ')}; ` + (p.beds_owned ? `${p.beds_owned} bed${p.beds_owned === 1 ? "" : "s"} owned` : 'no beds there to own yet (Furnish this room)') + ' (one Undo)', 'ok', 8000);
 }
 
 {

@@ -3307,6 +3307,46 @@ def test_navmesh_water_cover():
     assert len(server.ED.undo) == steps + 1 and all(t[3] & navmesh.TRI_WATER for t in r['navmesh']['tris'])
 
 
+def test_agent_tools_steer_small_models():
+    """What a local model got wrong (5 Dec 2026), answered by the tools themselves: Riverwood's look_around is counts by
+    type and its doors (the whole list had filled the model's working memory); a search for a bed says what each result is
+    for, usable furniture (FURN) first, and a search among statics says beds people use are FURN; new_interior says the
+    room is empty and names build_house."""
+    import json
+    import tempfile
+    import edits
+    import home
+    import mcpserver
+    import server
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED = g, edits.Edits()
+    r, sid = mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+                                       'params': {'protocolVersion': '2025-06-18', 'clientInfo': {'name': 'tester'}}}, None)
+
+    def call(tool, **a):
+        res = mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': tool, 'arguments': a}}, sid)['result']
+        assert not res['isError'], res
+        return json.loads(res['content'][0]['text'])
+    call('open_place', place='Skyrim.esm:009732')           # (Riverwood)
+    look = call('look_around')
+    assert 'things' not in look and look['by_type'] and look['doors_that_lead_somewhere'] and 'note' in look, list(look)
+    assert len(json.dumps(look)) < 8000, len(json.dumps(look))
+    furn = call('look_around', type='FURN', limit=10)
+    assert len(furn['things']) <= 10 and all(t['type'] == 'FURN' for t in furn['things'])
+    beds = call('search_records', query='bed')['records']
+    assert beds and all('use' in b for b in beds)
+    assert beds[0]['type'] == 'FURN', beds[:3]
+    stat = call('search_records', query='bed', type='STAT')
+    assert 'FURN' in stat.get('note', ''), stat
+    room = call('new_interior', name='Agent Room')
+    assert 'build_house' in room['note']
+    desc = {t['name']: t['description'] for t in mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}, sid)['result']['tools']}
+    assert 'EMPTY' in desc['new_interior'] and 'FURN' in desc['search_records']
+
+
 def test_mcp_agent():
     """A coding agent through the MCP handler: initialize, the tool list, a new interior, things placed in it (one
     Undo, marked with the agent's name), a refusal said as an error result, and undo_last_change taking back only the

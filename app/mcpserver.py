@@ -40,7 +40,8 @@ Records: search_records and get_record to find and read (record keys look like '
 copies an existing one under a new editor ID (prefix it with something short of the plugin's own); edit_record \
 changes fields by the paths get_record shows. A new record's key starts with '+R' until the user saves.
 
-Doors: link_doors makes two placed doors lead to each other. new_interior makes an empty interior. \
+Doors: link_doors makes two placed doors lead to each other. new_interior makes an EMPTY interior (no walls): for a \
+house use build_house, for a cave or tomb build_dungeon, then furnish_room. \
 generate_navmesh makes a navmesh for a place of the plugin's own (outside: the 3 x 3 cells round a cell).
 
 Papyrus: list_scripts / read_script read sources; write_script saves one and compiles it with the Creation Kit's \
@@ -149,13 +150,16 @@ TOOLS = [
     _tool('open_place', 'Open a place', READ, 'Work in this place from now on: returns what it is and how many things '
           'stand in it. The user\'s window goes there too.', {'place': PLACE}, ['place']),
     _tool('look_around', 'Look around', READ, 'The things placed in the open place (or near a point in it): key, base '
-          'record, type, name, position (x, y, z), rotation in degrees, scale; doors say where they lead.',
+          'record, type, name, position (x, y, z), rotation in degrees, scale; doors say where they lead. A crowded place '
+          '(a town) with no filter answers with counts by type and its doors only: then ask for a type, or x, y and radius.',
           {'place': PLACE, 'x': N, 'y': N, 'radius': dict(N, description='Only things this close to x, y (default: all).'),
            'type': dict(S, description='Only bases of this record type (STAT, DOOR, NPC_, CONT, LIGH, FURN...).'),
-           'limit': dict(I, description='At most this many (default 300).'),
+           'limit': dict(I, description='At most this many (default 60).'),
            'removed': dict(B, description='Also list things taken away (state "removed"); default left out.')}),
     _tool('search_records', 'Search records', READ, 'Find records by words in their editor ID or name, optionally of one '
-          'type (WEAP, ARMO, STAT, DOOR, NPC_, QUST, MISC, LVLI, COBJ...). Returns keys for get_record and place_objects.',
+          'type (WEAP, ARMO, STAT, DOOR, NPC_, QUST, MISC, LVLI, COBJ...). Returns keys for get_record and place_objects, '
+          'each with what it is for ("use"). Beds, chairs and benches people can use are FURN; STAT ones are only '
+          'scenery. Chests that hold things are CONT.',
           {'query': S, 'type': S, 'limit': dict(I, description='At most this many (default 40).')}, ['query']),
     _tool('get_record', 'Read a record', READ, 'A record\'s fields as Skyforge shows them: each with its path (for '
           'edit_record), kind and value, for the types Skyforge edits in plain fields; otherwise what it is.',
@@ -180,8 +184,10 @@ TOOLS = [
                                                 'required': ['ref'], 'additionalProperties': False}}}, ['moves']),
     _tool('delete_objects', 'Delete objects', DESTROY, 'Take placed things away (a thing of the game\'s own is '
           'disabled and sunk, as the Creation Kit does).', {'refs': {'type': 'array', 'items': S}}, ['refs']),
-    _tool('new_interior', 'New interior', WRITE, 'An empty interior of the plugin\'s own, its light and sound like a kind '
-          'of place (style: house, inn, cave, nordic, dwemer, fort... or a place\'s key to copy). Returns its key.',
+    _tool('new_interior', 'New interior', WRITE, 'An EMPTY interior of the plugin\'s own: no walls, floor or ceiling, '
+          'only its light and sound like a kind of place (style: house, inn, cave, nordic, dwemer, fort... or a place\'s '
+          'key to copy). For a house with walls, floors and a front door use build_house; for a cave or tomb, '
+          'build_dungeon; to fill a room the way the game furnishes its rooms, furnish_room. Returns its key.',
           {'name': S, 'edid': S, 'style': S}, ['name']),
     _tool('link_doors', 'Link doors', WRITE, 'Two placed doors lead to each other (anywhere: inside or out); you arrive a '
           'step in front of each.', {'a': S, 'b': S}, ['a', 'b']),
@@ -266,7 +272,10 @@ class Agent:
             kinds[t['type']] = kinds.get(t['type'], 0) + 1
         return {'key': place, 'name': info.get('name'), 'edid': info.get('edid'), 'things': len(things), 'by_type': kinds}
 
-    def x_look_around(self, place=None, x=None, y=None, radius=None, type=None, limit=300, removed=False):
+    LOOK_SUMMARY = 80           # (more things than this and no filter: counts and doors, not every row)
+
+    def x_look_around(self, place=None, x=None, y=None, radius=None, type=None, limit=60, removed=False):
+        # (a local model's whole working memory went on two look_arounds of Riverwood, 5 Dec 2026: answers are bounded)
         place = self._place(place)
         out = []
         for t in self.srv.cell(place)['things']:
@@ -286,9 +295,46 @@ class Agent:
             if t.get('state'):
                 row['state'] = t['state']
             out.append(row)
-        return {'place': place, 'count': len(out), 'things': out[:max(1, min(2000, int(limit)))]}
+        if not type and radius is None and len(out) > self.LOOK_SUMMARY:
+            kinds = {}
+            for r in out:
+                kinds[r['type']] = kinds.get(r['type'], 0) + 1
+            doors = [{k: r[k] for k in ('ref', 'edid', 'name', 'x', 'y', 'z', 'rz')} for r in out if r.get('leads')]
+            return {'place': place, 'count': len(out), 'by_type': dict(sorted(kinds.items(), key=lambda kv: -kv[1])),
+                    'doors_that_lead_somewhere': doors[:40],
+                    'note': 'A crowded place: only counts and doors are listed. Ask again with type (e.g. FURN, CONT, DOOR) '
+                            'or with x, y and radius to see the things themselves.'}
+        n = max(1, min(2000, int(limit)))
+        got = {'place': place, 'count': len(out), 'things': out[:n]}
+        if len(out) > n:
+            got['more'] = len(out) - n
+            got['note'] = '%d more not listed: narrow with type, or x, y and radius, or raise limit.' % (len(out) - n)
+        return got
+
+    USE = {'FURN': 'furniture people use (sit, sleep, lean, work)', 'STAT': 'scenery only: nobody can use it',
+           'MSTT': 'scenery that moves: nobody can use it', 'CONT': 'container: holds items, can be opened',
+           'DOOR': 'door: can lead somewhere (link_doors)', 'LIGH': 'light', 'ACTI': 'something to activate',
+           'FLOR': 'something to harvest or pick', 'NPC_': 'a character', 'MISC': 'an item', 'WEAP': 'a weapon',
+           'ARMO': 'armour or clothing', 'BOOK': 'a book or note', 'KEYM': 'a key', 'ALCH': 'a potion or food',
+           'INGR': 'an ingredient', 'SCOL': 'a group of statics', 'TREE': 'a tree or plant'}
+    SEATS = ('bed', 'chair', 'bench', 'stool', 'throne', 'seat', 'sit', 'sleep', 'bedroll', 'hammock', 'workbench',
+             'anvil', 'forge', 'tanning', 'grindstone', 'cooking', 'spit', 'alchemy', 'enchant')
 
     def x_search_records(self, query, type=None, limit=40):
+        # (a local model picked CommonBedStatic and CommonChair01Static, scenery nobody can use, 5 Dec 2026: each result
+        # says what it's for, and furniture people use comes first for words like bed or chair)
+        got = self._search_records(query, type, limit)
+        seat = any(w in query.lower() for w in self.SEATS)
+        for r in got['records']:
+            r['use'] = self.USE.get(r.get('type'), r.get('type'))
+        if seat:
+            got['records'].sort(key=lambda r: r.get('type') != 'FURN')
+            if type in ('STAT', 'MSTT', 'SCOL'):
+                got['note'] = ('These are scenery: nobody can sit or sleep on them. Beds, chairs and benches people use are '
+                               'type FURN: search_records with type FURN.')
+        return got
+
+    def _search_records(self, query, type=None, limit=40):
         s, q = self.srv, query.lower()
         gd = s.GD
         out = []
@@ -412,7 +458,9 @@ class Agent:
         r = s.new_place(body)
         self.cell = r['key']
         _show(self, r['key'], [])
-        return {'key': r['key'], 'unsaved': r['edits']}
+        return {'key': r['key'], 'unsaved': r['edits'],
+                'note': 'This interior is empty: no walls or floor yet. Build its shell from architecture pieces, or use '
+                        'build_house instead for a whole house; furnish_room fills a room once it has walls.'}
 
     def x_link_doors(self, a, b):
         s = self.srv

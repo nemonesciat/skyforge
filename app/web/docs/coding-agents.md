@@ -9,7 +9,7 @@ keyboard or screen: Skyforge's window follows what it does, and you decide when 
 
 1. Start a plugin of your own (**File › New plugin…**), or open one in **File › Data**.
 2. **Edit › Coding agents…**, tick **Let coding agents connect**.
-3. **Connect Claude Code** (one click), then start a new Claude Code session. Other agents: copy the **Address**
+3. **Set up Claude Code** (one click), then start a new Claude Code session. Other agents: copy the **Address**
    (for agents that connect by address) or the **Command** (for agents that start a program) into their settings.
 
 ## A model on your own PC

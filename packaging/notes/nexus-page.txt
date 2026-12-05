@@ -16,9 +16,10 @@
 [*][b]Build places:[/b] place, move, turn and scale anything with snapping and local or world axes; drop things onto the ground; groups; new interiors in the style of an inn, a cave, a Nordic ruin...; new worldspaces; doors linked both ways.
 [*][b]Shape the ground:[/b] raise, lower, smooth, flatten, ramps, paint with Skyrim's landscape textures, tint, scatter plants and rocks the way the area grows them; height maps in and out.
 [*][b]People and things:[/b] right-click anything for its card: a person's sheet, outfit, inventory, factions and AI packages; containers, doors and where they lead, locks, owners, lights, scripts and their properties.
-[*][b]Records in plain fields:[/b] weapons, armour, potions, spells, enchantments, leveled lists, recipes, factions, magic effects and 40 more types, with conditions and effects. Duplicate any record to make your own.
-[*][b]Quests and dialogue:[/b] stages with journal entries, objectives and their map markers, aliases, Papyrus fragments compiled with the CK's own compiler. Add a person's lines straight from their card without leaving the 3D view; silent voice files are written so lines stay on screen.
-[*][b]Play here:[/b] press F5 and Skyrim starts right where you're looking, with your unsaved changes, god mode or unseen if you like. Everything is put back when the game closes.
+[*][b]Records in plain fields:[/b] 110 record types, from weapons, armour, spells and leveled lists to races, perks, quests, dialogue, AI packages and scenes, with conditions and effects. New records, Duplicate, Delete; scripts attached with their properties.
+[*][b]Quests and dialogue:[/b] stages with journal entries, objectives and their map markers, aliases, Papyrus fragments compiled with the CK's own compiler. The quest flow makes quests without writing scripts. Add a person's lines straight from their card; voice them with Windows' speech, a recording or the microphone, with lip sync.
+[*][b]Places beyond the CK's reach:[/b] navmesh generated for interiors and the open world (with the CK's hand tools and checks), distant land (LOD) for what you change, the map's border opened for land beyond it.
+[*][b]Play here:[/b] press F5 and Skyrim starts right where you're looking, with your unsaved changes, through SKSE or your MO2 profile. Everything is put back when the game closes.
 [/list]
 
 [size=5][b]Beyond the Creation Kit[/b][/size]
@@ -29,6 +30,8 @@
 [*][b]Load order[/b] with live master checks and sorting (plugins.txt, backed up).
 [*][b]Get ready to share:[/b] author and description in the header, a zip laid out for mod managers, a readme and text for your Nexus page.
 [*][b]World map[/b] of every worldspace with search; Skyrim's ini settings in plain words.
+[*][b]Generators:[/b] houses rebuilt from the game's own, dungeons from its own pieces, towns, furnishing, land shaped like a region (early: they get better with each update).
+[*][b]Coding agents:[/b] Claude Code, or any agent that speaks MCP (a model on your own PC too), can build a mod inside Skyforge while you watch, one Undo a step. It never saves or starts the game: you do.
 [/list]
 
 [size=5][b]Requirements[/b][/size]
@@ -50,7 +53,7 @@ Run [b]Skyforge Setup.exe[/b]. Windows may say "Windows protected your PC" becau
 [/list]
 
 [size=5][b]Not there yet[/b][/size]
-Races, perks, FaceGen for changed faces, distant LOD and scene editing. Voice files and new dialogue are still untried in game. Linux comes later.
+Ragdolls (Starts Dead, posing), and some fields of a few record windows (projectiles, explosions, hazards, effect shaders). Linux works but is less tried (LINUX.md).
 
 [size=5][b]Source and licence[/b][/size]
 Source: [url=https://github.com/nemonesciat/skyforge]github.com/nemonesciat/skyforge[/url]

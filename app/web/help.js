@@ -27,7 +27,7 @@ const TIPS = [
   'G and R grab what\'s selected: move or turn with the mouse, X Y Z to lock an axis.',
   'What grows here (Ground card, Scatter) copies the trees and rocks round you.',
   'Export height map, shape it in another tool, import it back: it lands where it came from.',
-  'View › Mouse switches to Creation Kit or Blender style controls.',
+  'View › Camera › Mouse switches to Creation Kit or Blender style controls.',
 ];
 
 // (just enough Markdown for the guides: headings, lists, paragraphs, bold, emphasis, code)

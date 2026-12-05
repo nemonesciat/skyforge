@@ -6,17 +6,17 @@ No scripts, and no start-up command: SkyrimSE.exe 1.7.104 reads sStartingConsole
   isn't touched until you Save), the open cell's arrival marker (COCMarkerHeading) moved to the spot you chose, or one
   added there; an outside cell without an editor ID gets one, so `coc` can find it; for Give it to me, the item lying
   where you arrive.
-- SkyrimCustom.ini [General] (read after Skyrim.ini, its keys win; Skyrim.ini itself is never touched): a new
-  character: sStartingCell=<cell> (the game's developer setting: a new game starts in that cell, at its arrival
-  marker, past the title screen and the opening; works, 28 Nov 2026). The file is put back as it was, or taken away
-  if there was none.
+- Skyrim.ini [General] (backed up first; NOT SkyrimCustom.ini: the game ignored sStartingCell there and stopped at
+  the title screen, 30 Nov - 1 Dec 2026): a new character: sStartingCell=<cell> (the game's developer setting: a new
+  game starts in that cell, at its arrival marker, past the title screen and the opening; works). The file is put
+  back exactly as it was.
 - A saved character, the toggles (tgm, tdetect, tcl, tai, tmm 1) and the hour: console lines handed back to the page
   for the player to type (start()'s 'console').
 - plugins.txt with your plugin and the play plugin on.
-- With extra data folders (File › Data › Folders…): their files laid into Data for this one game, as junctions
+- With extra data folders (File › Data folders…): their files laid into Data for this one game, as junctions
   and hard links (datafolders.lay), whatever of Data's own they cover set aside; taken away again after (datafolders.take_back).
 Then it starts the game: through skse64_loader.exe when the SKSE there matches the game's version, else Steam.
-When the game closes, SkyrimCustom.ini and plugins.txt are put back exactly as they were and the files above removed.
+When the game closes, Skyrim.ini and plugins.txt are put back exactly as they were and the files above removed.
 Nothing runs meanwhile but a check every few seconds for whether the game's still open.
 What to put back is kept on disk (play-restore.json), so a Skyforge closed meanwhile tidies up next time it starts.
 

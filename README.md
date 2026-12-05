@@ -11,7 +11,8 @@ places, people, items, quests and dialogue, **Save** your plugin into Data, and 
 Get the latest from [Releases](https://github.com/nemonesciat/skyforge/releases): **Skyforge Setup.exe** (an
 installer, no administrator rights) or the **portable** zip (unzip and start Skyforge.exe). Python comes with it.
 
-You need Windows 10 or 11 (64-bit) and Skyrim Special Edition or Anniversary Edition. Compiling Papyrus scripts also
+You need Windows 10 or 11 (64-bit) and Skyrim Special Edition or Anniversary Edition (Linux: see LINUX.md, less
+tried). Compiling Papyrus scripts also
 needs the Creation Kit (free, from Steam). Windows may say "Windows protected your PC" because the installer isn't
 signed: **More info › Run anyway**.
 
@@ -23,17 +24,23 @@ signed: **More info › Run anyway**.
   as MO2 does (plugins, meshes, textures, archives), without MO2 running. A new plugin is saved as a mod of its own,
   switched on in the profile.
 - **Extra data folders:** or from Data with folders of your own laid over it in order, as OpenMW's `data=` lines
-  (File › Data › Folders…), to keep mods apart: plugins, loose files and archives read from them, a later folder
+  (File › Data folders…), to keep mods apart: plugins, loose files and archives read from them, a later folder
   winning. A plugin is saved in the folder it came from, a new one in Data (or in a folder you mark, to keep Data as
   it is). Play here lays the folders into Data for that game and takes them away when it closes.
 - **Render Window:** interiors and the open world, people with outfits and faces, snapping, grab, nudge, groups.
 - **Cards:** doors, locks, owners, containers, people, lights, scripts and their properties.
-- **Records in plain fields** for 50 record types, from weapons to quests, dialogue, AI packages and scenes.
-- **Quests and dialogue:** stages, objectives, aliases, fragments compiled with the CK's compiler; add a person's
-  lines from their card without leaving the 3D view.
-- **Places and ground:** new interiors and worldspaces, linked doors, terrain tools, height maps.
+- **Records in plain fields** for 110 record types, from weapons to races, perks, quests, dialogue, AI packages
+  and scenes; new records, Duplicate, Delete; scripts attached with their properties.
+- **Quests and dialogue:** stages, objectives, aliases, fragments compiled with the CK's compiler, the quest flow
+  (quests without writing scripts), a person's lines from their card, voices (Windows' speech, a recording, the
+  microphone) with lip sync.
+- **Places and ground:** new interiors and worldspaces, linked doors, terrain tools, height maps, distant land
+  (LOD), navmesh (generated, hand tools, checks), the world's border opened for land beyond it.
 - **Play here:** Skyrim starts where you're looking, with your unsaved edits; everything is put back after.
-- **Beyond the CK:** Changes panel, Health check, conflicts side by side, load order, Get ready to share.
+- **Beyond the CK:** Changes panel, Health check, conflicts side by side, load order, cleaning, ESL, Get ready to
+  share, and generators (houses, dungeons, towns, furnishing, land).
+- **Coding agents:** Claude Code or any agent that speaks MCP (a local model too) can build a mod inside Skyforge
+  while you watch, one Undo a step; it never saves or starts the game (Help › Guides).
 
 ## Scripting
 

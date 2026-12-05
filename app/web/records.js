@@ -202,7 +202,7 @@ function recordPlain(box, r){
       (r.deleted ? `<div class="rp-deleted">${icon('trash')}<span>Deleted in your plugin: the game won't have it once this plugin loads</span><button data-act="undel" title="Not deleted any more (its other changes stay)">Undelete</button></div>` : '') + `${rows}` +
       `<div class="rp-acts"><button data-act="dup" title="A new record of your own, a copy of this one (Duplicate)">${icon('copy')} Duplicate</button>` +
       (r.new ? `<button data-act="del" title="Take this new record away">${icon('trash')} Delete</button>` :
-        r.changed ? `<button class="rp-revert" data-act="revert">${icon('revert')} Back to the game's own</button>` : '') + `</div></div></div>`;
+        r.changed ? `<button class="rp-revert" data-act="revert">${icon('revert')} Revert to the game</button>` : '') + `</div></div></div>`;
     wire();
     if (typeof fieldTips === 'function') fieldTips(box, r);     // (what each field is: fieldtips.js)
     // (the Default Objects: 369 slots merged over the load order; a filter over them, kept across redraws)

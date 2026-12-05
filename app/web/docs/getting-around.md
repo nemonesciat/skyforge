@@ -13,7 +13,7 @@
 - **F** flies to what's selected. **Alt+←** goes back to the last place.
 - **Ctrl+K** opens a place by name; **Ctrl+M** the world map (click to go there).
 - Outside, the ground loads round you as you fly; the cell under the camera is the *open cell*, shown bottom left.
-- **View › Mouse** switches to Creation Kit or Blender style controls.
+- **View › Camera › Mouse** switches to Creation Kit or Blender style controls.
 - **File › Preferences**: camera speed, look speed, **up and down the other way**, and how far round you the ground
   is drawn outside (3 to 6 cells, the Creation Kit's grids to load: more is further but slower).
 - The **Cell View**'s columns sort on a click (again: the other way). It marks the open cell's row; with Preferences ›

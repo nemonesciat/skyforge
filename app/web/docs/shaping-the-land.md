@@ -50,6 +50,10 @@ round you between the heights you give.
   and after, and that none float or are buried. Things already there stay where they stand, going up or down with
   the ground under them.
 - **Shapes** with **Things** ticked also scatters the region's things on the ground the shapes changed.
+- **Land past the map's edge**: the game keeps the player inside a border ("You cannot go that way"). When land you
+  make lies beyond it, the card says how many cells are out of bounds and offers **Let the player go there**: a
+  border region of your plugin's own round them, with two cells of sea all round and reaching back over the old
+  border so the water between can be crossed, as Dawnguard did for Castle Volkihar. One Undo.
 
 ## Scatter like a region
 
@@ -73,8 +77,8 @@ Outside, **World › Generate LOD** makes what the game shows far off, for the w
   starts from the game's own, so its other trees stay exactly as they were.
   - Trees placed since your last Save show far off once you've saved (they get their form IDs then).
   - Only kinds of tree the game has a far-off picture for can be drawn.
-  - Your plugin must be switched on in **File › Load order**, so its trees are numbered as the game will.
-    Generate again if you change your load order.
+  - Your plugin must be switched on in **File › Load order** (or, through Mod Organizer 2, in the profile), so its
+    trees are numbered as the game will. Generate again if you change your load order.
 - **Buildings and rocks**: for one of the game's worlds, the distant-object tiles over things with a far-off model
   (walls, towers, big rocks: statics the game gives a LOD model) that you added, moved or removed. Each tile starts
   from the game's own: what you moved or removed is taken out of it, and what stands there now is put in.

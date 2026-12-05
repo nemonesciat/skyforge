@@ -40,7 +40,7 @@ The guides on the start card, and **F1** for every key, show the rest.
 ## Your game is safe
 
 Skyforge never changes the game's own files (Skyrim.esm, the DLC, Creation Club content, the game's archives). It
-writes only your plugin, and what you ask for: File › Load order and Edit › Skyrim settings keep a backup of the
+writes only your plugin, and what you ask for: File › Load order and File › Skyrim settings keep a backup of the
 file they change, and Play here puts back everything it changed when the game closes.
 
 ## Licence

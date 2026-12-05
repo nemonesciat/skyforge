@@ -6,7 +6,7 @@
 - **New worldspace…**: a square of flat land with water, sized and styled as you choose; shape it with the Ground
   card.
 - **Rename…** and **Delete** a place of your own; deleting puts back where its doors led.
-- **Furnish this room…** (right-click the floor › Tools, the World menu, or Ctrl+Shift+F): fills the room you
+- **Furnish this room…** (right-click the floor › Tools, the Tools menu, or Ctrl+Shift+F): fills the room you
   clicked in with what the game puts in that kind of place (an inn, a house, a store…), where the game puts it:
   furniture against the walls or out in the room, chairs at tables, plates and bottles on tables and shelves,
   pelts and candles on the walls. Pick the kind and how full; it's one Undo. **Furnish again** tries another.
@@ -16,20 +16,21 @@
   It never resets, so what the player leaves stays; it gets a location of its own marked a player house (spouses can
   move there); it's public with no owner; the biggest bed is the player's (a second for a housecarl if you like) and
   the doors out are the player's. One Undo.
-- **New dungeon…** (World menu, right-click › Tools, or Ctrl+Shift+U): a new interior with rooms joined by halls,
-  built from a kit's own pieces the way the game puts them together, with an entrance door and lights. Pick the
-  kit (**Nordic tomb**, **Imperial fort**), small or big rooms where the kit has both, and the size. It opens at
-  the entrance; it's one Undo, and **Make another dungeon** tries another layout. The first time, Skyforge learns
-  the game's dungeon kits (about ten seconds). Then link the entrance door to the world with **Door to…** or
-  **Lead to…**, furnish rooms with **Furnish this room…**, and **Generate navmesh**.
-- **New house…** (Tools menu, right-click › Tools, or search): a new house interior of rooms on a town's own kit,
-  each tile as the game dressed one with the same walls, doorways and neighbours. Pick the style (**Whiterun**,
-  **Riften**, **Windhelm**, **Solitude**), the size (2 to 6 rooms, sized like the game's houses), the kind (home,
-  inn, shop, farmhouse, a jarl's or noble's hall) and whether to furnish it, make it a player home and give it a
-  navmesh. **Lay it out** shows the rooms and says whether the walk round it found a gap; **Make** builds it as one
-  Undo, lit like the game house it came from, and opens it at the entrance door. **Make another house** tries the
-  next layout. The first time, Skyforge learns the game's houses (a few minutes, in the background). Link the
-  entrance door outside with **Door to…**.
+- **New dungeon…** (Tools menu, right-click › Tools, or Ctrl+Shift+U): a new interior joined together from sections
+  of the game's own dungeons, only where the game joins those same pieces, each joint checked for gaps. Pick the
+  **Style** (Nordic tomb, Imperial fort, Dwemer ruin, cave, ice cave, mine, and the DLC's: the list is what Skyforge
+  learnt), the size, and how it should feel: **Sprawl** (one way through, or branching), **Complexity** (big halls or
+  many small rooms), **Climb**, **Loot**, **Danger** (a boss chamber at the far end) and **Water**. **Contents**: as
+  the game had it, each room furnished, or empty. The preview numbers the rooms by kind; **Make** builds it as one
+  Undo and opens it at the entrance, and **Make another dungeon** tries another layout. The first time, Skyforge
+  learns the game's dungeons (a minute or two). Then link the entrance door to the world with **Door to…** or
+  **Lead to…**, and **Generate navmesh** (a big dungeon's navmesh is cut into several, as the game needs).
+- **New house…** (Tools menu, right-click › Tools, or search): one of the game's own houses rebuilt as a new interior
+  of your own, with its stairs and floors. Pick the **Style** (the town's kit: Whiterun, Riften, Windhelm, Solitude,
+  Markarth…), the **Size** and the **Kind** (home, a noble's house…), then **Choose a house**: the preview shows it
+  from above, coloured by floor. **Another house** picks the next one of that size. Tick **Furniture** (the house's own
+  things, nothing a quest or a person uses), **Player home** and **Navmesh**; **Make** builds it as one Undo, lit like
+  the house it came from, and opens it at the front door. Link that door outside with **Door to…**.
 
 ## Cell and world properties
 
@@ -70,8 +71,9 @@ same way.
 
 ## Navmesh
 
-Where people can walk. **View › Navmesh** (N) shows it: green to walk on, gold through doors, blue water.
-**NavMesh › Generate navmesh** makes one for the open interior, or the cells round the camera outside; **Edit navmesh**
+Where people can walk. **View › Show › Navmesh** (N) shows it: green to walk on, gold through doors, blue water.
+**NavMesh › Generate navmesh** makes one for the open interior, or the cells round the camera outside (more than
+the game's 32,767 triangles: cut into separate navmeshes of the cell, joined at Save); **Edit navmesh**
 (Shift+N) picks triangles and corners to move, delete, or mark as door, cover or water. **NavMesh › Check navmesh** lists
 what could make people walk wrong: triangles with no area or pointing at nothing, neighbours that don't point back,
 links and door triangles that lead nowhere, little islands joined to nothing, corners on top of each other. A click

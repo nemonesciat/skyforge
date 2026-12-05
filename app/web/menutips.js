@@ -261,7 +261,7 @@ const MENU_TIPS = {
   'Focus on the selection': 'The camera goes to the selected things.',
   "Drop to what's below": 'Brings the selection straight down onto what is under it.',
   'Play here': 'Starts Skyrim where the view looks, with your changes, from a test copy. Skyforge asks first.',
-  'Play': 'Starts Skyrim with your saved plugin, the way Play options say.',
+  'Play': 'Starts Skyrim with your plugin as it is now (unsaved changes played from a test copy; the plugin in Data stays as saved), the way Play options say.',
   'Play here options…': 'What Play starts with (SKSE, an MO2 profile), which character, and switches like invulnerable.',
   'Generate navmesh': 'Works out where people can walk in the open place and makes its navmesh.',
   'Check navmesh': 'Looks for navmesh problems: islands, broken links, one-way edges; a row flies there.',
@@ -270,7 +270,7 @@ const MENU_TIPS = {
   'Update lighting and effects': "The Render Window moves as the game does: effect textures scroll at their own speeds (smoke, foam, waterfalls) and lights flicker or pulse as their records say. Off, nothing moves. The Creation Kit's World › Update Lighting and Effects.",
   'Run Havok Sim': 'Loose things fall and settle on the game\'s collision, so they don\'t spring when the cell loads.',
   // Tools
-  'Gameplay': 'Tables of the game\'s rules: skills, magic, weapons and armour.',
+  'Gameplay': 'The game\'s rules and systems: game settings, default objects, scripts, animations, camera paths.',
   'Skills and perks…': 'The skill trees and their perks.',
   'Magic…': 'Spells, effects and enchantments side by side.',
   'Arms and armour…': 'Weapons and armour as tables to compare and change.',

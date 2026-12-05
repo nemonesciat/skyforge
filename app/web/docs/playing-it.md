@@ -11,7 +11,8 @@
   - What Skyforge loads for editing (File › Data) is separate: you can work on a plugin with only its masters
     loaded and still play it with your whole mod list.
   - The Play button's tooltip says how it will start, and why not through SKSE when it can't.
-- Also in Play here options: a new character or one of your saves; god mode, unseen, no clipping, the hour.
+- Also in Play here options: a new character or one of your saves. God mode, unseen, no clipping and the hour are
+  console lines the card shows you, to type once the game is in (the game runs none by itself at the start).
 - **Give it to me**: right-click a record; it lies in front of you when you arrive.
-- Without a profile, when Skyrim closes Skyforge puts back SkyrimCustom.ini and plugins.txt and takes the test copy away.
+- Without a profile, when Skyrim closes Skyforge puts back Skyrim.ini and plugins.txt and takes the test copy away.
 - Skyforge never starts the game by itself.

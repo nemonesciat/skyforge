@@ -7,7 +7,7 @@
 - **Ctrl+Shift+H** ghosts the selection: drawn see-through, clicks go through it to what's behind. **H** hides it;
   **Shift+H** brings back everything hidden or ghosted.
 - **Enable parents**: right-click a thing that turns on and off with another › **Select enable parent**; on the parent
-  (often a marker: **M** shows markers) **Select enable children** (**Ctrl+1**) or **Hide enable children**.
+  (often a marker: **M** shows markers) **Select enable children** (**Ctrl+1**), or right-click › **Hide enable children**.
 - **Alt+R** (Edit › Reset rotation) sets the selection straight.
 - **A light's radius**: select one light and a gold ring shows how far it reaches; drag the dot on the ring to change
   it (Shift for single units), one Undo a drag. Right-click › **Light radius…** types it; **Back to the base's radius**
@@ -108,7 +108,7 @@
   selected only that moves; otherwise everything loose near where you look. What counts as loose is the game's say:
   items whose mesh is a physics object (not statics, furniture or things hung on hooks). **Keep where they lie** saves
   what moved as one Undo, **Put back** (Esc) changes nothing; drag a loose thing to push the others.
-- **Back to the game's own** takes a record's changes away.
+- **Revert to the game** (Edit menu, right-click, or the Record panel's button) takes your changes away.
 - Changing a character's race or sex: Save makes their face again for the game, as the Creation Kit's Export
   FaceGen does.
 - **Companion…** (right-click a person, or the character sheet's **Companion** tab): **Follower** and **Can marry**

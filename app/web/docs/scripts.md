@@ -27,7 +27,8 @@ Papyrus scripts, kept where the Creation Kit keeps them. **Gameplay › Scripts*
   when its type takes that kind, as the Creation Kit's Auto-Fill All. Name your properties like the records they
   hold (`MQ101`, `Gold001`) and one click fills them.
 - Each change is one Undo; clearing a value leaves the script's own default. Save writes it into your plugin.
-- Scripts with dialogue, package or scene fragments are shown but can't be changed yet.
+- Fragments (the code a stage, a response, a package, a scene or a perk runs) are edited where they belong: below for
+  quests, a response's line in the Dialogue card, a package's or a perk's card in the Record panel.
 
 ## Stage fragments
 

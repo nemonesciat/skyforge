@@ -623,6 +623,8 @@ def _stop_helpers():
 
 # (Skyforge's own helper scripts: a process running one of these with Skyforge's Python is ours to stop)
 HELPER_SCRIPTS = ('survey.py', 'dunlearn.py', 'dunprove.py', 'landlearn.py', 'townlearn.py', 'houselearn.py')
+# (Play's own: the layers over the game (vfsplay.py), and the Mod Organizer Play started: theirs once the game is closed)
+PLAY_HELPER = 'vfsplay.py'
 
 
 def _held_by_us(h):
@@ -633,6 +635,11 @@ def _held_by_us(h):
         cmd = hostos.command_line(h['pid']).lower()
         if any(name in cmd for name in HELPER_SCRIPTS):
             return 'helper'
+        if PLAY_HELPER in cmd and not playtest.game_running():
+            return 'helper'                 # (Play's layers, left up after the game closed)
+    if os.path.basename(h['exe'] or '').lower() == 'modorganizer.exe' and playtest.STATE.get('mo2_started') \
+            and not playtest.game_running():
+        return 'play-mo2'                   # (the Mod Organizer Play started, still open after the game)
     return None
 
 
@@ -670,26 +677,31 @@ def _finish(w):
         who = _held_by_us(h)
         if who == 'self':
             _let_go(w.path)
+        elif who == 'play-mo2':
+            print('Save: closing the Mod Organizer Play started (the game is closed)', flush=True)
+            playtest.close_play_mo2()
         elif who == 'helper':
             subprocess.run(['taskkill', '/PID', str(h['pid']), '/T', '/F'], capture_output=True, timeout=15,
                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             stopped += 1
     # (asked again: what was stopped above has let go, and only what still holds it counts)
-    others = [h for h in (hostos.file_holders(w.path) if holders else []) if not _held_by_us(h)]
+    others = [h for h in (hostos.file_holders(w.path) if holders else []) if _held_by_us(h) != 'self']
     if not others:
         try:
             return w.finish()
         except espwrite.CantSave as e:
             if 'held open' not in str(e):
                 raise
-            others = [h for h in hostos.file_holders(w.path) if not _held_by_us(h)]
+            others = [h for h in hostos.file_holders(w.path) if _held_by_us(h) != 'self']
     if others:
         names = ', '.join(sorted({(h['name'] or os.path.basename(h['exe']) or 'pid %d' % h['pid']) +
                                   (' (%s)' % os.path.basename(h['exe']) if h['exe'] and h['name'] and
                                    os.path.basename(h['exe']).lower() not in h['name'].lower() else '') for h in others}))
         game = any(os.path.basename(h['exe']).lower() in ('skyrimse.exe', 'skse64_loader.exe') for h in others)
+        mo2_open = any(os.path.basename(h['exe']).lower() == 'modorganizer.exe' for h in others)
         raise espwrite.CantSave('%s is open in %s: %s, then Save again. Nothing was changed.' % (
             w.name, names, 'quit the game (it can keep running in the background: look in Task Manager)' if game
+            else 'close Mod Organizer (Play may have opened it; it puts back what Play changed as it closes)' if mo2_open
             else 'close it there'))
     raise espwrite.CantSave('%s is held open, and Windows doesn\'t say by what (an antivirus scanning it?): wait a '
                             'moment and Save again. Nothing was changed.' % w.name)
@@ -1256,7 +1268,14 @@ def save(body):
         GD.plugins[GD.names.index(low)].close()
     if new_mod:
         mo2.new_mod_folder(LOADOUT, name)
-    got = _finish(w)
+    try:
+        got = _finish(w)
+    except Exception:
+        # (not saved: the file is as it was, so it's opened again. Left closed, every later read failed ("mmap closed
+        # or invalid", "Still loading the game: try again") until Skyforge was restarted: a tester, 5 Dec 2026)
+        if low in GD.names:
+            GD.plugins[GD.names.index(low)].reopen()
+        raise
     got['meshes'], mesh_warn = madeforms.write_meshes(ED.records, data_dir)
     got['imported'] = assets.write_files(ED.meta.get('$assets'), data_dir, mesh_warn)   # (models and textures imported)
     got['flow'] = waterflow.write_files(ED.meta.get('$flow'), data_dir, name, mesh_warn)   # (water flow maps painted)
@@ -1418,8 +1437,14 @@ def save_as(body):
     try:
         got = _finish(w)
         shutil.copy2(old_path, new_path)            # (the new file: the old one with the edits)
+    except Exception:
+        if os.path.exists(keep):
+            home.replace(keep, old_path)
+        GD.plugins[GD.names.index(low)].reopen()      # (not saved: the old file, open again)
+        raise
     finally:
-        home.replace(keep, old_path)                  # (the old one exactly as it was)
+        if os.path.exists(keep):
+            home.replace(keep, old_path)              # (the old one exactly as it was)
     # (into a folder of its own, through MO2: the scripts it names that sat beside the old one go along)
     try:
         got['scripts_copied'] = scripts.carry(release.summary(new_dir, new)['scripts'], os.path.dirname(old_path), new_dir)

@@ -688,7 +688,7 @@ def start_mo2(gd, data_dir, lo, exe, active=None, active_path=None, mode='here',
         raise
     finally:
         shutil.rmtree(stage, ignore_errors=True)
-    STATE.update(running=True, phase='starting', started=time.time())
+    STATE.update(running=True, phase='starting', started=time.time(), mo2_started=True)
     threading.Thread(target=_watch_mo2, daemon=True).start()
     return {'via': '%s, started by Mod Organizer 2 (%s)' % (exe['title'], lo.title),
             'saved': bool(options.get('save')) and mode == 'here', 'unsaved': bool(unsaved), 'console': console,
@@ -708,9 +708,35 @@ def _watch_mo2():
         while game_running():
             time.sleep(3)
     STATE['phase'] = 'closing'
+    # (MO2 started for Play may stay open after the game closes (a tester, 5 Dec 2026: "when I close the game,
+    # Skyforge still detects that MO2 still running"), holding the plugin so Save couldn't replace it, and nothing was
+    # put back. Given 20 s to close by itself, then asked to close as its window's X does (no force: it writes its
+    # lists as it closes). Only this MO2: Play refuses to start while MO2 is already open.)
+    t1 = time.time()
+    while mo2.mo2_running() and time.time() - t1 < 20:
+        time.sleep(2)
+    if mo2.mo2_running():
+        close_play_mo2()
     while mo2.mo2_running():
         time.sleep(2)
     restore()
+
+
+def close_play_mo2(wait=30):
+    """Ask the Mod Organizer that Play started to close (its windows' close, as a click on X: MO2 saves its lists),
+    once the game has closed. True when it's gone."""
+    import mo2
+    if game_running() or not STATE.get('mo2_started') or not mo2.mo2_running():
+        return not mo2.mo2_running()
+    try:
+        subprocess.run(['taskkill', '/IM', 'ModOrganizer.exe'], capture_output=True, timeout=15,
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except (OSError, subprocess.SubprocessError):
+        return False
+    t0 = time.time()
+    while mo2.mo2_running() and time.time() - t0 < wait:
+        time.sleep(1)
+    return not mo2.mo2_running()
 
 def _watch():
     """Wait for the game to start and then to close; then put everything back."""

@@ -436,3 +436,23 @@ def test_page_helpers_not_shadowed():
             if pat.search(line):
                 bad.append('%s:%d %s' % (os.path.basename(path), n, line.strip()[:80]))
     assert not bad, bad
+
+
+def test_plugin_reopens_after_a_failed_save():
+    """Save closes the active file to replace it; when the replace fails the file is opened again (tes4.PluginFile.
+    reopen), so the rest of Skyforge goes on reading it. Left closed, everything after said "mmap closed or invalid" /
+    "Still loading the game" until a restart (a tester, 5 Dec 2026)."""
+    import gamedata
+    import tes4
+    g = gamedata.GameData(plugins=['Skyrim.esm'])
+    try:
+        p = g.plugins[0]
+        fid = next(iter(g.forms))
+        before = p.data(g.forms[fid][1])
+        p.close()
+        p.reopen()
+        assert p.data(g.forms[fid][1]) == before
+        p.reopen()                      # (open already: nothing happens)
+        assert isinstance(p, tes4.PluginFile)
+    finally:
+        g.plugins[0].close()

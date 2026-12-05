@@ -144,6 +144,14 @@ class PluginFile:
         self.mm.close()
         self._f.close()
 
+    def reopen(self):
+        """Open the same file again after close() (Save closes the active file to replace it; when the replace fails
+        the file is as it was, and every record's offsets still hold)."""
+        if not self.mm.closed:
+            return
+        self._f = open(self.path, 'rb')
+        self.mm = mmap.mmap(self._f.fileno(), 0, access=mmap.ACCESS_READ)
+
     def walk(self, start=None, end=None, groups=()):
         """Yield (record, groups) for every record; groups is a tuple of (type, label, offset), outermost first.
         Groups are walked with an explicit stack so deep files don't recurse."""

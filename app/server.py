@@ -280,6 +280,39 @@ def _settings():
         return {}
 
 
+# ---------- the page's own settings, kept in Skyforge's settings file too ----------
+# The page keeps its settings (mouse style, up and down the other way, layout, theme, snapping, panels' places…) in the
+# browser, which keeps them per address: a Skyforge on another port (8782 when 8781 was taken, an old one still running
+# during an update) came up with none of them, so a tester's camera "felt inverted" after installing test38 (5 Dec
+# 2026). The page sends them here as they change and is given them back when it starts without them.
+PAGE_PREFIXES = ('skyforge', 'sf-')
+PAGE_MAX = 4 * 1024 * 1024
+
+
+def page_state():
+    """GET /api/pagestate: {key: value} of the page's settings as last sent."""
+    return _settings().get('page') or {}
+
+
+def page_state_set(body):
+    """POST /api/pagestate {items: {key: value or None}}: the page's settings, kept (None: taken away)."""
+    items = body.get('items') or {}
+    s = _settings()
+    page = dict(s.get('page') or {})
+    for k, v in items.items():
+        if not isinstance(k, str) or not k.startswith(PAGE_PREFIXES):
+            continue
+        if v is None:
+            page.pop(k, None)
+        elif isinstance(v, str):
+            page[k] = v
+    if sum(len(k) + len(v) for k, v in page.items()) > PAGE_MAX:
+        raise ValueError('The page\'s settings are too big to keep.')
+    s['page'] = page
+    home.write_json(home.SETTINGS, s)
+    return {'kept': len(page)}
+
+
 def _hard_exit(code):
     """Ends the process at once. On Windows by TerminateProcess, not ExitProcess (os._exit): a tester running Skyforge
     from Mod Organizer 2 (Linux, 4 Dec 2026) found Quit did nothing until MO2 closed; MO2's usvfs library, loaded into
@@ -1660,6 +1693,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not p.startswith(WEB) or not os.path.isfile(p):
                     return self.send({'error': 'not found'}, code=404)
                 return self.file(p)
+            if u.path == '/api/pagestate':         # (the page's settings, outside the lock: asked as the page starts)
+                return self.send(page_state())
             if u.path == '/api/state':
                 return self.send(state())
             if u.path == '/api/lod/progress':       # (World > Generate LOD: how far it is; lodserve.py)
@@ -2025,6 +2060,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if prefabs.WS and u.path in prefabs.BLOCKED:
                 return self.send({'error': 'The prefab "%s" is open: close it first (Close on its bar).' % prefabs.WS['name']}, code=400)
+            if u.path == '/api/pagestate':
+                return self.send(page_state_set(body))
             # ---- coding agents' switch, key and Claude Code (Edit > Coding agents); refused from other web pages ----
             if u.path in ('/api/mcp', '/api/mcp/newkey', '/api/mcp/claude'):
                 origin = self.headers.get('Origin')

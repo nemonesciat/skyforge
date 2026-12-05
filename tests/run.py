@@ -4859,7 +4859,8 @@ def test_border_let_player_go():
             assert len(areas) == 2 and len(areas[0]['points']) == 4
             xs = [pt[0] for pt in areas[0]['points']]
             ys = [pt[1] for pt in areas[0]['points']]
-            assert min(xs) == -2 * 4096 and max(xs) == 10 * 4096 and max(ys) == 51 * 4096 and min(ys) < 42 * 4096
+            # (two cells of sea round it; north it stops at Tamriel's NAM9, cell 51)
+            assert min(xs) == -4 * 4096 and max(xs) == 12 * 4096 and max(ys) == 51 * 4096 and min(ys) < 40 * 4096, areas[0]
             listing = 0
             for rec, _g in p.walk():
                 if rec.tag == 'CELL':

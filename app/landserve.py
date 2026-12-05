@@ -566,9 +566,9 @@ def _own_border(world):
 
 
 def border_open(body):
-    """POST /api/border/open {world, x0, y0, x1, y1}: the player may go over the rectangle: an area round it (and as
-    far again as `reach`, default 2 cells, toward the world's middle, so it meets the world's border and the sea between
-    can be crossed) in the plugin's own border region (made once, a copy of the world's biggest, as Dawnguard's), and
+    """POST /api/border/open {world, x0, y0, x1, y1}: the player may go over the rectangle: an area round it with
+    `margin` cells of sea all round (default 2, inside the world's bounds), and as far again as `reach` (default 2
+    cells) toward the world's middle, so it meets the world's border and the sea between can be crossed) in the plugin's own border region (made once, a copy of the world's biggest, as Dawnguard's), and
     every game cell there listing that region. One Undo. Nothing to do when it's all inside already."""
     import cellprops
     if body['world'].startswith('+C'):
@@ -584,6 +584,15 @@ def border_open(body):
             return {'done': False, 'why': 'The player can already go everywhere there.'}
         x0, y0, x1, y1 = rect
         reach = int(body.get('reach', 2))
+        # (open sea all round, `margin` cells: the area ending at the land's last cell left a wall just off the shore,
+        # met swimming round a coding agent's island, 4 Dec 2026), kept inside the world's own bounds (NAM0 / NAM9)
+        margin = int(body.get('margin', 2))
+        x0, y0, x1, y1 = x0 - margin, y0 - margin, x1 + margin, y1 + margin
+        wf = S.GD.fields(world)
+        if wf.get('NAM0') and wf.get('NAM9'):
+            lo, hi = struct.unpack('<2f', wf['NAM0'][:8]), struct.unpack('<2f', wf['NAM9'][:8])
+            x0, y0 = max(x0, int(lo[0] // 4096)), max(y0, int(lo[1] // 4096))
+            x1, y1 = min(x1, int(hi[0] // 4096) - 1), min(y1, int(hi[1] // 4096) - 1)
         # (stretched toward the middle of the world's main border, so the new area overlaps it)
         main_key, main = max(regs, key=lambda r: sum(len(a['points']) for a in r[1]))
         mp = [p for a in main for p in a['points']]

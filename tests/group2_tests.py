@@ -1320,3 +1320,35 @@ def test_ragdoll_poses():
     pose = server.pose_of(corpse)
     assert pose and 'NPC Head [Head]' in pose
     assert pose['NPC Head [Head]'][1][2] < 60          # (the head low: sitting slumped, not standing at ~120)
+
+
+def test_ragdoll_fall_saved():
+    """Run Havok Sim's ragdolls on the server side: a Starts Dead corpse is marked for it and its ragdoll has the
+    skeleton's 18 bodies and 17 joints (hinges with the game's limits); a pose kept (here: another corpse's) becomes
+    its XRGD as one Undo, the character moved to where its middle lies, drawn with it; Save writes that XRGD."""
+    import base64
+    import espwrite
+    import tes4
+    server, g, out = _server()
+    k, other = 'Skyrim.esm:051A3E', 'Skyrim.esm:0515FB'
+    assert server.starts_dead(k)
+    d = server.ragdoll_def(k)
+    assert len(d['bodies']) == 18 and len(d['joints']) == 17
+    knee = next(j for j in d['joints'] if d['bodies'][j['child']]['node'] == 'NPC L Calf [LClf]')
+    assert knee['kind'] == 'hinge' and knee['min'] < 0 <= knee['max'] + 1e-6
+    pose = server.pose_of(other)
+    sk = server.skeleton_of(k)
+    nodes = {nm: [[list(r) for r in pose[nm][0]], list(pose[nm][1])] for nm in sk.bodies}
+    server.ragdoll_set({'key': k, 'p': [10.0, 20.0, 30.0, 0, 0, 1.0], 'nodes': nodes})
+    assert server.ED.summary()['undo'].startswith('Havok sim')
+    want = base64.b64decode(server.ED.get(k)['props']['ragdoll'])
+    assert len(want) == 504 and server.ragdoll_of(k) == want
+    espwrite.Writer(g, server.ED, 'Ragdoll.esp', out).write()
+    p = tes4.PluginFile(os.path.join(out, 'Ragdoll.esp'))
+    try:
+        got = [dict(tes4.iter_subrecords(p.data(rec))) for rec, _grp in p.walk() if rec.tag == 'ACHR']
+    finally:
+        p.close()
+    assert len(got) == 1 and got[0]['XRGD'] == want
+    import struct
+    assert [round(v, 2) for v in struct.unpack('<3f', got[0]['DATA'][:12])] == [10.0, 20.0, 30.0]

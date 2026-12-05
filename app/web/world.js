@@ -709,8 +709,8 @@ function ghostly(g, on){
 function updateThing(t){
   const g = W.byKey.get(t.key);
   if (!g) return addThing(t, W.token, true);
-  if (g.userData.thing.bkey !== t.bkey){
-    // swapped for another thing: drawn again from its own model, still selected if it was
+  if (g.userData.thing.bkey !== t.bkey || (g.userData.thing.ragdoll || '') !== (t.ragdoll || '')){
+    // swapped for another thing (or a character given another ragdoll pose): drawn again, still selected if it was
     const wasSel = W.sel.includes(g), keys = W.sel.map(x => x.userData.thing.key);
     W.group.remove(g); W.byKey.delete(t.key);
     return addThing(t, W.token, true).then(n => { if (wasSel) select(keys); return n; });

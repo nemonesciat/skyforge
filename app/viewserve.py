@@ -104,6 +104,8 @@ def thing(key, base, p, s, state='', leads=False, cell=None):
         if x:
             import zlib
             t['ragdoll'] = '%08x' % zlib.crc32(x)
+        if starts_dead(key):
+            t['dead'] = True                # (falls as a ragdoll in Run Havok Sim)
     S._edited_model(t)
     if edid in rooms.BASES:
         rooms.annotate(t, S.GD, S.ED)       # (room bounds, portals, occlusion planes: drawn as see-through boxes)
@@ -416,6 +418,56 @@ def pose_of(key):
         return None
     sk = skeleton_of(key)
     return sk.pose(x) if sk else None
+
+
+def starts_dead(key):
+    """Whether a placed character starts dead (ACHR record flag 0x200, the Reference window's Starts dead; unsaved
+    flags first)."""
+    rf = ((S.ED.get(key) or {}).get('props') or {}).get('rflags')
+    if rf is not None:
+        return bool(rf & 0x200)
+    if str(key).startswith('+'):
+        return False
+    try:
+        i, rec = S.GD.forms[S.GD.from_key(key)]
+    except (KeyError, ValueError):
+        return False
+    return rec.tag == 'ACHR' and bool(rec.flags & 0x200)
+
+
+def ragdoll_def(key):
+    """GET /api/ragdoll?key=: a placed character's ragdoll for Run Havok Sim: ragdoll.Skeleton.ragdoll() with each
+    body's node at rest in the character's own space (R rows, t; the sim starts it standing there)."""
+    sk = skeleton_of(key)
+    if not sk or not sk.bodies:
+        raise ValueError('Skyforge can\'t find this character\'s skeleton.')
+    r = sk.ragdoll()
+    rest = sk.world()
+    for b in r['bodies']:
+        R, t, _s = rest[b['node']]
+        b['R'], b['t'] = [list(x) for x in R], list(t)
+    r['key'] = key
+    return r
+
+
+def ragdoll_set(body):
+    """POST /api/ragdoll {key, p: [x, y, z, rx, ry, rz], nodes: {node: [R rows, t]} in the character's space}: the
+    pose a fall left (Run Havok Sim's Keep) saved as the character's XRGD (ragdoll.Skeleton.encode, the old one's
+    leading bytes kept) and the character moved to where its middle came to rest. One Undo."""
+    import base64
+    key = body['key']
+    sk = skeleton_of(key)
+    if not sk:
+        raise ValueError('Skyforge can\'t find this character\'s skeleton.')
+    nodes = {nm: (tuple(tuple(r) for r in v[0]), tuple(v[1])) for nm, v in (body.get('nodes') or {}).items()}
+    if not nodes:
+        raise ValueError('No pose to keep.')
+    x = sk.encode(nodes, keep=ragdoll_of(key))
+    st = dict(S._ref_state(key))
+    st['p'] = [float(v) for v in body['p']]
+    st['props'] = dict(st.get('props') or {}, ragdoll=base64.b64encode(x).decode('ascii'))
+    S.ED.apply(body.get('label') or 'Havok sim: fell as a ragdoll', {key: st})
+    return {'edits': S.ED.summary()}
 
 
 def mesh(path, gd=None, pose=None):

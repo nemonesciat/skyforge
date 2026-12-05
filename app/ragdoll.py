@@ -58,6 +58,7 @@ class Skeleton:
 
     def __init__(self, data):
         n = nifmod.Nif(data)
+        self.nif = n
         self.local, self.parent, self.order = {}, {}, []
         index = {}
         for i, t in enumerate(n.types):
@@ -94,6 +95,48 @@ class Skeleton:
                 owner[c] = name
         self.bodies = [owner[i] for i, t in enumerate(n.types)
                        if t in ('bhkBlendCollisionObject', 'bhkCollisionObject') and i in owner]
+        self.body_block = {}                     # (rigid body block -> ragdoll body number)
+        for i, t in enumerate(n.types):
+            if t in ('bhkBlendCollisionObject', 'bhkCollisionObject') and i in owner:
+                rb = struct.unpack_from('<i', n.data, n.offsets[i] + 6)[0]
+                self.body_block[rb] = self.bodies.index(owner[i])
+
+    def ragdoll(self):
+        """The ragdoll for the page's physics: {'bodies': [{node, mass, shapes (havok.py's shapes, game units, in the
+        node's frame)}], 'joints': [{child, parent, kind 'ball' | 'hinge', axis (the child's frame), pivot (the
+        parent's frame, game units), min, max (a hinge's, radians), cone (a ball's)}]}. Measured on the human
+        skeleton: a constraint's first entity is the child (its pivot at the child's own origin), the second its
+        parent; a ragdoll constraint's floats: twist A, plane A, motor A, pivot A, twist B, plane B, motor B,
+        pivot B (havok units), then cone, plane min / max, twist min / max, friction; a limited hinge's: axle A,
+        perpendiculars, pivot A, axle B, perpendiculars, pivot B, then min, max, friction."""
+        import havok
+        n, d = self.nif, self.nif.data
+        walk = havok._Shapes(n)
+        bodies = []
+        for rb, k in sorted(self.body_block.items(), key=lambda x: x[1]):
+            r = havok._rigid_body(d, n.offsets[rb], n.sizes[rb])
+            shapes = [havok._game(I3, (0.0, 0.0, 0.0), 1.0, s) for s in walk.walk(r['shape'])]
+            bodies.append({'node': self.bodies[k], 'mass': r['mass'], 'shapes': [s for s in shapes if 'unread' not in s]})
+        joints = []
+        for i, t in enumerate(n.types):
+            if t not in ('bhkRagdollConstraint', 'bhkLimitedHingeConstraint'):
+                continue
+            o = n.offsets[i]
+            cnt = struct.unpack_from('<I', d, o)[0]
+            ents = struct.unpack_from('<%di' % cnt, d, o + 4)
+            if cnt != 2 or ents[0] not in self.body_block or ents[1] not in self.body_block:
+                continue
+            hdr = 4 + 4 * cnt + 4
+            f = struct.unpack_from('<%df' % ((n.sizes[i] - hdr) // 4), d, o + hdr)
+            vec = lambda q: [f[4 * q], f[4 * q + 1], f[4 * q + 2]]
+            j = {'child': self.body_block[ents[0]], 'parent': self.body_block[ents[1]],
+                 'pivot': [x * havok.HAVOK for x in vec(7)]}
+            if t == 'bhkLimitedHingeConstraint':
+                j.update(kind='hinge', axis=vec(0), min=f[32], max=f[33])
+            else:
+                j.update(kind='ball', axis=vec(0), cone=f[32], twist=[f[35], f[36]])
+            joints.append(j)
+        return {'bodies': bodies, 'joints': joints}
 
     def world(self, local=None):
         """{name: (R, t, s)} of every node, each local transform from local (name: (R, t, s)) when it names it, else

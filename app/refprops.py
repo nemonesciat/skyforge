@@ -23,6 +23,7 @@ Layouts measured over the whole load order's 930,645 placed references (28 Nov 2
   XIS2 0: ignored by sandbox (IDLM, FURN mostly)
 The game's references keep no single field order (the CK writes them as their extra data comes), so a field a
 reference lacked goes where xEdit's order has it."""
+import base64
 import struct
 
 PERSISTENT = 0x400
@@ -111,6 +112,8 @@ TAGS = {
     'patrol': ('XPRD', 'XPPA', 'INAM', 'SCHR', 'SCDA', 'SCTX', 'QNAM', 'SCRO', 'PDTO'),
     # (the Reference window's Editor ID: what scripts' properties, the console and other tools find it by)
     'edid': ('EDID',),
+    # (a character's saved ragdoll pose: XRGD as it is, base64; ragdoll.py reads and writes it)
+    'ragdoll': ('XRGD',),
 }
 NAMES = list(TAGS)
 # what each takes, for checking what the page sends: the record types a key must be
@@ -186,6 +189,8 @@ def decode(subs, key_of, flags, text_of=None):
         out['marker'] = None
     ed = one('EDID')
     out['edid'] = ed.split(b'\0', 1)[0].decode('ascii', 'replace') if ed else None
+    rg = one('XRGD')
+    out['ragdoll'] = base64.b64encode(rg).decode('ascii') if rg else None
     out['sandbox'] = 'XIS2' in f
     out['opendefault'] = 'ONAM' in f            # (a door's Open by default: an empty ONAM)
     return out
@@ -291,6 +296,8 @@ def encode(name, v, old, fid, text):
         return out + [('TNAM', bytes(tn))]
     if name == 'edid':
         return [('EDID', str(v).encode('ascii') + b'\0')]
+    if name == 'ragdoll':
+        return [('XRGD', base64.b64decode(v))]
     if name == 'sandbox':
         return [('XIS2', b'')]
     if name == 'opendefault':

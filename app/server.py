@@ -120,7 +120,7 @@ import viewserve  # noqa: E402
 viewserve.bind(sys.modules[__name__])
 from viewserve import (  # noqa: E402,F401
     is_marker, light_of, thing, _meshless_marker, new_thing, _base_fid, drawable, cell_things, cell_block, cell,
-    mesh, collision, model_bytes, _edited_model, mesh_find, model_import, actor_now, _asset_lock, asset_answer, texture_file, sky_here, view_refresh, grass_of, GEOMETRY, model_shapes, model_graph)
+    mesh, collision, model_bytes, _edited_model, mesh_find, model_import, actor_now, _asset_lock, asset_answer, texture_file, sky_here, view_refresh, grass_of, GEOMETRY, model_shapes, model_graph, ragdoll_of, skeleton_of, pose_of)
 import placeserve  # noqa: E402
 placeserve.bind(sys.modules[__name__])
 from placeserve import (  # noqa: E402,F401
@@ -1582,7 +1582,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in ('/api/mesh', '/api/file', '/api/collision', '/api/model/shapes', '/api/model/graph'):
                 gd = GD
                 try:
-                    got, kind = asset_answer(u.path, q['path'], gd)
+                    got, kind = asset_answer(u.path, q['path'], gd, q.get('pose'))
                 except FileNotFoundError:
                     return self.send({'error': 'not found'}, code=404)
                 if GD is not gd:

@@ -281,7 +281,8 @@ def _vertices(nif, data, start, n, desc, b):
     flags = desc >> 44
     o_uv = ((desc >> 8) & 0xF) * 4
     o_col = ((desc >> 24) & 0xF) * 4
-    verts, uv, colors = [], [], []
+    o_sk = ((desc >> 28) & 0xF) * 4             # (skin: 4 half-float weights, then 4 bone numbers, a byte each)
+    verts, uv, colors, bw, bi = [], [], [], [], []
     full = nif.bsver < 130 or flags & VF_FULLPREC
     unpack = struct.unpack_from
     for k in range(n):
@@ -296,7 +297,12 @@ def _vertices(nif, data, start, n, desc, b):
         if flags & VF_COLORS:
             c = data[p + o_col:p + o_col + 4]
             colors += (c[0] / 255.0, c[1] / 255.0, c[2] / 255.0, c[3] / 255.0)
+        if flags & VF_SKINNED:
+            bw += unpack('<4e', data, p + o_sk)
+            bi += data[p + o_sk + 8:p + o_sk + 12]
     b['verts'], b['uv'], b['colors'] = verts, uv, colors
+    if bw:
+        b['bw'], b['bi'] = bw, bi
 
 
 def _new_geometry(nif, r, t):
@@ -548,10 +554,13 @@ def _uv_scroll(nif, sh):
     return [round(out[0], 4), round(out[1], 4)] if any(abs(x) > 1e-4 for x in out) else None
 
 
-def mesh_from_nif(data, max_verts=200000, placed=True):
+def mesh_from_nif(data, max_verts=200000, placed=True, pose=None):
     """Triangles of a model in its own coordinates, with texture names, for the 3D view. The same shape as
     Morrowind Workshop's and FOLab's: [{'p', 'uv', 'i', 'tex', 'alpha', 'double'}] with positions in game units, and
-    'c' (red, green, blue a corner, 0-1) where the shape has colours at its corners that aren't all white."""
+    'c' (red, green, blue a corner, 0-1) where the shape has colours at its corners that aren't all white.
+    pose: {bone name: (R, t, s)} where each of a skeleton's bones stands (actor space, its root at the origin): skinned
+    shapes are then bent to it, each vertex by its bone weights (a saved ragdoll pose: ragdoll.py); bones it doesn't
+    name stay where the mesh's own nodes put them."""
     nif = Nif(data)
     shapes = []
     total = [0]
@@ -607,7 +616,32 @@ def mesh_from_nif(data, max_verts=200000, placed=True):
         if si and sd and si['bones']:
             names = [(nif.block(x) or {}).get('name') for x in si['bones']]
             bk = names.index('NPC Head [Head]') if 'NPC Head [Head]' in names and len(sd['bones']) == len(names) else 0
-        if si and sd and si['bones'] and sd['bones'] and si['bones'][bk] in world:
+        if pose and si and sd and d.get('bw') and len(sd['bones']) == len(si['bones']) and len(d['bw']) == 4 * (len(v) // 3):
+            # (skinned to the pose: each bone's skin transform (mesh to bone), then where the pose puts the bone)
+            names = [(nif.block(x) or {}).get('name') for x in si['bones']]
+            mats = []
+            for j, nm in enumerate(names):
+                bR, bt, bs = sd['bones'][j]
+                PR, Pt, Ps = pose.get(nm) or world.get(si['bones'][j]) or (I3, (0.0, 0.0, 0.0), 1.0)
+                mats.append((_mul(PR, bR), [Pt[a] + Ps * x for a, x in enumerate(_apply(PR, bt))], Ps * bs))
+            bw, bi, moved = d['bw'], d['bi'], []
+            for k in range(len(v) // 3):
+                p0 = v[3 * k:3 * k + 3]
+                acc, tw = [0.0, 0.0, 0.0], 0.0
+                for m in range(4):
+                    w = bw[4 * k + m]
+                    j = bi[4 * k + m]
+                    if w <= 0 or j >= len(mats):
+                        continue
+                    R, t0, sc = mats[j]
+                    q = _apply(R, p0)
+                    for a in range(3):
+                        acc[a] += w * (t0[a] + sc * q[a])
+                    tw += w
+                moved += [x / tw for x in acc] if tw > 0 else list(p0)
+            v = moved
+            nR, nt, ns = I3, [0.0, 0.0, 0.0], 1.0
+        elif si and sd and si['bones'] and sd['bones'] and si['bones'][bk] in world:
             (bR, bt, bs), (wR, wt, ws) = sd['bones'][bk], world[si['bones'][bk]]
             moved = []
             for k in range(0, len(v), 3):

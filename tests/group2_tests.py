@@ -1284,3 +1284,39 @@ def test_water_type_flowmap_fields():
     assert len(out['DNAM']) == 232 and struct.unpack_from('<f', out['DNAM'], 228)[0] == 2.5
     assert out['DNAM'][:228] == dict(old)['DNAM'] and out['FNAM'] == bytes([0x18])
     assert out['NAM5'] == b'Textures/Water/RiverFlow.dds' + bytes(1)
+
+
+def test_ragdoll_poses():
+    """Saved ragdoll poses (XRGD): the human skeleton's 18 ragdoll bodies in XRGD's order; a body mesh skinned to the
+    skeleton at rest is where it was drawn rigid; every human corpse's XRGD read into a pose and written back gives
+    the same turns and offsets; a corpse placed in Rannveig's Fast is drawn lying (its meshes bent: lower than a
+    standing person) and marked for the page."""
+    import math
+    import struct
+    import nif
+    import ragdoll
+    server, g, out = _server()
+    sk = ragdoll.skeleton(g, chr(92).join(['actors', 'character', 'character assets', 'skeleton.nif']))
+    assert sk and len(sk.bodies) == 18 and sk.bodies[0] == 'NPC COM [COM ]'
+    body = g.read_file(chr(92).join(['meshes', 'actors', 'character', 'character assets', 'malebody_1.nif']))
+    rigid, bent = nif.mesh_from_nif(body), nif.mesh_from_nif(body, pose=sk.world())
+    assert max(math.dist(a['p'][k:k + 3], b['p'][k:k + 3]) for a, b in zip(rigid, bent) for k in range(0, len(a['p']), 3)) < 0.01
+    n = 0
+    for f, (i, rec) in g.forms.items():
+        if rec.tag != 'ACHR' or i != 0:
+            continue
+        x = g.plugins[i].fields(rec).get('XRGD')
+        if not x or len(x) != 504:
+            continue
+        pose = sk.pose(x)
+        back = sk.encode({nm: pose[nm][:2] for nm in sk.bodies}, keep=x)
+        for k in range(0, 504, 28):
+            a, b = struct.unpack_from('<6f', x, k + 4), struct.unpack_from('<6f', back, k + 4)
+            Ra, Rb = ragdoll.euler(a[3:]), ragdoll.euler(b[3:])
+            assert max(abs(Ra[r][c] - Rb[r][c]) for r in range(3) for c in range(3)) < 1e-3 and max(abs(a[r] - b[r]) / max(1.0, abs(a[r])) for r in range(3)) < 1e-4
+        n += 1
+    assert n > 400, n
+    corpse = g.key(next(f for f in g.forms if g.forms[f][1].tag == 'ACHR' and g.key(f) == 'Skyrim.esm:051A3E'))
+    pose = server.pose_of(corpse)
+    assert pose and 'NPC Head [Head]' in pose
+    assert pose['NPC Head [Head]'][1][2] < 60          # (the head low: sitting slumped, not standing at ~120)

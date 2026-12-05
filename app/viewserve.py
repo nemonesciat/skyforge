@@ -15,6 +15,7 @@ import madeforms
 import markers
 import nif
 import rooms
+import schema
 
 S = None            # (server.py)
 
@@ -98,6 +99,11 @@ def thing(key, base, p, s, state='', leads=False, cell=None):
                 t['nosettle'] = True
         except (KeyError, ValueError):
             pass
+    if btype in S.ACTORS:                   # (a saved ragdoll pose: the page asks for its meshes bent to it)
+        x = ragdoll_of(key)
+        if x:
+            import zlib
+            t['ragdoll'] = '%08x' % zlib.crc32(x)
     S._edited_model(t)
     if edid in rooms.BASES:
         rooms.annotate(t, S.GD, S.ED)       # (room bounds, portals, occlusion planes: drawn as see-through boxes)
@@ -353,20 +359,82 @@ def model_import(body):
     return {'edits': S.ED.summary(), 'model': got['model'], 'missing': got['missing'], 'kept': got['paths']}
 
 
-def mesh(path, gd=None):
+def ragdoll_of(key):
+    """A placed character's saved ragdoll pose: the bytes of its XRGD (unsaved props 'ragdoll', base64, first), or
+    None."""
+    import base64
+    st = (S.ED.get(key) or {}) if S.ED else {}
+    props = st.get('props') or {}
+    if 'ragdoll' in props:
+        return base64.b64decode(props['ragdoll']) if props['ragdoll'] else None
+    if str(key).startswith('+'):
+        return None
+    try:
+        fid = S.GD.from_key(key)
+        i, rec = S.GD.forms[fid]
+    except (KeyError, ValueError):
+        return None
+    if rec.tag != 'ACHR':
+        return None
+    return S.GD.plugins[i].fields(rec).get('XRGD')
+
+
+def skeleton_of(key):
+    """The ragdoll.Skeleton of a placed character's race and sex (RACE's ANAM after its MNAM / FNAM), or None."""
+    import actors
+    import ragdoll
+    import tes4
+    gd = S.GD
+    try:
+        base = S._base_fid((S.ED.get(key) or {}).get('base')) if str(key).startswith('+') else \
+            gd.to_global(gd.forms[gd.from_key(key)][0], struct.unpack('<I', gd.fields(gd.from_key(key))['NAME'])[0])
+    except (KeyError, ValueError, struct.error):
+        return None
+    npc = actors._resolve(gd, base, ('NPC_',))
+    if npc is None:
+        return None
+    f = gd.fields(npc)
+    acbs = f.get('ACBS') or b''
+    female = bool(len(acbs) >= 4 and struct.unpack_from('<I', acbs)[0] & 1)
+    race = gd.to_global(gd.forms[npc][0], struct.unpack('<I', f['RNAM'])[0]) if f.get('RNAM') else None
+    if race not in gd.forms:
+        return None
+    i, rec = gd.forms[race]
+    fields = list(tes4.iter_subrecords(gd.plugins[i].data(rec)))
+    n = schema._race_model_at(fields, 'ANAM', 'female' if female else 'male')
+    if n is None and female:
+        n = schema._race_model_at(fields, 'ANAM', 'male')
+    if n is None:
+        return None
+    return ragdoll.skeleton(gd, tes4.zstr(fields[n][1]))
+
+
+def pose_of(key):
+    """{bone name: (R, t, s)} of a placed character's saved ragdoll pose on its skeleton, or None."""
+    x = ragdoll_of(key)
+    if not x:
+        return None
+    sk = skeleton_of(key)
+    return sk.pose(x) if sk else None
+
+
+def mesh(path, gd=None, pose=None):
     """A mesh's shapes for the view (kept once read). gd: the GameData read from when asked without the lock
-    (/api/mesh); what an older load read isn't kept once another load has taken its place."""
+    (/api/mesh); what an older load read isn't kept once another load has taken its place. pose: a placed
+    character's key: its skinned shapes bent to its saved ragdoll pose (pose_of), kept by path and pose."""
     gd = gd or S.GD
-    got = S._meshes.get(path)
+    ck = path if not pose else (path, pose)
+    got = S._meshes.get(ck)
     if got is None:
         try:
-            got = {'shapes': nif.mesh_from_nif(S.model_bytes(path, gd))}
+            bones = pose_of(pose.split('@')[0]) if pose else None
+            got = {'shapes': nif.mesh_from_nif(S.model_bytes(path, gd), pose=bones)}
         except FileNotFoundError:
             got = {'shapes': [], 'error': 'not found'}
         except Exception as e:
             got = {'shapes': [], 'error': str(e)}
         if gd is S.GD:
-            S._meshes[path] = got
+            S._meshes[ck] = got
     return got
 
 
@@ -497,13 +565,13 @@ def model_graph(path, gd=None):
     return {'path': path, 'blocks': len(m.types), 'root': walk(0)}
 
 
-def asset_answer(route, path, gd):
+def asset_answer(route, path, gd, pose=None):
     """/api/mesh or /api/file read from gd without the editing lock (a Place, an Undo, the cell asked again go on
     meanwhile), but one at a time among themselves: several threads reading meshes at once fought over Python's own
     lock and drew Castle Volkihar's hall in 25 s instead of 13. (body, content type); FileNotFoundError."""
     with S._asset_lock:
         if route == '/api/mesh':
-            return S.mesh(path, gd), 'application/json'
+            return S.mesh(path, gd, pose), 'application/json'
         if route == '/api/collision':
             return S.collision(path, gd), 'application/json'
         if route == '/api/model/shapes':

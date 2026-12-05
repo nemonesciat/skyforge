@@ -112,21 +112,22 @@ function material(tex, alpha, double, shaded, glow, tint, urgent){
 // ---------- meshes: built once per file, shared by every thing that uses it ----------
 // (tex: a texture to use instead of the mesh's own, for a race's skin)
 // (a request that fails is asked again, and if it never gets through it isn't remembered: that piece isn't left invisible for good)
-function askMesh(path, tries, urgent){
+function askMesh(path, tries, urgent, pose){
   // (&f: the mesh reply's form; raised when what the server sends changes, so the browser's 10-minute copies of the
   // old one aren't used: 2 = no NaN / Infinity, 1 Dec 2026, when a NaN in a mesh hid Whiterun's guard house)
-  return asset('m:' + path, priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&f=3' + (W.fresh ? '&r=' + W.fresh : '') + '&path=' + encodeURIComponent(path), priority), urgent).catch(e => {
+  // (pose: a placed character's key @ its saved ragdoll pose's version: its skinned shapes bent to that pose)
+  return asset('m:' + path + (pose ? '@' + pose : ''), priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&f=3' + (W.fresh ? '&r=' + W.fresh : '') + '&path=' + encodeURIComponent(path) + (pose ? '&pose=' + encodeURIComponent(pose) : ''), priority), urgent).catch(e => {
     if (tries <= 1) throw e;
-    return new Promise(r => setTimeout(r, 400)).then(() => askMesh(path, tries - 1, urgent));
+    return new Promise(r => setTimeout(r, 400)).then(() => askMesh(path, tries - 1, urgent, pose));
   });
 }
 
 // (hair: a person's hair colour, for the shapes the mesh marks as hair (s.hair: the colour baked into it))
 // (urgent: for something just placed: asked for before what the cell is still drawing)
-function model(path, tex, hair, urgent){
-  const key = path + (tex ? '|' + tex : '') + (hair ? '|h' + hair.join(',') : '');
-  if (W.models[key] && urgent) hurry('m:' + path);
-  if (!W.models[key]) W.models[key] = askMesh(path, 4, urgent).then(d => {
+function model(path, tex, hair, urgent, pose){
+  const key = path + (tex ? '|' + tex : '') + (hair ? '|h' + hair.join(',') : '') + (pose ? '|p' + pose : '');
+  if (W.models[key] && urgent) hurry('m:' + path + (pose ? '@' + pose : ''));
+  if (!W.models[key]) W.models[key] = askMesh(path, 4, urgent, pose).then(d => {
     const parts = [];
     for (const s of d.shapes || []){
       if (tex) s.tex = tex;
@@ -159,18 +160,20 @@ function model(path, tex, hair, urgent){
 // a character or creature: every part of it (body, head, hair, apparel...), and how much bigger or smaller it is
 // (the face's hair, brows and beard tinted with their hair colour; ACTOR_LOOKS: whose face each one wears)
 const ACTOR_Q = {}, ACTOR_LOOKS = {};
-async function actorModel(bkey, urgent){
-  if (ACTOR_Q[bkey] && urgent) hurry('a:' + bkey);
-  if (!ACTOR_Q[bkey]) ACTOR_Q[bkey] = asset('a:' + bkey, priority => api('/api/actor?key=' + encodeURIComponent(bkey), priority), urgent).then(async d => {
-    ACTOR_LOOKS[bkey] = d.looks || bkey;
-    const lists = await Promise.all((d.parts || []).map(p => model(p.model, p.tex, p.face ? d.hair : null, urgent)));
+async function actorModel(bkey, urgent, pose){
+  // (pose: a placed character with a saved ragdoll pose (its key @ the pose's version): its own parts, bent to it)
+  const qk = pose ? bkey + '@' + pose : bkey;
+  if (ACTOR_Q[qk] && urgent) hurry('a:' + bkey);
+  if (!ACTOR_Q[qk]) ACTOR_Q[qk] = asset('a:' + bkey, priority => api('/api/actor?key=' + encodeURIComponent(bkey), priority), urgent).then(async d => {
+    ACTOR_LOOKS[qk] = d.looks || bkey;
+    const lists = await Promise.all((d.parts || []).map(p => model(p.model, p.tex, p.face ? d.hair : null, urgent, pose)));
     return {parts: lists.flat(), scale: d.scale || 1};
   }).catch(() => ({parts: [], scale: 1}));
-  return ACTOR_Q[bkey];
+  return ACTOR_Q[qk];
 }
 // a character's looks changed (its hair colour): everyone drawn with that face is drawn again
 function redrawActors(key){
-  const hit = Object.keys(ACTOR_Q).filter(k => k === key || ACTOR_LOOKS[k] === key);
+  const hit = Object.keys(ACTOR_Q).filter(k => k === key || k.split('@')[0] === key || ACTOR_LOOKS[k] === key);
   for (const k of hit) delete ACTOR_Q[k];
   if (!hit.length) return;
   const keys = W.sel.map(x => x.userData.thing.key);
@@ -207,7 +210,7 @@ async function thingParts(t, urgent){
   }
   if (t.box) return {parts: boxParts(t.box), scale: 1};
   if (t.actor || A_ACTORS.has(t.type)){
-    const a = await actorModel(t.bkey || t.key, urgent);
+    const a = await actorModel(t.bkey || t.key, urgent, t.ragdoll ? t.key + '@' + t.ragdoll : null);
     return {parts: a.parts.length ? a.parts : [[STANDIN, STANDIN_MAT, false]], scale: a.scale};
   }
   return {parts: await model(t.model, null, null, urgent), scale: 1};

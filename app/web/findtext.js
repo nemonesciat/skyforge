@@ -3,7 +3,8 @@
 // ... the .fuz voice file for each line, play, export or replace". textserve.py reads every text the load order shows
 // (names, descriptions, books, lines, prompts, journal, objectives, buttons) once a load; the page searches it.
 // Two tabs: All text (any kind) and Dialogue (lines only, by who says them, voice type, quest; each line's voice can be
-// heard, exported or replaced). A row opens its record. Edit › Find Text… (Ctrl+Alt+F), Character › Dialogue library….
+// heard, exported or replaced). A row opens its record. Edit › Find Text… (Ctrl+F, as text editors have it; Ctrl+Alt+F
+// too), Character › Dialogue library…. Replace… (Ctrl+H in the box) takes what's typed to Search and replace's Text tab.
 const FT = {player: false, also: true, speakerVt: '', tab: 'all', q: '', kind: '', speaker: null, vt: '', quest: null, rows: [], seq: 0, vts: null, more: false, total: 0};
 const FT_KINDS = [['', 'Every kind'], ['INFO', 'Dialogue lines'], ['DIAL', 'Topics'], ['QUST', 'Quests'], ['BOOK', 'Books'],
   ['MESG', 'Messages'], ['NPC_', 'Characters'], ['WEAP', 'Weapons'], ['ARMO', 'Armour'], ['MISC', 'Misc. items'],
@@ -17,8 +18,9 @@ if (!['left', 'right'].some(s => DOCK.layout[s].panels.includes('findtext')) && 
     !DOCK.layout.closed.includes('findtext')) DOCK.layout.closed.push('findtext');
 new ResizeObserver(() => { if (ftBox.offsetWidth && !ftBox.childElementCount) ftDraw(); }).observe(ftBox);
 
-function findTextOpen(tab){
+function findTextOpen(tab, text){
   if (tab) FT.tab = tab;
+  if (text){ FT.q = text; setTimeout(ftSearch); }
   const L = DOCK.layout;
   if (L.closed.includes('findtext') && !L.float.findtext){
     openPanel('findtext');
@@ -37,7 +39,8 @@ function ftDraw(){
   ftBox.innerHTML = `<div class="ft-tabs"><button data-t="all" class="${dlg ? '' : 'on'}" title="Every text the player sees: names, descriptions, books, lines, journal, objectives">All text</button>` +
     `<button data-t="dialogue" class="${dlg ? 'on' : ''}" title="What people say: by who says it, voice type or quest, with each line's voice">Dialogue</button></div>` +
     `<div class="ft-top"><div class="filter">${icon('search')}<input class="ft-q" placeholder="${dlg ? 'What they say: I\u2019m hungry' : 'Text: a name, a line, a book\u2019s words'}" spellcheck="false" value="${esc(FT.q)}"></div>` +
-    (dlg ? '' : `<select class="ft-kind" title="Only this kind">${FT_KINDS.map(([k, l]) => `<option value="${k}" ${k === FT.kind ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`) + `</div>` +
+    (dlg ? '' : `<select class="ft-kind" title="Only this kind">${FT_KINDS.map(([k, l]) => `<option value="${k}" ${k === FT.kind ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` +
+      `<button class="ft-rep" title="Replace this text with other text in names, descriptions, book text, prompts and short names: a list of what would change first, one Undo (Ctrl+H)">${icon('swap')}Replace…</button>`) + `</div>` +
     (dlg ? `<div class="ft-flt"><select class="ft-who-says" title="What people say, or what the player says (the CK's Edit Player Dialogue)">` +
       `<option value="0" ${FT.player ? '' : 'selected'}>They say</option><option value="1" ${FT.player ? 'selected' : ''}>The player says</option></select>` +
       `<button class="ft-pick" data-p="speaker" title="Only lines this person says (or that are kept for them)">${icon('person')}${FT.speaker ? nm(FT.speaker) : 'Anyone'}</button>` +
@@ -53,7 +56,13 @@ function ftDraw(){
   const q = ftBox.querySelector('.ft-q');
   let timer = null;
   q.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { FT.q = q.value; ftSearch(); }, 250); };
-  q.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter'){ clearTimeout(timer); FT.q = q.value; ftSearch(); } };
+  q.onkeydown = e => {
+    e.stopPropagation();
+    if (e.key === 'Enter'){ clearTimeout(timer); FT.q = q.value; ftSearch(); }
+    else if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'h' || e.key === 'H')){ e.preventDefault(); ftReplace(); }
+    else if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')){ e.preventDefault(); q.select(); }
+  };
+  const rp = ftBox.querySelector('.ft-rep'); if (rp) rp.onclick = ftReplace;
   const k = ftBox.querySelector('.ft-kind'); if (k) k.onchange = () => { FT.kind = k.value; ftSearch(); };
   const v = ftBox.querySelector('.ft-vt'); if (v) v.onchange = () => { FT.vt = v.value; ftSearch(); };
   const ex = ftBox.querySelector('.ft-exp'); if (ex) ex.onclick = () => pressing(ex, ftExportLines);
@@ -70,6 +79,15 @@ function ftDraw(){
   for (const b of ftBox.querySelectorAll('[data-x]')) b.onclick = () => { FT[b.dataset.x] = null; ftDraw(); ftSearch(); };
   if (!FT.vts) get('/api/findtext/vts').then(d => { FT.vts = d.vts || []; if (FT.tab === 'dialogue') ftDraw(); }).catch(() => {});
   ftShow();
+}
+
+// (Replace…: what's typed, quotes and + parts aside, into Search and replace's Text tab; Find Text looks again after)
+async function ftReplace(){
+  const q = ftBox.querySelector('.ft-q');
+  if (q) FT.q = q.value;
+  const find = FT.q.includes('+') || /"/.test(FT.q) ? '' : FT.q.trim();
+  await searchReplace({text: true, find});
+  if (FT.q) ftSearch();
 }
 
 async function ftSearch(){
@@ -211,14 +229,21 @@ function ftEntries(r){
   const edit = MENUS.find(m => m[0] === 'Edit')[1];
   const at = edit.findIndex(x => x && x.label === 'Search and replace…');
   edit.splice(at >= 0 ? at + 1 : edit.length, 0,
-    {label: 'Find Text…', key: 'Ctrl+Alt+F', run: () => findTextOpen('all')},
+    {label: 'Find Text…', key: 'Ctrl+F', run: () => findTextOpen('all')},
     {label: 'Dialogue library…', run: () => findTextOpen('dialogue')});
   addEventListener('keydown', e => {
-    if (e.ctrlKey && e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F') && !typing(e)){ e.preventDefault(); findTextOpen('all'); }
+    // (Ctrl+F as in text editors, and the browser's own find bar kept away; Ctrl+Alt+F as before. Selected text is
+    // looked for at once.)
+    if (!(e.ctrlKey && !e.shiftKey && (e.key === 'f' || e.key === 'F'))) return;
+    if (e.altKey && typing(e)) return;
+    if (document.querySelector('.dlg-back')) return;
+    e.preventDefault();
+    const sel = String(getSelection() || '').trim();
+    findTextOpen('all', sel && sel.length <= 80 && !/[\r\n]/.test(sel) ? sel : '');
   });
   if (typeof KEY_SHEET !== 'undefined'){
     const g = KEY_SHEET.find(x => x[0] === 'Editing');
-    if (g) g[1].push(['Ctrl+Alt+F', 'Find Text']);
+    if (g) g[1].push(['Ctrl+F', 'Find Text (Replace… in it, or Ctrl+H)']);
   }
   const css = document.createElement('style');
   css.textContent = `.ft{display:flex;flex-direction:column;height:100%;min-height:0}

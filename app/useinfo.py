@@ -6,7 +6,7 @@ index).
     replace_preview(sv, body)      what replacing one record with another would change (references: their base;
                                    records: the plain fields that hold it), each row with an id
     replace_apply(sv, body)        the chosen rows as one Undo
-    text_preview / text_apply      a text search and replace over names and descriptions (FULL, DESC)
+    text_preview / text_apply      a text search and replace over the text fields the player sees (TEXT_FIELDS)
 
 References of the load order get their base swapped as overrides (their edit state's 'base'; espwrite writes it as
 NAME); references placed since Save have their base changed; records get overrides of their plain fields (schema.py),
@@ -376,9 +376,15 @@ def replace_apply(sv, body):
     return {'edits': ed.summary(), 'changed': len(changes)}
 
 
-# ---------- Search and replace: text in names and descriptions ----------
+# ---------- Search and replace: the text the player sees ----------
 
-TEXT_FIELDS = ('FULL', 'DESC')
+# (every plain text field the Record panel edits on its own: names, descriptions (a book's DESC is its text, its CNAM
+# the short description), a magic effect's description, activate prompts and what the player says (RNAM), short
+# names, a word of power, a map name; dialogue lines and journal text sit inside lists and aren't replaced here)
+TEXT_FIELDS = ('FULL', 'DESC', 'CNAM', 'DNAM', 'RNAM', 'SHRT', 'TNAM', 'RDMP')
+FIELD_WORDS = {'FULL': 'name', 'DESC': 'description', 'CNAM': 'description', 'DNAM': 'description', 'RNAM': 'prompt',
+               'SHRT': 'short name', 'TNAM': 'word', 'RDMP': 'map name', ('BOOK', 'DESC'): 'book text',
+               ('INFO', 'RNAM'): 'player says'}
 
 
 def _text_types(fields):
@@ -402,7 +408,7 @@ def _pattern(body):
 
 
 def text_preview(sv, body):
-    """{find, replace, case, word, fields: ['FULL', 'DESC'], types: [...]} -> rows [{id, key, type, edid, field,
+    """{find, replace, case, word, fields: ['FULL', 'DESC', …], types: [...]} -> rows [{id, key, type, edid, field,
     before, after}] over the records Skyforge edits (the unsaved changes laid over)."""
     gd, ed = sv.GD, sv.ED
     pat = _pattern(body)
@@ -449,7 +455,7 @@ def text_preview(sv, body):
             if len(rows) < MAX_ROWS:
                 rows.append({'id': '%s|%s' % (k, tag), 'key': k, 'type': rtype,
                              'edid': changes.get('EDID') if k.startswith('+R') else gd.edid(src),
-                             'field': tag, 'before': text, 'after': after})
+                             'field': tag, 'what': FIELD_WORDS.get((rtype, tag)) or FIELD_WORDS.get(tag, tag), 'before': text, 'after': after})
     return {'rows': rows, 'count': total, 'cut': total > len(rows)}
 
 

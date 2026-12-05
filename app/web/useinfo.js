@@ -173,13 +173,16 @@ async function searchReplace(opts){
       `<div class="sr-opts"><label class="sr-chk"><input type="checkbox" class="sr-case"> Match case</label>` +
       `<label class="sr-chk"><input type="checkbox" class="sr-word"> Whole words</label>` +
       `<label class="sr-chk"><input type="checkbox" class="sr-full" checked> Names</label>` +
-      `<label class="sr-chk"><input type="checkbox" class="sr-desc" checked> Descriptions</label></div>` +
+      `<label class="sr-chk"><input type="checkbox" class="sr-desc" checked title="Descriptions, a book's text, a magic effect's description"> Descriptions</label>` +
+      `<label class="sr-chk" title="Activate prompts and what the player says, short names, words of power, map names (dialogue lines and journal text aren't replaced here; a book's text is its description)"><input type="checkbox" class="sr-other" checked> Other text</label></div>` +
     `</div>` +
     `<div class="sr-bar"><button class="sr-go">${icon('search')}Preview</button><span class="sr-sum"></span><span class="grow"></span>` +
       `<button class="sr-lnk sr-all">All</button><button class="sr-lnk sr-none">None</button></div>` +
     `<div class="sr-list"><div class="empty-note">Preview lists what would change; untick what should stay.</div></div>`;
   const q = s => el.querySelector(s);
   q('.sr-refs').value = opts.refs || '';
+  if (opts.find) q('.sr-find').value = opts.find;      // (from Find Text: what it was looking for)
+  if (opts.case) q('.sr-case').checked = true;
   q('.sr-recs').checked = opts.records !== undefined ? opts.records : !opts.refs;    // (from the Render Window: the place's copies only)
   const pickLabel = async which => { const b = q(`.sr-pick[data-which="${which}"]`); b.textContent = st[which] ? await srName(st[which]) : 'Pick a record…'; };
   const stale = () => { st.rows = null; q('.sr-list').innerHTML = '<div class="empty-note">Preview lists what would change; untick what should stay.</div>'; q('.sr-sum').textContent = ''; canApply(); };
@@ -200,7 +203,8 @@ async function searchReplace(opts){
   const body = () => st.tab === 'rec'
     ? {old: st.old, new: st.new, refs: q('.sr-refs').value, cell: S.openCell || '', records: q('.sr-recs').checked}
     : {find: q('.sr-find').value, replace: q('.sr-with').value, case: q('.sr-case').checked, word: q('.sr-word').checked,
-       fields: [q('.sr-full').checked && 'FULL', q('.sr-desc').checked && 'DESC'].filter(Boolean)};
+       fields: [...(q('.sr-full').checked ? ['FULL'] : []), ...(q('.sr-desc').checked ? ['DESC', 'CNAM', 'DNAM'] : []),
+         ...(q('.sr-other').checked ? ['RNAM', 'SHRT', 'TNAM', 'RDMP'] : [])]};
   let applyBtn = null;
   const chosen = () => [...el.querySelectorAll('.sr-list input[data-id]:checked')].map(i => i.dataset.id);
   const canApply = () => {
@@ -213,6 +217,7 @@ async function searchReplace(opts){
     if (st.tab === 'rec' && (!b.old || !b.new)) return toast('Pick what to find and what to put in its place');
     if (st.tab === 'rec' && !b.refs && !b.records) return toast('Choose placed copies, records, or both');
     if (st.tab === 'text' && !b.find) return toast('Type the text to look for');
+    if (st.tab === 'text' && !b.fields.length) return toast('Tick names, descriptions or other text');
     q('.sr-list').innerHTML = '<div class="uinf-wait"><i class="spin"></i>Looking…</div>';
     const got = await post(st.tab === 'rec' ? '/api/replace/preview' : '/api/replace/textpreview', b);
     if (got.error){ q('.sr-list').innerHTML = `<div class="empty-note">${esc(got.error)}</div>`; return; }
@@ -228,7 +233,7 @@ async function searchReplace(opts){
       q('.sr-sum').textContent = got.rows.length.toLocaleString() + (got.cut ? ' (the first)' : '') + ' to change';
       q('.sr-list').innerHTML = got.rows.map(r => `<label class="sr-r" title="${esc(r.key)}">` +
         `<input type="checkbox" data-id="${esc(r.id)}" checked><span class="sr-l">${esc(r.edid || r.key)}</span>` +
-        `<span class="sr-s">${esc(r.field === 'FULL' ? 'name' : 'description')} · ${esc(r.type)}</span>` +
+        `<span class="sr-s">${esc(r.what || (r.field === 'FULL' ? 'name' : 'description'))} · ${esc(r.type)}</span>` +
         `<span class="sr-t"><s>${esc(r.before)}</s><b>${esc(r.after)}</b></span></label>`).join('');
     }
     for (const i of el.querySelectorAll('.sr-list input')) i.onchange = canApply;

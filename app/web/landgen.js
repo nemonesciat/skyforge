@@ -122,6 +122,8 @@ function lgDraw(){
         `<label title="The region's trees, rocks and plants"><input type="checkbox" data-lg="scatter" ${LG.scatter ? 'checked' : ''}>Things</label></div>` :
         `<div class="lg-row"><span>Make</span><label title="The region's trees, rocks and plants on the ground the shapes change, as thick as the region has them"><input type="checkbox" data-lg="scatterShapes" ${LG.scatterShapes ? 'checked' : ''}>Things</label></div>`) +
     `<div class="lg-count" id="lg-count">${LG.area ? `${LG.area.cells.length} cells · ${lgNum(LG.area.things)} things now` : 'Reading the ground…'}${said ? '<br>' + said : ''}</div>` +
+    (rep && rep.beyond_border && !LG.preview ? `<div class="lg-row lg-border"><span title="Past the world's border region the game stops the player: “You cannot go that way”">Border</span>` +
+      `<em>${lgNum(rep.beyond_border)} cells out of bounds</em><button data-lg="border" title="A border region of the plugin's own round these cells, as Dawnguard did for Castle Volkihar (one Undo)">Let the player go there</button></div>` : '') +
     `<div class="gb-btns">${LG.preview ? `<button data-lg="unpreview">Cancel</button>` : `<button data-lg="preview" title="Lay it on the view to look at first">Preview</button>`}` +
       `<button class="primary" data-lg="make" title="One Undo">Make</button></div>`;
   const q = s => box.querySelector(`[data-lg="${s}"]`);
@@ -143,6 +145,16 @@ function lgDraw(){
   on('preview', 'onclick', e => lgRun(true, e.currentTarget));
   on('unpreview', 'onclick', () => { lgUnpreview(); lgDraw(); });
   on('make', 'onclick', e => lgRun(false, e.currentTarget));
+  on('border', 'onclick', async e => {
+    e.currentTarget.disabled = true;
+    try {
+      const r = await send('/api/border/open', Object.assign({world: OUT.world}, lgRect()));
+      if (r.done) toast(`The player may go there now: ${r.edid} (${r.cells_listed} cells list it; one Undo)`, 'ok', 6000);
+      else toast(r.why || 'Nothing to do');
+      if (LG.report) LG.report.beyond_border = 0;
+    } catch (err){ /* (send has said why) */ }
+    lgDraw();
+  });
   for (const b of box.querySelectorAll('[data-mode]')) b.onclick = () => { LG.mode = b.dataset.mode; lgSave(); lgUnpreview(); lgDraw(); };
   for (const b of box.querySelectorAll('[data-tool]')) b.onclick = () => { LG.tool = LG.tool === b.dataset.tool ? null : b.dataset.tool; LG.draft = null; lgDraw(); };
   for (const b of box.querySelectorAll('[data-sdel]')) b.onclick = () => { LG.shapes.splice(+b.dataset.sdel, 1); lgDraw(); };

@@ -4780,6 +4780,58 @@ def test_lod_counts_saved_ground():
     assert xy in p['cells'] and len(p['cells']) == len(mine), len(p['cells'])
 
 
+def test_border_let_player_go():
+    """Land past Tamriel's border (BorderRegionSkyrim: "You cannot go that way") opened as Dawnguard opened Castle
+    Volkihar's sea: a border region of the plugin's own (a copy of Skyrim's, border flag kept) whose one area covers the
+    cells and reaches back over the border, listed by every cell there; one Undo; a second rectangle adds an area to
+    the same region. Saved and read back: REGN flag 0x40, the area's points, each cell's XCLR naming it."""
+    import tempfile
+    import edits
+    import espwrite
+    import home
+    import landserve
+    import schema
+    import server
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    keep = home.BACKUPS, server.GD, server.ED, server.ACTIVE
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), 'BorderTest.esp'
+    try:
+        tam = g.key(next(w for w in g.worlds() if g.edid(w) == 'Tamriel'))
+        rect = {'world': tam, 'x0': -2, 'y0': 42, 'x1': 9, 'y1': 50}
+        before = landserve.border_view(rect)['outside']
+        assert len(before) > 50, len(before)
+        assert landserve.border_view({'world': tam, 'x0': 0, 'y0': 0, 'x1': 1, 'y1': 1})['outside'] == []
+        got = landserve.border_open(rect)
+        assert got['done'] and got['edid'] == 'BorderTestBorderRegion' and len(server.ED.undo) == 1, got
+        assert landserve.border_view(rect)['outside'] == []
+        assert landserve.border_open(rect)['done'] is False
+        got2 = landserve.border_open({'world': tam, 'x0': 40, 'y0': 44, 'x1': 42, 'y1': 46})
+        assert got2['region'] == got['region'] and len(server.ED.records['%' + got['region']]['_areas']) == 2
+        espwrite.Writer(g, server.ED, 'BorderTest.esp', out).write()
+        p = tes4.PluginFile(os.path.join(out, 'BorderTest.esp'))
+        try:
+            regn = [(rec, list(tes4.iter_subrecords(p.data(rec)))) for rec, _g in p.walk() if rec.tag == 'REGN']
+            assert len(regn) == 1 and regn[0][0].flags & 0x40, regn
+            rid = regn[0][0].formid
+            areas = schema.regn_areas(regn[0][1])
+            assert len(areas) == 2 and len(areas[0]['points']) == 4
+            xs = [pt[0] for pt in areas[0]['points']]
+            ys = [pt[1] for pt in areas[0]['points']]
+            assert min(xs) == -2 * 4096 and max(xs) == 10 * 4096 and max(ys) == 51 * 4096 and min(ys) < 42 * 4096
+            listing = 0
+            for rec, _g in p.walk():
+                if rec.tag == 'CELL':
+                    b = dict(tes4.iter_subrecords(p.data(rec))).get('XCLR', b'')
+                    listing += rid in struct.unpack('<%dI' % (len(b) // 4), b)
+            assert listing == got['cells_listed'] + got2['cells_listed'], listing
+        finally:
+            p.close()
+    finally:
+        home.BACKUPS, server.GD, server.ED, server.ACTIVE = keep
+
+
 def _keyed():
     """(to_key, to_fid) that turn form IDs into stand-in keys and back, for laying fields back as they were."""
     back = {}

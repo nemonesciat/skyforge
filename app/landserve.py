@@ -8,6 +8,8 @@ it is worked out again inside the lock."""
 import copy
 import json
 import os
+import re
+import struct
 import subprocess
 import sys
 
@@ -336,6 +338,11 @@ def make(body):
         S.ED.apply(label, changes)
         S.keep_recovery()
         got['report']['scattered'] = added
+        if not world.startswith('+C'):
+            try:                                # (beyond the world's border: the player can't go there until let)
+                got['report']['beyond_border'] = len(_cells_outside(S.GD.from_key(world), rect))
+            except (KeyError, ValueError):
+                pass
         return {'report': got['report'], 'edits': S.ED.summary(), 'label': label}
 
 
@@ -470,7 +477,167 @@ def feet_check(body):
         return out
 
 
+# ---------- the border ("You cannot go that way") ----------
+# A border region (REGN with record flag 0x40) keeps the player inside its areas. Tamriel's is BorderRegionSkyrim, one
+# outline of 173 points (y up to ~169,850). Land made beyond it can't be walked on. The game's own way past it is
+# Dawnguard's for Castle Volkihar: a border region of its own (DLC1BorderRegionSkyrim) whose area covers the new
+# ground and overlaps Skyrim's, listed by the cells there (87 cells only it, 60 both). Found by a coding agent's island
+# north of Winterhold, 4 Dec 2026.
+
+BORDER_FLAG = 0x40
+
+
+def _border_regions(world):
+    """[(key, areas)] of the world's border regions as they are now: the load order's (unsaved changes laid over) and
+    the new ones of these edits."""
+    import schema
+    import tes4
+    gd = S.GD
+    out = []
+    for f, (i, rec) in gd.forms.items():
+        if rec.tag != 'REGN' or not rec.flags & BORDER_FLAG:
+            continue
+        fields = list(tes4.iter_subrecords(gd.plugins[i].data(rec)))
+        w = dict(fields).get('WNAM')
+        if not w or gd.to_global(i, struct.unpack_from('<I', w)[0]) != world:
+            continue
+        key = gd.key(f)
+        e = S.ED.records.get('%' + key) or {}
+        out.append((key, e['_areas'] if e.get('_areas') is not None else schema.regn_areas(fields)))
+    for k, e in S.ED.records.items():
+        if e.get('_type') == 'REGN' and e.get('_border') and e.get('_world') == S.GD.key(world) and e.get('_areas'):
+            out.append((k[1:], e['_areas']))
+    return out
+
+
+def _inside(x, y, pts):
+    n, hit = len(pts), False
+    for k in range(n):
+        (ax, ay), (bx, by) = pts[k], pts[(k + 1) % n]
+        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+            hit = not hit
+    return hit
+
+
+def _cells_outside(world, rect):
+    """The grid cells of the rectangle with a point (corners, middle) no border region's area holds."""
+    areas = [a['points'] for _k, aa in _border_regions(world) for a in aa if len(a['points']) >= 3]
+    x0, y0, x1, y1 = rect
+    out = []
+    for x in range(x0, x1 + 1):
+        for y in range(y0, y1 + 1):
+            pts = [(x * 4096 + dx, y * 4096 + dy) for dx in (16, 2048, 4080) for dy in (16, 2048, 4080)]
+            if any(not any(_inside(px, py, a) for a in areas) for px, py in pts):
+                out.append((x, y))
+    return out
+
+
+def border_view(q):
+    """GET /api/border?world=&x0=&y0=&x1=&y1=: {regions: [{key, edid, areas}], outside: [[x, y]...] cells of the
+    rectangle the player can't reach (beyond every border region)}."""
+    world = S.GD.from_key(q['world'])
+    with S._lock:
+        regs = _border_regions(world)
+        out = _cells_outside(world, _rect(q)) if 'x0' in q else []
+    edid = lambda k: (S.ED.records.get('%' + k) or {}).get('EDID') or S.GD.edid(S.GD.from_key(k))
+    return {'regions': [{'key': k, 'edid': edid(k), 'areas': len(a), 'mine': k == (_own_border(world) or ('', ''))[0]}
+                        for k, a in regs], 'outside': [list(c) for c in out]}
+
+
+def _own_border(world):
+    """(record key, edits key) of the plugin's own border region for the world: a new one of these edits, or one the
+    active file has saved (it made it: its editor ID is the plugin's '<stem>BorderRegion…'). None if there's none."""
+    wkey = S.GD.key(world)
+    for k, e in S.ED.records.items():
+        if e.get('_type') == 'REGN' and e.get('_border') and e.get('_world') == wkey:
+            return k[1:], k
+    stem = re.sub(r'[^A-Za-z0-9]', '', os.path.splitext(S.ACTIVE or '')[0]).lower()
+    name = (S.ACTIVE or '').lower()
+    act = next((i for i, n in enumerate(S.GD.names) if n.lower() == name), None) if name else None
+    if act is None or not stem:
+        return None
+    for k, _areas in _border_regions(world):
+        if k.startswith('+R'):
+            continue
+        f = S.GD.from_key(k)
+        if S.GD.forms[f][0] == act and (S.GD.edid(f) or '').lower().startswith(stem + 'borderregion'):
+            return k, '%' + k
+    return None
+
+
+def border_open(body):
+    """POST /api/border/open {world, x0, y0, x1, y1}: the player may go over the rectangle: an area round it (and as
+    far again as `reach`, default 2 cells, toward the world's middle, so it meets the world's border and the sea between
+    can be crossed) in the plugin's own border region (made once, a copy of the world's biggest, as Dawnguard's), and
+    every game cell there listing that region. One Undo. Nothing to do when it's all inside already."""
+    import cellprops
+    if body['world'].startswith('+C'):
+        raise ValueError('A worldspace of your own has no border region: you can go anywhere in it.')
+    rect = _rect(body)
+    with S._lock:
+        world = S.GD.from_key(body['world'])
+        regs = _border_regions(world)
+        if not regs:
+            raise ValueError('%s has no border region: nothing stops the player there.' % S.GD.edid(world))
+        outside = _cells_outside(world, rect)
+        if not outside:
+            return {'done': False, 'why': 'The player can already go everywhere there.'}
+        x0, y0, x1, y1 = rect
+        reach = int(body.get('reach', 2))
+        # (stretched toward the middle of the world's main border, so the new area overlaps it)
+        main_key, main = max(regs, key=lambda r: sum(len(a['points']) for a in r[1]))
+        mp = [p for a in main for p in a['points']]
+        mx, my = sum(p[0] for p in mp) / len(mp), sum(p[1] for p in mp) / len(mp)
+        cx, cy = (x0 + x1 + 1) * 2048, (y0 + y1 + 1) * 2048
+        if abs(cx - mx) >= abs(cy - my):
+            x0, x1 = (x0 - reach, x1) if cx > mx else (x0, x1 + reach)
+        else:
+            y0, y1 = (y0 - reach, y1) if cy > my else (y0, y1 + reach)
+        area = {'edge': 0, 'points': [[x0 * 4096, y0 * 4096], [(x1 + 1) * 4096, y0 * 4096],
+                                       [(x1 + 1) * 4096, (y1 + 1) * 4096], [x0 * 4096, (y1 + 1) * 4096]]}
+        stem = re.sub(r'[^A-Za-z0-9]', '', os.path.splitext(S.ACTIVE or S.NEW_NAME or 'Mod')[0]) or 'Mod'
+        own = _own_border(world)
+        changes = {}
+        if own:
+            rkey, mine = own
+            e = dict(S.ED.records.get(mine) or {})
+            e['_areas'] = list(dict(regs)[rkey]) + [area]
+        else:
+            edid = stem + 'BorderRegion'
+            n = 1
+            while S._edid_taken(edid):
+                n += 1
+                edid = '%sBorderRegion%d' % (stem, n)
+            rkey = S.ED.new_record_key()
+            mine = '%' + rkey
+            e = {'_from': main_key, '_type': 'REGN', 'EDID': edid, '_border': True, '_world': body['world'],
+                 '_areas': [area]}
+        changes[mine] = e
+        grid = S.GD.grid(world)
+        listed = 0
+        for x in range(x0, x1 + 1):
+            for y in range(y0, y1 + 1):
+                c = grid.get((x, y))
+                if c is None:
+                    continue
+                ck = S.GD.key(c)
+                now = cellprops.current(S.GD, S.ED, ck)
+                if rkey in now['regions']:
+                    continue
+                ci = dict(S.ED.cellinfo.get('@' + ck) or {})
+                props = dict(ci.get('props') or {})
+                props['regions'] = list(now['regions']) + [rkey]
+                ci['props'] = props
+                changes['@' + ck] = ci
+                listed += 1
+        S.ED.apply('Let the player go there (%d cells)' % len(outside), changes)
+        S.keep_recovery()
+        edid = e.get('EDID') or S.GD.edid(S.GD.from_key(rkey))
+        return {'done': True, 'region': rkey, 'edid': edid, 'outside_before': len(outside), 'cells_listed': listed,
+                'area': area, 'edits': S.ED.summary()}
+
+
 GET = {'/api/landgen/learn': learn_status, '/api/landgen/regions': regions, '/api/landgen/area': area_view,
-       '/api/landgen/here': region_at}
+       '/api/landgen/here': region_at, '/api/border': border_view}
 FREE = {'/api/landgen/make': make, '/api/landgen/feet': feet_check, '/api/landgen/learn': learn_start,
-        '/api/landgen/scatter': scatter}
+        '/api/landgen/scatter': scatter, '/api/border/open': border_open}

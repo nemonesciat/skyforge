@@ -1644,6 +1644,39 @@ SHOW['REGN'] = [
     ('RDGS', 'Grass', 'entries', 8, [('grass', '<I', 0, 'Grass', 'fid')]),
 ]
 REGN_SECTION = {'RDWT': 3, 'RDMP': 4, 'RDMO': 7, 'RDSA': 7, 'RDOT': 2, 'RDGS': 6}    # (the section a field belongs in: RDAT's type)
+
+
+def regn_areas(fields):
+    """A region's areas: [{'edge': RPLI's edge fall-off, 'points': [[x, y]...]}], each an RPLI then its RPLD (x, y f32
+    pairs). A border region (record flag 0x40) keeps the player inside them: BorderRegionSkyrim is one of 173 points."""
+    out = []
+    for t, b in fields:
+        if t == 'RPLI':
+            out.append({'edge': struct.unpack_from('<I', b)[0] if len(b) >= 4 else 0, 'points': []})
+        elif t == 'RPLD':
+            if not out:
+                out.append({'edge': 0, 'points': []})
+            out[-1]['points'] = [list(struct.unpack_from('<2f', b, o)) for o in range(0, len(b) - 7, 8)]
+    return out
+
+
+def regn_set_areas(fields, areas):
+    """fields with every RPLI/RPLD replaced by areas (as regn_areas gives them), where the first stood (else after
+    WNAM, where the game's regions keep them)."""
+    at = next((n for n, (t, _b) in enumerate(fields) if t in ('RPLI', 'RPLD')), None)
+    rest = [(t, b) for t, b in fields if t not in ('RPLI', 'RPLD')]
+    if at is None:
+        at = next((n + 1 for n, (t, _b) in enumerate(rest) if t == 'WNAM'), len(rest))
+    else:
+        at = sum(1 for t, _b in fields[:at] if t not in ('RPLI', 'RPLD'))
+    new = []
+    for a in areas:
+        pts = a.get('points') or []
+        if len(pts) < 3:
+            raise ValueError('A region area needs three points or more.')
+        new.append(('RPLI', struct.pack('<I', int(a.get('edge') or 0))))
+        new.append(('RPLD', b''.join(struct.pack('<2f', float(x), float(y)) for x, y in pts)))
+    return rest[:at] + new + rest[at:]
 SHOW['WATR'] = [
     NAME, ('ANAM', [('opacity', '<B', 0, 'Opacity', 'int')]),
     ('FNAM', [('flags', '<B', 0, 'Flags', 'flags', {1: 'Causes damage', 8: 'Enable flowmap', 16: 'Blend normals'})]),
@@ -3396,6 +3429,8 @@ def apply(rtype, fields, changes, fid_of, text_bytes, show=None, order=None):
         else:
             at = next((n for n, (t, _b) in enumerate(fields) if t in ('NAM9', 'NAMA', 'TINI')), len(fields))
             fields.insert(at, ('QNAM', qb))
+    if rtype == 'REGN' and changes.get('_areas') is not None:
+        fields = regn_set_areas(fields, changes['_areas'])
     if changes.get('_obnd') and any(t == 'OBND' for t, _b in fields):     # (World › Check models › Update bounds)
         fields = [(t, struct.pack('<6h', *[int(v) for v in changes['_obnd']]) if t == 'OBND' else b) for t, b in fields]
     if changes.get('_only'):

@@ -1,0 +1,25 @@
+[b]Skyforge 1.0[/b]
+
+The first full release. Thank you to everyone who tried the 38 test builds and said what went wrong.
+
+[b]What it does[/b]
+[list]
+[*][b]Works the way the Creation Kit does:[/b] File > Data picks masters and one active file; Save writes a real .esp or .esl into Data; the CK's menus and names.
+[*][b]Safe:[/b] the game's own files are never changed; the old plugin goes to backups and the new one is checked before it replaces it; unsaved work is kept in a recovery copy.
+[*][b]Mod Organizer 2[/b] without MO2 running: load from a profile; a new plugin becomes a mod of its own.
+[*][b]Places:[/b] place, move, turn and snap anything; new interiors and worldspaces; linked doors; ground shaped, painted and dressed; navmesh with the CK's hand tools and checks; distant land (LOD).
+[*][b]Records in plain fields[/b] for 110 record types, with conditions, effects, scripts and their properties.
+[*][b]Quests and dialogue:[/b] stages, objectives, aliases, fragments; the quest flow for quests without scripts; a person's lines voiced with Windows' speech, a recording or the microphone, with lip sync.
+[*][b]Play here:[/b] F5 starts Skyrim where you're looking, with your unsaved changes, through SKSE or your MO2 profile.
+[*][b]Beyond the CK:[/b] Health check, conflicts side by side, Changes panel, load order, cleaning, ESL, Find Text over every text the player sees, with replace, Get ready to share, and generators (houses, dungeons, towns, furnishing, land).
+[*][b]Coding agents:[/b] Claude Code or any MCP agent (a local model too) builds inside Skyforge while you watch, one Undo a step; it never saves or starts the game.
+[*][b]Help:[/b] 13 guides, F1 for every key, What's this? (Shift+F1) on everything.
+[/list]
+
+[b]Not in 1.0[/b]
+[list]
+[*]The Creation Kit's Facial Animation window.
+[*]Deleting one of the game's cells (it breaks what's placed in it and the doors leading there).
+[*]Upload to Bethesda.net, and the CK's debug views.
+[*]The generators work and are safe; they'll get better in updates.
+[/list]

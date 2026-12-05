@@ -2,6 +2,8 @@
 
 [b]Saving[/b]
 [list]
+[*]Play through Mod Organizer could leave MO2 open after the game closed, holding your plugin: Skyforge now closes the MO2 it started once the game has closed.
+[*]After a failed save Skyforge got stuck ("Still loading the game") until restarted: fixed.
 [*]"Not saved: ... is held open by another program" could appear with nothing else open. Skyforge now asks Windows which program has the file: its own background helpers are stopped and the save goes through; anything else is named (for example Skyrim still running in the background).
 [/list]
 

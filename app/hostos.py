@@ -669,3 +669,77 @@ def need_memory(what, title):
     if free and free < need:
         raise ValueError('%s needs about %.1f GB of free memory; %.1f GB is free now. Close other programs (Skyrim, '
                          'a browser with many tabs) and try again.' % (title, need / 1024.0, free / 1024.0))
+
+
+
+# ---------- which programs have a file open (Windows: the Restart Manager, as Windows' own "file in use" asks) ----------
+def file_holders(path):
+    """[{pid, name, exe}] of the programs that have path open, or [] (nothing, or not Windows, or Windows wouldn't
+    say). Save uses it to name the program that keeps it from replacing a plugin, instead of guessing (testers,
+    30 Nov and 5 Dec 2026: "held open by another program" with nothing of theirs open)."""
+    if not windows():
+        return []
+    import ctypes
+    from ctypes import wintypes
+    try:
+        rm = ctypes.WinDLL('rstrtmgr')
+        k32 = ctypes.WinDLL('kernel32')
+    except OSError:
+        return []
+
+    class UNIQUE(ctypes.Structure):
+        _fields_ = [('pid', wintypes.DWORD), ('start', wintypes.FILETIME)]
+
+    class INFO(ctypes.Structure):
+        _fields_ = [('proc', UNIQUE), ('app', ctypes.c_wchar * 256), ('svc', ctypes.c_wchar * 64),
+                    ('kind', wintypes.DWORD), ('status', wintypes.DWORD), ('session', wintypes.DWORD),
+                    ('restartable', wintypes.BOOL)]
+    handle = wintypes.DWORD()
+    key = ctypes.create_unicode_buffer(33)
+    if rm.RmStartSession(ctypes.byref(handle), 0, key):
+        return []
+    out = []
+    try:
+        files = (wintypes.LPCWSTR * 1)(os.path.abspath(path))
+        if rm.RmRegisterResources(handle, 1, files, 0, None, 0, None):
+            return []
+        need, n, why = wintypes.UINT(0), wintypes.UINT(0), wintypes.DWORD(0)
+        r = rm.RmGetList(handle, ctypes.byref(need), ctypes.byref(n), None, ctypes.byref(why))
+        if r not in (0, 234) or not need.value:              # (234: more data, the list's size in need)
+            return []
+        infos = (INFO * need.value)()
+        n = wintypes.UINT(need.value)
+        if rm.RmGetList(handle, ctypes.byref(need), ctypes.byref(n), infos, ctypes.byref(why)):
+            return []
+        k32.OpenProcess.restype = wintypes.HANDLE
+        for i in range(n.value):
+            pid = infos[i].proc.pid
+            exe = ''
+            h = k32.OpenProcess(0x1000, False, pid)            # (PROCESS_QUERY_LIMITED_INFORMATION)
+            if h:
+                buf = ctypes.create_unicode_buffer(1024)
+                size = wintypes.DWORD(1024)
+                if k32.QueryFullProcessImageNameW(wintypes.HANDLE(h), 0, buf, ctypes.byref(size)):
+                    exe = buf.value
+                k32.CloseHandle(wintypes.HANDLE(h))
+            out.append({'pid': pid, 'name': infos[i].app or os.path.basename(exe), 'exe': exe})
+    finally:
+        rm.RmEndSession(handle)
+    return out
+
+
+def command_line(pid):
+    """A process's command line (Windows, through its own process list), or ''."""
+    if not windows():
+        try:
+            with open(_join(PROC, str(pid), 'cmdline'), 'rb') as f:
+                return f.read().replace(b'\0', b' ').decode('utf-8', 'replace')
+        except OSError:
+            return ''
+    try:
+        out = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command',
+                              '(Get-CimInstance Win32_Process -Filter "ProcessId=%d").CommandLine' % int(pid)],
+                             capture_output=True, creationflags=NO_WINDOW, timeout=20)
+        return out.stdout.decode('utf-8', 'replace').strip()
+    except (OSError, subprocess.SubprocessError):
+        return ''

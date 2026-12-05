@@ -4018,12 +4018,38 @@ def test_save_past_own_helpers():
             server._finish(w)
             raise AssertionError('saved over a file another program holds')
         except espwrite.CantSave as e:
-            assert 'held open' in str(e)
+            # (Windows names the holder now, instead of a guess: 5 Dec 2026)
+            import hostos
+            if hostos.windows():
+                assert 'is open in' in str(e) and 'python' in str(e).lower(), str(e)
+            else:
+                assert 'held open' in str(e)
         finally:
             other.kill(); other.wait(10)
             for p in g4.plugins:
                 p.close()
         assert open(path, 'rb').read() == before and not os.path.exists(path + '.skyforge-tmp')
+
+        # (a helper left over from an earlier session, that this one doesn't know of: found by Windows, stopped, saved)
+        stray_dir = tempfile.mkdtemp(prefix='skyforge-test-')
+        stray = os.path.join(stray_dir, 'dunprove.py')
+        with open(stray, 'w') as fh:
+            fh.write('import time,sys\nf=open(sys.argv[1],"rb")\ntime.sleep(120)\n')
+        left = subprocess.Popen([_sys.executable, stray, path])
+        _time.sleep(1.5)
+        server._SURVEY['proc'] = None; server._DUN['prover'] = None
+        g5 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [path])
+        w = espwrite.Writer(g5, ed2, 'HeldOpen.esp', out)
+        w.build()
+        g5.plugins[-1].close()
+        try:
+            server._finish(w)
+            assert left.poll() is not None, 'the stray helper was stopped'
+        finally:
+            if left.poll() is None:
+                left.kill()
+            for p in g5.plugins:
+                p.close()
     finally:
         if holder and holder.poll() is None:
             holder.kill()

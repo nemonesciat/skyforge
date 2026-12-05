@@ -616,15 +616,78 @@ def _stop_helpers():
     return n
 
 
+# (Skyforge's own helper scripts: a process running one of these with Skyforge's Python is ours to stop)
+HELPER_SCRIPTS = ('survey.py', 'dunlearn.py', 'dunprove.py', 'landlearn.py', 'townlearn.py', 'houselearn.py')
+
+
+def _held_by_us(h):
+    """Is this holder Skyforge itself or one of its background helpers (this session's or an earlier one's)?"""
+    if h['pid'] == os.getpid():
+        return 'self'
+    if h['exe'] and os.path.normcase(os.path.abspath(h['exe'])) == os.path.normcase(os.path.abspath(sys.executable)):
+        cmd = hostos.command_line(h['pid']).lower()
+        if any(name in cmd for name in HELPER_SCRIPTS):
+            return 'helper'
+    return None
+
+
+def _let_go(path):
+    """Everything in this process that still has path open, closed (a plugin reader made by any part of Skyforge)."""
+    import gc
+    n = 0
+    want = os.path.normcase(os.path.abspath(path))
+    for o in gc.get_objects():
+        if isinstance(o, tes4.PluginFile) and os.path.normcase(os.path.abspath(getattr(o, 'path', '') or '')) == want:
+            try:
+                o.close()
+                n += 1
+            except Exception:
+                pass
+    return n
+
+
 def _finish(w):
-    """A Writer's finish(); if the plugin is held open, Skyforge's own helpers stopped (they once were the holders:
-    testers, 30 Nov 2026) and once more. Else the message stands: another program has it."""
+    """A Writer's finish(). If the plugin is held open, Windows is asked who has it (hostos.file_holders): Skyforge's
+    own helpers (this session's or an earlier one's) are stopped and anything in this process let go, then it's tried
+    again; another program is named in the message (Skyrim still running after Play, xEdit, MO2…). Before 5 Dec 2026
+    it stopped only this session's helpers and guessed at the rest: testers kept seeing "held open by another program"
+    with nothing of theirs open."""
     try:
         return w.finish()
     except espwrite.CantSave as e:
-        if 'held open' not in str(e) or not _stop_helpers():
+        if 'held open' not in str(e):
             raise
-        return w.finish()
+    holders = hostos.file_holders(w.path)
+    print('Save: %s is held by %s' % (w.path, ', '.join('%s (%d, %s)' % (h['name'], h['pid'], h['exe']) for h in holders)
+                                        or 'nothing Windows names'), flush=True)
+    stopped = _stop_helpers()
+    for h in holders:
+        who = _held_by_us(h)
+        if who == 'self':
+            _let_go(w.path)
+        elif who == 'helper':
+            subprocess.run(['taskkill', '/PID', str(h['pid']), '/T', '/F'], capture_output=True, timeout=15,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            stopped += 1
+    # (asked again: what was stopped above has let go, and only what still holds it counts)
+    others = [h for h in (hostos.file_holders(w.path) if holders else []) if not _held_by_us(h)]
+    if not others:
+        try:
+            return w.finish()
+        except espwrite.CantSave as e:
+            if 'held open' not in str(e):
+                raise
+            others = [h for h in hostos.file_holders(w.path) if not _held_by_us(h)]
+    if others:
+        names = ', '.join(sorted({(h['name'] or os.path.basename(h['exe']) or 'pid %d' % h['pid']) +
+                                  (' (%s)' % os.path.basename(h['exe']) if h['exe'] and h['name'] and
+                                   os.path.basename(h['exe']).lower() not in h['name'].lower() else '') for h in others}))
+        game = any(os.path.basename(h['exe']).lower() in ('skyrimse.exe', 'skse64_loader.exe') for h in others)
+        raise espwrite.CantSave('%s is open in %s: %s, then Save again. Nothing was changed.' % (
+            w.name, names, 'quit the game (it can keep running in the background: look in Task Manager)' if game
+            else 'close it there'))
+    raise espwrite.CantSave('%s is held open, and Windows doesn\'t say by what (an antivirus scanning it?): wait a '
+                            'moment and Save again. Nothing was changed.' % w.name)
 
 
 # ---------- what the page asks for ----------
@@ -1348,7 +1411,7 @@ def save_as(body):
         mo2.new_mod_folder(LOADOUT, new)
     shutil.copy2(old_path, keep)
     try:
-        got = w.finish()
+        got = _finish(w)
         shutil.copy2(old_path, new_path)            # (the new file: the old one with the edits)
     finally:
         home.replace(keep, old_path)                  # (the old one exactly as it was)

@@ -63,15 +63,17 @@ Check: File Explorer › Documents › right-click › Properties: does the loca
 
 ## New in this build: please try
 
-1. **Distant buildings and trees** (World › Generate LOD): outside, move or delete a big building, wall or rock and
-   a few trees, add one somewhere open; Save, Generate LOD, Play and look from far off: is the old one gone, the new
-   one there, and does the distant one vanish when you walk up to it?
-2. **Scatter › Full radius** with grass or ferns: does one click cover the circle with no ground showing? Does a
-   second click beside it fill only the bare spots?
-3. **The menu bar** is now the Creation Kit's: can you find what you used before? Tell us anything that's hard to find.
-4. **View menu**: Sky (K) and Sky and time (Shift+K) outside: does it look like the game's weather? Top view (T).
-5. **NavMesh menu › Pathing test** in a cell with a navmesh: right-click two spots: does the line follow the floor?
-6. **World properties** on a world of your own: change the climate or water; Save, Play: does it show?
-7. Drag a panel (Cell View, Record) out of Skyforge's window: does it open in a window of its own?
+1. **Distant land no longer crashes the game**: outside, raise or paint some ground (or make land with the Land card),
+   Save, **World › Generate LOD**, then Play there: does the game load, and does the land show from far off? If you
+   made LOD with an earlier build, generate it again first.
+2. **Land past the map's edge**: make land out at sea beyond the world's edge with the Land card; when it says cells
+   are out of bounds, click **Let the player go there**, Save, Play: can you walk on it and swim to and from it?
+3. **A big dungeon's navmesh**: New dungeon (large), then NavMesh › Generate navmesh: does it make one (several
+   pieces), and do followers walk through the whole dungeon in the game?
+4. **Painted ground on open sea floor** (Land card or Ground › Paint out at sea, then raise it): Save, Play: does it
+   show your textures, not grey dirt?
+5. **Scatter** with a brush of 8–32: single plants and tight clumps.
+6. **Help › Guides**: three new ones. Anything you looked for and didn't find?
+7. **Coding agents with a model on your own PC** (Help › Guides › Making a mod with a coding agent): did it connect?
 8. From earlier builds, still untried in the game: Default objects, Duplicate an interior, furniture markers,
-   reference flags, Move to another cell.
+   reference flags, Move to another cell, distant buildings and trees.

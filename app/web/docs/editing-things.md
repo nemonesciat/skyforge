@@ -52,6 +52,23 @@
   vertex near the mouse, **E** to an edge (**O**: its origin instead). The toolbar keeps any of them on
   (**Shift+Tab** for surfaces); View › Snapping and right-click have them too.
 
+## More of the Edit menu
+
+- **Undo / Redo** (Ctrl+Z / Ctrl+Y): one change each. **Group changes** (toolbar, Edit menu): while it's on, what you
+  do becomes one Undo when you switch it off.
+- **Select all / Select none** (Ctrl+A / Esc); **Cut** (Ctrl+X), **Paste in place** (Ctrl+Shift+V) puts copies where
+  the originals stood.
+- **Raise by 3** (Alt+G) lifts the selection 3 units (to stop it sinking into the ground); **Resnap to grid** (Alt+K)
+  puts it back on the grid and its angles on the angle step.
+- **Make a multibound round these**: a room bound round the selection, the things in it drawn as a group by the game.
+- **Search and replace…**: one base for another across the place or the plugin (every rock of one kind for another),
+  or text in names and descriptions.
+- **Keys…**: give menu commands keys of your own. **Coding agents…** and **Agent activity**: see the coding agent
+  guide.
+- **Prefabs** (B, Tools menu): sets of things to place again in one go, your own (**Save as a prefab…**, Shift+B) and
+  ones learnt from the game. **Make a static collection** joins the selected statics into one (fewer draw calls in
+  the game); **Merge into one mesh** makes them a mesh of your own; **Take apart** (Ctrl+Shift+B) splits either back.
+
 ## Changing records
 
 - Open a record (an item, a leveled list, a recipe, a container, a character, a potion, a spell, an

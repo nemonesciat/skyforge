@@ -1,0 +1,73 @@
+# Your plugin and its files
+
+Everything here is in the **File** menu. Skyforge writes nothing until you save, and never writes the game's own
+files (Skyrim.esm, the DLC, Creation Club).
+
+## Loading and saving
+
+- **File › Data…** (Ctrl+O): tick the plugins to load and pick the **active file**, the one your changes go into.
+  **Load from** chooses Skyrim's Data folder or a Mod Organizer 2 profile (its mods laid over Data, without MO2
+  running). **Data folders…** adds folders of your own read as if they were in Data (another mod's files, a work
+  folder), a later folder winning.
+- **New plugin…**: a new, empty plugin (regular .esp or light .esl) with what's loaded as its masters. It's written
+  only when you save.
+- **Save** (Ctrl+S) writes the active file into Data (or its mod folder through MO2). The previous copy goes to
+  Skyforge's **backups** first, and the new file is read back and checked before it replaces the old one. **Save As…**
+  (Ctrl+Shift+S) writes it under another name, which becomes the active file.
+- **Open recent** loads a plugin you worked on lately, with the masters it had. **Close** goes back to the game and its
+  DLC alone (it asks first about unsaved changes).
+- **Earlier versions…**: the plugin as it was at each earlier Save. Put one back; the current file is kept too.
+
+## Not losing work
+
+- Unsaved changes are kept in a recovery copy after every change. If Skyforge closes without saving, it offers them
+  back when it starts; **Unsaved work…** lists every copy from earlier sessions, to bring back or throw away (thrown
+  ones stay in backups for 14 days).
+- **Work in progress › Save work in progress…** (Ctrl+Alt+S) keeps the unsaved changes under a name, the plugin left
+  as it is; **Open work in progress…** brings them back as one Undo, here or after a restart.
+- **Preferences › Auto-save** saves every few minutes while you work (off unless you switch it on).
+
+## Checking and sharing
+
+- **Check my mod** (F7) looks over your plugin for what would go wrong in the game: missing masters, records left
+  identical to the master, links to nothing, names. A row goes to the record.
+- **Health check** looks over every loaded plugin: missing or late masters, too many plugins, light plugin ranges,
+  deleted navmeshes and references.
+- **Plugin details…**: the author and description the game and mod managers show.
+- **Get ready to share…** packs the plugin with its scripts, voices, models and textures into a zip laid out like Data
+  (optionally with an archive), with a readme and text for your Nexus page, in Skyforge's own releases folder.
+  Save first: it packs what's saved.
+
+## Plugin tools
+
+- **Light plugin (ESL)…** checks whether the plugin can be light (it then takes no full load-order slot) and
+  renumbers its forms if it must.
+- **Clean plugin…** takes out records identical to their master (ITMs) and undeletes deleted references, as xEdit's
+  cleaning does. The old file goes to backups.
+- **Update an old mod…** brings a Legendary Edition mod up to Special Edition: its header, meshes and what the new
+  game needs.
+- **Make patch…** lays every plugin's changes to leveled lists, containers, characters, outfits and form lists
+  together, as a bashed patch, into this plugin or a new one.
+- **Merge another plugin in…** makes another plugin's records and placed things this plugin's own at the next Save
+  (new form IDs, links re-pointed). The other file is never changed.
+- **Localization**: **Localize…** moves the plugin's texts into STRINGS files beside it, as the game's own plugins
+  keep them; **Delocalize…** puts them back inside. **Export translation…** writes the texts to a file a translator
+  fills in; **Import translation…** reads it back.
+
+## Files of your own
+
+- **Import › New sound from a file…** makes a sound record from a .wav or .xwm; **New music track from a file…** a
+  music track. Save copies the file where the game finds it.
+- Models and textures: a record's **Model** field has **Import…** (a .nif and its textures), copied beside the plugin
+  at Save.
+- **Show in folder** opens the folder holding the active file; **Show Data folder path** says where Skyforge reads
+  and writes.
+
+## The rest of the File menu
+
+- **Load order** (Ctrl+Shift+L): the game's plugins.txt, with masters checked as you go and a Sort by masters. The
+  old file is backed up before Save. Through Mod Organizer 2, MO2 keeps the load order: change it there.
+- **Skyrim settings…**: Skyrim.ini and SkyrimPrefs.ini in plain words (see its own guide).
+- **Preferences…**: text size, theme, mouse, camera, auto-save, what the view draws.
+- **Quit Skyforge** (Ctrl+Q) closes Skyforge itself, asking first about unsaved changes (the tray icon's Quit does
+  the same).

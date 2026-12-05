@@ -294,6 +294,7 @@ const MENU_TIPS = {
   'Merge into one mesh': 'Joins the selected things into one new mesh of your own.',
   'Take apart': 'Splits a static collection or merged mesh back into its pieces.',
   'Merchant…': 'Makes the selected person a merchant: what they sell, their chest, their hours.',
+  'Companion…': 'Makes the selected person a follower, or someone to marry, as the game\'s own are: factions, voice, behaviour and friendship (one Undo).',
   'Face…': 'The selected person\'s face: sliders, head parts, tints, made into the game\'s FaceGen at Save.',
   'Update NPC body tint colours': 'Gives every character in your plugin the body colour its face\'s skin tone makes, so body and face match (the Creation Kit\'s Update NPC Body Tint Colors; one Undo).',
   // Help

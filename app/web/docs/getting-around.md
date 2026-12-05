@@ -10,7 +10,7 @@
   going through walls (or stopping at walls, floors and the ground and sliding along them). **C** or **Esc** gives
   the mouse back. With **F11** it fills the window. View › Camera has both.
 - **Wheel** moves forward and back.
-- **F** flies to what's selected. **Alt+←** goes back to the last place.
+- **F** (World › Focus on the selection) flies to what's selected. **Alt+←** goes back to the last place.
 - **Ctrl+K** opens a place by name; **Ctrl+M** the world map (click to go there).
 - Outside, the ground loads round you as you fly; the cell under the camera is the *open cell*, shown bottom left.
 - **View › Camera › Mouse** switches to Creation Kit or Blender style controls.

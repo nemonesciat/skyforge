@@ -1,10 +1,13 @@
 // ---------- help: the guides (web/docs/*.md), read in a window with the list beside them ----------
 const GUIDES = [
   ['getting-started', 'Getting started', 'folder'],
+  ['plugin-and-files', 'Your plugin and its files', 'file'],
   ['getting-around', 'Getting around', 'map'],
+  ['the-view', 'The view and its panels', 'eye'],
   ['editing-things', 'Placing and changing things', 'move'],
   ['shaping-the-land', 'Shaping the land', 'terrain'],
   ['new-places', 'New places and doors', 'door'],
+  ['characters-and-quests', 'Characters, quests and the game\'s rules', 'person'],
   ['playing-it', 'Trying it in the game', 'play'],
   ['skyrim-settings', 'Skyrim\'s settings', 'gear'],
   ['scripts', 'Scripts', 'file'],

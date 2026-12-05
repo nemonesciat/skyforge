@@ -733,7 +733,7 @@ def _world_of(agent, world):
     """The worldspace key: as given, else the open outdoor place's."""
     srv = agent.srv
     if world:
-        return world
+        return _world_key(srv, world)
     cell = agent.cell
     if cell and cell.startswith('+C') and '|' in cell:
         return cell.split('|')[0]
@@ -743,6 +743,41 @@ def _world_of(agent, world):
         if w:
             return srv.GD.key(w)
     raise ValueError('Give world (e.g. "Skyrim.esm:00003C" for Skyrim), or open an outdoor place first.')
+
+
+def _world_key(srv, world):
+    """A worldspace as given: its key, its editor ID ('Tamriel'), or the key of one of its cells; anything else said
+    plainly (a local model passed a cell's key, then 'Tamriel', then a key that isn't a world, was answered "no ground"
+    or a Python error, and gave up on ground heights, 5 Dec 2026)."""
+    w = str(world).strip()
+    if w.startswith('+C'):                  # (a place of the plugin's own: a world, a cell of it, or an interior)
+        base = w.split('|')[0]
+        if (srv.ED.places.get(base) or {}).get('kind') == 'world':
+            return base
+        raise ValueError('%s is an interior: it has no ground. Give an outdoor cell or a worldspace.' % w)
+    gd = srv.GD
+    if ':' not in w:
+        low = w.lower()
+        for fid, (_i, rec) in gd.forms.items():
+            if rec.tag == 'WRLD' and (gd.edid(fid) or '').lower() == low:
+                return gd.key(fid)
+        raise ValueError('There is no worldspace called %s. Give its editor ID (Tamriel, Solstheim...), its key '
+                         '(Skyrim.esm:00003C is Tamriel) or the key of one of its cells.' % w)
+    try:
+        fid = gd.from_key(w)
+        tag = gd.forms[fid][1].tag
+    except (KeyError, ValueError, IndexError):
+        raise ValueError('%s is not a record of the load order. A world is its editor ID (Tamriel), its key '
+                         '(Skyrim.esm:00003C) or the key of one of its cells.' % w)
+    if tag == 'WRLD':
+        return w
+    if tag == 'CELL':
+        owner = gd.ext_cells.get(fid)
+        if owner:
+            return gd.key(owner)
+        raise ValueError('%s is an interior: it has no ground. Give an outdoor cell or a worldspace.' % w)
+    raise ValueError('%s is a %s, not a worldspace. A world is its editor ID (Tamriel), its key (Skyrim.esm:00003C) or '
+                     'the key of one of its cells.' % (w, tag))
 
 
 ROADISH = ('road', 'path', 'bridge', 'trigger', 'marker')
@@ -825,9 +860,24 @@ def x_door_outside(agent, door, place, x, y, rz=0, base=None):
     out = {'door': got['key'], 'in': place, 'at': [x, y, g['ground']], 'linked_to': door,
            'near': [n['what'] for n in near[:6]]}
     if not houses:
-        out['note'] = ('No building stands within 300 of this door, so it stands alone in the open. Put it against a '
-                       'house wall (move_objects; ground_at with things: true lists what stands near a point), or '
-                       'place a house exterior there.')
+        # (the nearest buildings in the cell, so the agent has somewhere to move it: run 3 read the warning, offered to
+        # move the door, and had nowhere to look)
+        with srv._lock:
+            things = srv.cell(place)['things']
+        nearest = []
+        for t in things:
+            what = str(t.get('base') or '')
+            low = what.lower()
+            if t.get('type') == 'STAT' and any(w in low for w in BUILDINGISH) and not any(w in low for w in NOT_BUILDING):
+                d = math.hypot(t['p'][0] - float(x), t['p'][1] - float(y))
+                nearest.append((d, what, t['p']))
+        nearest.sort()
+        out['buildings_near'] = [{'what': w, 'x': round(p_[0]), 'y': round(p_[1]), 'z': round(p_[2]), 'distance': round(d)}
+                                 for d, w, p_ in nearest[:4]]
+        out['note'] = ('No building stands within 300 of this door, so it stands alone in the open. '
+                       + ('Move it (move_objects, with the door key) to just beside one of buildings_near, against its '
+                          'wall, at the ground height there (ground_at).' if nearest else
+                          'There are no buildings in this cell: place a house exterior by it, or choose a spot in a town.'))
     agent.shown = [got['key']]
     return out
 
@@ -1029,7 +1079,8 @@ TOOLS = [
      'The ground\'s height at points outside (unsaved ground edits counted) and the water level there: use it to set z '
      'when placing on the ground (a house\'s or door\'s z; the game sinks a house\'s foot a little into the ground). '
      'things: true also lists what stands within 400 of each point (roads, triggers and markers first), so land shapes '
-     'and houses keep off roads. points: [[x, y], ...] (up to 200); world: a worldspace key, default the open one.',
+     'and houses keep off roads. points: [[x, y], ...] (up to 200); world: a worldspace by editor ID (Tamriel), key or '
+     'the key of one of its cells; default the open one.',
      {'points': {'type': 'array', 'items': {'type': 'array', 'items': N}}, 'world': S, 'things': B}, ['points']),
     ('door_outside', 'Door to outside', WRITE,
      'Give an interior\'s door its other side outside: a door (the same kind, or base) placed on the ground at x, y in an '

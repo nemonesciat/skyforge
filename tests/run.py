@@ -3359,6 +3359,16 @@ def test_agent_tools_steer_small_models():
     assert 'note' not in by_house, by_house
     by_fence = call('door_outside', door=inside['placed'][0], place='Skyrim.esm:009732', x=fence['x'] + 100, y=fence['y'])
     assert 'stands alone' in by_fence.get('note', ''), by_fence
+    assert by_fence['buildings_near'] and by_fence['buildings_near'][0]['distance'] > 300, by_fence
+    # (ground_at takes a world by editor ID or by one of its cells; anything else is said, not answered "no ground")
+    for w in ('Tamriel', 'Skyrim.esm:00003C', 'Skyrim.esm:009732'):
+        g = call('ground_at', points=[[21800, -47000]], world=w)
+        assert g['world'] == 'Skyrim.esm:00003C' and g['points'][0]['ground'] is not None, (w, g)
+    for w, said in (('Skyrim.esm:000007', 'not a worldspace'), ('Nowhere', 'no worldspace called'),
+                    (room['key'], 'interior')):
+        res = mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 9, 'method': 'tools/call', 'params': {
+            'name': 'ground_at', 'arguments': {'points': [[0, 0]], 'world': w}}}, sid)['result']
+        assert res['isError'] and said in res['content'][0]['text'], (w, res)
     desc = {t['name']: t['description'] for t in mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}, sid)['result']['tools']}
     assert 'EMPTY' in desc['new_interior'] and 'FURN' in desc['search_records']
 

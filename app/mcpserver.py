@@ -235,10 +235,12 @@ class Agent:
     def x_find_places(self, query, limit=25):
         s, q = self.srv, query.lower()
         out = []
+        mine = (s.ACTIVE or '').lower() + ':'
         for c in s.cells():
             if q in (c['edid'] + ' ' + c['name']).lower():
+                # (yours: made since Save, or saved in the active plugin: its key names that plugin)
                 out.append({'key': c['id'], 'edid': c['edid'], 'name': c['name'], 'kind': 'interior',
-                            'yours': bool(c.get('own'))})
+                            'yours': bool(c.get('own')) or (mine != ':' and c['id'].lower().startswith(mine))})
         gd = s.GD
         for c, w in gd.ext_cells.items():
             e, n = gd.edid(c), gd.name(c)
@@ -384,7 +386,9 @@ class Agent:
         if r.get('preview'):
             raise ValueError((r.get('why') or 'Those cells have the game\'s own navmesh.') +
                              ' Replacing it is the user\'s call: NavMesh > Generate navmesh in Skyforge asks them.')
-        return {'cells': [v['cell'] for v in r['navmeshes']], 'stats': r['stats'], 'unsaved': r.get('edits')}
+        # (a cell whose navmesh was cut into separate pieces has a view a piece: each cell once)
+        return {'cells': list(dict.fromkeys(v['cell'] for v in r['navmeshes'])), 'stats': r['stats'],
+                'unsaved': r.get('edits')}
 
     def x_list_scripts(self, query=''):
         import scripts

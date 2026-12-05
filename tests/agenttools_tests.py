@@ -165,3 +165,40 @@ def test_agent_activity_log():
     assert rows['quest_flow']['state'] == 'done' and rows['quest_flow']['what'] == 'Log Test' and 'Log Test' in rows['quest_flow']['text']
     assert rows['skyforge_api']['state'] == 'failed' and "isn't for agents" in rows['skyforge_api']['text']
     assert mcpserver.activity(0, got['log_v'])['log'] == []
+
+
+def test_agent_big_answers_fit():
+    """An answer too big for an agent's link (a land preview was ~12 MB and dropped it, 4 Dec 2026) comes back with its
+    small parts whole and the big ones as a note of their size, and a sentence on asking for less; small answers whole."""
+    import agenttools
+    big = {'report': {'cells': 144}, 'cells': [{'land': list(range(3000))} for _ in range(144)]}
+    got = agenttools._fit(big, '/api/landgen/make')
+    assert got['report'] == {'cells': 144} and got['cells']['items'] == 144 and 'too many' in got['note']
+    small = {'a': 1}
+    assert agenttools._fit(small, '/x') is small
+
+
+def test_agent_dungeon_waits_for_its_own_layout():
+    """build_dungeon waits for the layout it asked for: right after asking, the status still says the last one is
+    ready, and that one was built again whatever the seed (a coding agent's ice cave came out the same twice)."""
+    import agenttools
+    calls = []
+    status = iter([{'state': 'ready', 'id': 3}, {'state': 'working', 'id': 4}, {'state': 'ready', 'id': 4}])
+
+    def http(method, route, query=None, body=None, timeout=900):
+        calls.append((method, route, body))
+        if route == '/api/dungeon':
+            return {'state': 'ready', 'kits': [{'id': 'ice'}]} if method == 'GET' else {'key': '+C1', 'job': body['job']}
+        if route == '/api/dungeon/plan':
+            return {'id': 4, 'state': 'working'} if method == 'POST' else next(status)
+        raise AssertionError(route)
+    keep = agenttools._http, agenttools.time.sleep
+    agenttools._http, agenttools.time.sleep = http, lambda s: None
+    try:
+        class A:
+            cell = None
+        got = agenttools.x_build_dungeon(A(), 'Test', style='ice', seed=5)
+    finally:
+        agenttools._http, agenttools.time.sleep = keep
+    made = [b for m, r, b in calls if m == 'POST' and r == '/api/dungeon']
+    assert made and made[0]['job'] == 4, calls

@@ -233,7 +233,32 @@ def x_skyforge_api(agent, route, method='GET', query=None, body=None):
         raise ValueError('%s %s isn\'t for agents: it saves, starts the game, changes the user\'s settings or files outside '
                          'the plugin, or takes back their own work. Ask the user to do it (ask_user_to_save for Save).'
                          % (method, route))
-    return _http(method, route, query, body)
+    return _fit(_http(method, route, query, body), route)
+
+
+REPLY_MOST = 200000         # (characters of JSON an answer may be: a land preview's ~12 MB dropped the agent's link)
+PART_MOST = 20000
+
+
+def _fit(got, route):
+    """An answer the agent can take: whole when small; else its small parts whole and each big one a note of its size
+    (a land preview keeps its report, the cells' ground is left out), with a sentence on how to ask for less."""
+    try:
+        size = len(json.dumps(got))
+    except (TypeError, ValueError):
+        return got
+    if size <= REPLY_MOST or not isinstance(got, dict):
+        return got
+    out = {}
+    for k, v in got.items():
+        n = len(json.dumps(v))
+        if n <= PART_MOST:
+            out[k] = v
+        else:
+            out[k] = {'left_out': '%d characters' % n, 'items': len(v) if isinstance(v, (list, dict)) else None}
+    out['note'] = ('%s answered %d characters, too many to send: the big parts are left out. Ask for less (a smaller '
+                   'area or radius, a limit, preview off) or read what you need with a narrower route.' % (route, size))
+    return out
 
 
 # ------------------------------------------------------------------ files from this PC
@@ -633,7 +658,11 @@ def x_build_dungeon(agent, name, style=None, size='medium', seed=0, contents='fu
         style = kits[0]['id'] if kits else None
     body = dict(options or {}, style=style, size=size, seed=int(seed or 0), contents=contents)
     plan = _http('POST', '/api/dungeon/plan', body=body)
-    plan = _wait('/api/dungeon/plan', lambda s: s.get('state') == 'ready', 'Laying out the dungeon', limit=900)
+    # (wait for THIS layout: right after the POST the status can still be the last one's 'ready', and its layout
+    # was built again whatever seed or options were asked: a coding agent's ice cave came out the same twice)
+    want = plan.get('id')
+    plan = _wait('/api/dungeon/plan', lambda s: s.get('state') == 'ready' and (want is None or s.get('id') == want),
+                 'Laying out the dungeon', limit=900)
     got = _http('POST', '/api/dungeon', body={'job': plan.get('id'), 'name': name, 'contents': contents})
     agent.cell = got.get('key') or agent.cell
     got.pop('edits', None)

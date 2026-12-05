@@ -13,6 +13,12 @@ const GB = Object.assign({on: false, tool: 'raise', size: 768, strength: 4, foll
 const GB_TOOLS = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], ['flatten', 'Flatten'], ['ramp', 'Ramp'],
                   ['erode', 'Erosion'], ['terrace', 'Terrace'], ['paint', 'Paint'], ['tint', 'Tint'], ['scatter', 'Scatter']];
 const GB_SHAPING = ['raise', 'lower', 'smooth', 'flatten', 'erode', 'terrace'];
+// (the brush's least radius: the ground tools work on points 128 apart, so 64 is their floor; Scatter places things,
+// and a tester wanted a single plant or a tight clump: 8. The card's slider, number box and [ ] keys all follow it)
+const GB_SCATTER_MIN = 8;
+const gbSizeMin = () => GB.tool === 'scatter' ? GB_SCATTER_MIN : 64;
+const gbSizeStep = () => GB.tool === 'scatter' ? 8 : 64;              // (the slider and number box)
+const gbKeyStep = () => GB.tool === 'scatter' && GB.size < 128 ? 8 : 64;  // ([ and ]: fine only when small)
 function gbSave(){ localStorage.setItem('skyforge-ground', JSON.stringify({tool: GB.tool, size: GB.size, strength: GB.strength, follow: GB.follow,
   tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step, like: GB.like, rdens: GB.rdens, rarea: GB.rarea,
   meshes: GB.meshes, apart: GB.apart, pattern: GB.pattern, erase: GB.erase, sets: gbSets(), set: GB.set || 0})); }
@@ -74,7 +80,7 @@ function gbDraw(){
   if (!CARDWIN.gb) cardWindow(box, 'gb', 'Ground', 'terrain', groundOff);
   box.innerHTML = `<div class="gb-h">${icon('terrain')}<b>Ground</b><span class="sp"></span>${cardDockBtn('gb')}<button class="ib" data-gb="close" title="Close">${icon('x')}</button></div>` +
     `<div class="gb-tools">${GB_TOOLS.map(([k, l]) => `<button class="${GB.tool === k ? 'on' : ''}" data-tool="${k}">${l}</button>`).join('')}</div>` +
-    `<label class="gb-row"><span>Size</span><input type="range" min="128" max="4096" step="64" value="${GB.size}" data-gb="size"><input type="number" value="${GB.size}" data-gb="sizen"></label>` +
+    `<label class="gb-row"><span>Size</span><input type="range" min="${gbSizeMin()}" max="4096" step="${gbSizeStep()}" value="${GB.size}" data-gb="size"><input type="number" min="${gbSizeMin()}" max="8192" step="${gbSizeStep()}" value="${GB.size}" data-gb="sizen" title="Radius in game units (ground points are 128 apart; Scatter goes down to ${GB_SCATTER_MIN} for a single plant)"></label>` +
     (strengthy ? `<label class="gb-row"><span>Strength</span><input type="range" min="1" max="10" value="${GB.strength}" data-gb="strength"><b class="gb-v">${GB.strength}</b></label>` : '') +
     // (the eyedropper, as Morrowind Workshop's 💧 Pick: the next click on the ground takes its texture or colour;
     // Shift+click does it any time. A tester asked for one, 30 Nov 2026: Shift+click alone wasn't found)
@@ -106,7 +112,7 @@ function gbDraw(){
     `<div class="gb-row gb-hide" id="gb-hide"></div>` +
     `<div class="note">${esc(notes[GB.tool] || '')}${notes[GB.tool] ? ' · ' : ''}[ ] size · each stroke is one Undo</div>`;
   box.querySelector('[data-gb="close"]').onclick = groundOff;
-  for (const b of box.querySelectorAll('[data-tool]')) b.onclick = () => { GB.tool = b.dataset.tool; gbRampClear(); gbSave(); gbDraw(); };
+  for (const b of box.querySelectorAll('[data-tool]')) b.onclick = () => { GB.tool = b.dataset.tool; GB.size = Math.max(gbSizeMin(), GB.size); gbRampClear(); gbSave(); gbDraw(); };
   for (const r of box.querySelectorAll('[data-tex]')) r.onclick = () => { GB.tex = r.dataset.tex; gbSave(); gbDraw(); };
   for (const b of box.querySelectorAll('[data-set]')){
     b.onclick = () => gbSetUse(b.dataset.set === 'new' ? 99 : +b.dataset.set);
@@ -130,7 +136,7 @@ function gbDraw(){
   };
   const on = (k, fn) => { const el = box.querySelector(`[data-gb="${k}"]`); if (el) el.oninput = fn; };
   on('size', e => { GB.size = +e.target.value; box.querySelector('[data-gb="sizen"]').value = GB.size; gbSave(); });
-  on('sizen', e => { GB.size = Math.max(64, Math.min(8192, +e.target.value || 64)); box.querySelector('[data-gb="size"]').value = GB.size; gbSave(); });
+  on('sizen', e => { GB.size = Math.max(gbSizeMin(), Math.min(8192, +e.target.value || gbSizeMin())); e.target.value = GB.size; box.querySelector('[data-gb="size"]').value = GB.size; gbSave(); });
   on('strength', e => { GB.strength = +e.target.value; e.target.nextElementSibling.textContent = GB.strength; gbSave(); });
   on('step', e => { GB.step = +e.target.value; box.querySelector('[data-gb="stepn"]').value = GB.step; gbSave(); });
   on('stepn', e => { GB.step = Math.max(16, Math.min(4096, +e.target.value || 16)); box.querySelector('[data-gb="step"]').value = GB.step; gbSave(); });
@@ -153,7 +159,8 @@ function gbDraw(){
 addEventListener('keydown', e => {
   if (!GB.on || typing(e)) return;
   if (e.key === '[' || e.key === ']'){
-    GB.size = Math.max(64, Math.min(8192, Math.round(GB.size * (e.key === ']' ? 1.25 : 0.8) / 64) * 64));
+    const st = gbKeyStep(), up = e.key === ']', next = GB.size * (up ? 1.25 : 0.8);
+    GB.size = Math.max(gbSizeMin(), Math.min(8192, (up ? Math.ceil(next / st) : Math.floor(next / st)) * st));
     gbSave(); gbDraw();
   }
   if (e.key === 'Escape' && GB.ramp){ gbRampClear(); gbDraw(); }

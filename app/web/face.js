@@ -22,6 +22,7 @@ async function faceOpen(key){
     const c = await get('/api/card?key=' + encodeURIComponent(key)).catch(() => null);
     if (c && c.base && (c.type === 'ACHR' || c.type === 'REFR') && c.base.key) key = c.base.key;
   }
+  if (FC.key && FC.key !== key && !(await fcLeave())) return;
   let box = $('facewin');
   if (!box){
     $('gb').insertAdjacentHTML('afterend', '<div id="facewin"></div>');
@@ -45,7 +46,8 @@ async function faceOpen(key){
 }
 function busyBar(text){ return `<div class="fw-busy"><span>${esc(text)}</span><i><b></b></i></div>`; }
 
-function faceClose(){
+async function faceClose(){
+  if (!(await fcLeave())) return;
   const box = $('facewin');
   if (box) box.classList.remove('on');
   FC.key = null; FC.d = null;
@@ -64,6 +66,12 @@ async function faceLoad(first){
     return;
   }
   FC.d = d;
+  if (FC.loc && FC.loc.key === key){
+    const mine = !fcSame(FC.loc.cur, FC.loc.applied);    // (strokes of the window's own, not applied yet)
+    FC.loc.applied = d.sculpt || null;           // (what the plugin's changes hold now: Undo or Import may have changed it)
+    if (mine) d.sculpt = FC.loc.cur;             // (the window's own stay on show)
+    else FC.loc.cur = d.sculpt || null;
+  }
   FC.v = JSON.parse(JSON.stringify(d.value || {sliders: [], presets: null, skin: '', layers: []}));
   FC.weight = d.weight == null ? 50 : d.weight;
   faceDraw(!!first);
@@ -249,13 +257,20 @@ function fcSculptTab(pane){
   const moved = sc ? sc.i.length : 0;
   const stale = sc && face && (sc.part !== face.name || sc.nv !== face.base.length / 3);
   pane.innerHTML = `<div class="fw-sub">Sculpt</div>` +
-    `<p class="note">Pick Push, Pull or Smooth above the head and brush the face. Each stroke is one Undo; Save bakes it into the head. Brows, hairline, hair and beard follow the skin under them; the eyes don't.</p>` +
+    `<p class="note">Pick Push, Pull or Smooth above the head and brush the face. Strokes stay in this window (its own Undo and Redo) until you Apply them; Save bakes them into the head. Brows, hairline, hair and beard follow the skin under them; the eyes don't.</p>` +
     `<div class="fw-row"><span>Moved</span><b>${moved ? moved + ' of ' + (face ? face.base.length / 3 : '?') + ' points' : 'Nothing yet'}</b></div>` +
     (stale ? `<p class="note fw-warn">${icon('warn')}It was sculpted on ${esc(sc.part)}; its face is now ${esc(face.name)}: the sculpting is left out at Save. Clear it or put the old face part back.</p>` : '') +
-    `<div class="fw-btns"><button data-sc="clear" ${moved ? '' : 'disabled'} title="Take every sculpted point back (one Undo)">${icon('revert')}Clear sculpting</button></div>` +
-    `<div class="fw-sub">Keys</div><p class="note">Drag: brush · Ctrl+drag: the other way · Shift+drag: smooth · Right-drag: turn the head · Wheel: nearer, further · [ and ]: brush size</p>`;
-  const b = pane.querySelector('[data-sc="clear"]');
-  b.onclick = async () => { await fcPost('/api/face/sculpt', {sculpt: null, label: 'Clear the sculpting'}); };
+    `<div class="fw-btns">` +
+    `<button data-sc="undo" ${fcLoc().past.length ? '' : 'disabled'} title="Take back the last stroke (Ctrl+Z with the mouse over the Face window)">${icon('undo')}Undo</button>` +
+    `<button data-sc="redo" ${fcLoc().future.length ? '' : 'disabled'} title="Put back the stroke last undone (Ctrl+Y or Ctrl+Shift+Z with the mouse over the Face window)">${icon('redo')}Redo</button>` +
+    `<button data-sc="clear" ${moved ? '' : 'disabled'} title="Take every sculpted point back (Undo brings it back)">${icon('revert')}Clear</button></div>` +
+    `<div class="fw-btns"><button data-sc="apply" class="${fcPending() ? 'on' : ''}" ${fcPending() ? '' : 'disabled'} title="Put this sculpting into the plugin's changes (one Undo of Skyforge's); Save bakes it into the head">${icon('check')}Apply</button></div>` +
+    (fcPending() ? `<p class="note fw-warn">${icon('info')}Not applied yet: only this window has it. Apply puts it in the plugin's changes; closing the window asks.</p>` : '') +
+    `<div class="fw-sub">Keys</div><p class="note">Drag: brush · Ctrl+drag: the other way · Shift+drag: smooth · Right-drag: turn the head · Wheel: nearer, further · [ and ]: brush size · Ctrl+Z / Ctrl+Y: the sculpting's own Undo and Redo</p>`;
+  pane.querySelector('[data-sc="undo"]').onclick = () => fcSculptStep(true);
+  pane.querySelector('[data-sc="redo"]').onclick = () => fcSculptStep(false);
+  pane.querySelector('[data-sc="clear"]').onclick = () => fcSculptLocal(null);
+  pane.querySelector('[data-sc="apply"]').onclick = () => fcApply();
 }
 
 // ---------- Import ----------
@@ -593,9 +608,61 @@ async function fcStrokeEnd(how){
     if (Math.abs(x) > 1e-5 || Math.abs(y) > 1e-5 || Math.abs(z) > 1e-5){ i.push(v); d.push(+x.toFixed(5), +y.toFixed(5), +z.toFixed(5)); }
   }
   const sculpt = i.length ? {part: s.name, nv: s.base.length / 3, i, d} : null;
-  const got = await fcPost('/api/face/sculpt', {sculpt, label: {push: 'Sculpt: push', pull: 'Sculpt: pull', smooth: 'Sculpt: smooth'}[how]}, false);
-  if (got){ FC.d.sculpt = sculpt; if (FC.tab === 'sculpt') faceDraw(); }
-  else { FC.sc = fcSculptArray(); fcMorph(); }
+  fcSculptLocal(sculpt);
+}
+
+// ---------- sculpting on its own until it's applied (the owner, 5 Dec 2026) ----------
+// "This should work on its own till you commit it, and have its own undo buffer that clears when the window closes."
+// Strokes change only the Face window: its own Undo and Redo step through them (buttons; Ctrl+Z / Ctrl+Y with the mouse
+// over the window), Apply puts the sculpting into the plugin's changes as one step of Skyforge's Undo. Closing the
+// window with sculpting not applied asks Apply or Throw away; Save applies it first. FC.loc: {key, applied, cur, past,
+// future}, made when a face opens, gone when the window closes.
+function fcLoc(){
+  if (!FC.loc || FC.loc.key !== FC.key) FC.loc = {key: FC.key, applied: FC.d ? FC.d.sculpt || null : null, cur: FC.d ? FC.d.sculpt || null : null, past: [], future: []};
+  return FC.loc;
+}
+const fcSame = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
+function fcPending(){ return !!(FC.loc && FC.loc.key === FC.key && !fcSame(FC.loc.cur, FC.loc.applied)); }
+function fcShowSculpt(){
+  FC.d.sculpt = FC.loc.cur;
+  FC.sc = fcSculptArray();
+  fcMorph();
+  if (FC.tab === 'sculpt') faceDraw();
+}
+function fcSculptLocal(sculpt){
+  const L = fcLoc();
+  L.past.push(L.cur);
+  if (L.past.length > 300) L.past.shift();
+  L.future = [];
+  L.cur = sculpt;
+  fcShowSculpt();
+}
+function fcSculptStep(back){
+  const L = fcLoc(), from = back ? L.past : L.future, to = back ? L.future : L.past;
+  if (!from.length){ toast(back ? 'Nothing to undo in the sculpting' : 'Nothing to redo in the sculpting'); return; }
+  to.push(L.cur);
+  L.cur = from.pop();
+  fcShowSculpt();
+}
+async function fcApply(){
+  const L = fcLoc();
+  if (!fcPending()) return true;
+  const got = await fcPost('/api/face/sculpt', {sculpt: L.cur, label: L.cur ? 'Sculpt the face' : 'Clear the sculpting'}, false);
+  if (!got) return false;
+  L.applied = L.cur;
+  if (FC.tab === 'sculpt') faceDraw();
+  return true;
+}
+// (closing, or opening another face: unapplied sculpting asked about first; false = stay)
+async function fcLeave(){
+  if (!fcPending()) { FC.loc = null; return true; }
+  const box = document.createElement('div');
+  box.innerHTML = '<p>The sculpting on this face isn\'t applied yet. Apply it to the plugin\'s changes, or throw it away?</p>';
+  const got = await dialog({title: 'Sculpting not applied', body: box, buttons: [['Cancel', null], ['Throw away', () => 'throw'], ['Apply', () => 'apply', true]]});
+  if (!got) return false;
+  if (got === 'apply' && !(await fcApply())) return false;
+  FC.loc = null;
+  return true;
 }
 function fcControls(cv){
   let drag = null;
@@ -661,6 +728,22 @@ function faceTarget(){
     if (S.kind === 'NPC_') E.splice(2, 0, {label: 'Face…', icon: 'person', quick: true, run: () => faceOpen(key)});
     return E;
   };
+  // (the sculpting's own Undo and Redo, before Skyforge's: with the mouse over the Face window on its Sculpt tab)
+  addEventListener('keydown', e => {
+    const box = $('facewin');
+    if (!FC.key || !box || !box.classList.contains('on') || !box.matches(':hover') || FC.tab !== 'sculpt') return;
+    if (typing(e) || document.querySelector('.dlg-back') || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = (e.key || '').toLowerCase();
+    if (k !== 'z' && k !== 'y') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    fcSculptStep(k === 'z' && !e.shiftKey);
+  }, true);
+  // (Save and Save As apply sculpting the window hasn't applied yet, so it isn't left out of the file)
+  for (const name of ['save', 'saveAs']){
+    if (typeof window[name] !== 'function') continue;
+    const was = window[name];
+    window[name] = async (...a) => { if (fcPending() && !(await fcApply())) return; return was(...a); };
+  }
   addEventListener('keydown', e => {
     if (typing(e) || document.querySelector('.dlg-back')) return;
     const box = $('facewin');

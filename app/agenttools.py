@@ -628,6 +628,52 @@ def stretch_mesh(data, scale):
     return bytes(out)
 
 
+def vary_mesh(data, v):
+    """A mesh's bytes varied (vary.py) by {seed, bend, twist, wave, taper, lean, noise}; (bytes, what the seed chose)."""
+    import vary as _vary
+    if not isinstance(v, dict):
+        raise ValueError('vary is {seed, bend, twist, wave, taper, lean, noise}.')
+    v = dict(v)
+    seed = v.pop('seed', 1)
+    bad = sorted(set(v) - set(_vary.LIMITS))
+    if bad:
+        raise ValueError('vary has no %s (it takes seed, %s).' % (', '.join(bad), ', '.join(_vary.LIMITS)))
+    try:
+        return _vary.vary(data, int(seed), **v)
+    except (TypeError, ValueError) as e:
+        raise ValueError(str(e))
+
+
+def x_vary_model(agent, game_model=None, nif=None, count=4, seed=1, name=None, bend=None, twist=None, wave=None,
+                 taper=None, lean=None, noise=None, retexture_map=None, key=None):
+    """(see TOOLS)"""
+    count = int(count or 1)
+    if not 1 <= count <= 16:
+        raise ValueError('count is 1 to 16.')
+    amounts = {k: v for k, v in dict(bend=bend, twist=twist, wave=wave, taper=taper, lean=lean, noise=noise).items()
+               if v is not None}
+    if key:                         # (a record: a family as Tools > Vary keeps one, records and recipe, one Undo)
+        import varyserve
+        srv = agent.srv
+        with srv._lock:
+            src = varyserve.source(key)
+            got = varyserve.keep({'key': key, 'family': name or re.sub(r'\d+$', '', src.get('edid') or 'Variant'),
+                                  'members': [{'seed': int(seed) + k, 'amounts': amounts or src['preset']}
+                                              for k in range(count)]})
+            srv.keep_recovery()
+        return {'family': got['family'], 'made': got['made'], 'recipe': got['recipe'],
+                'use': 'Records made (key, edid): place them mixed, turned and scaled; Tools > Vary > Families shows '
+                       'the family to the user.'}
+    base = name or os.path.splitext(os.path.basename((game_model or nif or 'Model').replace('\\', '/')))[0]
+    made = []
+    for k in range(count):
+        got = x_import_model(agent, nif=nif, game_model=game_model, name='%s%02d' % (base, k + 1),
+                             retexture_map=retexture_map, vary=dict(amounts, seed=int(seed) + k))
+        made.append({'model': got['model'], 'varied': got.get('varied')})
+    return {'models': made, 'use': 'Each is a model path for a record\'s MODL: new_record from the mesh\'s own record '
+            'with set {"MODL": path}, one record a variant; place them mixed, turned and scaled.'}
+
+
 def _plugin_folder(srv):
     import assets
     plugin = srv.ACTIVE or srv.NEW_NAME
@@ -709,7 +755,7 @@ def x_game_texture(agent, path, size=1024):
 
 
 def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_map=None, name=None, glow_map=None,
-                   glow_colour=None, glow_strength=None, fx_colour=None, stretch=None):
+                   glow_colour=None, glow_strength=None, fx_colour=None, stretch=None, vary=None):
     """(see TOOLS)"""
     srv = agent.srv
     import assets
@@ -758,6 +804,9 @@ def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_ma
             raise ValueError('None of those textures is in the mesh. Its textures: %s' % assets.textures_named(data))
     if stretch is not None:
         data = stretch_mesh(data, stretch)
+    varied = None
+    if vary:
+        data, varied = vary_mesh(data, vary)
     for t in textures or []:
         extra.append({'name': os.path.basename(t), 'data': base64.b64encode(to_dds(_read(t, 'texture'), t)).decode('ascii')})
     nm = (name or os.path.splitext(nm)[0]) + '.nif'
@@ -769,6 +818,8 @@ def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_ma
         srv.keep_recovery()
     got.pop('edits', None)
     got['retextured'] = changed
+    if varied:
+        got['varied'] = varied
     got['use'] = ('Set it as a record\'s model: edit_record {key, set: {"MODL": "%s"}} (get_record shows the model '
                   'field\'s path), or new_record from a similar record with that set.' % got['model'])
     return got
@@ -1762,7 +1813,24 @@ TOOLS = [
      'second, first-person model: its WNAM static\'s MODL (often a separate _1st mesh): import that too and give the '
      'weapon a copied static (new_record) with it, or the player sees the old look in first person.',
      {'nif': S, 'game_model': S, 'textures': {'type': 'array', 'items': S}, 'retexture_map': O, 'name': S,
-      'glow_map': O, 'glow_colour': {'type': 'array', 'items': N}, 'glow_strength': N, 'fx_colour': O, 'stretch': {}}, []),
+      'glow_map': O, 'glow_colour': {'type': 'array', 'items': N}, 'glow_strength': N, 'fx_colour': O, 'stretch': {},
+      'vary': O}, []),
+    ('vary_model', 'Variants of a model', WRITE,
+     'Variants of one model, alike and none the same, for natural scenery: each a copy (game_model = a mesh the game '
+     'has, or nif = a .nif on this PC) reshaped from its own seed (seed, seed + 1, ...: count of them, 1-16), named '
+     'name01, name02... Amounts (each the most; a seed picks half to all of it, and which way): bend (the top moves '
+     'sideways this share of the height, 0-1: a lean of the stem), twist (degrees the top turns round the upright), '
+     'wave (a sine sway up it, share of the height, 0-0.5), taper (the top this much wider + or narrower -), lean '
+     '(degrees it tips over), noise (smooth lumps, share of its size, 0-0.3: rocks, gnarled trunks). The foot stays '
+     'put; normals bend with the surface; a mesh with collision keeps it (its lowest third then holds still). Plants: '
+     'bend 0.15, twist 40, wave 0.05; trees bend 0.12, twist 30, lean 4. Rocks: their collision is Havok\'s '
+     'compressed mesh, which can\'t be reshaped (the parts touching it hold still): vary rocks by turn and scale where '
+     'placed. key = a record (instead of game_model / nif): a family as Tools > Vary keeps it (a copy of the record a '
+     'variant, its recipe kept, one Undo; amounts left out: the kind\'s preset), shown in its Families tab. Without '
+     'key: retexture_map as import_model; import_model\'s vary {seed, bend, ...} makes one; returns the model paths, '
+     'for records\' MODL.',
+     {'game_model': S, 'nif': S, 'count': N, 'seed': N, 'name': S, 'bend': N, 'twist': N, 'wave': N, 'taper': N,
+      'lean': N, 'noise': N, 'retexture_map': O, 'key': S}, []),
     ('game_texture', 'A game texture as a picture', READ,
      'One of the game\'s textures (a path as get_record or import_model\'s error lists them, textures\\...) written '
      'as a .png on this PC (file), to repaint and give back through import_model\'s retexture_map or import_texture: '
@@ -2006,7 +2074,7 @@ TOOLS = [
      {'why': S}, []),
 ]
 
-NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'make_model', 'import_texture', 'game_texture', 'import_sound', 'voice_line',
+NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'vary_model', 'make_model', 'import_texture', 'game_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
           'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'copy_layout', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',

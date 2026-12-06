@@ -41,13 +41,65 @@ In an app's settings file it usually looks like one of these:
 
 Only programs on this PC can connect. **New key** stops every agent using the old address.
 
-What the model needs:
+### Context: the model's working memory
 
-- **Room**: Skyforge's 43 tools and their instructions take about 7,000 tokens before any work, and some answers are
-  big (everything in a large room: about 12,000). Below a 32,000-token context it runs out of room.
-- **Good tool use**: a mod is dozens of calls in a row with exact arguments. Small models often send wrong arguments
-  or lose track; a bigger model, or one made for tool calling, does better.
-- Everything else is the same as for any agent: it works in your unsaved edits, and you save.
+The **context** is everything the model holds in mind for one job: Skyforge's tool list (about 7,500 tokens), your
+request, everything it has said, and every answer Skyforge gave it. When it is full the model stops, often in the
+middle of a sentence. A token is about three quarters of a word.
+
+A bigger context does **not** make the model smarter or its choices better: it only lets it keep going longer.
+
+- **Give it about twice what a job usually needs.** A small house with a door outside used 32,000 to 53,000 tokens
+  in our runs, depending on how much the model wandered. At 32k it ran out after 11 steps; at 64k, runs that wandered
+  ran out too; at **128k** every run had room to finish. Start with 128k for jobs like that.
+- **More context costs memory and speed.** The context's memory comes first on the graphics card, pushing more of the
+  model onto the slower processor. Measured with one 36 GB model on a 12 GB card: 24% of the model on the card at
+  32k, 16% at 128k, 9% at 256k. 64k was barely faster than 128k.
+- **Memory**: the model, plus its context (about 1 GB per 50,000 tokens for that model), plus Skyforge (2 to 3 GB).
+  Unload the model between long sessions: some model servers keep growing while it stays loaded.
+
+### What to expect
+
+Measured on a home PC (Ryzen 9 3900X, RTX 4070 12 GB, 48 GB RAM) with a 56-billion-parameter model of the kind that
+uses only a few billion at a time (mixture of experts), asked for "a small Nordic house with a bed, a table and two
+chairs, a chest and light, a door outside near Riverwood, its navmesh, then check the plugin":
+
+- **The best run took 14 minutes** (15 steps); others 20 and 52 minutes. A step takes 10 seconds to 4 minutes; the
+  first one waits for the model to load (several minutes for a model that size).
+- **Runs differ.** The same request can go well once and wander the next time. One run went round a pair of routes
+  for 20 steps until its context was full.
+- **It uses the big tools well when it finds them**: build_house made a whole furnished house in one call.
+- **Where it still struggles**: doors to the outside (a new interior's door belongs on a new building or prefab you
+  place outside, which agents don't do on their own yet: ask for it in your request), knowing where a town is in the
+  world, and noticing what a room already has before adding more. Check its work in the window, and Undo what's wrong.
+
+A model that fits entirely on your graphics card runs many times faster per step, but small models make more mistakes
+with tools. Models of the same ability are getting smaller every year.
+
+### Bigger jobs: ask in parts
+
+How much context a job needs depends on how many steps it takes, not how grand it sounds:
+
+- **A furnished room with a door outside**: 15 to 25 steps, 30,000 to 60,000 tokens.
+- **A small furnished house with a navmesh** (build_house): 10 to 20 steps, 30,000 to 50,000 tokens.
+- **A quest with dialogue and a reward**: 20 to 40 steps, 50,000 to 100,000 tokens.
+- **A new island, its distant view and navmesh, and a boat ride to it**: 100 to 200 steps, far more than one
+  conversation holds.
+
+Long before the context is full a model starts losing track of early details: work done twice, things referred to that
+don't exist, the job drifting. For a big mod:
+
+1. **Ask for results, not steps** ("a furnished Nordic house"), so the agent can use the tools that do a lot at once
+   (build_house, build_dungeon, furnish_room, the land maker).
+2. **One part per conversation.** "Shape the island", then in a new conversation "a dock and a boat on each shore",
+   then "a ferryman who takes you across for 50 gold". Your plugin keeps the work between them; start each part with
+   "look at what's in the plugin first".
+3. **Ask it to write its plan down** and reread it before each part.
+4. **Know whether your app trims the conversation.** Claude Code summarises older parts on its own as a session grows;
+   many local setups keep everything until the context is full, then stop.
+5. **Check between parts** in Skyforge's window, and Undo what's wrong before the next part builds on it.
+
+Everything else is the same as for any agent: it works in your unsaved edits, and you save.
 
 ## What it can do
 

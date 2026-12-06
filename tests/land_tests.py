@@ -689,3 +689,20 @@ def test_land_keeps_built_ground():
         assert n2 > 300 and outside <= 24, (outside, n2)
         print('    Whiterun: ground under %d built pieces moved %.0f at most (%.0f with Keep off); from Tamriel %.0f'
               % (n1, city, off, outside))
+
+
+def test_cells_meet_on_their_shared_edge():
+    """Two neighbouring cells written with the same heights on their shared edge read back the same there, whatever
+    fractions the heights have (a starting height with its own fraction put each cell on its own 8-unit steps: 375
+    cracks you could see through in Black Marsh, 6 Dec 2026)."""
+    import random
+    import land
+    rnd = random.Random(7)
+    for _ in range(20):
+        base, sx, sy = rnd.uniform(-5000, 9000), rnd.uniform(-60, 60), rnd.uniform(-60, 60)
+        a = [base + c * sx + r * sy + rnd.uniform(-3, 3) for r in range(33) for c in range(33)]
+        b = [a[r * 33 + 32] if c == 0 else a[r * 33 + 32] + c * 9.1 + rnd.uniform(-3, 3)
+             for r in range(33) for c in range(33)]
+        ra, rb = land.heights_of(land.encode_heights(a)), land.heights_of(land.encode_heights(b))
+        assert all(ra[r * 33 + 32] == rb[r * 33] for r in range(33))
+        assert max(abs(x - y) for x, y in zip(ra, a)) <= 4.01

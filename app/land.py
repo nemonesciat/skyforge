@@ -100,7 +100,10 @@ def encode_heights(h):
     """VHGT for 33 x 33 heights: a starting value, then whole steps (each between -128 and 127, times 8). Heights
     a step can't reach are brought as near as the steps allow."""
     v = [x / 8.0 for x in h]
-    start = v[0]
+    # (a whole number to start from, so every cell's heights sit on the same 8-unit steps and two cells' shared edge
+    # comes out the same: a start with its own fraction left neighbours up to 8 apart, cracks you could see through:
+    # 375 cell edges of Black Marsh, 6 Dec 2026)
+    start = float(round(v[0]))
     steps = []
     row_start = start
     for r in range(SIDE):

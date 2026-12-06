@@ -2099,6 +2099,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(scatter_inside(q.get('cell', '')))
                 if u.path == '/api/scatter/feet':
                     return self.send(scatter_feet([k for k in q.get('keys', '').split(',') if k]))
+                if u.path == '/api/texreport':
+                    return self.send(viewserve.texture_report([x for x in q.get('paths', '').split(';') if x]))
                 if u.path == '/api/decals':
                     return self.send(decals())
                 if u.path == '/api/dress':

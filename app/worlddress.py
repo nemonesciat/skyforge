@@ -34,6 +34,7 @@ import relief
 MAGIC = b'SFTH'
 REC = struct.Struct('<H3fhhHH')
 CELLREC = struct.Struct('<hhII')
+ON_GROUND = 48.0                # (a thing's origin higher than this over the ground under it isn't standing on it)
 WADE_SLACK = 16.0               # (how much deeper than its band wades a thing's spot may be: the ground's own steps)
 TILE = 4                        # (cells a side a piece is worked out in; with a cell's margin round it)
 ROT = 10000.0
@@ -258,6 +259,8 @@ def palette_entry(v):
                 sc = sc * 2
             if not 0.05 <= min(sc) <= max(sc) <= 20:
                 raise ValueError('A palette scale is a range like [0.8, 1.3] (0.05 to 20).')
+        placing(v), count_range(v.get('count')) if v.get('hang') else None, \
+            depth_range(v.get('depth')) if v.get('place') == 'water' else None
         fam = v.get('family')
         if fam not in (None, 'tree', 'rock', 'plant'):
             raise ValueError('A palette family is tree, rock or plant.')
@@ -265,14 +268,53 @@ def palette_entry(v):
     return float(v), None, None
 
 
-def with_palette(region, models, palette, mode, things_of):
+def placing(v):
+    """How a palette's thing is placed: 'with' (one at the foot of each of another), 'hang' (a few in each of another's
+    crown), 'span' (from one of another to the next), 'water' (on the water's face), or 'ground' (by share)."""
+    if not isinstance(v, dict):
+        return 'ground'
+    for k in ('with', 'hang', 'span'):
+        if v.get(k):
+            return k
+    pl = v.get('place') or 'ground'
+    if pl not in ('ground', 'water'):
+        raise ValueError('A palette place is ground or water.')
+    return pl
+
+
+def count_range(v):
+    """How many hang in each (hang): n, [lo, hi] or "lo-hi"; 1 to 3 when not said."""
+    if v is None:
+        return (1, 3)
+    if isinstance(v, str):
+        v = v.replace(' ', '').split('-')
+    v = [int(x) for x in (v if isinstance(v, (list, tuple)) else [v, v])][:2]
+    v = v * 2 if len(v) == 1 else v
+    if not 0 <= v[0] <= v[1] <= 12:
+        raise ValueError('A hang count is 0 to 12 a tree, e.g. [1, 3].')
+    return (v[0], v[1])
+
+
+def depth_range(v):
+    """How deep the water may be under what floats on it: [lo, hi] or "lo-hi"; 20 to 300 when not said."""
+    if v is None:
+        return (20.0, 300.0)
+    if isinstance(v, str):
+        v = v.replace(' ', '').split('-')
+    v = [float(x) for x in (v if isinstance(v, (list, tuple)) else [0, v])][:2]
+    if len(v) < 2 or not 0 <= v[0] <= v[1]:
+        raise ValueError('A water depth is a range like [20, 300].')
+    return (v[0], v[1])
+
+
+def with_palette(region, models, palette, mode, things_of, wall=None):
     """A copy of a learnt region whose things include a palette's. palette {base key: weight or {weight, scale,
     family}} (palette_entry); things_of(key) -> {model, family, type, shape} of a base. mode 'replace': for each
     family the palette has, the region's things of that family give way, the palette's sharing their number a cell by
     weight; 'all': all the region's things give way, the palette's sharing the region's whole number a cell by weight
     (shares of everything placed, trees, rocks and plants together); 'add': the palette's added, a weight being things
     a cell. Each palette thing grows where the region's own of its family grow (their slopes and wetness), as deep
-    and as far apart; sized within its scale range when it has one (giants), else round 1. Returns (region, models)."""
+    and as far apart (rocks at least 0.6 of their own reach); sized within its scale range when it has one (giants), else round 1. Returns (region, models)."""
     if not palette:
         return region, models
     if mode not in ('replace', 'all', 'add'):
@@ -297,7 +339,7 @@ def with_palette(region, models, palette, mode, things_of):
         sum(f.get('per_cell', 0.0) for f in (region.get('families') or {}).values()) or 1.0
     if mode == 'all':
         things = {}
-    wall = sum(t['weight'] for t in mine.values()) or 1.0
+    wall = wall or sum(t['weight'] for t in mine.values()) or 1.0
     for fam in sorted({t['family'] for t in mine.values()}):
         own = fams.get(fam) or []
         total = sum(t['per_cell'] for t in own) or (region.get('families') or {}).get(fam, {}).get('per_cell', 0.0) or 1.0
@@ -327,9 +369,12 @@ def with_palette(region, models, palette, mode, things_of):
             else:
                 scale = [1.0, round(min(0.25, sd), 3)]
             N = 1000.0
+            gap = near * scale[0]
+            if fam == 'rock':           # (rocks no nearer than their own reach: a mountain cliff isn't a pebble)
+                gap = max(gap, 0.6 * float(t['shape'].get('r') or 0.0) * scale[0])
             things[t['key']] = {'n': N, 'cells': 1, 'per_cell': round(per, 3), 'type': t.get('type'), 'family': fam,
                                 'model': t['model'], 'slope': [v * N for v in slope], 'relief': [], 'wet': [v * N for v in wet],
-                                'scale': scale, 'depth': depth, 'lean': lean, 'near': near * scale[0],
+                                'scale': scale, 'depth': depth, 'lean': lean, 'near': round(gap, 1),
                                 'float': 0, 'buried': 0, 'edid': t.get('edid', ''), 'palette': True}
     region['things'] = things
     fam_tot = {}
@@ -478,6 +523,7 @@ def dress(r, water, bands, snap, keep_out=(), seed=0, progress=None, tiles=None,
             got = landgen.region_scatter(G, area_b, b['region'], inside, rng, float(b.get('density', 1.0)),
                                          road_mask=road, existing=existing, blocked=blocked, clump_seed=seed + bn * 101)
             bc = counts['bands'][bn]
+            trees = []                  # (what this band put here that lianas may be strung between)
             for it in got['items']:
                 xy = (it['x'], it['y'])
                 if not (r.x0 <= xy[0] < r.x0 + r.cols and r.y0 <= xy[1] < r.y0 + r.rows):
@@ -496,10 +542,26 @@ def dress(r, water, bands, snap, keep_out=(), seed=0, progress=None, tiles=None,
                     if got_c is None:
                         counts['companions_missed'] += 1
                         continue
-                    out[xy].append((ck, got_c[0], got_c[1], bn))
-                    bc['things'] += 1
-                    bc['families']['with'] = bc['families'].get('with', 0) + 1
-                    counts['bases'][ck] = counts['bases'].get(ck, 0) + 1
+                    _put(out, xy, (ck, got_c[0], got_c[1], bn), bc, 'with', counts)
+                hangs = (b.get('hangs') or {}).get(it['base'])
+                if hangs:
+                    tshape = _shape_of(b, it['base'])
+                    for ck, cshape, crange, (nlo, nhi) in hangs:
+                        for _k in range(rng.randint(nlo, nhi)):
+                            got_h = hang(grid_ground, G, it['p'], it['s'], tshape, cshape, crange, rng)
+                            hxy = None if got_h is None else                                 (int(math.floor(got_h[0][0] / 4096.0)), int(math.floor(got_h[0][1] / 4096.0)))
+                            if hxy and r.x0 <= hxy[0] < r.x0 + r.cols and r.y0 <= hxy[1] < r.y0 + r.rows:
+                                _put(out, hxy, (ck, got_h[0], got_h[1], bn), bc, 'hang', counts)
+                if b.get('spans'):
+                    trees.append((it['base'], it['p'], it['s'], xy))
+            for ck, cshape, crange, targets, chance in b.get('spans') or ():
+                for q, s, xy in strings(trees, targets, ck, cshape, crange, chance, rng, lambda k: _shape_of(b, k),
+                                         lambda x, y: grid_ground(G, x, y)):
+                    _put(out, xy, (ck, q, s, bn), bc, 'span', counts)
+            for ck, cshape, crange, rate, dr in b.get('floats') or ():
+                for q, s, xy in floating(G, r, water, sea, b, (tx0, ty0, tx1, ty1), ck, cshape, crange, rate, dr,
+                                         blocked, existing, rng):
+                    _put(out, xy, (ck, q, s, bn), bc, 'water', counts)
         # (what earlier tiles put more than a tile's width away is never near again)
         for xy in [xy for xy in done_items if xy[1] < ty0 - 1]:
             del done_items[xy]
@@ -521,6 +583,122 @@ def _companion(G, p, key, shape, rng_scale, rng, landgen):
     if landgen.feet(G.at, shape, q, s) is not None:
         return None
     return q, s
+
+
+def _put(out, xy, thing, bc, how, counts):
+    out.setdefault(xy, []).append(thing)
+    bc['things'] += 1
+    bc['families'][how] = bc['families'].get(how, 0) + 1
+    counts['bases'][thing[0]] = counts['bases'].get(thing[0], 0) + 1
+
+
+def _shape_of(b, base):
+    t = (b['region'].get('things') or {}).get(base)
+    return b['models'].get(t['model']) if t else None
+
+
+def hang(ground, G, p, s, tshape, shape, rng_scale, rng):
+    """A thing hung in another's crown (Spanish moss from a branch: its origin is its top): out from the trunk by a
+    quarter to two thirds of the crown's reach, half to five sixths of the way up, turned at random. (p, s), or None
+    when it would reach the ground there."""
+    if not tshape:
+        return None
+    lo, hi = rng_scale or (1.0, 1.0)
+    hs = round(rng.uniform(lo, hi), 3)
+    a = rng.uniform(0, 2 * math.pi)
+    reach = rng.uniform(0.25, 0.67) * tshape['r'] * s
+    x, y = p[0] + math.cos(a) * reach, p[1] + math.sin(a) * reach
+    z = p[2] + rng.uniform(0.5, 0.83) * tshape['hi'] * s
+    g = ground(G, x, y)
+    if not hung(z, shape, hs, g):
+        return None
+    return [round(x, 2), round(y, 2), round(z, 2), 0.0, 0.0, round(rng.uniform(0, 2 * math.pi), 4)], hs
+
+
+def hung(z, shape, s, g):
+    """Whether a thing at z hangs clear of the ground g (so the water rule, for what stands, won't take it for that)."""
+    return z + min(shape['lo'], 0.0) * s > g + ON_GROUND + 16
+
+
+def strings(trees, targets, key, shape, rng_scale, chance, rng, shape_of, ground=None):
+    """Things strung from one tree to the next (lianas: drawn from the origin along +x, the model's reach long): from a
+    share `chance` of the trees of `targets`, to the nearest other such tree it can span, turned to face it and
+    scaled to reach it, at a height both trunks have. [(p, s, cell)]."""
+    lo, hi = rng_scale or (0.6, 1.5)
+    L = shape['r'] or 1.0
+    mine = [t for t in trees if t[0] in targets]
+    out, used = [], set()
+    for n, (ba, pa, sa, xy) in enumerate(mine):
+        if rng.random() >= chance:
+            continue
+        best = None
+        for m, (bb, pb, sb, _xy) in enumerate(mine):
+            if m == n or (min(n, m), max(n, m)) in used:
+                continue
+            d = math.hypot(pb[0] - pa[0], pb[1] - pa[1])
+            if lo * L <= d <= hi * L and (best is None or d < best[0]):
+                best = (d, m, pb, bb, sb)
+        if best is None:
+            continue
+        d, m, pb, bb, sb = best
+        sha, shb = shape_of(ba), shape_of(bb)
+        if not sha or not shb:
+            continue
+        used.add((min(n, m), max(n, m)))
+        top = min(sha['hi'] * sa + pa[2], shb['hi'] * sb + pb[2])
+        base = max(pa[2], pb[2])
+        if top - base < 200:
+            continue
+        z = base + (top - base) * rng.uniform(0.35, 0.6)
+        if ground and not hung(z, shape, d / L, min(ground(pa[0], pa[1]), ground(pb[0], pb[1]),
+                                                       ground((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2))):
+            continue
+        rz = -math.atan2(pb[1] - pa[1], pb[0] - pa[0])    # (the model's +x turned to the other tree: R = Rz(-rz))
+        out.append(([round(pa[0], 2), round(pa[1], 2), round(z, 2), 0.0, 0.0, round(rz % (2 * math.pi), 4)],
+                    round(d / L, 3), xy))
+    return out
+
+
+def floating(G, r, water, sea, b, tile, key, shape, rng_scale, rate, depth_range, blocked, existing, rng):
+    """Things on the water (lily pads): `rate` a cell of water between depth_range deep, inside the band, kept off
+    what is blocked and what stands in the water, as far apart as they are wide. [(p, s, cell)]."""
+    if water is None or rate <= 0:
+        return []
+    tx0, ty0, tx1, ty1 = tile
+    dlo, dhi = depth_range
+    lo, hi = rng_scale or (0.8, 1.2)
+    PT = 128.0
+    nx = G.nx
+    cell = 256.0
+    near = {}
+    for x, y, rr in existing:
+        near.setdefault((int(x // cell), int(y // cell)), []).append((x, y, rr))
+    out = []
+    for cx in range(tx0, tx1 + 1):
+        for cy in range(ty0, ty1 + 1):
+            tries = int(rate) + (1 if rng.random() < rate - int(rate) else 0)
+            for _t in range(tries):
+                x, y = (cx + rng.random()) * 4096.0, (cy + rng.random()) * 4096.0
+                g = grid_ground(G, x, y)
+                depth = water - g
+                if not dlo <= depth <= dhi:
+                    continue
+                w = band_weight(g - sea, b)
+                if w <= 0 or (w < 1 and rng.random() >= w):
+                    continue
+                i, j = int(round(x / PT)) - G.X0, int(round(y / PT)) - G.Y0
+                if not (0 <= i < nx and 0 <= j < G.ny) or blocked[j * nx + i]:
+                    continue
+                s = round(rng.uniform(lo, hi), 3)
+                rad = max(32.0, shape['r'] * s * 0.8)
+                kx, ky = int(x // cell), int(y // cell)
+                if any(math.hypot(ox - x, oy - y) < max(rad, orr)
+                       for ax in (kx - 1, kx, kx + 1) for ay in (ky - 1, ky, ky + 1) for ox, oy, orr in near.get((ax, ay), ())):
+                    continue
+                near.setdefault((kx, ky), []).append((x, y, rad))
+                out.append(([round(x, 2), round(y, 2), round(water, 2), 0.0, 0.0, round(rng.uniform(0, 2 * math.pi), 4)],
+                            s, (cx, cy)))
+    return out
 
 
 def tri(get, fx, fy):
@@ -551,24 +729,32 @@ def too_deep(depth, allowed):
     return depth > allowed + WADE_SLACK
 
 
+def on_ground(z, low, g, water):
+    """Whether a thing at height z, its model's lowest point `low` (scaled) under its origin, stands on the ground g
+    (the water rule is for those): not floating on the water (lily pads) nor hung in the air (moss in a crown, lianas
+    between trunks)."""
+    return z < water - 1 and z + min(0.0, low) <= g + ON_GROUND
+
+
 def wade_at(over, bands):
     """How deep in water things may stand at ground this high over the sea: the most any band there wades."""
     return max([float(b.get('wade') or 0) for b in bands if band_weight(over, b) > 0] or [0.0])
 
 
-def check(things, ground_at, water, bands):
+def check(things, ground_at, water, bands, lo_of=None):
     """Dressed things standing in water: {checked, in_water (within what their bands wade), too_deep: [(key, depth,
-    allowed)]}. things: (key, base, p, s); ground_at(x, y)."""
+    allowed)]}. things: (key, base, p, s); ground_at(x, y); lo_of(base): its model's lowest point (0 not known).
+    Only what stands on the ground is checked: not what floats on the water or hangs in the air (on_ground)."""
     out = {'checked': 0, 'in_water': 0, 'too_deep': []}
     if water is None:
         return out
-    for k, _b, p, _s in things:
+    for k, base, p, s in things:
         g = ground_at(p[0], p[1])
         if g is None:
             continue
         out['checked'] += 1
         depth = water - g
-        if depth <= 0:
+        if depth <= 0 or not on_ground(p[2], (lo_of(base) if lo_of else 0.0) * s, g, water):
             continue
         allowed = wade_at(g - water, bands)
         if too_deep(depth, allowed):

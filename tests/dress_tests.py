@@ -226,16 +226,108 @@ def test_dress_wading_shore():
               % (got['things'], got['water']['in_water'], deepest, worlddress.WADE_SLACK, got['too_deep_left_out']))
 
 
+def test_dress_jungle():
+    """A palette's things placed other than on the ground (Black Marsh's jungle, 6 Dec 2026): moss hung in each tree's
+    crown (hang), lianas strung from a tree to the next (span: turned so the model's +x reaches the other trunk, scaled
+    to the distance), lily pads on the water's face (place water, as deep as said). The water rule is for what stands:
+    none of these counts as too deep, and a full dress still checks too_deep 0. Save writes them all."""
+    import espwrite
+    import landlearn
+    import pngio
+    import reliefserve
+    import worlddress
+    import worlddressserve
+    with _Home() as H:
+        server = H.server
+        g = server.GD
+        like = next(iter(_learnt()['regions']))
+        reg = _learnt()['regions'][like]
+        w, h = 160, 64
+        vals = [int(30000 + (x - 70) * 14 + 40 * math.sin(y / 5.0) * math.cos(x / 7.0)) for y in range(h) for x in range(w)]
+        pic = os.path.join(H.out, 'jungle.png')
+        with open(pic, 'wb') as f:
+            f.write(pngio.write_gray16(w, h, vals))
+        made = reliefserve.heightmap_world({'file': pic, 'name': 'Jungle', 'px_per_cell': 32, 'sea': 30000, 'vscale': 0.5,
+                                            'sea_z': 0})
+        wk = made['key']
+        have = [k for k in reg['things'] if g.from_key(k) in g.forms]
+        models = _learnt()['models']
+        tall = [k for k in have if reg['things'][k]['family'] == 'tree'
+                and (models.get(reg['things'][k]['model']) or {}).get('hi', 0) > 600]
+        tree_k = max(tall, key=lambda k: reg['things'][k]['per_cell'])            # (moss hangs in a crown, not a bush)
+        others = [k for k in have if reg['things'][k]['family'] != 'tree'][:3]
+        moss_k, vine_k, pad_k = others
+        pal = {moss_k: {'hang': tree_k, 'count': [1, 2], 'scale': [0.4, 0.5]},
+               vine_k: {'span': tree_k, 'chance': 0.6, 'scale': [0.5, 20]},
+               pad_k: {'place': 'water', 'weight': 3, 'depth': [20, 300], 'scale': [0.5, 0.7]}}
+        bands = [{'region': like, 'to': 150, 'fade': 100, 'wade': 120, 'density': 2, 'palette': pal},
+                 {'region': like, 'from': 150, 'fade': 100}]
+        worlddressserve.dress_world({'world': wk, 'bands': bands, 'seed': 3})
+        got = worlddressserve.wait(limit=600, every=0.2)
+        fams = got['bands'][0]['families']
+        assert fams.get('hang', 0) > 0 and fams.get('span', 0) > 0 and fams.get('water', 0) > 0, fams
+        assert got['water']['too_deep'] == 0, got['water']
+        pl = server.ED.places[wk]
+        sts = [(b, p, s) for _k, b, p, s in worlddress.every(server.ED, wk, pl)]
+        assert len(sts) == got['things']
+        shapes = {}
+        of = worlddressserve._things_of(shapes)
+        tshape = of(tree_k)['shape']
+        trees = [(p, s) for b, p, s in sts if b == tree_k]
+        import relief
+        r = relief.load(pl['relief'])
+        # hung: in a tree's crown, clear of the ground
+        mshape = of(moss_k)['shape']
+        # (the three are the region's own things too, placed on the ground as well: told apart by where they are)
+        hung = [(p, s) for b, p, s in sts if b == moss_k
+                and p[2] + min(0.0, mshape['lo']) * s > r.at(p[0], p[1]) + worlddress.ON_GROUND]
+        assert len(hung) == fams['hang'], (len(hung), fams)
+        for p, s in hung:
+            assert any(math.hypot(p[0] - tp[0], p[1] - tp[1]) <= 0.67 * tshape['r'] * ts + 0.1
+                       and tp[2] + 0.5 * tshape['hi'] * ts - 0.1 <= p[2] <= tp[2] + 0.83 * tshape['hi'] * ts + 0.1
+                       for tp, ts in trees), p
+            assert p[2] + min(0.0, mshape['lo']) * s > r.at(p[0], p[1]) + worlddress.ON_GROUND and 0.4 <= s <= 0.5, (p, s)
+        # strung: from a trunk, its far end (the model's reach along +x, turned and scaled) at another trunk
+        L = of(vine_k)['shape']['r']
+        vines = [(p, s) for b, p, s in sts if b == vine_k and p[3] == p[4] == 0
+                 and any(abs(p[0] - tp[0]) < 0.1 and abs(p[1] - tp[1]) < 0.1 for tp, _ts in trees)]
+        assert len(vines) == fams['span'], (len(vines), fams)
+        for p, s in vines:
+            assert any(abs(p[0] - tp[0]) < 0.1 and abs(p[1] - tp[1]) < 0.1 for tp, _ts in trees), p
+            end = landlearn.place_pts([(L, 0.0, 0.0)], p, s)[0]
+            assert any(math.hypot(end[0] - tp[0], end[1] - tp[1]) < 1.0 for tp, _ts in trees), (p, s, end)
+        # on the water: at its height, between 20 and 300 deep
+        pads = [(p, s) for b, p, s in sts if b == pad_k and abs(p[2]) < 0.01 and p[3] == p[4] == 0
+                and -r.at(p[0], p[1]) >= 19]
+        assert len(pads) == fams['water'], (len(pads), fams)
+        for p, s in pads:
+            assert 20 - 1 <= -r.at(p[0], p[1]) <= 300 + 1 and 0.5 <= s <= 0.7, p
+        assert worlddressserve.water_check({'world': wk})['too_deep'] == 0
+        espwrite.Writer(g, server.ED, 'JungleTest.esp', H.out).write()
+        import tes4
+        pf = tes4.PluginFile(os.path.join(H.out, 'JungleTest.esp'))
+        try:
+            n = sum(1 for rr, _g in pf.walk() if rr.tag == 'REFR')
+        finally:
+            pf.close()
+        assert n == got['things'], (n, got['things'])
+        print('    jungle: %d things, %d tall trees; %d hung, %d strung, %d on the water' % (got['things'], len(trees), len(hung), len(vines), len(pads)))
+
+
 def test_dress_water_rule():
     """What stands in water is judged by the most any band at that height wades: within it is fine, deeper is said."""
     import worlddress
     bands = [{'to': 150, 'fade': 100, 'wade': 120}, {'from': 150, 'fade': 100}]
-    things = [('a', 'b', [0, 0, 0, 0, 0, 0], 1), ('b', 'b', [1, 0, 0, 0, 0, 0], 1), ('c', 'b', [2, 0, 0, 0, 0, 0], 1),
-              ('d', 'b', [3, 0, 0, 0, 0, 0], 1)]
+    things = [('a', 'b', [0, 0, 50, 0, 0, 0], 1), ('b', 'b', [1, 0, -100, 0, 0, 0], 1), ('c', 'b', [2, 0, -200, 0, 0, 0], 1),
+              ('d', 'b', [3, 0, 0, 0, 0, 0], 1)]                       # (each standing on its ground)
     grounds = {0: 50.0, 1: -100.0, 2: -200.0, 3: None}            # (dry, 100 deep, 200 deep, no ground)
     got = worlddress.check(things, lambda x, y: grounds[x], 0.0, bands)
     assert got['checked'] == 3 and got['in_water'] == 1 and [k for k, _d, _a in got['too_deep']] == ['c'], got
     assert worlddress.wade_at(-50, bands) == 120 and worlddress.wade_at(400, bands) == 0
+    # only what stands: not what floats on the water (z at it) nor hangs (its lowest point well over the ground)
+    up = [('e', 'b', [2, 0, 0.0, 0, 0, 0], 1), ('f', 'b', [2, 0, 300.0, 0, 0, 0], 1), ('g', 'b', [2, 0, -150.0, 0, 0, 0], 1)]
+    got = worlddress.check(up, lambda x, y: grounds[x], 0.0, bands, lambda b: -100.0)
+    assert [k for k, _d, _a in got['too_deep']] == ['g'], got           # (a rock's origin up its middle: still standing)
     # one depth measure: placing (on the piece's grid), the check (on the heights file, or a brushed cell's heights)
     import array
     import random
@@ -283,6 +375,11 @@ def test_dress_palette():
     assert set(got) == {'A', 'G', 'C'} and got['C']['family'] == 'rock', got.keys()
     assert abs(sum(t['per_cell'] for t in got.values()) - every) < 0.01 and abs(got['C']['per_cell'] - every * 0.6) < 0.01
     assert got['G']['scale'] == [2.85, 0.175] and got['A']['scale'][0] == 1.0
+    # a big rock (a mountain cliff) is kept at least 0.6 of its own reach from the next: its own size, not a pebble's
+    big = dict(shape, r=3000.0)
+    r5, _m5 = worlddress.with_palette(reg, {}, {'M': {'weight': 1, 'family': 'rock'}}, 'replace',
+                                      lambda k: dict(of(k), shape=big, family='rock'))
+    assert r5['things']['M']['near'] >= 1800, r5['things']['M']['near']
     try:
         worlddress.palette_entry({'family': 'fish'})
         assert False

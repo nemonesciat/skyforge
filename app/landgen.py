@@ -968,7 +968,7 @@ def region_scatter(G, area, region, inside, rng, density=1.0, road_mask=None, we
         if not n_want:
             continue
         sh = t['shape']
-        spacing = max(48.0, min(600.0, 0.5 * (t.get('near') or 200.0)))
+        spacing = max(48.0, min(3000.0 if t.get('palette') else 600.0, 0.5 * (t.get('near') or 200.0)))  # (a palette's big rocks: their own reach)
         ck = fam.get(t['family'], {}).get('clump', 1.0)
         cl = min(1.0, max(0.0, (ck - 1.0) / 6.0))       # (how much they keep together: 0 evenly, 1 in groves)
         cum, acc = [], 0.0

@@ -204,3 +204,27 @@ def test_object_window_columns_resize():
                encoding='utf-8').read()
     d = src[src.index('function okDraw()'):src.index('function okDraw()') + 9000]
     assert 'col-grip' in d and 'skyforge-okcols-w' in d and 'grip.onclick = e => e.stopPropagation()' in d
+
+
+def test_missing_records_are_said_not_crashed():
+    """A tester, 6 Dec 2026 (1.0.2): opening saved changes in the plugin: a KeyError in record_plain from dialogue_where,
+    a topic whose branch (BNAM) isn't in the loaded plugins. Any record asked for that isn't loaded is a sentence now
+    (ValueError), and Where it sits marks the branch as not loaded instead of reading it."""
+    import edits
+    import server
+    import views
+    g = _game()
+    server.GD, server.ED = g, edits.Edits()
+    try:
+        server.record_plain('Skyrim.esm:FFFFF0')
+        raise AssertionError('a missing record read')
+    except ValueError as e:
+        assert "isn't in the loaded plugins" in str(e), e
+    topic = next(f for f, (i, r) in g.forms.items() if r.tag == 'DIAL' and 'BNAM' in g.fields(f))
+    real = views._val_key
+    views._val_key = lambda p, tag: 'Skyrim.esm:FFFFF0' if tag == 'BNAM' else real(p, tag)
+    try:
+        w = views.dialogue_where(g.key(topic))
+    finally:
+        views._val_key = real
+    assert w['branch'] and w['branch'].get('missing') and w['branch']['key'] == 'Skyrim.esm:FFFFF0', w['branch']

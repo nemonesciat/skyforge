@@ -889,6 +889,11 @@ def record_plain(fid):
     key = fid if isinstance(fid, str) else S.GD.key(fid)
     changes = S.ED.records.get('%' + key, {})
     src = S.GD.from_key(changes['_from']) if key.startswith('+R') else S._rfid(key)
+    if src not in S.GD.forms:
+        # (a record another one names but the load order hasn't: a sentence, not a KeyError (a tester, 6 Dec 2026,
+        # a topic's branch in a plugin that wasn't loaded))
+        raise ValueError('%s isn\'t in the loaded plugins: a plugin that has it isn\'t loaded (File › Data), or it '
+                         'was deleted.' % (changes.get('_from') if key.startswith('+R') else key))
     i, rec = S.GD.forms[src]
     fields = S._global_fields(src)
     if changes:

@@ -248,3 +248,57 @@ def test_height_map_world_lod_and_map():
         assert -1 <= m['nw_x'] <= m['se_x'] <= 1 and 1 >= m['nw_y'] >= m['se_y'] >= 0, m
     finally:
         kept.back()
+
+
+def test_height_map_world_lod_painted():
+    """A painted height map world (relief.paint's texture file beside its heights) gets its distant land coloured as
+    painted, cell by cell, as drawn cells and Save compose it; a hand-painted cell keeps its own looks."""
+    import json
+    import edits
+    import home
+    import lodserve
+    import relief
+    import server
+    g = _game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    kept = _Kept((server, 'GD'), (server, 'ED'), (server, 'ACTIVE'), (server, 'NEW_NAME'), (server, 'LOADOUT'),
+                 (server, 'plugin_path'), (home, 'HOME'), (home, 'BACKUPS'), (relief, 'folder'))
+    try:
+        home.HOME, home.BACKUPS = out, os.path.join(out, 'backups')
+        relief.folder = lambda: os.path.join(out, 'worlds')
+        server.GD, server.ED, server.ACTIVE, server.NEW_NAME, server.LOADOUT = g, edits.Edits(), None, 'Relief.esp', None
+        server.plugin_path = lambda name, lo='current': None
+        cols, rows = 2, 1
+        w, n = cols * 32 + 1, rows * 32 + 1
+        relief.write('lodpaint', {'cols': cols, 'rows': rows, 'x0': 0, 'y0': 0, 'water': -1000.0}, [100.0] * (w * n))
+        ltex = lambda e: g.key(next(f for f, (_i, r) in g.forms.items() if r.tag == 'LTEX' and g.edid(f) == e))
+        rock, grass = ltex('LRocks01'), ltex('LFrozenMarshGrass01')
+        # (cell 0, 0 all rock, cell 1, 0 all grass: a plane of shares 0..255 a texture, the west half rock)
+        planes = bytearray(2 * w * n)
+        for j in range(n):
+            for i in range(w):
+                planes[(0 if i < 32 else 1) * w * n + j * w + i] = 255
+        head = json.dumps({'keys': [rock, grass], 'w': w, 'n': n}).encode('utf-8')
+        with open(relief.path_of('lodpaint')[:-len('.relief')] + '.tex', 'wb') as f:
+            f.write(relief.TEX_MAGIC + struct.pack('<I', len(head)) + head + bytes(planes))
+        relief._TEX.pop('lodpaint', None)
+        wk = server.ED.new_place_key()
+        tam = next(x for x in g.worlds() if g.edid(x) == 'Tamriel')
+        server.ED.apply('World', {wk: {'kind': 'world', 'edid': 'ReliefPaint', 'name': 'Relief Paint', 'size': 2,
+                                       'height': 0.0, 'water': -1000.0, 'like': g.key(tam), 'ltex': None,
+                                       'relief': 'lodpaint'}})
+        p = lodserve.plan(server, wk)
+        ground = lodserve._ground(g, p)
+        want_rock, want_grass = ground._colour(None, rock), ground._colour(None, grass)
+        assert want_rock != want_grass
+        a, b = ground.cell_colours(0, 0), ground.cell_colours(1, 0)
+        near = lambda c, t: max(abs(u - v) for u, v in zip(c, t)) < 1.0
+        assert all(near(c, want_rock) for c in a[:16]) and all(near(c, want_grass) for c in b[-16:]), (a[0], b[-1])
+        # (a cell painted by hand keeps its own looks)
+        server.ED.apply('Paint', {'#%s|0,0' % wk: {'h': [100.0] * 1089, 'c': None,
+                                                  'q': [{'base': None, 'bkey': grass, 'layers': []} for _ in range(4)]}})
+        ground = lodserve._ground(g, lodserve.plan(server, wk))
+        assert all(near(c, want_grass) for c in ground.cell_colours(0, 0))
+    finally:
+        relief._TEX.pop('lodpaint', None)
+        kept.back()

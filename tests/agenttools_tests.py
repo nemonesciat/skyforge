@@ -763,6 +763,42 @@ def test_agent_retexture_with_a_glow_and_the_games_own_picture():
         home.HOME = home_was
 
 
+def test_a_statics_distant_models_are_fields():
+    """CK parity (6 Dec 2026, a swamp world's mountains: their copies kept the game's grey distant models): a static's
+    distant models (MNAM, four paths of 260 bytes) show as four model fields, levels 4 / 8 / 16 / 32; one set to a new
+    path keeps the others, a meshes\\ prefix comes off, a too-long path and a level the game hasn't are refused, all
+    four cleared takes MNAM away; the record written reads back with them."""
+    import espwrite
+    import gamedata
+    server, g, out, call, sid = _agent_setup()
+    src = next(g.key(f) for f, (i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f) == 'MountainCliff01')
+    err, got = call('new_record', **{'from': src, 'edid': 'MyMod_TestCliff', 'set': {}})
+    assert not err, got
+    key = got['key']
+    err, rec = call('get_record', key=key)
+    lod = {f['path']: f['value'] for f in rec['fields'] if f['path'].startswith('MNAM.')}
+    assert lod == {'MNAM.4': r'LOD\Mountains\MountainCliff01_LOD_0L.nif', 'MNAM.8': r'LOD\Mountains\MountainCliff01_LOD_1.nif',
+                   'MNAM.16': r'LOD\Mountains\MountainCliff01_LOD_2.nif', 'MNAM.32': ''}, lod
+    err, got = call('edit_record', key=key, set={'MNAM.4': r'meshes\MyMod\LOD\TestCliff_LOD_0.nif'})
+    assert not err, got
+    err, rec = call('get_record', key=key)
+    lod = {f['path']: f['value'] for f in rec['fields'] if f['path'].startswith('MNAM.')}
+    assert lod['MNAM.4'] == r'MyMod\LOD\TestCliff_LOD_0.nif' and lod['MNAM.8'].endswith('_LOD_1.nif'), lod
+    for bad, why in (({'MNAM.5': 'x.nif'}, 'levels'), ({'MNAM.8': 'a' * 300 + '.nif'}, '259')):
+        err, got = call('edit_record', key=key, set=bad)
+        assert err and why in str(got), (bad, got)
+    espwrite.Writer(g, server.ED, 'TestLod.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'TestLod.esp')])
+    n = len(g2.plugins) - 1
+    mine = [f for f, (i, r) in g2.forms.items() if i == n]
+    mn = g2.fields(mine[0])['MNAM']
+    assert len(mn) == 1040 and mn[:260].split(b'\0')[0] == rb'MyMod\LOD\TestCliff_LOD_0.nif', mn[:60]
+    err, got = call('edit_record', key=key, set={'MNAM.4': '', 'MNAM.8': '', 'MNAM.16': ''})
+    assert not err, got
+    err, rec = call('get_record', key=key)
+    assert all(not f['value'] for f in rec['fields'] if f['path'].startswith('MNAM.')), rec['fields']
+
+
 def test_a_data_master_is_written_as_one():
     """A big mod keeps its assets' base records in a data master of their own, as Tamriel Rebuilt keeps Tamriel_Data
     (the owner, 6 Dec 2026): a new .esm is written with the master flag (light too when asked, its forms from FE 800),
@@ -824,6 +860,162 @@ def test_agent_retexture_reaches_effects():
         assert 'nothere.dds' in str(e)
     err, got = call('import_model', game_model=mesh, fx_colour={fx: [1, 0.6, 0.15, 2.5]}, name='AmberMushroom')
     assert not err, got
+
+
+def test_vary_makes_a_family_of_one_mesh():
+    """Vary (the owner, 6 Dec 2026: "randomly transform plants and trees to make them vary organically"): a seed bends,
+    twists, waves and lumps a game tree; the same seed gives the same bytes, another seed another shape; only the
+    shapes' corners, normals, tangents, bounding spheres and the bounds box change (every other block byte for byte);
+    the tree's foot holds still (its collision still fits); normals stay unit; every shape reads back. Nothing asked
+    for, a bad amount and an unknown one are refused, and import_model / vary_model make the variants."""
+    import math
+    import struct
+    import agenttools
+    import nif
+    import vary
+    server, g, out, call, sid = _agent_setup()
+    mesh = r'meshes\landscape\trees\reachtree01.nif'
+    data = g.read_file(mesh)
+    amt = dict(bend=0.25, twist=60, wave=0.08, noise=0.03)
+    a1, info = vary.vary(data, 1, **amt)
+    assert vary.vary(data, 1, **amt)[0] == a1
+    a2, _ = vary.vary(data, 2, **amt)
+    assert len(a1) == len(data) == len(a2) and a1 != data and a2 != a1
+    assert 'collision' in info and info['moved'] > 20
+    n0, n1 = nif.Nif(data), nif.Nif(a1)
+    assert n0.types == n1.types
+    for k, t in enumerate(n0.types):
+        if t not in vary.SHAPES and t != 'BSBound':
+            assert n0.data[n0.offsets[k]:n0.offsets[k] + n0.sizes[k]] == n1.data[n1.offsets[k]:n1.offsets[k] + n1.sizes[k]], t
+    p0, p1 = nif.mesh_from_nif(data), nif.mesh_from_nif(a1)
+    assert len(p0) == len(p1) and all(len(x['p']) == len(y['p']) for x, y in zip(p0, p1))
+    allp = [(s['p'][j:j + 3], q['p'][j:j + 3]) for s, q in zip(p0, p1) for j in range(0, len(s['p']), 3)]
+    z0 = min(a[2] for a, _b in allp)
+    z1 = max(a[2] for a, _b in allp)
+    low = [math.dist(a, b) for a, b in allp if a[2] < z0 + 0.05 * (z1 - z0)]
+    assert low and max(low) < 1e-3, max(low)                 # (the foot on the ground, unmoved)
+    lowish = [math.dist(a, b) for a, b in allp if a[2] < z0 + 0.2 * (z1 - z0)]
+    assert max(lowish) < 3, max(lowish)                      # (barely, up to a fifth: the trunk keeps its solid)
+    assert max(math.dist(a, b) for a, b in allp) > 50
+    for k, t in enumerate(n1.types):
+        if t in vary.SHAPES:
+            sph, desc, nv, start = vary._layout(a1, n1, k)
+            if desc >> 44 & nif.VF_NORMAL and nv:
+                o = ((desc >> 16) & 0xF) * 4
+                for j in range(0, nv, 37):
+                    v = [x / 127.5 - 1 for x in a1[start + j * (desc & 0xF) * 4 + o:][:3]]
+                    assert abs(math.sqrt(sum(x * x for x in v)) - 1) < 0.03, v
+    for bad, why in ((dict(), 'at least one'), (dict(bend=5), 'bend'), (dict(wobble=1), 'wobble')):
+        try:
+            agenttools.vary_mesh(data, dict(bad, seed=1))
+            assert False, bad
+        except ValueError as e:
+            assert why in str(e), (bad, e)
+    err, got = call('import_model', game_model=r'meshes\landscape\plants\swordfern01.nif', name='FernVaried',
+                    vary={'seed': 4, 'bend': 0.3, 'twist': 90, 'taper': 0.4})
+    assert not err and got['varied']['seed'] == 4, got
+    err, got = call('vary_model', game_model=r'meshes\landscape\plants\swordfern01.nif', count=3, seed=10,
+                    name='SwampFern', bend=0.3, wave=0.1)
+    assert not err and [m['model'] for m in got['models']][-1].endswith('SwampFern03.nif'), got
+    assert [m['varied']['seed'] for m in got['models']] == [10, 11, 12]
+
+
+def test_vary_bends_convex_collision_with_the_model():
+    """A model's convex solids bend with it (6 Dec 2026: a swamp world's varied trees leaned off their own trunk
+    solids): the game's basket keeps one convex solid on a plain body; varied, its corners are the old ones moved as
+    the surface is, every face plane has the radius between it and the corners, each corner is on three faces at
+    least, Skyforge's Havok reader reads the solid back, and the foot is free to move (no held-still part); a mesh with
+    Havok's compressed mesh (a rock) is held still at its foot and says how far its surface moved inside the solid."""
+    import math
+    import struct
+    import havok
+    import nif
+    import vary
+    server, g, out, call, sid = _agent_setup()
+    data = g.read_file(r'meshes\clutter\basket01.nif')
+    amt = dict(bend=0.4, twist=60, noise=0.05)
+    new, info = vary.vary(data, 3, **amt)
+    assert 'bent with it' in info['collision'], info
+    n0, n1 = nif.Nif(data), nif.Nif(new)
+    assert n0.types == n1.types
+    i = n1.types.index('bhkConvexVerticesShape')
+    o = n1.offsets[i]
+    r = struct.unpack_from('<f', new, o + 4)[0]
+    nv = struct.unpack_from('<I', new, o + 32)[0]
+    pts = [struct.unpack_from('<3f', new, o + 36 + 16 * k) for k in range(nv)]
+    npl = struct.unpack_from('<I', new, o + 36 + 16 * nv)[0]
+    planes = [struct.unpack_from('<4f', new, o + 40 + 16 * nv + 16 * k) for k in range(npl)]
+    assert n1.sizes[i] == 40 + 16 * (nv + npl) and npl >= 4
+    tol = 1e-4
+    assert all(vary._dot(pl, q) + pl[3] <= -r + tol for pl in planes for q in pts)
+    assert all(sum(1 for pl in planes if abs(vary._dot(pl, q) + pl[3] + r) <= tol) >= 3 for q in pts)
+    o0 = n0.offsets[i]
+    old = [struct.unpack_from('<3f', data, o0 + 36 + 16 * k) for k in range(struct.unpack_from('<I', data, o0 + 32)[0])]
+    assert any(math.dist(a, b) > 1e-3 for a in old for b in pts[:1])
+    got = havok.collision(new)
+    assert got['bodies'] and got['bodies'][0]['shapes'][0].get('hull'), got
+    assert len(nif.mesh_from_nif(new)) == len(nif.mesh_from_nif(data))
+    rock, info = vary.vary(g.read_file(r'meshes\landscape\rocks\wetrocks\rockl02wet.nif'), 3, noise=0.06)
+    assert 'touching it held still' in info['collision'] and 'use smaller' not in info['collision'], info
+
+
+def test_vary_window_keeps_finds_remakes_and_deletes_a_family():
+    """Tools › Vary's server side (docs/vary.md): a record described (a TREE gets the tree preset, its compressed
+    collision said); a preview drawn from memory (nothing kept); Keep makes the siblings (meshes under the plugin's
+    meshes\\Vary\\, copies of the record with them, bounds from the new mesh, the recipe beside them) as ONE Undo;
+    the family is found again from its recipe; Remake is one Undo; a placed sibling isn't deleted until another is
+    named for its placements, then they move to it and the record goes, one Undo, and Undo brings it back."""
+    import assets
+    import varyserve
+    server, g, out, call, sid = _agent_setup()
+    key = next(g.key(f) for f, (i, r) in g.forms.items() if r.tag == 'TREE' and g.edid(f) == 'TreeReachTree01')
+    src = varyserve.source(key)
+    assert src['kind'] == 'tree' and src['collision'] == 'held' and src['notes'] and src['tris'] > 100, src
+    staged_before = set(server.ED.meta.get('$assets') or {})
+    pv = varyserve.preview({'model': src['model'], 'seed': 3, 'amounts': src['preset']})
+    assert pv['shapes'] and pv['info']['moved'] > 1 and 'held still' in pv['info']['collision'], pv['info']
+    assert set(server.ED.meta.get('$assets') or {}) == staged_before, 'a preview keeps nothing'
+    for bad, why in (({'family': 'no good'}, 'Name the family'), ({'family': 'Ok', 'members': []}, '1 to 24')):
+        try:
+            varyserve.keep(dict({'key': key, 'members': [{'seed': 1}]}, **bad))
+            assert False, bad
+        except ValueError as e:
+            assert why in str(e), (bad, e)
+    n0 = len(server.ED.undo)
+    got = varyserve.keep({'key': key, 'family': 'TestSwampTree', 'members': [
+        {'seed': 1, 'amounts': src['preset']}, {'seed': 2, 'amounts': dict(src['preset'], twist=60)}]})
+    assert len(server.ED.undo) == n0 + 1, 'Keep is one Undo'
+    made = got['made']
+    assert [m['edid'] for m in made] == ['TestSwampTree01', 'TestSwampTree02'], made
+    for m in made:
+        rec = varyserve._record(m['key'])
+        assert rec['model'] == m['model'] and m['model'].startswith('AgentMod' + chr(92) + 'Vary' + chr(92)), (rec, m)
+        assert assets.staged('meshes' + chr(92) + m['model']) is not None
+    fams = varyserve.families()['families']
+    assert len(fams) == 1 and fams[0]['family'] == 'TestSwampTree' and not fams[0]['stale'], fams
+    assert [m['edid'] for m in fams[0]['members']] == ['TestSwampTree01', 'TestSwampTree02']
+    assert all(m['there'] and m['placed'] == 0 for m in fams[0]['members'])
+    assert varyserve.source(made[0]['key'])['family'] == 'TestSwampTree'
+    n1 = len(server.ED.undo)
+    assert varyserve.remake({'family': 'TestSwampTree'})['remade'] == 2 and len(server.ED.undo) == n1 + 1
+    # (placed once; deleting asks for another sibling, then moves the placement to it)
+    pk = server.ED.new_key()
+    server.ED.apply('place', {pk: {'base': made[0]['key'], 'cell': 'test', 'p': [0, 0, 0, 0, 0, 0]}})
+    ask = varyserve.delete({'key': made[0]['key']})
+    assert 'ask' in ask and ask['placed'] == 1, ask
+    n2 = len(server.ED.undo)
+    got = varyserve.delete({'key': made[0]['key'], 'to': made[1]['key']})
+    assert got['moved'] == 1 and len(server.ED.undo) == n2 + 1, got
+    assert server.ED.get(pk)['base'] == made[1]['key']
+    fams = varyserve.families()['families']
+    assert [m['edid'] for m in fams[0]['members']] == ['TestSwampTree02'], fams
+    server.ED.do_undo()
+    assert server.ED.get(pk)['base'] == made[0]['key'] and ('%' + made[0]['key']) in server.ED.records
+    # (an agent's vary_model given a record makes a family the window lists, with the kind's preset)
+    err, got = call('vary_model', key=key, count=2, seed=7, name='AgentSwampTree')
+    assert not err and [m['edid'] for m in got['made']] == ['AgentSwampTree01', 'AgentSwampTree02'], got
+    assert got['made'][0]['amounts'] == src['preset']
+    assert 'AgentSwampTree' in [f['family'] for f in varyserve.families()['families']]
 
 
 def test_agent_stretch_makes_reeds_taller():

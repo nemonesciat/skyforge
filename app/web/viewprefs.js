@@ -32,6 +32,18 @@ function gizmoSize(v){
       };
     },
   });
+  // (how many earlier copies of each plugin Save keeps in backups/: a big mod's had filled a drive, the owner, 6 Dec 2026)
+  PREF_ROWS.push({
+    html: () => `<span class="lab">Backups kept</span><select id="pf-keep" title="How many earlier copies of each plugin Save keeps in Skyforge's backups folder (File › Earlier versions); older ones are deleted. Copies made before cleaning or under other names are kept">` +
+      [3, 5, 10, 20, 50].map(n => `<option value="${n}" ${((S.state && S.state.backups_keep) || 10) === n ? 'selected' : ''}>${n} a plugin</option>`).join('') + `</select>`,
+    wire: box => {
+      box.querySelector('#pf-keep').onchange = async e => {
+        const r = await post('/api/startpref', {backups_keep: +e.target.value});
+        if (r.error) return fail(r.error);
+        if (S.state) S.state.backups_keep = r.backups_keep;
+      };
+    },
+  });
   PREF_ROWS.push({
     html: () => `<span class="lab">Handles</span><div class="pf-r" title="How big the move, turn and scale handles are drawn (the Creation Kit's gizmo size)">` +
       `<input type="range" id="pf-gizmo" min="0.4" max="2.5" step="0.1" value="${HP.gizmo || 1}"><output id="pf-gizmo-v">${(HP.gizmo || 1).toFixed(1)}×</output></div>`,

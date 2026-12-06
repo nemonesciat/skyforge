@@ -11,8 +11,10 @@ import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
 
-PAINTED = {'leaf': 'textures\\x\\leaf.dds', 'flower': 'textures\\x\\flower.dds'}
-BUDGET = {'round_hut': 6000, 'lily_pads': 4500, 'post': 600, 'platform': 4000}     # (triangles at the sliders' highest)
+PAINTED = {'leaf': 'textures\\x\\leaf.dds', 'flower': 'textures\\x\\flower.dds', 'fish': 'textures\\x\\fish.dds',
+           'sap': 'textures\\x\\sap.dds', 'egg': 'textures\\x\\egg.dds'}
+BUDGET = {'round_hut': 6000, 'lily_pads': 4500, 'post': 600, 'platform': 4000, 'longhouse': 9000, 'stall': 2000,
+          'drying_rack': 1500, 'counter': 400, 'hatchery': 16000}     # (triangles at the sliders' highest)
 
 
 def test_modelmaker_every_kind_builds():
@@ -173,6 +175,64 @@ def test_modelmaker_parts_dirt_and_sculpting():
     assert len(flat) == 1 and len(up) == 5 and modelkinds.settle('platform', {})[0]['rise'] == 0
 
 
+def test_modelmaker_longhouse_stall_and_rack():
+    """A long house's doorways open (nothing drawn or solid in them, one end or both); a stall's counter solid only in
+    its boards (open behind it, where its keeper stands); a drying rack's fish and net see-through round their edges and
+    walked through; the painted fish cut out round its edge."""
+    import modelkinds
+    import nifmake
+
+    def blocked(shapes, solids, pt):
+        x, y, z = pt
+        mid = lambda s, t, a: sum(s['p'][3 * s['i'][t + c] + a] for c in range(3)) / 3.0        # (a triangle's middle)
+        drawn = any(abs(mid(s, t, 0) - x) < 20 and abs(mid(s, t, 1) - y) < 20 and abs(mid(s, t, 2) - z) < 20
+                    for s in shapes for t in range(0, len(s['i']), 3))
+        solid = any(all(a - 1e-6 <= v <= b + 1e-6 for a, b, v in zip(so['box'][:3], so['box'][3:], pt)) if 'box' in so else
+                    all(nifmake._dot(pl[:3], pt) + pl[3] <= 1e-6 for pl in nifmake.convex_planes(so['points'])[0])
+                    for so in solids)
+        return drawn, solid
+    for doors in (1, 2):
+        sh, so, p, _t = modelkinds.make('longhouse', {'doors': doors})
+        L = p['length']
+        assert blocked(sh, so, (L / 2.0, 0.0, 80.0)) == (False, False)               # (the +x door, always)
+        assert blocked(sh, so, (-L / 2.0, 0.0, 80.0)) == ((False, False) if doors == 2 else (True, True))
+        assert blocked(sh, so, (0.0, p['width'] / 2.0, 80.0))[1]                      # (a long wall: solid)
+        assert nifmake.check(nifmake.build('x', sh, so), sh, so) == []
+    sh, so, p, _t = modelkinds.make('stall')
+    yf, Hc = -p['depth'] / 2.0, p['counter_height']
+    assert blocked(sh, so, (0.0, yf + 20.0, Hc - 2.0))[1]                              # (its top: solid)
+    assert not blocked(sh, so, (0.0, yf + 70.0, 40.0))[1]                              # (behind it: open)
+    assert not blocked(sh, so, (0.0, 0.0, Hc + 40.0))[1]                               # (over it, under the awning)
+    sh, so, p, _t = modelkinds.make('drying_rack', painted=PAINTED)
+    see = [s for s in sh if s.get('alpha')]
+    assert len(see) == 2 and all(s.get('double') for s in see)                         # (the fish, the net)
+    assert len(so) == 5                                                                  # (four legs and the top pole)
+    w, h, px = modelkinds.paint('drying_rack', 'fish', 3)
+    alpha = px[3::4]
+    assert (w, h) == (128, 256) and alpha[0] == 0 and alpha[(h // 2) * w + w // 2] == 255
+    assert modelkinds.painted_cut('drying_rack', 'fish') == 128
+    # a counter: its boards solid, open behind it, its shelf rack against the wall behind
+    sh, so, p, _t = modelkinds.make('counter')
+    assert blocked(sh, so, (0.0, 20.0, p['height'] - 2.0))[1] and not blocked(sh, so, (0.0, p['depth'] + 30.0, 40.0))[1]
+    assert blocked(sh, so, (0.0, p['depth'] + p['gap'] + 17.0, 60.0))[1]
+    assert len(modelkinds.make('counter', {'shelf': 0})[1]) == 4
+    # a hatchery: the sap glows (its picture its own glow) and is walked through, as the eggs; the rims, roots and
+    # stones are solid; every solid closes; the sap and egg pictures painted
+    sh, so, p, _t = modelkinds.make('hatchery', painted=PAINTED)
+    sap = [s for s in sh if s['tex'] == PAINTED['sap']]
+    assert len(sap) == 1 and sap[0]['glow'] == PAINTED['sap'] and sap[0]['glow_mult'] == p['glow']
+    assert len(so) == p['pools'] * 8 + p['roots'] * 8 + p['stones']
+    assert nifmake.check(nifmake.build('x', sh, so), sh, so) == []
+    assert not blocked([], so, (0.0, 0.0, 9.0))[1]                                     # (in the middle pool's sap)
+    centres = [(sum(q[0] for q in nifmake.solid_points(x)) / len(nifmake.solid_points(x)),
+                sum(q[1] for q in nifmake.solid_points(x)) / len(nifmake.solid_points(x))) for x in so[:p['pools'] * 8]]
+    rims = [(sum(c[0] for c in centres[k:k + 8]) / 8, sum(c[1] for c in centres[k:k + 8]) / 8) for k in range(0, len(centres), 8)]
+    assert sum(1 for c in rims if math.hypot(*c) > p['radius'] * 0.3) == p['pools'] - 1, rims   # (each rim round its own pool)
+    for slot in ('sap', 'egg'):
+        w, h, px = modelkinds.paint('hatchery', slot, 5)
+        assert w == h and min(px[3::4]) == 255 and modelkinds.painted_cut('hatchery', slot) is None
+
+
 def test_modelmaker_make_into_plugin():
     import agenttools
     import assets
@@ -192,7 +252,8 @@ def test_modelmaker_make_into_plugin():
     bs = chr(92)
     try:
         kinds = modelserve.kinds()
-        assert [k['id'] for k in kinds['kinds']] == ['round_hut', 'lily_pads', 'post', 'platform'] and kinds['recipes'] == []
+        assert [k['id'] for k in kinds['kinds']] == ['round_hut', 'lily_pads', 'post', 'platform', 'longhouse', 'stall',
+                                                'drying_rack', 'counter', 'hatchery'] and kinds['recipes'] == []
         # the preview: drawn as the Render Window reads it, its hulls, its painted pictures kept for the view only
         pv = modelserve.preview({'kind': 'lily_pads', 'params': {'count': 3}})
         assert pv['shapes'] and pv['hulls'] == [] and pv['check'] == [] and pv['missing'] == []
@@ -252,7 +313,8 @@ def test_modelmaker_make_into_plugin():
         class Agent:
             srv = server
         listed = agenttools.x_make_model(Agent())
-        assert {k['kind'] for k in listed['kinds']} == {'round_hut', 'lily_pads', 'post', 'platform'}
+        assert {k['kind'] for k in listed['kinds']} == {'round_hut', 'lily_pads', 'post', 'platform', 'longhouse', 'stall', 'drying_rack', 'counter',
+                                                            'hatchery'}
         tried = agenttools.x_make_model(Agent(), kind='platform', params={'length': 256}, try_only=True)
         assert tried['check'] == [] and tried['solids'] >= 3 and len(server.ED.records) == n
         made = agenttools.x_make_model(Agent(), kind='post', name='TestPost', params={'top': 1})

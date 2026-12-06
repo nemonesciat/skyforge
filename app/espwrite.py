@@ -1597,6 +1597,7 @@ class Writer:
             stem, ext = os.path.splitext(self.name)
             backup = os.path.join(home.BACKUPS, '%s %s%s' % (stem, time.strftime('%Y-%m-%d %H%M%S'), ext))
             shutil.copy2(self.path, backup)
+            home.prune_backups(self.name)       # (the newest few kept: a big mod's copies had filled a drive)
         tmp = self.path + '.skyforge-tmp'
         with open(tmp, 'wb') as f:
             for chunk in self.tree.chunks():

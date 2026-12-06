@@ -77,6 +77,7 @@ from navjob_tests import *         # noqa: E402,F401,F403  (navmesh for a whole 
 from bmfix_tests import *          # noqa: E402,F401,F403  (what building a height-map world turned up: learnt land keys, files held, recovery, far land)
 from routes_tests import *         # noqa: E402,F401,F403  (every address the page asks for has a server route: 1.0.7 shipped half of Open a place)
 from agentdoc_tests import *       # noqa: E402,F401,F403  (the agent tools page lists every tool as the code has it)
+from backups_tests import *        # noqa: E402,F401,F403  (only the newest few plugin backups kept; no distant-land copies)
 
 GD = None
 
@@ -4979,9 +4980,14 @@ def test_lod_own_world():
     packed = sorted(arc for _p, arc in release.files(data, 'LodTest.esp', []))
     assert packed == sorted(['LodTest.esp', 'lodsettings/skyforgelodland.lod'] + ['%s/terrain/skyforgelodland/skyforgelodland.4.-2.-2%s' % x for x in
                             (('meshes', '.btr'), ('textures', '.dds'), ('textures', '_n.dds'))]), packed
-    # again: its own files are backed up first; a file it didn't make refuses the whole job
+    # again: its own files are written over with no copy (they're made again from the plugin; a big world's copies had
+    # filled a drive), old copies are cleared; a file it didn't make refuses the whole job
+    import home
+    old = os.path.join(home.BACKUPS, 'lod', '20261201-000000')
+    os.makedirs(old, exist_ok=True)
     got = lodserve.run(srv, {'world': wk})
-    assert got['backup'] and os.path.exists(os.path.join(got['backup'], 'lodsettings', 'skyforgelodland.lod'))
+    assert not got['backup'] and not os.path.exists(os.path.join(home.BACKUPS, 'lod'))
+    assert os.path.exists(os.path.join(data, 'lodsettings', 'skyforgelodland.lod'))
     stranger = os.path.join(data, 'textures', 'terrain', 'skyforgelodland', 'skyforgelodland.4.-2.-2.dds')
     os.remove(stranger)
     open(stranger, 'wb').write(b'not ours')

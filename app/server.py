@@ -135,6 +135,8 @@ from groundserve import (  # noqa: E402,F401
     HM_PX, _hm_area, heightmap_export, heightmap_import, own_world_png, _landtex, land_textures, land_edit, scatter_feet, scatter_inside)
 import recordserve  # noqa: E402
 recordserve.bind(sys.modules[__name__])
+import varyserve  # noqa: E402  (Tools › Vary: families of variants)
+varyserve.bind(sys.modules[__name__])
 from recordserve import (  # noqa: E402,F401
     _model_typed, DELETE_NOT, _delete_loaded, _VW, KIND_COLUMNS, _kind_specs, _kind_values, _models_used, _default_objects_merged, cells, worlds, _counted, object_tree, TYPE_INDEX, _TYPE_LOCK, _NOT_RECORDS, _types, records, find_records,
     PERK_POINTS, _TAB_BY_FUNCTION, _TAB_BY_TYPE, _TAB_BY_KEYWORD, _tab_kind, HEAD_PARTS, _head_part_info,
@@ -365,14 +367,22 @@ def _hard_exit(code):
 
 
 def start_pref_set(body):
-    """Preferences › At start: 'last' (what was loaded last time, the default) or 'game' (the game and DLC only)."""
-    v = body.get('start')
-    if v not in ('last', 'game'):
-        raise ValueError('At start is "last" or "game".')
+    """Preferences › At start: 'last' (what was loaded last time, the default) or 'game' (the game and DLC only); and
+    Backups kept: how many earlier copies of each plugin Save keeps (home.prune_backups)."""
     s = _settings()
-    s['start'] = v
+    out = {}
+    if 'backups_keep' in body:
+        n = int(body['backups_keep'])
+        if not 1 <= n <= 500:
+            raise ValueError('Backups kept is a number from 1 to 500.')
+        s['backups_keep'] = out['backups_keep'] = n
+    if 'start' in body:
+        v = body.get('start')
+        if v not in ('last', 'game'):
+            raise ValueError('At start is "last" or "game".')
+        s['start'] = out['start'] = v
     home.write_json(home.SETTINGS, s)
-    return {'start': v}
+    return out
 
 
 def settings_reset(body=None):
@@ -809,7 +819,7 @@ def state():
     d = gamedata.find_data_dir()
     return {'version': VERSION, 'python': '%d.%d.%d' % sys.version_info[:3],
             'no_game': None if d else {'looked': gamedata.looked_in()},
-            'home': home.HOME, 'home_moved': home.MOVED_FROM, 'start': _settings().get('start') or 'last',
+            'home': home.HOME, 'home_moved': home.MOVED_FROM, 'start': _settings().get('start') or 'last', 'backups_keep': home.backups_keep(),
             'edition': hostos.EDITION_NAME.get(hostos.edition(d), 'Steam') if d else None,
             'licensed': any(os.path.exists(os.path.join(os.path.dirname(os.path.dirname(WEB)), n)) for n in ('LICENSE', 'LICENSE.txt')),
             'data': d, 'editable': list(schema.SHOW), 'marker_kinds': markers.KINDS,
@@ -2007,6 +2017,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(waterflow_get(q["world"], [c for c in q.get("cells", "").split(";") if c]))
                 if u.path == '/api/storymanager':
                     return self.send(story_tree())
+                if u.path in ('/api/vary/source', '/api/vary/families'):
+                    try:
+                        return self.send(varyserve.source(q['key']) if u.path.endswith('source') else varyserve.families())
+                    except (ValueError, FileNotFoundError, nif.NifError) as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/esl':
                     try:
                         return self.send(esl_info())
@@ -2492,6 +2507,16 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(got, code=409 if got.get('error') == 'unsaved' else 200)
                     except espwrite.CantSave as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path in ('/api/vary/preview', '/api/vary/keep', '/api/vary/remake', '/api/vary/delete'):
+                    fn = {'preview': varyserve.preview, 'keep': varyserve.keep, 'remake': varyserve.remake,
+                          'delete': varyserve.delete}[u.path.rsplit('/', 1)[1]]
+                    try:
+                        got = fn(body)
+                    except (ValueError, FileNotFoundError, nif.NifError) as e:
+                        return self.send({'error': str(e)}, code=400)
+                    if not u.path.endswith('preview'):
+                        keep_recovery()
+                    return self.send(got)
                 if u.path in ('/api/esl/compact', '/api/esl/light'):
                     try:
                         return self.send((esl_compact if u.path.endswith('compact') else esl_light)(body))

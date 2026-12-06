@@ -308,6 +308,7 @@ const MENU_TIPS = {
   'Merge into one mesh': 'Joins the selected things into one new mesh of your own.',
   'Model Maker…': 'Makes a new model in Skyforge: a round hut, lily pads, a post or a plank platform, shaped with sliders and seen beside a person. Make it keeps the mesh (with its collision) and a Static record for it; Save copies the mesh beside your plugin.',
   'Take apart': 'Splits a static collection or merged mesh back into its pieces.',
+  'Vary…': 'Variants of a plant, tree or other model, each reshaped from its own seed: a family, alike and none the same.',
   'Merchant…': 'Makes the selected person a merchant: what they sell, their chest, their hours.',
   'Companion…': 'Makes the selected person a follower, or someone to marry, as the game\'s own are: factions, voice, behaviour and friendship (one Undo).',
   'Face…': 'The selected person\'s face: sliders, head parts, tints, made into the game\'s FaceGen at Save.',

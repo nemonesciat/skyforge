@@ -102,3 +102,38 @@ def write_text(path, text, encoding='utf-8', newline=None):
 def write_json(path, data, indent=1):
     import json
     write_text(path, json.dumps(data, indent=indent))
+
+
+# ---------- how many of a plugin's own backups are kept (the owner, 6 Dec 2026: a big mod's backups had taken 8 GB) ----
+BACKUPS_KEEP = 10           # (Save's earlier copies of a plugin kept by default; Preferences › Backups kept)
+
+
+def backups_keep():
+    """How many earlier copies of each plugin Save keeps (Preferences; at least 1)."""
+    import json
+    try:
+        with open(SETTINGS, encoding='utf-8') as f:
+            return max(1, int(json.load(f).get('backups_keep') or BACKUPS_KEEP))
+    except (OSError, ValueError, TypeError):
+        return BACKUPS_KEEP
+
+
+def prune_backups(name, keep=None):
+    """A plugin's automatic earlier copies in backups/ ('<stem> <yyyy-mm-dd hhmmss><ext>', as Save and Earlier
+    versions make them) beyond the newest `keep` are deleted; copies under any other name (before cleaning, a named
+    copy) are left alone. Returns how many went."""
+    import re
+    stem, ext = os.path.splitext(name)
+    pat = re.compile(r'^%s \d{4}-\d\d-\d\d \d{6}%s$' % (re.escape(stem), re.escape(ext)), re.I)
+    try:
+        names = sorted((n for n in os.listdir(BACKUPS) if pat.match(n)), key=lambda n: n[len(stem) + 1:], reverse=True)
+    except OSError:
+        return 0
+    gone = 0
+    for n in names[keep or backups_keep():]:
+        try:
+            os.remove(os.path.join(BACKUPS, n))
+            gone += 1
+        except OSError:
+            pass
+    return gone

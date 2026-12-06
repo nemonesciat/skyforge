@@ -6,7 +6,7 @@ game's levels; their pictures start from the game's own and only those cells are
 plugin is (Data, or its mod folder through MO2) as loose files, which the game takes over its archives.
 
 Safety: a file already there that Skyforge didn't make (its list: cache/lod-made.json) is never written over: the whole
-job is refused, naming it. Files Skyforge made before are copied to backups/lod/<time>/ first. Runs outside the
+job is refused, naming it. Files Skyforge made before are written over (they're made again from the plugin any time). Runs outside the
 server's lock (a big world takes a while), one job at a time; GET /api/lod/progress says how far it is."""
 import hashlib
 import json
@@ -882,14 +882,12 @@ def _check(paths, out_dir):
     if theirs:
         raise ValueError('%d file%s already there weren\'t made by Skyforge (%s%s): nothing was written.' % (
             len(theirs), '' if len(theirs) == 1 else 's', theirs[0], ', …' if len(theirs) > 1 else ''))
-    backup = None
-    if ours:
-        backup = os.path.join(home.BACKUPS, 'lod', time.strftime('%Y%m%d-%H%M%S'))
-        for rel in ours:
-            dst = os.path.join(backup, rel)
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copy2(os.path.join(out_dir, rel), dst)
-    return made, backup
+    # (no copies of Skyforge's own distant land: it's made again from the plugin any time, and a big world's copies
+    # had taken 6.5 GB, 46,000 files, in a day (the owner, 6 Dec 2026). Copies earlier versions made are cleared.)
+    old = os.path.join(home.BACKUPS, 'lod')
+    if os.path.isdir(old):
+        shutil.rmtree(old, ignore_errors=True)
+    return made, None
 
 
 def _write_one(made, out_dir, rel, data):

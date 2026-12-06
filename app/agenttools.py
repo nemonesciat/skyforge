@@ -1432,7 +1432,9 @@ TOOLS = [
      '32 height points a cell), turn = degrees clockwise, sea = the picture\'s value at sea level, vscale = game units '
      'per picture unit, sea_z = the sea\'s game height. At most 128 x 128 cells. preview: true says how many cells it '
      'would make, making nothing. The heights are kept in a file of their own (not in the edits), so even a big world '
-     'keeps Undo and recovery small. One Undo. Returns the world key and its middle cell.',
+     'keeps Undo and recovery small. One Undo. Returns the world key and its middle cell. Before building on it, look '
+     'at it with plan_picture (a large radius) and check it lies as the picture does: north up, coasts where they '
+     'should be (a picture whose land is turned from the game\'s needs turn; measure it on land the game also has).',
      {'file': S, 'name': S, 'px_per_cell': N, 'crop': {'type': 'array', 'items': N}, 'turn': N, 'sea': N,
       'vscale': N, 'sea_z': N, 'edid': S, 'like': S, 'ltex': S, 'preview': B}, ['file', 'name']),
     ('world_checklist', 'What a world still needs', READ,

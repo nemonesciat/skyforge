@@ -1,0 +1,12 @@
+[b]Skyforge 1.0.8[/b]
+
+[b]Fixed[/b]
+[list]
+[*]Open a place (Ctrl+K) finds worlds, a mod world's map markers (unsaved ones too) and grid cells such as "0, -2"; 1.0.7 shipped only half of it.
+[*]The World map draws a mod's own worldspace and its markers again (it showed nothing).
+[/list]
+
+[b]For coding agents[/b]
+[list]
+[*]Copy a game place's layout: a place by water (Dawnstar, Morthal) has its water lined up with the world's, so ships and docks sit on it.
+[/list]

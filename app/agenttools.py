@@ -16,6 +16,7 @@ Each tool is fn(agent, **args). Those in NOLOCK run outside server._lock (they w
 whose routes take the lock themselves); mcpserver marks their Undo steps afterwards."""
 import base64
 import json
+import math
 import os
 import re
 import struct
@@ -1087,6 +1088,89 @@ def x_build_outside(agent, interior, place, x, y, facing=180, door=None, like=No
     return got
 
 
+def x_plan_picture(agent, place=None, x=None, y=None, radius=None, size=480, below=None):
+    """A plan of a place from above as a picture (an agent that can see images looks at what it built; the file is
+    kept for the user too)."""
+    import planpic
+    srv = agent.srv
+    place = place or agent.cell
+    if not place:
+        raise ValueError('Give place (an interior or outdoor cell key, find_places).')
+    with srv._lock:
+        got = planpic.picture(srv, place, x, y, radius, size, below)
+    return planpic.as_image(got)
+
+
+def x_check_placed(agent, place=None, x=None, y=None, radius=None):
+    """Things the plugin placed or moved outside that float over the ground or are buried in it, by their bounds:
+    the same check FOLab ran dozens of times on Waikiki (a tomb door floated in the owner's screenshot, 4 Dec 2026)."""
+    import navgame
+    import planpic
+    srv = agent.srv
+    place = place or agent.cell
+    if not place:
+        raise ValueError('Give place: an outdoor cell key (find_places).')
+    out = {'floating': [], 'buried': [], 'checked': 0}
+    with srv._lock:
+        world = _world_of(agent, None) if place == agent.cell else None
+        if world is None:
+            was = agent.cell
+            agent.cell = place
+            try:
+                world = _world_of(agent, None)
+            finally:
+                agent.cell = was
+        cs = srv.GD.CELL_SIZE
+        if x is None or y is None:
+            if str(place).startswith('+C'):
+                gx, gy = (int(v) for v in str(place).split('|')[1].split(','))
+            else:
+                gx, gy = srv.GD.cell_grid(srv.GD.from_key(place))
+            x, y = (gx + 0.5) * cs, (gy + 0.5) * cs
+        radius = float(radius or cs * 1.5)
+        xs = range(int(math.floor((x - radius) / cs)), int(math.floor((x + radius) / cs)) + 1)
+        ys = range(int(math.floor((y - radius) / cs)), int(math.floor((y + radius) / cs)) + 1)
+        cells = srv.world_cells(world, [(a, b) for b in ys for a in xs], things=True)
+        lands = {(c['x'], c['y']): c['land']['h'] for c in cells if c.get('land')}
+        for c in cells:
+            for t in c.get('things') or []:
+                p = t.get('p')
+                if not p or t.get('state') == 'removed' or t.get('marker') or t.get('actor'):
+                    continue
+                if not (str(t.get('key', '')).startswith('+') or t.get('state')):
+                    continue                                # (the game's own, untouched: not the plugin's doing)
+                if math.hypot(p[0] - x, p[1] - y) > radius:
+                    continue
+                box = planpic._obnd(srv, t)
+                if not box:
+                    continue
+                sc = float(t.get('s') or 1)
+                gx_, gy_ = int(math.floor(p[0] / cs)), int(math.floor(p[1] / cs))
+                h = lands.get((gx_, gy_))
+                if h is None:
+                    continue
+                corners = planpic._corners(box, p, sc) + [(p[0], p[1])]
+                grounds = [navgame.ground_at(h, gx_ * cs, gy_ * cs, a, b, cs) if (int(math.floor(a / cs)), int(math.floor(b / cs))) == (gx_, gy_)
+                           else navgame.ground_at(lands.get((int(math.floor(a / cs)), int(math.floor(b / cs))), h),
+                                                  int(math.floor(a / cs)) * cs, int(math.floor(b / cs)) * cs, a, b, cs)
+                           for a, b in corners]
+                out['checked'] += 1
+                foot, top = p[2] + box[2] * sc, p[2] + box[5] * sc
+                low_ground = min(grounds)
+                row = {'ref': t['key'], 'what': t.get('base') or t.get('name'), 'at': [round(p[0]), round(p[1]), round(p[2])]}
+                if foot - low_ground > 24 and abs(p[3]) < 0.3 and abs(p[4]) < 0.3:
+                    row['gap'] = round(foot - low_ground)
+                    row['fix_z'] = round(p[2] - (foot - low_ground), 1)
+                    out['floating'].append(row)
+                elif top < max(grounds) - 8:
+                    row['under_by'] = round(max(grounds) - top)
+                    out['buried'].append(row)
+    out['note'] = ('By bounds, outside only: floating = its foot over the ground at every corner (fix_z sets it down '
+                   'with move_objects); buried = its top under the ground. Things on other things (a cup on a table, '
+                   'a house on a platform) count as floating here: look at plan_picture before moving them.')
+    return out
+
+
 def x_flatten_ground(agent, x, y, r, level=None, edge=0.4, world=None):
     """The ground made level round a point outside (a yard, a house's footing, a terrace), the rim blended back into
     the ground round it; things standing on the ground there go up and down with it. One Undo."""
@@ -1310,6 +1394,18 @@ TOOLS = [
      'built and how wide it is.',
      {'interior': S, 'place': S, 'x': N, 'y': N, 'facing': N, 'door': S, 'like': S, 'flatten': B, 'clear': B},
      ['interior', 'place', 'x', 'y']),
+    ('plan_picture', 'Picture from above', READ,
+     'A plan of a place seen from above as a picture (north up): outside the ground shaded by height with water blue; '
+     'things as their outlines by kind (buildings, trees, rocks, roads, furniture, containers, doors with a tick the way '
+     'they face, people as dots), what the plugin added or changed outlined in cyan. Look at it after building to check '
+     'a door faces open ground, a house isn\'t on a road, a room is furnished. Inside, things above `below` (ceilings) '
+     'are left out. place: an interior or outdoor cell key; x, y, radius: the area (outside default the cell). The '
+     'picture is also saved for the user (file).',
+     {'place': S, 'x': N, 'y': N, 'radius': N, 'size': I, 'below': N}, []),
+    ('check_placed', 'Check what was placed', READ,
+     'Outside: things the plugin placed or moved that float over the ground or are buried in it (by their bounds), with '
+     'the z that sets each down. place: an outdoor cell key; x, y, radius (default 1.5 cells round the cell).',
+     {'place': S, 'x': N, 'y': N, 'radius': N}, []),
     ('flatten_ground', 'Level the ground', WRITE,
      'Level the ground outside round a point (x, y) for a yard, a house\'s footing or a terrace: inside the radius r '
      'it becomes level (default: the height at the point), the outer edge share (0.4) blends into the ground round '
@@ -1330,5 +1426,5 @@ TOOLS = [
 NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
-          'tell_user', 'ground_at', 'flatten_ground', 'build_outside'}
+          'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'plan_picture', 'check_placed'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

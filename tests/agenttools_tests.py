@@ -282,3 +282,33 @@ def test_agent_builds_the_outside_with_its_door():
     ED.apply('empty', {k2: {'kind': 'interior', 'edid': 'AgEmpty', 'name': 'Empty'}})
     err, text = call('build_outside', interior=k2, place=cell, x=x, y=y)
     assert err and 'like' in text, text
+
+
+def test_agent_sees_a_plan_and_checks_what_floats():
+    """plan_picture (agents couldn't see what they built: a barrow's way in faced a hill until the owner's screenshot,
+    4 Dec 2026): a PNG comes back as an image beside its description, the plugin's things counted; check_placed finds a
+    thing the agent left in the air and the z that sets it down."""
+    import base64
+    import mcpserver
+    server, g, out, call, sid = _agent_setup()
+    tam = next(f for f, (_i, r) in g.forms.items() if r.tag == 'WRLD' and g.edid(f) == 'Tamriel')
+    cell = g.key(g.grid(tam)[(2, -12)])
+    err, gnd = call('ground_at', points=[[9250, -48700]], world='Tamriel')
+    z = gnd['points'][0]['ground']
+    barrel = next(g.key(f) for f, (_i, r) in g.forms.items() if r.tag == 'CONT' and g.edid(f) == 'BarrelFood01')
+    err, put = call('place_objects', place=cell, items=[{'base': barrel, 'x': 9250, 'y': -48700, 'z': z + 300}])
+    assert not err, put
+    res = mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 9, 'method': 'tools/call',
+                                    'params': {'name': 'plan_picture', 'arguments': {'place': cell, 'size': 160}}}, sid)['result']
+    assert not res['isError'], res
+    kinds = [c['type'] for c in res['content']]
+    assert kinds == ['text', 'image'], kinds
+    png = base64.b64decode(res['content'][1]['data'])
+    assert png[:8] == b'\x89PNG\r\n\x1a\n' and len(png) > 500
+    told = json.loads(res['content'][0]['text'])
+    assert told['outside'] and told['counts'] and os.path.exists(told['file']), told
+    os.remove(told['file'])
+    err, chk = call('check_placed', place=cell, x=9250, y=-48700, radius=600)
+    assert not err and chk['floating'], chk
+    f = chk['floating'][0]
+    assert f['gap'] > 250 and abs(f['fix_z'] - (z + 300 - f['gap'])) < 1, f

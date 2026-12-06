@@ -743,9 +743,12 @@ def handle(srv, msg, session):
                     said = label
             ok = True
             agent.__dict__.setdefault('fails', {}).pop(tool + ('|' + str(args.get('route')) if tool == 'skyforge_api' else ''), None)
+            img = out.pop('_image', None) if isinstance(out, dict) else None
             out = bounded(out, tool)
-            return _result(mid, {'content': [{'type': 'text', 'text': json.dumps(out, ensure_ascii=False, indent=1,
-                                                                                  default=str)}], 'isError': False})
+            content = [{'type': 'text', 'text': json.dumps(out, ensure_ascii=False, indent=1, default=str)}]
+            if img:                                     # (a picture: plan_picture)
+                content.append({'type': 'image', 'data': img, 'mimeType': 'image/png'})
+            return _result(mid, {'content': content, 'isError': False})
         except Exception as e:                          # (a refusal, a wrong argument: said to the agent, not raised)
             if isinstance(e, TypeError):
                 text = 'Wrong arguments for %s: %s. A correct call: %s' % (tool, e, example_call(tool))

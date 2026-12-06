@@ -262,6 +262,7 @@ const MENU_TIPS = {
   'Road along a line…': 'Lays the game\'s own road pieces along points you click on the ground (or a painted dirt path), turned and pitched as the game lays them, the ground bedded under them, boardwalks over shallow water. Preview first; one Undo.',
   'Export height map': 'The ground round the camera as a 16-bit picture, to edit in a paint program.',
   'Import height map…': 'Lays an edited height-map picture back on the ground, as one Undo.',
+  'New world from a picture…': 'A worldspace of your own from a greyscale height picture: its size, sea level and highest point, regions by height (painted and grown as Skyrim has them) and towns pinned on the picture. One Undo.',
   'Dress the whole world…': 'Trees, plants and rocks over every cell of a world made from a height map, by bands of height, each as a region of the game has them (your own things can stand in). Preview first; one Undo.',
   'Focus on the selection': 'The camera goes to the selected things.',
   "Drop to what's below": 'Brings the selection straight down onto what is under it.',

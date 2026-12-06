@@ -1363,3 +1363,21 @@ table.ver td.win{font-weight:600}
 .wd-row{display:flex;align-items:center;gap:8px;margin:6px 0}
 .wd-sp{flex:1}
 .wd-said ul{margin:4px 0 4px 18px;padding:0}
+/* World › New world from a picture (worldpic.js) */
+.wp-dlg .dun-side{width:340px;flex:0 0 340px;max-height:min(70vh,560px);overflow-y:auto;padding-right:4px}
+.wp-dlg .dun-row input[type=range]{flex:1;min-width:0}
+.wp-dlg .dun-row > b{font-weight:500;color:var(--muted);white-space:nowrap;min-width:44px;text-align:right}
+.wp-dlg .wp-file{overflow:hidden;text-overflow:ellipsis;flex:1;text-align:left}
+.wp-dlg .wp-cells{max-width:70px}
+.wp-dlg .wp-bad{color:var(--err,#e06c6c)}
+.wp-h{margin-top:6px;font-weight:600;display:flex;align-items:center;gap:6px}
+.wp-h i{font-style:normal;color:var(--muted);cursor:help;border:1px solid var(--line);border-radius:50%;width:16px;height:16px;line-height:14px;text-align:center;font-size:11px}
+.wp-band,.wp-town{display:flex;align-items:center;gap:5px}
+.wp-band > i{width:10px;height:10px;border-radius:2px;flex:0 0 10px}
+.wp-band select{flex:1;min-width:0}
+.wp-band input{width:54px}
+.wp-band span{color:var(--muted)}
+.wp-town b{width:16px;color:var(--muted);font-weight:500}
+.wp-town .wp-tname{flex:1;min-width:0}
+.wp-town select{width:112px}
+.wp-row{display:flex;align-items:center;justify-content:space-between;gap:8px}

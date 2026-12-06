@@ -45,6 +45,7 @@ from editgroup_tests import *      # noqa: E402,F401,F403  (the toolbar's Group:
 from newrecord_tests import *      # noqa: E402,F401,F403  (New: a record of every kind, saved and read back)
 from deleterecord_tests import *    # noqa: E402,F401,F403  (Delete a master's record: marked deleted, saved and read back)
 from havok_tests import *         # noqa: E402,F401,F403  (Havok collision from the game's meshes, for Run Havok Sim)
+from dunstyle_tests import *      # noqa: E402,F401,F403  (dungeon styles of one's own: twins, the twin check)
 from model_tests import *         # noqa: E402,F401,F403  (a record's Model: choose a mesh, import a .nif with textures)
 from coed_tests import *          # noqa: E402,F401,F403  (list entries keep their owner and health data when edited)
 from fields_tests import *        # noqa: E402,F401,F403  (the new record fields lay back byte for byte)

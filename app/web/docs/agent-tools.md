@@ -11,7 +11,7 @@ settings: when the agent is done, Skyforge asks you to save.
 **Ideas for more tools?** Something you'd want an agent to do that none of these covers, or a tool that should take
 more: [open an issue on GitHub](https://github.com/nemonesciat/skyforge/issues) or say so in the Discord's ideas channel.
 
-58 tools.
+59 tools.
 
 ## Start and look round
 
@@ -66,7 +66,7 @@ more: [open an issue on GitHub](https://github.com/nemonesciat/skyforge/issues) 
   Takes: `door` (needed, text); `place` (needed, text); `x` (needed, a number); `y` (needed, a number); `rz` (a number); `base` (text).
 - **Build a house** (`build_house`, changes): A new interior rebuilt from one of the game's own houses (size small | medium | large | huge; kind home | noble...; kit: a style, by name or a word of it: Whiterun (plains wood), Riften (wood), Windhelm (Nordic stone), Solitude (Imperial), Farmhouse, Markarth (Dwemer stone), Winterhold, Shack, Orc longhouse, Raven Rock, Skaal village; the answer lists those this load order has; seed picks another), furnished with its own things, with a navmesh; home: made a player home. Takes up to a minute the first time. Returns the place key, its entrance point and door ({key, base}: the key for link_doors). edid: the cell's editor ID (default from the name; give one with your plugin's prefix so it can't clash with a quest of the same name).
   Takes: `name` (needed, text); `kit` (text); `size` (text); `kind` (text); `seed` (a whole number); `furnish` (yes or no); `home` (yes or no); `navmesh` (yes or no); `edid` (text).
-- **Build a dungeon** (`build_dungeon`, changes): A new dungeon interior from the game's own pieces (style: a label or id from the styles returned, e.g. Nordic tomb / nordic, Imperial fort, a cave; size small | medium | large; contents furnish | empty; options: sprawl, complexity, climb, loot, danger, water). The first time Skyforge learns the game's dungeons (a minute or two), and furnishing learns the game's rooms (several minutes, once). Returns the place, its rooms, entrance point and door ({key, base}).
+- **Build a dungeon** (`build_dungeon`, changes): A new dungeon interior from the game's own pieces (style: a label or id from the styles returned, e.g. Nordic tomb / nordic, Imperial fort, a cave, or a style of your own (own:<file>: your pieces twinned to the game's, check_dungeon_style first); size small | medium | large; contents furnish | empty; options: sprawl, complexity, climb, loot, danger, water). The first time Skyforge learns the game's dungeons (a minute or two), and furnishing learns the game's rooms (several minutes, once). Returns the place, its rooms, entrance point and door ({key, base}).
   Takes: `name` (needed, text); `style` (text); `size` (text); `seed` (a whole number); `contents` (text); `options` (fields); `edid` (text).
 - **Build the outside** (`build_outside`, changes): The outside of a new interior, as the game has it: the building that stands round the front door of the game's house (or tomb, fort, cave) the interior was built from (build_house / build_dungeon / new_interior remember it; like = another game interior, by key or editor ID, to copy that one's outside instead), put with its middle at x, y in an outdoor cell (place: a key from find_places), its door facing `facing` degrees (0 north, 90 east, 180 south), the ground levelled under it (flatten), trees, rocks and plants inside it taken away (clear), and its door leading into the interior's door (door: its key; found when the interior has one free door). Use this, not door_outside, for a house or dungeon of your own. One Undo. GET /api/exterior?interior= says first what would be built and how wide it is.
   Takes: `interior` (needed, text); `place` (needed, text); `x` (needed, a number); `y` (needed, a number); `facing` (a number); `door` (text); `like` (text); `flatten` (yes or no); `clear` (yes or no).
@@ -160,3 +160,8 @@ more: [open an issue on GitHub](https://github.com/nemonesciat/skyforge/issues) 
   Takes: `route` (text); `query` (text); `source` (yes or no).
 - **Call Skyforge** (`skyforge_api`, changes): Call one of Skyforge's routes as its window does: GET with query {name: value}, POST with body {...} (the shapes skyforge_api_routes describes). Changes are the user's unsaved edits, one Undo each, marked as yours. Saving, starting the game, the user's settings and files outside the plugin are refused.
   Takes: `route` (needed, text); `method` (text); `query` (fields); `body` (fields).
+
+## More
+
+- **Check a dungeon style of your own** (`check_dungeon_style`, reads): A dungeon style of your own (a style file twinning your pieces to a game style's: Help > Making a dungeon style of your own) checked: each twin against its game piece (footprint, floor height, the openings in each side, collision) with what is off and where; names not found; how many of the game style's sections the twins make whole; and coverage.next, the game pieces whose twins would make the most more whole. piece: only that game piece's (or your piece's) twin. Build with it: build_dungeon with its style.
+  Takes: `style` (needed, text); `piece` (text).

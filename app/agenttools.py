@@ -983,6 +983,26 @@ def _wait(route, ready, what, limit=600):
         time.sleep(1.5)
 
 
+def x_check_dungeon_style(agent, style, piece=None):
+    st = _http('GET', '/api/dungeon')
+    if st.get('state') != 'ready':
+        _http('POST', '/api/dungeon/learn', body={})
+        st = _wait('/api/dungeon', lambda s: s.get('state') == 'ready', 'Learning the game\'s dungeons', limit=900)
+    own = [k for k in st.get('kits') or [] if k.get('own')]
+    if not own:
+        raise ValueError('No dungeon style of your own is there: a style file goes in Data\\Skyforge\\DungeonStyles\\ '
+                         '(or dungeon-styles in Skyforge\'s home folder). Help > Making a dungeon style of your own.')
+    q = {'style': _style(own, style, 'dungeon style of your own')}
+    if piece:
+        q['piece'] = piece
+    got = _http('GET', '/api/dungeon/style_check', query=q)
+    for t in got.get('twins') or ():
+        m = t.pop('measured', None) or {}
+        if not t['ok']:
+            t['openings'] = m.get('openings')
+    return got
+
+
 def x_build_house(agent, name, kit=None, size='medium', kind='home', seed=0, furnish=True, home=False, navmesh=True,
                   edid=None):
     st = _http('GET', '/api/house')
@@ -1781,11 +1801,19 @@ TOOLS = [
      {'name': S, 'kit': S, 'size': S, 'kind': S, 'seed': I, 'furnish': B, 'home': B, 'navmesh': B, 'edid': S}, ['name']),
     ('build_dungeon', 'Build a dungeon', WRITE,
      'A new dungeon interior from the game\'s own pieces (style: a label or id from the styles returned, e.g. Nordic '
-     'tomb / nordic, Imperial fort, a cave; size small | medium | large; contents furnish | empty; options: sprawl, '
+     'tomb / nordic, Imperial fort, a cave, or a style of your own (own:<file>: your pieces twinned to the game\'s, '
+     'check_dungeon_style first); size small | medium | large; contents furnish | empty; options: sprawl, '
      'complexity, climb, loot, danger, water). The first time Skyforge learns the game\'s dungeons (a minute or two), '
      'and furnishing learns the game\'s rooms (several minutes, once). Returns the place, its rooms, entrance point '
      'and door ({key, base}).',
      {'name': S, 'style': S, 'size': S, 'seed': I, 'contents': S, 'options': O, 'edid': S}, ['name']),
+    ('check_dungeon_style', 'Check a dungeon style of your own', READ,
+     'A dungeon style of your own (a style file twinning your pieces to a game style\'s: Help > Making a dungeon '
+     'style of your own) checked: each twin against its game piece (footprint, floor height, the openings in each '
+     'side, collision) with what is off and where; names not found; how many of the game style\'s sections the twins '
+     'make whole; and coverage.next, the game pieces whose twins would make the most more whole. piece: only that '
+     'game piece\'s (or your piece\'s) twin. Build with it: build_dungeon with its style.',
+     {'style': S, 'piece': S}, ['style']),
     ('ground_at', 'Ground height', READ,
      'The ground\'s height at points outside (unsaved ground edits counted) and the water level there: use it to set z '
      'when placing on the ground (a house\'s or door\'s z; the game sinks a house\'s foot a little into the ground). '
@@ -1955,7 +1983,7 @@ TOOLS = [
 
 NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture', 'game_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
-          'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
+          'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_dungeon_style', 'check_plugin', 'ask_user_to_save',
           'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'copy_layout', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',
           'place_map_marker', 'lay_road', 'dress_world', 'navmesh_world', 'shape_path', 'ramp_ground'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

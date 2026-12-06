@@ -25,6 +25,7 @@
   Undo and opens it at the entrance, and **Make another dungeon** tries another layout. The first time, Skyforge
   learns the game's dungeons (a minute or two). Then link the entrance door to the world with **Door to…** or
   **Lead to…**, and **Generate navmesh** (a big dungeon's navmesh is cut into several, as the game needs).
+  Your own pieces can make a style too, each twinned to a game piece: **Making a dungeon style of your own**.
 - **New town…** (Tools menu, right-click › Tools, or Ctrl+Shift+T): a settlement outside laid out as the game's own,
   a street with buildings of one kit facing it and an interior behind each, furnished. **Street › Draw it**: click
   points on the map to draw your own streets (double-click or right-click ends one; draw several for side streets),

@@ -555,7 +555,8 @@ def _result(B, st, opts, water, contents, seed):
                     continue
                 seam_seen.add(key)
                 items.append({'base': part[0], 'p': [round(v, 3) for v in pos] + [round(v, 6) for v in rot],
-                              's': part[7], 'what': 'door' if part[8] in ('door', 'e') else 'piece', 'entrance': False})
+                              's': part[7], 'what': 'door' if part[8] in ('door', 'e') else 'piece', 'entrance': False,
+                              'seam': True})
             if idx < j:
                 sk = sec['sockets'][k]
                 part = sec['parts'][sk[0]]

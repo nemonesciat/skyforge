@@ -109,7 +109,8 @@ import dungeonserve  # noqa: E402
 dungeonserve.bind(sys.modules[__name__])
 from dungeonserve import (  # noqa: E402,F401
     _DUN, _dun_files, _dun_data, dungeon_status, dungeon_learn, PROVERS, _dun_prover, DUN_OPTS, dungeon_plan,
-    dungeon_job, dungeon_make, dungeon_room_at, _known_cell)
+    dungeon_job, dungeon_make, dungeon_room_at, _known_cell, _own_files, _own, _own_data, _own_kits,
+    dungeon_style_check)
 import fileserve  # noqa: E402
 fileserve.bind(sys.modules[__name__])
 from fileserve import (  # noqa: E402,F401
@@ -2097,6 +2098,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(dungeon_status())
                 if u.path == '/api/dungeon/plan':
                     return self.send(dungeon_job())
+                if u.path == '/api/dungeon/style_check':
+                    try:
+                        with _lock:
+                            return self.send(dungeon_style_check(q['style'], q.get('piece')))
+                    except (ValueError, KeyError) as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/wip':
                     return self.send(wip_list())
                 if u.path == '/api/scatter/inside':

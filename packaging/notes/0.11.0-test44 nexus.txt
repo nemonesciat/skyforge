@@ -1,0 +1,14 @@
+[b]Skyforge 0.11.0-test44[/b]
+
+[b]Fixed[/b]
+[list]
+[*]The Render Window shows a saved face: it kept drawing the old head it had in memory.
+[*]No more "mmap closed or invalid" errors around a Save.
+[*]Error messages close by themselves after about 12 seconds.
+[/list]
+
+[b]New[/b]
+[list]
+[*]Face sculpting works on its own until you Apply it, with its own Undo and Redo in the Face window. Closing the window asks; Save applies it first.
+[*]File › Show backups folder.
+[/list]

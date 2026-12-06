@@ -1496,7 +1496,8 @@ class Writer:
         flow = self._write_flow_scripts()
         return {'flow_scripts': flow, 'path': self.path, 'backup': backup, 'masters': self.masters, 'new': len(self.made),
                 'changed': len(self.changed), 'warnings': self.warnings, 'seq': seq, 'voices': voices,
-                'facegen': faces, 'strings': strings_got, 'sounds': sounds, 'merged': merged}
+                'facegen': faces, 'faces': list(getattr(self, 'faces_made', [])), 'strings': strings_got,
+                'sounds': sounds, 'merged': merged}
 
     def _write_flow_scripts(self):
         """Skyforge's quest-flow scripts (flowscripts.py), copied into Scripts beside the plugin when a record of these
@@ -1600,6 +1601,7 @@ class Writer:
         import facegen
         import nifwrite
         self.facegen_files = []                         # [(path, its old copy or None)]
+        self.faces_made = []                            # [the character's key]: the page draws their heads anew
         targets = self._facegen_targets()
         if not targets:
             return 0
@@ -1654,6 +1656,10 @@ class Writer:
                     made.add(p.lower())
             if not self.facegen_play:
                 facegen.keep_sculpt(rels[0], sculpt if report.get('sculpt') in (None, 'ok') else None)
+            try:
+                self.faces_made.append(self.gd.key(g))
+            except (KeyError, ValueError, IndexError):
+                pass                                    # (a character new in this Save: drawn fresh anyway)
             n_written += 1
         if not self.facegen_play and self.facegen_files:
             os.makedirs(os.path.dirname(made_list), exist_ok=True)

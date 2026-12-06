@@ -287,8 +287,9 @@ def test_face_sculpt_survives_the_next_save():
     try:
         srv.ED = edits.Edits()
         faceserve.sculpt_set({'key': LYDIA, 'sculpt': sc})
-        espwrite.Writer(g, srv.ED, 'Sculpted.esp', out).write()
+        res = espwrite.Writer(g, srv.ED, 'Sculpted.esp', out).write()
         assert seen[-1] == sc
+        assert res['faces'] == [LYDIA], res['faces']     # (the page draws her head anew from these)
         rel = facegen.FACEGEOM % ('Skyrim.esm', 0x0A2C8E)
         assert facegen.kept_sculpt(rel) == sc
         # (a new session: nothing of the sculpt in the edits; only her weight changes)

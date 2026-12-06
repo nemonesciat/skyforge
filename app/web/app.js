@@ -1010,6 +1010,7 @@ async function save(){
     if (r.error){ fail('Not saved: ' + r.error); return; }
     S.lastSave = r;
     if (typeof groupsRemap === 'function') groupsRemap(was, r.active, r.things || {});
+    forgetFaces(r.faces);
     toast('Saved ' + r.active + ': ' + r.changed + ' changed, ' + r.new + ' new' + (r.facegen ? ', ' + r.facegen + (r.facegen === 1 ? ' face' : ' faces') + ' made' : '') +
       (r.backup ? '. The previous copy is in backups' : '') +
       (r.mo2 ? `. In MO2 it's the mod "${r.mo2.mod}", switched on in ${r.mo2.profile}` : ''), 'ok', r.mo2 ? 9000 : 4000);
@@ -1061,6 +1062,18 @@ function activeHtml(s){
       (s.folders ? 'Not saved yet: Save writes it ' + saveGoes() : s.mo2 ? 'Not saved yet: Save makes it a mod of its own in MO2' : 'Not in Data yet: Save writes it there') + '">new</em>'
     : 'Active file: <b>none</b>';
 }
+// (Save made these characters' heads anew: their FaceGen files keep the same paths, so the Render Window drew the old
+// heads it had in memory until a Refresh: the owner, 5 Dec 2026, "it clearly didn't save his face". Forgotten here,
+// with a new token on mesh and texture requests, so they're drawn from the new files when the place opens again.)
+function forgetFaces(keys){
+  if (!keys || !keys.length || typeof W === 'undefined') return;
+  W.fresh = Date.now().toString(36);
+  for (const k of Object.keys(W.models || {})) if (/facegendata/i.test(k)) delete W.models[k];
+  for (const k of Object.keys(W.tex || {})) if (/facegendata/i.test(k)) delete W.tex[k];
+  if (typeof ACTOR_Q !== 'undefined')
+    for (const q of Object.keys(ACTOR_Q))
+      if (keys.some(key => q === key || q.split('@')[0] === key || ACTOR_LOOKS[q] === key)) delete ACTOR_Q[q];
+}
 async function saveAs(){
   const base = (S.state.active || 'MyMod.esp').replace(/(\.es[pl])$/i, ' copy$1');
   const name = await askText('Save As', 'New plugin name', base, S.state.active ? S.state.active + ' stays as it was; the new file has it and your edits, and becomes the active file.' : 'End it in .esl for a light plugin.');
@@ -1071,6 +1084,7 @@ async function saveAs(){
     if (r.error){ fail('Not saved: ' + r.error); return; }
     S.lastSave = r;
     if (typeof groupsRemap === 'function') groupsRemap(was, r.active, r.things || {});
+    forgetFaces(r.faces);
     const n = (r.scripts_copied || []).length;
     toast('Saved as ' + r.active + (n ? ` (${n} script file${n === 1 ? '' : 's'} copied beside it)` : '') +
       (r.mo2 ? `. In MO2 it's the mod "${r.mo2.mod}", switched on in ${r.mo2.profile}` : ''), 'ok', r.mo2 ? 9000 : 4000);

@@ -1,0 +1,17 @@
+[b]Skyforge 1.0.1[/b]
+
+[b]New[/b]
+[list]
+[*][b]Dress it:[/b] right-click a table, shelf, counter or dresser (Alt+D) and it gets a whole set of things the game put on the same model, each where it lay. Dress again for another. The Havok sim settles anything that would move, in the same Undo: nothing springs in the game.
+[*][b]Decal brush[/b] (Shift+B): paint blood, scorch marks, glow, painted symbols and shadowmarks onto walls, floors and the ground. Placed decals now show in the Render Window.
+[*][b]Root Builder:[/b] Play through an MO2 profile brings each mod's Root folder (ENB, SKSE as a mod, Engine Fixes).
+[*][b]Coding agents:[/b] dress a table, place a building outside for a new interior's door, see a place from above, check what was placed; a guide to making a whole mod.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Heads at the feet for characters from some mods (Rigmor of Bruma).
+[*]Black trees, rocks and rugs on graphics drivers without compressed-texture support (Linux and others).
+[*]Moss, dirt and wear overlays drawn as in the game.
+[*]Compiling scripts with Skyforge started from MO2: the "proxy error" is explained, with the way round it.
+[/list]

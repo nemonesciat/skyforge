@@ -224,7 +224,7 @@ def _http(method, route, query=None, body=None, timeout=900):
 # (a route that has a tool of its own: the tool knows the arguments; run 5 went round /api/room and /api/furnish for 20
 # steps, 5 Dec 2026, with furnish_room right there)
 ROUTE_TOOLS = {'/api/furnish': 'furnish_room', '/api/house': 'build_house', '/api/house/plan': 'build_house',
-               '/api/dungeon': 'build_dungeon', '/api/dungeon/plan': 'build_dungeon', '/api/doors/pair': 'door_outside',
+               '/api/dungeon': 'build_dungeon', '/api/dungeon/plan': 'build_dungeon', '/api/doors/pair': 'door_outside', '/api/exterior': 'build_outside',
                '/api/doors/link': 'link_doors', '/api/place': 'place_objects', '/api/edit': 'move_objects',
                '/api/newplace': 'new_interior', '/api/navmesh/generate': 'generate_navmesh', '/api/record/edit': 'edit_record',
                '/api/flow': 'set_quest_flow', '/api/voice': 'voice_line', '/api/model/import': 'import_model',
@@ -1070,6 +1070,23 @@ def x_door_outside(agent, door, place, x, y, rz=None, base=None):
     return out
 
 
+def x_build_outside(agent, interior, place, x, y, facing=180, door=None, like=None, flatten=True, clear=True):
+    """The outside of a new interior: the game's own building round the door of the house (or tomb, fort, cave) the
+    interior was built from, put at (x, y) with its door facing `facing`, the ground levelled under it and its door
+    leading in. Five local-model runs put such doors alone in fields or inside other houses (5 Dec 2026)."""
+    import exteriorserve
+    srv = agent.srv
+    got = exteriorserve.place({'interior': interior, 'place': place, 'x': x, 'y': y, 'facing': facing,
+                               'door': door, 'from': like, 'flatten': flatten, 'clear': clear})
+    got.pop('edits', None)
+    agent.shown = [got['door']] + list(got.get('pieces') or [])
+    agent.cell = place
+    got['pieces'] = len(got.get('pieces') or [])
+    if srv is not None and hasattr(srv, 'keep_recovery'):
+        srv.keep_recovery()
+    return got
+
+
 def x_flatten_ground(agent, x, y, r, level=None, edge=0.4, world=None):
     """The ground made level round a point outside (a yard, a house's footing, a terrace), the rim blended back into
     the ground round it; things standing on the ground there go up and down with it. One Undo."""
@@ -1282,6 +1299,17 @@ TOOLS = [
      'with no rz the door turns its back to the nearest wall; the answer says how far that wall is, and when no '
      'building is near it lists the nearest buildings\' walls to move it to. Returns the new door\'s key.',
      {'door': S, 'place': S, 'x': N, 'y': N, 'rz': N, 'base': S}, ['door', 'place', 'x', 'y']),
+    ('build_outside', 'Build the outside', WRITE,
+     'The outside of a new interior, as the game has it: the building that stands round the front door of the game\'s '
+     'house (or tomb, fort, cave) the interior was built from (build_house / build_dungeon / new_interior remember it; '
+     'like = another game interior, by key or editor ID, to copy that one\'s outside instead), put with its middle at '
+     'x, y in an outdoor cell (place: a key from find_places), its door facing `facing` degrees (0 north, 90 east, 180 '
+     'south), the ground levelled under it (flatten), trees, rocks and plants inside it taken away (clear), and its door '
+     'leading into the interior\'s door (door: its key; found when the interior has one free door). Use this, not '
+     'door_outside, for a house or dungeon of your own. One Undo. GET /api/exterior?interior= says first what would be '
+     'built and how wide it is.',
+     {'interior': S, 'place': S, 'x': N, 'y': N, 'facing': N, 'door': S, 'like': S, 'flatten': B, 'clear': B},
+     ['interior', 'place', 'x', 'y']),
     ('flatten_ground', 'Level the ground', WRITE,
      'Level the ground outside round a point (x, y) for a yard, a house\'s footing or a terrace: inside the radius r '
      'it becomes level (default: the height at the point), the outer edge share (0.4) blends into the ground round '
@@ -1302,5 +1330,5 @@ TOOLS = [
 NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
-          'tell_user', 'ground_at', 'flatten_ground'}
+          'tell_user', 'ground_at', 'flatten_ground', 'build_outside'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

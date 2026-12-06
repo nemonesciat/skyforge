@@ -40,8 +40,9 @@ Records: search_records and get_record to find and read (record keys look like '
 copies an existing one under a new editor ID (prefix it with something short of the plugin's own); edit_record \
 changes fields by the paths get_record shows. A new record's key starts with '+R' until the user saves.
 
-Doors: link_doors makes two placed doors lead to each other; door_outside gives an interior's door a matching door \
-outside, on the ground at a spot you choose (best against a building's wall). new_interior makes an EMPTY interior (no walls): for a \
+Doors: link_doors makes two placed doors lead to each other. A house or dungeon of your own gets its outside with \
+build_outside: the game's own building for it, put where you choose, ground levelled, door linked (door_outside only \
+puts a lone door against a wall that's already there). new_interior makes an EMPTY interior (no walls): for a \
 house use build_house, for a cave or tomb build_dungeon, then furnish_room (dress_thing dresses one table or shelf). \
 generate_navmesh makes a navmesh for a place of the plugin's own (outside: the 3 x 3 cells round a cell).
 

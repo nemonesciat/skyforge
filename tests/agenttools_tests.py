@@ -231,3 +231,54 @@ def test_agent_routes_say_what_they_need_and_when_to_stop():
         assert 'key' in need, need
     finally:
         httpd.shutdown()
+
+
+def test_agent_builds_the_outside_with_its_door():
+    """build_outside (the owner, 5 Dec 2026: a new interior's door belongs on a NEW building the agent places, after five
+    local-model runs put it alone in a field, sideways by a house or inside one): the game's own outside of the house
+    the interior was built from, rigid, turned to face where asked, standing at the game's height over the levelled
+    ground, its door leading in and back, one Undo."""
+    import math
+    import exteriorserve
+    server, g, out, call, sid = _agent_setup()
+    src = exteriorserve._game_cell('RiverwoodSvensHouse')
+    inside_ref, out_ref, ocell = exteriorserve._door_out(src)
+    ibase = next(r['base'] for r in g.refs(src) if r['ref'] == inside_ref)
+    ED = server.ED
+    key = ED.new_place_key()
+    idoor = ED.new_key()
+    ED.apply('house', {key: {'kind': 'interior', 'edid': 'AgSvenCopy', 'name': 'Copy', 'like': g.key(src),
+                             'house': {'from': g.key(src)}},
+                       idoor: {'base': g.key(ibase), 'cell': key, 'p': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 's': 1.0}})
+    seen = exteriorserve.info({'interior': key})
+    assert seen['building'] == 'Farmhouse06' and seen['pieces'] >= 3, seen
+    tam = next(f for f, (_i, r) in g.forms.items() if r.tag == 'WRLD' and g.edid(f) == 'Tamriel')
+    cell = g.key(g.grid(tam)[(2, -12)])
+    x, y = 9250.0, -48700.0          # (a hillside by Riverwood, off the road)
+    steps = len(ED.undo)
+    err, got = call('build_outside', interior=key, place=cell, x=x, y=y, facing=90)
+    assert not err, got
+    assert len(ED.undo) == steps + 1, [u[0] for u in ED.undo[-3:]]
+    door = got['door']
+    assert got['building'] == 'Farmhouse06' and got['linked_to'] == idoor and got['pieces'] == seen['pieces'] - 1, got
+    assert ED.new[door]['tel']['door'] == idoor and ED.new[idoor]['tel']['door'] == door
+    d = ED.new[door]['p']
+    o = exteriorserve.outside_of(src)
+    facing = (d[5] + o['front']) % (2 * math.pi)
+    assert abs(facing - math.pi / 2) < 1e-3, math.degrees(facing)
+    err, gnd = call('ground_at', points=[[d[0], d[1]]], world='Tamriel')
+    assert abs(d[2] - (gnd['points'][0]['ground'] + o['sill'])) < 3, (d, gnd, o['sill'])
+    # (the pieces stand round the door as the game's stand round its own)
+    mine = [ED.new[k] for k in ED.new if ED.new[k].get('base') and g.edid(g.from_key(ED.new[k]['base'])) == 'Farmhouse06'
+            and ED.new[k].get('cell') != key]
+    assert len(mine) == 1
+    want = next(p for p in o['pieces'] if g.edid(g.from_key(p[0])) == 'Farmhouse06')
+    assert abs(math.hypot(mine[0]['p'][0] - d[0], mine[0]['p'][1] - d[1]) - math.hypot(want[1], want[2])) < 1
+    assert abs((mine[0]['p'][2] - d[2]) - want[3]) < 1
+    err, back = call('undo_last_change')
+    assert not err and door not in ED.new and not ED.new[idoor].get('tel'), back
+    # (an interior not made from a game one says what to give)
+    k2 = ED.new_place_key()
+    ED.apply('empty', {k2: {'kind': 'interior', 'edid': 'AgEmpty', 'name': 'Empty'}})
+    err, text = call('build_outside', interior=k2, place=cell, x=x, y=y)
+    assert err and 'like' in text, text

@@ -279,6 +279,38 @@ def _driest(dst, offs, x, y, near, above):
     return best[1], best[2]
 
 
+def _distance_to(placed, pad, reach):
+    """dist(x, y): how far the point is from the nearest piece's outline grown by pad (0 inside), at most reach.
+    The ground is shaped as the game's only there: between the buildings and along roads through the town the land
+    stays as it was (a whole circle of Morthal's ground, bluffs and all, had put a wall in Helstrom's road)."""
+    import exteriorserve
+    grid = {}
+    G = 1024.0
+    for p, px, py, _pz, ang in placed:
+        box = exteriorserve._obnd(p['ref']['base'])
+        if not box or p['type'] not in ('STAT', 'SCOL', 'FURN', 'CONT', 'DOOR', 'MSTT'):
+            continue
+        s = p['ref']['scale'] or 1.0
+        x1, y1, x2, y2 = box[0] * s - pad, box[1] * s - pad, box[3] * s + pad, box[4] * s + pad
+        r = math.hypot(max(-x1, x2), max(-y1, y2)) + reach
+        item = (px, py, ang[2], x1, y1, x2, y2)
+        for gx in range(int(math.floor((px - r) / G)), int(math.floor((px + r) / G)) + 1):
+            for gy in range(int(math.floor((py - r) / G)), int(math.floor((py + r) / G)) + 1):
+                grid.setdefault((gx, gy), []).append(item)
+
+    def dist(x, y):
+        best = reach
+        for px, py, rz, x1, y1, x2, y2 in grid.get((int(math.floor(x / G)), int(math.floor(y / G))), ()):
+            lx, ly = _local(x - px, y - py, rz)
+            d = math.hypot(max(x1 - lx, 0.0, lx - x2), max(y1 - ly, 0.0, ly - y2))
+            if d < best:
+                best = d
+                if d == 0:
+                    break
+        return best
+    return dist
+
+
 def _footprints(placed, pad):
     """in(x, y): does the point stand within pad of a placed piece's outline (its bounds, turned)?"""
     import exteriorserve
@@ -356,6 +388,7 @@ def copy(body):
         moves = []
         if ground_mode in ('copy', 'flatten'):
             outer = radius + edge
+            under = None if body.get('shape') == 'all' else _distance_to(placed, float(body.get('pad', 300)), edge)
             land = []
             for ax in range(int(math.floor((x - outer) / size)), int(math.floor((x + outer) / size)) + 1):
                 for ay in range(int(math.floor((y - outer) / size)), int(math.floor((y + outer) / size)) + 1):
@@ -379,7 +412,13 @@ def copy(body):
                                     want = level if g is None else g + dz
                                 else:
                                     want = level
-                                t = 1.0 if d <= radius else 1 - (d - radius) / edge
+                                if under is not None:       # (only under and round the pieces)
+                                    du = under(px, py)
+                                    if du >= edge:
+                                        continue
+                                    t = 1 - du / edge
+                                else:
+                                    t = 1.0 if d <= radius else 1 - (d - radius) / edge
                                 t = t * t * (3 - 2 * t)
                                 v = old[rr * 33 + kk] + (want - old[rr * 33 + kk]) * t
                                 if abs(v - h[rr * 33 + kk]) > 0.01:

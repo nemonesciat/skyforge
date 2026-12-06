@@ -320,7 +320,23 @@ def test_agent_copies_a_game_place_layout():
     gp = layoutserve._Ground(g.key(plan['world'])).at(one['ref']['pos'][0], one['ref']['pos'][1])
     assert abs(here.at(*want) - (gp + dz)) < 12, (here.at(*want), gp + dz)
     assert all(mine[k].get('props', {}).get('lock', {}).get('level') == 255 for k in got.get('doors') or [])
+    # (only under and round the pieces: ground well away from every piece, inside the town's circle, is untouched)
+    dist = layoutserve._distance_to([(p, st['p'][0], st['p'][1], st['p'][2], st['p'][3:6]) for p, st in
+                                     zip(plan['pieces'], [mine[k] for k in list(mine)])], 300.0, 99999.0)
+    free = None
+    for i in range(-40, 41, 4):
+        for j in range(-40, 41, 4):
+            px, py = x + i * 100, y + j * 100
+            if dist(px, py) > 900 and math.hypot(i * 100, j * 100) < got['radius']:
+                free = (px, py)
+                break
+        if free:
+            break
+    assert free, 'no open ground inside the copy to check'
+    tam_key = g.key(next(f for f, (_i, r) in g.forms.items() if r.tag == 'WRLD' and g.edid(f) == 'Tamriel'))
+    with_copy = layoutserve._Ground(tam_key).at(*free)
     err, back = call('undo_last_change')
+    assert abs(layoutserve._Ground(tam_key).at(*free) - with_copy) < 0.01, (free, with_copy)
     assert not err and not any(k in ED.new for k in mine)
     err, text = call('copy_layout', x=0, y=0, from_place='NoSuchPlaceAnywhere', preview=True)
     assert err and 'location' in text, text

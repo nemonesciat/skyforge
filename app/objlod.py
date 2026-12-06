@@ -478,7 +478,8 @@ def make_tile(game, level, tile, old, new, read_model, euler, cache=None):
             if m.startswith(AUTO):
                 lv, full = m[len(AUTO):].split(':', 1)
                 b = read_model(mesh_path(full))
-                cache[m] = (auto_parts(b, int(lv)) or None) if b else None
+                # (nothing left at a far level (a thin snag folds away on a coarse grid) isn't a missing model)
+                cache[m] = auto_parts(b, int(lv)) if b else None
             else:
                 b = read_model(mesh_path(m))
                 cache[m] = parts(b) if b else None

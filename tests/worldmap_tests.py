@@ -400,3 +400,38 @@ def test_auto_parts_coarser_by_level():
         n[lv] = sum(len(pt['tris']) // 3 for pt in ps)
         assert all(pt['textures'][0].lower().startswith('textures\\') and pt['textures'][1].endswith('_n.dds') for pt in ps)
     assert n[4] > n[8] > n[16] > 0 and n[4] < 2000, n
+
+
+def test_tree_slots_from_mo2_profiles():
+    """Skyforge reading Data (or extra folders) while the plugin is on only in an MO2 profile: its distant trees are
+    numbered as that profile loads it (official files and the profile's others first); two profiles that number it
+    differently leave it unnumbered (off), as before."""
+    import loadorder
+    import lodserve
+    import mo2
+
+    def row(name, master=False, light=False, on=True):
+        return {'name': name, 'on': on, 'master': master, 'light': light}
+    profiles = {'A': [row('Skyrim.esm', True), row('cc1.esm', True), row('cc2.esl', True, True), row('Data.esm', True, True),
+                      row('Mine.esp')],
+                'B': [row('Skyrim.esm', True), row('Mine.esp', on=False)],
+                'C': [row('Skyrim.esm', True), row('cc1.esm', True), row('Other.esp'), row('Mine.esp')]}
+    kept = _Kept((mo2, 'choices'), (mo2, 'open_loadout'), (loadorder, 'read'))
+
+    class Srv:
+        LOADOUT = None
+        ACTIVE = 'Mine.esp'
+
+        class GD:
+            data_dir = 'unused'
+    try:
+        use = ['A', 'B']
+        mo2.choices = lambda: [{'folder': 'x', 'profile': p, 'title': 'MO2 › ' + p} for p in use]
+        mo2.open_loadout = lambda folder, profile: profile
+        loadorder.read = lambda data_dir=None, active=None, lo=None: {'plugins': profiles[lo] if lo else [row('Skyrim.esm', True)]}
+        got = lodserve._slots(Srv)
+        assert got['mine.esp'] == ('full', 2) and got['data.esm'] == ('light', 1) and got[''] == 'MO2 › A', got
+        use = ['A', 'C']                    # (slot 2 in A, 3 in C: the game's numbering isn't known)
+        assert 'mine.esp' not in lodserve._slots(Srv)
+    finally:
+        kept.back()

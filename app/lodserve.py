@@ -364,6 +364,7 @@ def own_tree_plan(srv, world, sw):
     gd = srv.GD
     types = treelod.game_index(gd, TREE_ATLAS_FROM)[0]
     slots = _slots(srv)
+    via = slots.pop('', None)
     full, unsaved, small, off = {}, 0, 0, False
     seen = {}
     for fid, base, p_, sc in _own_refs(srv, gd.key(world), world):
@@ -391,7 +392,7 @@ def own_tree_plan(srv, world, sw):
     index.update({('m', b): n_tam + j for j, b in enumerate(made)})
     full = {t: sorted(((index[k], v) for k, v in g.items()), key=lambda kv: kv[0]) for t, g in full.items()}
     return {'changes': {}, 'full': full, 'unsaved': unsaved, 'nobillboard': 0, 'small': small, 'off': off,
-            'made': [gd.key(b) for b in made], 'tamriel': bool(tam)}
+            'made': [gd.key(b) for b in made], 'tamriel': bool(tam), 'via': via}
 
 
 def own_tree_files(gd, p):
@@ -446,8 +447,21 @@ def _slots(srv):
         rows = loadorder.read(srv.GD.data_dir, srv.ACTIVE, lo).get('plugins', [])
     except Exception:
         return {}
+    out = _numbered(loadorder.loads_as(rows))
+    act = (srv.ACTIVE or '').lower()
+    if act and act not in out and (lo is None or getattr(lo, 'kind', '') == 'folders'):
+        # (Skyforge reading Data or extra folders while the game is started from an MO2 profile: Black Marsh, 6 Dec
+        # 2026, BlackMarsh.esp is on only in the profile "Black Marsh", where the Creation Club's 74 files put it at
+        # slot 15. The profiles that have the plugin on, if they all number it alike, say how the game will)
+        got = _slots_mo2(srv.GD.data_dir, srv.ACTIVE)
+        if got:
+            out = got
+    return out
+
+
+def _numbered(rows):
     out, full, light = {}, 0, 0
-    for r in loadorder.loads_as(rows):
+    for r in rows:
         if r.get('light'):
             out[r['name'].lower()] = ('light', light)
             light += 1
@@ -455,6 +469,34 @@ def _slots(srv):
             out[r['name'].lower()] = ('full', full)
             full += 1
     return out
+
+
+def _slots_mo2(data_dir, active):
+    """The numbering of the MO2 profiles that have `active` on, when they agree on its slot (with '' = the profiles'
+    names, for the note), else None."""
+    import loadorder
+    import mo2
+    act = active.lower()
+    found, names = None, []
+    try:
+        choices = mo2.choices()
+    except Exception:
+        return None
+    for c in choices:
+        try:
+            lo = mo2.open_loadout(c['folder'], c['profile'])
+            got = _numbered(loadorder.loads_as(loadorder.read(data_dir, active, lo).get('plugins', [])))
+        except Exception:
+            continue
+        if act not in got:
+            continue
+        if found is not None and found[act] != got[act]:
+            return None
+        found = found or got
+        names.append(c.get('title') or c['profile'])
+    if found is None:
+        return None
+    return dict(found, **{'': ', '.join(names)})
 
 
 def _touched(srv, world):
@@ -642,6 +684,9 @@ def summary(p):
     if tr.get('nobillboard'):
         notes.append('%d tree%s of a kind the game has no far-off picture for stay out of the distant trees.' % (
             tr['nobillboard'], '' if tr['nobillboard'] == 1 else 's'))
+    if tr.get('via') and full:
+        notes.append('Numbered as the game will load your plugin from MO2\'s %s (it isn\'t on in the load order '
+                     'Skyforge reads).' % tr['via'])
     if tr.get('made'):
         notes.append('%d kind%s of tree with no far-off picture in the game get one drawn from their own model.' % (
             len(tr['made']), '' if len(tr['made']) == 1 else 's'))

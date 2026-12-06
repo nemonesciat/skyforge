@@ -5528,9 +5528,19 @@ def test_sound_import():
         assert struct.unpack('<I', soun[1]['SDSC'])[0] & 0xFFFFFF == sndr[0] & 0xFFFFFF
         assert tes4.zstr(must[1]['ANAM']) == 'Data\\' + music['file']
         assert tes4.zstr(sndr[1]['EDID']) == 'My_Bell' and tes4.zstr(soun[1]['EDID']) == 'My_BellMarker'
+        # (save again with nothing new, as the next session would: the sound files stay exactly as they were; the
+        # save-twice sweep, 5 Dec 2026)
+        before = {rel: open(os.path.join(out, *rel.split('\\')), 'rb').read() for rel in (got['file'], music['file'])}
+        w2 = espwrite.Writer(g2, edits.Edits(), 'SoundTest.esp', out)
+        w2.build()
+        g2.plugins[mine].close()
+        w2.finish()
+        for rel, b in before.items():
+            assert open(os.path.join(out, *rel.split('\\')), 'rb').read() == b, rel + ' changed on the second Save'
     finally:
         for x in g2.plugins:
-            x.close()
+            if not x.mm.closed:
+                x.close()
     # Get ready to share: both files in the plugin's archive, stored as they are (the game plays no compressed sound)
     rel_dir = os.path.join(out, 'rel')
     packed = release.pack(out, 'SoundTest.esp', out_dir=rel_dir)

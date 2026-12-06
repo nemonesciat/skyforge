@@ -105,7 +105,8 @@ Everything else is the same as for any agent: it works in your unsaved edits, an
 
 - **Places**: find and open places, look at what's in them, place, move and delete things, link doors, new
   interiors, houses rebuilt from the game's own, dungeons from the game's own pieces, furnishing, navmesh; the
-  ground's height at any point outside, and level ground for a yard or a house (it warns when a road moves).
+  ground's height at any point outside, and level ground for a yard or a house (it warns when a road moves). A house
+  or dungeon of its own gets its outside too: the game's own building for it, put where it chooses, its door leading in.
 - **Records**: find, read, copy and change any record Skyforge edits in plain fields (weapons, armour, characters,
   races, spells, packages…).
 - **Quests**: the quest flow (talk, give, pick up, kill, read, use; journal entries, objectives, dialogue trees with
@@ -116,7 +117,25 @@ Everything else is the same as for any agent: it works in your unsaved edits, an
 - **Your own assets**: a .nif model, a .png or .dds texture, a game mesh copied with pictures of its own, sounds.
 - **Everything else in the window**: the agent can list every route Skyforge's window uses (ground, land shapes,
   water flow, companions, merchants, scenes, changes over time…) with what each takes, and call it.
-- **Checking**: Skyforge's checks over the plugin, then it asks you to save.
+- **Seeing and checking**: a plan of any place from above as a picture (an agent that reads images looks at what it
+  built; the picture is kept in Skyforge's `pictures` folder for you too), things it left floating or buried outside,
+  Skyforge's checks over the plugin; then it asks you to save.
+
+## Making a whole mod: work the way it worked before
+
+Skyforge's agent tools come from a mod built mostly by an agent (a whole island city, its people, quests and own
+assets, in Skyforge's sister editor for New Vegas). What made that work:
+
+1. **Agree the plan in words first, and keep it in a file.** Ask the agent to write the plan (places, people, quests,
+   what you get) and to build only what's in it; where it's silent, it asks you, with its pick first. Keep your answers
+   in a decisions file as you give them.
+2. **Pictures before and after.** Ask for a plan picture of a place before it's furnished or a town before it's built,
+   and again after; choose from pictures, not descriptions.
+3. **One part at a time, one Undo each.** A house, a tomb, a quest, a road: each its own step you can take back.
+4. **Check after every part.** Plan picture, floating things, the plugin's checks; then look in the window yourself.
+5. **Keep your own reports.** What you see wrong in the game, in your words, in a file the agent reads before the next
+   session; an item is done when you've seen it fixed in the game, not when a check passes.
+6. **Save points.** Quest steps that name things placed since the last Save need a Save first: the agent asks.
 
 ## What it can't do
 

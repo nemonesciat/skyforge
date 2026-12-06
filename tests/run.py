@@ -48,6 +48,7 @@ from model_tests import *         # noqa: E402,F401,F403  (a record's Model: cho
 from coed_tests import *          # noqa: E402,F401,F403  (list entries keep their owner and health data when edited)
 from fields_tests import *        # noqa: E402,F401,F403  (the new record fields lay back byte for byte)
 from mesh_reply_tests import *     # noqa: E402,F401,F403  (mesh replies always valid JSON: no NaN in them)
+from decal_tests import *          # noqa: E402,F401,F403  (decals drawn, the Decal brush, saved as the game's)
 from quietpc import quiet_pc       # noqa: E402  (what's running on this PC faked: MO2, Skyrim, Steam)
 from flow_tests import *           # noqa: E402,F401,F403  (the quest flow: steps to the CK's records, shipped scripts)
 from changes_tests import *        # noqa: E402,F401,F403  (Changes over time)

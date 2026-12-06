@@ -1,0 +1,64 @@
+"""Decals and the Decal brush (6 Dec 2026, a tester's idea; decalserve.py, web/decals.js). Imported by tests/run.py."""
+import math
+import os
+import struct
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
+
+
+def _game():
+    main = sys.modules.get('__main__')
+    if not hasattr(main, 'game'):
+        import run as main
+    return main.game()
+
+
+def test_decal_brush():
+    """The game's decals (TXST with DODT) are listed with their size and texture, a decal sheet (2 x 2) said; placing
+    one works like any thing (one Undo), it is drawn (its picture, not a hidden marker) and the game's own placed
+    decals are drawn too; Save writes it as a plain REFR of the Texture Set, turned as placed, as the game's are."""
+    import edits
+    import espwrite
+    import gamedata
+    import server
+    g = _game()
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    rows = server.decals()['decals']
+    by = {r['edid']: r for r in rows}
+    blood, mark = by['DecalBloodSprayGround'], by['ShadowMarkLootStone01']
+    assert blood['sub'] and not mark['sub'] and mark['tex'].lower().startswith('textures\\')
+    assert (blood['wmin'], blood['wmax'], blood['hmin'], blood['hmax']) == (42.0, 64.0, 25.0, 45.0)
+    assert g.read_file(blood['tex']), blood['tex']
+    cell = next(c for c in g.interiors if g.edid(c) == 'WhiterunBreezehome')
+    ck = g.key(cell)
+    p = [10.0, 20.0, 1.5, math.pi / 2, 0.0, 0.3]
+    k = server.place({'cell': ck, 'items': [{'base': blood['key'], 'p': p, 's': 1.2}],
+                      'label': 'Decal brush: 1 decal'})['keys'][0]
+    assert server.ED.undo[-1][0] == 'Decal brush: 1 decal'
+    t = next(x for x in server.cell_things(cell) if x['key'] == k)
+    assert t['decal']['tex'] == blood['tex'] and not t.get('marker'), t
+    # (one of the game's own decals is drawn too)
+    game_dec = None
+    for c in list(g.interiors)[:2000]:
+        for r in g.refs(c):
+            if r['base'] in g.forms and g.forms[r['base']][1].tag == 'TXST':
+                game_dec = (c, r)
+                break
+        if game_dec:
+            break
+    assert game_dec, 'a game interior with a decal'
+    drawn = [x for x in server.cell_things(game_dec[0]) if x['key'] == g.key(game_dec[1]['ref'])]
+    assert drawn and drawn[0].get('decal') and not drawn[0].get('marker'), drawn
+    # (saved and read back)
+    out = tempfile.mkdtemp(prefix='skyforge-decal-')
+    espwrite.Writer(g, server.ED, 'DecalTest.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'DecalTest.esp')])
+    ai = g2.names.index('decaltest.esp')
+    refs = [r for r in g2.refs(cell) if g2.forms.get(g2.from_key(g2.key(r['ref'])), (None,))[0] == ai]
+    assert len(refs) == 1 and g2.forms[refs[0]['base']][1].tag == 'TXST' and g2.edid(refs[0]['base']) == 'DecalBloodSprayGround'
+    assert all(abs(a - b) < 1e-3 for a, b in zip(list(refs[0]['pos']) + list(refs[0]['rot']), p)), refs[0]
+    assert abs(refs[0]['scale'] - 1.2) < 1e-4
+    for pl in g2.plugins:
+        pl.close()

@@ -169,9 +169,14 @@ import ckreports  # noqa: E402
 ckreports.bind(sys.modules[__name__])
 from questserve import (  # noqa: E402,F401
     _placed, _placed_people, _where_ref, story_tree, story_quests, quest_map, scene_outline)
+import decalserve  # noqa: E402
+decalserve.bind(sys.modules[__name__])     # (decals: drawn, and the Decal brush's list)
+from decalserve import decal_of, decals  # noqa: E402,F401
 import dressserve  # noqa: E402
 dressserve.bind(sys.modules[__name__])     # (Dress it: a table, shelf or counter dressed as the game dresses it)
 from dressserve import dress_info, dress  # noqa: E402,F401
+import exteriorserve  # noqa: E402
+exteriorserve.bind(sys.modules[__name__])  # (a new interior's outside: the game's own building round its door)
 import shelfserve  # noqa: E402
 shelfserve.bind(sys.modules[__name__])     # (shelfserve.py: the shelf, View › Shelf)
 import navserve  # noqa: E402
@@ -867,7 +872,8 @@ def place(body):
     changes, keys = {}, []
     for it in body['items']:
         base = _base_fid(it['base'])       # (a new record places as the record it copies is drawn)
-        if base not in GD.forms or GD.forms[base][1].tag not in gamedata.MODEL_TYPES | ACTORS:
+        if base not in GD.forms or (GD.forms[base][1].tag not in gamedata.MODEL_TYPES | ACTORS
+                                    and not (GD.forms[base][1].tag == 'TXST' and decal_of(base))):
             raise ValueError(_not_placeable(it['base'], base))
         c = opened
         if own_w:
@@ -2027,8 +2033,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(scatter_inside(q.get('cell', '')))
                 if u.path == '/api/scatter/feet':
                     return self.send(scatter_feet([k for k in q.get('keys', '').split(',') if k]))
+                if u.path == '/api/decals':
+                    return self.send(decals())
                 if u.path == '/api/dress':
                     return self.send(dress_info(q.get('cell', ''), q.get('key', '')))
+                if u.path in exteriorserve.GET:
+                    return self.send(exteriorserve.GET[u.path](q))
                 if u.path == '/api/furnish/kinds':
                     at = [float(v) for v in q['at'].split(',')] if q.get('at') else None
                     return self.send(furnish_kinds(q.get('cell', ''), at))
@@ -2392,6 +2402,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/survey':
                     return self.send(survey_start())
+                if u.path in exteriorserve.POST:
+                    return self.send(exteriorserve.POST[u.path](body))
                 if u.path == '/api/dress':
                     try:
                         with _lock:

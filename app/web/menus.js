@@ -36,7 +36,7 @@ const MENU_PLAN = [
   ['Gameplay', ['Game settings…', null, 'Scripts', 'Compile Papyrus scripts…', null, 'Animations', 'Camera Paths', null, 'Magic…', 'Arms and armour…', null,
     'Default objects…', 'Validate forms']],
   ['Tools', ['New quest…', null, 'New dungeon…', 'New house…', 'New town…', 'Make another dungeon', 'Make another house', 'Make another town',
-    null, 'Furnish this room…', 'Furnish again', 'Dress it', 'Make it a player home…', 'Changes over time…',
+    null, 'Furnish this room…', 'Furnish again', 'Dress it', 'Decal brush', 'Make it a player home…', 'Changes over time…',
     null, 'Learn from the game', 'Learn the game’s land',
     null, 'Prefabs', 'Save as a prefab…', 'Make a static collection', 'Merge into one mesh', 'Take apart']],
   ['Help', ["What's this?", 'Keys and mouse', 'Guides', 'Welcome', 'About Skyforge']],

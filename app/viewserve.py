@@ -81,6 +81,10 @@ def thing(key, base, p, s, state='', leads=False, cell=None):
         t['fx'] = True                      # (a mesh from the game's effects: birds, smoke, sparks: an Effects thing)
     if btype in S.ACTORS:
         t['actor'] = True
+    if btype == 'TXST':
+        d = S.decal_of(base)                # (a placed decal: drawn as its picture where it projects)
+        if d:
+            t['decal'] = d
     if btype == 'LIGH':
         t['light'] = S.light_of(base)
         if not model:
@@ -109,7 +113,7 @@ def thing(key, base, p, s, state='', leads=False, cell=None):
     S._edited_model(t)
     if edid in rooms.BASES:
         rooms.annotate(t, S.GD, S.ED)       # (room bounds, portals, occlusion planes: drawn as see-through boxes)
-    elif not model and btype != 'LIGH' and btype not in S.ACTORS:
+    elif not model and btype != 'LIGH' and btype not in S.ACTORS and not t.get('decal'):
         S._meshless_marker(t, key, btype)
     if t['marker'] and 'prim' not in t:
         t['mk'] = markers.kind(btype, edid, model)     # (View › Markers shows or hides each kind on its own)
@@ -164,7 +168,7 @@ def _base_fid(key):
 def drawable(base):
     btype, _e, _n, model = S.GD.describe(base)
     return (bool(model) or btype in S.ACTORS or btype == 'LIGH' or _e in rooms.BASES or btype in ('IDLM', 'SOUN', 'ASPC')
-            or btype in ('ACTI', 'STAT'))      # (no mesh: an idle or sound marker's editor mesh, or its primitive box)
+            or btype in ('ACTI', 'STAT') or (btype == 'TXST' and bool(S.decal_of(base))))      # (no mesh: an idle or sound marker's editor mesh, or its primitive box)
 
 
 def cell_things(fid):

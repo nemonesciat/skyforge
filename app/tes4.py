@@ -124,10 +124,10 @@ class _Gone:
     closed = True
 
     def __len__(self):
-        raise ValueError('plugin closed')
+        raise ValueError('mmap closed or invalid (the plugin was let go)')
 
     def __getitem__(self, k):
-        raise ValueError('plugin closed')
+        raise ValueError('mmap closed or invalid (the plugin was let go)')
 
     def close(self):
         pass

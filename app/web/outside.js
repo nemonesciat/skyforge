@@ -14,6 +14,7 @@ function leaveOutside(){
   clearInterval(OUT.timer);
   for (const c of OUT.cells.values()) cellDrop(c);
   OUT.cells.clear(); OUT.queue = []; OUT.here = null;
+  farDrop();
   W.lands = null;
   W.scene.fog = null; W.scene.background = new T.Color(thView3d());
   W.outdoors = false; assignLights();
@@ -39,9 +40,10 @@ async function goOutside(worldKey, at){
   OUT.world = worldKey; OUT.token++;
   W.lands = new Set();
   W.scene.background = new T.Color(SKY);
-  W.scene.fog = new T.Fog(SKY, CELL * 3, CELL * (LAND_R + 1));
+  W.scene.fog = new T.Fog(SKY, outFogNear(), outReach());
   W.outdoors = true; assignLights();
-  W.cam.near = 16; W.cam.far = CELL * (LAND_R + 2); W.cam.updateProjectionMatrix();
+  W.cam.near = 16; W.cam.far = FAR.mesh ? CELL * (FAR_R + 2) : CELL * (LAND_R + 2); W.cam.updateProjectionMatrix();
+  if (FAR.world !== worldKey) farAsk(worldKey);
   const p = at.p;
   W.cam.position.set(p[0], p[1], (p[2] !== undefined && p[2] !== null ? p[2] : 0) + 160);
   W.yaw = Math.PI / 2 - (at.facing ? p[5] || 0 : 0); W.pitch = -0.12;
@@ -91,6 +93,7 @@ function outsideTick(){
     if (c.shown && d > THING_R + 1) cellThingsOff(c);
   }
   while (OUT.busy < 3 && OUT.queue.length) cellLoad(OUT.queue.splice(0, 6));
+  farHole();
   // (the cell under the camera is the open one: what's placed goes there)
   const here = OUT.cells.get(cx + ',' + cy);
   const id = here && here.data && here.data.cell;
@@ -100,6 +103,81 @@ function outsideTick(){
     $('ov-s').textContent = (here.data.name || 'cell ' + cx + ', ' + cy) + ' · ' + id;
   }
   if (OUT.busy) $('st-load').textContent = 'Loading the ground round you…';
+}
+
+// ---------- far land: the whole world's ground, coarse, past the cells drawn round the camera ----------
+// (farland.py: a few heights a cell side with the painted textures' colours, water flat where the ground lies under it;
+// one mesh, one draw call. The cells this view has drawn itself are left out of it, so the two never overlap. Without
+// it a 100 x 121 cell world's mountains vanished a few cells off: Black Marsh, 6 Dec 2026)
+const FAR = {world: null, mesh: null, d: null, hole: '', tries: 0, timer: null};
+const FAR_R = 80;                                   // (cells it reaches: the camera's far plane and the fog's end)
+function outReach(){ return FAR.mesh ? CELL * FAR_R : CELL * (LAND_R + 1); }     // (fog's end: skyview.js too)
+function outFogNear(){ return FAR.mesh ? CELL * (LAND_R + 1) : CELL * 3; }
+function farReachApply(){
+  if (!OUT.world) return;
+  W.cam.far = FAR.mesh ? CELL * (FAR_R + 2) : CELL * (LAND_R + 2); W.cam.updateProjectionMatrix();
+  if (W.scene.fog){ W.scene.fog.near = outFogNear(); W.scene.fog.far = outReach(); }
+  if (typeof skyApply === 'function') try { skyApply(); } catch (e) {}
+}
+function farDrop(){
+  clearTimeout(FAR.timer);
+  if (FAR.mesh){ W.scene.remove(FAR.mesh); FAR.mesh.geometry.dispose(); FAR.mesh = null; }
+  FAR.world = null; FAR.d = null; FAR.hole = '';
+}
+async function farAsk(world){
+  if (FAR.world !== world){ farDrop(); FAR.world = world; FAR.tries = 0; }
+  let d;
+  try { d = await get('/api/farland?world=' + encodeURIComponent(world)); } catch (e){ d = null; }
+  if (FAR.world !== world || OUT.world !== world) return;
+  if (d && d.state === 'making' && FAR.tries++ < 200){ FAR.timer = setTimeout(() => farAsk(world), 1500); return; }
+  if (!d || d.state !== 'ready') return;            // (none: the view stays as it was, sky past the cells drawn)
+  farBuild(d);
+}
+function farBuild(d){
+  const b64 = s => Uint8Array.from(atob(s), ch => ch.charCodeAt(0));
+  const hb = b64(d.h), h = new Int16Array(hb.buffer, 0, hb.length >> 1), rgb = b64(d.rgb);
+  const {cols, rows, n} = d, [x0, y0] = d.bounds, step = CELL / n;
+  const pos = new Float32Array(cols * rows * 3);
+  for (let j = 0, k = 0; j < rows; j++) for (let i = 0; i < cols; i++, k++){
+    pos[k * 3] = x0 * CELL + i * step; pos[k * 3 + 1] = y0 * CELL + j * step; pos[k * 3 + 2] = h[k] === -32768 ? 0 : h[k] * 4;
+  }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new T.BufferAttribute(rgb, 3, true));
+  FAR.d = {cols, rows, n, x0, y0, h, cw: d.bounds[2] - x0 + 1, ch: d.bounds[3] - y0 + 1};
+  FAR.hole = null;
+  geo.setIndex(new T.BufferAttribute(farIndex(new Set()), 1));
+  geo.computeVertexNormals();
+  if (FAR.mesh){ W.scene.remove(FAR.mesh); FAR.mesh.geometry.dispose(); }
+  FAR.mesh = new T.Mesh(geo, FAR.mat || (FAR.mat = new T.MeshLambertMaterial({vertexColors: true})));
+  FAR.mesh.matrixAutoUpdate = false; FAR.mesh.frustumCulled = false; FAR.mesh.userData.far = true;
+  W.scene.add(FAR.mesh);
+  farHole();
+  farReachApply();
+}
+// the squares to draw: every cell's but those in `skip` ('x,y' of cells drawn here) and squares with no ground
+function farIndex(skip){
+  const {cols, n, h, cw, ch} = FAR.d, out = new Uint32Array(cw * ch * n * n * 6);
+  let m = 0;
+  for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++){
+    if (skip.has((FAR.d.x0 + cx) + ',' + (FAR.d.y0 + cy))) continue;
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++){
+      const a = (cy * n + r) * cols + cx * n + c, b = a + 1, e = a + cols, f = e + 1;
+      if (h[a] === -32768 || h[b] === -32768 || h[e] === -32768 || h[f] === -32768) continue;
+      out[m++] = a; out[m++] = b; out[m++] = f; out[m++] = a; out[m++] = f; out[m++] = e;
+    }
+  }
+  return out.subarray(0, m);
+}
+// (the cells drawn here, ground in place, cut out of it: asked each tick, the index made again only when they change)
+function farHole(){
+  if (!FAR.mesh) return;
+  const skip = new Set();
+  for (const c of OUT.cells.values()) if (c.land) skip.add(c.x + ',' + c.y);
+  const key = [...skip].sort().join(';');
+  if (key === FAR.hole) return;
+  FAR.hole = key;
+  FAR.mesh.geometry.setIndex(new T.BufferAttribute(farIndex(skip), 1));
 }
 
 function landPending(cx, cy){

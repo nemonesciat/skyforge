@@ -215,6 +215,8 @@ import changeserve  # noqa: E402
 changeserve.bind(sys.modules[__name__])    # (changeserve.py: Changes over time; its routes below)
 import worldmapserve  # noqa: E402
 worldmapserve.bind(sys.modules[__name__])  # (worldmapserve.py: own worlds' world map data and map markers)
+import farland  # noqa: E402
+farland.bind(sys.modules[__name__])        # (farland.py: the Render Window's far land beyond the cells drawn round you)
 import textserve  # noqa: E402
 textserve.bind(sys.modules[__name__])      # (textserve.py: Find Text and the Dialogue library; its routes below)
 import merchants  # noqa: E402  (right-click a person › Merchant…: bound before main)
@@ -1969,6 +1971,11 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(changeserve.GET[u.path](q))
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path in farland.GET:
+                    try:
+                        return self.send(farland.GET[u.path](q))
+                    except (KeyError, ValueError) as e:
+                        return self.send({'error': str(e) or 'Not loaded.'}, code=400)
                 if u.path == '/api/worlds':
                     return self.send(worlds())
                 if u.path == '/api/cells':

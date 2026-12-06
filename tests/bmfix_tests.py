@@ -226,3 +226,113 @@ def test_mod_files_not_held_open():
         for p in g.plugins:
             p.close()
     assert os.path.getsize(dm) > 0
+
+
+def test_far_land_for_own_worlds():
+    """The Render Window's far land (farland.py, GET /api/farland): a height map world's whole ground, 4 heights a cell
+    side, its painted textures' colours, water flat where the ground lies under it, a hand edit laid over; made in the
+    background ('making', then 'ready'), made again only when the ground changed. A world of the game's (its LAND)
+    the same way, its heights those of its cells."""
+    import base64
+    import json
+    import time
+    import array
+    import edits
+    import home
+    import land
+    import relief
+    import server
+    import farland
+    from worldmap_tests import _game, _Kept
+    g = _game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    kept = _Kept((server, 'GD'), (server, 'ED'), (server, 'ACTIVE'), (server, 'NEW_NAME'), (home, 'HOME'),
+                 (home, 'BACKUPS'), (relief, 'folder'))
+
+    def decode(got):
+        h = array.array('h')
+        h.frombytes(base64.b64decode(got['h']))
+        return h, base64.b64decode(got['rgb'])
+
+    def ready(q):
+        for _ in range(600):
+            got = farland.ask(q)
+            if got['state'] != 'making':
+                return got
+            time.sleep(0.05)
+        raise AssertionError('far land never made')
+    try:
+        home.HOME, home.BACKUPS = out, os.path.join(out, 'backups')
+        relief.folder = lambda: os.path.join(out, 'worlds')
+        server.GD, server.ED, server.ACTIVE, server.NEW_NAME = g, edits.Edits(), None, 'Far.esp'
+        cols, rows = 3, 2
+        w, n = cols * 32 + 1, rows * 32 + 1
+        # (a slope rising east, 100 a point, the west third under the water at 1,000; painted: rock west, grass east)
+        relief.write('fartest', {'cols': cols, 'rows': rows, 'x0': -1, 'y0': 4, 'water': 1000.0},
+                     [100.0 * px for py in range(n) for px in range(w)])
+        ltex = lambda e: g.key(next(f for f, (_i, r) in g.forms.items() if r.tag == 'LTEX' and g.edid(f) == e))
+        rock, grass = ltex('LRocks01'), ltex('LFrozenMarshGrass01')
+        planes = bytearray(2 * w * n)
+        for j in range(n):
+            for i in range(w):
+                planes[(0 if i < 48 else 1) * w * n + j * w + i] = 255
+        head = json.dumps({'keys': [rock, grass], 'w': w, 'n': n}).encode('utf-8')
+        with open(relief.path_of('fartest')[:-len('.relief')] + '.tex', 'wb') as f:
+            f.write(relief.TEX_MAGIC + struct.pack('<I', len(head)) + head + bytes(planes))
+        relief._TEX.pop('fartest', None)
+        wk = server.ED.new_place_key()
+        tam = next(x for x in g.worlds() if g.edid(x) == 'Tamriel')
+        server.ED.apply('World', {wk: {'kind': 'world', 'edid': 'FarLand', 'name': 'Far Land', 'size': 3, 'height': 0.0,
+                                       'water': 1000.0, 'like': g.key(tam), 'ltex': None, 'relief': 'fartest'}})
+        first = farland.ask({'world': wk})
+        assert first['state'] in ('making', 'ready'), first
+        got = ready({'world': wk})
+        assert got['state'] == 'ready' and got['bounds'] == [-1, 4, 1, 5] and got['n'] == 4, {k: got[k] for k in ('state', 'bounds', 'n') if k in got}
+        assert (got['cols'], got['rows']) == (13, 9)
+        h, rgb = decode(got)
+        colour = __import__('lodgen').texture_colours(g)
+        for j in range(9):
+            for i in range(13):
+                z = 100.0 * i * 8
+                k = j * 13 + i
+                if z < 1000.0:
+                    assert h[k] * 4 == 1000 and tuple(rgb[k * 3:k * 3 + 3]) == farland.WATER_RGB, (i, j, h[k])
+                else:
+                    assert abs(h[k] * 4 - z) <= 2, (i, j, h[k] * 4, z)
+                    want = colour(None, rock if i * 8 < 48 else grass)
+                    assert all(abs(a - int(b)) <= 1 for a, b in zip(rgb[k * 3:k * 3 + 3], want)), (i, j)
+        assert farland.ask({'world': wk}) is got            # (asked again, nothing changed: the one made)
+        # (a hand edit: that cell's ground as edited, made again)
+        server.ED.apply('Raise', {'#%s|1,5' % wk: {'h': [5000.0] * 1089, 'c': None,
+                                                   'q': [{'base': None, 'bkey': grass, 'layers': []} for _ in range(4)]}})
+        got2 = ready({'world': wk})
+        assert got2 is not got
+        h2, _rgb = decode(got2)
+        assert all(h2[j * 13 + i] * 4 == 5000 for j in range(4, 9) for i in range(8, 13))
+        assert h2[0] == h[0] and h2[4 * 13 + 7] == h[4 * 13 + 7]
+        # (a world of the game's: a small one, from its cells' LAND)
+        small = None
+        for wf in g.worlds():
+            grid = g.grid(wf)
+            if 4 <= len(grid) <= 60 and all(g.land_at(wf, x, y) for x, y in grid) and g.parent_world(wf, 1) is None:
+                small = wf
+                break
+        assert small is not None
+        gk = g.key(small)
+        got = ready({'world': gk})
+        assert got['state'] == 'ready', got
+        h, _rgb = decode(got)
+        x0, y0, x1, y1 = got['bounds']
+        cx, cy = next(iter(sorted(g.grid(small))))
+        e = g.land_at(small, cx, cy)
+        full = land.heights_of(g.plugins[e[0]].fields(e[1])['VHGT'])
+        import outside
+        water = outside.water_of(g, small, g.grid(small)[(cx, cy)])
+        for r in range(5):
+            for c in range(5):
+                k = ((cy - y0) * 4 + r) * got['cols'] + (cx - x0) * 4 + c
+                z = full[r * 8 * 33 + c * 8]
+                z = max(z, water) if water is not None else z
+                assert abs(h[k] * 4 - z) <= 2, (r, c, h[k] * 4, z)
+    finally:
+        kept.back()

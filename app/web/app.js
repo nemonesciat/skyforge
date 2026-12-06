@@ -1281,7 +1281,7 @@ setInterval(() => {
 function prefLandApply(){
   if (typeof LAND_R === 'undefined') return;
   LAND_R = HP.landR || 4;
-  if (typeof outsideResync === 'function' && typeof OUT !== 'undefined' && OUT.world){ W.cam.far = 4096 * (LAND_R + 2); W.cam.updateProjectionMatrix(); outsideResync(); }
+  if (typeof outsideResync === 'function' && typeof OUT !== 'undefined' && OUT.world){ farReachApply(); outsideResync(); }
 }
 addEventListener('load', () => { W.look = HP.look || 1; W.invertY = !!HP.invertY; prefLandApply(); });
 

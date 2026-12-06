@@ -40,21 +40,28 @@ function pvNote(cv, text){
   if (n) n.textContent = text;
 }
 
+// (whatever model was shown goes: a record with nothing to draw (a keyword) had left it in the scene, and the next
+// model was drawn over it (the owner, 6 Dec 2026: two bookshelves in one preview))
+function pvClear(){
+  if (PVW.pivot && PVW.scene) PVW.scene.remove(PVW.pivot);
+  PVW.pivot = null; PVW.live = null;
+}
+
 async function pvLoad(cv, key){
   const seq = ++PVW.seq;
   const d = await pvInfo(key);
   if (seq !== PVW.seq || !cv.isConnected) return;
-  if (!d.model && !d.actor && d.type !== 'LIGH'){ PVW.live = null; pvNote(cv, d.type ? 'Nothing to draw' : ''); return; }
+  if (!d.model && !d.actor && d.type !== 'LIGH'){ pvClear(); pvNote(cv, d.type ? 'Nothing to draw' : ''); return; }
   if (!pvInit()){ pvNote(cv, 'No 3D here'); return; }
   const {parts} = await thingParts({type: d.type, model: d.model, actor: d.actor, key: d.bkey, bkey: d.bkey});
   if (seq !== PVW.seq || !cv.isConnected) return;
-  if (PVW.live && PVW.live.group) PVW.scene.remove(PVW.live.group);
+  pvClear();
   const group = new T.Group(), box = new T.Box3();
   for (const [geo, mat] of parts){ group.add(new T.Mesh(geo, mat)); if (geo.boundingBox) box.union(geo.boundingBox); }
-  if (box.isEmpty()){ PVW.live = null; pvNote(cv, 'Nothing to draw'); return; }
+  if (box.isEmpty()){ pvNote(cv, 'Nothing to draw'); return; }
   const c = box.getCenter(new T.Vector3()), s = box.getSize(new T.Vector3());
   const pivot = new T.Group(); pivot.add(group); group.position.set(-c.x, -c.y, -c.z);
-  PVW.scene.add(pivot);
+  PVW.scene.add(pivot); PVW.pivot = pivot;
   const r = Math.max(Math.hypot(s.x, s.y), s.z) * 0.5;     // (what it sweeps through as it turns)
   const dist = r / Math.sin(T.MathUtils.degToRad(PVW.cam.fov / 2)) * 0.92;
   PVW.cam.position.set(0, -dist * Math.cos(0.38), dist * Math.sin(0.38)); PVW.cam.lookAt(0, 0, 0);

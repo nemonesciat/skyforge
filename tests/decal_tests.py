@@ -62,3 +62,17 @@ def test_decal_brush():
     assert abs(refs[0]['scale'] - 1.2) < 1e-4
     for pl in g2.plugins:
         pl.close()
+
+
+def test_preview_clears_the_last_model():
+    """The owner, 6 Dec 2026: two bookshelves drawn over each other in the Object Window's preview. A record with
+    nothing to draw (a keyword) forgot the model shown without taking it out of the preview's scene. Every way out of
+    pvLoad that shows nothing, and every new model, goes through pvClear (walked in the page: bookshelf, keyword,
+    table, keyword, bookshelf: one model or none each time)."""
+    import re
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'web', 'preview.js'),
+               encoding='utf-8').read()
+    body = src[src.index('async function pvLoad'):src.index('function pvFrame')]
+    assert 'PVW.live = null' not in body, 'forgetting the model without taking it out of the scene'
+    assert body.count('pvClear()') >= 2 and 'PVW.pivot = pivot' in body
+    assert re.search(r"function pvClear\(\)\{\s*if \(PVW.pivot && PVW.scene\) PVW.scene.remove\(PVW.pivot\)", src)

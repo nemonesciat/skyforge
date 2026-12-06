@@ -384,3 +384,30 @@ def test_agent_makes_a_world_from_a_height_map():
         assert key not in server.ED.places
     finally:
         relief.folder = keep
+
+
+def test_height_map_world_faces_north():
+    """The picture's top is the world's north and its right the east (6 Dec 2026: the first version stored the
+    picture's top row as the world's south, so every imported land came out upside down, and a north-south symmetric
+    test didn't see it); turn turns the land clockwise as seen from above (a spot north of the middle ends up east)."""
+    import pngio
+    import relief
+    out = __import__('tempfile').mkdtemp(prefix='skyforge-relief-')
+    keep = relief.folder
+    relief.folder = lambda: out
+    try:
+        w = h = 128                                         # (4 x 4 cells at 32 pixels a cell)
+        def spot(cx, cy):
+            return [60000 if (x - cx) ** 2 + (y - cy) ** 2 < 100 else 1000 for y in range(h) for x in range(w)]
+        pic = os.path.join(out, 'n.png')
+        for name, (cx, cy), turn, want in (('north', (64, 16), 0, (0, 1)), ('east', (112, 64), 0, (1, 0)),
+                                           ('north turned 90', (64, 16), 90, (1, 0))):
+            with open(pic, 'wb') as f:
+                f.write(pngio.write_gray16(w, h, spot(cx, cy)))
+            relief.make('t', pic, 32, turn=turn, sea=0, vscale=1, sea_z=0)
+            r = relief.load('t')
+            best = max(relief.cells({'relief': 't'}), key=lambda c: max(r.cell(*c)))
+            got = (1 if best[0] > 0 else -1 if best[0] < -1 else 0, 1 if best[1] > 0 else -1 if best[1] < -1 else 0)
+            assert got == want, (name, best)
+    finally:
+        relief.folder = keep

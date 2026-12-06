@@ -175,13 +175,14 @@ def _read_picture(src):
     return w, h, (lambda x, y: vals[y * w + x] * 65535.0), None
 
 
-def make(rid, src, px_per_cell, crop=None, turn=0.0, sea=0.0, vscale=1.0, sea_z=0.0, floor=-6000.0, made=None,
+def make(rid, src, px_per_cell, crop=None, turn=0.0, sea=0.0, vscale=1.0, sea_z=0.0, depth=6000.0, made=None,
          progress=None):
     """A relief file from a greyscale height picture (16-bit PNG best). crop: (left, top, right, bottom) in the picture's
     pixels (default all); px_per_cell: the picture's pixels a game cell; turn: degrees to turn the land clockwise (the
     picture's north to the game's); sea: the picture value at sea level; vscale: game units per picture unit; sea_z: the
-    game height of the sea; floor: the lowest sea floor. Returns the header."""
+    game height of the sea; depth: how far below the sea its floor may go. Returns the header."""
     W, H, get, A = _read_picture(src)
+    floor = float(sea_z) - float(depth)
     l, t, r, b = crop or (0, 0, W, H)
     k = float(px_per_cell)
     if k <= 0:
@@ -202,10 +203,10 @@ def make(rid, src, px_per_cell, crop=None, turn=0.0, sea=0.0, vscale=1.0, sea_z=
         np = None
     if np is not None and A is not None:
         jj, ii = np.mgrid[0:hpts, 0:wpts].astype(np.float32)
-        dx, dy = (ii - (wpts - 1) / 2.0) * n, ((hpts - 1) / 2.0 - jj) * n       # (east, north of the middle)
+        dx, dy = (ii - (wpts - 1) / 2.0) * n, (jj - (hpts - 1) / 2.0) * n       # (east, north of the middle: row 0 is the south)
         # (turned clockwise: the game's point (dx, dy) comes from the picture turned back)
-        sx = cx + dx * ca + dy * sa
-        sy = cy - (-dx * sa + dy * ca)
+        sx = cx + dx * ca - dy * sa
+        sy = cy - (dx * sa + dy * ca)
         x0f, y0f = np.clip(np.floor(sx), 0, W - 2).astype(np.int64), np.clip(np.floor(sy), 0, H - 2).astype(np.int64)
         fx, fy = np.clip(sx - x0f, 0, 1), np.clip(sy - y0f, 0, 1)
         v = (A[y0f, x0f] * (1 - fx) * (1 - fy) + A[y0f, x0f + 1] * fx * (1 - fy) +
@@ -215,8 +216,8 @@ def make(rid, src, px_per_cell, crop=None, turn=0.0, sea=0.0, vscale=1.0, sea_z=
     else:
         for j in range(hpts):
             for i in range(wpts):
-                dx, dy = (i - (wpts - 1) / 2.0) * n, ((hpts - 1) / 2.0 - j) * n
-                sx, sy = cx + dx * ca + dy * sa, cy - (-dx * sa + dy * ca)
+                dx, dy = (i - (wpts - 1) / 2.0) * n, (j - (hpts - 1) / 2.0) * n
+                sx, sy = cx + dx * ca - dy * sa, cy - (dx * sa + dy * ca)
                 x0_, y0_ = min(max(int(sx), 0), W - 2), min(max(int(sy), 0), H - 2)
                 fx, fy = min(max(sx - x0_, 0), 1), min(max(sy - y0_, 0), 1)
                 v = (get(x0_, y0_) * (1 - fx) * (1 - fy) + get(x0_ + 1, y0_) * fx * (1 - fy) +

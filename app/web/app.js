@@ -1145,19 +1145,41 @@ async function gotoPlace(){
   const box = document.createElement('div');
   box.innerHTML = `<input class="dlg-in" placeholder="Type a place's name or editor ID" style="width:100%"><div class="list" style="max-height:320px;margin-top:8px"></div>`;
   const inp = box.querySelector('input'), list = box.querySelector('.list');
-  let hits = [];
+  let hits = [], outs = [], asked = '', timer = 0;
+  // (worlds and a mod world's map markers: an outdoor world of one's own has no named cells, so typing its name or a
+  // town's found nothing; the owner, 6 Dec 2026, Black Marsh)
+  const askOuts = () => {
+    const q = inp.value.trim();
+    if (q.length < 2 && !/\d/.test(q)){ outs = []; return; }
+    if (q === asked) return;
+    asked = q;
+    get('/api/places/find?q=' + encodeURIComponent(q)).then(r => { if (inp.value.trim() === q){ outs = r || []; draw(); } }).catch(() => {});
+  };
   const draw = () => {
     if (!all){ list.innerHTML = '<div class="empty-note">Loading places…</div>'; return; }
     const q = inp.value.toLowerCase();
-    hits = all.filter(c => !q || (c.edid + ' ' + c.name).toLowerCase().includes(q)).slice(0, 60);
-    list.innerHTML = '<table>' + hits.map((c, i) => `<tr class="row${i ? '' : ' on'}" data-id="${esc(c.id)}"><td>${esc(c.name || c.edid || '(wilderness)')}</td><td class="mono">${esc(c.edid)}</td></tr>`).join('') + '</table>';
-    for (const tr of list.querySelectorAll('tr.row')) tr.onclick = () => { document.querySelector('.dlg-back .primary').click(); openCellView(tr.dataset.id); };
+    hits = outs.map(o => ({out: o})).concat(all.filter(c => !q || (c.edid + ' ' + c.name).toLowerCase().includes(q)).slice(0, 60));
+    list.innerHTML = '<table>' + hits.map((h, i) => h.out
+      ? `<tr class="row${i ? '' : ' on'}" data-out="${i}"><td>${esc(h.out.name)}</td><td class="mono">${h.out.kind === 'world' ? 'World' : h.out.kind === 'cell' ? 'Outside' : 'Map marker · ' + esc(h.out.edid)}</td></tr>`
+      : `<tr class="row${i ? '' : ' on'}" data-id="${esc(h.id)}"><td>${esc(h.name || h.edid || '(wilderness)')}</td><td class="mono">${esc(h.edid)}</td></tr>`).join('') + '</table>';
+    for (const tr of list.querySelectorAll('tr.row')) tr.onclick = () => {
+      document.querySelector('.dlg-back .primary').click();
+      if (tr.dataset.out !== undefined) placeGo(hits[+tr.dataset.out].out); else openCellView(tr.dataset.id);
+    };
   };
-  inp.oninput = draw;
+  inp.oninput = () => { draw(); clearTimeout(timer); timer = setTimeout(askOuts, 250); };
   if (!all) get('/api/cells').then(c => { all = c; if (box.isConnected) draw(); }).catch(fail);
-  const go = await dialog({title: 'Open a place', body: box, width: 520, buttons: [['Cancel', null], ['Open', () => hits[0] && hits[0].id, true]],
+  const go = await dialog({title: 'Open a place', body: box, width: 520, buttons: [['Cancel', null], ['Open', () => hits[0] || null, true]],
     onOpen: () => { draw(); inp.focus(); }});
-  if (go) openCellView(go);
+  if (go && go.out) placeGo(go.out);
+  else if (go && go.id) openCellView(go.id);
+}
+
+// (a world or a map marker from Open a place: there as the world map's click goes, a few steps back from a marker)
+function placeGo(o){
+  MAP.world = o.world;
+  const p = o.p;
+  mapGo(p[0], p[1], o.kind === 'marker' ? {p: [p[0], p[1], p[2], p[3] || 0]} : null);
 }
 
 // ---------- the welcome card ----------
@@ -1242,7 +1264,7 @@ async function preferences(){
     `<span class="lab">Camera speed</span><div class="pf-r"><input type="range" id="pf-speed" min="0.25" max="4" step="0.25" value="${HP.speed || 1}"><output id="pf-speed-v">${HP.speed || 1}×</output></div>` +
     `<span class="lab">Look speed</span><div class="pf-r" title="How fast right-drag turns the view"><input type="range" id="pf-look" min="0.25" max="3" step="0.25" value="${HP.look || 1}"><output id="pf-look-v">${HP.look || 1}×</output></div>` +
     `<span class="lab">Looking</span><label title="Drag up to look down, as some games do"><input type="checkbox" id="pf-invert" ${HP.invertY ? 'checked' : ''}> Up and down the other way</label>` +
-    `<span class="lab">Cell View</span><label title="As you fly outside or open a place, the Cell View shows its world and scrolls to its row (the Creation Kit's option)"><input type="checkbox" id="pf-follow" ${HP.cellFollow ? 'checked' : ''}> Follows the Render Window</label>` +
+    `<span class="lab">Cell View</span><label title="As you fly outside or open a place, the Cell View scrolls to its row (the Creation Kit's option; the list always shows the world you're in)"><input type="checkbox" id="pf-follow" ${HP.cellFollow ? 'checked' : ''}> Follows the Render Window</label>` +
     `<span class="lab">Duplicate</span><label title="Duplicate (Ctrl+D) puts the copies on the surface under the mouse, laid out as they were, rather than where the originals stand (the Creation Kit's Create Refs At Drop Target). Paste (Ctrl+V) always goes under the mouse"><input type="checkbox" id="pf-drop" ${HP.dropTarget ? 'checked' : ''}> Create refs at drop target</label>` +
     `<span class="lab">Outside</span><div class="pf-r" title="How far round the camera the ground is drawn outdoors (the Creation Kit's grids to load); more is further but slower"><select id="pf-land">${[[3, '3 cells round you'], [4, '4 cells round you'], [5, '5 cells round you'], [6, '6 cells round you']].map(([v, l]) => `<option value="${v}" ${(HP.landR || 4) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` +
     `<span class="lab">Calm motion</span><label><input type="checkbox" id="pf-calm" ${p.calm ? 'checked' : ''}> No animations</label>` +
@@ -1280,15 +1302,25 @@ async function preferences(){
 // The Cell View marks the open cell's row as it changes (outside, the cell under the camera); with Preferences › Cell
 // View follows (the CK's option, off by default: the list doesn't move on its own unless asked) it also shows that
 // cell's world and scrolls to the row.
-let CV_SEEN = null;
+// Its world always follows the one you're in (the owner, 6 Dec 2026): going into another worldspace, or indoors, the
+// list shows that world (or Interiors); a world picked by hand stays until you go into another one.
+let CV_SEEN = null, CV_WORLD = undefined;
 setInterval(() => {
+  const list = $('cell-list'), sel = $('cell-world');
+  if (list && sel && S.openCell){
+    const here = (typeof OUT !== 'undefined' && OUT.world) || '';
+    if (here !== CV_WORLD && !list.matches(':hover') && !sel.matches(':focus')){
+      CV_WORLD = here;
+      if (S.worldKey !== here && [...sel.options].some(o => o.value === here)){
+        S.worldKey = here; sel.value = here;
+        loadCells().then(() => { CV_SEEN = null; });
+        return;                         // (drawn again with the row marked)
+      }
+    }
+  }
   if (S.openCell === CV_SEEN) return;
   CV_SEEN = S.openCell;
-  const list = $('cell-list'); if (!list || !S.openCell) return;
-  if (HP.cellFollow && typeof OUT !== 'undefined' && OUT.world && S.worldKey !== OUT.world && !list.matches(':hover')){
-    S.worldKey = OUT.world; $('cell-world').value = OUT.world; loadCells().then(() => { CV_SEEN = null; });
-    return;                             // (drawn again with the row marked)
-  }
+  if (!list || !S.openCell) return;
   let row = null;
   for (const tr of list.querySelectorAll('tr.row')){ const on = tr.dataset.id === S.openCell; tr.classList.toggle('on', on); if (on) row = tr; }
   if (row && HP.cellFollow && !list.matches(':hover')) row.scrollIntoView({block: 'nearest'});

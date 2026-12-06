@@ -58,7 +58,13 @@ def test_dress_whole_world():
         rp[2] = G0.at(rp[0], rp[1])
         server.place({'cell': '%s|%d,%d' % (w, int(rp[0] // 4096), int(rp[1] // 4096)), 'items': [{'base': road, 'p': rp, 's': 1}]})
         keep = [[-2000.0, -3000.0, 1500.0, 1000.0]]
-        bands = [{'region': like, 'to': 400, 'fade': 200}, {'region': like, 'from': 400, 'density': 0.6, 'fade': 200}]
+        # (a companion: one rock at the foot of each of the region's commonest tree, in the low band)
+        tree_k = max((k for k, t in reg['things'].items() if t['family'] == 'tree' and g.from_key(k) in g.forms),
+                     key=lambda k: reg['things'][k]['per_cell'])
+        rock_k = next(k for k, t in reg['things'].items() if t['family'] == 'rock' and g.from_key(k) in g.forms
+                      and k != tree_k)
+        bands = [{'region': like, 'to': 400, 'fade': 200, 'palette': {rock_k: {'with': tree_k, 'scale': [0.31, 0.33]}}},
+                 {'region': like, 'from': 400, 'density': 0.6, 'fade': 200}]
         steps = len(server.ED.undo)
         import agenttools                                               # (the agent tool's preview: the same)
         tool = agenttools.FUNCS['dress_world'](None, w, bands, keep_out=keep, seed=5, preview=True, sample=100)
@@ -103,6 +109,16 @@ def test_dress_whole_world():
             assert not (-2000 <= x <= 1500 and -3000 <= y <= 1000), st      # (kept clear)
             assert math.hypot(x - rp[0], y - rp[1]) > 96, st                # (off the road piece)
         assert fl == 0 and bu == 0, (fl, bu)
+        # companions: a rock of the companion's size at the very spot of trees of the low band
+        sts = [worlddress.state(server.ED, t['key']) for t in drawn]
+        rocks = {(round(st['p'][0], 1), round(st['p'][1], 1)) for st in sts if st['base'] == rock_k and 0.30 <= st['s'] <= 0.34}
+        trees = [st for st in sts if st['base'] == tree_k]
+        paired = sum(1 for st in trees if (round(st['p'][0], 1), round(st['p'][1], 1)) in rocks)
+        assert rocks and paired == len(rocks), (paired, len(rocks), len(trees), got.get('companions_missed'))
+        # water: none deeper than its band wades (here none wades: none in the water at all), said by the job and again
+        assert got['water']['too_deep'] == 0 and got['water']['checked'] == n and got['too_deep_left_out'] >= 0, got
+        wc = worlddressserve.water_check({'world': w})
+        assert wc['too_deep'] == 0 and wc['in_water'] == 0, wc
         # by hand: one moved, one deleted; the edits win over the file; Undo takes each back
         a, b = drawn[0]['key'], drawn[1]['key']
         sa = worlddress.state(server.ED, a)
@@ -146,10 +162,10 @@ def test_dress_whole_world():
             if t['key'] == b:
                 continue
             st = worlddress.state(server.ED, t['key'])
-            want[(round(st['p'][0], 1), round(st['p'][1], 1))] = st
+            want[(round(st['p'][0], 1), round(st['p'][1], 1), g.from_key(st['base']) & 0xFFFFFF)] = st
         hit = 0
         for name, pos, s in refrs:
-            st = want.get((round(pos[0], 1), round(pos[1], 1)))
+            st = want.get((round(pos[0], 1), round(pos[1], 1), name & 0xFFFFFF))
             if st is None:
                 continue
             hit += 1
@@ -169,6 +185,18 @@ def test_dress_whole_world():
             server.undo_redo('undo')
         assert 'dress' not in server.ED.places[w] and os.path.exists(worlddress.path_of(did))
         assert not any(t['key'].startswith('+D') for c in server.own_world_cells(w, [(1, -1)]) for t in c['things'])
+
+
+def test_dress_water_rule():
+    """What stands in water is judged by the most any band at that height wades: within it is fine, deeper is said."""
+    import worlddress
+    bands = [{'to': 150, 'fade': 100, 'wade': 120}, {'from': 150, 'fade': 100}]
+    things = [('a', 'b', [0, 0, 0, 0, 0, 0], 1), ('b', 'b', [1, 0, 0, 0, 0, 0], 1), ('c', 'b', [2, 0, 0, 0, 0, 0], 1),
+              ('d', 'b', [3, 0, 0, 0, 0, 0], 1)]
+    grounds = {0: 50.0, 1: -100.0, 2: -200.0, 3: None}            # (dry, 100 deep, 200 deep, no ground)
+    got = worlddress.check(things, lambda x, y: grounds[x], 0.0, bands)
+    assert got['checked'] == 3 and got['in_water'] == 1 and [k for k, _d, _a in got['too_deep']] == ['c'], got
+    assert worlddress.wade_at(-50, bands) == 120 and worlddress.wade_at(400, bands) == 0
 
 
 def test_dress_palette():

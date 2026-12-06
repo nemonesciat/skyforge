@@ -93,16 +93,27 @@ def _bands(body):
     out = []
     for b in bands:
         reg = reliefserve._region(b['region'])
-        pal = {}
+        pal, comps = {}, {}
+        of = _things_of(shapes)
         for k, w in (b.get('palette') or {}).items():
             worlddress.palette_entry(w)                 # (said before anything is read: a weight, or {weight, scale, family})
+            if isinstance(w, dict) and w.get('with'):
+                # (placed with another, one each, not by share: a giant tree's roots at its foot)
+                ck = _base(k)
+                t = of(ck)
+                if not t or not (t.get('shape') or {}).get('foot'):
+                    raise ValueError('%s has no model Skyforge can seat on the ground.' % k)
+                _w, sc, _f = worlddress.palette_entry(w)
+                for target in (w['with'] if isinstance(w['with'], list) else [w['with']]):
+                    comps.setdefault(_base(target), []).append((ck, t['shape'], sc))
+                continue
             pal[_base(k)] = w
         mode = b.get('palette_mode') or 'replace'
-        region, models = worlddress.with_palette(reg, got['models'], pal, mode, _things_of(shapes))
+        region, models = worlddress.with_palette(reg, got['models'], pal, mode, of)
         GD = S.GD
         out.append({'name': b.get('name') or reg.get('name') or b['region'], 'region': region, 'models': models,
                     'from': float(b.get('from', -1e9)), 'to': float(b.get('to', 1e9)), 'fade': float(b.get('fade', 500)),
-                    'density': float(b.get('density', 1.0)), 'wade': float(b.get('wade') or 0),
+                    'density': float(b.get('density', 1.0)), 'wade': float(b.get('wade') or 0), 'companions': comps,
                     'have': lambda k: k.startswith('+R') or GD.from_key(k) in GD.forms})
     return out
 
@@ -236,8 +247,12 @@ def _run(world, pl, bands, snap, road_tex, keep_out, seed, body):
             S.ED.apply(label, {world: dict(now, dress=did)})
             S.keep_recovery()
             res = _report(got, 1.0, r, bands)
+            res.update(too_deep_left_out=got['counts']['too_deep'], companions_missed=got['counts']['companions_missed'])
             res.update(label=label, dress=did, file=path, file_bytes=os.path.getsize(path),
                        seconds=got['counts']['seconds'], tiles=got['counts']['tiles'], edits=S.ED.summary())
+        _JOB.update(what='Checking what stands in water')
+        wc = water_check({'world': world})
+        res['water'] = {k: wc[k] for k in ('checked', 'in_water', 'too_deep')}
         _JOB.update(state='done', result=res, done=_JOB.get('total', 0))
     except Exception as e:          # (said in the job's state: the page and the agent read it there)
         import traceback
@@ -268,5 +283,33 @@ def wait(limit=3600, every=1.0):
     raise ValueError('Dressing the world is still running after %d s; GET /api/world/dress says how far.' % limit)
 
 
-GET = {'/api/world/dress': job}
+def water_check(q):
+    """Dressed things standing in water (GET /api/world/dress/check?world=): {checked, in_water (no deeper than their
+    band wades), too_deep (count), deepest: [{key, depth, allowed, at}] (the 30 deepest)}, on the ground as it is now
+    (hand-brushed cells included)."""
+    import navgame
+    world = (q or {}).get('world')
+    with S._lock:
+        pl = dict(_world(world))
+        if not pl.get('dress'):
+            raise ValueError('That world isn\'t dressed (World › Dress the whole world…).')
+        things = list(worlddress.every(S.ED, world, pl))
+        land = {k: v['h'] for k, v in S.ED.land.items() if k.startswith('#' + world + '|') and v.get('h')}
+    d = worlddress.load(pl['dress'])
+    bands = (d.head.get('made') or {}).get('bands') or []
+    r = relief.load(pl['relief'])
+    cs = 4096.0
+
+    def ground(x, y):
+        cx, cy = int(math.floor(x / cs)), int(math.floor(y / cs))
+        h = land.get('#%s|%d,%d' % (world, cx, cy))
+        return navgame.ground_at(h, cx * cs, cy * cs, x, y, cs) if h else r.at(x, y)
+    got = worlddress.check(things, ground, pl.get('water'), bands)
+    deep = sorted(got['too_deep'], key=lambda t: -t[1])
+    pos = {k: p for k, _b, p, _s in things}
+    return {'world': world, 'checked': got['checked'], 'in_water': got['in_water'], 'too_deep': len(deep),
+            'deepest': [{'key': k, 'depth': dp, 'allowed': al, 'at': [round(v) for v in pos[k][:3]]} for k, dp, al in deep[:30]]}
+
+
+GET = {'/api/world/dress': job, '/api/world/dress/check': water_check}
 POST = {'/api/world/dress': dress_world}

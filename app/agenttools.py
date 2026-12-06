@@ -1714,7 +1714,8 @@ TOOLS = [
      '(Skyrim\'s hold 25-45 things a cell), by bands of height over the sea: bands [{region: "Marsh", from: -500, to: '
      '600, fade: 400, density: 1 (the game\'s), wade: 0 (how deep in water things may stand), palette: {"BMD_TreeHist01": '
      '2, "BMD_PlantReed01": 5} (base keys or editor IDs; replaces that family of the region\'s things, weights are '
-     'shares; a value may be {weight, scale: [lo, hi], family: tree | rock | plant}: giants at [2.5, 3.2]), '
+     'shares; a value may be {weight, scale: [lo, hi], family: tree | rock | plant}: giants at [2.5, 3.2]; or {with: '
+     '"BMD_SwampGiant01", scale}: one placed at the foot of each of those, not by share), '
      'palette_mode: "replace" | "all" (the whole palette instead of all the region\'s things, weights = shares of '
      'everything placed) | "add" (weights = things a cell)}, ...]. Each band scatters as its region does '
      '(slope preferences, spacing, groves, scale; seated by the model\'s foot), off road textures, off what the plugin '
@@ -1722,7 +1723,9 @@ TOOLS = [
      'where towns will go). preview: true works out a sample (sample pieces of 4 x 4 cells, 12) and says what the whole '
      'world would get by band and kind, how long it takes and how big the file and plugin grow; nothing made. Without '
      'preview it waits for the whole world (minutes) and is one Undo. The things live in a file of their own, not the '
-     'edits; each can still be moved or deleted like any placed thing. Dressing again replaces the earlier dressing.',
+     'edits; each can still be moved or deleted like any placed thing. Dressing again replaces the earlier dressing. '
+     'The result says how many stand in water (within what their band wades) and too_deep (should be 0); GET '
+     '/api/world/dress/check?world= checks again after hand changes.',
      {'world': S, 'bands': {'type': 'array', 'items': O}, 'keep_out': {'type': 'array', 'items': {'type': 'array', 'items': N}},
       'seed': I, 'preview': B, 'sample': I}, ['world', 'bands']),
     ('flatten_ground', 'Level the ground', WRITE,

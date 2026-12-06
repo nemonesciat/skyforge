@@ -34,6 +34,7 @@ import relief
 MAGIC = b'SFTH'
 REC = struct.Struct('<H3fhhHH')
 CELLREC = struct.Struct('<hhII')
+WADE_SLACK = 16.0               # (how much deeper than its band wades a thing's spot may be: the ground's own steps)
 TILE = 4                        # (cells a side a piece is worked out in; with a cell's margin round it)
 ROT = 10000.0
 TURN = 65536.0 / (2 * math.pi)
@@ -399,7 +400,8 @@ def dress(r, water, bands, snap, keep_out=(), seed=0, progress=None, tiles=None,
     todo = tiles if tiles is not None else land_tiles(r, water, max_wade)
     out = {}
     done_items = {}                 # {(x, y): [(px, py)]}: what earlier tiles put there, kept clear of
-    counts = {'bands': [{'name': b.get('name'), 'things': 0, 'families': {}} for b in bands], 'bases': {}, 'tiles': len(todo)}
+    counts = {'bands': [{'name': b.get('name'), 'things': 0, 'families': {}} for b in bands], 'bases': {}, 'tiles': len(todo),
+              'too_deep': 0, 'companions_missed': 0}
     PT = landgen.PT
     for ti, (tx0, ty0, tx1, ty1) in enumerate(todo):
         if progress:
@@ -480,12 +482,24 @@ def dress(r, water, bands, snap, keep_out=(), seed=0, progress=None, tiles=None,
                 xy = (it['x'], it['y'])
                 if not (r.x0 <= xy[0] < r.x0 + r.cols and r.y0 <= xy[1] < r.y0 + r.rows):
                     continue                # (nudged past the world's edge: no cell there to stand in)
+                if water is not None and water - G.at(it['p'][0], it['p'][1]) > wade + WADE_SLACK:
+                    counts['too_deep'] += 1     # (nudged off its point into deeper water than the band wades)
+                    continue
                 out.setdefault(xy, []).append((it['base'], it['p'], it['s'], bn))
                 existing.append((it['p'][0], it['p'][1], 64.0))
                 done_items.setdefault(xy, []).append((it['p'][0], it['p'][1]))
                 bc['things'] += 1
                 bc['families'][it['family']] = bc['families'].get(it['family'], 0) + 1
                 counts['bases'][it['base']] = counts['bases'].get(it['base'], 0) + 1
+                for ck, cshape, crange in (b.get('companions') or {}).get(it['base'], ()):
+                    got_c = _companion(G, it['p'], ck, cshape, crange, rng, landgen)
+                    if got_c is None:
+                        counts['companions_missed'] += 1
+                        continue
+                    out[xy].append((ck, got_c[0], got_c[1], bn))
+                    bc['things'] += 1
+                    bc['families']['with'] = bc['families'].get('with', 0) + 1
+                    counts['bases'][ck] = counts['bases'].get(ck, 0) + 1
         # (what earlier tiles put more than a tile's width away is never near again)
         for xy in [xy for xy in done_items if xy[1] < ty0 - 1]:
             del done_items[xy]
@@ -493,6 +507,47 @@ def dress(r, water, bands, snap, keep_out=(), seed=0, progress=None, tiles=None,
     counts['things'] = sum(len(v) for v in out.values())
     counts['seconds'] = round(time.time() - t0, 1)
     return {'cells': out, 'counts': counts}
+
+
+def _companion(G, p, key, shape, rng_scale, rng, landgen):
+    """A thing placed with another (a giant tree's roots at its foot): at the same spot, turned at random, sized within
+    its range, seated by its own foot. (p, s), or None when it would float or be buried there."""
+    lo, hi = rng_scale or (1.0, 1.0)
+    s = round(rng.uniform(lo, hi), 3)
+    rz = rng.uniform(0, 2 * math.pi)
+    height = (shape['hi'] - shape['lo']) * s
+    z = landgen.seat(G, shape, p[0], p[1], 0.0, 0.0, rz, s, max(2.0, min(16.0, height * 0.1)))
+    q = [round(p[0], 2), round(p[1], 2), round(z, 2), 0.0, 0.0, round(rz, 4)]
+    if landgen.feet(G.at, shape, q, s) is not None:
+        return None
+    return q, s
+
+
+def wade_at(over, bands):
+    """How deep in water things may stand at ground this high over the sea: the most any band there wades."""
+    return max([float(b.get('wade') or 0) for b in bands if band_weight(over, b) > 0] or [0.0])
+
+
+def check(things, ground_at, water, bands):
+    """Dressed things standing in water: {checked, in_water (within what their bands wade), too_deep: [(key, depth,
+    allowed)]}. things: (key, base, p, s); ground_at(x, y)."""
+    out = {'checked': 0, 'in_water': 0, 'too_deep': []}
+    if water is None:
+        return out
+    for k, _b, p, _s in things:
+        g = ground_at(p[0], p[1])
+        if g is None:
+            continue
+        out['checked'] += 1
+        depth = water - g
+        if depth <= 0:
+            continue
+        allowed = wade_at(g - water, bands)
+        if depth > allowed + WADE_SLACK:
+            out['too_deep'].append((k, round(depth), allowed))
+        else:
+            out['in_water'] += 1
+    return out
 
 
 def save(did, cells, made):

@@ -36,6 +36,7 @@ const MENU_TIPS = {
   'New sound from a file…': 'A .wav or .xwm from your computer as a new sound record, copied where the game finds it at Save.',
   'New music track from a file…': 'A music file as a new music track record, ready for a music type or a place.',
   'Show in folder': 'Opens the folder holding the active file, with the file selected.',
+  'Split plugin…': 'Writes the saved plugin as a Core master and module plugins you name (one per city, say), for a FOMOD installer: you choose which cells, worlds, topics and records go in each module; what more than one needs goes to Core. The plugin itself is left as it is.',
   'Show backups folder': "Opens Skyforge's backups folder: the earlier copy of a plugin from each Save, and earlier settings, load orders and voices. File › Earlier versions… puts a plugin back.",
   'Show Data folder path': 'Says where the Data folder Skyforge reads and writes is.',
   'Quit Skyforge': 'Closes Skyforge itself (asks about unsaved changes first). The same as the tray icon\'s Quit, and the way on Linux, where there may be no tray.',

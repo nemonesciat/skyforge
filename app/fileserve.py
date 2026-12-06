@@ -542,3 +542,61 @@ def plugin_take_out(body):
             S.STATE['loading'] = True
             threading.Thread(target=S.load, args=(loaded, S.ACTIVE), daemon=True).start()
     return {'removed': [S.GD.key(f) for f in got['removed']], 'backup': got['backup']}
+
+
+# ---------- Split plugin (File menu): Core + modules for a FOMOD installer ----------
+
+def plugin_split(body):
+    """POST /api/plugin/split {modules: {name: [keys of cells, worlds, topics, records]}, show}: the saved active plugin
+    written as '<stem> - Core.esm' and '<stem> - <module>.esp' in releases/<stem>/split <date time>/ (Skyforge's own
+    folder, never Data; the plugin itself untouched). Refused with unsaved changes (Save first: the file is what's
+    split). {files, moved (records of a module that moved to Core: another module or Core uses them), folder}."""
+    import time
+    import splitplugin
+    if S.ED:
+        raise ValueError('There are unsaved changes: Save first, then split (the saved file is what gets split).')
+    if not S.ACTIVE or S.ACTIVE.lower() not in S.GD.names:
+        raise ValueError('The active plugin isn\'t saved yet: there is no file to split.')
+    i = S.GD.names.index(S.ACTIVE.lower())
+    path = S.plugin_path(S.ACTIVE)
+    masters = [m.lower() for m in (S.GD.plugins[i].header.get('masters') or [])]
+    own = len(masters)
+
+    def local(key):
+        name, obj = key.rsplit(':', 1)
+        name = name.lower()
+        top = own if name == S.ACTIVE.lower() else masters.index(name) if name in masters else None
+        if top is None:
+            raise ValueError('%s isn\'t in %s or its masters.' % (key, S.ACTIVE))
+        return (top << 24) | int(obj, 16)
+    picks = {}
+    for mod, keys in (body.get('modules') or {}).items():
+        mod = (mod or '').strip()
+        if not mod or mod.lower() == 'core':
+            continue
+        picks[mod] = [local(k) for k in keys or []]
+    stem = os.path.splitext(S.ACTIVE)[0]
+    folder = os.path.join(home.HOME, 'releases', stem, 'split ' + time.strftime('%Y-%m-%d %H%M%S'))
+    try:
+        got = splitplugin.split(path, picks, folder)
+    except splitplugin.CantSplit as e:
+        raise ValueError(str(e))
+    got['folder'] = folder
+    for f in got['files']:
+        f.pop('path', None)
+    if body.get('show') and os.name == 'nt':
+        subprocess.Popen(['explorer', os.path.normpath(folder)])
+    return got
+
+
+def split_show(body):
+    """The last split's folder in File Explorer."""
+    folder = body.get('folder') or ''
+    root = os.path.normcase(os.path.join(home.HOME, 'releases'))
+    if not os.path.normcase(os.path.abspath(folder)).startswith(root) or not os.path.isdir(folder):
+        raise ValueError('That folder isn\'t there.')
+    if os.name == 'nt':
+        subprocess.Popen(['explorer', os.path.normpath(folder)])
+    else:
+        hostos.detached(['xdg-open', folder])
+    return {'shown': folder}

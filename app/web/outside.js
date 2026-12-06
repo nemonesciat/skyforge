@@ -146,7 +146,7 @@ function farBuild(d){
   geo.setAttribute('color', new T.BufferAttribute(rgb, 3, true));
   FAR.d = {cols, rows, n, x0, y0, h, cw: d.bounds[2] - x0 + 1, ch: d.bounds[3] - y0 + 1};
   FAR.hole = null;
-  geo.setIndex(new T.BufferAttribute(farIndex(new Set()), 1));
+  geo.setIndex(new T.BufferAttribute(farIndex(), 1));
   geo.computeVertexNormals();
   if (FAR.mesh){ W.scene.remove(FAR.mesh); FAR.mesh.geometry.dispose(); }
   FAR.mesh = new T.Mesh(geo, FAR.mat || (FAR.mat = new T.MeshLambertMaterial({vertexColors: true})));
@@ -155,29 +155,46 @@ function farBuild(d){
   farHole();
   farReachApply();
 }
-// the squares to draw: every cell's but those in `skip` ('x,y' of cells drawn here) and squares with no ground
-function farIndex(skip){
-  const {cols, n, h, cw, ch} = FAR.d, out = new Uint32Array(cw * ch * n * n * 6);
+// the squares to draw: all with ground (none where the world has no cell)
+function farIndex(){
+  const {cols, rows, h} = FAR.d, out = new Uint32Array((cols - 1) * (rows - 1) * 6);
   let m = 0;
-  for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++){
-    if (skip.has((FAR.d.x0 + cx) + ',' + (FAR.d.y0 + cy))) continue;
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++){
-      const a = (cy * n + r) * cols + cx * n + c, b = a + 1, e = a + cols, f = e + 1;
-      if (h[a] === -32768 || h[b] === -32768 || h[e] === -32768 || h[f] === -32768) continue;
-      out[m++] = a; out[m++] = b; out[m++] = f; out[m++] = a; out[m++] = f; out[m++] = e;
-    }
+  for (let j = 0; j < rows - 1; j++) for (let i = 0; i < cols - 1; i++){
+    const a = j * cols + i, b = a + 1, e = a + cols, f = e + 1;
+    if (h[a] === -32768 || h[b] === -32768 || h[e] === -32768 || h[f] === -32768) continue;
+    out[m++] = a; out[m++] = b; out[m++] = f; out[m++] = a; out[m++] = f; out[m++] = e;
   }
   return out.subarray(0, m);
 }
-// (the cells drawn here, ground in place, cut out of it: asked each tick, the index made again only when they change)
+// (the cells drawn here, ground in place, sunk out of sight under it: the points with every cell round them drawn go
+// FAR_SINK down, the ones on the edge stay, so where the two grounds meet the far land slopes away under the near one
+// instead of leaving a crack of sky (seen on the first try). Asked each tick, the points moved only when they change)
+const FAR_SINK = 2000;
 function farHole(){
   if (!FAR.mesh) return;
   const skip = new Set();
   for (const c of OUT.cells.values()) if (c.land) skip.add(c.x + ',' + c.y);
   const key = [...skip].sort().join(';');
   if (key === FAR.hole) return;
+  const was = FAR.hole ? FAR.hole.split(';') : [];
   FAR.hole = key;
-  FAR.mesh.geometry.setIndex(new T.BufferAttribute(farIndex(skip), 1));
+  const {cols, rows, n, x0, y0, h} = FAR.d, pos = FAR.mesh.geometry.getAttribute('position');
+  const drawn = (cx, cy) => skip.has(cx + ',' + cy);
+  for (const k of new Set(was.concat([...skip]))){
+    if (!k) continue;
+    const [cx, cy] = k.split(',').map(Number), i0 = (cx - x0) * n, j0 = (cy - y0) * n;
+    for (let r = 0; r <= n; r++) for (let c = 0; c <= n; c++){
+      const i = i0 + c, j = j0 + r;
+      if (i < 0 || j < 0 || i >= cols || j >= rows) continue;
+      const at = j * cols + i;
+      if (h[at] === -32768) continue;
+      // (the cells round this point: one, two on a cell's side, four at its corner)
+      const xs = c === 0 ? [cx - 1, cx] : c === n ? [cx, cx + 1] : [cx], ys = r === 0 ? [cy - 1, cy] : r === n ? [cy, cy + 1] : [cy];
+      const under = xs.every(x => ys.every(y => drawn(x, y)));
+      pos.array[at * 3 + 2] = h[at] * 4 - (under ? FAR_SINK : 0);
+    }
+  }
+  pos.needsUpdate = true;
 }
 
 function landPending(cx, cy){

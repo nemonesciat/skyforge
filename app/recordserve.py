@@ -95,14 +95,46 @@ def _types():
         return S.TYPE_INDEX[1], S.TYPE_INDEX[2]
 
 
+# Everyday words for what the game names otherwise (the owner, 6 Dec 2026: searching "bookshelf" found only Hearthfire's
+# build-menu items; the game's 133 shelves are "Shelf"). Measured over the game's and DLC's placeable records: no
+# "carpet", "couch", "sofa", "vase", "painting" or "cookpot" anywhere; rugs and pelts, benches, urns, cauldrons instead.
+SEARCH_ALSO = {
+    'bookshelf': ['shelf'], 'bookshelves': ['shelf'], 'bookcase': ['shelf'], 'shelves': ['shelf'],
+    'carpet': ['rug', 'pelt'], 'couch': ['bench'], 'sofa': ['bench'], 'settee': ['bench'],
+    'vase': ['urn'], 'pot': ['urn', 'cauldron'], 'cookpot': ['cauldron'], 'cooking': ['cauldron', 'spit'],
+    'mug': ['tankard'], 'cup': ['goblet', 'tankard'], 'lamp': ['lantern', 'sconce', 'candle'],
+    'fireplace': ['hearth', 'firepit'], 'campfire': ['firepit'], 'stairs': ['steps'], 'staircase': ['stairs', 'steps'],
+    'column': ['pillar'], 'pillar': ['column'], 'cabinet': ['cupboard', 'wardrobe'], 'cupboard': ['wardrobe'],
+    'wardrobe': ['cupboard'], 'closet': ['wardrobe', 'cupboard'], 'painting': ['tapestry', 'banner'],
+    'picture': ['tapestry', 'banner'], 'flag': ['banner'], 'sack': ['bag'], 'bag': ['sack'], 'trunk': ['chest'],
+    'box': ['crate', 'chest'], 'seat': ['chair', 'bench', 'stool'],
+}
+
+
+def search_words(q):
+    """What a search also looks for: the words as typed first, then the game's own word for an everyday one (also
+    while it's being typed: 'booksh' looks for 'shelf' too)."""
+    q = (q or '').lower()
+    out = [q]
+    if not q or '*' in q:
+        return out
+    for k, also in SEARCH_ALSO.items():
+        if k in q:
+            out += [q.replace(k, a) for a in also]
+        elif len(q) >= 4 and k.startswith(q):
+            out += also
+    return list(dict.fromkeys(x for x in out if x))
+
+
 def _matcher(q):
     """The Object Window's filter: words found anywhere, or with * a wildcard over the whole editor ID or name, as the
-    CK's (NorRmSm*Ex finds NorRmSmWallSideEx01)."""
+    CK's (NorRmSm*Ex finds NorRmSmWallSideEx01); everyday words find the game's own (search_words)."""
     q = q.lower()
     if '*' in q:
         rx = re.compile('.*'.join(re.escape(part) for part in q.split('*')))     # (anywhere in it, as the CK's)
         return lambda *texts: any(rx.search(t.lower()) for t in texts if t)
-    return lambda *texts: not q or any(q in (t or '').lower() for t in texts)
+    words = search_words(q)
+    return lambda *texts: not q or any(w in (t or '').lower() for w in words for t in texts)
 
 
 # the Object Window's columns for a kind, as the CK's (value, weight, damage…): (path, label, scale); read from the
@@ -215,7 +247,9 @@ def find_records(q, types=None, limit=60):
                 out.append({'key': k[1:], 'edid': e.get('EDID'), 'name': S._rec_name(S._rfid(k[1:])), 'type': e['_type'], 'plugin': 'new'})
         # (by editor ID only here, best first; names are read for the ones kept)
         qq = q.replace(' ', '')             # (typed as words: "iron sword" finds IronSword)
-        hits = sorted((h for h in S._types()[1] if qq in h[0]), key=lambda h: (h[0] != qq, not h[0].startswith(qq), len(h[0])))
+        also = [w.replace(' ', '') for w in search_words(q)[1:]]     # (the game's own words for an everyday one)
+        hits = sorted((h for h in S._types()[1] if qq in h[0] or any(w in h[0] for w in also)),
+                      key=lambda h: (qq not in h[0], h[0] != qq, not h[0].startswith(qq), len(h[0])))
         for e, fid, tag in hits[:limit]:
             out.append({'key': S.GD.key(fid), 'edid': S.GD.edid(fid), 'name': S.GD.name(fid), 'type': tag,
                         'plugin': S.fname(S.GD.forms[fid][0])})

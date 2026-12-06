@@ -106,3 +106,23 @@ def test_dress_a_build_menu_item():
         server.GD, server.ED = keep
         for p in g.plugins:
             p.close()
+
+
+def test_search_finds_the_games_own_words():
+    """The owner, 6 Dec 2026: "booksh" in the Object Window found only Hearthfire's build-menu items; the game's shelves
+    are named Shelf. Everyday words find the game's own (recordserve.SEARCH_ALSO), as typed first, while typing too; a
+    * search stays as typed."""
+    import edits
+    import recordserve
+    import server
+    g = _game()
+    server.GD, server.ED = g, edits.Edits()
+    assert recordserve.search_words('booksh') == ['booksh', 'shelf']
+    assert 'rug' in recordserve.search_words('carpet') and recordserve.search_words('nor*shelf') == ['nor*shelf']
+    stat = [r['edid'] for r in server.records('STAT', 'booksh')['records']]
+    assert 'CommonShelf01' in stat and 'UpperShelf01' in stat, stat[:10]
+    every = server.find_records('bookshelf', limit=300)
+    eds = [r['edid'] for r in every]
+    assert 'CommonShelf01' in eds or 'NobleShelf01' in eds, eds[:20]
+    exact = [r['edid'] for r in server.find_records('commonshelf', limit=300)]
+    assert exact and exact[0].lower().startswith('commonshelf')

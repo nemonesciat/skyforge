@@ -1,0 +1,13 @@
+[b]Skyforge 0.11.0-test43[/b]
+
+[b]Fixed[/b]
+[list]
+[*]A face's sculpting survives the next Save: it was lost the next time Save made that head again.
+[*]New character is a plain person, as the Creation Kit's New gives: no template, faction, loot or spells. The Template field is in the character sheet's Details; Duplicate starts from a character you choose.
+[/list]
+
+[b]Coding agents[/b]
+[list]
+[*]Many fixes from test runs of a model on a home PC: shorter answers, example calls, clearer script errors, warnings when things land in the wrong place.
+[*]Help › Coding agents: a new part on running a model on your own PC (context, memory, speed, splitting big mods).
+[/list]

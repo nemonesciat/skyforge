@@ -1,6 +1,7 @@
 """A worldspace of one's own from a height map, and the checklist a new world needs before it's handed over.
 
-POST /api/world/heightmap {file, px_per_cell, crop?, turn?, sea?, vscale?, sea_z?, name, edid?, like?, ltex?, preview?}
+POST /api/world/heightmap {file, px_per_cell, crop?, turn?, sea?, vscale?, sea_z?, name, edid?, like?, ltex?, preview?,
+    curve?, detail?, seed?}
     preview: only says how big it would be (cells, heights), nothing made. Otherwise the relief file is made (relief.make,
     outside the lock: a ~100 x 120 cell world takes seconds with numpy, much longer without) and the world added as one
     Undo, its ground drawn from the file.
@@ -24,6 +25,34 @@ def _numbers(body):
     k = float(body.get('px_per_cell') or 32)
     crop = body.get('crop')
     return k, (tuple(float(v) for v in crop) if crop else None)
+
+
+OCTAVES = [256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536]
+
+
+def _detail(detail):
+    """Detail layers as relief.shape takes them; a layer may name a region of the game instead of amps ({region:
+    'Marsh', upto: 1024, scale: 0.85}: that region's own roughness, learnt by World > Land, at wavelengths up to
+    `upto`, the larger ones being the picture's own)."""
+    out = []
+    for d in detail or []:
+        d = dict(d)
+        if d.get('region') and not d.get('amps'):
+            import landserve
+            got = landserve.learnt()
+            if not got:
+                raise ValueError('Skyforge hasn\'t learnt the game\'s land yet (World > Land..., about 3 minutes once): '
+                                 'start it (POST /api/landgen/learn), or give amps instead of a region.')
+            want = str(d['region']).lower()
+            reg = next((r for k, r in got['regions'].items() if want in (str(r.get('label') or r.get('name') or '').lower(),
+                                                                          k.lower())), None)
+            if reg is None:
+                raise ValueError('No region "%s"; the regions: %s.' % (d['region'], ', '.join(
+                    str(r.get('label') or r.get('name')) for r in got['regions'].values())))
+            upto, sc = float(d.get('upto') or 1024), float(d.get('scale') or 1.0)
+            d['amps'] = {str(o): round(a * sc, 1) for o, a in zip(OCTAVES, reg['noise']['amps']) if o <= upto}
+        out.append(d)
+    return out
 
 
 def heightmap_world(body):
@@ -51,7 +80,8 @@ def heightmap_world(body):
     t0 = time.time()
     head = relief.make(rid, src, k, crop=crop, turn=float(body.get('turn') or 0), sea=float(body.get('sea') or 0),
                        vscale=float(body.get('vscale') or 1), sea_z=float(body.get('sea_z') or 0),
-                       made={'name': name})
+                       made={'name': name}, curve=body.get('curve') or None, detail=_detail(body.get('detail')),
+                       seed=int(body.get('seed') or 0))
     took = time.time() - t0
     rel = relief.load(rid)
     lo, hi = min(rel.h), max(rel.h)

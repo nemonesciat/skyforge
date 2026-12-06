@@ -1172,12 +1172,13 @@ def x_check_placed(agent, place=None, x=None, y=None, radius=None):
 
 
 def x_new_world_from_heightmap(agent, file, name, px_per_cell=32, crop=None, turn=0, sea=0, vscale=1, sea_z=0,
-                               edid=None, like=None, ltex=None, preview=False):
+                               edid=None, like=None, ltex=None, preview=False, curve=None, detail=None, seed=0):
     """A whole landmass as a worldspace of the plugin's own, from a greyscale height picture."""
     import reliefserve
     got = reliefserve.heightmap_world({'file': file, 'name': name, 'px_per_cell': px_per_cell, 'crop': crop,
                                        'turn': turn, 'sea': sea, 'vscale': vscale, 'sea_z': sea_z, 'edid': edid,
-                                       'like': like, 'ltex': ltex, 'preview': preview})
+                                       'like': like, 'ltex': ltex, 'preview': preview, 'curve': curve,
+                                       'detail': detail, 'seed': seed})
     got.pop('edits', None)
     if got.get('key'):
         agent.cell = got['middle_cell']
@@ -1432,11 +1433,18 @@ TOOLS = [
      '32 height points a cell), turn = degrees clockwise, sea = the picture\'s value at sea level, vscale = game units '
      'per picture unit, sea_z = the sea\'s game height. At most 128 x 128 cells. preview: true says how many cells it '
      'would make, making nothing. The heights are kept in a file of their own (not in the edits), so even a big world '
-     'keeps Undo and recovery small. One Undo. Returns the world key and its middle cell. Before building on it, look '
+     'keeps Undo and recovery small. Shaping as the game\'s regions are: curve [[in, out], ...] (heights over the sea '
+     'in game units) presses or lifts bands of height, e.g. a swamp [[0, 30], [600, 110], [3000, 260], [7000, 800], '
+     '[13000, 3000]]: wide flats just above the water, hills kept; detail [{region: "Marsh", upto: 1024, from: -200, '
+     'to: 300, fade: 900}, ...] adds a game region\'s own small-scale roughness to a band of height (the picture keeps '
+     'the large shapes). Measure the result against the region before building. One Undo. Returns the world key and '
+     'its middle cell. Before building on it, look '
      'at it with plan_picture (a large radius) and check it lies as the picture does: north up, coasts where they '
      'should be (a picture whose land is turned from the game\'s needs turn; measure it on land the game also has).',
      {'file': S, 'name': S, 'px_per_cell': N, 'crop': {'type': 'array', 'items': N}, 'turn': N, 'sea': N,
-      'vscale': N, 'sea_z': N, 'edid': S, 'like': S, 'ltex': S, 'preview': B}, ['file', 'name']),
+      'vscale': N, 'sea_z': N, 'edid': S, 'like': S, 'ltex': S, 'preview': B,
+      'curve': {'type': 'array', 'items': {'type': 'array', 'items': N}}, 'detail': {'type': 'array', 'items': O},
+      'seed': I}, ['file', 'name']),
     ('world_checklist', 'What a world still needs', READ,
      'For a worldspace of the plugin\'s own: what it still lacks before it\'s ready to play (things placed, navmesh by '
      'cell, map markers, distant land, border, a way in, checks), each with the tool or route that makes it. Run it after '

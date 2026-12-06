@@ -411,3 +411,33 @@ def test_height_map_world_faces_north():
             assert got == want, (name, best)
     finally:
         relief.folder = keep
+
+
+def test_height_map_shaping():
+    """A height map shaped as the game's regions are (Black Marsh: the map's lowlands were rolling hills, 23 degrees on
+    the middle, where Skyrim's marsh is near flat): the curve maps heights over the sea (lowlands pressed, hills kept),
+    detail adds noise only within its band of height, the sea floor is left as it was, and the same seed makes the same
+    land."""
+    import array
+    import relief
+    w = n = 129
+    sea_z = -14000.0
+    vals = [sea_z - 500 if i < 20 else sea_z + (i - 20) * 100.0 for j in range(n) for i in range(w)]   # (a ramp)
+    h = array.array('f', vals)
+    relief.shape(h, w, n, sea_z, curve=[[0, 30], [3000, 260], [7000, 800]], detail=None)
+    row = [h[64 * w + i] - sea_z for i in range(w)]
+    assert row[0] == -500                                             # (the sea floor as it was)
+    assert abs(row[50] - 260) < 1, row[50]                           # (3,000 over the sea -> 260)
+    assert abs(row[90] - 800) < 1, row[90]                           # (7,000 -> 800)
+    assert abs(row[100] - 935) < 1, row[100]                         # (8,000: the last slope, 540 in 4,000, carried on)
+    det = [{'amps': {'256': 40, '512': 70}, 'from': -200, 'to': 300, 'fade': 100}]
+    a1, a2 = array.array('f', vals), array.array('f', vals)
+    relief.shape(a1, w, n, sea_z, curve=[[0, 30], [3000, 260], [7000, 800]], detail=det, seed=3)
+    relief.shape(a2, w, n, sea_z, curve=[[0, 30], [3000, 260], [7000, 800]], detail=det, seed=3)
+    assert list(a1) == list(a2)
+    moved = [abs(a1[j * w + i] - h[j * w + i]) for j in range(n) for i in range(w)]
+    for i in range(w):
+        z = h[64 * w + i] - sea_z
+        if z < -200 - 100 or z > 300 + 100:
+            assert all(abs(a1[j * w + i] - h[j * w + i]) < 1e-3 for j in range(n)), i
+    assert max(moved) > 20

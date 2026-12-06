@@ -176,11 +176,12 @@ def _read_picture(src):
 
 
 def make(rid, src, px_per_cell, crop=None, turn=0.0, sea=0.0, vscale=1.0, sea_z=0.0, depth=6000.0, made=None,
-         progress=None):
+         progress=None, curve=None, detail=None, seed=0):
     """A relief file from a greyscale height picture (16-bit PNG best). crop: (left, top, right, bottom) in the picture's
     pixels (default all); px_per_cell: the picture's pixels a game cell; turn: degrees to turn the land clockwise (the
     picture's north to the game's); sea: the picture value at sea level; vscale: game units per picture unit; sea_z: the
-    game height of the sea; depth: how far below the sea its floor may go. Returns the header."""
+    game height of the sea; depth: how far below the sea its floor may go; curve, detail, seed: see shape(). Returns
+    the header."""
     W, H, get, A = _read_picture(src)
     floor = float(sea_z) - float(depth)
     l, t, r, b = crop or (0, 0, W, H)
@@ -225,12 +226,127 @@ def make(rid, src, px_per_cell, crop=None, turn=0.0, sea=0.0, vscale=1.0, sea_z=
                 out[j * wpts + i] = max(sea_z + (v - sea) * vscale, floor)
             if progress and j % 64 == 0:
                 progress(j / hpts)
+    if curve or detail:
+        shape(out, wpts, hpts, sea_z, curve, detail, seed)
     settle(out, wpts, hpts)
     head = {'cols': cols, 'rows': rows, 'x0': -(cols // 2), 'y0': -(rows // 2), 'water': sea_z,
             'made': dict(made or {}, src=os.path.basename(src), crop=[l, t, r, b], px_per_cell=k, turn=turn, sea=sea,
-                         vscale=vscale, sea_z=sea_z, when=time.strftime('%Y-%m-%d %H:%M'))}
+                         vscale=vscale, sea_z=sea_z, curve=curve, detail=detail, seed=seed,
+                         when=time.strftime('%Y-%m-%d %H:%M'))}
     write(rid, head, out)
     return head
+
+
+def curve_at(curve, v):
+    """A height (over the sea) through a curve [[in, out], ...] (rising; straight between points, the last slope
+    carried on past the ends)."""
+    pts = sorted((float(a), float(b)) for a, b in curve)
+    if v <= pts[0][0]:
+        if len(pts) > 1 and pts[1][0] > pts[0][0]:
+            return pts[0][1] + (v - pts[0][0]) * (pts[1][1] - pts[0][1]) / (pts[1][0] - pts[0][0])
+        return pts[0][1] + (v - pts[0][0])
+    for (a0, b0), (a1, b1) in zip(pts, pts[1:]):
+        if v <= a1:
+            return b0 + (v - a0) * (b1 - b0) / (a1 - a0) if a1 > a0 else b1
+    if len(pts) > 1 and pts[-1][0] > pts[-2][0]:
+        return pts[-1][1] + (v - pts[-1][0]) * (pts[-1][1] - pts[-2][1]) / (pts[-1][0] - pts[-2][0])
+    return pts[-1][1] + (v - pts[-1][0])
+
+
+def _band(z, d):
+    """How much of a detail layer a height (over the sea) gets: 1 inside [from, to], fading to 0 over `fade`."""
+    lo, hi, fade = float(d.get('from', -1e9)), float(d.get('to', 1e9)), max(1.0, float(d.get('fade', 500)))
+    if z < lo:
+        return max(0.0, 1 - (lo - z) / fade)
+    if z > hi:
+        return max(0.0, 1 - (z - hi) / fade)
+    return 1.0
+
+
+def shape(h, w, n, sea_z, curve=None, detail=None, seed=0):
+    """A height map's land reshaped as the game's regions are: curve [[in, out], ...] (heights over the sea, game
+    units) presses or lifts bands of height (a swamp's lowlands made wet flats, its hills kept); detail [{amps:
+    {wavelength: amplitude}, from, to, fade}, ...] adds gradient noise at those wavelengths (Skyrim's regions' own
+    roughness, landlearn's 'noise' amps) to the heights between from and to (over the sea, after the curve), fading
+    outside. The sea floor (under sea_z - 200) is left alone."""
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if np is not None:
+        a = np.frombuffer(h, dtype=np.float32).reshape(n, w).astype(np.float64) - sea_z
+        if curve:
+            pts = sorted((float(x), float(y)) for x, y in curve)
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            raw = a
+            k = (ys[-1] - ys[-2]) / (xs[-1] - xs[-2]) if len(pts) > 1 and xs[-1] > xs[-2] else 1.0
+            a = np.where(raw > xs[-1], ys[-1] + (raw - xs[-1]) * k, np.interp(raw, xs, ys))
+            a = np.where(raw > xs[0], a, raw)            # (the sea floor under the curve's first point: as it was)
+        if detail:
+            base = a.copy()
+            X = np.arange(w, dtype=np.float64) * 128.0
+            BAND = 256                                  # (rows at a time: a ~100 x 120 cell world in small pieces)
+            for j0 in range(0, n, BAND):
+                j1 = min(n, j0 + BAND)
+                Y = np.arange(j0, j1, dtype=np.float64)[:, None] * 128.0
+                bb = base[j0:j1]
+                for li, d in enumerate(detail):
+                    lo, hi = float(d.get('from', -1e9)), float(d.get('to', 1e9))
+                    fade = max(1.0, float(d.get('fade', 500)))
+                    wgt = np.clip(1 - np.maximum(lo - bb, bb - hi) / fade, 0, 1)
+                    wgt[bb < -200] = 0
+                    if not wgt.any():
+                        continue
+                    for wl, amp in sorted((float(k), float(v)) for k, v in (d.get('amps') or {}).items()):
+                        if amp:
+                            a[j0:j1] += wgt * amp * _np_noise(np, X[None, :] / wl + 0 * Y, Y / wl + 0 * X[None, :],
+                                                              seed * 977 + li * 131 + int(wl))
+        h[:] = array.array('f', (a + sea_z).astype(np.float32).ravel().tobytes())
+        return
+    import landlearn
+    noises = []
+    for li, d in enumerate(detail or []):
+        for wl, amp in (d.get('amps') or {}).items():
+            noises.append((d, float(wl), float(amp), landlearn.Noise(seed * 977 + li * 131 + int(float(wl)), [1.0])))
+    for j in range(n):
+        for i in range(w):
+            z = h[j * w + i] - sea_z
+            if curve and z > sorted(curve)[0][0]:
+                z = curve_at(curve, z)
+            base = z
+            if base >= -200:
+                for d, wl, amp, nz in noises:
+                    b = _band(base, d)
+                    if b:
+                        z += b * amp * nz.one(i * 128.0 / wl, j * 128.0 / wl)
+            h[j * w + i] = z + sea_z
+
+
+def _np_noise(np, x, y, seed):
+    """Gradient (Perlin) noise over arrays of coordinates, about -1..1 (landlearn.Noise's, for whole grids at once)."""
+    rng = np.random.RandomState(seed & 0x7FFFFFFF)
+    perm = np.concatenate([rng.permutation(256)] * 2)
+    ang = rng.uniform(0, 2 * np.pi, 256)
+    gx, gy = np.cos(ang), np.sin(ang)
+    x = x + rng.uniform(0, 256)
+    y = y + rng.uniform(0, 256)
+    xi, yi = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64)
+    xf, yf = x - xi, y - yi
+    xi &= 255
+    yi &= 255
+    u = xf * xf * xf * (xf * (xf * 6 - 15) + 10)
+    v = yf * yf * yf * (yf * (yf * 6 - 15) + 10)
+
+    def g(ix, iy, dx, dy):
+        k = perm[perm[ix] + iy]
+        return gx[k] * dx + gy[k] * dy
+    n00 = g(xi, yi, xf, yf)
+    n10 = g(xi + 1, yi, xf - 1, yf)
+    n01 = g(xi, yi + 1, xf, yf - 1)
+    n11 = g(xi + 1, yi + 1, xf - 1, yf - 1)
+    x1 = n00 + (n10 - n00) * u
+    x2 = n01 + (n11 - n01) * u
+    return (x1 + (x2 - x1) * v) * 1.41
 
 
 def settle(h, w, n):

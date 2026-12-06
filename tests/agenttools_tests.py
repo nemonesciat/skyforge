@@ -560,6 +560,40 @@ def test_height_map_world_faces_north():
         relief.folder = keep
 
 
+def test_height_map_read_without_pillow():
+    """Skyforge's own Windows Python has numpy but not Pillow (the owner, 6 Dec 2026: "bundle numpy"): the picture is
+    read with Skyforge's PNG reader into numpy, and the world made from it is the same as with Pillow."""
+    import sys
+    import pngio
+    import relief
+    out = __import__('tempfile').mkdtemp(prefix='skyforge-relief-')
+    keep = relief.folder
+    relief.folder = lambda: out
+    pic = os.path.join(out, 'p.png')
+    w = h = 96
+    with open(pic, 'wb') as f:
+        f.write(pngio.write_gray16(w, h, [int(30000 + 20000 * ((x * 7 + y * 13) % 97) / 97.0) for y in range(h) for x in range(w)]))
+    try:
+        W, H, get, A = relief._read_picture(pic)
+        relief.make('with', pic, 32, sea=30000, vscale=0.5, sea_z=0)
+        was = sys.modules.get('PIL')
+        sys.modules['PIL'] = None                       # (as if Pillow weren't there)
+        try:
+            W2, H2, get2, A2 = relief._read_picture(pic)
+            assert get2 is None and A2 is not None, 'numpy kept without Pillow'
+            assert (W2, H2) == (W, H) and float(abs(A2 - A).max()) < 1.0
+            relief.make('without', pic, 32, sea=30000, vscale=0.5, sea_z=0)
+        finally:
+            if was is None:
+                del sys.modules['PIL']
+            else:
+                sys.modules['PIL'] = was
+        a, b = relief.load('with'), relief.load('without')
+        assert max(abs(x - y) for x, y in zip(a.h, b.h)) < 1.0
+    finally:
+        relief.folder = keep
+
+
 def test_height_map_shaping():
     """A height map shaped as the game's regions are (a swamp province: the map's lowlands were rolling hills, 23 degrees on
     the middle, where Skyrim's marsh is near flat): the curve maps heights over the sea (lowlands pressed, hills kept),

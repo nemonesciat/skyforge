@@ -172,6 +172,13 @@ def _read_picture(src):
     import pngio
     with open(src, 'rb') as f:
         w, h, vals, _text = pngio.read(f.read())
+    try:
+        # (numpy without Pillow, as Skyforge's own Windows Python has it: the PNG read here, the rest fast)
+        import numpy as np
+        a = (np.asarray(vals, dtype=np.float32) * 65535.0).reshape(h, w)
+        return w, h, None, a
+    except ImportError:
+        pass
     return w, h, (lambda x, y: vals[y * w + x] * 65535.0), None
 
 

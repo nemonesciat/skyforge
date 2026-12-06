@@ -9,6 +9,8 @@ program as on Windows: a small Python server and a page in a browser window. Not
 ## What you need
 
 - Python 3.8 or newer. Most distributions already have it (`python3 --version`). Only the standard library is used.
+- Optional, but worth it for worlds made from a height picture: numpy (`pip install numpy`, or your distribution's
+  `python3-numpy`). With it a big world is made and painted in seconds; without it, tens of minutes and one texture.
 - Skyrim Special Edition from Steam, set to run with Proton, and **started once**. The first start makes the Proton
   prefix where the game keeps `Skyrim.ini`, your saves and `plugins.txt`.
 - A Chromium-family browser (Chromium, Google Chrome, Microsoft Edge, Brave or Vivaldi) if you want Skyforge in a

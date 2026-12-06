@@ -17,3 +17,6 @@ Third-party files keep their own licences:
       Cinzel, SIL Open Font License 1.1 (app/web/vendor/licenses/Cinzel-OFL.txt)
   app/web/vendor/font-inter-*.woff2
       Inter, SIL Open Font License 1.1 (app/web/vendor/licenses/Inter-OFL.txt)
+  python/Lib/site-packages/numpy (the Windows download only)
+      NumPy, BSD 3-Clause License, with OpenBLAS (BSD 3-Clause) and the other libraries its own licence file
+      lists (python/Lib/site-packages/numpy-*.dist-info/LICENSE.txt)

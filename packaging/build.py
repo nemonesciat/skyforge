@@ -111,6 +111,8 @@ def collect_dlls(py_dir):
     search = [PY, os.path.join(PY, 'DLLs'), os.path.join(PY, 'Library', 'bin')]
     sys32 = os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'System32')
     have = {n.lower() for n in os.listdir(py_dir)} | {n.lower() for n in os.listdir(os.path.join(py_dir, 'DLLs'))}
+    # (a bundled package's own libraries, which it loads from its own folder: numpy.libs)
+    have |= {f.lower() for dp, _d, fs in os.walk(py_dir) if dp.lower().endswith('.libs') for f in fs}
     todo = [os.path.join(dp, f) for dp, _d, fs in os.walk(py_dir) for f in fs if f.lower().endswith(('.dll', '.pyd', '.exe'))]
     added = []
     while todo:
@@ -130,6 +132,30 @@ def collect_dlls(py_dir):
     return added
 
 
+# Packages bundled with Skyforge's Python (the owner, 6 Dec 2026: "bundle numpy"): numpy makes a world from a height
+# picture and paints it in seconds, where plain Python takes tens of minutes for a big one. Everything still works
+# without it (Linux, a source copy): it only speeds things up. The official PyPI wheel (OpenBLAS inside), pinned; kept
+# in packaging/wheels (not in git) and fetched from PyPI by pip when it isn't there.
+WHEELS = os.path.join(HERE, 'wheels')
+BUNDLED = ['numpy==2.1.3']
+
+
+def install_wheels(site):
+    tag = 'cp%d%d' % sys.version_info[:2]
+    for want in BUNDLED:
+        name, ver = want.split('==')
+        whl = os.path.join(WHEELS, '%s-%s-%s-%s-win_amd64.whl' % (name, ver, tag, tag))
+        if not os.path.isfile(whl):
+            log('  fetching %s from PyPI' % want)
+            os.makedirs(WHEELS, exist_ok=True)
+            subprocess.run([sys.executable, '-m', 'pip', 'download', want, '--only-binary=:all:', '--platform',
+                            'win_amd64', '--python-version', '%d.%d' % sys.version_info[:2], '--implementation', 'cp',
+                            '--no-deps', '-d', WHEELS], check=True, stdout=subprocess.DEVNULL)
+        with zipfile.ZipFile(whl) as z:
+            z.extractall(site)
+        log('  bundled %s (%.1f MB wheel)' % (want, os.path.getsize(whl) / 1e6))
+
+
 def build_python(py_dir):
     log('Python %s from %s' % (sys.version.split()[0], PY))
     os.makedirs(py_dir)
@@ -143,7 +169,8 @@ def build_python(py_dir):
     lib = os.path.join(py_dir, 'Lib')
     os.makedirs(lib)
     copy_tree(os.path.join(PY, 'Lib'), lib, LIB_SKIP)
-    os.makedirs(os.path.join(lib, 'site-packages'))      # (Skyforge is standard library only: nothing goes in it)
+    os.makedirs(os.path.join(lib, 'site-packages'))
+    install_wheels(os.path.join(lib, 'site-packages'))
     added = collect_dlls(py_dir)
     log('  DLLs the modules need:', ', '.join(added) or 'none')
     # a "._pth" file makes this Python ignore any other Python on the computer
@@ -157,8 +184,9 @@ def check_python(py_dir):
     env['PATH'] = os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'System32')
     mods = sorted(os.path.splitext(f)[0] for f in os.listdir(os.path.join(STAGE, 'app')) if f.endswith('.py'))
     code = ('import sys, ssl, ctypes, sqlite3, zipfile, lzma, bz2, json, http.server, webbrowser, mmap, wave\n'
+            'import numpy; numpy.zeros(4).sum()\n'
             'for m in %r: __import__(m)\n'
-            'print("ok", sys.version.split()[0], sys.prefix)\n') % mods
+            'print("ok", sys.version.split()[0], sys.prefix, "numpy", numpy.__version__)\n') % mods
     r = subprocess.run([os.path.join(py_dir, 'python.exe'), '-c', code], env=env, capture_output=True, text=True,
                        cwd=os.path.join(STAGE, 'app'))
     if r.returncode != 0 or not r.stdout.startswith('ok'):

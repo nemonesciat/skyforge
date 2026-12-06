@@ -84,6 +84,8 @@ def test_style_file_cut_to_whole_sections_and_pieces_swapped():
     assert [s['id'] for s in st['sections']] == ['A#0', 'D#0'] and st['label'] == 'MyMod ruin'
     assert BASE['sections'][0] is st['sections'][0]          # (the game's own sections: joints and verdicts the same)
     assert [s['id'] for s in dunstyle.derive(BASE, dict(R, details='need'))['sections']] == ['D#0']
+    named = dict(R, details='need', drop={'G:9'})                # (a detail named to drop counts as seen to)
+    assert [s['id'] for s in dunstyle.derive(BASE, named)['sections']] == ['A#0', 'D#0']
     assert [s['id'] for s in dunstyle.derive(BASE, dict(R, skip=['D#0']))['sections']] == ['A#0']
     assert dunstyle.derive(BASE, dict(R, kinds=['passage']))['sections'] == []
     cov = dunstyle.coverage(BASE, R['twins'])

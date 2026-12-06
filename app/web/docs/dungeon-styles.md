@@ -51,8 +51,10 @@ under `dungeon-styles\`. Its file name is its id.
 - **twins**: game piece → your piece, each by editor ID or record key (`Skyrim.esm:013F81`). Your pieces are records of
   your own (statics), in a plugin or data master loaded with your mod.
 - **details**: what to do with a section's other architecture that has no twin (the game's rubble, vines, boulders,
-  statues): `drop` (the default), `keep` (the game's own stays), or `need` (a section is used only when those have
-  twins too). A rock that closed a joint in the game is kept unless you swap or drop it, so the joint can't open.
+  statues): `drop` (the default), `keep` (the game's own stays), or `need` (a section is used only when each of those
+  is twinned, or swapped or dropped by name in **contents**). Some game rooms are built partly from another kit's
+  walls (a cave's, a fort's): with `drop` those walls go and leave holes, so `need` is the safe choice once your
+  contents list names the rubble and vines. A rock that closed a joint in the game is kept unless you swap or drop it, so the joint can't open.
 - **contents**: lights, furniture, containers, doors and details swapped for yours or dropped. The rest of the game's
   stays (people, loot), as New dungeon's Contents says.
 - **kinds**: only sections of these kinds (entrance, boss, treasure, burial, trap, flooded, shaft, passage, dead end,

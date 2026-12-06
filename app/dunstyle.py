@@ -16,7 +16,8 @@ home folder dungeon-styles\\:
                                      game piece -> own piece, each by editor ID or key ('Skyrim.esm:013F81')
    "details": "drop",                a section's other architecture that has no twin (pillars, rubble, beams standing
                                      in a room): drop (default), keep (the game's own stays), or need (a section is
-                                     used only when those have twins too)
+                                     used only when each of those is twinned, swapped or named to drop in contents:
+                                     game rooms built partly from another kit's walls are then left out, not holed)
    "contents": {"swap": {"game thing": "own thing"}, "drop": ["game thing", ...]},
                                      anything else: rubble and vines (your own mossy rocks for the game's), lights,
                                      furniture, containers, doors: swapped or left out (the rest of the game's stays).
@@ -131,8 +132,14 @@ def _usable(sec, R):
     if kinds and sec['kind'] not in kinds:
         return False
     tw = R['twins']
-    need = ('s', 'd') if R.get('details') == 'need' else ('s',)
-    return all(p[0] in tw for p in sec['parts'] if p[8] in need) and any(p[8] == 's' for p in sec['parts'])
+    if not all(p[0] in tw for p in sec['parts'] if p[8] == 's') or not any(p[8] == 's' for p in sec['parts']):
+        return False
+    if R.get('details') == 'need':
+        # (the rest of its architecture each twinned, swapped or named to drop: a game room built partly from
+        # another kit's walls (a cave's, a fort's) would otherwise come out with holes where they were)
+        ok = set(tw) | set(R.get('swap') or ()) | set(R.get('drop') or ())
+        return all(p[0] in ok for p in sec['parts'] if p[8] == 'd')
+    return True
 
 
 def derive(base, R):

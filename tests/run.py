@@ -1061,6 +1061,47 @@ def test_scripts_compile():
         pass
 
 
+def test_compile_under_mo2_says_why():
+    """A tester, 6 Dec 2026: "trying to compile scripts gives USVFS proxy error". Started from MO2, the 32-bit
+    compiler needs MO2's usvfs_proxy_x86.exe; when that fails (Windows refuses to start it, or it ends making nothing
+    and saying no error) the message says why and the way round it (File > Data with the profile). Not under MO2,
+    a refused start is a plain sentence. The compiler itself isn't run."""
+    import subprocess
+    import tempfile
+    import mo2
+    import scripts
+    tmp = tempfile.mkdtemp(prefix='skyforge-test-')
+    keep = (scripts.where, scripts.ready, subprocess.run, mo2.under_mo2)
+    scripts.where = lambda *a, **k: {'compiler': os.path.join(tmp, 'PapyrusCompiler.exe'), 'game': tmp, 'out': tmp,
+                                     'data': tmp}
+    scripts.ready = lambda *a, **k: [tmp]
+    try:
+        for under in (True, False):
+            mo2.under_mo2 = lambda u=under: u
+
+            def refused(*a, **k):
+                raise OSError(740, 'The requested operation requires elevation')
+            subprocess.run = refused
+            try:
+                scripts.compile('Anything')
+                raise AssertionError('a refused start passed')
+            except scripts.ScriptError as e:
+                assert ('usvfs_proxy_x86.exe' in str(e) and 'File › Data' in str(e)) == under, str(e)
+                assert 'elevation' in str(e)
+        mo2.under_mo2 = lambda: True
+        subprocess.run = lambda *a, **k: subprocess.CompletedProcess(a, 1, 'usvfs proxy failed', '')
+        try:
+            scripts.compile('Anything')
+            raise AssertionError('nothing made, no error, passed')
+        except scripts.ScriptError as e:
+            assert 'usvfs_proxy_x86.exe' in str(e) and 'usvfs proxy failed' in str(e), str(e)
+        mo2.under_mo2 = lambda: False
+        got = scripts.compile('Anything')
+        assert not got['ok'] and got['log'] == 'usvfs proxy failed', got
+    finally:
+        scripts.where, scripts.ready, subprocess.run, mo2.under_mo2 = keep
+
+
 def test_attached_scripts_round_trip():
     """Scripts attached with properties: on the Iron Sword (a script with an int, an object, a string array), on a
     reference that has scripts (one value changed, then the reference moved: the scripts stay), on one that has none,

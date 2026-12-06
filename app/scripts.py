@@ -304,6 +304,10 @@ def imports(w):
     return out
 
 
+MO2_PROXY = ('The compiler didn\'t run: Skyforge was started from Mod Organizer 2, and MO2 couldn\'t put its virtual '
+             'folder into the compiler (a 32-bit program: MO2 uses usvfs_proxy_x86.exe for it, which an antivirus may '
+             'have blocked or removed). Start Skyforge on its own and choose your MO2 profile in File › Data: '
+             'scripts then compile with every mod\'s sources and MO2 isn\'t needed.')
 MAX_IMPORTS = 30000                         # (characters: Windows' command line holds 32,767)
 
 
@@ -373,6 +377,11 @@ def compile(name, data_dir=None, extra_imports=(), out_dir=None, timeout=180, pl
             raise ScriptError('The compiler took longer than %d seconds and was stopped.' % timeout)
         except hostos.NoRunner as e:
             raise ScriptError(str(e))
+        except OSError as e:
+            import mo2
+            if hostos.windows() and mo2.under_mo2():
+                raise ScriptError(MO2_PROXY + '\n\n(%s)' % e)
+            raise ScriptError('Windows wouldn\'t start the Papyrus compiler: %s' % e)
         log = (run.stdout or '') + (run.stderr or '')
         errors = []
         for ln in log.splitlines():
@@ -384,6 +393,15 @@ def compile(name, data_dir=None, extra_imports=(), out_dir=None, timeout=180, pl
         if not os.path.isfile(made):
             made = next((os.path.join(tmp, f) for f in os.listdir(tmp) if f.lower() == name.lower() + '.pex'), None)
         if not made:
+            if not errors and hostos.windows():
+                import mo2
+                if mo2.under_mo2():
+                    # (a tester, 6 Dec 2026: "trying to compile scripts gives USVFS proxy error". Started from MO2,
+                    # every program Skyforge starts is put in MO2's virtual folder; the compiler is 32-bit, so MO2
+                    # needs its usvfs_proxy_x86.exe for that, which antiviruses often block or quarantine. Loaded
+                    # through the profile in File > Data instead, Skyforge gives the compiler every mod's sources
+                    # itself and MO2 isn't involved.)
+                    raise ScriptError(MO2_PROXY + ('\n\n' + log.strip()[-600:] if log.strip() else ''))
             return {'ok': False, 'errors': errors, 'log': log}
         dest_dir = out_dir or w['out']
         if not out_dir:

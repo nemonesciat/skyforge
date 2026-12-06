@@ -391,6 +391,22 @@ def copy(body):
             outer = radius + edge
             under = None if body.get('shape') == 'all' else _distance_to(placed, float(body.get('pad', 300)), FADE_MAX)
             outer = radius + FADE_MAX if under is not None else outer
+            # (one fade length for the whole town, 1.5 x the most it lifts or lowers the ground under a piece: no step
+            # steeper than ~34 degrees, and no jump where the length would change from point to point)
+            span = edge
+            if under is not None:
+                most = 0.0
+                for p, px, py, _pz, _a in placed:
+                    g0 = dst.at(px, py)
+                    if ground_mode == 'copy':
+                        lx, ly = _local(px - x, py - y, turn)
+                        gs = src.at(mx + lx, my + ly)
+                        want0 = level if gs is None else gs + dz
+                    else:
+                        want0 = level
+                    if g0 is not None:
+                        most = max(most, abs(want0 - g0))
+                span = min(FADE_MAX, max(edge, 1.5 * most))
             land = []
             for ax in range(int(math.floor((x - outer) / size)), int(math.floor((x + outer) / size)) + 1):
                 for ay in range(int(math.floor((y - outer) / size)), int(math.floor((y + outer) / size)) + 1):
@@ -418,8 +434,6 @@ def copy(body):
                                     du = under(px, py)
                                     if du >= FADE_MAX:
                                         continue
-                                    # (faded over at least 1.5 x the height it closes: no step steeper than ~34 deg)
-                                    span = max(edge, 1.5 * abs(want - old[rr * 33 + kk]))
                                     if du >= span:
                                         continue
                                     t = 1 - du / span

@@ -90,7 +90,7 @@ Long before the context is full a model starts losing track of early details: wo
 don't exist, the job drifting. For a big mod:
 
 1. **Ask for results, not steps** ("a furnished Nordic house"), so the agent can use the tools that do a lot at once
-   (build_house, build_dungeon, furnish_room, the land maker).
+   (build_house, build_dungeon, furnish_room, dress_thing, the land maker).
 2. **One part per conversation.** "Shape the island", then in a new conversation "a dock and a boat on each shore",
    then "a ferryman who takes you across for 50 gold". Your plugin keeps the work between them; start each part with
    "look at what's in the plugin first".

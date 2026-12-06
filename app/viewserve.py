@@ -141,7 +141,10 @@ def new_thing(key, e, cell):
     record it copies, named as itself); None when that record is gone."""
     b = e['base']
     if not b.startswith('+R'):
-        return S.thing(key, S.GD.from_key(b), e['p'], e['s'], 'new', bool(e.get('tel')), cell)
+        t = S.thing(key, S.GD.from_key(b), e['p'], e['s'], 'new', bool(e.get('tel')), cell)
+        if e.get('dress'):
+            t['dress'] = e['dress']         # (laid by Dress it on that piece: its right-click says Dress again)
+        return t
     rec = S.ED.records.get('%' + b)
     if rec is None:
         return None

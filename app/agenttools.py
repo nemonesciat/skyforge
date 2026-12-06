@@ -679,6 +679,19 @@ def x_furnish_room(agent, x, y, z, place=None, kind=None, fullness='normal', see
     return got
 
 
+def x_dress_thing(agent, key, place=None, seed=0):
+    srv = agent.srv
+    with srv._lock:
+        cell = agent._place(place)
+        got = srv.dress({'cell': cell, 'key': key, 'seed': int(seed or 0)})
+        srv.keep_recovery()
+    agent.shown = list(got.get('keys') or [])[:60]
+    got = dict(got)
+    got.pop('edits', None)
+    got['keys'] = len(got.get('keys') or [])
+    return got
+
+
 def _door_near(agent, cell, at):
     """The door placed in a new place nearest a point (build_house / build_dungeon give the way in as a point; an agent
     wants the door's key for link_doors)."""
@@ -1234,6 +1247,12 @@ TOOLS = [
      'house, castle, store... default: the place\'s own), with lights; fullness sparse | normal | full; owner = a '
      'faction or person key; navmesh: made again round what\'s placed. One Undo.',
      {'x': N, 'y': N, 'z': N, 'place': S, 'kind': S, 'fullness': S, 'seed': I, 'owner': S, 'navmesh': B}, ['x', 'y', 'z']),
+    ('dress_thing', 'Dress a table or shelf', WRITE,
+     'Dress one placed table, shelf, counter, desk or dresser (key from place_objects or look_around) with a whole set '
+     'of things the game put on the same model in one of its own places: food, tankards, candles, books, wares, as they '
+     'lay there. Calling it again on the same piece replaces its earlier dressing (another seed, another example). '
+     'Refused when the piece already holds things of its own, or when the game never dresses that model. One Undo.',
+     {'key': S, 'place': S, 'seed': I}, ['key']),
     ('build_house', 'Build a house', WRITE,
      'A new interior rebuilt from one of the game\'s own houses (size small | medium | large | huge; kind home | '
      'noble...; kit: a style, by name or a word of it: Whiterun (plains wood), Riften (wood), Windhelm (Nordic stone), '
@@ -1282,6 +1301,6 @@ TOOLS = [
 
 NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
-          'set_thing_properties', 'furnish_room', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
+          'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
           'tell_user', 'ground_at', 'flatten_ground'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

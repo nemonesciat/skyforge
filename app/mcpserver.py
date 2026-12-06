@@ -42,7 +42,7 @@ changes fields by the paths get_record shows. A new record's key starts with '+R
 
 Doors: link_doors makes two placed doors lead to each other; door_outside gives an interior's door a matching door \
 outside, on the ground at a spot you choose (best against a building's wall). new_interior makes an EMPTY interior (no walls): for a \
-house use build_house, for a cave or tomb build_dungeon, then furnish_room. \
+house use build_house, for a cave or tomb build_dungeon, then furnish_room (dress_thing dresses one table or shelf). \
 generate_navmesh makes a navmesh for a place of the plugin's own (outside: the 3 x 3 cells round a cell).
 
 Papyrus: list_scripts / read_script read sources; write_script saves one and compiles it with the Creation Kit's \

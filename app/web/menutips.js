@@ -284,6 +284,8 @@ const MENU_TIPS = {
   'Make another dungeon': 'Takes back the last New dungeon and makes another with the same settings.',
   'Make another house': 'Takes back the last New house and picks another.',
   'Make another town': 'Takes back the last New town and makes another.',
+  'Dress it': 'Dresses the selected table, shelf, counter or dresser with a whole set of things the game put on the same model in one of its own places: food and tankards, books, wares. One Undo.',
+  'Dress again': 'Takes off what Dress it laid on this piece and lays another of the game’s dressings of it, in one Undo.',
   'Furnish this room…': 'Furnishes the room under the pointer the way the game furnishes its own rooms of that kind.',
   'Furnish again': 'Takes back the last furnishing and tries again.',
   'Make it a player home…': 'Makes the open interior a home the player owns, as the game\'s houses are (beds, no respawn, a location).',

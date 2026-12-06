@@ -5970,6 +5970,64 @@ def test_new_dungeon_small_styles():
     print('    medium layouts, rooms: %s' % '; '.join('%s %s' % (data['styles'][s]['label'], v) for s, v in sizes.items()))
 
 
+def test_dress_it():
+    """Dress it (the owner, 6 Dec 2026, after MWWS's Dress this): a placed table dressed with one of the game's own
+    dressings of the same model, whole: every item where it lay on the game's table, turned with this one, above its
+    top and inside its bounds; Dress again replaces it in one step; Undo puts the first back; a piece the game never
+    dresses, and one already holding things, are refused in sentences. Shelves and counters have dressings too."""
+    import math
+    import dressserve
+    import edits
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    by = {g.edid(f): f for f in g.forms if g.edid(f) in ('CommonTableTwoBenches', 'UpperShelf01', 'CounterStraight01',
+                                                         'Dresser01', 'WRStreet01')}
+    for ed in ('UpperShelf01', 'CounterStraight01', 'Dresser01'):
+        assert dressserve.examples(by[ed]), ed
+    cell = next(c for c in g.interiors if g.edid(c) == 'WhiterunBreezehome')
+    ck = g.key(cell)
+    tab = by['CommonTableTwoBenches']
+    rz = 0.7
+    k = server.place({'cell': ck, 'items': [{'base': g.key(tab), 'p': [5000, 5000, -3000, 0, 0, rz], 's': 1.0}]})['keys'][0]
+    a = dressserve.dress({'cell': ck, 'key': k, 'seed': 3})
+    assert a['count'] >= 1 and server.ED.undo[-1][0].startswith('Dress'), a
+    ex = next(e for e in dressserve.examples(tab) if e['cell'] == a['example'])
+    box = dressserve._box(tab)
+    for kk, (bkey, lx, ly, dz, rot, sc) in zip(a['keys'], ex['items']):
+        e = server.ED.new[kk]
+        assert e['base'] == bkey and e['dress'] == k
+        x, y = dressserve._local(e['p'][0] - 5000, e['p'][1] - 5000, rz)
+        assert abs(x - lx) < 0.05 and abs(y - ly) < 0.05 and abs(e['p'][2] + 3000 - dz) < 0.05, (e, lx, ly, dz)
+        assert box[0] - 3 <= x <= box[3] + 3 and box[1] - 3 <= y <= box[4] + 3 and box[2] < dz <= box[5] + 30
+        if abs(rot[0]) < 1e-6 and abs(rot[1]) < 1e-6:
+            assert abs(math.remainder(e['p'][5] - rot[2] - rz, 2 * math.pi)) < 1e-4
+    # (a tilted item keeps its tilt: turning by d and back is where it started)
+    r = [0.3, -0.2, 1.1]
+    back = dressserve.turned(dressserve.turned(r, 0.9), -0.9)
+    assert all(abs(math.remainder(u - v, 2 * math.pi)) < 1e-6 for u, v in zip(back, r)), back
+    assert dressserve.dress_info(ck, k)['dressed']
+    b = dressserve.dress({'cell': ck, 'key': k, 'seed': 4, 'was': a['example']})
+    assert b['removed'] == a['count'] and not any(x in server.ED.new for x in a['keys'])
+    assert sum(1 for e in server.ED.new.values() if e.get('dress') == k) == b['count']
+    server.undo_redo('undo')
+    assert sorted(server.ED.new) == sorted([k] + a['keys'])
+    # (refusals: the game's own dressed table; a model the game never dresses)
+    things = server.cell_things(cell)
+    k2 = server.place({'cell': ck, 'items': [{'base': g.key(tab), 'p': [5000, 5000, -3000, 0, 0, rz], 's': 1.0}]})['keys'][0]
+    try:
+        dressserve.dress({'cell': ck, 'key': k2, 'seed': 1})
+        raise AssertionError('dressed through what stands there')
+    except ValueError as e:
+        assert 'already holds' in str(e), e
+    door = next(t for t in things if t['type'] == 'DOOR')
+    try:
+        dressserve.dress({'cell': ck, 'key': door['key']})
+        raise AssertionError('a door dressed')
+    except ValueError as e:
+        assert 'never puts anything' in str(e) or 'no size' in str(e), e
+
+
 def test_furnish_a_room():
     """Furnish this room on one of the game's inns with its furnishings taken out (learnt from the first 30 interiors):
     furniture, what goes round it, on it and hung; no two footprints overlap, each stands on the room's floor; a door's

@@ -169,6 +169,9 @@ import ckreports  # noqa: E402
 ckreports.bind(sys.modules[__name__])
 from questserve import (  # noqa: E402,F401
     _placed, _placed_people, _where_ref, story_tree, story_quests, quest_map, scene_outline)
+import dressserve  # noqa: E402
+dressserve.bind(sys.modules[__name__])     # (Dress it: a table, shelf or counter dressed as the game dresses it)
+from dressserve import dress_info, dress  # noqa: E402,F401
 import shelfserve  # noqa: E402
 shelfserve.bind(sys.modules[__name__])     # (shelfserve.py: the shelf, View › Shelf)
 import navserve  # noqa: E402
@@ -828,6 +831,11 @@ def edit(body):
     if not changes:
         raise ValueError('That isn\'t there any more (an Undo took it away).')
     ED.apply(body.get('label', 'Edit'), changes)
+    # (merge_into: the step before this one, by its label, takes this in: Dress it's Havok settling is part of the
+    # dressing, one Undo. Only when that step is still the one before, so nothing else is swallowed)
+    into = body.get('merge_into')
+    if into and len(ED.undo) >= 2 and ED.undo[-2][0] == into:
+        ED.merge_last(2, into)
     return {'edits': ED.summary()}
 
 
@@ -2019,6 +2027,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(scatter_inside(q.get('cell', '')))
                 if u.path == '/api/scatter/feet':
                     return self.send(scatter_feet([k for k in q.get('keys', '').split(',') if k]))
+                if u.path == '/api/dress':
+                    return self.send(dress_info(q.get('cell', ''), q.get('key', '')))
                 if u.path == '/api/furnish/kinds':
                     at = [float(v) for v in q['at'].split(',')] if q.get('at') else None
                     return self.send(furnish_kinds(q.get('cell', ''), at))
@@ -2382,6 +2392,14 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/survey':
                     return self.send(survey_start())
+                if u.path == '/api/dress':
+                    try:
+                        with _lock:
+                            got = dress(body)
+                        keep_recovery()
+                        return self.send(got)
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/furnish':
                     try:
                         with _lock:

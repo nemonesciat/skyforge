@@ -263,7 +263,8 @@ async function hvStop(keep){
   if (HV.bar){ HV.bar.remove(); HV.bar = null; }
   $('t-havok') && $('t-havok').classList.remove('on');
   if (moves.length){
-    await send('/api/edit', {label: 'Havok sim: ' + moves.length + (moves.length === 1 ? ' thing settled' : ' things settled'), changes: moves});
+    await send('/api/edit', {label: 'Havok sim: ' + moves.length + (moves.length === 1 ? ' thing settled' : ' things settled'), changes: moves,
+      merge_into: HV.mergeInto || undefined});      // (Dress it's check: part of its own Undo)
     await refresh(moves.map(m => m.key));
     toast('Kept where ' + moves.length + (moves.length === 1 ? ' thing lies' : ' things lie') + ' (one Undo)', 'ok');
   } else {

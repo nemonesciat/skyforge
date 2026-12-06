@@ -113,7 +113,7 @@ from dungeonserve import (  # noqa: E402,F401
 import fileserve  # noqa: E402
 fileserve.bind(sys.modules[__name__])
 from fileserve import (  # noqa: E402,F401
-    file_recent, _BACKUP, file_versions, file_restore, file_show, _clean_target, clean_choices, clean_preview,
+    file_recent, _BACKUP, file_versions, file_restore, file_show, backups_show, _clean_target, clean_choices, clean_preview,
     clean_fix, _cell_label, changes_list, changes_drop, _contents, _CONTENT_ROWS, _CELL_GROUPS, plugin_contents, plugin_cell,
     _new_changed, plugin_details, _esl_path, esl_info, _esl_reload, esl_compact, esl_light, plugin_take_out)
 import viewserve  # noqa: E402
@@ -2366,9 +2366,10 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(got)
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
-                if u.path in ('/api/file/restore', '/api/file/show'):
+                if u.path in ('/api/file/restore', '/api/file/show', '/api/backups/show'):
                     try:
-                        return self.send(file_restore(body) if u.path.endswith('restore') else file_show())
+                        return self.send(file_restore(body) if u.path.endswith('restore') else
+                                         backups_show() if u.path == '/api/backups/show' else file_show())
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
                 if u.path.startswith('/api/strings/'):

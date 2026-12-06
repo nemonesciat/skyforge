@@ -86,6 +86,17 @@ def file_restore(body):
     return {'restored': body['name'], 'kept': os.path.basename(keep)}
 
 
+def backups_show():
+    """Skyforge's backups folder (earlier copies of plugins, settings, load orders...) in File Explorer (the owner,
+    5 Dec 2026: "a way to get to the backup folder from the program")."""
+    os.makedirs(home.BACKUPS, exist_ok=True)
+    if os.name == 'nt':
+        subprocess.Popen(['explorer', os.path.normpath(home.BACKUPS)])
+    else:
+        hostos.detached(['xdg-open', home.BACKUPS])
+    return {'shown': home.BACKUPS}
+
+
 def file_show():
     """The active file in its folder, in Windows' File Explorer (the user's click)."""
     path = S.plugin_path(S.ACTIVE) if S.ACTIVE else None

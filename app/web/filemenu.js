@@ -110,7 +110,8 @@ async function wipOpen(){
     {label: 'Save work in progress…', key: 'Ctrl+Alt+S', run: wipSave, off: () => !(S.edits && S.edits.dirty)},
     {label: 'Open work in progress…', run: wipOpen},
     {label: 'Earlier versions…', run: fmVersions, off: () => !S.state || !S.state.active},
-    {label: 'Show in folder', run: fmShow, off: () => !S.state || !S.state.active});
+    {label: 'Show in folder', run: fmShow, off: () => !S.state || !S.state.active},
+    {label: 'Show backups folder', run: async () => { const r = await post('/api/backups/show', {}); if (r.error) fail(r.error); }});
   const _entries = viewEntries;
   viewEntries = (key, point) => {
     const E = _entries(key, point);

@@ -12,7 +12,7 @@ const MENU_PLAN = [
     null, 'Check my mod', 'Health check', 'Load order…', 'Plugin details…', 'Get ready to share…',
     {g: 'Plugin tools', items: ['Light plugin (ESL)…', 'Clean plugin…', 'Update an old mod…', 'Make patch…', 'Merge another plugin in…', null, 'Localization']},
     {g: 'Import', items: ['New sound from a file…', 'New music track from a file…']},
-    null, 'Preferences…', 'Skyrim settings…', null, 'Show in folder', 'Show Data folder path', null, 'Quit Skyforge']],
+    null, 'Preferences…', 'Skyrim settings…', null, 'Show in folder', 'Show backups folder', 'Show Data folder path', null, 'Quit Skyforge']],
   ['Edit', ['Group changes', null, 'Cut', 'Copy', 'Paste', 'Paste in place', 'Duplicate', 'Delete', null,
     'Search and replace…', 'Find Text…', null, 'New record…', 'Revert to the game', 'Move to another cell…', 'Make a multibound round these', 'Reset rotation', 'Raise by 3', 'Resnap to grid', 'Light radius…', 'Light intensity…', 'Light FOV…', null,
     'Select all', 'Select none', 'Select enable children', 'Select enable parent', null, 'Keys…', 'Coding agents…', 'Agent activity']],

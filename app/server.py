@@ -1344,7 +1344,7 @@ def save(body):
     if not name:
         raise espwrite.CantSave('Name the new plugin to save into.')
     light_new = not ACTIVE and not body.get('name') and NEW_LIGHT
-    if not name.lower().endswith(('.esp', '.esl')):
+    if not name.lower().endswith(('.esp', '.esl', '.esm')):
         name += '.esp'
     if os.path.basename(name) != name or any(ch in name for ch in '<>:"/\\|?*'):
         raise espwrite.CantSave('"%s" isn\'t a file name the game can load.' % name)
@@ -1501,7 +1501,7 @@ def _check_new_name(name, data_dir):
     name = (name or '').strip()
     if not name:
         raise espwrite.CantSave('Name the new plugin.')
-    if not name.lower().endswith(('.esp', '.esl')):
+    if not name.lower().endswith(('.esp', '.esl', '.esm')):
         name += '.esp'
     if os.path.basename(name) != name or any(ch in name for ch in '<>:"/\\|?*'):
         raise espwrite.CantSave('"%s" isn\'t a file name the game can load.' % name)

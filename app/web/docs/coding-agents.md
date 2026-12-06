@@ -116,7 +116,9 @@ Everything else is the same as for any agent: it works in your unsaved edits, an
   Creation Kit's compiler.
 - **Dialogue and voices**: a character's own lines and greetings; voices from Windows' own voice, or from a
   recording it made with a speech tool of its own.
-- **Your own assets**: a .nif model, a .png or .dds texture, a game mesh copied with pictures of its own, sounds.
+- **Your own assets**: a .nif model, a .png or .dds texture, a game mesh copied with pictures of its own (any of its
+  textures, normal maps too; one can glow where a glow map is bright, like the game's glowing mushrooms), sounds.
+  The agent can take any game texture out as a .png (kept in Skyforge's `pictures	extures` folder) to repaint.
 - **Everything else in the window**: the agent can list every route Skyforge's window uses (ground, land shapes,
   water flow, companions, merchants, scenes, changes over time…) with what each takes, and call it.
 - **Seeing and checking**: a plan of any place from above as a picture (an agent that reads images looks at what it

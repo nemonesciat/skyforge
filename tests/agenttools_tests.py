@@ -566,3 +566,122 @@ def test_agent_lays_a_road():
     import json
     told = json.loads(res['content'][0]['text'])
     os.remove(told['file'])
+
+
+def test_agent_retexture_with_a_glow_and_the_games_own_picture():
+    """For Black Marsh's Hist (6 Dec 2026): a game mesh retextured with a glow map glows where the map is bright, as the
+    game's glowing mushrooms do (shader type Glow, Glow Map flag, the glow map in the texture set's third slot, the
+    emissive colour and strength); every block but those two kinds is kept byte for byte, and the view reads the glow.
+    A texture the mesh doesn't draw with is refused by name. game_texture gives the game's own picture as a .png
+    (shown to the agent too) to repaint and give back."""
+    import agenttools
+    import home
+    import nif
+    server, g, out, call, sid = _agent_setup()
+    home_was = home.HOME
+    home.HOME = out
+    try:
+        mesh = r'meshes\landscape\trees\wrtempletree02.nif'
+        bark = r'textures\architecture\whiterun\WRTreeAliveBark01.dds'
+        data = g.read_file(mesh)
+        new, n = agenttools.retexture(data, {}, {bark: (r'textures\AgentMod\SapGlow.dds', (1.0, 0.7, 0.2), 3.0)})
+        assert n == 1
+        a, b = nif.Nif(data), nif.Nif(new)
+        assert a.types == b.types
+        for k, t in enumerate(a.types):
+            if t not in ('BSShaderTextureSet', 'BSLightingShaderProperty'):
+                assert a.data[a.offsets[k]:a.offsets[k] + a.sizes[k]] == b.data[b.offsets[k]:b.offsets[k] + b.sizes[k]], t
+        glowing = [b.block(k) for k, t in enumerate(b.types) if t == 'BSLightingShaderProperty'
+                   and b.block(b.block(k)['texset'])['textures'][0].lower() == bark.lower()]
+        assert glowing and all(s['shader_type'] == agenttools.GLOW_SHADER and s['shader_flags2'] & nif.SLSF2_GLOW_MAP
+                               and s['shader_flags'] & agenttools.SLSF1_OWN_EMIT for s in glowing)
+        assert all(abs(s['emissive'][1] - 0.7) < 1e-6 and s['emissive_mult'] == 3.0 for s in glowing)
+        assert b.block(glowing[0]['texset'])['textures'][2] == r'textures\AgentMod\SapGlow.dds'
+        others = [b.block(k) for k, t in enumerate(b.types) if t == 'BSLightingShaderProperty' and b.block(k) not in glowing]
+        assert others and all(s['shader_type'] == 0 and not s['shader_flags2'] & nif.SLSF2_GLOW_MAP for s in others)
+        assert any(s.get('glow', '').lower() == r'textures\agentmod\sapglow.dds' for s in nif.mesh_from_nif(new))
+        try:
+            agenttools.retexture(data, {}, {r'textures\nothing\here.dds': ('x.dds', (1, 1, 1), 1)})
+            assert False, 'a texture the mesh lacks was taken'
+        except ValueError as e:
+            assert 'here.dds' in str(e) and 'wrtreealivebark01' in str(e).lower(), e
+        # the game's own picture, out as a .png, back in with a glow through the tool
+        err, got = call('game_texture', path=bark, size=256)
+        assert not err, got
+        assert got['file'].startswith(out) and os.path.isfile(got['file']) and got['width'] <= 256
+        w, h, px = agenttools.png_rgba(open(got['file'], 'rb').read())
+        assert (w, h) == (got['width'], got['height']) and max(px[0::4]) > 40      # (a picture, not black)
+        glow_png = os.path.join(out, 'SapGlow.png')
+        with open(glow_png, 'wb') as fh:
+            fh.write(_png(4, 4, bytes([255, 180, 60, 255] * 16)))
+        err, got = call('import_model', game_model=mesh, retexture_map={bark: got['file']}, glow_map={bark: glow_png},
+                        glow_colour=[1, 0.7, 0.2], glow_strength=3, name='HistTree')
+        assert not err, got
+        assert got['retextured'] == 2
+        err, got = call('import_model', game_model=mesh, glow_map={bark: glow_png}, glow_colour=[2, 0, 0], name='Bad')
+        assert err and 'glow_colour' in got
+    finally:
+        home.HOME = home_was
+
+
+def test_a_data_master_is_written_as_one():
+    """Black Marsh keeps its assets' base records in a data master of their own, as Tamriel Rebuilt keeps Tamriel_Data
+    (the owner, 6 Dec 2026): a new .esm is written with the master flag (light too when asked, its forms from FE 800),
+    an .esp stays a plain plugin, and Save takes an .esm name. Its copies read back with their new models."""
+    import espwrite
+    import gamedata
+    import inspect
+    import tes4
+    server, g, out, call, sid = _agent_setup()
+    src = next(g.key(f) for f, (i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f) == 'WRTempleTree02Roots')
+    err, got = call('new_record', **{'from': src, 'edid': 'BMD_TestRoots', 'set': {'MODL': r'BlackMarsh\Test\Roots.nif'}})
+    assert not err, got
+    espwrite.Writer(g, server.ED, 'TestData.esm', out, light=True).write()
+    espwrite.Writer(g, server.ED, 'TestPlain.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'TestData.esm'),
+                                                                     os.path.join(out, 'TestPlain.esp')])
+    data, plain = g2.plugins[-2], g2.plugins[-1]
+    assert data.header['flags'] & tes4.MASTER and data.header['flags'] & tes4.LIGHT, hex(data.header['flags'])
+    assert not plain.header['flags'] & (tes4.MASTER | tes4.LIGHT), hex(plain.header['flags'])
+    n = len(g2.plugins) - 2
+    mine = [f for f, (i, r) in g2.forms.items() if i == n]
+    assert len(mine) == 1 and (mine[0] & 0xFFFFFF) >= 0x800
+    assert tes4.zstr(g2.fields(mine[0])['MODL']) == r'BlackMarsh\Test\Roots.nif'
+    assert "'.esm'" in inspect.getsource(server.save) and "'.esm'" in inspect.getsource(server._check_new_name)
+
+
+def test_agent_retexture_reaches_effects():
+    """For the Hist's grove (6 Dec 2026): a mesh's effects (Blackreach's giant mushroom keeps its cyan sparkle in an
+    effect shader, a mist its cloud picture) are retextured with the rest and can be given a colour: the effect's
+    picture and colour change, its block grows by the longer name, everything else is kept byte for byte, the view
+    still reads it, and an effect the mesh doesn't have is refused by name."""
+    import agenttools
+    import nif
+    server, g, out, call, sid = _agent_setup()
+    mesh = r'meshes\clutter\blackreach\blackreachgiantmushroom01.nif'
+    fx = r'textures\dungeons\azurasstar\AzuraCrystal01.dds'
+    data = g.read_file(mesh)
+    new, n = agenttools.retexture(data, {fx: r'textures\AgentMod\AmberSpores01.dds'}, None, {fx: ((1.0, 0.6, 0.15), 2.5)})
+    assert n >= 1
+    a, b = nif.Nif(data), nif.Nif(new)
+    assert a.types == b.types
+    for k, t in enumerate(a.types):
+        if t != 'BSEffectShaderProperty':
+            assert a.data[a.offsets[k]:a.offsets[k] + a.sizes[k]] == b.data[b.offsets[k]:b.offsets[k] + b.sizes[k]], t
+    eff = [k for k, t in enumerate(b.types) if t == 'BSEffectShaderProperty' and b.block(k)['file']]
+    assert eff and all(b.block(k)['file'] == r'textures\AgentMod\AmberSpores01.dds' for k in eff)
+    for k in eff:
+        at, after = agenttools._effect_at(b, k)
+        m = struct.unpack_from('<I', new, at)[0]
+        r, gg, bb = struct.unpack_from('<3f', new, at + 4 + m + after)
+        assert (round(r, 3), round(gg, 3), round(bb, 3)) == (1.0, 0.6, 0.15)
+        assert abs(struct.unpack_from('<f', new, at + 4 + m + after + 16)[0] - 2.5) < 1e-6
+        assert b.sizes[k] == a.sizes[k] + len(r'textures\AgentMod\AmberSpores01.dds') - len(a.block(k)['file'])
+    assert any(s.get('alpha') == 'fx' and 'amberspores01' in s['tex'].lower() for s in nif.mesh_from_nif(new))
+    try:
+        agenttools.retexture(data, {}, None, {r'textures\effects\nothere.dds': ((1, 1, 1), 1)})
+        assert False, 'an effect the mesh lacks was taken'
+    except ValueError as e:
+        assert 'nothere.dds' in str(e)
+    err, got = call('import_model', game_model=mesh, fx_colour={fx: [1, 0.6, 0.15, 2.5]}, name='AmberMushroom')
+    assert not err, got

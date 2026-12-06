@@ -518,8 +518,29 @@ def quarters(pl, x, y, tex_of):
                 vals.extend(v / 255.0 for v in data[at:at + 17])
             if sum(vals) > 0.5:
                 fr[key] = vals
-        out.append(landgen.compose(fr or {keys[0]: [1.0] * 289}, tex_of))
+        out.append(landgen.compose(_as_the_game(fr) or {keys[0]: [1.0] * 289}, tex_of))
     return out
+
+
+PER_POINT = 2                   # (the game's quarters: 2.4 layers, a layer painted on 63 of 289 points (Tamriel's
+PER_QUARTER = 4                 # median); every texture a little everywhere made LAND 4x the game's, 25 KB a cell)
+FAINT = 0.12
+
+
+def _as_the_game(fr):
+    """Point shares thinned as the game paints: at each point its PER_POINT strongest textures (fainter than FAINT
+    left out), at most PER_QUARTER textures a quarter (the most shown), shares made whole again."""
+    if not fr:
+        return fr
+    keys = sorted(fr, key=lambda k: -sum(fr[k]))[:PER_QUARTER]
+    out = {k: [0.0] * 289 for k in keys}
+    for i in range(289):
+        top = sorted(((fr[k][i], k) for k in keys), reverse=True)[:PER_POINT]
+        top = [(v, k) for v, k in top if v >= FAINT] or top[:1]
+        s = sum(v for v, _k in top) or 1.0
+        for v, k in top:
+            out[k][i] = v / s
+    return {k: v for k, v in out.items() if sum(v) > 0.5}
 
 
 def settle(h, w, n):

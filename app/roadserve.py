@@ -35,7 +35,14 @@ def bind(server):
 
 
 ROUTE_STEP = 256.0          # (the grid a way is found on)
-MAX_ROUTE_CELLS = 900       # (a search over more cells than this is refused: lay it in stretches)
+MAX_ROUTE_CELLS = 900       # (a search over more cells than this goes coarse first, then fine near that way)
+MAX_LENGTH = 120000.0       # (the longest road laid in one go: ~30 cells)
+MAX_COARSE_CELLS = 16000   # (and over more than this is refused: a province, ~120 x 130 cells, fits)
+COARSE_STEP = 1024.0        # (the coarse grid)
+CORRIDOR = 3072.0           # (the fine search kept this near the coarse way)
+MARGINS = (8192.0, 32768.0, 98304.0)   # (round the two points: wider when no way is found inside)
+BOX_SHARE = 0.35            # (and at least this share of the way between them)
+CLIMB = 4.0                 # (a unit climbed or come down costs as much as this many along: Naismith's 8 halved)
 SAMPLE = 64.0               # (the line, resampled this far apart)
 HALF_W = 486.0              # (a road piece's half width, verge included)
 STONE_W = 384.0             # (the stone top's half width)
@@ -66,6 +73,10 @@ BUILDING_SIZE = 600.0       # (what isn't a plant and is this wide or more is go
 
 class RoadError(ValueError):
     """Why not, in words for the person asking."""
+
+
+class NoWay(RoadError):
+    """No way between two points inside the box searched."""
 
 
 # ---------- the pieces ----------
@@ -329,46 +340,112 @@ def eased(g, line, wade):
 
 def find_way(g, a, b, wade, grade, blocked=()):
     """The points from a to b over the ground: steeper than `grade` costs more and more, water deeper than `wade` and
-    places without ground aren't crossed, shallower water costs three times (boardwalks)."""
-    size = g.size
-    margin = 8192.0
-    x0, y0 = min(a[0], b[0]) - margin, min(a[1], b[1]) - margin
-    x1, y1 = max(a[0], b[0]) + margin, max(a[1], b[1]) + margin
-    if (x1 - x0) * (y1 - y0) / (size * size) > MAX_ROUTE_CELLS:
-        raise RoadError('Those points are too far apart to find a way between in one go: give points in between '
-                        '(about 20 cells apart at most), or follow: false to lay it along the line as given.')
-    cxs = range(int(math.floor(x0 / size)), int(math.floor(x1 / size)) + 1)
-    cys = range(int(math.floor(y0 / size)), int(math.floor(y1 / size)) + 1)
-    g.load([(cx, cy) for cy in cys for cx in cxs])
-    snap = lambda v: int(round(v / ROUTE_STEP))
+    places without ground aren't crossed, shallower water costs three times (boardwalks).
+
+    Points far apart (a province's towns, 20 to 60 cells): a way is found first on a coarse grid (COARSE_STEP, deep
+    water looked for along each step), then on the fine grid kept within CORRIDOR of it; if the corridor holds no way,
+    twice as wide once more. (The fine grid alone over 40 x 40 cells is ~400,000 points, each asking the ground 9
+    times: it was refused past 30 x 30.)"""
+    last = None
+    # (round the two points by a third of the way between them at least: the best way round a ridge or an inlet
+    # mustn't lie just outside; wider only when there's no way at all inside)
+    first = max(MARGINS[0], BOX_SHARE * math.hypot(b[0] - a[0], b[1] - a[1]))
+    for margin in [first] + [m for m in MARGINS if m > first]:
+        box = (min(a[0], b[0]) - margin, min(a[1], b[1]) - margin, max(a[0], b[0]) + margin, max(a[1], b[1]) + margin)
+        cells = (box[2] - box[0]) * (box[3] - box[1]) / (g.size * g.size)
+        if cells > MAX_COARSE_CELLS:
+            if last:
+                raise last
+            raise RoadError('Those points are too far apart to find a way between in one go (%.0f cells round them; '
+                            'at most %d): give points in between, or follow: false to lay it along the line as given.'
+                            % (cells, MAX_COARSE_CELLS))
+        try:
+            return _way_in(g, a, b, wade, grade, blocked, box, cells)
+        except NoWay as e:
+            last = e            # (the way may go round further than the box: a long inlet, a lake)
+    raise last
+
+
+def _way_in(g, a, b, wade, grade, blocked, box, cells):
+    if cells <= MAX_ROUTE_CELLS:
+        g.load(_cells_of(g, box))
+        return _search(g, a, b, wade, grade, blocked, box, ROUTE_STEP)
+    rough = _search(g, a, b, wade, grade, blocked, box, COARSE_STEP)
+    last = None
+    for width in (CORRIDOR, CORRIDOR * 2):
+        near = _corridor(rough, width)
+        g.load(sorted({(int(math.floor(n[0] * ROUTE_STEP / g.size)), int(math.floor(n[1] * ROUTE_STEP / g.size)))
+                       for n in near}))
+        try:
+            return _search(g, a, b, wade, grade, blocked, box, ROUTE_STEP, near)
+        except NoWay as e:
+            last = e
+    raise last
+
+
+def _cells_of(g, box):
+    cxs = range(int(math.floor(box[0] / g.size)), int(math.floor(box[2] / g.size)) + 1)
+    cys = range(int(math.floor(box[1] / g.size)), int(math.floor(box[3] / g.size)) + 1)
+    return [(cx, cy) for cy in cys for cx in cxs]
+
+
+def _corridor(line, width):
+    """The fine grid's points within `width` of a line."""
+    out = set()
+    r = int(math.ceil(width / ROUTE_STEP))
+    pts, _total = resample(line, ROUTE_STEP)
+    for x, y in pts:
+        cx, cy = int(round(x / ROUTE_STEP)), int(round(y / ROUTE_STEP))
+        for dx in range(-r, r + 1):
+            for dy in range(-r, r + 1):
+                if dx * dx + dy * dy <= r * r:
+                    out.add((cx + dx, cy + dy))
+    return out
+
+
+def _search(g, a, b, wade, grade, blocked, box, step, allowed=None):
+    """A* on a grid `step` apart inside box (and `allowed`, the fine grid's points, when given)."""
+    x0, y0, x1, y1 = box
+    snap = lambda v: int(round(v / step))
     start, goal = (snap(a[0]), snap(a[1])), (snap(b[0]), snap(b[1]))
     if start == goal:
         return [a, b]
     zs = {}
+    coarse = step > ROUTE_STEP
 
     def node(n):
         if n not in zs:
-            x, y = n[0] * ROUTE_STEP, n[1] * ROUTE_STEP
-            z = g.at(x, y) if x0 <= x <= x1 and y0 <= y <= y1 and g.placeable(x, y) else None
+            x, y = n[0] * step, n[1] * step
+            z = None
+            if x0 <= x <= x1 and y0 <= y <= y1 and (allowed is None or n in allowed or n in (start, goal)) \
+                    and g.placeable(x, y):
+                z = g.at(x, y)
             deep = 0.0
             if z is not None:
                 w = g.water(x, y)
                 deep = max(0.0, w - z) if w is not None else 0.0
-                if deep > wade or n in blocked or near_deep(x, y):
+                if deep > wade or (not coarse and n in blocked) or near_deep(x, y):
                     z = None
             zs[n] = (z, deep)
         return zs[n]
+
+    def depth(x, y):
+        z = g.at(x, y)
+        w = g.water(x, y) if z is not None else None
+        return 1e9 if z is None else (w - z if w is not None else 0.0)
+
     def near_deep(x, y):
         # (a road's half width and a little from water too deep: the bends eased later stay out of it)
         if math.hypot(x - a[0], y - a[1]) < 768 or math.hypot(x - b[0], y - b[1]) < 768:
             return False
-        for k in range(8):
-            px, py = x + 640 * math.cos(k * math.pi / 4), y + 640 * math.sin(k * math.pi / 4)
-            z = g.at(px, py)
-            w = g.water(px, py) if z is not None else None
-            if w is not None and w - z > wade:
-                return True
-        return False
+        return any(depth(x + 640 * math.cos(k * math.pi / 4), y + 640 * math.sin(k * math.pi / 4)) > wade
+                   for k in range(8))
+
+    def wet_between(n, m):
+        # (a coarse step is longer than a channel is wide: the points between looked at too)
+        k = int(step / ROUTE_STEP)
+        return any(depth((n[0] + (m[0] - n[0]) * t / k) * step, (n[1] + (m[1] - n[1]) * t / k) * step) > wade
+                   for t in range(1, k))
     if node(start)[0] is None or node(goal)[0] is None:
         raise RoadError('Both ends of each stretch must be on ground in the world%s: %s.' % (
             ', out of deep water' if wade < 1e6 else '', '%.0f, %.0f' % (a if node(start)[0] is None else b)))
@@ -388,23 +465,25 @@ def find_way(g, a, b, wade, grade, blocked=()):
             if m in done:
                 continue
             zm, deep = node(m)
-            if zm is None:
+            if zm is None or (coarse and wet_between(n, m)):
                 continue
-            run = math.hypot(dx, dy) * ROUTE_STEP
+            run = math.hypot(dx, dy) * step
             slope = abs(zm - z) / run
-            step = run * (1 + (slope / grade) ** 4 * 0.5) * (3.0 if deep > WET else 1.0)
-            c2 = cost + step
+            # (a coarse step's slope is the mean of the fine ones under it: steeper ones are in there too)
+            # (and each unit climbed or come down costs CLIMB more: long ways round a ridge, not gently over it)
+            c = (run * (1 + (slope / grade) ** 4 * 0.5) + CLIMB * abs(zm - z)) * (3.0 if deep > WET else 1.0)
+            c2 = cost + c
             if m not in came or c2 < came[m][0]:
                 came[m] = (c2, n)
-                heapq.heappush(heap, (c2 + math.hypot(goal[0] - m[0], goal[1] - m[1]) * ROUTE_STEP, c2, m))
+                heapq.heappush(heap, (c2 + math.hypot(goal[0] - m[0], goal[1] - m[1]) * step, c2, m))
     if goal not in done:
-        raise RoadError('There\'s no way between %.0f, %.0f and %.0f, %.0f over ground (water deeper than %d is gone '
+        raise NoWay('There\'s no way between %.0f, %.0f and %.0f, %.0f over ground (water deeper than %d is gone '
                         'round). Give points in between, or raise wade.' % (a[0], a[1], b[0], b[1], wade))
     path = [goal]
     while path[-1] != start:
         path.append(came[path[-1]][1])
     path.reverse()
-    pts = [(n[0] * ROUTE_STEP, n[1] * ROUTE_STEP) for n in path]
+    pts = [(n[0] * step, n[1] * step) for n in path]
     pts[0], pts[-1] = tuple(a), tuple(b)
     return simplify(pts, ROUTE_STEP * 0.8)     # (a grid path zigzags: its corners, not its steps)
 
@@ -852,8 +931,12 @@ def plan(body):
     line = eased(g, line, wade)
     if length < 256:
         raise RoadError('That\'s too short for a road: the points are %.0f apart.' % length)
-    if length > 120000:
-        raise RoadError('That\'s %.0f long: lay at most ~30 cells (120,000) in one go.' % length)
+    if length > MAX_LENGTH:
+        # (the way found is kept: its points every ~25 cells, to lay it in stretches)
+        n = int(math.ceil(length / (MAX_LENGTH * 0.85)))
+        stops = [line[min(len(line) - 1, int(round(k * (len(line) - 1) / n)))] for k in range(n + 1)]
+        raise RoadError('That\'s %.0f long: lay at most ~30 cells (%d) in one go. The way found, in %d stretches: %s.'
+                        % (length, MAX_LENGTH, n, ', '.join('[%.0f, %.0f]' % p for p in stops)))
     size = g.size
     near_of = lambda line: sorted({(int(math.floor((x + dx) / size)), int(math.floor((y + dy) / size)))
                                    for x, y in line[::4] + line[-1:] for dx in (-2000, 0, 2000) for dy in (-2000, 0, 2000)})

@@ -1,0 +1,158 @@
+"""Tests for roads along a line (roadserve.py, POST /api/road); run.py picks them up with its own. They read the game's
+files, write only into temporary folders, and never start the game."""
+import math
+import os
+import sys
+import tempfile
+
+APP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app')
+if APP not in sys.path:
+    sys.path.insert(0, APP)
+
+TAMRIEL = 'Skyrim.esm:00003C'
+# (west of Riverwood, over the hill to the river's bank: measured dry ground, 1,950 falling to 1,100)
+RIVERWOOD_LINE = [[2000, -49000], [9000, -47500]]
+
+
+def _server():
+    import edits
+    import home
+    import server
+    main = sys.modules.get('__main__')
+    if not hasattr(main, 'game'):
+        import run as main
+    g = main.game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED, server.ACTIVE, server.NEW_NAME = g, edits.Edits(), None, 'RoadTest.esp'
+    return server, g
+
+
+def _ground(server, world, x, y):
+    import navgame
+    cs = server.GD.CELL_SIZE
+    cx, cy = int(math.floor(x / cs)), int(math.floor(y / cs))
+    c = server.world_cells(world, [(cx, cy)], things=False)[0]
+    return navgame.ground_at(c['land']['h'], cx * cs, cy * cs, x, y, cs)
+
+
+def test_road_turns_lay_pieces_along_the_line():
+    """A road piece runs along its own +Y: road_turn's rotation, put through the game's own (euler_matrix), sends +Y
+    along the heading and up the pitch, keeps +X level across; a boardwalk's +X runs along it, level."""
+    import meshmerge
+    import roadserve
+    for hx, hy, pitch in ((1, 0, 0.0), (0, 1, 0.15), (0.6, -0.8, -0.2), (-0.70710678, -0.70710678, 0.1)):
+        rot = roadserve.road_turn(hx, hy, pitch)
+        R = meshmerge.euler_matrix(*rot)
+        f = meshmerge._app(R, (0, 1, 0))
+        n = math.sqrt(1 + pitch * pitch)
+        assert all(abs(a - b) < 1e-6 for a, b in zip(f, (hx / n, hy / n, pitch / n))), (hx, hy, pitch, f)
+        r = meshmerge._app(R, (1, 0, 0))
+        assert abs(r[2]) < 1e-6 and r[0] * hy - r[1] * hx > 0.99, r          # (level, to the right of the heading)
+        assert meshmerge._app(R, (0, 0, 1))[2] > 0.9
+        w = meshmerge.euler_matrix(*roadserve.walk_turn(hx, hy))
+        along = meshmerge._app(w, (1, 0, 0))
+        assert abs(along[0] - hx) < 1e-6 and abs(along[1] - hy) < 1e-6 and abs(along[2]) < 1e-9
+    # (east is rz 90 degrees: the game turns clockwise seen from above)
+    assert abs(roadserve.road_turn(1, 0, 0)[2] - math.pi / 2) < 1e-6
+
+
+def test_road_outside_riverwood_bedded_as_the_game():
+    """West of Riverwood over a hill: Preview changes nothing; Lay is one Undo of the game's road pieces, each the next
+    straight ~741 on and turned at most ~25 degrees from it (as the game's), its origin SUNK over the land now under
+    it, no piece's top more than 32 over the land (the sides don't show), plants under the stone taken up, the ground
+    on the line no steeper than asked. Undo takes it all back."""
+    import roadserve
+    server, g = _server()
+    body = {'world': TAMRIEL, 'points': RIVERWOOD_LINE}
+    before = {(x, y): _ground(server, TAMRIEL, x, y) for x, y in ((4000, -49800), (6000, -49000))}
+    pre = roadserve.lay(dict(body, preview=True))
+    assert pre['preview'] and not server.ED.undo and len(pre['plan']) >= 8, pre
+    assert {p['edid'] for p in pre['plan']} <= {'RoadStraight01', 'RoadStraightLong01', 'RoadStraightLong02', 'RoadStraight01End'}
+    assert sum(p['edid'] == 'RoadStraight01End' for p in pre['plan']) == 2
+    assert pre['look'] == 'stone' and pre['steepest'] <= 0.2 + 1e-6 and not pre['wet'], pre
+    assert pre['sharpest_turn'] <= 25, pre['sharpest_turn']
+    got = roadserve.lay(body)
+    assert len(server.ED.undo) == 1 and len(got['keys']) == len(pre['plan']), got
+    assert got['sides_showing'] <= max(1, got['pieces'] // 5), got
+    roads = [server.ED.get(k) for k in got['keys']]
+    straights = [r for r in roads if r['base'] == roadserve.piece('RoadStraight01')]
+    for a, b in zip(straights, straights[1:-1]):
+        d = math.hypot(b['p'][0] - a['p'][0], b['p'][1] - a['p'][1])
+        assert 600 <= d <= 1100, d
+        turn = abs((b['p'][5] - a['p'][5] + math.pi) % (2 * math.pi) - math.pi)
+        assert math.degrees(turn) <= 25, math.degrees(turn)
+    over = []
+    for r in roads:
+        x, y, z = r['p'][:3]
+        assert r['cell'] and not r['cell'].startswith('+'), r
+        under = _ground(server, TAMRIEL, x, y)
+        if r['base'] == roadserve.piece('RoadStraight01'):
+            over.append(z - under)
+            # (never through the stone: where pieces overlap the land may rise to the higher one's plane)
+            assert z + roadserve.TOP - under >= roadserve.LEEWAY - 4, (z, under)
+    over.sort()
+    assert 6 <= over[len(over) // 2] <= 20, over                        # (the game's median: 12.5)
+    # (plants under the stone taken up: game references removed, in the same Undo)
+    removed = [k for k, st in server.ED.refs.items() if st and st.get('removed')]
+    assert len(removed) == got['cleared'], (len(removed), got['cleared'])
+    server.ED.do_undo()
+    assert not server.ED.new and not any(st.get('removed') for st in server.ED.refs.values() if st)
+    for (x, y), z in before.items():
+        assert abs(_ground(server, TAMRIEL, x, y) - z) < 0.5
+
+
+def test_road_in_an_own_world_with_water():
+    """In a worldspace of the plugin's own: flat ground takes the road without a change to it (each piece's origin
+    SUNK over it); a shallow channel is crossed on level boardwalks ~64 over the water; a deep one is refused along the
+    line as given and gone round when the ground is followed; a path paints the dirt path texture."""
+    import roadserve
+    server, g = _server()
+    w = server.new_world({'name': 'Road Land', 'size': 4, 'height': 0, 'water': -200})['key']
+    flat = roadserve.lay({'world': w, 'points': [[-6000, -6000], [6000, -6000]], 'follow': False})
+    assert flat['cells'] == 0 and flat['pieces'] >= 6 and flat['sides_showing'] == 0, flat
+    for k in flat['keys']:
+        st = server.ED.get(k)
+        assert st['cell'].startswith(w + '|') and abs(st['p'][2] - roadserve.SUNK) < 0.01, st
+    # (a channel across the north: 100 deep under the water's -200 from y -4,000 up, x -1,600..1,600)
+
+    def dig(depth):
+        cells = []
+        for c in server.world_cells(w, [(x, y) for x in range(-2, 2) for y in range(-2, 2)], things=False):
+            h = list(c['land']['h'])
+            for r in range(33):
+                for k in range(33):
+                    x, y = c['x'] * 4096 + k * 128, c['y'] * 4096 + r * 128
+                    if abs(x) <= 1600 and y >= -4000:
+                        h[r * 33 + k] = -200.0 - depth
+            if h != c['land']['h']:
+                cells.append({'cell': c['cell'], 'land': dict(c['land'], h=h)})
+        server.land_edit({'cells': cells, 'label': 'Dig'})
+    dig(100)
+    wet = roadserve.lay({'world': w, 'points': [[-6000, 2000], [6000, 2000]], 'follow': False})
+    walks = [server.ED.get(k) for k in wet['keys'] if server.ED.get(k)['base'] == roadserve.piece('WalkwayFull03')]
+    assert wet['boardwalks'] == len(walks) >= 1 and wet['wet'], wet
+    for st in walks:
+        assert abs(st['p'][3]) < 1e-9 and abs(st['p'][4]) < 1e-9              # (level, as the game's)
+        deck = st['p'][2] + 6
+        assert deck >= -200 + roadserve.DECK_WATER - 1, st['p']                # (over the water; on a bank, over it)
+        if abs(st['p'][0]) < 800:
+            assert abs(deck - (-200 + roadserve.DECK_WATER)) < 1, st['p']
+    server.ED.do_undo()
+    server.ED.do_undo()
+    dig(400)
+    try:
+        roadserve.lay({'world': w, 'points': [[-6000, 2000], [6000, 2000]], 'follow': False, 'preview': True})
+        raise AssertionError('a road through water 400 deep was laid')
+    except roadserve.RoadError as e:
+        assert 'deep' in str(e), e
+    round_ = roadserve.lay({'world': w, 'points': [[-6000, 2000], [6000, 2000]], 'preview': True})
+    assert not round_['wet'] and min(p[1] for p in round_['line']) < -4000, round_['line']     # (round the south end)
+    path = roadserve.lay({'world': w, 'points': [[-6000, -6500], [6000, -6500]], 'kind': 'path', 'follow': False})
+    assert path['pieces'] == 0 and path['chunks'] >= 5 and path['cells'] >= 1, path
+    tex = roadserve.PATH_TEX['']
+    keys = {server.GD.edid(server.GD.from_key(l['key'])).lower() for k, st in server.ED.land.items() if st
+            for q in st['q'] for l in q['layers']} | {server.GD.edid(server.GD.from_key(q['bkey'])).lower()
+                                                     for st in server.ED.land.values() if st for q in st['q'] if q.get('bkey')}
+    assert tex[0] in keys, keys

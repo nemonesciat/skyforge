@@ -258,6 +258,7 @@ const MENU_TIPS = {
   'Cell borders': 'Lines between outside cells (4096 units a side).',
   'Ground brush': 'Shapes, paints and dresses the land: raise, lower, smooth, flatten, paint, tint, scatter. Inside (interiors have no ground) it scatters on the floor pieces.',
   'Land…': 'Makes land: hills, mountains, rivers, roads, shaped as the game\'s regions are.',
+  'Road along a line…': 'Lays the game\'s own road pieces along points you click on the ground (or a painted dirt path), turned and pitched as the game lays them, the ground bedded under them, boardwalks over shallow water. Preview first; one Undo.',
   'Export height map': 'The ground round the camera as a 16-bit picture, to edit in a paint program.',
   'Import height map…': 'Lays an edited height-map picture back on the ground, as one Undo.',
   'Focus on the selection': 'The camera goes to the selected things.',

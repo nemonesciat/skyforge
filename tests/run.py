@@ -58,6 +58,7 @@ from view_tests import *           # noqa: E402,F401,F403  (CK parity: the View 
 from navkeys_tests import *        # noqa: E402,F401,F403  (CK parity: the NavMesh menu and keys)
 from ckreports_tests import *      # noqa: E402,F401,F403  (CK parity: Character and Gameplay reports)
 from treelod_tests import *        # noqa: E402,F401,F403  (distant trees)
+from road_tests import *           # noqa: E402,F401,F403  (roads along a line: the game's road pieces, bedded)
 from objlod_tests import *         # noqa: E402,F401,F403  (far-off objects)
 from picking_tests import *        # noqa: E402,F401,F403  (enable children for the Render Window)
 from palette_tests import *        # noqa: E402,F401,F403  (Object Palette files)

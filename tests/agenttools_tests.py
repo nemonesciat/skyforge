@@ -312,3 +312,31 @@ def test_agent_sees_a_plan_and_checks_what_floats():
     assert not err and chk['floating'], chk
     f = chk['floating'][0]
     assert f['gap'] > 250 and abs(f['fix_z'] - (z + 300 - f['gap'])) < 1, f
+
+
+def test_agent_lays_a_road():
+    """lay_road: a preview changes nothing and names its pieces; laid, it is one Undo marked as the agent's, its pieces
+    the game's road pieces in the cells they stand in; plan_picture then shows them as the plugin's."""
+    import base64
+    import mcpserver
+    server, g, out, call, sid = _agent_setup()
+    pts = [[2000, -49000], [9000, -47500]]
+    err, pre = call('lay_road', points=pts, world='Tamriel', preview=True)
+    assert not err and pre['preview'] and pre['plan'] and not server.ED.undo, pre
+    assert all(p['edid'].startswith('RoadStraight') for p in pre['plan']), pre['plan']
+    err, got = call('lay_road', points=pts, world='Tamriel')
+    assert not err and got['placed'] == len(pre['plan']) + pre.get('plan_more', 0), got
+    assert len(server.ED.undo) == 1 and 'tester' in server.ED.undo[0][0], server.ED.undo[0][0]
+    first = server.ED.get(got['first_keys'][0])
+    assert first['base'] == pre['plan'][0]['base'] and not first['cell'].startswith('+')
+    err, bad = call('lay_road', points=[[2000, -49000]], world='Tamriel')
+    assert err and 'two points' in bad, bad
+    res = mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 9, 'method': 'tools/call', 'params': {
+        'name': 'plan_picture', 'arguments': {'place': first['cell'], 'x': 5500, 'y': -49000, 'radius': 4000,
+                                              'size': 240}}}, sid)['result']
+    assert not res['isError'], res
+    png = base64.b64decode(res['content'][1]['data'])
+    assert png[:8] == b'\x89PNG\r\n\x1a\n'
+    import json
+    told = json.loads(res['content'][0]['text'])
+    os.remove(told['file'])

@@ -324,6 +324,17 @@ def test_agent_copies_a_game_place_layout():
     assert not err and not any(k in ED.new for k in mine)
     err, text = call('copy_layout', x=0, y=0, from_place='NoSuchPlaceAnywhere', preview=True)
     assert err and 'location' in text, text
+    # (near: asked for a spot in a lake, the town goes to the dry shore close by rather than raising the lake bed)
+
+    class Lake:
+        def at(self, px, py):
+            return -500.0 if px > 1000 else 80.0 + 0.001 * px
+
+        def water(self, px, py):
+            return 0.0
+    offs = [(dx, dy) for dx in (-800, 0, 800) for dy in (-800, 0, 800)]
+    bx, by = layoutserve._driest(Lake(), offs, 2500.0, 0.0, 4000.0, 24)
+    assert bx + 800 <= 1000 and bx > -1500, (bx, by)
 
 
 def test_agent_sees_a_plan_and_checks_what_floats():

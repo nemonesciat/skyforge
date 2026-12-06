@@ -165,13 +165,21 @@ class _Ground:
     def __init__(self, world_key):
         self.world = world_key
         self.cells = {}
+        self.waters = {}
 
     def cell(self, cx, cy):
         if (cx, cy) not in self.cells:
             got = S.world_cells(self.world, [(cx, cy)], things=False)
-            self.cells[(cx, cy)] = next((c['land']['h'] for c in got if c.get('land') and c['x'] == cx
-                                         and c['y'] == cy), None)
+            c = next((c for c in got if c.get('land') and c['x'] == cx and c['y'] == cy), None)
+            self.cells[(cx, cy)] = c['land']['h'] if c else None
+            self.waters[(cx, cy)] = c.get('water') if c else None
         return self.cells[(cx, cy)]
+
+    def water(self, x, y):
+        size = S.GD.CELL_SIZE
+        k = (int(math.floor(x / size)), int(math.floor(y / size)))
+        self.cell(*k)
+        return self.waters.get(k)
 
     def at(self, x, y):
         import navgame
@@ -243,6 +251,34 @@ def _summary(got):
             'swapped': len(got.get('swapped') or {}), 'doors': sum(1 for p in got['pieces'] if p['door'])}
 
 
+def _driest(dst, offs, x, y, near, above):
+    """The middle within `near` of x, y where the pieces stand on the most ground already above the water and the
+    least uneven: (x, y). Its cost: the mean height ground would have to be raised to stand clear of the water, the
+    spread of the ground under the pieces, a little for each unit away from where asked."""
+    step = max(256.0, near / 12)
+    pts = offs[::max(1, len(offs) // 60)]
+    best = None
+    n = int(near // step)
+    for i in range(-n, n + 1):
+        for j in range(-n, n + 1):
+            cx, cy = x + i * step, y + j * step
+            if math.hypot(cx - x, cy - y) > near:
+                continue
+            w = dst.water(cx, cy)
+            gs = [dst.at(cx + ox, cy + oy) for ox, oy in pts]
+            if any(g is None for g in gs):
+                continue
+            fill = sum(max(0.0, (w if w is not None else -1e9) + above - g) for g in gs) / len(gs)
+            mean = sum(gs) / len(gs)
+            spread = (sum((g - mean) ** 2 for g in gs) / len(gs)) ** 0.5
+            cost = fill + 0.3 * spread + 0.02 * math.hypot(cx - x, cy - y)
+            if best is None or cost < best[0]:
+                best = (cost, cx, cy)
+    if best is None:
+        raise ValueError('No room for it within %d of %d, %d.' % (near, x, y))
+    return best[1], best[2]
+
+
 def _footprints(placed, pad):
     """in(x, y): does the point stand within pad of a placed piece's outline (its bounds, turned)?"""
     import exteriorserve
@@ -290,16 +326,22 @@ def copy(body):
         src_level = src.at(mx, my)
         if src_level is None:
             raise ValueError('The game place has no ground at its middle.')
-        here = dst.at(x, y)
-        if here is None:
-            raise ValueError('There is no ground at %d, %d.' % (x, y))
-        level = float(body['level']) if body.get('level') is not None else here
-        water = None
         size = gd.CELL_SIZE
-        for c in S.world_cells(world, [(int(math.floor(x / size)), int(math.floor(y / size)))], things=False):
-            water = c.get('water')
-        if body.get('level') is None and water is not None and level < water + float(body.get('above_water', 24)):
-            level = water + float(body.get('above_water', 24))
+        above = float(body.get('above_water', 24))
+        offs = [_world(p['ref']['pos'][0] - mx, p['ref']['pos'][1] - my, turn) for p in got['pieces']]
+        asked = (x, y)
+        if body.get('near'):
+            x, y = _driest(dst, offs, x, y, float(body['near']), above)
+        if dst.at(x, y) is None:
+            raise ValueError('There is no ground at %d, %d.' % (x, y))
+        under = sorted(g for g in (dst.at(x + ox, y + oy) for ox, oy in offs) if g is not None)
+        water = dst.water(x, y)
+        if body.get('level') is not None:
+            level = float(body['level'])
+        else:
+            level = under[len(under) // 2] if under else dst.at(x, y)     # (the ground under most pieces)
+            if water is not None and level < water + above:
+                level = water + above
         dz = level - src_level
         # (where the pieces stand, turned and moved)
         placed = []
@@ -402,7 +444,7 @@ def copy(body):
             S.keep_recovery()
     out = _summary(got)
     out.update(keys=keys, doors=doors, level=round(level, 1), ground_cells=cells_changed, moved=len(moves),
-               cleared=cleared, at=[round(x), round(y)], turn=round(math.degrees(turn)), label=title,
+               cleared=cleared, at=[round(x), round(y)], asked=[round(asked[0]), round(asked[1])], turn=round(math.degrees(turn)), label=title,
                edits=S.ED.summary())
     if notes:
         out['notes'] = notes

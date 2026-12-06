@@ -260,6 +260,10 @@ async function offerRecovery(r){
           `(kept in Skyforge's backups all the same). Later: the start card's Unsaved work.</p>`,
     buttons: [['Throw away', false], ['Bring back', true, true]]});
   if (keep === null) return;          // (not now: it stays on the start card's Unsaved work, not asked again)
+  // (asked again before answering: while the dialog was open the copy may have been answered elsewhere, another page
+  // or File > Data, and recovery.json since then holds the edits in hand: never offered those, 6 Dec 2026)
+  const now = await get('/api/state').catch(() => null);
+  if (now && !now.recovery){ toast("Those unsaved edits were already answered (the start card's Unsaved work lists every copy kept)"); return; }
   await recoveryTake('recovery.json', keep);
 }
 
@@ -269,6 +273,7 @@ async function offerRecovery(r){
 async function recoveryTake(id, keep){
   let r = await post('/api/recovery/take', {id, keep});
   if (r.error === 'unsaved'){ fail('Save or undo the changes you have now first, then get it back'); return; }
+  if (r.answered){ if (S.state) S.state.recoveries = r.recoveries || []; toast("Those unsaved edits were already answered (the start card's Unsaved work lists every copy kept)"); return; }
   if (r.error) return fail(r.error);
   if (r.load){
     const go = await ask('Get it back', `That work belongs to ${r.load.title}. Skyforge opens it first, then puts the work back.`, 'Open it', 'Cancel');

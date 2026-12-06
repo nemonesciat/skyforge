@@ -69,6 +69,7 @@ from findreplace_tests import *    # noqa: E402,F401,F403  (Find Text's Replace 
 from agentfix_tests import *       # noqa: E402,F401,F403  (what an agent ran into making a whole mod)
 from worldmap_tests import *       # noqa: E402,F401,F403  (own worlds: world map, map markers, LOD after Save)
 from navjob_tests import *         # noqa: E402,F401,F403  (navmesh for a whole world as a background job)
+from bmfix_tests import *          # noqa: E402,F401,F403  (what building Black Marsh turned up: learnt land keys, files held, recovery, far land)
 
 GD = None
 

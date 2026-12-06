@@ -211,6 +211,69 @@ def job_plugins(paths, skip=None):
     return [p for p in paths if os.path.basename(p).lower() != skip.lower()]
 
 
+# What a learner (survey, dungeon, land and town learners) starts from: places. A plugin that adds none of these and
+# changes no other file's forms only adds base records nothing in the learnt places points at.
+PLACED_TAGS = {'WRLD', 'CELL', 'LAND', 'REGN'} | REF_TYPES
+
+
+def _shapes_places(gd, i):
+    """Whether plugin i could change what a learner learns: it changes another file's form, or adds a place or
+    something placed (kept per GameData: walked once, stopping at the first such record)."""
+    memo = gd.__dict__.setdefault('_shapes_places', {})
+    if i not in memo:
+        p = gd.plugins[i]
+        own = len(p.header['masters'])
+        memo[i] = False
+        for rec, _path in p.walk():
+            if (rec.formid >> 24) < own or rec.tag in PLACED_TAGS:
+                memo[i] = True
+                break
+    return memo[i]
+
+
+def learnt_from(gd, skip_plugin=None):
+    """The plugins a learner's result can depend on, in load order: the game's own files always, any other that
+    changes a form or adds places or placed things, and the masters those need (whose base records they place).
+    A data master that only adds models and textures for a mod (a tester's BlackMarsh_Data.esm, 6 Dec 2026) is left
+    out, so rebuilding it doesn't make Skyrim's own land, interiors and towns be learnt again."""
+    skip = (skip_plugin or '').lower()
+    official = {n.lower() for n in OFFICIAL}
+    try:
+        official |= {n.lower() for n in official_plugins(gd.data_dir)}
+    except OSError:
+        pass
+    want = set()
+    for i, name in enumerate(gd.names):
+        if name != skip and (name in official or _shapes_places(gd, i)):
+            want.add(name)
+    stack = list(want)
+    while stack:                        # (the masters of what's kept: the base records it places live there)
+        i = gd.names.index(stack.pop())
+        for m in gd.plugins[i].header['masters']:
+            m = m.lower()
+            if m != skip and m in gd.names and m not in want:
+                want.add(m)
+                stack.append(m)
+    return [i for i, n in enumerate(gd.names) if n in want]
+
+
+def learn_cache_name(gd, prefix, version, skip_plugin=None):
+    """'<prefix>-<hash>.json' for a learner's cache: the plugins it can learn from (learnt_from) with their sizes and
+    times, and its version. With every loaded plugin counting, the hash is the one every learner used before (all
+    the plugins but the active one), so what was learnt then is still found."""
+    import hashlib
+    h = hashlib.sha1()
+    for i in learnt_from(gd, skip_plugin):
+        name = gd.names[i]
+        try:
+            st = os.stat(gd.plugins[i].path)
+            h.update(('%s|%d|%d;' % (name, st.st_size, int(st.st_mtime))).encode('utf-8'))
+        except OSError:
+            h.update(name.encode('utf-8'))
+    h.update(b'v%d' % version)
+    return '%s-%s.json' % (prefix, h.hexdigest()[:16])
+
+
 def seq_name(plugin):
     """A plugin's SEQ file name as the game and the CK look for it: the name cut at its FIRST dot ('My.Mod.esp' ->
     'My.seq'), not its last (docs/exe-research.md)."""

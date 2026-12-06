@@ -4,6 +4,7 @@
   is and does: menu entries, buttons, panels, every field of the Record panel and the property cards (with the
   field's tag in the record, as xEdit and the Creation Kit name it), and things in the Render Window. Menu entries
   say it in their tooltip too.
+- **Alt+drag** circles round what's selected (with nothing selected, round the spot under the mouse); F focuses on it first.
 - **Right-drag** to look round; **W A S D** to fly, **Q E** down and up. Double-tap and hold a key to sprint.
 - **C**: the free camera, as in the game. The mouse looks round with no button held, **W A S D Q E** fly, the
   **wheel** sets the speed as you go, **Shift** is faster, a click selects what's under the cross. **V** switches

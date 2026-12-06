@@ -569,11 +569,21 @@ def start_vfs(gd, data_dir, lo, exe, active=None, active_path=None, mode='here',
     elif unsaved:
         play_plugin(gd, mine, unsaved=unsaved)
         on.append(PLAY_PLUGIN)
-    # (the profile's plugins.txt with these switched on at the end)
+    # (the profile's plugins.txt with these switched on WHERE THEY ARE, added at the end only when missing, as MO2 has
+    # it: a tester, 6 Dec 2026, saw distant trees only when MO2 started the game. Moving the active file to the end
+    # had changed its load-order slot, so tree LOD (runtime form IDs) and which plugin wins differed from MO2's)
     prof = os.path.join(lo.folder, 'plugins.txt')
     lines = (_read(prof) or b'').decode('utf-8', 'replace').splitlines()
-    lines = [ln for ln in lines if ln.strip().lstrip('*').lower() not in {n.lower() for n in on}]
-    lines += ['*' + n for n in on]
+    want = {n.lower(): n for n in on}
+    kept = []
+    for ln in lines:
+        name = ln.strip().lstrip('*')
+        if name.lower() in want:
+            kept.append('*' + name)
+            want.pop(name.lower())
+        else:
+            kept.append(ln)
+    lines = kept + ['*' + n for n in on if n.lower() in want]
     ptxt = os.path.join(work, 'plugins.txt')
     with open(ptxt, 'w', encoding='utf-8', newline='\r\n') as f:
         f.write('\n'.join(lines) + '\n')

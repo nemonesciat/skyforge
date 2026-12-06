@@ -367,3 +367,49 @@ def test_play_through_mo2_with_root_builder():
                     os.environ[k] = v
     finally:
         home.HOME = keep_home
+
+
+@quiet_pc
+def test_play_through_mo2_keeps_the_load_order():
+    """A tester, 6 Dec 2026: distant trees showed only when MO2 started the game. Play through a profile's layers had
+    taken the active plugin out of its place and put it last: another load-order slot than MO2 gives it (tree LOD
+    names forms by slot; plugins after it shifted; which plugin wins changed). Now it's switched on where it stands,
+    only the play plugin is added at the end."""
+    if not _usvfs():
+        print('    (no Mod Organizer 2 usvfs_x64.dll on this PC: skipped)')
+        return
+    import mo2
+    import playtest
+    import home
+    import vfsplay
+    out = tempfile.mkdtemp(prefix='skyforge-vfs-')
+    seen = os.path.join(out, 'seen.txt')
+    game, data, inst = _made_up(out, '')
+    la = os.path.join(out, 'AppData')
+    _put(out, 'MO2/mods/ModA/Early.esp', 'e')
+    _put(out, 'MO2/mods/ModA/Mine.esp', 'm')
+    _put(out, 'MO2/mods/ModA/Late.esp', 'l')
+    _put(out, 'MO2/profiles/P/plugins.txt', '*Early.esp\n*Mine.esp\n*Late.esp\n')
+    lo = mo2.Loadout(mo2.Instance(inst), 'P')
+    lo.data_dir = data
+    exe = vfsplay.executables(lo.instance)[0]
+    exe['arguments'] = '/c type "%s\\Skyrim Special Edition\\plugins.txt" > "%s"' % (la, seen)
+    env = {'SKYFORGE_DOCUMENTS': os.path.join(out, 'Docs'), 'SKYFORGE_LOCALAPPDATA': la, 'SKYFORGE_EDITION': 'steam'}
+    keep_env = {k: os.environ.get(k) for k in env}
+    keep_home = home.HOME
+    os.environ.update(env)
+    home.HOME = os.path.join(out, 'home')
+    try:
+        playtest.start_vfs(None, data, lo, exe, 'Mine.esp', os.path.join(inst, 'mods', 'ModA', 'Mine.esp'), 'open')
+        t0 = time.time()
+        while playtest.STATE['running'] and time.time() - t0 < 60:
+            time.sleep(0.5)
+        lines = [ln.strip() for ln in open(seen, encoding='utf-8', errors='replace').read().splitlines() if ln.strip()]
+        assert lines[:3] == ['*Early.esp', '*Mine.esp', '*Late.esp'], lines
+    finally:
+        home.HOME = keep_home
+        for k, v in keep_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v

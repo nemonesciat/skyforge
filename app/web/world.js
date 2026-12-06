@@ -180,6 +180,7 @@ function redrawActors(key){
   for (const g of [...W.byKey.values()]){
     const t = g.userData.thing;
     if (!(t.actor || A_ACTORS.has(t.type)) || !hit.includes(t.bkey || t.key)) continue;
+    if (keys.includes(t.key) && W.gizmo && W.gizmo.detach) W.gizmo.detach();   // (not left on a group taken out of the scene)
     W.group.remove(g); W.byKey.delete(t.key);
     addThing(t, W.token).then(() => { if (keys.includes(t.key)) select(keys); });
   }

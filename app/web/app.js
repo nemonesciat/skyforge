@@ -314,8 +314,8 @@ async function afterLoad(){
   S.worldKey = sel.value;
   loadCells();
   if (S.kind) showKind(S.kind);
-  if (S.reopenAfterLoad){ const id = S.reopenAfterLoad; S.reopenAfterLoad = null; openCellView(id); }
-  else showWelcome();
+  if (S.reopenAfterLoad){ const id = S.reopenAfterLoad; S.reopenAfterLoad = null; Promise.resolve(openCellView(id)).then(redrawSavedFaces, redrawSavedFaces); }
+  else { S.facesSaved = null; showWelcome(); }
 }
 
 // ---------- Object Window ----------
@@ -703,6 +703,8 @@ async function undoRedo(which){
   toast(r.did ? (which === 'undo' ? 'Undid: ' : 'Redid: ') + r.did : 'Nothing to ' + which);
   const keep = W.sel.map(g => g.userData.thing.key);
   await refresh(keep);
+  // (a character's record changed: its face and hair drawn as they now are)
+  if (typeof redrawActors === 'function') for (const k of r.records || []) redrawActors(k);
   // (what was selected is gone (a placing undone): the Record panel no longer shows it, so nothing can be edited
   // there that isn't there (the audit's M3))
   const gone = keep.filter(k => !W.byKey.has(k));
@@ -1070,9 +1072,12 @@ function forgetFaces(keys){
   W.fresh = Date.now().toString(36);
   for (const k of Object.keys(W.models || {})) if (/facegendata/i.test(k)) delete W.models[k];
   for (const k of Object.keys(W.tex || {})) if (/facegendata/i.test(k)) delete W.tex[k];
-  if (typeof ACTOR_Q !== 'undefined')
-    for (const q of Object.keys(ACTOR_Q))
-      if (keys.some(key => q === key || q.split('@')[0] === key || ACTOR_LOOKS[q] === key)) delete ACTOR_Q[q];
+  // (the place reopens after the load keeping what's drawn, so those characters are drawn anew once it has: afterLoad)
+  S.facesSaved = keys.slice();
+}
+function redrawSavedFaces(){
+  const keys = S.facesSaved; S.facesSaved = null;
+  if (keys && typeof redrawActors === 'function') for (const k of keys) redrawActors(k);
 }
 async function saveAs(){
   const base = (S.state.active || 'MyMod.esp').replace(/(\.es[pl])$/i, ' copy$1');

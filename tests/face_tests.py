@@ -309,3 +309,47 @@ def test_face_sculpt_survives_the_next_save():
         facegen.build = real
         home.HOME, home.BACKUPS = old
         srv.ED = edits.Edits()
+
+
+def test_face_shows_in_the_view_before_save():
+    """/api/actor draws a character's unsaved face (sculpt or face fields) from a head made as Save will make it,
+    under a path of its own that /api/mesh serves; with no face change it's the game's FaceGen head again (the
+    owner, 5 Dec 2026: Apply showed nothing in the Render Window until a Save and a Refresh)."""
+    import actors
+    import edits
+    import faceserve
+    import viewserve
+    g = _game()
+    srv = _server(g)
+    try:
+        got = srv.actor_now(actors.parts(g, g.from_key(LYDIA)))
+        head = [p['model'] for p in got['parts'] if p.get('face')]
+        assert head and 'facegendata' in head[0].lower(), got['parts']
+        plain = srv.mesh(head[0])['shapes']
+        import facegen
+        made, _t = facegen.build(facegen.Source(g), srv._rfid(LYDIA), faceserve._fields(LYDIA), lambda x: x, 'Skyrim.esm', tint_too=False)
+        nv = len(_dyn(made)['FemaleHeadNord']) // 4
+        face = next(s for s in plain if len(s['p']) == 3 * nv)
+        top = sorted(range(nv), key=lambda v: -face['p'][3 * v + 2])[:200]
+        sc = {'part': 'FemaleHeadNord', 'nv': nv, 'i': top, 'd': [x for _v in top for x in (0.0, 0.0, 3.0)]}
+        faceserve.sculpt_set({'key': LYDIA, 'sculpt': sc})
+        got = srv.actor_now(actors.parts(g, g.from_key(LYDIA)))
+        heads = [p['model'] for p in got['parts'] if p.get('face')]
+        assert len(heads) == 1 and heads[0].lower().startswith(viewserve.FACE_DIR), got['parts']
+        shapes = srv.asset_answer('/api/mesh', heads[0], g)[0]['shapes']
+        assert shapes and 'error' not in srv.mesh(heads[0]), srv.mesh(heads[0])
+        moved = next(s for s in shapes if len(s['p']) == 3 * nv)
+        assert max(moved['p'][3 * v + 2] - face['p'][3 * v + 2] for v in top) > 2.5
+        # the same face asked again: the same head; another change: a new path
+        assert srv.actor_now(actors.parts(g, g.from_key(LYDIA)))['parts'][-1]['model'] == heads[0]
+        faceserve._lay(LYDIA, {'NAM7.weight': 10.0}, 'test')
+        again = srv.actor_now(actors.parts(g, g.from_key(LYDIA)))['parts'][-1]['model']
+        assert again != heads[0] and again.lower().startswith(viewserve.FACE_DIR)
+        # Undo says which record it changed (the page draws that character anew)
+        assert srv.undo_redo('undo')['records'] == [LYDIA]
+        # changes undone: the FaceGen head again
+        srv.ED = edits.Edits()
+        got = srv.actor_now(actors.parts(g, g.from_key(LYDIA)))
+        assert 'facegendata' in [p['model'] for p in got['parts'] if p.get('face')][0].lower()
+    finally:
+        srv.ED = edits.Edits()

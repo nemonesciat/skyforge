@@ -651,6 +651,7 @@ async function fcApply(){
   if (!got) return false;
   L.applied = L.cur;
   if (FC.tab === 'sculpt') faceDraw();
+  if (typeof redrawActors === 'function') redrawActors(FC.key);    // (the Render Window shows the applied face at once)
   return true;
 }
 // (closing, or opening another face: unapplied sculpting asked about first; false = stay)

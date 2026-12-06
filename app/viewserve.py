@@ -314,7 +314,7 @@ def cell(key):
 def model_bytes(path, gd=None):
     """A mesh's bytes by its path ('meshes\\…'): one imported this session (assets.py) or made (madeforms), else the
     load order's. FileNotFoundError when there's none."""
-    return assets.staged(path) or madeforms.staged(path) or (gd or S.GD).read_file(path)
+    return assets.staged(path) or madeforms.staged(path) or face_staged(path) or (gd or S.GD).read_file(path)
 
 
 def _edited_model(t):
@@ -542,7 +542,57 @@ def actor_now(got):
             except (KeyError, ValueError):
                 pass
         got['looks'] = key
+        head = face_preview(key, ch)
+        if head:
+            got['parts'] = [p for p in got.get('parts', []) if not p.get('face')] + [{'model': head, 'face': True}]
     return got
+
+
+# A character's face as its unsaved changes make it (the owner, 5 Dec 2026: "how will a modder know their changes
+# worked if it doesnt show up on screen when you hit apply?"): built as Save will bake it, kept under a path of its
+# own (the hash of what it's made from, so the page fetches a new one after each change) that model_bytes serves.
+FACE_TAGS = ('PNAM', 'HCLF', 'FTST', 'QNAM', 'NAM9', 'NAMA', 'NAM7', 'RNAM', 'ACBS', '_sculpt')
+FACE_DIR = 'meshes' + chr(92) + 'skyforge face preview' + chr(92)
+_faces = {}                             # key -> (signature, path, bytes)
+_faces_by_path = {}                     # path -> bytes
+
+
+def face_preview(key, ch=None):
+    """The path of the head made from a character's unsaved face changes, or None when it has none (the game's
+    or the saved FaceGen head is drawn then) or the head can't be made."""
+    import hashlib
+    import json
+    import facegen
+    import faceserve
+    ch = S.ED.records.get('%' + key) if ch is None else ch
+    if not ch or not any(k.split('.')[0] in FACE_TAGS for k in ch):
+        return None
+    try:
+        fields = faceserve._fields(key)
+        f = dict(fields)
+        acbs = f.get('ACBS', b'')
+        if f.get('TPLT') and len(acbs) >= 24 and struct.unpack_from('<H', acbs, 22)[0] & facegen.USE_TRAITS:
+            return None                 # (its looks are its template's)
+        sculpt = faceserve.sculpt_now(key)
+        sig = hashlib.sha1(json.dumps([[t, b.hex()] for t, b in fields if t in FACE_TAGS], sort_keys=True).encode()
+                           + json.dumps(sculpt, sort_keys=True).encode()).hexdigest()[:12]
+        had = _faces.get(key)
+        if had and had[0] == sig:
+            return had[1]
+        mesh, _tint = facegen.build(faceserve._source(), S._rfid(key), fields, lambda v: v, faceserve._plugin(key),
+                                    {}, sculpt=sculpt, tint_too=False)
+    except Exception:                   # (a face that can't be made: the saved head stays)
+        return None
+    path = FACE_DIR + '%s %s.nif' % (key.replace(':', ' '), sig)
+    if had:
+        _faces_by_path.pop(had[1].lower(), None)
+    _faces[key] = (sig, path, mesh)
+    _faces_by_path[path.lower()] = mesh
+    return path
+
+
+def face_staged(path):
+    return _faces_by_path.get(path.lower()) if path.lower().startswith(FACE_DIR) else None
 
 
 _asset_lock = threading.Lock()

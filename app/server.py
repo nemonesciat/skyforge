@@ -886,7 +886,9 @@ def place(body):
 
 def undo_redo(which):
     got = ED.do_undo() if which == 'undo' else ED.do_redo()
-    return {'did': got[0] if got else None, 'edits': ED.summary()}
+    # ('records': the records it changed: the page draws characters among them anew, a face or hair put back)
+    return {'did': got[0] if got else None, 'edits': ED.summary(),
+            'records': [k[1:] for k in (got[1] if got else []) if isinstance(k, str) and k.startswith('%')]}
 
 
 def edit_group(body):

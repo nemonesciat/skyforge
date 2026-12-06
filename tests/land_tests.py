@@ -242,6 +242,12 @@ def test_land_fit_game_ground():
             if i <= 32 or i >= before.nx - 33 or j <= 32 or j >= before.ny - 33:
                 assert before.h[n] == after.h[n], (i, j)
         assert sum(1 for a, b in zip(before.h, after.h) if a != b) > 3000
+        # (testers, 6 Dec 2026: "always make the landscape goes lower": Fit keeps the ground's height, only its
+        # roughness changes. The region's noise wasn't centred, so the whole area sank by its average, walls round it)
+        inner = [n for n in range(len(before.h)) if 40 <= n % before.nx < before.nx - 40 and 40 <= n // before.nx < before.ny - 40]
+        shift = sum(after.h[n] - before.h[n] for n in inner) / len(inner)
+        print('    Fit: average height change inside %.1f' % shift)
+        assert abs(shift) < 48, shift
         moved = 0
         for k, t in things.items():
             if not (4 <= t['p'][0] // 4096 <= 6 and -13 <= t['p'][1] // 4096 <= -11) or t.get('state') == 'removed':
@@ -259,6 +265,7 @@ def test_land_fit_game_ground():
         cell = g.grid(wr)[(5, -2)]
         server.ED = __import__('edits').Edits()
         got = landserve.make({'world': g.key(wr), 'x0': 4, 'y0': -3, 'x1': 6, 'y1': -1, 'mode': 'shapes',
+                              'keep_built': False,      # (inside the walls on purpose: hidden quarters, not keeping)
                               'shapes': [{'kind': 'hill', 'at': [5 * 4096 + 2048, -2 * 4096 + 2048], 'r': 1500, 'height': 300}]})
         e = server.ED.land['#' + g.key(cell)]
         assert e['hide'] == 0xF and got['report']['shapes'][0]['kind'] == 'hill'
@@ -383,6 +390,7 @@ def test_navmesh_follows_ground():
         was_h = list(server.world_cells(tam, [(5, -12)], things=False)[0]['land']['h'])
         was = _nav_points(server, key)
         got = landserve.make({'world': tam, 'x0': 4, 'y0': -13, 'x1': 6, 'y1': -11, 'mode': 'shapes',
+                              'keep_built': False,      # (Riverwood's middle: a test of the hill, not of keeping the village)
                               'shapes': [{'kind': 'hill', 'at': [ox + 2048, oy + 2048], 'r': 1500, 'height': 400}]})
         n_undo = len(server.ED.undo)
         assert '~' + key in server.ED.nav and server.ED.nav['~' + key]['how'] == 'edited'
@@ -553,3 +561,155 @@ def test_region_scatter_game_world():
             assert math.hypot(e['p'][0], e['p'][1]) < 3000 + 128, e['p']
         print('    %s here: %d things in cell %d, %d (%s); Shapes hill: %d things on it'
               % (here['name'], rep['scattered'], x, y, rep['families'], made))
+
+
+def test_highland_water_sits_where_drawn():
+    """Testers, 6 Dec 2026: a river and a lake drawn below Whiterun dug pits thousands deep with cliff walls (the bed
+    went under Tamriel's sea level) and Depth changed nothing. Above the sea a lake lies at the lowest point of its
+    shore and a river steps down cell by cell, each crossed cell given that water height (XCLW, has-water) in the same
+    Undo; Depth is depth under it; nothing is dug far under the ground there was."""
+    import landserve
+    with _Home() as H:
+        server = H.server
+        g = server.GD
+        tam = g.key(next(w for w in g.worlds() if g.edid(w) == 'Tamriel'))
+        rect = {'x0': 2, 'y0': -6, 'x1': 6, 'y1': -2}
+        before, _c = _grid_of(server, tam, 1, -7, 7, -1, saved=False)
+        lo = min(before.h)
+        cx, cy = 3.5 * 4096, -4.5 * 4096
+        lake = {'kind': 'lake', 'at': [cx, cy], 'r': 1500, 'depth': 300}
+        river = {'kind': 'river', 'pts': [[2.6 * 4096, -2.6 * 4096], [4 * 4096, -4 * 4096], [5.5 * 4096, -5.5 * 4096]],
+                 'width': 600, 'depth': 180}
+        got = landserve.make(dict(rect, world=tam, mode='shapes', shapes=[lake, river]))
+        rep = got['report']
+        for s in rep['shapes']:
+            assert s.get('own_water'), s
+        after, _c = _grid_of(server, tam, 1, -7, 7, -1, saved=False)
+        assert min(after.h) > lo - 700, (lo, min(after.h))          # (not dug to the sea, 1,000s below)
+        water = {k: v for k, v in server.ED.cellinfo.items() if (v.get('props') or {}).get('water') is not None}
+        assert water and rep.get('water_cells') == len(water), (rep.get('water_cells'), len(water))
+        for k, v in water.items():
+            assert v['props']['has_water'] and v['props']['water'] > lo - 200, v['props']
+        # (drawn before Save: the Render Window's cells carry the new water; testers, 6 Dec 2026: "no water")
+        wet = {k[1:] for k in water}
+        xys = [(x, y) for x in range(2, 7) for y in range(-6, -1)]
+        shown = {c['cell']: c['water'] for c in server.world_cells(tam, xys, things=False) if c['cell'] in wet}
+        assert shown and all(shown[k] == round(water['@' + k]['props']['water'], 2) for k in shown), shown
+        server.undo_redo('undo')
+        assert not any((v.get('props') or {}).get('water') is not None for v in server.ED.cellinfo.values())
+        print('    lake and river by Whiterun: lowest ground %.0f -> %.0f, %d cells given their own water'
+              % (lo, min(after.h), len(water)))
+
+
+def test_city_world_water_goes_to_its_parent_too():
+    """A tester shaped a lake and river from Whiterun's own worldspace (outside its walls it borrows Tamriel's ground)
+    and saw nothing in the game. Save already copies such ground to Tamriel's cell; the water now goes to Tamriel's
+    cell as well (else a dry trench), and the Land card's area says which world shows there."""
+    import landserve
+    with _Home() as H:
+        server = H.server
+        g = server.GD
+        wr = next(w for w in g.worlds() if g.edid(w) == 'WhiterunWorld')
+        wk = g.key(wr)
+        tam = g.parent_world(wr, 1)
+        assert tam is not None
+        borrowed = [(x, y) for (x, y), c in g.grid(wr).items() if c not in g.land and g.land_cell(wr, x, y) is not None]
+        assert borrowed, 'Whiterun borrows Tamriel ground'
+        x, y = sorted(borrowed)[len(borrowed) // 2]
+        view = landserve.area_view({'world': wk, 'x0': x, 'y0': y, 'x1': x, 'y1': y})
+        assert view['parent'], view.get('parent')
+        rect = {'x0': x - 1, 'y0': y - 1, 'x1': x + 1, 'y1': y + 1}
+        lake = {'kind': 'lake', 'at': [(x + 0.5) * 4096, (y + 0.5) * 4096], 'r': 1200, 'depth': 300}
+        got = landserve.make(dict(rect, world=wk, mode='shapes', shapes=[lake]))
+        assert got['report'].get('water_cells'), ('no water given', got['report'].get('shapes'), (x, y))
+        here = server.ED.cellinfo.get('@' + g.key(g.grid(wr)[(x, y)]))
+        there = server.ED.cellinfo.get('@' + g.key(g.land_cell(wr, x, y)))
+        assert here and there, "both the city cell and Tamriel's"
+        assert here['props']['water'] == there['props']['water'] and there['props']['has_water']
+        # (and Save writes it: Tamriel's cell in the plugin has the water and the has-water flag)
+        import os
+        import struct
+        import tempfile
+        import espwrite
+        import gamedata
+        out = tempfile.mkdtemp(prefix='skyforge-test-')
+        espwrite.Writer(g, server.ED, 'CityWater.esp', out).write()
+        g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'CityWater.esp')])
+        pc = g.land_cell(wr, x, y)
+        i, rec = g2.forms[pc]
+        assert g2.plugins[i].path.endswith('CityWater.esp'), 'Tamriel cell overridden'
+        f = g2.fields(pc)
+        assert f['DATA'][0] & 0x2 and abs(struct.unpack_from('<f', f['XCLW'])[0] - there['props']['water']) < 0.01
+
+
+def test_land_keeps_built_ground():
+    """A tester's Fit, river and lake round Whiterun (6 Dec 2026) sank the city's ground under its houses, walls and
+    streets (they don't follow the ground). The ground under and round what's built (architecture, dungeons, roads) is
+    kept, a walled city's own cells whole, and from Tamriel the ground the city borrows there too; with Keep off it
+    would have moved hundreds."""
+    import landserve
+    with _Home() as H:
+        server = H.server
+        g = server.GD
+        wr = next(w for w in g.worlds() if g.edid(w) == 'WhiterunWorld')
+        tam = g.parent_world(wr, 1)
+        tundra = next(r['key'] for r in landserve.regions()['regions']
+                      if 'tundra' in r['name'].lower() and 'volcanic' not in r['name'].lower())
+        rect = {'x0': 3, 'y0': -5, 'x1': 9, 'y1': 1}
+        shapes = [{'kind': 'river', 'pts': [[3.3 * 4096, 0.8 * 4096], [3.3 * 4096, -3.5 * 4096], [9 * 4096, -4.5 * 4096]],
+                   'width': 512, 'depth': 180},
+                  {'kind': 'lake', 'at': [3.6 * 4096, -4.5 * 4096], 'r': 1664, 'depth': 400}]
+
+        def worst(world, keep):
+            wk = g.key(world)
+            area = landserve._area(wk, (3, -5, 9, 1), tundra)
+            got = landserve.make(dict(rect, world=wk, mode='fit', like=tundra, shapes=shapes, preview=True, seed=1,
+                                      keep_built=keep))
+            hs = {(c['x'], c['y']): c['land']['h'] for c in got['cells']}
+            bad, n = 0.0, 0
+            for xy, c in area['cells'].items():
+                if xy not in hs:
+                    continue
+                for t in (c.get('things') or []) + (c.get('kept') or []):
+                    if not t.get('built'):
+                        continue
+                    k = int(round((t['p'][0] - xy[0] * 4096) / 128))
+                    r = int(round((t['p'][1] - xy[1] * 4096) / 128))
+                    if 0 <= k <= 32 and 0 <= r <= 32:
+                        n += 1
+                        bad = max(bad, abs(hs[xy][r * 33 + k] - c['land']['h'][r * 33 + k]))
+                if c.get('city'):
+                    bad = max(bad, max(abs(a - b) for a, b in zip(hs[xy], c['land']['h'])))
+            return bad, n
+        city, n1 = worst(wr, True)
+        assert n1 > 300 and city <= 24, (city, n1)
+        off, _n = worst(wr, False)
+        assert off > 200, off
+        outside, n2 = worst(tam, True)
+        assert n2 > 300 and outside <= 24, (outside, n2)
+        print('    Whiterun: ground under %d built pieces moved %.0f at most (%.0f with Keep off); from Tamriel %.0f'
+              % (n1, city, off, outside))
+
+
+def test_cells_meet_on_their_shared_edge():
+    """Two neighbouring cells written with the same heights on their shared edge read back the same there, whatever
+    fractions the heights have (a starting height with its own fraction put each cell on its own 8-unit steps: 375
+    cracks you could see through in a world made from a height map, 6 Dec 2026)."""
+    import random
+    import land
+    rnd = random.Random(7)
+    for _ in range(20):
+        base, sx, sy = rnd.uniform(-5000, 9000), rnd.uniform(-60, 60), rnd.uniform(-60, 60)
+        a = [base + c * sx + r * sy + rnd.uniform(-3, 3) for r in range(33) for c in range(33)]
+        b = [a[r * 33 + 32] if c == 0 else a[r * 33 + 32] + c * 9.1 + rnd.uniform(-3, 3)
+             for r in range(33) for c in range(33)]
+        ra, rb = land.heights_of(land.encode_heights(a)), land.heights_of(land.encode_heights(b))
+        assert all(ra[r * 33 + 32] == rb[r * 33] for r in range(33))
+        assert max(abs(x - y) for x, y in zip(ra, a)) <= 4.01
+    # (a point exactly between two steps, from two cells with different starts: the same step both ways)
+    a = [0.0] * (33 * 33)
+    b = [24.0 + c * 8 for r in range(33) for c in range(33)]
+    for r in range(33):
+        a[r * 33 + 32] = b[r * 33] = 164.0          # (20.5 steps)
+    ra, rb = land.heights_of(land.encode_heights(a)), land.heights_of(land.encode_heights(b))
+    assert all(ra[r * 33 + 32] == rb[r * 33] for r in range(33)), [(ra[r * 33 + 32], rb[r * 33]) for r in range(3)]

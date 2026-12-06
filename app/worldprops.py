@@ -211,16 +211,18 @@ def _global_fields(gd, g):
 def own_fields(gd, pl):
     """The fields a world of one's own gets at Save before its properties (espwrite.Writer._world_build's), with
     global form IDs."""
-    n, h = int(pl['size']), float(pl['height'])
+    import relief
+    h = float(pl['height'])
     water = pl.get('water')
-    x0 = -(n // 2)
+    x0, y0, x1, y1 = relief.bounds(pl)
     fields = []
     if pl.get('like'):
         fields = [(t, b) for t, b in _global_fields(gd, gd.from_key(pl['like'])) if t in WORLD_KEEP]
-    fields = [(t, b) for t, b in fields if t != 'DATA'] + [('DATA', b'\x01')]
+    if not pl.get('relief'):                # (a small world; a whole landmass keeps its model's flags)
+        fields = [(t, b) for t, b in fields if t != 'DATA'] + [('DATA', b'\x01')]
     fields += [('DNAM', struct.pack('<2f', h - 2048, water if water is not None else -14000.0)),
-               ('NAM0', struct.pack('<2f', x0 * 4096.0, x0 * 4096.0)),
-               ('NAM9', struct.pack('<2f', (x0 + n) * 4096.0, (x0 + n) * 4096.0))]
+               ('NAM0', struct.pack('<2f', x0 * 4096.0, y0 * 4096.0)),
+               ('NAM9', struct.pack('<2f', (x1 + 1) * 4096.0, (y1 + 1) * 4096.0))]
     return fields
 
 

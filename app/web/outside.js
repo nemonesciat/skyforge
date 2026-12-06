@@ -14,6 +14,7 @@ function leaveOutside(){
   clearInterval(OUT.timer);
   for (const c of OUT.cells.values()) cellDrop(c);
   OUT.cells.clear(); OUT.queue = []; OUT.here = null;
+  farDrop();
   W.lands = null;
   W.scene.fog = null; W.scene.background = new T.Color(thView3d());
   W.outdoors = false; assignLights();
@@ -39,9 +40,10 @@ async function goOutside(worldKey, at){
   OUT.world = worldKey; OUT.token++;
   W.lands = new Set();
   W.scene.background = new T.Color(SKY);
-  W.scene.fog = new T.Fog(SKY, CELL * 3, CELL * (LAND_R + 1));
+  W.scene.fog = new T.Fog(SKY, outFogNear(), outReach());
   W.outdoors = true; assignLights();
-  W.cam.near = 16; W.cam.far = CELL * (LAND_R + 2); W.cam.updateProjectionMatrix();
+  W.cam.near = 16; W.cam.far = FAR.mesh ? CELL * (FAR_R + 2) : CELL * (LAND_R + 2); W.cam.updateProjectionMatrix();
+  if (FAR.world !== worldKey) farAsk(worldKey);
   const p = at.p;
   W.cam.position.set(p[0], p[1], (p[2] !== undefined && p[2] !== null ? p[2] : 0) + 160);
   W.yaw = Math.PI / 2 - (at.facing ? p[5] || 0 : 0); W.pitch = -0.12;
@@ -91,6 +93,7 @@ function outsideTick(){
     if (c.shown && d > THING_R + 1) cellThingsOff(c);
   }
   while (OUT.busy < 3 && OUT.queue.length) cellLoad(OUT.queue.splice(0, 6));
+  farHole();
   // (the cell under the camera is the open one: what's placed goes there)
   const here = OUT.cells.get(cx + ',' + cy);
   const id = here && here.data && here.data.cell;
@@ -100,6 +103,98 @@ function outsideTick(){
     $('ov-s').textContent = (here.data.name || 'cell ' + cx + ', ' + cy) + ' · ' + id;
   }
   if (OUT.busy) $('st-load').textContent = 'Loading the ground round you…';
+}
+
+// ---------- far land: the whole world's ground, coarse, past the cells drawn round the camera ----------
+// (farland.py: a few heights a cell side with the painted textures' colours, water flat where the ground lies under it;
+// one mesh, one draw call. The cells this view has drawn itself are left out of it, so the two never overlap. Without
+// it a 100 x 121 cell world's mountains vanished a few cells off: a height-map world, 6 Dec 2026)
+const FAR = {world: null, mesh: null, d: null, hole: '', tries: 0, timer: null};
+const FAR_R = 80;                                   // (cells it reaches: the camera's far plane and the fog's end)
+function outReach(){ return FAR.mesh ? CELL * FAR_R : CELL * (LAND_R + 1); }     // (fog's end: skyview.js too)
+function outFogNear(){ return FAR.mesh ? CELL * (LAND_R + 1) : CELL * 3; }
+function farReachApply(){
+  if (!OUT.world) return;
+  W.cam.far = FAR.mesh ? CELL * (FAR_R + 2) : CELL * (LAND_R + 2); W.cam.updateProjectionMatrix();
+  if (W.scene.fog){ W.scene.fog.near = outFogNear(); W.scene.fog.far = outReach(); }
+  if (typeof skyApply === 'function') try { skyApply(); } catch (e) {}
+}
+function farDrop(){
+  clearTimeout(FAR.timer);
+  if (FAR.mesh){ W.scene.remove(FAR.mesh); FAR.mesh.geometry.dispose(); FAR.mesh = null; }
+  FAR.world = null; FAR.d = null; FAR.hole = '';
+}
+async function farAsk(world){
+  if (FAR.world !== world){ farDrop(); FAR.world = world; FAR.tries = 0; }
+  let d;
+  try { d = await get('/api/farland?world=' + encodeURIComponent(world)); } catch (e){ d = null; }
+  if (FAR.world !== world || OUT.world !== world) return;
+  if (d && d.state === 'making' && FAR.tries++ < 200){ FAR.timer = setTimeout(() => farAsk(world), 1500); return; }
+  if (!d || d.state !== 'ready') return;            // (none: the view stays as it was, sky past the cells drawn)
+  farBuild(d);
+}
+function farBuild(d){
+  const b64 = s => Uint8Array.from(atob(s), ch => ch.charCodeAt(0));
+  const hb = b64(d.h), h = new Int16Array(hb.buffer, 0, hb.length >> 1), rgb = b64(d.rgb);
+  const {cols, rows, n} = d, [x0, y0] = d.bounds, step = CELL / n;
+  const pos = new Float32Array(cols * rows * 3);
+  for (let j = 0, k = 0; j < rows; j++) for (let i = 0; i < cols; i++, k++){
+    pos[k * 3] = x0 * CELL + i * step; pos[k * 3 + 1] = y0 * CELL + j * step; pos[k * 3 + 2] = h[k] === -32768 ? 0 : h[k] * 4;
+  }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new T.BufferAttribute(rgb, 3, true));
+  FAR.d = {cols, rows, n, x0, y0, h, cw: d.bounds[2] - x0 + 1, ch: d.bounds[3] - y0 + 1};
+  FAR.hole = null;
+  geo.setIndex(new T.BufferAttribute(farIndex(), 1));
+  geo.computeVertexNormals();
+  if (FAR.mesh){ W.scene.remove(FAR.mesh); FAR.mesh.geometry.dispose(); }
+  FAR.mesh = new T.Mesh(geo, FAR.mat || (FAR.mat = new T.MeshLambertMaterial({vertexColors: true})));
+  FAR.mesh.matrixAutoUpdate = false; FAR.mesh.frustumCulled = false; FAR.mesh.userData.far = true;
+  W.scene.add(FAR.mesh);
+  farHole();
+  farReachApply();
+}
+// the squares to draw: all with ground (none where the world has no cell)
+function farIndex(){
+  const {cols, rows, h} = FAR.d, out = new Uint32Array((cols - 1) * (rows - 1) * 6);
+  let m = 0;
+  for (let j = 0; j < rows - 1; j++) for (let i = 0; i < cols - 1; i++){
+    const a = j * cols + i, b = a + 1, e = a + cols, f = e + 1;
+    if (h[a] === -32768 || h[b] === -32768 || h[e] === -32768 || h[f] === -32768) continue;
+    out[m++] = a; out[m++] = b; out[m++] = f; out[m++] = a; out[m++] = f; out[m++] = e;
+  }
+  return out.subarray(0, m);
+}
+// (the cells drawn here, ground in place, sunk out of sight under it: the points with every cell round them drawn go
+// FAR_SINK down, the ones on the edge stay, so where the two grounds meet the far land slopes away under the near one
+// instead of leaving a crack of sky (seen on the first try). Asked each tick, the points moved only when they change)
+const FAR_SINK = 2000;
+function farHole(){
+  if (!FAR.mesh) return;
+  const skip = new Set();
+  for (const c of OUT.cells.values()) if (c.land) skip.add(c.x + ',' + c.y);
+  const key = [...skip].sort().join(';');
+  if (key === FAR.hole) return;
+  const was = FAR.hole ? FAR.hole.split(';') : [];
+  FAR.hole = key;
+  const {cols, rows, n, x0, y0, h} = FAR.d, pos = FAR.mesh.geometry.getAttribute('position');
+  const drawn = (cx, cy) => skip.has(cx + ',' + cy);
+  for (const k of new Set(was.concat([...skip]))){
+    if (!k) continue;
+    const [cx, cy] = k.split(',').map(Number), i0 = (cx - x0) * n, j0 = (cy - y0) * n;
+    for (let r = 0; r <= n; r++) for (let c = 0; c <= n; c++){
+      const i = i0 + c, j = j0 + r;
+      if (i < 0 || j < 0 || i >= cols || j >= rows) continue;
+      const at = j * cols + i;
+      if (h[at] === -32768) continue;
+      // (the cells round this point: one, two on a cell's side, four at its corner)
+      const xs = c === 0 ? [cx - 1, cx] : c === n ? [cx, cx + 1] : [cx], ys = r === 0 ? [cy - 1, cy] : r === n ? [cy, cy + 1] : [cy];
+      const under = xs.every(x => ys.every(y => drawn(x, y)));
+      pos.array[at * 3 + 2] = h[at] * 4 - (under ? FAR_SINK : 0);
+    }
+  }
+  pos.needsUpdate = true;
 }
 
 function landPending(cx, cy){
@@ -184,7 +279,10 @@ async function outsideResync(selectKeys){
     const got = await get(`/api/outside?world=${encodeURIComponent(OUT.world)}&xy=${part.map(c => c.x + ',' + c.y).join(';')}`);
     if (token !== OUT.token) return;
     part.forEach((c, n) => {
+      const wet = got[n].water !== c.data.water;
+      c.data.water = got[n].water;
       if (JSON.stringify(got[n].land) !== JSON.stringify(c.data.land)){ c.data.land = got[n].land; landRebuild(c); }
+      else if (wet) waterRebuild(c);         // (water given or taken since: the Land card's rivers and lakes, Undo)
       c.data.changed_land = got[n].changed_land;
       if (!c.shown){ c.data.things = got[n].things; return; }
       const fresh = got[n].things, keys = new Set(fresh.map(t => t.key));

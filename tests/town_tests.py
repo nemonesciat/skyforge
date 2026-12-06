@@ -120,6 +120,129 @@ def test_town_plan():
     assert [b['p'] for b in other['buildings']] != [b['p'] for b in got['buildings']]
 
 
+def _drawn_plan(body):
+    import landserve
+    import town
+    import townserve
+    learnt, world, opts = townserve._opts(dict({'world': _tamriel(), 'kit': 'farmhouse', 'seed': 3}, **body))
+    area = landserve._area(world, townserve._rect(opts['at'], opts.get('size', 'village'), opts.get('streets')), None)
+    area['obstacles'] = townserve._obstacles(area)
+    return town.plan(learnt, area, opts, *townserve._helpers()), area, opts
+
+
+def test_town_along_a_drawn_street():
+    """A tester's idea (6 Dec 2026): draw the street and the town follows it. An L-shaped street drawn on open ground:
+    every building's door faces a drawn street and stands near it, more of them than a village's six for a long
+    street, the streets as drawn; Sides 'left' puts them all on one side; in the preview a building can be taken out
+    (its plot stays empty, the ones before it unmoved) or turned to the other side."""
+    import town
+    server, _out = _server()
+    x, y = AT
+    line = [[x - 4000, y - 1500], [x + 2500, y - 1500], [x + 2500, y + 3000]]
+    got, area, opts = _drawn_plan({'streets': [line]})
+    roads = [town.Road([tuple(p) for p in r['pts']], r['hw']) for r in got['roads']]
+    assert len(roads) == 1 and not got['roads'][0]['game']
+    assert abs(roads[0].length - (6500 + 4500)) < 1
+    B = got['buildings']
+    assert len(B) >= 6, got['report']
+    for b in B:
+        r = roads[b['road']]
+        assert r.dist(*b['front'][:2]) < r.dist(*b['door']['p'][:2]) < r.hw + 1000, 'door to the drawn street'
+    assert got['report']['floating'] == 0 and got['report']['buried'] == 0, got['report']
+    left, _a, _o = _drawn_plan({'streets': [line], 'sides': 'left'})
+    assert left['buildings'] and all(b['side'] == 1 for b in left['buildings'])
+    # (edits from the preview)
+    n1 = B[1]['n']
+    less, _a, _o = _drawn_plan({'streets': [line], 'edits': {'drop': [n1]}})
+    assert n1 not in [b['n'] for b in less['buildings']]
+    assert less['buildings'][0]['p'] == B[0]['p'], 'the one before it unmoved'
+    # (the other side of the street near where it stood, when there's room there; else it stays where it was, never gone)
+    crossed = 0
+    for b in B:
+        moved, _a, _o = _drawn_plan({'streets': [line], 'edits': {'side': {b['n']: {'side': -b['side'], 'at': b['front'][:2]}}}})
+        m = next((x for x in moved['buildings'] if x['n'] == b['n']), None)
+        assert m, ('gone when moved', b['n'])
+        if m['side'] == -b['side']:
+            crossed += 1
+            assert math.hypot(m['front'][0] - b['front'][0], m['front'][1] - b['front'][1]) < 2.5 * 1800, 'near where it stood'
+    assert crossed >= 1, 'none could cross the street'
+
+
+def test_town_follows_a_game_road():
+    """A street drawn roughly beside one of the game's own roads is laid onto that road: its line runs down the road
+    texture's middle, it's kept as it is (nothing painted over it), and the houses stand back from it."""
+    import landserve
+    import town
+    import townserve
+    server, _out = _server()
+    W = _tamriel()
+    learnt, world, opts = townserve._opts({'world': W, 'at': AT, 'kit': 'farmhouse', 'seed': 1})
+    found = None
+    for cx, cy in ((4, -11), (5, -10), (3, -12), (6, -9), (2, -10)):        # (round Riverwood and Whiterun's roads)
+        area = landserve._area(world, (cx - 1, cy - 1, cx + 1, cy + 1), None)
+        T = town.Town(learnt, area, dict(opts, at=[cx * 4096 + 2048, cy * 4096 + 2048]), *townserve._helpers())
+        pts = [(cx * 4096 + i * 128.0, cy * 4096 + j * 128.0) for i in range(32) for j in range(32)]
+        on = [p for p in pts if T.road_share(*p) > 0.5]
+        if len(on) < 60:
+            continue
+        # (the road's direction: the longest spread of its points)
+        mx, my = sum(p[0] for p in on) / len(on), sum(p[1] for p in on) / len(on)
+        sxx = sum((p[0] - mx) ** 2 for p in on); syy = sum((p[1] - my) ** 2 for p in on)
+        sxy = sum((p[0] - mx) * (p[1] - my) for p in on)
+        a = 0.5 * math.atan2(2 * sxy, sxx - syy)
+        c = min(on, key=lambda p: math.hypot(p[0] - mx, p[1] - my))
+        found = (T, c, a)
+        break
+    assert found, 'no road found round Riverwood'
+    T, c, a = found
+    ux, uy = math.cos(a), math.sin(a)
+    nx, ny = -uy, ux
+    line = [[c[0] - ux * 900 + nx * 220, c[1] - uy * 900 + ny * 220], [c[0] + ux * 900 + nx * 220, c[1] + uy * 900 + ny * 220]]
+    roads = T.drawn_streets([line])
+    assert roads[0].game, 'taken as the game road'
+    assert roads[0].dist(*c) < 120, 'laid onto the road (drawn 220 beside it)'
+    assert 96 <= roads[0].hw <= 320
+
+
+def test_town_no_loose_pieces_or_cuts():
+    """A tester's town (6 Dec 2026): steps standing alone on a slope, graves scattered over a field, a hard cut in the
+    ground. No yard piece that was shaped round the game's own ground there (architecture off the building: steps,
+    platforms, retaining walls; graves, rocks, cliffs) is laid, and the levelled ground is never steeper between two
+    neighbouring points than the land was or 45 degrees, over several seeds and sizes."""
+    import landserve
+    import town
+    import townserve
+    server, _out = _server()
+    W = _tamriel()
+    helpers = townserve._helpers()
+    edid_of = helpers[4]
+    shape_of = helpers[1]
+    worst, loose = 0.0, []
+    for size, seed in (('village', 3), ('village', 7), ('town', 2), ('hamlet', 5)):
+        learnt, world, opts = townserve._opts({'world': W, 'at': AT, 'kit': 'farmhouse', 'size': size, 'seed': seed})
+        area = landserve._area(world, townserve._rect(opts['at'], size), None)
+        area['obstacles'] = townserve._obstacles(area)
+        got = town.plan(learnt, area, opts, *helpers)
+        for it in got['items']:
+            e = edid_of(it['base']) or ''
+            if it.get('on') != 'b' and town.LOOSE.search(e):
+                loose.append(e)
+        for (x, y), L in got['cells'].items():
+            old = area['cells'][(x, y)]['land']['h']
+            h = L['h']
+            for r in range(33):
+                for k in range(33):
+                    for r2, k2 in ((r, k + 1), (r + 1, k)):
+                        if r2 > 32 or k2 > 32:
+                            continue
+                        a, b = r * 33 + k, r2 * 33 + k2
+                        if h[a] == old[a] and h[b] == old[b]:
+                            continue
+                        over = abs(h[a] - h[b]) - max(abs(old[a] - old[b]), 128.0)
+                        worst = max(worst, over)
+    assert not loose and worst <= 1.0, (sorted(set(loose)), 'steepest cut %.0f units over the land or 45 degrees' % worst)
+
+
 def test_town_make_and_populate():
     """Make through the server is one Undo: the ground, the buildings and their doors, each door linked both ways to
     an interior with the look and walls of the game's one behind that building; Populate gives each house and the inn

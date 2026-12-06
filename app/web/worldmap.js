@@ -13,7 +13,9 @@ async function mapOpen(worldKey){
   const sel = $('wm-world');
   sel.innerHTML = MAP.worlds.map(w => `<option value="${esc(w.id)}">${esc(w.name || w.edid)} (${w.cells})</option>`).join('');
   sel.value = worldKey;
-  if (MAP.world !== worldKey) await mapWorld(worldKey);
+  // (loaded only if this world's picture and markers are here: Open a place sets MAP.world to go somewhere, which had
+  // left the map an empty frame for a world never drawn; 6 Dec 2026)
+  if (MAP.world !== worldKey || !MAP.info || !MAP.img) await mapWorld(worldKey);
   else mapDraw();
   $('wm-q').focus();
 }

@@ -11,6 +11,8 @@
             plain fields changed (schema.py's paths: 'DATA.value', 'FULL', 'LVLO' [...]), over the load order's own;
             {'%+R000801': {'_from': record key, '_type': 'WEAP', 'EDID': editor ID, path: value…}}  a new record,
             a copy of _from with these changes (its form ID is given at Save)
+    dress:  {'+D<file>|x,y#n': {'base', 'cell', 'p', 's', 'removed'?, 'props'?}}  a thing of a world's dressing file
+            (worlddress.py) as it should be now, over the file's; removed = taken away
     land:   {'#' + cell key: {'h': [33*33 heights], 'c': colours or None, 'q': [4 quarters]}}  a cell's ground as it
             should be now (land.decode's shape, textures by key), for the game's cells and the mod's own worlds'
 
@@ -35,6 +37,7 @@ class Edits:
         self.land = {}
         self.records = {}
         self.meta = {}
+        self.dress = {}             # {'+D…' key: state}: a dressed world's thing changed by hand (worlddress.py)
         self.nav = {}               # {'~' + cell key: {'nvnm': navmesh.decode's shape, 'doors': [door keys]}}: a
                                     # generated navmesh for a cell that has none, written as a new NAVM at Save
         self.next = 0x800
@@ -43,11 +46,13 @@ class Edits:
         self.grp = None         # an open group (the toolbar's Group): {start, pre, since, name}
 
     def __bool__(self):
-        return bool(self.refs or self.new or self.places or self.cellinfo or self.land or self.records or self.meta or self.nav)
+        return bool(self.refs or self.new or self.places or self.cellinfo or self.land or self.records or self.meta or self.nav or self.dress)
 
     def _where(self, key):
         if key.startswith('+C'):
             return self.places
+        if key.startswith('+D'):
+            return self.dress               # ('+D<file>|x,y#n': a thing of a world's dressing, changed by hand)
         if key.startswith('@'):
             return self.cellinfo
         if key.startswith('#'):
@@ -167,7 +172,8 @@ class Edits:
 
     def to_json(self):
         return {'refs': self.refs, 'new': self.new, 'places': self.places, 'cellinfo': self.cellinfo, 'land': self.land,
-                'records': self.records, 'meta': self.meta, 'nav': self.nav, 'next': self.next}
+                'records': self.records, 'meta': self.meta, 'nav': self.nav, 'dress': self.dress,
+                'next': self.next}
 
     @classmethod
     def from_json(cls, d):
@@ -177,10 +183,11 @@ class Edits:
         e.records = d.get('records', {})
         e.meta = d.get('meta', {})
         e.nav = d.get('nav', {})
+        e.dress = d.get('dress', {})
         return e
 
     def summary(self):
-        return {'changed': len(self.refs) + len(self.cellinfo) + len(self.land) + len(self.records), 'new': len(self.new) + len(self.places) + len(self.nav),
+        return {'changed': len(self.refs) + len(self.cellinfo) + len(self.land) + len(self.records) + len(self.dress), 'new': len(self.new) + len(self.places) + len(self.nav),
                 'places': len(self.places), 'dirty': bool(self),
                 'undo': self.undo[-1][0] if self.undo else None, 'redo': self.redo[-1][0] if self.redo else None,
                 'group': self.group_state()}

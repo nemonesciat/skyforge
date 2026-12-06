@@ -222,6 +222,9 @@ async function poll(){
         .finally(() => { S.afterLoading = false; });
     }
     if (s.recovery && !S.recoveryAsked && !s.loading) offerRecovery(s.recovery);
+    const cf = (!s.loading && s.changed_files) || [];
+    if (cf.length && cf.join('|') !== S.changedSaid) diskChanged(s, cf);
+    if (!s.loading) S.changedSaid = cf.join('|');
     if (s.no_game && !S.gameAsked) askGameFolder(s.no_game);
     if (s.home_moved && !S.homeSaid){
       // (its own folder can't be written: a portable copy in Program Files. Said once a start)
@@ -251,6 +254,18 @@ async function askGameFolder(info){
     note = r.error;
   }
 }
+// A loaded plugin rebuilt by another tool while Skyforge runs (a mod's data master: Skyforge reads it into memory and
+// lets the file go, so the rebuild can happen): said once, a click loads what's loaded again (unsaved edits asked about
+// first, as File > Data does)
+function diskChanged(s, names){
+  const t = toast(`${names.join(', ')} changed on disk: click to load ${names.length === 1 ? 'it' : 'them'} again`, 'warn', 20000);
+  t.title = 'Skyforge still shows the file as it was when loaded. Loading again reads it as it is now (what is open stays open)';
+  t.onclick = () => {
+    t.classList.add('out'); setTimeout(() => t.remove(), 250);
+    fmLoad({plugins: s.loaded, active: s.active, new_name: s.new_name, new_light: s.new_light}, 'Loading again: ' + names.join(', '))
+      .then(ok => { if (ok) S.reopenAfterLoad = S.openCell; });
+  };
+}
 async function offerRecovery(r){
   S.recoveryAsked = true;
   const when = r.when ? new Date(r.when * 1000).toLocaleString() : 'last time';
@@ -260,6 +275,10 @@ async function offerRecovery(r){
           `(kept in Skyforge's backups all the same). Later: the start card's Unsaved work.</p>`,
     buttons: [['Throw away', false], ['Bring back', true, true]]});
   if (keep === null) return;          // (not now: it stays on the start card's Unsaved work, not asked again)
+  // (asked again before answering: while the dialog was open the copy may have been answered elsewhere, another page
+  // or File > Data, and recovery.json since then holds the edits in hand: never offered those, 6 Dec 2026)
+  const now = await get('/api/state').catch(() => null);
+  if (now && !now.recovery){ toast("Those unsaved edits were already answered (the start card's Unsaved work lists every copy kept)"); return; }
   await recoveryTake('recovery.json', keep);
 }
 
@@ -269,6 +288,7 @@ async function offerRecovery(r){
 async function recoveryTake(id, keep){
   let r = await post('/api/recovery/take', {id, keep});
   if (r.error === 'unsaved'){ fail('Save or undo the changes you have now first, then get it back'); return; }
+  if (r.answered){ if (S.state) S.state.recoveries = r.recoveries || []; toast("Those unsaved edits were already answered (the start card's Unsaved work lists every copy kept)"); return; }
   if (r.error) return fail(r.error);
   if (r.load){
     const go = await ask('Get it back', `That work belongs to ${r.load.title}. Skyforge opens it first, then puts the work back.`, 'Open it', 'Cancel');
@@ -397,16 +417,34 @@ function okDraw(){
   const cols = all.filter(([c]) => c === 'edid' || !OK_HIDE.has(c));
   const num = (r, c) => r[c] === undefined ? '<span class="mutedv" title="Still counting (a few seconds after loading)">…</span>' : r[c] ? r[c].toLocaleString() : '<span class="mutedv">0</span>';
   const xnum = (r, c) => { const v = (r.x || {})[c]; return v === undefined ? '' : (+v).toLocaleString(undefined, {maximumFractionDigits: 2}); };
-  const width = c => c === 'edid' ? (named && !kindCols.length ? '38%' : '') : c === 'name' ? '' : c === 'id' ? '58px' : c === 'users' ? '46px' : '50px';
+  // (a column dragged wider or narrower by the grip at its header's right edge keeps that width: a tester, 6 Dec 2026)
+  const OKW = JSON.parse(localStorage.getItem('skyforge-okcols-w') || '{}');
+  const width = c => OKW[c] ? OKW[c] + 'px' : c === 'edid' ? (named && !kindCols.length ? '38%' : '') : c === 'name' ? '' : c === 'id' ? '58px' : c === 'users' ? '46px' : '50px';
   const cell = (r, c) => c === 'edid' ? `<td title="${esc(r.edid)}">${esc(r.edid)}</td>` : c === 'name' ? `<td title="${esc(r.name)}">${esc(r.name)}</td>`
     : c === 'count' || c === 'users' ? `<td class="num">${num(r, c)}</td>` : c === 'id' ? `<td class="mono" title="${esc(r.plugin)}">${esc(r.key.split(':')[1] || 'new')}</td>`
     : `<td class="num">${xnum(r, c)}</td>`;
   // (the editor ID and name keep room for a name; past that the list scrolls sideways, as the CK's does)
-  const minW = cols.reduce((a, [c]) => a + (c === 'edid' ? 130 : c === 'name' ? 110 : parseInt(width(c)) || 50), 0);
+  const minW = cols.reduce((a, [c]) => a + (OKW[c] || (c === 'edid' ? 130 : c === 'name' ? 110 : parseInt(width(c)) || 50)), 0);
   $('obj-list').innerHTML = `<table class="ok-t" style="min-width:${minW}px"><colgroup>` + cols.map(([c]) => `<col${width(c) ? ` style="width:${width(c)}"` : ''}>`).join('') + '</colgroup><tr>' +
-    cols.map(([c, l, t]) => `<th data-ok="${c}" class="${k === c ? 'on' : ''}" title="${esc(t)}: click to sort, right-click to choose the columns">${l}${k === c ? (srt.desc ? ' ↓' : ' ↑') : ''}</th>`).join('') + '</tr>' + rows.map(r =>
+    cols.map(([c, l, t]) => `<th data-ok="${c}" class="${k === c ? 'on' : ''}" title="${esc(t)}: click to sort, right-click to choose the columns, drag its right edge to resize">${l}${k === c ? (srt.desc ? ' ↓' : ' ↑') : ''}<span class="col-grip" title="Drag to resize; double-click: back to its own width"></span></th>`).join('') + '</tr>' + rows.map(r =>
     `<tr class="row" draggable="true" data-key="${esc(r.key)}" data-name="${esc(r.name || '')}">` + cols.map(([c]) => cell(r, c)).join('') + '</tr>').join('') + '</table>' +
     (d.total > d.records.length ? `<div class="empty-note">${d.records.length} of ${d.total.toLocaleString()}: filter to find the rest (* matches anything: NorRmSm*Ex)</div>` : '');
+  const colEls = [...$('obj-list').querySelectorAll('col')];
+  $('obj-list').querySelectorAll('th[data-ok]').forEach((th, n) => {
+    const grip = th.querySelector('.col-grip'), c = th.dataset.ok;
+    grip.onclick = e => e.stopPropagation();
+    grip.ondblclick = e => { e.stopPropagation(); delete OKW[c]; localStorage.setItem('skyforge-okcols-w', JSON.stringify(OKW)); okDraw(); };
+    grip.onpointerdown = e => {
+      e.preventDefault(); e.stopPropagation();
+      const x0 = e.clientX, w0 = th.getBoundingClientRect().width, tbl = th.closest('table'), t0 = tbl.getBoundingClientRect().width;
+      const move = ev => {
+        const w = Math.max(30, Math.round(w0 + ev.clientX - x0));
+        colEls[n].style.width = w + 'px'; tbl.style.minWidth = Math.max(0, t0 + w - w0) + 'px'; OKW[c] = w;
+      };
+      const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); localStorage.setItem('skyforge-okcols-w', JSON.stringify(OKW)); };
+      addEventListener('pointermove', move); addEventListener('pointerup', up);
+    };
+  });
   for (const th of $('obj-list').querySelectorAll('th[data-ok]')){
     th.onclick = () => {
       const c = th.dataset.ok; S.okSort = {col: c, desc: srt.col === c ? !srt.desc : (c === 'count' || c === 'users' || c.includes('.'))}; okDraw();
@@ -1107,19 +1145,41 @@ async function gotoPlace(){
   const box = document.createElement('div');
   box.innerHTML = `<input class="dlg-in" placeholder="Type a place's name or editor ID" style="width:100%"><div class="list" style="max-height:320px;margin-top:8px"></div>`;
   const inp = box.querySelector('input'), list = box.querySelector('.list');
-  let hits = [];
+  let hits = [], outs = [], asked = '', timer = 0;
+  // (worlds and a mod world's map markers: an outdoor world of one's own has no named cells, so typing its name or a
+  // town's found nothing; the owner, 6 Dec 2026, a world made from a height map)
+  const askOuts = () => {
+    const q = inp.value.trim();
+    if (q.length < 2 && !/\d/.test(q)){ outs = []; return; }
+    if (q === asked) return;
+    asked = q;
+    get('/api/places/find?q=' + encodeURIComponent(q)).then(r => { if (inp.value.trim() === q){ outs = r || []; draw(); } }).catch(() => {});
+  };
   const draw = () => {
     if (!all){ list.innerHTML = '<div class="empty-note">Loading places…</div>'; return; }
     const q = inp.value.toLowerCase();
-    hits = all.filter(c => !q || (c.edid + ' ' + c.name).toLowerCase().includes(q)).slice(0, 60);
-    list.innerHTML = '<table>' + hits.map((c, i) => `<tr class="row${i ? '' : ' on'}" data-id="${esc(c.id)}"><td>${esc(c.name || c.edid || '(wilderness)')}</td><td class="mono">${esc(c.edid)}</td></tr>`).join('') + '</table>';
-    for (const tr of list.querySelectorAll('tr.row')) tr.onclick = () => { document.querySelector('.dlg-back .primary').click(); openCellView(tr.dataset.id); };
+    hits = outs.map(o => ({out: o})).concat(all.filter(c => !q || (c.edid + ' ' + c.name).toLowerCase().includes(q)).slice(0, 60));
+    list.innerHTML = '<table>' + hits.map((h, i) => h.out
+      ? `<tr class="row${i ? '' : ' on'}" data-out="${i}"><td>${esc(h.out.name)}</td><td class="mono">${h.out.kind === 'world' ? 'World' : h.out.kind === 'cell' ? 'Outside' : 'Map marker · ' + esc(h.out.edid)}</td></tr>`
+      : `<tr class="row${i ? '' : ' on'}" data-id="${esc(h.id)}"><td>${esc(h.name || h.edid || '(wilderness)')}</td><td class="mono">${esc(h.edid)}</td></tr>`).join('') + '</table>';
+    for (const tr of list.querySelectorAll('tr.row')) tr.onclick = () => {
+      document.querySelector('.dlg-back .primary').click();
+      if (tr.dataset.out !== undefined) placeGo(hits[+tr.dataset.out].out); else openCellView(tr.dataset.id);
+    };
   };
-  inp.oninput = draw;
+  inp.oninput = () => { draw(); clearTimeout(timer); timer = setTimeout(askOuts, 250); };
   if (!all) get('/api/cells').then(c => { all = c; if (box.isConnected) draw(); }).catch(fail);
-  const go = await dialog({title: 'Open a place', body: box, width: 520, buttons: [['Cancel', null], ['Open', () => hits[0] && hits[0].id, true]],
+  const go = await dialog({title: 'Open a place', body: box, width: 520, buttons: [['Cancel', null], ['Open', () => hits[0] || null, true]],
     onOpen: () => { draw(); inp.focus(); }});
-  if (go) openCellView(go);
+  if (go && go.out) placeGo(go.out);
+  else if (go && go.id) openCellView(go.id);
+}
+
+// (a world or a map marker from Open a place: there as the world map's click goes, a few steps back from a marker)
+function placeGo(o){
+  MAP.world = o.world;
+  const p = o.p;
+  mapGo(p[0], p[1], o.kind === 'marker' ? {p: [p[0], p[1], p[2], p[3] || 0]} : null);
 }
 
 // ---------- the welcome card ----------
@@ -1204,7 +1264,7 @@ async function preferences(){
     `<span class="lab">Camera speed</span><div class="pf-r"><input type="range" id="pf-speed" min="0.25" max="4" step="0.25" value="${HP.speed || 1}"><output id="pf-speed-v">${HP.speed || 1}×</output></div>` +
     `<span class="lab">Look speed</span><div class="pf-r" title="How fast right-drag turns the view"><input type="range" id="pf-look" min="0.25" max="3" step="0.25" value="${HP.look || 1}"><output id="pf-look-v">${HP.look || 1}×</output></div>` +
     `<span class="lab">Looking</span><label title="Drag up to look down, as some games do"><input type="checkbox" id="pf-invert" ${HP.invertY ? 'checked' : ''}> Up and down the other way</label>` +
-    `<span class="lab">Cell View</span><label title="As you fly outside or open a place, the Cell View shows its world and scrolls to its row (the Creation Kit's option)"><input type="checkbox" id="pf-follow" ${HP.cellFollow ? 'checked' : ''}> Follows the Render Window</label>` +
+    `<span class="lab">Cell View</span><label title="As you fly outside or open a place, the Cell View scrolls to its row (the Creation Kit's option; the list always shows the world you're in)"><input type="checkbox" id="pf-follow" ${HP.cellFollow ? 'checked' : ''}> Follows the Render Window</label>` +
     `<span class="lab">Duplicate</span><label title="Duplicate (Ctrl+D) puts the copies on the surface under the mouse, laid out as they were, rather than where the originals stand (the Creation Kit's Create Refs At Drop Target). Paste (Ctrl+V) always goes under the mouse"><input type="checkbox" id="pf-drop" ${HP.dropTarget ? 'checked' : ''}> Create refs at drop target</label>` +
     `<span class="lab">Outside</span><div class="pf-r" title="How far round the camera the ground is drawn outdoors (the Creation Kit's grids to load); more is further but slower"><select id="pf-land">${[[3, '3 cells round you'], [4, '4 cells round you'], [5, '5 cells round you'], [6, '6 cells round you']].map(([v, l]) => `<option value="${v}" ${(HP.landR || 4) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` +
     `<span class="lab">Calm motion</span><label><input type="checkbox" id="pf-calm" ${p.calm ? 'checked' : ''}> No animations</label>` +
@@ -1242,15 +1302,25 @@ async function preferences(){
 // The Cell View marks the open cell's row as it changes (outside, the cell under the camera); with Preferences › Cell
 // View follows (the CK's option, off by default: the list doesn't move on its own unless asked) it also shows that
 // cell's world and scrolls to the row.
-let CV_SEEN = null;
+// Its world always follows the one you're in (the owner, 6 Dec 2026): going into another worldspace, or indoors, the
+// list shows that world (or Interiors); a world picked by hand stays until you go into another one.
+let CV_SEEN = null, CV_WORLD = undefined;
 setInterval(() => {
+  const list = $('cell-list'), sel = $('cell-world');
+  if (list && sel && S.openCell){
+    const here = (typeof OUT !== 'undefined' && OUT.world) || '';
+    if (here !== CV_WORLD && !list.matches(':hover') && !sel.matches(':focus')){
+      CV_WORLD = here;
+      if (S.worldKey !== here && [...sel.options].some(o => o.value === here)){
+        S.worldKey = here; sel.value = here;
+        loadCells().then(() => { CV_SEEN = null; });
+        return;                         // (drawn again with the row marked)
+      }
+    }
+  }
   if (S.openCell === CV_SEEN) return;
   CV_SEEN = S.openCell;
-  const list = $('cell-list'); if (!list || !S.openCell) return;
-  if (HP.cellFollow && typeof OUT !== 'undefined' && OUT.world && S.worldKey !== OUT.world && !list.matches(':hover')){
-    S.worldKey = OUT.world; $('cell-world').value = OUT.world; loadCells().then(() => { CV_SEEN = null; });
-    return;                             // (drawn again with the row marked)
-  }
+  if (!list || !S.openCell) return;
   let row = null;
   for (const tr of list.querySelectorAll('tr.row')){ const on = tr.dataset.id === S.openCell; tr.classList.toggle('on', on); if (on) row = tr; }
   if (row && HP.cellFollow && !list.matches(':hover')) row.scrollIntoView({block: 'nearest'});
@@ -1261,12 +1331,12 @@ setInterval(() => {
 function prefLandApply(){
   if (typeof LAND_R === 'undefined') return;
   LAND_R = HP.landR || 4;
-  if (typeof outsideResync === 'function' && typeof OUT !== 'undefined' && OUT.world){ W.cam.far = 4096 * (LAND_R + 2); W.cam.updateProjectionMatrix(); outsideResync(); }
+  if (typeof outsideResync === 'function' && typeof OUT !== 'undefined' && OUT.world){ farReachApply(); outsideResync(); }
 }
 addEventListener('load', () => { W.look = HP.look || 1; W.invertY = !!HP.invertY; prefLandApply(); });
 
 const KEY_SHEET = [
-  ['Getting around', [['Right-drag', 'Look round'], ['W A S D, Q E', 'Fly; double-tap and hold to sprint'], ['Wheel', 'Forward and back'],
+  ['Getting around', [['Right-drag', 'Look round'], ['Alt+drag', 'Circle round the selection (nothing selected: the spot under the mouse)'], ['W A S D, Q E', 'Fly; double-tap and hold to sprint'], ['Wheel', 'Forward and back'],
     ['F', 'Focus on the selection'], ['Alt+←', 'Back to the last place'], ['Ctrl+K', 'Open a place by name'], ['Ctrl+M', 'World map'], ['Alt+M', 'Minimap (click to go there)'], ['T / Alt+T', 'Top view / isometric view'],
     ['F11', 'Full view']]],
   ['Selecting and moving', [['Click / Shift / Ctrl', 'Select, add, take away'], ['Drag', 'Box select'], ['1 2 3', 'Move, rotate, scale handles'], ['L', 'Local axes: the handles follow the thing\'s own turn'],
@@ -1642,11 +1712,48 @@ function dataFrom(f){
   if (!(S.source && S.source.folders) || !f.mod || f.mod === 'Data folder') return '';
   return `<b class="lo-tag dfo-tag" title="In the data folder ${esc(f.mod)} (File › Data › Data folders)">${esc(f.mod)}</b>`;
 }
+// (a filter and sortable columns: a tester with 645 mods, 6 Dec 2026: "name and other sort filters". The list keeps the
+// load order until a column is clicked; clicking again turns the order round; a third time goes back to load order)
+function dataStatus(f){ return f.error ? 'unreadable' : f.official ? 'game' : f.cc ? 'Creation Club' : f.on ? (S.source && S.source.mo2 ? 'on in profile' : 'on in game') : ''; }
 function drawData(){
-  $('data-list').innerHTML = '<table><colgroup><col style="width:34px"><col><col style="width:110px"></colgroup><tr><th></th><th>Filename</th><th>Status</th></tr>' + S.data.map((f, i) =>
+  const V = S.dataView = S.dataView || {q: '', sort: '', dir: 1};
+  const list = $('data-list');
+  if (!$('data-filter')){
+    const bar = document.createElement('div');
+    bar.className = 'data-filter';
+    bar.innerHTML = `<input id="data-filter" placeholder="Filter: name, master, light, ticked, active, on…" title="Words in a plugin's name, or: ticked, unticked, master, light, active, on, off, cc">` +
+      '<span id="data-count" class="note"></span>';
+    // (the box and the list share the list's column of the two-column pane: wrapped together where the list stood)
+    const col = document.createElement('div');
+    col.className = 'data-listcol';
+    list.parentNode.insertBefore(col, list);
+    col.appendChild(bar); col.appendChild(list);
+    $('data-filter').oninput = e => { V.q = e.target.value; drawData(); };
+    const st = document.createElement('style');
+    st.textContent = '.data-listcol{display:flex;flex-direction:column;min-height:0;min-width:0}.data-listcol>.list{flex:1;min-height:0}.data-filter{display:flex;gap:8px;align-items:center;margin:0 0 6px}.data-filter input{flex:1}#data-list th.sortable{cursor:pointer;user-select:none}#data-list th.sortable:hover{color:var(--text)}#data-list th .dsort{color:var(--accent);margin-left:4px}';
+    document.head.appendChild(st);
+  }
+  const words = V.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const keep = f => words.every(w => w === 'ticked' ? f.tick : w === 'unticked' ? !f.tick : w === 'master' ? f.master : w === 'light' ? f.light :
+    w === 'active' ? S.dataActive === f.name : w === 'on' ? f.on || f.official : w === 'off' ? !(f.on || f.official) : w === 'cc' ? f.cc :
+    f.name.toLowerCase().includes(w) || (f.mod || '').toLowerCase().includes(w));
+  let rows = S.data.map((f, i) => [f, i]).filter(([f]) => keep(f));
+  const by = {name: ([f]) => f.name.toLowerCase(), status: ([f]) => dataStatus(f) || '~', tick: ([f]) => f.tick ? 0 : 1};
+  if (V.sort && by[V.sort]) rows.sort((a, b) => { const x = by[V.sort](a), y = by[V.sort](b); return (x < y ? -1 : x > y ? 1 : a[1] - b[1]) * V.dir; });
+  const arrow = k => V.sort === k ? `<span class="dsort">${V.dir > 0 ? '▲' : '▼'}</span>` : '';
+  list.innerHTML = '<table><colgroup><col style="width:34px"><col><col style="width:110px"></colgroup>' +
+    `<tr><th class="sortable" data-s="tick" title="Ticked first (again: the other way; a third time: load order)">${arrow('tick') || '✓'}</th>` +
+    `<th class="sortable" data-s="name" title="Sort by name (again: the other way; a third time: load order)">Filename${arrow('name')}</th>` +
+    `<th class="sortable" data-s="status" title="Sort by status (again: the other way; a third time: load order)">Status${arrow('status')}</th></tr>` + rows.map(([f, i]) =>
     `<tr class="row${S.dataSel === i ? ' on' : ''}" data-i="${i}"><td><input type="checkbox" ${f.tick ? 'checked' : ''} ${f.official ? 'disabled' : ''}></td>` +
     `<td>${esc(f.name)}${dataFrom(f)}${f.master ? '<span class="tag">master</span>' : ''}${f.light ? '<span class="tag">light</span>' : ''}${S.dataActive === f.name ? '<span class="tag act">active</span>' : ''}</td>` +
-    `<td class="mono">${f.error ? 'unreadable' : f.official ? 'game' : f.cc ? 'Creation Club' : f.on ? (S.source && S.source.mo2 ? 'on in profile' : 'on in game') : ''}</td></tr>`).join('') + '</table>';
+    `<td class="mono">${dataStatus(f)}</td></tr>`).join('') + '</table>';
+  $('data-count').textContent = rows.length === S.data.length ? S.data.length + ' files' : rows.length + ' of ' + S.data.length;
+  for (const th of list.querySelectorAll('th.sortable')) th.onclick = () => {
+    const k = th.dataset.s;
+    if (V.sort !== k){ V.sort = k; V.dir = 1; } else if (V.dir > 0) V.dir = -1; else { V.sort = ''; V.dir = 1; }
+    drawData();
+  };
   for (const tr of $('data-list').querySelectorAll('tr.row')){
     const i = +tr.dataset.i, f = S.data[i];
     tr.onclick = e => {

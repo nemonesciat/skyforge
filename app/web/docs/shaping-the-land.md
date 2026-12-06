@@ -3,7 +3,8 @@
 Open an outside cell, then the **Ground** card (toolbar, or **World › Ground brush**).
 
 - **Raise / Lower** (Ctrl: the other way), **Smooth**, **Flatten** (to where the stroke began).
-- **Ramp**: click where it starts, click where it ends.
+- **Ramp**: click where it starts, click where it ends: an even slope between, as wide as the brush. (Agents:
+  `ramp_ground`, or POST /api/ground/ramp.)
 - **Paint** with Skyrim's landscape textures (the eyedropper beside the texture, or Shift+click, takes the one under the brush; right-click › Take the texture here too). **Tint** colours the
   ground.
 - **Scatter** places records along the stroke. **What grows here** fills the list with the trees, plants and rocks
@@ -40,6 +41,37 @@ or delete any that sit in the way.
 **Import height map** puts one back: Skyforge's own go back where they came from; another tool's cover the cells
 round you between the heights you give.
 
+## Your first land, step by step
+
+The **Land** card makes ground that looks like a part of Skyrim (the Reach, the pine forest, the tundra…): hills
+as rough as the game's, the right textures on the right slopes, the trees and rocks that grow there. It doesn't
+sculpt by hand: for that, use the **Ground** card's brushes (the section above).
+
+1. **Go outside.** Open an outdoor place: one of the game's worlds or a worldspace of your own
+   (World › New worldspace). The card works on the cells round the camera.
+2. **Open the card:** World › Land (Shift+T).
+3. **Let it learn, once.** The first time, the **Like** row says *Learning… 43%*: Skyforge measures the game's own land
+   region by region. It takes a few minutes, runs in the background, and only happens once for your load order. Keep
+   working meanwhile.
+4. **Pick a region** in **Like**: the look you want (Reach, Pine forest, Tundra, Snow, Rift, Coast…).
+5. **Pick the area.** **Area** sets how many cells a side (start small: 3 x 3 or 5 x 5); the two buttons beside it
+   centre it on the camera or let you click a spot on the world map. The little map on the card shows that area from
+   above.
+6. **Choose what to do** with the three buttons at the top. **Fit** is the safest start: the ground keeps its shape and
+   gets the region's roughness, textures and things. **New ground** makes fresh ground in the region's style round
+   **Level** (worldspaces of your own only). **Shapes** does nothing but what you draw on the map.
+7. **Draw shapes if you want them** on the card's map: pick **Hill**, **Mountain**, **Plateau** or **Lake**, then click
+   its middle (drag for its size); pick **Valley**, **River** or **Road**, then click along it and double-click to end.
+   A shape's × takes it away.
+8. **Tune it:** **Roughness** (1 is the region as the game has it; less is smoother), **Things** (how thick the trees
+   and rocks grow; 0 for none), **Seed** (the dice button gives another version of the same idea). **Make** ticks say
+   what changes: the **Ground**'s heights, its **Textures**, and the **Things** that grow on it.
+9. **Preview** lays it on the view to look at. Fly round it. Nothing is changed yet.
+10. **Make** when you like it. It's one Undo (Ctrl+Z) if you don't. Then **Save**.
+
+Tips: start with **Fit** on a small area to see what a region does; things already standing there ride up or down with
+the ground, so nothing floats or is buried; bigger areas take longer (the card says how long before it starts).
+
 ## Land like a region of Skyrim's
 
 **World › Land** (Shift+T, or right-click › Tools) opens the **Land** card.
@@ -54,15 +86,71 @@ round you between the heights you give.
   **Shapes** does only what you draw.
 - Draw on the card's map: **Hill**, **Mountain**, **Plateau**, **Lake** (click, or drag out the size), **Valley**,
   **River**, **Road** (click along it, double-click to end). Heights come out as you ask: a 1,000 hill stands
-  1,000 over the ground round its foot. Rivers and lakes lie under the world's water.
+  1,000 over the ground round its foot. Low down, rivers and lakes lie under the world's water; up in the hills (well
+  above the sea) a lake sits at its shore's lowest point and a river steps down cell by cell, each cell given its own
+  water, which shows as soon as you press **Make**.
+- **Keep: Ground under buildings and roads** (on by default): houses, walls, streets, roads and ruins keep the ground
+  they stand on and the new land is blended in round them; buildings don't move with the ground, so without it a town
+  sinks or is buried. A shape drawn right on a town shows less than asked ("hill 400 → 46"): untick Keep to shape
+  under the buildings anyway.
+- **Walled cities** (Whiterun, Solitude, Windhelm, Markarth, Riften) have worldspaces of their own that only show
+  inside their walls; outside them the game shows **Tamriel**. Shape the land round a city from Tamriel: the card
+  says when you're in a city's worldspace.
 - **Preview** shows it in the view first; **Make** is one Undo. The card says how many things there are before
-  and after, and that none float or are buried. Things already there stay where they stand, going up or down with
-  the ground under them.
+  and after, and that none float or are buried. Small things already there (plants, rocks, clutter) go up or down
+  with the ground under them.
 - **Shapes** with **Things** ticked also scatters the region's things on the ground the shapes changed.
 - **Land past the map's edge**: the game keeps the player inside a border ("You cannot go that way"). When land you
   make lies beyond it, the card says how many cells are out of bounds and offers **Let the player go there**: a
   border region of your plugin's own round them, with two cells of sea all round and reaching back over the old
   border so the water between can be crossed, as Dawnguard did for Castle Volkihar. One Undo.
+
+## Roads (World › Road along a line…)
+
+**World › Road along a line…** (Shift+U, or right-click › Tools) lays a road the way the game lays its own. Click
+**Points**, then points on the ground in the Render Window (Backspace takes the last one back, Esc stops);
+**Preview** draws where each piece goes without changing anything; **Lay** lays it, one Undo.
+
+- **Road**: the game's own road pieces, straights where it bends and long ones where it runs straight, overlapping
+  and turned a little at a time as the game's are, pitched with the slope, an end piece at each end. The ground is
+  brought up or down to just under them, with the cut or fill eased back on each side, so no piece shows its side
+  or floats; plants and trees on the stone are taken up, and things standing on ground that moved go with it.
+- **Path**: the ground graded and painted as a dirt path (as most of Skyrim's paths are), with stones along it.
+- **Look**: Auto takes what the game's roads near the line are made of: stone, snow, the Reach's dirt or the Rift's.
+- **Follow the ground** finds a way between your points round steep slopes, deep water and buildings; off, the road
+  goes along the points as you clicked them. **Steepest %** keeps it walkable (20 is about the game's steepest).
+  It goes round a ridge rather than gently over it, and finds ways between places a province apart (40 cells and
+  more, round long inlets); a road longer than ~30 cells is laid in stretches, and the refusal gives the points of
+  the way it found to lay them by.
+- **Water**: water no deeper than **Boardwalk depth** is crossed on level boardwalks on posts, as Morthal's are;
+  deeper water is gone round. Things in the way that aren't plants (rocks, walls, houses) are named, not moved.
+- Roads work in Skyrim's own worlds and in worldspaces of your own. People walk them once the cells have a navmesh
+  (NavMesh › Generate navmesh).
+- **Switchbacks**: a way steeper than **Steepest %** even when gone round zigzags up the hill as it is: each leg
+  runs across the hillside where it rises at about that slope (as a road is set out on a real hill), turning back at
+  level turns ~640 round (the game turns its roads on level stone pads, RoadCurve90R01, and lays them nearly flat)
+  when it strays too far to one side; on gentle ground it heads straight on. Each leg is cut into the hill and banked
+  below. A hill too steep for that (the road would fall far under it) is refused in words. Off: the road goes
+  straight up, cut and filled to the slope.
+- **Rock on steep faces**: where a cut or bank comes out steeper than ~35 degrees and 160 or more high, the game's
+  cliff rocks go on it as on its own road banks: the RockCliff pieces placed near (in their look: snow, pine forest,
+  the Reach), else RockCliff03 and 06, upright, their face down the slope, sunk well into it, one row for each
+  ~0.7 of a rock's height. The game has no retaining walls by its roads: past 35 degrees its banks are under rock,
+  cliff and mountain pieces (88% at 35-40 degrees, 93-98% steeper), and so are these. Along switchbacks always;
+  along a whole road with walls (agents: `walls: true`).
+
+## A sloped path (Road along a line › Kind: Bench)
+
+**Bench (ground only)** in the same card shapes the ground and lays nothing: a bench along your points, level
+across, as wide as **Bench width** (972, a road piece's), at an even slope from the first point's height to the
+last's, cut into the uphill side and banked up on the downhill side, its rims eased back into the ground as wide as
+need be to keep the faces gentle. Faces still steeper than the game leaves bare get its cliff rocks (above). Things
+standing on ground that moved go with it; road pieces on it are named, since they now go up and down. One Undo.
+
+Agents use `shape_path` (or POST /api/ground/path): `grade` sets the slope from the first point (rise over run, +
+up, - down) instead of ending at the last point's height; `from_z` / `to_z` set the heights; `walls: false` for no
+rock, `wall` to name the rock piece. A road up a mountainside: shape the bench, then `lay_road` along it with
+`follow: false`.
 
 ## Scatter like a region
 
@@ -76,6 +164,39 @@ plants, the way the game has them there:
 
 **Area**: **Brush** (drag over the ground), or click for the **Cell**, the **3 x 3** or the **5 x 5** cells round
 the click. **How thick**: 1 is as thick as the game has it. Each is one Undo, and what it placed is left selected.
+
+## Dress the whole world (World › Dress the whole world…)
+
+A world made from a height map can be dressed all at once: trees, plants and rocks over every cell, as Scatter does
+them, by **bands of height** over the sea. Each band is **Like** a region of the game (Marsh by the water, the Reach on
+the hills…), from one height **To** another, thinning out over **Fade** past its ends.
+
+- **Thick**: 1 is as thick as the game's region (Skyrim's hold 25 to 45 things a cell).
+- **Wade**: how deep in the water things of that band may stand (0: never in water; 150: reeds in the shallows).
+- **Your own**: things of yours instead of a family of the region's, editor IDs with a weight, e.g.
+  `MyMod_Tree01 2, MyMod_Tree02 1`: the region's trees give way to these, two of the first for each of the second,
+  as many a cell as the region's were, growing where its trees grow. A range names a family of look-alikes, `MyMod_Cypress01-12 3`:
+  one choice, each placed one of the twelve at random. Rocks and plants stay the region's unless you
+  name some of yours too. (Agents and the route can also give each one a size range, e.g. giants at 2.5 to 3.2, a
+  family, and palette_mode "all": the palette stands in for all the region's things, weights being shares of
+  everything placed; and `with`: one thing placed at the foot of each of another, a giant tree's roots; `hang`: a
+  few hung in each of another's crown, for moss whose model hangs from its origin; `span`: from a tree to the nearest
+  other, turned and scaled to reach it, for vines drawn along +x; `place: "water"`: on the water's face where it is as
+  deep as said, for lily pads.)
+- **Keep clear**: rectangles (x0 y0 x1 y1 in game units) where towns will go. Roads (their textures and road pieces)
+  and what you have already placed are kept clear anyway.
+- **In water**: a thing never stands deeper than its band wades; when the dressing is done Skyforge counts what
+  stands in water and checks none is deeper (GET /api/world/dress/check checks again after hand changes). What floats
+  on the water or hangs in the air isn't standing in it, so it isn't counted.
+- **Preview** works out a sample of the land and says what the whole world would get, band by band, how long it takes
+  and how much the plugin grows. **Dress** then runs (a bar says how far: a few minutes for a large world) and is one
+  Undo.
+
+Each thing is a placed thing like any other: select it, move it, delete it, give it properties. A world's dressing is
+kept in a file of its own beside your work, not in the unsaved edits, so a world of 300,000 things keeps Undo and the
+recovery copy small; what you change by hand is kept in the edits over it. Dressing again replaces the earlier
+dressing, your changes to it included (Undo brings it back). Save writes them all into the plugin (about 73 bytes each: 300,000 things add ~21 MB and ~4 s),
+and **Generate LOD** after Save gives the trees their distant billboards.
 
 ## Distant land, trees and buildings (World › Generate LOD)
 

@@ -365,6 +365,21 @@ def _set_ini(keys, path=None):
     home.write_text(path, '\n'.join(out) + '\n', encoding='latin-1', newline='\r\n')
 
 
+def _masters_of(gd, name, seen=None):
+    """A loaded plugin's masters that aren't the game's own (gamedata.OFFICIAL, always on), theirs first."""
+    seen = set() if seen is None else seen
+    official = {n.lower() for n in gamedata.OFFICIAL}
+    out = []
+    pf = next((p for p in getattr(gd, 'plugins', []) if os.path.basename(p.path).lower() == name.lower()), None)
+    for m in (pf.header.get('masters') if pf is not None else []) or []:
+        low = m.lower()
+        if low in official or low.startswith('cc') or low in seen:
+            continue
+        seen.add(low)
+        out += _masters_of(gd, m, seen) + [m]
+    return out
+
+
 def _set_plugins(on):
     """plugins.txt with these plugins switched on (added at the end when missing)."""
     path = plugins_txt()
@@ -569,11 +584,21 @@ def start_vfs(gd, data_dir, lo, exe, active=None, active_path=None, mode='here',
     elif unsaved:
         play_plugin(gd, mine, unsaved=unsaved)
         on.append(PLAY_PLUGIN)
-    # (the profile's plugins.txt with these switched on at the end)
+    # (the profile's plugins.txt with these switched on WHERE THEY ARE, added at the end only when missing, as MO2 has
+    # it: a tester, 6 Dec 2026, saw distant trees only when MO2 started the game. Moving the active file to the end
+    # had changed its load-order slot, so tree LOD (runtime form IDs) and which plugin wins differed from MO2's)
     prof = os.path.join(lo.folder, 'plugins.txt')
     lines = (_read(prof) or b'').decode('utf-8', 'replace').splitlines()
-    lines = [ln for ln in lines if ln.strip().lstrip('*').lower() not in {n.lower() for n in on}]
-    lines += ['*' + n for n in on]
+    want = {n.lower(): n for n in on}
+    kept = []
+    for ln in lines:
+        name = ln.strip().lstrip('*')
+        if name.lower() in want:
+            kept.append('*' + name)
+            want.pop(name.lower())
+        else:
+            kept.append(ln)
+    lines = kept + ['*' + n for n in on if n.lower() in want]
     ptxt = os.path.join(work, 'plugins.txt')
     with open(ptxt, 'w', encoding='utf-8', newline='\r\n') as f:
         f.write('\n'.join(lines) + '\n')
@@ -913,6 +938,10 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
             except ValueError as e:
                 raise CantPlay(str(e))
         on = [active] if active and os.path.exists(os.path.join(data_dir, active)) else []
+        if on:
+            # (its own masters that aren't the game's switched on first: a mod's data master such as MyMod_Data.esm
+            # from an extra data folder, off or missing in plugins.txt, left the game without it; 6 Dec 2026)
+            on = [m for m in _masters_of(gd, active) if os.path.exists(os.path.join(data_dir, m))] + on
         command = ''
         console = []
         seq = hostos.ci_join(data_dir, os.path.join('SEQ', gamedata.seq_name(PLAY_PLUGIN)))

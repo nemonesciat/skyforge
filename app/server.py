@@ -127,7 +127,7 @@ from placeserve import (  # noqa: E402,F401
     _label, cell_props, cell_props_set, world_props, world_props_set, _edid_ok, _prim_kind, room_set, STYLES, styles, edid_from, place_info, _ref_state,
     new_place, _base_of, rename_place, delete_place, link_doors, DOOR_DATA, _DOOR_LOCK, _FRONT, _door_data,
     _door_partner_arrival, door_front, door_suggest, door_pair, unlink_door, GROUND_LTEX, ground_ltex, new_world,
-    own_world, own_world_info, own_world_cells, world_cells, move_to_cell, duplicate_place)
+    own_world, own_world_info, own_world_cells, world_cells, move_to_cell, duplicate_place, new_entry)
 import groundserve  # noqa: E402
 groundserve.bind(sys.modules[__name__])
 from groundserve import (  # noqa: E402,F401
@@ -179,8 +179,18 @@ dressserve.bind(sys.modules[__name__])     # (Dress it: a table, shelf or counte
 from dressserve import dress_info, dress  # noqa: E402,F401
 import exteriorserve  # noqa: E402
 exteriorserve.bind(sys.modules[__name__])  # (a new interior's outside: the game's own building round its door)
+import layoutserve  # noqa: E402
+layoutserve.bind(sys.modules[__name__])  # (a game place's layout copied, pieces swapped for twins)
+import reliefserve  # noqa: E402
+reliefserve.bind(sys.modules[__name__])    # (a worldspace from a height map; a new world's checklist)
+import worlddressserve  # noqa: E402
+worlddressserve.bind(sys.modules[__name__])    # (World › Dress the whole world…: worlddress.py)
+import navjob  # noqa: E402
+navjob.bind(sys.modules[__name__])         # (navmesh for a whole world of one's own: a background job, kept as it goes)
 import shelfserve  # noqa: E402
 shelfserve.bind(sys.modules[__name__])     # (shelfserve.py: the shelf, View › Shelf)
+import modelserve  # noqa: E402
+modelserve.bind(sys.modules[__name__])     # (modelserve.py: Tools › Model Maker)
 import navserve  # noqa: E402
 navserve.bind(sys.modules[__name__])
 from navserve import (  # noqa: E402,F401
@@ -203,10 +213,18 @@ import townserve  # noqa: E402
 townserve.bind(sys.modules[__name__])      # (townserve.py: New town and Populate, on landserve's routes)
 import houseserve  # noqa: E402
 houseserve.bind(sys.modules[__name__])     # (houseserve.py: New house, on landserve's routes)
+import roadserve  # noqa: E402
+roadserve.bind(sys.modules[__name__])      # (roadserve.py: World › Road along a line, POST /api/road)
+import slopeserve  # noqa: E402
+slopeserve.bind(sys.modules[__name__])     # (slopeserve.py: sloped paths and ramps, POST /api/ground/path, /api/ground/ramp)
 import flowserve  # noqa: E402
 flowserve.bind(sys.modules[__name__])      # (flowserve.py: the quest flow; its routes below)
 import changeserve  # noqa: E402
 changeserve.bind(sys.modules[__name__])    # (changeserve.py: Changes over time; its routes below)
+import worldmapserve  # noqa: E402
+worldmapserve.bind(sys.modules[__name__])  # (worldmapserve.py: own worlds' world map data and map markers)
+import farland  # noqa: E402
+farland.bind(sys.modules[__name__])        # (farland.py: the Render Window's far land beyond the cells drawn round you)
 import textserve  # noqa: E402
 textserve.bind(sys.modules[__name__])      # (textserve.py: Find Text and the Dialogue library; its routes below)
 import merchants  # noqa: E402  (right-click a person › Merchant…: bound before main)
@@ -800,6 +818,9 @@ def state():
             'active': ACTIVE, 'new_name': None if ACTIVE else NEW_NAME, 'new_light': NEW_LIGHT, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(),
             'recovery': recovery_found() if GD and not STATE['loading'] else None,
             'recoveries': recoveries() if GD and not STATE['loading'] else [],
+            # (loaded plugins another tool rebuilt since they were read, the active file apart: the page offers to load
+            # them again. Most aren't kept open (GameData._open), so the rebuild could happen)
+            'changed_files': GD.changed_on_disk(ACTIVE) if GD and not STATE['loading'] else [],
             'mo2': LOADOUT.title if LOADOUT and LOADOUT.kind == 'mo2' else None,     # (through MO2 a plugin is saved as a mod, not into Data)
             'folders': _folders_state(),     # (with extra folders: where a new plugin goes)
             'play': dict(playtest.STATE), **STATE}
@@ -823,6 +844,18 @@ def edit(body):
     for c in body['changes']:
         key = c['key']
         cur = ED.get(key)
+        if key.startswith('+D'):            # (a thing of a dressed world: the change is kept over its file; deleted = removed)
+            try:
+                cur = cur or _ref_state(key)
+            except KeyError:
+                continue
+            st = dict(cur, p=c.get('p', cur['p']), s=c.get('s', cur['s']))
+            if c.get('removed', cur.get('removed')):
+                st['removed'] = True
+            else:
+                st.pop('removed', None)
+            changes[key] = st
+            continue
         if key.startswith('+'):
             if cur is None:
                 continue
@@ -929,7 +962,22 @@ def revert(body):
 RECOVERY = os.path.join(home.HOME, 'recovery.json')
 
 
-_recovery_waiting = [os.path.exists(RECOVERY)]     # last time's copy, not yet brought back or thrown away
+def _other_runs_copy():
+    """recovery.json is the live edits of another Skyforge running on this home now (a second copy started in the same
+    folder, or a restart while the old one hadn't gone yet: 6 Dec 2026, a test copy offered "Unsaved edits from last
+    time" for them, and the server rightly refused Throw away): the copy names the process that wrote it, and that's
+    the server skyforge_running.json names, still running. A crashed run's copy (its process gone) is still offered."""
+    try:
+        with open(RECOVERY, encoding='utf-8') as f:
+            pid = json.load(f).get('pid')
+        with open(os.path.join(home.HOME, 'skyforge_running.json'), encoding='utf-8') as f:
+            live = json.load(f).get('pid')
+    except (OSError, ValueError, AttributeError):
+        return False
+    return bool(pid) and pid == live and pid != os.getpid() and hostos.pid_alive(pid)
+
+
+_recovery_waiting = [os.path.exists(RECOVERY) and not _other_runs_copy()]     # last time's copy, not yet brought back or thrown away
 
 
 def _from_earlier_run():
@@ -941,11 +989,23 @@ def _from_earlier_run():
     return bool(_recovery_waiting[0]) and os.path.exists(RECOVERY)
 
 
+def _not_ours():
+    """recovery.json was written by another Skyforge (one not offered at start because it was running then): set aside
+    before this run writes its own, never written over."""
+    try:
+        with open(RECOVERY, 'rb') as f:
+            head = f.read(1024)         # (after every change: its pid is near the start, the edits come last)
+    except OSError:
+        return False
+    m = re.search(rb'"pid": (\d+)', head)
+    return bool(m) and int(m.group(1)) != os.getpid()
+
+
 def keep_recovery():
     """After every change: the unsaved edits written beside Skyforge, so a crash or a closed window loses nothing.
     Last time's copy, while the page hasn't answered for it yet, is never written over: it's put in backups/ first."""
     try:
-        if _recovery_waiting[0] and os.path.exists(RECOVERY):
+        if (_recovery_waiting[0] or _not_ours()) and os.path.exists(RECOVERY):
             shutil.copy2(RECOVERY, _aside_name())      # (listed on the start card: Unsaved work)
         _recovery_waiting[0] = False
         ed = prefabs.main_edits(ED)        # (an open prefab workspace is never kept: the plugin's edits are)
@@ -955,7 +1015,8 @@ def keep_recovery():
             return
         tmp = RECOVERY + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump({'active': ACTIVE, 'when': time.time(), 'load': _recovery_load(), 'edits': ed.to_json()}, f)
+            json.dump({'active': ACTIVE, 'when': time.time(), 'pid': os.getpid(), 'load': _recovery_load(),
+                       'edits': ed.to_json()}, f)
         home.replace(tmp, RECOVERY)
     except OSError as e:
         print('recovery copy not kept: %s' % e, flush=True)
@@ -963,7 +1024,11 @@ def keep_recovery():
 
 def drop_recovery(why='thrown'):
     """The recovery copy taken away (edits thrown away on purpose): moved into backups/, never deleted, since a click
-    can be a mistake."""
+    can be a mistake. Only this run's own copy: last time's, still waiting for the page's answer, isn't the work being
+    thrown away (File > Data with "throw away" on a fresh start threw it away unasked, and the start-up dialog still
+    open for it then had its answer refused, 6 Dec 2026): it stays, offered as before."""
+    if _from_earlier_run():
+        return
     if os.path.exists(RECOVERY):
         os.makedirs(home.BACKUPS, exist_ok=True)
         home.replace(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-' + why + '.json')))
@@ -1209,7 +1274,7 @@ def recovery_take(body):
     path = _recovery_path(rid)
     if rid == 'recovery.json' and not _from_earlier_run():
         # (this run's own copy: answered already from another page, or the live work's. Never thrown away from here)
-        return {'error': _IN_HAND, 'edits': ED.summary(), 'recoveries': recoveries()}
+        return {'error': _IN_HAND, 'answered': True, 'edits': ED.summary(), 'recoveries': recoveries()}
     if not body.get('keep'):
         if not _THROWN.match(rid or ''):           # (thrown away already: it stays as it is)
             home.replace(path, _aside_name('-thrown'))
@@ -1847,6 +1912,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(gameplay.GET[u.path](q))
                 if u.path in shelfserve.GET:
                     return self.send(shelfserve.GET[u.path](q))
+                if u.path in modelserve.GET:
+                    return self.send(modelserve.GET[u.path](q))
                 if u.path in patchserve.GET:
                     return self.send(patchserve.GET[u.path](q))
                 if u.path in checkmod.GET:
@@ -1914,8 +1981,15 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(changeserve.GET[u.path](q))
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path in farland.GET:
+                    try:
+                        return self.send(farland.GET[u.path](q))
+                    except (KeyError, ValueError) as e:
+                        return self.send({'error': str(e) or 'Not loaded.'}, code=400)
                 if u.path == '/api/worlds':
                     return self.send(worlds())
+                if u.path == '/api/places/find':
+                    return self.send(recordserve.places_find(q))
                 if u.path == '/api/cells':
                     return self.send(cells(q.get('world')))
                 if u.path == '/api/cell':
@@ -2040,12 +2114,22 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(scatter_inside(q.get('cell', '')))
                 if u.path == '/api/scatter/feet':
                     return self.send(scatter_feet([k for k in q.get('keys', '').split(',') if k]))
+                if u.path == '/api/texreport':
+                    return self.send(viewserve.texture_report([x for x in q.get('paths', '').split(';') if x]))
                 if u.path == '/api/decals':
                     return self.send(decals())
                 if u.path == '/api/dress':
                     return self.send(dress_info(q.get('cell', ''), q.get('key', '')))
                 if u.path in exteriorserve.GET:
                     return self.send(exteriorserve.GET[u.path](q))
+                if u.path in layoutserve.GET:
+                    return self.send(layoutserve.GET[u.path](q))
+                if u.path in reliefserve.GET:
+                    return self.send(reliefserve.GET[u.path](q))
+                if u.path in worlddressserve.GET:
+                    return self.send(worlddressserve.GET[u.path](q))
+                if u.path in navjob.GET:
+                    return self.send(navjob.GET[u.path](q))
                 if u.path == '/api/furnish/kinds':
                     at = [float(v) for v in q['at'].split(',')] if q.get('at') else None
                     return self.send(furnish_kinds(q.get('cell', ''), at))
@@ -2304,6 +2388,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(shelfserve.thumb_put(body))
                 except ValueError as e:
                     return self.send({'error': str(e)}, code=400)
+            if u.path in navjob.POST:               # (World navmesh: takes the lock itself; stopping waits for the job)
+                try:
+                    return self.send(navjob.POST[u.path](body))
+                except ValueError as e:
+                    return self.send({'error': str(e)}, code=400)
             if u.path in landserve.FREE:            # (land generation: worked out outside the lock, laid on inside it)
                 try:
                     return self.send(landserve.FREE[u.path](body))
@@ -2331,13 +2420,24 @@ class Handler(BaseHTTPRequestHandler):
                 changing.update(patchserve.POST)
                 changing.update(flowserve.POST)
                 changing.update(changeserve.POST)
+                changing.update(worldmapserve.POST)
                 changing.update(checkserve.POST)
+                changing.update(roadserve.POST)
+                changing.update(slopeserve.POST)
                 if u.path in faceserve.POST:         # (the Face window: one Undo each)
                     try:
                         got = faceserve.POST[u.path](body)
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
                     keep_recovery()
+                    return self.send(got)
+                if u.path in modelserve.POST:        # (Model Maker: a preview changes nothing; Make is one Undo)
+                    try:
+                        got = modelserve.POST[u.path](body)
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
+                    if u.path != '/api/modelmaker/preview':
+                        keep_recovery()
                     return self.send(got)
                 if u.path == '/api/view/refresh':     # (View › Refresh: meshes read again; nothing changes)
                     return self.send(view_refresh())
@@ -2412,6 +2512,12 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(clean_fix(body))
                     except clean.CantClean as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path in ('/api/plugin/split', '/api/plugin/split/show'):
+                    try:
+                        import fileserve as _fs
+                        return self.send(_fs.plugin_split(body) if u.path.endswith('split') else _fs.split_show(body))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/plugin/takeout':
                     try:
                         return self.send(plugin_take_out(body))
@@ -2421,6 +2527,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(survey_start())
                 if u.path in exteriorserve.POST:
                     return self.send(exteriorserve.POST[u.path](body))
+                if u.path in layoutserve.POST:
+                    return self.send(layoutserve.POST[u.path](body))
+                if u.path in reliefserve.POST:
+                    return self.send(reliefserve.POST[u.path](body))
+                if u.path in worlddressserve.POST:
+                    return self.send(worlddressserve.POST[u.path](body))
                 if u.path == '/api/dress':
                     try:
                         with _lock:

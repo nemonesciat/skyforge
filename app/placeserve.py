@@ -133,9 +133,23 @@ def _ref_state(key):
     cur = S.ED.get(key)
     if cur is not None:
         return dict(cur)
+    if key.startswith('+D'):                  # (a thing of a dressed world: as its file has it)
+        import worlddress
+        return worlddress.file_state(S.ED, key)
     if key.startswith('+'):
         raise KeyError(key)
     return S._game_state(key)
+
+
+def new_entry(key):
+    """A thing placed since Save as the edits have it ('+…'): placed by hand (ED.new), or of a dressed world (its file's,
+    with the hand changes over it); None when there's none."""
+    if key.startswith('+D'):
+        try:
+            return S._ref_state(key)
+        except KeyError:
+            return None
+    return S.ED.new.get(key)
 
 
 def new_place(body):
@@ -198,8 +212,14 @@ def delete_place(body):
     for k in S.ED.nav:                        # (its generated navmeshes: a world's, every cell's)
         if k == '~' + key or k.startswith('~' + key + '|'):
             changes[k] = None
+    if '$nav|' + key in S.ED.meta:           # (its world navmesh job's store: the edits stop pointing at it)
+        changes['$nav|' + key] = None
     for k in S.ED.land:                       # (a world's shaped ground)
         if k.startswith('#' + key + '|'):
+            changes[k] = None
+    did = S.ED.places[key].get('dress')
+    for k in getattr(S.ED, 'dress', {}):      # (its dressed things changed by hand)
+        if did and k.startswith('+D%s|' % did):
             changes[k] = None
     for k, e in list(S.ED.refs.items()):
         c = e.get('cell') or ''
@@ -415,39 +435,69 @@ def own_world(key):
 
 
 def own_world_info(key):
+    import relief
     pl = S.own_world(key)
-    n = pl['size']
-    x0 = -(n // 2)
-    return {'id': key, 'edid': pl['edid'], 'name': pl.get('name', ''), 'bounds': [x0, x0, x0 + n - 1, x0 + n - 1],
-            'water': pl['water'] if pl['water'] is not None else -14000.0, 'markers': [], 'cells': n * n,
-            'middle': [(x0 + n / 2) * S.GD.CELL_SIZE, (x0 + n / 2) * S.GD.CELL_SIZE], 'own': True}
+    x0, y0, x1, y1 = relief.bounds(pl)
+    return {'id': key, 'edid': pl['edid'], 'name': pl.get('name', ''), 'bounds': [x0, y0, x1, y1],
+            'water': pl['water'] if pl['water'] is not None else -14000.0, 'markers': [],
+            'cells': (x1 - x0 + 1) * (y1 - y0 + 1), 'relief': bool(pl.get('relief')),
+            'middle': [(x0 + x1 + 1) / 2 * S.GD.CELL_SIZE, (y0 + y1 + 1) / 2 * S.GD.CELL_SIZE], 'own': True}
 
 
-def own_world_cells(key, xys):
+def own_world_cells(key, xys, things=True):
+    """An own world's cells as /api/outside draws them; things=False leaves its dressing out (ground only)."""
+    import relief
+    import worlddress
     pl = S.own_world(key)
     info = S.own_world_info(key)
     x0, y0, x1, y1 = info['bounds']
     tex = land.texture_of_fid(S.GD, S.GD.from_key(pl['ltex']), {}) if pl.get('ltex') else land.DEFAULT_TEXTURE
+    seen = {}
+
+    def tex_of(k):                          # (a height map world's painted textures: their pictures)
+        try:
+            return land.texture_of_fid(S.GD, S.GD.from_key(k), seen)
+        except (KeyError, ValueError):
+            return land.DEFAULT_TEXTURE
     out = []
     for x, y in xys:
         if not (x0 <= x <= x1 and y0 <= y <= y1):
             out.append({'x': x, 'y': y, 'cell': None, 'land': None, 'water': None, 'things': []})
             continue
         ck = '%s|%d,%d' % (key, x, y)
-        things = [t for t in (S.new_thing(k, e, ck) for k, e in S.ED.new.items() if e['cell'] == ck) if t]
-        ground = S.ED.land.get('#' + ck) or {'h': [pl['height']] * 1089, 'c': None,
-                                           'q': [{'base': tex, 'bkey': pl.get('ltex'), 'layers': []} for _ in range(4)]}
+        placed = [t for t in (S.new_thing(k, e, ck) for k, e in S.ED.new.items() if e['cell'] == ck) if t]
+        if things and pl.get('dress'):      # (the world's dressing: its file, the hand changes over it)
+            for k, e in worlddress.cell_things(S.ED, key, pl, x, y):
+                t = S.new_thing(k, e, ck)
+                if t:
+                    placed.append(t)
+        ground = S.ED.land.get('#' + ck) or {'h': relief.base_heights(pl, x, y), 'c': None,
+                                           'q': relief.quarters(pl, x, y, tex_of) or
+                                           [{'base': tex, 'bkey': pl.get('ltex'), 'layers': []} for _ in range(4)]}
         out.append({'x': x, 'y': y, 'cell': ck, 'land_cell': ck, 'name': 'cell %d, %d' % (x, y), 'land': ground,
-                    'water': pl['water'], 'things': things})
+                    'water': pl['water'], 'things': placed})
     return out
 
 
 def world_cells(world, xys, things=True):
     """/api/outside's cells: the game's (or the mod's own world's), with the unsaved ground edits laid over."""
     if world.startswith('+C'):
-        return S.own_world_cells(world, xys)
+        return S.own_world_cells(world, xys, things)
     got = outside.cells(S.GD, S.GD.from_key(world), xys, S.cell_things if things else (lambda c: []))
+    wfid = None
     for c in got:
+        # (water given to a cell since Save: the Land card's rivers and lakes, Cell properties; drawn before Save)
+        ci = S.ED.cellinfo.get('@' + c['cell']) if c['cell'] else None
+        props = (ci or {}).get('props') or {}
+        if 'water' in props or 'has_water' in props:
+            now = cellprops.current(S.GD, S.ED, c['cell'])
+            if not now.get('has_water'):
+                c['water'] = None
+            elif now.get('water') is not None:
+                c['water'] = round(now['water'], 2)
+            else:
+                wfid = wfid or S.GD.from_key(world)
+                c['water'] = outside.world_water(S.GD, wfid)[1]
         e = S.ED.land.get('#' + c['cell']) if c['cell'] else None
         if e:
             # (an edit from before hidden quarters were kept: the cell's own)

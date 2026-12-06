@@ -26,7 +26,11 @@
   learns the game's dungeons (a minute or two). Then link the entrance door to the world with **Door to…** or
   **Lead to…**, and **Generate navmesh** (a big dungeon's navmesh is cut into several, as the game needs).
 - **New town…** (Tools menu, right-click › Tools, or Ctrl+Shift+T): a settlement outside laid out as the game's own,
-  a street with buildings of one kit facing it and an interior behind each, furnished. **Make another town** tries
+  a street with buildings of one kit facing it and an interior behind each, furnished. **Street › Draw it**: click
+  points on the map to draw your own streets (double-click or right-click ends one; draw several for side streets),
+  **Sides** puts buildings on both sides or one. A street drawn along the game's own road (brown on the map; a click
+  near it goes onto it) builds beside that road and leaves it as it is. After **Preview**, click a building on the map
+  to take it out, move it to the other side of the street, or swap it for another. **Make another town** tries
   again; **Populate…** (Ctrl+Shift+X) gives it people.
 - **New house…** (Tools menu, right-click › Tools, or search): one of the game's own houses rebuilt as a new interior
   of your own, with its stairs and floors. Pick the **Style** (the town's kit: Whiterun, Riften, Windhelm, Solitude,
@@ -46,6 +50,11 @@
   place on the parent's map, its bounds and LOD. As the Creation Kit's World Spaces window. Each change is one
   Undo; Save writes the worldspace into your plugin (only the world, none of its cells unless you changed them).
   Works on your own worldspaces too.
+- **A worldspace of your own, finished**: the game's map draws your world from its distant land, so give it both.
+  World properties › Map and LOD › **Fit to the land** sets the world map's area and camera from your land, and
+  **World › Generate LOD** makes its distant land, trees (with Skyrim's own tree pictures) and far-off buildings,
+  beside the plugin (trees need the world saved first). Right-click the ground › **Map marker here…** places a map
+  marker: its name, its kind (city, cave, fort…), and whether it's on the map from the start or found by coming near.
 
 - **Regions** (Ctrl+Shift+Y): the world's regions (areas with their own weather, sounds and scattered things), their
   outlines on the map and the ground, and Generate objects inside one.

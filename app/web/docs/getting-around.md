@@ -4,6 +4,7 @@
   is and does: menu entries, buttons, panels, every field of the Record panel and the property cards (with the
   field's tag in the record, as xEdit and the Creation Kit name it), and things in the Render Window. Menu entries
   say it in their tooltip too.
+- **Alt+drag** circles round what's selected (with nothing selected, round the spot under the mouse); F focuses on it first.
 - **Right-drag** to look round; **W A S D** to fly, **Q E** down and up. Double-tap and hold a key to sprint.
 - **C**: the free camera, as in the game. The mouse looks round with no button held, **W A S D Q E** fly, the
   **wheel** sets the speed as you go, **Shift** is faster, a click selects what's under the cross. **V** switches
@@ -11,13 +12,15 @@
   the mouse back. With **F11** it fills the window. View › Camera has both.
 - **Wheel** moves forward and back.
 - **F** (World › Focus on the selection) flies to what's selected. **Alt+←** goes back to the last place.
-- **Ctrl+K** opens a place by name; **Ctrl+M** the world map (click to go there).
+- **Ctrl+K** opens a place by name: an interior, a town, a map marker, a worldspace, or a grid cell such as `0, -2`
+  (in every world that has one, your own world first). **Ctrl+M** the world map (click to go there).
 - Outside, the ground loads round you as you fly; the cell under the camera is the *open cell*, shown bottom left.
 - **View › Camera › Mouse** switches to Creation Kit or Blender style controls.
 - **File › Preferences**: camera speed, look speed, **up and down the other way**, and how far round you the ground
   is drawn outside (3 to 6 cells, the Creation Kit's grids to load: more is further but slower).
-- The **Cell View**'s columns sort on a click (again: the other way). It marks the open cell's row; with Preferences ›
-  **Cell View follows the Render Window** it also shows that cell's world and scrolls to it as you fly about outside.
+- The **Cell View**'s columns sort on a click (again: the other way). It shows the world you're in (Interiors when you
+  go indoors) and marks the open cell's row; with Preferences › **Cell View follows the Render Window** it also
+  scrolls to that row as you fly about outside.
 - **F11**: full view, side panels hidden.
 - **T**: the **Top view**, straight down with north up, on what's selected (inside with nothing selected: the whole
   place); **Alt+T** the **Isometric view** from the south-west. View › Camera has both.

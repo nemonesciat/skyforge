@@ -1,0 +1,12 @@
+[b]Skyforge 1.0.7[/b]
+
+[b]Improved[/b]
+[list]
+[*]The Cell View shows the worldspace you're in, and Interiors when you go indoors (Preferences > Cell View still scrolls to your row).
+[*]Guides: the Land card's Keep ground under buildings and roads, rivers and lakes in the hills, shaping round walled cities from Tamriel; the coding agents guide's new tools and lessons; three new tips.
+[/list]
+
+[b]For coding agents[/b]
+[list]
+[*]Copy a game place's layout: the town goes to the spot needing the least earthworks and says when its ground sits far off the level asked; houses that cross a cell border come in; ground lifted out of water is repainted like the dry land round it.
+[/list]

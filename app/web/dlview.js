@@ -348,7 +348,8 @@ function dvWhere(el, w, key){
   const a = (k, text, tip) => `<a class="fl" data-go="${esc(k)}" title="${esc(tip || k)}">${esc(text)}</a>`;
   const tname = t ? (t.name ? '“' + t.name + '”' : (t.shared ? t.subtype_name : t.edid || t.key)) : '';
   const parts = [q ? 'Quest ' + a(q.key, q.name || q.edid, (q.edid || '') + ' · ' + q.key) : '<em>in no quest</em>'];
-  if (br) parts.push('Branch ' + a(br.key, br.edid || br.key, (br.top ? 'A top-level branch: the player can start it' : 'A branch the player reaches from another') + ' · ' + br.key));
+  if (br && br.missing) parts.push(`<span class="dvw-nb" title="The topic names branch ${esc(br.key)}, which isn't in the loaded plugins: a plugin that has it isn't loaded (File › Data), or it was deleted">branch ${esc(br.key)} not loaded</span>`);
+  else if (br) parts.push('Branch ' + a(br.key, br.edid || br.key, (br.top ? 'A top-level branch: the player can start it' : 'A branch the player reaches from another') + ' · ' + br.key));
   else if (t) parts.push(`<span class="dvw-nb">not in a branch</span>`);
   if (t) parts.push('Topic ' + a(t.key, tname, `${t.edid || '(no editor ID)'} · ${t.category_name}${t.subtype !== 'CUST' ? ' › ' + t.subtype_name : ''} · ${t.key}`) +
     (t.shared ? ` <small>(${esc(t.category_name)})</small>` : ''));
@@ -359,6 +360,7 @@ function dvWhere(el, w, key){
   const why = !t ? '' : t.shared ? `One of the game's shared topics (${t.category_name} › ${t.subtype_name}): it has no branch and no player line. ` +
       `When the moment comes, the game picks one of its ${t.responses} responses whose conditions fit (who speaks, where, quest stage).`
     : t.category === 2 ? 'A scene\'s topic: the scene says it, not the player.'
+    : br && br.missing ? 'Its branch isn\'t in the loaded plugins: load the plugin that has it (File › Data) to see the branch.'
     : !br ? 'Not in a branch: the player reaches it only from a response that lists it under Then the player can choose, if any.'
     : br.start === t.key ? 'Where the branch starts: the player can pick it when the branch is offered.'
     : 'The player reaches it from a response in the branch that leads here.';

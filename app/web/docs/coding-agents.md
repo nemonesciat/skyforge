@@ -103,10 +103,21 @@ Everything else is the same as for any agent: it works in your unsaved edits, an
 
 ## What it can do
 
+Every tool, with what it takes: **Agent tools: everything an agent can do** (in Help, and on GitHub as
+`app/web/docs/agent-tools.md`).
+
 - **Places**: find and open places, look at what's in them, place, move and delete things, link doors, new
   interiors, houses rebuilt from the game's own, dungeons from the game's own pieces, furnishing, navmesh; the
   ground's height at any point outside, and level ground for a yard or a house (it warns when a road moves). A house
   or dungeon of its own gets its outside too: the game's own building for it, put where it chooses, its door leading in.
+  Roads between places: the game's own road pieces along a line, the ground bedded under them, boardwalks over
+  shallow water, paths cut into a slope at an even grade (benches, ramps, switchbacks). Whole towns, temples and
+  forts: a game place laid out again where you want it (copy_layout), turned, with the ground shaped as the game's
+  there and your own repainted pieces swapped in for the game's. Land shapes keep the ground under buildings and
+  roads, as the Land card does.
+- **Whole worlds**: a worldspace of your own from a height map (a greyscale picture; north up), its ground painted by
+  bands of height like the game's regions; a navmesh for the whole world as a background job; distant land (LOD)
+  after you save.
 - **Records**: find, read, copy and change any record Skyforge edits in plain fields (weapons, armour, characters,
   races, spells, packages…).
 - **Quests**: the quest flow (talk, give, pick up, kill, read, use; journal entries, objectives, dialogue trees with
@@ -115,7 +126,7 @@ Everything else is the same as for any agent: it works in your unsaved edits, an
 - **Dialogue and voices**: a character's own lines and greetings; voices from Windows' own voice, or from a
   recording it made with a speech tool of its own.
 - **Your own assets**: a .nif model, a .png or .dds texture, a game mesh copied with pictures of its own (any of its
-  textures, normal maps too; one can glow where a glow map is bright, like the game's glowing mushrooms; one can be made bigger, or taller and no wider, as reeds from the beach grass; and varied: vary_model makes a family of a plant, tree or rock, each bent, twisted, swayed and lumped its own way from a seed, so a forest isn't one tree copied), sounds.
+  textures, normal maps too; one can glow where a glow map is bright, like the game's glowing mushrooms; one can be made bigger, or taller and no wider, as reeds from the beach grass; and varied: vary_model makes a family of a plant or tree, each bent, twisted, swayed and lumped its own way from a seed, so a forest isn't one tree copied (rocks are varied by their turn and scale where placed: their collision can't be reshaped)), sounds.
   The agent can take any game texture out as a .png (kept in Skyforge's `pictures\textures` folder) to repaint.
 - **Everything else in the window**: the agent can list every route Skyforge's window uses (ground, land shapes,
   water flow, companions, merchants, scenes, changes over time…) with what each takes, and call it.
@@ -138,6 +149,17 @@ assets, in Skyforge's sister editor for New Vegas). What made that work:
 5. **Keep your own reports.** What you see wrong in the game, in your words, in a file the agent reads before the next
    session; an item is done when you've seen it fixed in the game, not when a check passes.
 6. **Save points.** Quest steps that name things placed since the last Save need a Save first: the agent asks.
+
+What a whole world built by an agent in Skyforge added:
+
+7. **Say where things meet.** Tell the agent where a town meets its road (the road's end, the bridge, the shore). A
+   town placed by the shape of the land alone can end up on the mountainside above its road.
+8. **Look from eye level, not only from above.** Plan pictures show the layout; flat or broken ground, cliffs and
+   steps only show when you stand in it. Ask for views from the ground, and fly round it yourself.
+9. **Whole buildings or none.** A door or a flight of steps standing alone means its building didn't come in. Ask
+   the agent to check each building came in whole, and look for lone doors when you walk through.
+10. **The game is the last check.** Skyforge's checks and pictures catch a lot, but the agent can't see the game:
+   walk it yourself, and put what you saw in your reports file.
 
 ## What it can't do
 

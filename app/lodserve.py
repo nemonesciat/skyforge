@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import threading
 import time
 
@@ -99,13 +100,15 @@ def plan(srv, wkey):
     """What Generate LOD would do for a world (read under the server's lock): the job's inputs, or {'error'}."""
     gd, ed = srv.GD, srv.ED
     folder, why = _folder(srv)
+    import worldmapserve
     if wkey.startswith('+C'):
         pl = ed.places.get(wkey)
         if not pl or pl.get('kind') != 'world':
             return {'error': 'That worldspace is gone (undone or deleted).'}
-        n = int(pl['size'])
-        x0 = -(n // 2)
-        cells = [(x, y) for y in range(x0, x0 + n) for x in range(x0, x0 + n)]
+        import relief
+        bx0, by0, bx1, by1 = relief.bounds(pl)          # (a height map world's own size, else size x size)
+        n = max(bx1 - bx0, by1 - by0) + 1
+        cells = relief.cells(pl)
         edited = {}
         for x, y in cells:
             e = ed.land.get('#%s|%d,%d' % (wkey, x, y))
@@ -119,9 +122,14 @@ def plan(srv, wkey):
             except (KeyError, ValueError):
                 tex = None
         return {'own': True, 'world': wkey, 'edid': pl['edid'], 'name': pl.get('name') or pl['edid'], 'cells': cells,
-                'n': n, 'x0': x0, 'height': float(pl['height']), 'water': pl.get('water'), 'ltex': pl.get('ltex'),
-                'tex': tex, 'edited': edited, 'sw': (x0, x0), 'stride': lodgen.stride_for(n),
-                'folder': folder, 'why': why}
+                'n': n, 'bounds': (bx0, by0, bx1, by1), 'height': float(pl.get('height') or 0.0), 'water': pl.get('water'),
+                'ltex': pl.get('ltex'), 'tex': tex, 'edited': edited, 'sw': (bx0, by0), 'stride': lodgen.stride_for(n),
+                'folder': folder, 'why': why, 'levels': lodgen.levels_for(lodgen.stride_for(n)),
+                'objects': own_objects(srv, wkey, None), 'map': worldmapserve.has_map(srv, wkey),
+                'place': json.loads(json.dumps(pl)),
+                'trees': {'changes': {}, 'unsaved': own_trees_unsaved(srv, wkey)}}
+    if worldmapserve.is_own(srv, wkey):
+        return own_saved_plan(srv, wkey, folder, why)
     world = gd.from_key(wkey)
     edid = gd.edid(world)
     st = lodgen.game_settings(gd, edid)
@@ -152,6 +160,283 @@ def plan(srv, wkey):
             'objects': object_plan(srv, world, st['sw'], st['levels'])}
 
 
+# ---------- a world of the plugin's own, saved (its WRLD made by the active file) ----------
+# Before its first Save an own world is a place ('+C', above); after it, the active file holds the WRLD, its cells and
+# LAND, and the game has nothing of it to start from: every tile is made, as for '+C', from what the plugin now holds
+# (and the unsaved edits over it), with the distant trees and far-off objects of everything placed in it. The square
+# is the one the Writer's bounds give (NAM0 / NAM9: the south-west cell, the size rounded up to a power of two), so the
+# tiles made before the first Save and after it are the same ones.
+
+def own_saved_plan(srv, wkey, folder, why):
+    import math as _m
+    import worldmapserve
+    import worldprops
+    gd, ed = srv.GD, srv.ED
+    world = gd.from_key(wkey)
+    cur = worldprops.current(gd, ed, wkey)
+    edid = (ed.cellinfo.get('@' + wkey) or {}).get('edid') or gd.edid(world)
+    grid = gd.grid(world)
+    if cur.get('min_x') is not None and cur.get('max_x') is not None:
+        x0, y0 = int(_m.floor(cur['min_x'] / 4096.0)), int(_m.floor(cur['min_y'] / 4096.0))
+        n = max(int(_m.ceil(cur['max_x'] / 4096.0)) - x0, int(_m.ceil(cur['max_y'] / 4096.0)) - y0, 1)
+    else:
+        xs, ys = [x for x, _y in grid], [y for _x, y in grid]
+        x0, y0 = min(xs), min(ys)
+        n = max(max(xs) - x0, max(ys) - y0) + 1
+    edited = {}
+    for k, e in ed.land.items():
+        w, xy = _cell_xy(gd, k[1:])
+        if xy is not None and w == world:
+            edited[tuple(xy)] = json.loads(json.dumps(e))
+    cells = sorted({xy for xy, c in grid.items() if c in gd.land} | set(edited))
+    sw = (x0, y0)
+    return {'own': True, 'saved': True, 'world': wkey, 'edid': edid, 'name': gd.name(world) or edid, 'cells': cells,
+            'edited': edited, 'sw': sw, 'stride': lodgen.stride_for(n), 'folder': folder, 'why': why,
+            'levels': lodgen.levels_for(lodgen.stride_for(n)), 'map': worldmapserve.has_map(srv, wkey),
+            'trees': own_tree_plan(srv, world, sw), 'objects': own_objects(srv, wkey, world)}
+
+
+def _own_refs(srv, wkey, world):
+    """Everything placed in a world of the plugin's own as it now stands: [(form ID or None if placed since Save,
+    base form, [x, y, z, rx, ry, rz], scale)], left out what's removed, deleted or initially disabled."""
+    import struct as _st
+    gd, ed = srv.GD, srv.ED
+    out = []
+    in_world = set()
+    if world is not None:
+        in_world = set(gd.grid(world).values())
+        pc = gd.world_persistent.get(world)
+        if pc is not None:
+            in_world.add(pc)
+        for c in in_world:
+            for fid, ent in gd.cell_refs.get(c, {}).items():
+                if ent[1].tag != 'REFR':
+                    continue
+                i, f = gd.ref_fields(ent)
+                if 'NAME' not in f:
+                    continue
+                state = ed.refs.get(gd.key(fid))
+                props = (state or {}).get('props') or {}
+                if state is not None and (state.get('removed') or (state.get('rflags') or 0) & 0x800 or props.get('disabled')):
+                    continue
+                if state is None or 'disabled' not in props:
+                    if ent[1].flags & 0x820:
+                        continue
+                d = f.get('DATA')
+                p_ = (state or {}).get('p') or (list(_st.unpack_from('<6f', d)) if d and len(d) >= 24 else None)
+                if not p_:
+                    continue
+                x = f.get('XSCL')
+                sc = (state or {}).get('s') or (_st.unpack_from('<f', x)[0] if x else 1.0)
+                out.append((fid, gd.to_global(i, _st.unpack_from('<I', f['NAME'])[0]), list(p_), sc))
+    for key, e in ed.new.items():
+        cell = e.get('cell') or ''
+        if world is None:
+            if not cell.startswith(wkey + '|'):
+                continue
+        else:
+            try:
+                if gd.from_key(cell) not in in_world:
+                    continue
+            except (KeyError, ValueError):
+                continue
+        if (e.get('props') or {}).get('disabled') or not e.get('p'):
+            continue
+        try:
+            base = srv._base_fid(e['base'])
+        except (KeyError, ValueError, TypeError):
+            continue
+        out.append((None, base, list(e['p']), e.get('s') or 1.0))
+    pl = ed.places.get(wkey) if world is None else None
+    if pl and pl.get('dress'):              # (a dressed world's things: its file, the hand changes over it)
+        import worlddress
+        bases = {}
+        for _k, b, p_, sc in worlddress.every(ed, wkey, pl):
+            if b not in bases:
+                try:
+                    bases[b] = srv._base_fid(b)
+                except (KeyError, ValueError, TypeError):
+                    bases[b] = None
+            if bases[b] is not None:
+                out.append((None, bases[b], p_, sc))
+    return out
+
+
+def _static_look(gd, base, seen):
+    """(model path, largest side of its bounds) of a STAT without a far-off model, or None."""
+    if base in seen:
+        return seen[base]
+    got = None
+    try:
+        i, rec = gd.forms[base]
+        if rec.tag == 'STAT':
+            f = gd.plugins[i].fields(rec)
+            m = (f.get('MODL') or b'').split(b'\0')[0].decode('latin-1').strip()
+            if m and 'OBND' in f:
+                b = struct.unpack_from('<6h', f['OBND'])
+                got = (m, float(max(b[3] - b[0], b[4] - b[1], b[5] - b[2])))
+    except (KeyError, struct.error):
+        got = None
+    seen[base] = got
+    return got
+
+
+def own_objects(srv, wkey, world):
+    """Every far-off object of a world of the plugin's own, as object_plan's changes (nothing taken out: no game tiles).
+    A static with no far-off model (MNAM) of its own gets one made from its model (objlod.auto_parts) where it's placed
+    at least objlod.AUTO_MIN across: a plugin's own rocks and cliffs, which the game's (and their copies) never had."""
+    import objlod
+    gd = srv.GD
+    models = objlod.lod_models(gd)
+    ch, seen, made = [], {}, 0
+    for _fid, base, p_, sc in _own_refs(srv, wkey, world):
+        ms = models.get(base)
+        if not ms:
+            look = _static_look(gd, base, seen)
+            if not look or look[1] * (sc or 1.0) < objlod.AUTO_MIN:
+                continue
+            ms = tuple(objlod.auto_path(lv, look[0]) for lv in objlod.LEVELS)
+            made += 1
+        ch.append((None, (ms, tuple(p_[:3]), tuple(p_[3:6]), sc)))
+    return {'changes': ch, 'made': made}
+
+
+TREE_ATLAS_FROM = 'Tamriel'        # (whose tree billboards an own world's distant trees use: the .lst and its atlas)
+
+
+def tree_atlas_path(world):
+    return 'textures\\terrain\\%s\\trees\\%streelod.dds' % (world.lower(), world.lower())
+
+
+def _tree_min():
+    import treebill
+    return int(treebill.MIN_TOP)
+
+
+def _tree_look(gd, base, seen):
+    """(model path, top over its foot in game units) of a TREE record, or None."""
+    if base in seen:
+        return seen[base]
+    got = None
+    try:
+        i, rec = gd.forms[base]
+        if rec.tag == 'TREE':
+            f = gd.plugins[i].fields(rec)
+            m = (f.get('MODL') or b'').split(b'\0')[0].decode('latin-1').strip()
+            if m:
+                top = struct.unpack_from('<6h', f['OBND'])[5] if 'OBND' in f else 0
+                got = (m, float(top))
+    except (KeyError, struct.error):
+        got = None
+    seen[base] = got
+    return got
+
+
+def _tree_kind(gd, types, base, sc, seen):
+    """('t', Tamriel's billboard), ('m', base: one to be drawn from its model), 'small' (a bush, a fern: none, as the
+    game's) or None (not a tree)."""
+    import treebill
+    ti = types.get(base)
+    if ti is not None:
+        return ('t', ti)
+    look = _tree_look(gd, base, seen)
+    if look is None:
+        return None
+    if look[1] * (sc or 1.0) < treebill.MIN_TOP:
+        return 'small'
+    return ('m', base)
+
+
+def own_trees_unsaved(srv, wkey, world=None):
+    import treelod
+    types = treelod.game_index(srv.GD, TREE_ATLAS_FROM)[0]
+    seen = {}
+    return sum(1 for fid, base, _p, sc in _own_refs(srv, wkey, world)
+               if fid is None and isinstance(_tree_kind(srv.GD, types, base, sc, seen), tuple))
+
+
+def own_tree_plan(srv, world, sw):
+    """Every tree of a saved world of the plugin's own: those Tamriel's billboards draw, and the plugin's own trees,
+    whose billboards are drawn from their models (treebill.py) when the files are made: {'full': {tile: [(type,
+    [trees as .btt holds them])]}, 'made': [TREE keys, types after Tamriel's in that order], 'tamriel': whether any of
+    Tamriel's are used, 'small', 'unsaved', 'nobillboard', 'off'}."""
+    import treelod
+    gd = srv.GD
+    types = treelod.game_index(gd, TREE_ATLAS_FROM)[0]
+    slots = _slots(srv)
+    via = slots.pop('', None)
+    full, unsaved, small, off = {}, 0, 0, False
+    seen = {}
+    for fid, base, p_, sc in _own_refs(srv, gd.key(world), world):
+        kind = _tree_kind(gd, types, base, sc, seen)
+        if kind is None:
+            continue
+        if kind == 'small':
+            small += 1
+            continue
+        if fid is None:
+            unsaved += 1
+            continue
+        slot = slots.get(gd.names[fid >> 24].lower())
+        if slot is None:
+            off = True
+            continue
+        turn = ((fid * 2654435761) & 0xFFFF) / 65536.0 * 6.283185
+        tile = treelod.tile_of(int(p_[0] // 4096), int(p_[1] // 4096), sw)
+        groups = full.setdefault(tile, {})
+        groups.setdefault(kind, []).append((p_[0], p_[1], p_[2], turn, sc, treelod.runtime_id(fid, slot), bytes(4)))
+    tam = {k[1] for g in full.values() for k in g if k[0] == 't'}
+    made = sorted({k[1] for g in full.values() for k in g if k[0] == 'm'})
+    n_tam = len(treelod.read_lst(bytes(gd.read_file(treelod.lst_path(TREE_ATLAS_FROM))))) if tam else 0
+    index = {('t', i): i for i in tam}
+    index.update({('m', b): n_tam + j for j, b in enumerate(made)})
+    full = {t: sorted(((index[k], v) for k, v in g.items()), key=lambda kv: kv[0]) for t, g in full.items()}
+    return {'changes': {}, 'full': full, 'unsaved': unsaved, 'nobillboard': 0, 'small': small, 'off': off,
+            'made': [gd.key(b) for b in made], 'tamriel': bool(tam), 'via': via}
+
+
+def own_tree_files(gd, p):
+    """The distant-tree files of a saved own world: its .lst and billboard atlas (the game finds both by the world's
+    editor ID) and a .btt a tile. Only Tamriel's kinds: Tamriel's two files under the world's name. The plugin's own
+    trees: each drawn from its model (treebill.render) into the world's own atlas, under Tamriel's kept whole when its
+    kinds are placed too."""
+    import objlod
+    import treebill
+    import treelod
+    tr = p.get('trees') or {}
+    full = tr.get('full') or {}
+    if not full:
+        return {}
+    made = tr.get('made') or []
+    if not made:
+        files = {treelod.lst_path(p['edid']): bytes(gd.read_file(treelod.lst_path(TREE_ATLAS_FROM))),
+                 tree_atlas_path(p['edid']): bytes(gd.read_file(tree_atlas_path(TREE_ATLAS_FROM)))}
+    else:
+        def read(path):
+            return bytes(gd.read_file(path))
+        pics, failed, seen = [], [], {}
+        for k in made:
+            look = _tree_look(gd, gd.from_key(k), seen)
+            pic = treebill.render(read, objlod.mesh_path(look[0])) if look else None
+            if pic is None:
+                failed.append(k)
+                pic = treebill.blank()
+            pics.append(pic)
+        tam, base = [], None
+        if tr.get('tamriel'):
+            tam = treelod.read_lst(bytes(gd.read_file(treelod.lst_path(TREE_ATLAS_FROM))))
+            base = treebill.read_base(bytes(gd.read_file(tree_atlas_path(TREE_ATLAS_FROM))))
+        data, uvs, (us, vs) = treebill.atlas(pics, base)
+        entries = [(i, w, h, u0 * us, v0 * vs, u1 * us, v1 * vs, z) for i, w, h, u0, v0, u1, v1, z in tam]
+        for j, (pic, uv) in enumerate(zip(pics, uvs)):
+            entries.append((len(tam) + j, pic['w'], pic['h'], uv[0], uv[1], uv[2], uv[3], 0))
+        files = {treelod.lst_path(p['edid']): treelod.write_lst(entries), tree_atlas_path(p['edid']): data}
+        p['tree_info'] = {'drawn': len(made) - len(failed), 'failed': [gd.edid(gd.from_key(k)) for k in failed]}
+    for (x, y), groups in sorted(full.items()):
+        files[treelod.btt_path(p['edid'], x, y)] = treelod.write_btt(groups)
+    return files
+
+
 # ---------- distant trees (treelod.py) ----------
 
 def _slots(srv):
@@ -162,8 +447,21 @@ def _slots(srv):
         rows = loadorder.read(srv.GD.data_dir, srv.ACTIVE, lo).get('plugins', [])
     except Exception:
         return {}
+    out = _numbered(loadorder.loads_as(rows))
+    act = (srv.ACTIVE or '').lower()
+    if act and act not in out and (lo is None or getattr(lo, 'kind', '') == 'folders'):
+        # (Skyforge reading Data or extra folders while the game is started from an MO2 profile: a height-map world, 6 Dec
+        # 2026, MyMod.esp is on only in the profile "MyMod", where the Creation Club's 74 files put it at
+        # slot 15. The profiles that have the plugin on, if they all number it alike, say how the game will)
+        got = _slots_mo2(srv.GD.data_dir, srv.ACTIVE)
+        if got:
+            out = got
+    return out
+
+
+def _numbered(rows):
     out, full, light = {}, 0, 0
-    for r in loadorder.loads_as(rows):
+    for r in rows:
         if r.get('light'):
             out[r['name'].lower()] = ('light', light)
             light += 1
@@ -171,6 +469,34 @@ def _slots(srv):
             out[r['name'].lower()] = ('full', full)
             full += 1
     return out
+
+
+def _slots_mo2(data_dir, active):
+    """The numbering of the MO2 profiles that have `active` on, when they agree on its slot (with '' = the profiles'
+    names, for the note), else None."""
+    import loadorder
+    import mo2
+    act = active.lower()
+    found, names = None, []
+    try:
+        choices = mo2.choices()
+    except Exception:
+        return None
+    for c in choices:
+        try:
+            lo = mo2.open_loadout(c['folder'], c['profile'])
+            got = _numbered(loadorder.loads_as(loadorder.read(data_dir, active, lo).get('plugins', [])))
+        except Exception:
+            continue
+        if act not in got:
+            continue
+        if found is not None and found[act] != got[act]:
+            return None
+        found = found or got
+        names.append(c.get('title') or c['profile'])
+    if found is None:
+        return None
+    return dict(found, **{'': ', '.join(names)})
 
 
 def _touched(srv, world):
@@ -347,28 +673,49 @@ def summary(p):
     tiles = job.tiles_for(p['cells']) if p['cells'] else {}
     tr = p.get('trees') or {}
     ch = tr.get('changes') or {}
+    full = tr.get('full') or {}
     notes = []
-    if p['own']:
-        notes.append('Distant trees and far-off buildings for a world of your own aren\'t made yet.')
-    if tr.get('unsaved'):
+    if p['own'] and not p.get('saved') and tr.get('unsaved'):
+        notes.append('Distant trees of a world of your own are made once it\'s saved: the game finds each by its form '
+                     'ID (%d tree%s now).' % (tr['unsaved'], '' if tr['unsaved'] == 1 else 's'))
+    elif tr.get('unsaved'):
         notes.append('%d tree%s placed since Save will show far off once saved (they have no form ID yet).' % (
             tr['unsaved'], '' if tr['unsaved'] == 1 else 's'))
     if tr.get('nobillboard'):
         notes.append('%d tree%s of a kind the game has no far-off picture for stay out of the distant trees.' % (
             tr['nobillboard'], '' if tr['nobillboard'] == 1 else 's'))
+    if tr.get('via') and full:
+        notes.append('Numbered as the game will load your plugin from MO2\'s %s (it isn\'t on in the load order '
+                     'Skyforge reads).' % tr['via'])
+    if tr.get('made'):
+        notes.append('%d kind%s of tree with no far-off picture in the game get one drawn from their own model.' % (
+            len(tr['made']), '' if len(tr['made']) == 1 else 's'))
+    if tr.get('small'):
+        notes.append('%d bush%s and small plant%s (under %d units tall) stay out of the distant trees, as the game\'s '
+                     'do.' % (tr['small'], '' if tr['small'] == 1 else 'es', '' if tr['small'] == 1 else 's',
+                              _tree_min()))
+    made_obj = (p.get('objects') or {}).get('made')
+    if made_obj:
+        notes.append('%d placed rock%s, cliff%s or other static%s with no far-off model of %s own get%s one made from '
+                     'its model, drawn coarser.' % (made_obj, *(('', '', '', 'its', 's') if made_obj == 1 else
+                                                               ('s', 's', 's', 'their', ''))))
+    if p['own'] and p.get('map') is False:
+        notes.append("Its world map isn't set yet: World properties › Map and LOD › Fit to the land, so the game's map "
+                     'shows this land.')
     if tr.get('off'):
         notes.append('Your plugin isn\'t on in the load order, so its new trees can\'t be numbered as the game will: '
                      'switch it on in File › Load order and generate again.')
     return {'world': p['world'], 'edid': p['edid'], 'name': p['name'], 'own': p['own'], 'cells': len(p['cells']),
             'levels': lv, 'tiles': sum(len(v) for v in tiles.values()), 'folder': p['folder'], 'why': p['why'],
-            'trees': len(ch), 'tree_tiles': len(_tree_tiles(p)), 'notes': notes,
+            'trees': len(ch) + sum(len(t) for g in full.values() for _ti, t in g), 'tree_tiles': len(_tree_tiles(p)),
+            'notes': notes, 'saved': bool(p.get('saved')), 'map': p.get('map'),
             'objects': len((p.get('objects') or {}).get('changes') or ()), 'object_tiles': len(object_tiles(p))}
 
 
 def _tree_tiles(p):
     import treelod
     tr = p.get('trees') or {}
-    out = set()
+    out = set(tr.get('full') or {})
     for _fid, (_old, old_tile, new) in (tr.get('changes') or {}).items():
         if old_tile is not None:
             out.add(old_tile)
@@ -379,15 +726,34 @@ def _tree_tiles(p):
 
 def _ground(gd, p):
     colour = lodgen.texture_colours(gd)
-    if not p['own']:
+    if not p['own'] or p.get('saved'):
         return lodgen.game_ground(gd, gd.from_key(p['world']), p['edited'], colour)
-    n, x0, h = p['n'], p['x0'], p['height']
-    inside = lambda cx, cy: x0 <= cx < x0 + n and x0 <= cy < x0 + n
-    flat_h = [h] * 1089
-    flat = {'h': flat_h, 'c': None, 'q': [{'base': p['tex'], 'bkey': p['ltex'], 'layers': []} for _ in range(4)]}
-    heights = lambda cx, cy: (p['edited'].get((cx, cy)) or flat)['h'] if inside(cx, cy) else None
-    looks = lambda cx, cy: (p['edited'].get((cx, cy)) or flat) if inside(cx, cy) else None
-    water = lambda cx, cy: p['water'] if inside(cx, cy) and p['water'] is not None else None
+    import relief
+    x0, y0, x1, y1 = p['bounds']
+    h = p['height']
+    pl = p.get('place') or {}
+    inside = lambda cx, cy: x0 <= cx <= x1 and y0 <= cy <= y1
+    q = [{'base': p['tex'], 'bkey': p['ltex'], 'layers': []} for _ in range(4)]
+
+    def heights(cx, cy):
+        if not inside(cx, cy):
+            return None
+        e = p['edited'].get((cx, cy))
+        return e['h'] if e and e.get('h') else relief.base_heights(pl, cx, cy)
+
+    def looks(cx, cy):
+        if not inside(cx, cy):
+            return None
+        # (a height map world's painted ground (relief.paint's texture file), as drawn cells and Save compose it)
+        return p['edited'].get((cx, cy)) or {'h': heights(cx, cy), 'c': None,
+                                             'q': relief.quarters(pl, cx, cy, lambda _k: None) or q}
+
+    def water(cx, cy):
+        # (as game_ground: a cell's distant water only where some of its ground lies under it. The Writer gives every
+        # cell water, buried inland; the CK's tiles leave those out)
+        if not inside(cx, cy) or p['water'] is None:
+            return None
+        return p['water'] if min(heights(cx, cy)) < p['water'] else None
     # (beyond the world's cells the game shows its default land height: the Writer's DNAM, the land height - 2048)
     return lodgen.Ground(heights, looks, water, colour, h - 2048.0)
 
@@ -410,11 +776,13 @@ def _dirty(gd, p):
     return looks, slope
 
 
-def generate(gd, p, out_dir, progress=None):
-    """Make the files ({path under Data: bytes}); nothing is written here."""
+def generate(gd, p, out_dir, progress=None, land=True):
+    """Make the files ({path under Data: bytes}); nothing is written here. land=False leaves the land tiles out (run
+    streams them: land_paths says which they'll be)."""
     files = {}
-    if p['cells']:
+    if p['cells'] and land:
         files.update(_generate_land(gd, p, out_dir, progress))
+    files.update(own_tree_files(gd, p))
     ch = (p.get('trees') or {}).get('changes')
     if ch:
         import treelod
@@ -456,11 +824,13 @@ def _generate_objects(gd, p, progress=None):
             return gd.read_file(path)
         except (KeyError, OSError, ValueError):
             return None
+    cache = {}          # (each model's parts made once for the whole job: a made far-off model takes a moment)
     for n, ((lv, x, y), (old, new)) in enumerate(sorted(tiles.items())):
         if progress:
             progress(n, len(tiles), 'object tile %d, %d (level %d)' % (x, y, lv))
         path = objlod.bto_path(p['edid'], lv, x, y)
-        b, got = objlod.make_tile(_game_bto(gd, path), lv, (x, y), old, new, read_model, meshmerge.euler_matrix)
+        b, got = objlod.make_tile(None if p['own'] else _game_bto(gd, path), lv, (x, y), old, new, read_model,
+                                  meshmerge.euler_matrix, cache)
         for k in info:
             info[k] += got[k]
         if b:
@@ -469,11 +839,25 @@ def _generate_objects(gd, p, progress=None):
     return files
 
 
-def _generate_land(gd, p, out_dir, progress=None):
+def _land_job(gd, p, progress=None, ground=None):
+    if p['own']:
+        return lodgen.Job(ground, p['edid'], p['sw'], p['stride'], progress=progress)
+    return None
+
+
+def land_paths(p):
+    """The land files a job will write (before it runs)."""
+    if not p['cells']:
+        return []
+    if p['own']:
+        return lodgen.Job(None, p['edid'], p['sw'], p['stride']).paths(p['cells'])
+    return lodgen.Job(None, p['edid'], p['sw'], p['stride'], p['levels']).paths(p['cells'], with_settings=False)
+
+
+def _generate_land(gd, p, out_dir, progress=None, emit=None):
     ground = _ground(gd, p)
     if p['own']:
-        job = lodgen.Job(ground, p['edid'], p['sw'], p['stride'], progress=progress)
-        return job.make(p['cells'])
+        return _land_job(gd, p, progress, ground).make(p['cells'], emit=emit)
     looks, slope = _dirty(gd, p)
 
     def game(path):
@@ -483,15 +867,15 @@ def _generate_land(gd, p, out_dir, progress=None):
             return None
     job = lodgen.Job(ground, p['edid'], p['sw'], p['stride'], p['levels'], game=game, dirty_looks=looks,
                      dirty_slope=slope, progress=progress)
-    return job.make(p['cells'], with_settings=False)
+    return job.make(p['cells'], with_settings=False, emit=emit)
 
 
-def check_and_write(files, out_dir):
-    """Write the files under out_dir: refused (nothing written) if one already there wasn't made by Skyforge; those it
-    made before are backed up first. Returns {'written', 'backup'}."""
+def _check(paths, out_dir):
+    """Refuses (ValueError, nothing written) if a file already at one of the paths wasn't made by Skyforge; backs up
+    those it made. (made list, backup folder or None)."""
     made = _made()
     ours, theirs = [], []
-    for rel in files:
+    for rel in paths:
         path = os.path.join(out_dir, rel)
         if os.path.exists(path):
             (ours if _norm(path) in made else theirs).append(rel)
@@ -505,14 +889,25 @@ def check_and_write(files, out_dir):
             dst = os.path.join(backup, rel)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(os.path.join(out_dir, rel), dst)
+    return made, backup
+
+
+def _write_one(made, out_dir, rel, data):
+    path = os.path.join(out_dir, rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + '.skyforge-tmp'
+    with open(tmp, 'wb') as f:
+        f.write(data)
+    home.replace(tmp, path)
+    made[_norm(path)] = hashlib.sha1(data).hexdigest()
+
+
+def check_and_write(files, out_dir):
+    """Write the files under out_dir: refused (nothing written) if one already there wasn't made by Skyforge; those it
+    made before are backed up first. Returns {'written', 'backup'}."""
+    made, backup = _check(list(files), out_dir)
     for rel, data in files.items():
-        path = os.path.join(out_dir, rel)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + '.skyforge-tmp'
-        with open(tmp, 'wb') as f:
-            f.write(data)
-        home.replace(tmp, path)
-        made[_norm(path)] = hashlib.sha1(data).hexdigest()
+        _write_one(made, out_dir, rel, data)
     _save_made(made)
     return {'written': len(files), 'backup': backup}
 
@@ -526,7 +921,8 @@ def run(srv, body):
         return summary(p)
     if not p['folder']:
         return {'error': p['why']}
-    if not p['cells'] and not (p.get('trees') or {}).get('changes') and not (p.get('objects') or {}).get('changes'):
+    if not p['cells'] and not (p.get('trees') or {}).get('changes') and not (p.get('trees') or {}).get('full') and \
+            not (p.get('objects') or {}).get('changes'):
         return {'error': 'You haven\'t changed any ground, trees or far-off buildings in %s: its distant land is the '
                          'game\'s own.' % p['edid']}
     if not _JOB.acquire(blocking=False):
@@ -537,15 +933,33 @@ def run(srv, body):
 
         def progress(done, total, what):
             PROGRESS.update(done=done, total=total, what=what)
-        files = generate(gd, p, p['folder'], progress)
-        got = check_and_write(files, p['folder'])
+        # (the land streams to disk as it's made: a big world's tiles are hundreds of MB. Everything is checked
+        # first, so a file Skyforge didn't make still stops the whole job before anything is written)
+        files = generate(gd, p, p['folder'], progress, land=False)
+        lands = land_paths(p)
+        made, backup = _check(lands + list(files), p['folder'])
+        count = [0]
+
+        def emit(rel, data):
+            _write_one(made, p['folder'], rel, data)
+            count[0] += 1
+        try:
+            if p['cells']:
+                _generate_land(gd, p, p['folder'], progress, emit)
+            for rel, data in files.items():
+                emit(rel, data)
+        finally:
+            _save_made(made)
+        got = {'written': count[0], 'backup': backup}
+        files = dict.fromkeys(lands + list(files))
     finally:
         PROGRESS.update(busy=False)
         _JOB.release()
     tiles = sum(1 for k in files if k.endswith('.btr'))
     return dict(got, world=p['world'], edid=p['edid'], tiles=tiles, tree_tiles=sum(1 for k in files if k.endswith('.btt')),
                 object_tiles=sum(1 for k in files if k.endswith('.bto')), object_info=p.get('object_info') or {},
-                folder=p['folder'], seconds=round(time.time() - t, 1), own=p['own'])
+                tree_info=p.get('tree_info') or {},
+                folder=p['folder'], seconds=round(time.time() - t, 1), own=p['own'], map=p.get('map'))
 
 
 def made_for(out_dir, edid):

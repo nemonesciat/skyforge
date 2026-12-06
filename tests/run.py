@@ -23,6 +23,7 @@ from test_linux import *    # noqa: E402,F401,F403  (Linux path logic on made-up
 from localize_tests import *    # noqa: E402,F401,F403 (localized plugins and translations)
 from views_tests import *          # noqa: E402,F401,F403  (dialogue views, region objects, previews)
 from land_tests import *           # noqa: E402,F401,F403  (land generation and shaping)
+from dress_tests import *          # noqa: E402,F401,F403  (a whole world dressed: worlddress.py)
 from people_tests import *         # noqa: E402,F401,F403  (hair tint, faces in plain words, animations)
 from face_tests import *           # noqa: E402,F401,F403  (the Face window: preview, sculpt, import kit)
 from oldmod_tests import *         # noqa: E402,F401,F403  (Update an old mod: old plugins, archives, meshes)
@@ -49,6 +50,7 @@ from coed_tests import *          # noqa: E402,F401,F403  (list entries keep the
 from fields_tests import *        # noqa: E402,F401,F403  (the new record fields lay back byte for byte)
 from mesh_reply_tests import *     # noqa: E402,F401,F403  (mesh replies always valid JSON: no NaN in them)
 from decal_tests import *          # noqa: E402,F401,F403  (decals drawn, the Decal brush, saved as the game's)
+from split_tests import *          # noqa: E402,F401,F403  (Split plugin: Core + modules for a FOMOD installer)
 from quietpc import quiet_pc       # noqa: E402  (what's running on this PC faked: MO2, Skyrim, Steam)
 from flow_tests import *           # noqa: E402,F401,F403  (the quest flow: steps to the CK's records, shipped scripts)
 from changes_tests import *        # noqa: E402,F401,F403  (Changes over time)
@@ -58,6 +60,10 @@ from view_tests import *           # noqa: E402,F401,F403  (CK parity: the View 
 from navkeys_tests import *        # noqa: E402,F401,F403  (CK parity: the NavMesh menu and keys)
 from ckreports_tests import *      # noqa: E402,F401,F403  (CK parity: Character and Gameplay reports)
 from treelod_tests import *        # noqa: E402,F401,F403  (distant trees)
+from nifmake_tests import *         # noqa: E402,F401,F403  (meshes written from code: SE statics with convex collision)
+from modelmaker_tests import *      # noqa: E402,F401,F403  (Model Maker: huts, lily pads, posts, platforms made in Skyforge)
+from road_tests import *           # noqa: E402,F401,F403  (roads along a line: the game's road pieces, bedded)
+from slope_tests import *          # noqa: E402,F401,F403  (sloped paths, ramps and switchbacks)
 from objlod_tests import *         # noqa: E402,F401,F403  (far-off objects)
 from picking_tests import *        # noqa: E402,F401,F403  (enable children for the Render Window)
 from palette_tests import *        # noqa: E402,F401,F403  (Object Palette files)
@@ -65,6 +71,11 @@ from agenttools_tests import *     # noqa: E402,F401,F403  (coding agents making
 from bridge_tests import *         # noqa: E402,F401,F403  (Claude Code's bridge to Skyforge)
 from findreplace_tests import *    # noqa: E402,F401,F403  (Find Text's Replace over every text field)
 from agentfix_tests import *       # noqa: E402,F401,F403  (what an agent ran into making a whole mod)
+from worldmap_tests import *       # noqa: E402,F401,F403  (own worlds: world map, map markers, LOD after Save)
+from navjob_tests import *         # noqa: E402,F401,F403  (navmesh for a whole world as a background job)
+from bmfix_tests import *          # noqa: E402,F401,F403  (what building a height-map world turned up: learnt land keys, files held, recovery, far land)
+from routes_tests import *         # noqa: E402,F401,F403  (every address the page asks for has a server route: 1.0.7 shipped half of Open a place)
+from agentdoc_tests import *       # noqa: E402,F401,F403  (the agent tools page lists every tool as the code has it)
 
 GD = None
 
@@ -3281,7 +3292,15 @@ def test_navmesh_replace_game():
                 ot = od['tris'][otri]
                 assert any(ot[6] & (1 << kk) and od['links'][ot[3 + kk]][1:] == [rf, ti] for kk in range(3)), (hex(of), otri)
                 out_links += 1
-    assert out_links > 20, out_links
+    # (its edges toward the game's navmeshes round it joined: by length, as simplified ground has fewer, longer pieces)
+    joined_len = open_len = 0.0
+    for side in range(4):
+        for lo, hi, *_x in navgame.border(d, 5 * 4096.0, -12 * 4096.0, 4096.0, side, lambda t, k: True):
+            joined_len += hi - lo
+        for lo, hi, *_x in navgame.border(d, 5 * 4096.0, -12 * 4096.0, 4096.0, side):
+            open_len += hi - lo
+    print('    Riverwood 5,-12: %d links out, edge %.0f joined, %.0f open' % (out_links, joined_len - open_len, open_len))
+    assert out_links >= 8 and joined_len - open_len >= 0.6 * joined_len, (out_links, joined_len, open_len)
     near = [f for (x, y) in ((4, -12), (6, -12), (5, -13), (5, -11))
             for f, i, r in navgame.cell_navmeshes(g2, g2.grid(0x3C)[(x, y)])]
     overridden = [f for f in near if g2.cell_refs[g2.ref_cell[f]][f][0] == me]
@@ -4942,9 +4961,10 @@ def test_lod_own_world():
     n = nif.Nif(open(p, 'rb').read())
     b = n.block(1)
     assert b['s'] == 4.0 and n.block(3)['textures'][0] == 'Data\\Textures\\Terrain\\SkyforgeLodLand\\SkyforgeLodLand.4.-2.-2.DDS'
-    # the hill in cell 0, 0 (the tile's north-east quarter), flat 512 elsewhere, water at 0
+    # the hill in cell 0, 0 (the tile's north-east quarter), flat 512 elsewhere; the water at 0 lies under all of it,
+    # so no distant water (as the game's tiles: only cells with ground under their water get it)
     top = max(b['verts'][2::3]) * 4
-    assert abs(top - 1412.0) < 1 and n.strings == ['chunk', 'land', 'WATER'], (top, n.strings)
+    assert abs(top - 1412.0) < 1 and n.strings == ['chunk', 'land'], (top, n.strings)
     corner = [b['verts'][3 * k + 2] * 4 for k in range(len(b['verts']) // 3) if b['verts'][3 * k] == 0 and b['verts'][3 * k + 1] == 0]
     assert corner[0] == 512.0 and min(corner) == 512.0 - lodgen.SKIRT[4], corner
     for kind in ('', '_n'):

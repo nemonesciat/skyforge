@@ -1,0 +1,18 @@
+[b]Skyforge 1.0.4[/b]
+
+[b]Fixed[/b]
+[list]
+[*]Black rocks, mountains and trees on Linux and some graphics cards: the game's 4096 textures are now sent to the view at 1024. Still wrong? Right-click it > Texture report > Copy, and send it, or try View > Decode textures in Skyforge.
+[*]Land card rivers and lakes sit where you draw them (they dug pits down to sea level near Whiterun); Depth works; Fit keeps the ground's height.
+[*]Play through an MO2 profile keeps your load order as MO2 has it (distant trees now line up).
+[/list]
+
+[b]New[/b]
+[list]
+[*]Split plugin (File menu): Core.esm plus module plugins for a FOMOD installer.
+[*]View > Render Window turns the 3D view off and on.
+[*]File > Data: a filter and sortable columns.
+[*]Object Window columns resize.
+[*]Land card: a ? with a new step-by-step guide.
+[*]Far land in the Render Window; sloped paths, ramps and switchbacks for roads; Ctrl+drag rubs decals out.
+[/list]

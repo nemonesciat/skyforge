@@ -71,7 +71,7 @@ function decDraw(){
     `<label title="How far apart decals go down while you drag">Spacing</label><input type="number" class="dec-spacing" min="10" max="2000" step="10" value="${DEC.spacing}">` +
     `<label title="Each turned a random amount on the surface">Random turn</label><input type="checkbox" class="dec-spin"${DEC.spin ? ' checked' : ''}></div>` +
     `<div class="dec-acts"><button class="dec-paint${DEC.on ? ' on' : ''}" title="Click or drag in the Render Window to paint the ticked decals (Esc stops). One Undo a stroke.">${icon('brush')} Paint</button></div>` +
-    '<p class="note">Ticked decals are used at random. Click or drag on walls, floors or the ground.</p>';
+    '<p class="note">Ticked decals are used at random. Click or drag on walls, floors or the ground; with Ctrl, rub decals out.</p>';
   const list = decBox.querySelector('.dec-list');
   const rows = decShown();
   list.innerHTML = rows.length ? rows.map(d => `<div class="dec-row${DEC.picked.has(d.key) ? ' on' : ''}" data-k="${esc(d.key)}" title="${esc(d.tex)} · ${d.w} x ${d.h}${d.uses ? ' · placed ' + d.uses + ' times in the game' : ''}">` +
@@ -146,9 +146,30 @@ function decDab(e){
   for (const [geo, mat] of decalParts(t)) g.add(new T.Mesh(geo, mat));
   W.scene.add(g); st.ghosts.push(g);
 }
+// (rubbing out: every decal whose middle is within the brush of the surface under the mouse goes, as one Undo)
+function decRub(e){
+  const h = decHit(e); if (!h) return;
+  const r = Math.max(40, DEC.spacing * DEC.size / 100 * 0.75), p = new T.Vector3();
+  for (const g of W.byKey.values()){
+    const t = g.userData.thing;
+    if (!t || !t.decal || !g.visible || DEC.stroke.gone.has(t.key)) continue;
+    if (g.getWorldPosition(p).distanceTo(h.point) <= r){ DEC.stroke.gone.add(t.key); g.visible = false; DEC.stroke.ghosts.push(g); }
+  }
+}
 async function decEnd(){
   const st = DEC.stroke; DEC.stroke = null;
   if (!st) return;
+  if (st.rub){
+    for (const g of st.ghosts) g.visible = thingVisible(g.userData.thing);
+    if (!st.gone.size) return;
+    try {
+      const keys = [...st.gone];
+      await send('/api/edit', {label: 'Decal brush: ' + keys.length + (keys.length === 1 ? ' decal' : ' decals') + ' rubbed out',
+        changes: keys.map(key => ({key, removed: true}))});
+      await refresh(keys);
+    } catch (e){ fail(e); }
+    return;
+  }
   for (const g of st.ghosts) W.scene.remove(g);
   if (!st.items.length) return;
   try {
@@ -164,13 +185,14 @@ function decOpen(){ openPanel('decals'); if (!DEC.list.length) decLoad().catch(f
   if (!['left', 'right'].some(s => DOCK.layout[s].panels.includes('decals')) && !DOCK.layout.float.decals &&
       !DOCK.layout.closed.includes('decals')) DOCK.layout.closed.push('decals');
   addEventListener('pointerdown', e => {
-    if (!DEC.on || e.button !== 0 || !W.ren || e.target !== W.ren.domElement || e.ctrlKey || e.altKey || e.shiftKey || W.placing) return;
+    if (!DEC.on || e.button !== 0 || !W.ren || e.target !== W.ren.domElement || e.altKey || e.shiftKey || W.placing) return;
     if (!S.openCell){ toast('Open a place first'); return; }
     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-    DEC.stroke = {items: [], ghosts: [], last: null};
-    decDab(e);
+    // (Ctrl: rub out instead, as Scatter's Ctrl takes things away; a tester, 6 Dec 2026)
+    DEC.stroke = {items: [], ghosts: [], last: null, rub: e.ctrlKey || e.metaKey, gone: new Set()};
+    if (DEC.stroke.rub) decRub(e); else decDab(e);
   }, true);
-  addEventListener('pointermove', e => { if (DEC.stroke && e.buttons & 1) decDab(e); }, true);
+  addEventListener('pointermove', e => { if (DEC.stroke && e.buttons & 1) (DEC.stroke.rub ? decRub : decDab)(e); }, true);
   addEventListener('pointerup', e => { if (DEC.stroke){ e.stopPropagation(); decEnd(); } }, true);
   addEventListener('keydown', e => {
     if (typing(e) || document.querySelector('.dlg-back')) return;

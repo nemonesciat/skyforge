@@ -55,9 +55,11 @@ async function chPlugin(){
       r.oncontextmenu = e => {
         e.preventDefault();
         const row = g.rows[+r.dataset.i], E = chEntries(row, null);
-        // (a record, not a cell or world: the CK's File Details › Ignore)
-        if (go.kind === 'record' && g.group !== 'Worldspaces' && !['CELL', 'WRLD', 'DIAL'].includes(g.type))
-          E.push({label: 'Take out of the plugin…', icon: 'trash', danger: true, run: () => chTakeOut(row, d.name)});
+        // (the CK's File Details › Ignore: any record, a cell or a world with everything in it, a topic with its
+        // responses; testers, 6 Dec 2026: topics and cells had no way out of the plugin)
+        if ((go.kind === 'record' || go.kind === 'place' || go.kind === 'world') && go.key)
+          E.push({label: 'Take out of the plugin…', icon: 'trash', danger: true, run: () => chTakeOut(row, d.name,
+            go.kind !== 'record' || ['CELL', 'WRLD', 'DIAL'].includes(g.type) || g.group === 'Worldspaces' || g.group === 'Cells')});
         cmShow(e, E);
       };
       // (a cell: ▸ opens the plugin's own things in it under the row, a tester's ask; each goes to its thing)
@@ -85,15 +87,21 @@ async function chCellThings(row, cell){
   box.querySelectorAll('.chg-r').forEach(el => {
     const r = d.rows[+el.dataset.i];
     el.onclick = () => chEntries(r, null)[0].run();          // (Go to it)
-    el.oncontextmenu = e => { e.preventDefault(); cmShow(e, chEntries(r, null)); };
+    el.oncontextmenu = e => {
+      e.preventDefault();
+      const E = chEntries(r, null);
+      E.push({label: 'Take out of the plugin…', icon: 'trash', danger: true, run: () => chTakeOut(r, S.state && S.state.active || 'the plugin')});
+      cmShow(e, E);
+    };
   });
 }
 // (a row's right-click: a left click keeps Changes in front, as a tester asked; Open the record brings Record forward)
 // Take out of the plugin (CK parity, 3 Dec 2026: File Details › Ignore): the record leaves the saved file, which is
 // written again (the old one kept in backups, so File › Earlier versions brings it back), then the game loads again.
-async function chTakeOut(row, plugin){
+async function chTakeOut(row, plugin, holds){
   if (S.edits && S.edits.dirty) return fail('Save or undo your changes first: the plugin is loaded again afterwards');
-  const go = await ask('Take out of ' + plugin, `${row.label || row.key} leaves ${plugin} (${row.sub}). The file is written again; the old one goes to Skyforge's backups (File › Earlier versions puts it back).`, 'Take it out', 'Cancel');
+  const all = holds ? ' Everything the plugin has in it goes too (things placed or changed there, a topic’s responses).' : '';
+  const go = await ask('Take out of ' + plugin, `${row.label || row.key} leaves ${plugin} (${row.sub}).${all} The file is written again; the old one goes to Skyforge's backups (File › Earlier versions puts it back).`, 'Take it out', 'Cancel');
   if (!go) return;
   const r = await post('/api/plugin/takeout', {keys: [row.go.key]});
   if (r.error) return fail(r.error);

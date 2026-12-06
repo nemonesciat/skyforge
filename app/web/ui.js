@@ -214,6 +214,8 @@ function copyText(text, what){
   const seen = new Set();
   const report = (text) => {
     text = String(text || 'unknown').slice(0, 1500);
+    // (the browser's own notice when a layout change resizes much at once (View › Render Window off): harmless, not ours)
+    if (/ResizeObserver loop/.test(text)) return;
     if (seen.has(text)) return;
     seen.add(text);
     try { fetch('/api/clienterror', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text})}); } catch (e) {}

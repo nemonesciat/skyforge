@@ -155,3 +155,76 @@ def test_decals_land_on_their_face_and_paint_on_meshes():
     dab = d[d.index('function decDab('):d.index('function decDab(') + 200]
     assert 'decHit(e)' in dab and 'hitThing' not in dab
     assert 'visibleGroups()' in d[d.index('function decHit('):d.index('function decDab(')]
+
+
+def test_landing_goes_by_the_mesh():
+    """A tester, 6 Dec 2026: a tent leaned with the ground landed by the bottom of its box, not its mesh. Landing
+    (Drop to what's below, landing after a move, Lean with the ground) measures the drawn points (world.js meshBox).
+    Walked in the page: a bedroll tipped 25 degrees, whose turned box reached 6.1 below its mesh, landed with its lowest
+    point exactly on the floor both ways."""
+    web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'web')
+    w = open(os.path.join(web, 'world.js'), encoding='utf-8').read()
+    assert 'function meshBox(g)' in w
+    drop = w[w.index('function dropDown('):w.index('function dropDown(') + 200]
+    assert 'meshBox(g)' in drop and 'setFromObject' not in drop
+    h = open(os.path.join(web, 'handling.js'), encoding='utf-8').read()
+    land = h[h.index('function landEach('):h.index('function landEach(') + 400]
+    assert 'meshBox(n)' in land
+
+
+def test_data_list_filter_and_sort():
+    """A tester with 645 mods, 6 Dec 2026: "name and other sort filters" in File › Data. The list has a filter (words of
+    a name or mod, or ticked / light / master / active / on / off / cc) and sorts by tick, name and status (again: the
+    other way; a third time: load order), in the list's own column. Walked in the page: 'dawn' 2 of 123, name A-Z, Z-A."""
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'web', 'app.js'),
+               encoding='utf-8').read()
+    d = src[src.index('function drawData()'):src.index('function dataTickMasters(')]
+    for want in ('id="data-filter"', "data-s=\"name\"", "data-s=\"status\"", "data-s=\"tick\"", 'data-listcol', "w === 'ticked'"):
+        assert want in d, want
+
+
+def test_render_window_can_be_turned_off():
+    """A tester, 6 Dec 2026: "how do I close the render window" (the CK can). View › Render Window: off, world.js draws
+    nothing (W.renderOff) and the docks share the width; remembered; the browser's harmless ResizeObserver notice isn't
+    reported as an error. Walked in the page: off, docks 507 + 507; reloaded still off; on again, docks 300 / 320."""
+    web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'web')
+    w = open(os.path.join(web, 'world.js'), encoding='utf-8').read()
+    assert '!W.paused && !W.renderOff' in w
+    r = open(os.path.join(web, 'renderoff.js'), encoding='utf-8').read()
+    assert "label: 'Render Window'" in r and 'skyforge-render-off' in r
+    assert 'renderoff.js' in open(os.path.join(web, 'index.html'), encoding='utf-8').read()
+    assert 'ResizeObserver loop' in open(os.path.join(web, 'ui.js'), encoding='utf-8').read()
+
+
+def test_object_window_columns_resize():
+    """A tester, 6 Dec 2026: "field column resize". Each Object Window column header has a grip at its right edge: drag
+    to resize (remembered in localStorage skyforge-okcols-w), double-click for its own width again; the drag doesn't
+    sort. Walked in the page: Editor ID 200 -> 280 px, still 280 after the list redrew, no sort."""
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'web', 'app.js'),
+               encoding='utf-8').read()
+    d = src[src.index('function okDraw()'):src.index('function okDraw()') + 9000]
+    assert 'col-grip' in d and 'skyforge-okcols-w' in d and 'grip.onclick = e => e.stopPropagation()' in d
+
+
+def test_missing_records_are_said_not_crashed():
+    """A tester, 6 Dec 2026 (1.0.2): opening saved changes in the plugin: a KeyError in record_plain from dialogue_where,
+    a topic whose branch (BNAM) isn't in the loaded plugins. Any record asked for that isn't loaded is a sentence now
+    (ValueError), and Where it sits marks the branch as not loaded instead of reading it."""
+    import edits
+    import server
+    import views
+    g = _game()
+    server.GD, server.ED = g, edits.Edits()
+    try:
+        server.record_plain('Skyrim.esm:FFFFF0')
+        raise AssertionError('a missing record read')
+    except ValueError as e:
+        assert "isn't in the loaded plugins" in str(e), e
+    topic = next(f for f, (i, r) in g.forms.items() if r.tag == 'DIAL' and 'BNAM' in g.fields(f))
+    real = views._val_key
+    views._val_key = lambda p, tag: 'Skyrim.esm:FFFFF0' if tag == 'BNAM' else real(p, tag)
+    try:
+        w = views.dialogue_where(g.key(topic))
+    finally:
+        views._val_key = real
+    assert w['branch'] and w['branch'].get('missing') and w['branch']['key'] == 'Skyrim.esm:FFFFF0', w['branch']

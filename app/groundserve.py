@@ -100,17 +100,19 @@ def heightmap_import(body):
 
 
 def own_world_png(key):
+    import relief
     pl = S.own_world(key)
-    n, px, x0 = pl['size'], outside.PX, -(pl['size'] // 2)
-    heights = [[None] * (n * px) for _ in range(n * px)]
-    water = [[None] * (n * px) for _ in range(n * px)]
-    flat = [float(pl['height'])] * 1089
-    for x in range(x0, x0 + n):
-        for y in range(x0, x0 + n):
-            e = S.ED.land.get('#%s|%d,%d' % (key, x, y))          # (the ground as made or brushed, else level)
-            outside.put_cell(heights, water, e['h'] if e and e.get('h') else flat, (x - x0) * px, (x0 + n - 1 - y) * px,
-                             pl['water'])
-    return outside.relief_png(n * px, n * px, heights, water)
+    px = outside.PX
+    x0, y0, x1, y1 = relief.bounds(pl)
+    nx, ny = x1 - x0 + 1, y1 - y0 + 1
+    heights = [[None] * (nx * px) for _ in range(ny * px)]
+    water = [[None] * (nx * px) for _ in range(ny * px)]
+    for x in range(x0, x1 + 1):
+        for y in range(y0, y1 + 1):
+            e = S.ED.land.get('#%s|%d,%d' % (key, x, y))          # (the ground as made or brushed, else the map's or level)
+            outside.put_cell(heights, water, e['h'] if e and e.get('h') else relief.base_heights(pl, x, y),
+                             (x - x0) * px, (y1 - y) * px, pl['water'])
+    return outside.relief_png(nx * px, ny * px, heights, water)
 
 
 # ---------- the ground: edits to a cell's land ----------

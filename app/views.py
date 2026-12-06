@@ -830,6 +830,11 @@ def dialogue_where(key):
                         'at': rs.index(key) + 1 if t == 'INFO' and key in rs else 0}
         bk = _val_key(p, 'BNAM') or None
         q = _val_key(p, 'QNAM')
+    if bk and not _known(bk, ('DLBR',)):
+        # (a topic whose branch isn't in the load order: a plugin with it not loaded, or deleted; a tester, 6 Dec 2026,
+        # got a KeyError reading it. Said, not read)
+        out['branch'] = {'key': bk, 'edid': '', 'missing': True, 'top': False, 'start': None}
+        bk = None
     if bk:
         bp = _now(bk)
         out['branch'] = {'key': bk, 'edid': _edid(bk), 'top': bool((bp.get('DNAM.flags', {}).get('value') or 0) & 1),

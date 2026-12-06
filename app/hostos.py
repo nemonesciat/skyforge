@@ -321,6 +321,41 @@ def _windows_processes():
         return None
 
 
+def pid_alive(pid):
+    """Is the process with this number still running? (Windows: opened and asked for its exit code; never signalled:
+    os.kill there would stop it.)"""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if windows():
+        try:
+            import ctypes
+            k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+            k32.OpenProcess.restype = ctypes.c_void_p
+            h = k32.OpenProcess(0x1000, False, pid)        # (PROCESS_QUERY_LIMITED_INFORMATION)
+            if not h:
+                return ctypes.get_last_error() == 5        # (access denied: it's there, someone else's)
+            try:
+                code = ctypes.c_ulong()
+                return bool(k32.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code))) and code.value == 259
+            finally:
+                k32.CloseHandle(ctypes.c_void_p(h))
+        except Exception:
+            return False
+    if os.path.isdir(_join(PROC, str(pid))):
+        return True
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
 def running(exe):
     """Is a program of this name running? Windows: Windows' own list of processes (tasklist only if that fails, its
     output read as bytes whatever its code page: reading it as text could crash on a non-English Windows' letters);

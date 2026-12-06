@@ -143,6 +143,107 @@ def parts(data):
     return out
 
 
+# ---------- far-off models made from a static's own mesh ----------
+# (6 Dec 2026, a height-map world: 360,000 placed rocks, cliffs, roots and logs, none with an MNAM, and none to borrow: the
+# game's own rocks and cliffs they were copied from (RockL01Wet, RockCliff07 and its 25 others, CoastDriftWood01...)
+# have none either (979 of the game's statics have one: buildings, walls, mountains). The game's LOD models are made by
+# hand, 4 to 100 triangles (NorTmpExtPlatWall02_LOD: 4); these are the model itself drawn coarser: its points gathered
+# on a grid AUTO_GRID cells across its longest side (fewer at the farther levels), each gathering one point, triangles
+# that fold to nothing dropped. They keep the model's own textures (a tile may use any: objlod's groups).)
+AUTO = 'auto:'
+AUTO_GRID = {4: 8, 8: 5, 16: 3}
+AUTO_MIN = 400.0            # (game units: what's smaller, as placed (bounds x scale), gets no far-off model)
+AUTO_DESC = 0x1b00000650407
+
+
+def auto_path(level, model):
+    """The name a made far-off model goes by in a tile's list (make_tile makes it from the model when it meets it)."""
+    return '%s%d:%s' % (AUTO, level, model)
+
+
+def auto_parts(data, level):
+    """A model's far-off parts for a level, made from its own solid shapes (cut-outs and effects left out, as the
+    game's tiles have none): [part] as parts() gives them, or []."""
+    import nif
+    try:
+        shapes = nif.mesh_from_nif(data)
+    except Exception:
+        return []
+    solid = [s for s in shapes if not s.get('alpha') and s.get('tex') and s.get('p') and s.get('i')]
+    if not solid:
+        return []
+    lo = [min(min(s['p'][a::3]) for s in solid) for a in range(3)]
+    hi = [max(max(s['p'][a::3]) for s in solid) for a in range(3)]
+    g = max(hi[a] - lo[a] for a in range(3)) / float(AUTO_GRID.get(level, 3)) or 1.0
+    out = []
+    for s in solid:
+        p, uv, idx = s['p'], s.get('uv') or [], s['i']
+        nv = len(p) // 3
+        if len(uv) < 2 * nv:
+            uv = [0.0] * (2 * nv)
+        cl, acc, to = {}, [], []
+        for k in range(nv):
+            x, y, z = p[3 * k], p[3 * k + 1], p[3 * k + 2]
+            key = (int(math.floor((x - lo[0]) / g)), int(math.floor((y - lo[1]) / g)), int(math.floor((z - lo[2]) / g)))
+            j = cl.get(key)
+            if j is None:
+                j = cl[key] = len(acc)
+                acc.append([0.0, 0.0, 0.0, 0, uv[2 * k], uv[2 * k + 1]])
+            a = acc[j]
+            a[0] += x
+            a[1] += y
+            a[2] += z
+            a[3] += 1
+            to.append(j)
+        tris, seen = [], set()
+        for t in range(0, len(idx) - 2, 3):
+            if max(idx[t], idx[t + 1], idx[t + 2]) >= nv:
+                continue
+            a, b, c = to[idx[t]], to[idx[t + 1]], to[idx[t + 2]]
+            if a == b or b == c or a == c:
+                continue
+            key = (a, b, c) if a < b and a < c else (b, c, a) if b < c else (c, a, b)
+            if key in seen:
+                continue
+            seen.add(key)
+            tris += [a, b, c]
+        if not tris:
+            continue
+        used = sorted(set(tris))
+        re = {j: n for n, j in enumerate(used)}
+        tris = [re[j] for j in tris]
+        pts = [(acc[j][0] / acc[j][3], acc[j][1] / acc[j][3], acc[j][2] / acc[j][3]) for j in used]
+        nrm = [[0.0, 0.0, 0.0] for _ in used]
+        for t in range(0, len(tris), 3):
+            A, B, C = pts[tris[t]], pts[tris[t + 1]], pts[tris[t + 2]]
+            e1 = (B[0] - A[0], B[1] - A[1], B[2] - A[2])
+            e2 = (C[0] - A[0], C[1] - A[1], C[2] - A[2])
+            fn = (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
+            for v in tris[t:t + 3]:
+                for m in range(3):
+                    nrm[v][m] += fn[m]
+        vd = bytearray()
+        for n, j in enumerate(used):
+            nn = nrm[n]
+            ln = math.sqrt(nn[0] ** 2 + nn[1] ** 2 + nn[2] ** 2) or 1.0
+            nn = (nn[0] / ln, nn[1] / ln, nn[2] / ln) if ln > 1e-9 else (0.0, 0.0, 1.0)
+            ref = (1.0, 0.0, 0.0) if abs(nn[0]) < 0.9 else (0.0, 1.0, 0.0)
+            tg = (ref[1] * nn[2] - ref[2] * nn[1], ref[2] * nn[0] - ref[0] * nn[2], ref[0] * nn[1] - ref[1] * nn[0])
+            lt = math.sqrt(sum(v * v for v in tg)) or 1.0
+            tg = (tg[0] / lt, tg[1] / lt, tg[2] / lt)
+            bi = (nn[1] * tg[2] - nn[2] * tg[1], nn[2] * tg[0] - nn[0] * tg[2], nn[0] * tg[1] - nn[1] * tg[0])
+            u, v = acc[j][4], acc[j][5]
+            vd += struct.pack('<4f', pts[n][0], pts[n][1], pts[n][2], bi[0])
+            vd += struct.pack('<2e', *(max(-60000.0, min(60000.0, w)) if math.isfinite(w) else 0.0 for w in (u, v)))
+            vd += bytes((_byte(nn[0]), _byte(nn[1]), _byte(nn[2]), _byte(bi[1]),
+                         _byte(tg[0]), _byte(tg[1]), _byte(tg[2]), _byte(bi[2])))
+        tex = s['tex']
+        normal = tex[:-4] + '_n.dds' if tex.lower().endswith('.dds') else ''
+        out.append({'desc': AUTO_DESC, 'textures': (tex, normal), 'vdata': bytes(vd), 'n': len(used), 'tris': tris,
+                    'R': I3, 't': (0.0, 0.0, 0.0), 's': 1.0, 'alpha': False, 'clamp': 3})
+    return out
+
+
 def _unit(b):
     return b / 127.5 - 1.0
 
@@ -292,26 +393,26 @@ def add(nif, level, tile, pieces):
     ox, oy = tx * CELL, ty * CELL
     groups = {}
     for pc in pieces:
-        groups.setdefault((pc[0]['textures'], pc[0]['desc']), []).append(pc)
+        groups.setdefault((pc[0]['textures'], pc[0]['desc'], pc[0].get('clamp', -1)), []).append(pc)
     root = nif.blocks[nif.roots[0]]
-    for (tex, desc), items in sorted(groups.items(), key=lambda kv: kv[0]):
+    for (tex, desc, clamp), items in sorted(groups.items(), key=lambda kv: kv[0]):
         if level == 4:
             items.sort(key=lambda pc: (pc[4][0] - tx) * 4 + (pc[4][1] - ty))
         chunk = []
         count = 0
         for pc in items:
             if chunk and count + len(pc[1]) > MAX_VERTS:
-                _group(nif, root, level, (ox, oy), tex, desc, chunk, tile)
+                _group(nif, root, level, (ox, oy), tex, desc, chunk, tile, clamp)
                 chunk, count = [], 0
             if len(pc[1]) > MAX_VERTS:
                 continue
             chunk.append(pc)
             count += len(pc[1])
         if chunk:
-            _group(nif, root, level, (ox, oy), tex, desc, chunk, tile)
+            _group(nif, root, level, (ox, oy), tex, desc, chunk, tile, clamp)
 
 
-def _group(nif, root, level, origin, tex, desc, items, tile):
+def _group(nif, root, level, origin, tex, desc, items, tile, clamp=-1):
     stride = nifwrite.stride(desc)
     s = float(level)
     vdata = bytearray()
@@ -343,7 +444,8 @@ def _group(nif, root, level, origin, tex, desc, items, tile):
     for k in range(nverts):
         x, y, z = struct.unpack_from('<3f', vdata, k * stride)
         rad = max(rad, (x - lc[0]) ** 2 + (y - lc[1]) ** 2 + (z - lc[2]) ** 2)
-    flags2, clamp = LOOK[desc]
+    flags2, look_clamp = LOOK[desc]
+    clamp = look_clamp if clamp < 0 else clamp      # (a made far-off model's textures repeat: the model's own)
     n0 = len(nif.blocks)
     I9 = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
     node = {'name': None, 'extra': [], 'controller': -1, 'flags': 14, 't': [0.0, 0.0, 0.0], 'R': list(I9), 's': 1.0,
@@ -363,17 +465,24 @@ def _group(nif, root, level, origin, tex, desc, items, tile):
     root.f['children'].append(n0)
 
 
-def make_tile(game, level, tile, old, new, read_model, euler):
+def make_tile(game, level, tile, old, new, read_model, euler, cache=None):
     """A tile's bytes: game = the game's tile (bytes or None); old / new = [(model path, pos, rot, scale)] of the
     objects to take out / put in at this level; read_model(path) -> bytes or None. (bytes or None when nothing's
-    left, {'taken', 'added', 'alpha', 'missing'})."""
+    left, {'taken', 'added', 'alpha', 'missing'}). cache: {model: parts} kept from tile to tile by the caller.
+    A model named by auto_path is made from the model itself (auto_parts)."""
     nif = nifwrite.read(game) if game else empty_tile()
-    cache = {}
+    cache = {} if cache is None else cache
 
     def model(m):
         if m not in cache:
-            b = read_model(mesh_path(m))
-            cache[m] = parts(b) if b else None
+            if m.startswith(AUTO):
+                lv, full = m[len(AUTO):].split(':', 1)
+                b = read_model(mesh_path(full))
+                # (nothing left at a far level (a thin snag folds away on a coarse grid) isn't a missing model)
+                cache[m] = auto_parts(b, int(lv)) if b else None
+            else:
+                b = read_model(mesh_path(m))
+                cache[m] = parts(b) if b else None
         return cache[m]
     gone = set()
     missing = alpha = 0

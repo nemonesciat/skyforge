@@ -21,6 +21,12 @@ function shadowsFollow(){
     // (Sky and time and others set the sun as a short direction from the origin: that is read as its direction)
     if (W.sun.position.length() < 10 || !SHD.dir) SHD.dir = W.sun.position.clone().sub(W.sun.position.length() < 10 ? new T.Vector3() : W.sun.target.position).normalize();
     const d = SHD.dir;
+    // the shadow's square steps a whole map texel at a time (6000 / 2048 across): following the camera smoothly made
+    // every shadow edge shimmer as you moved (a tester's "flickering")
+    const up = Math.abs(d.z) > 0.99 ? new T.Vector3(0, 1, 0) : new T.Vector3(0, 0, 1);
+    const a = new T.Vector3().crossVectors(up, d).normalize(), b = new T.Vector3().crossVectors(d, a);
+    const tx = 6000 / 2048, pa = Math.round(ahead.dot(a) / tx) * tx, pb = Math.round(ahead.dot(b) / tx) * tx, pd = ahead.dot(d);
+    ahead.copy(a).multiplyScalar(pa).addScaledVector(b, pb).addScaledVector(d, pd);
     W.sun.target.position.copy(ahead);
     W.sun.position.copy(ahead).addScaledVector(d, 8000);
     W.sun.updateMatrixWorld(true); W.sun.target.updateMatrixWorld(true);   // (the scene doesn't do it for the sun by itself)
@@ -38,7 +44,7 @@ function shadowsSet(on){
     W.sun.castShadow = on && !!W.outdoors;
     W.sun.shadow.mapSize.set(2048, 2048);
     const c = W.sun.shadow.camera; c.left = c.bottom = -3000; c.right = c.top = 3000; c.near = 100; c.far = 20000; c.updateProjectionMatrix();
-    W.sun.shadow.bias = -0.0005;
+    W.sun.shadow.bias = -0.0005; W.sun.shadow.normalBias = 3;   // (normalBias: ground and walls shading themselves in stripes)
     if (!W.sun.target.parent) W.scene.add(W.sun.target);
   }
   if (!on){
@@ -53,7 +59,15 @@ function shadowsSet(on){
   // (materials are built again for the change)
   W.scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
   clearInterval(SHD.timer);
-  if (on){ shadowsFlag(); shadowsFollow(); SHD.timer = setInterval(() => { shadowsFlag(); shadowsFollow(); }, 300); }
+  if (on){ shadowsFlag(); shadowsFollow(); SHD.timer = setInterval(shadowsFlag, 300); }
+  // the sun is laid right before every frame: assignLights (every 300 ms) and the sky put it back to a short direction
+  // from the origin while its target stayed by the camera, so for a few frames in each 300 ms the shadows fell from the
+  // wrong side (the owner and a tester: flickering)
+  if (!W.ren._shdWrapped){
+    const _render = W.ren.render.bind(W.ren);
+    W.ren.render = function(scene, cam){ if (SHD.on && scene === W.scene) shadowsFollow(); return _render(scene, cam); };
+    W.ren._shdWrapped = true;
+  }
 }
 (() => {
   const view = (MENUS.find(m => m[0] === 'View') || [])[1];

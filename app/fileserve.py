@@ -231,6 +231,14 @@ def changes_list():
                                                          ' + %d separate' % len(e['extra']) if e.get('extra') else '',
                                                          ", replaces the game's" if e.get('replace') else ''),
                         'go': {'kind': 'place', 'key': k[1:]}})
+    for k in sorted(S.ED.meta):
+        if k.startswith('$nav|') and S.ED.meta[k]:      # (a world navmesh job: its store, one row; Undo takes it all)
+            import navjob
+            st = navjob.store(S.ED.meta[k]['file'])
+            add('Navmesh', {'key': k, 'label': S._cell_label(k[5:]) or k[5:],
+                            'sub': 'world navmesh: %d cells, %d triangles' % (
+                                len(st.done()), sum(c.get('tris', 0) for c in list(st.index['cells'].values()) if c.get('s') == 'done')),
+                            'go': {'kind': 'place', 'key': k[5:]}})
     for k in sorted(S.ED.meta.get('$flow') or {}):
         world_file, xy = k.split('|')
         add('Water flow', {'key': '$flow|' + k, 'label': 'Cell %s' % xy.replace(',', ', '),
@@ -534,3 +542,61 @@ def plugin_take_out(body):
             S.STATE['loading'] = True
             threading.Thread(target=S.load, args=(loaded, S.ACTIVE), daemon=True).start()
     return {'removed': [S.GD.key(f) for f in got['removed']], 'backup': got['backup']}
+
+
+# ---------- Split plugin (File menu): Core + modules for a FOMOD installer ----------
+
+def plugin_split(body):
+    """POST /api/plugin/split {modules: {name: [keys of cells, worlds, topics, records]}, show}: the saved active plugin
+    written as '<stem> - Core.esm' and '<stem> - <module>.esp' in releases/<stem>/split <date time>/ (Skyforge's own
+    folder, never Data; the plugin itself untouched). Refused with unsaved changes (Save first: the file is what's
+    split). {files, moved (records of a module that moved to Core: another module or Core uses them), folder}."""
+    import time
+    import splitplugin
+    if S.ED:
+        raise ValueError('There are unsaved changes: Save first, then split (the saved file is what gets split).')
+    if not S.ACTIVE or S.ACTIVE.lower() not in S.GD.names:
+        raise ValueError('The active plugin isn\'t saved yet: there is no file to split.')
+    i = S.GD.names.index(S.ACTIVE.lower())
+    path = S.plugin_path(S.ACTIVE)
+    masters = [m.lower() for m in (S.GD.plugins[i].header.get('masters') or [])]
+    own = len(masters)
+
+    def local(key):
+        name, obj = key.rsplit(':', 1)
+        name = name.lower()
+        top = own if name == S.ACTIVE.lower() else masters.index(name) if name in masters else None
+        if top is None:
+            raise ValueError('%s isn\'t in %s or its masters.' % (key, S.ACTIVE))
+        return (top << 24) | int(obj, 16)
+    picks = {}
+    for mod, keys in (body.get('modules') or {}).items():
+        mod = (mod or '').strip()
+        if not mod or mod.lower() == 'core':
+            continue
+        picks[mod] = [local(k) for k in keys or []]
+    stem = os.path.splitext(S.ACTIVE)[0]
+    folder = os.path.join(home.HOME, 'releases', stem, 'split ' + time.strftime('%Y-%m-%d %H%M%S'))
+    try:
+        got = splitplugin.split(path, picks, folder)
+    except splitplugin.CantSplit as e:
+        raise ValueError(str(e))
+    got['folder'] = folder
+    for f in got['files']:
+        f.pop('path', None)
+    if body.get('show') and os.name == 'nt':
+        subprocess.Popen(['explorer', os.path.normpath(folder)])
+    return got
+
+
+def split_show(body):
+    """The last split's folder in File Explorer."""
+    folder = body.get('folder') or ''
+    root = os.path.normcase(os.path.join(home.HOME, 'releases'))
+    if not os.path.normcase(os.path.abspath(folder)).startswith(root) or not os.path.isdir(folder):
+        raise ValueError('That folder isn\'t there.')
+    if os.name == 'nt':
+        subprocess.Popen(['explorer', os.path.normpath(folder)])
+    else:
+        hostos.detached(['xdg-open', folder])
+    return {'shown': folder}

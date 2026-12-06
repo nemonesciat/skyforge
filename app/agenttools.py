@@ -225,11 +225,12 @@ def _http(method, route, query=None, body=None, timeout=900):
 # (a route that has a tool of its own: the tool knows the arguments; run 5 went round /api/room and /api/furnish for 20
 # steps, 5 Dec 2026, with furnish_room right there)
 ROUTE_TOOLS = {'/api/furnish': 'furnish_room', '/api/house': 'build_house', '/api/house/plan': 'build_house',
-               '/api/dungeon': 'build_dungeon', '/api/dungeon/plan': 'build_dungeon', '/api/doors/pair': 'door_outside', '/api/exterior': 'build_outside',
+               '/api/dungeon': 'build_dungeon', '/api/dungeon/plan': 'build_dungeon', '/api/doors/pair': 'door_outside', '/api/exterior': 'build_outside', '/api/layout': 'copy_layout', '/api/world/heightmap': 'new_world_from_heightmap',
+               '/api/navmesh/world': 'navmesh_world', '/api/navmesh/world/stop': 'navmesh_world',
                '/api/doors/link': 'link_doors', '/api/place': 'place_objects', '/api/edit': 'move_objects',
                '/api/newplace': 'new_interior', '/api/navmesh/generate': 'generate_navmesh', '/api/record/edit': 'edit_record',
-               '/api/flow': 'set_quest_flow', '/api/voice': 'voice_line', '/api/model/import': 'import_model',
-               '/api/refprops': 'set_thing_properties', '/api/vmad': 'set_attached_scripts'}
+               '/api/flow': 'set_quest_flow', '/api/voice': 'voice_line', '/api/model/import': 'import_model', '/api/modelmaker/make': 'make_model', '/api/modelmaker/preview': 'make_model',
+               '/api/refprops': 'set_thing_properties', '/api/vmad': 'set_attached_scripts', '/api/mapmarker': 'place_map_marker'}
 
 
 def _route_fields(agent, route):
@@ -824,6 +825,36 @@ def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_ma
     return got
 
 
+def x_make_model(agent, kind=None, params=None, textures=None, name=None, record=True, try_only=False, parts=None,
+                 dirt=None, sculpt=None, uv=None):
+    """(see TOOLS)"""
+    import modelkinds
+    import modelserve
+    srv = agent.srv
+    if not kind and not parts:
+        return {'kinds': [{'kind': k['id'], 'for': k['for'],
+                           'params': {p['id']: '%s (%s to %s%s)' % (p['value'], p['min'], p['max'], ', ' + p['unit'] if p['unit'] else '')
+                                      for p in k['params']},
+                           'textures': {t['id']: t['value'] for t in k['textures']}} for k in modelkinds.kinds()],
+                'brushes': list(modelkinds.BRUSHES),
+                'use': 'Call again with kind, params (only the ones to change), name; or parts for several together.'}
+    recipe = {'parts': parts or [{'kind': kind, 'params': params, 'textures': textures, 'uv': uv}],
+              'dirt': dirt or {}, 'steps': sculpt or []}
+    with srv._lock:
+        if try_only:
+            got = modelserve.preview(recipe)
+            return {k: got[k] for k in ('tris', 'parts', 'solids', 'bytes', 'bounds', 'boxes', 'check', 'missing', 'recipe')}
+        if not name:
+            raise ValueError('Give name (letters and digits, e.g. MarshHut01): the mesh is meshes\\<plugin>\\<name>.nif.')
+        got = modelserve.make(dict(recipe, name=name, record=record))
+        srv.keep_recovery()
+    got.pop('edits', None)
+    got['use'] = ('Place it with place_objects (base %s); made again under the same name, the mesh is replaced and '
+                  'what is placed shows the new one.' % got['key'] if got.get('key') else
+                  'Set it as a record\'s model: edit_record {key, set: {"MODL": "%s"}}.' % got['model'])
+    return got
+
+
 def x_import_sound(agent, file, edid=None, kind='sound', loop=False, marker=False):
     srv = agent.srv
     data = _read(file, 'file')
@@ -1365,6 +1396,31 @@ def x_build_outside(agent, interior, place, x, y, facing=180, door=None, like=No
     return got
 
 
+def x_copy_layout(agent, x, y, world=None, place=None, from_place=None, from_world=None, from_x=None, from_y=None,
+                  r=None, turn=0, swap=None, swap_only=False, keep_types=None, skip=None, ground='copy', level=None,
+                  clear=True, preview=False, near=None, match_water=True):
+    """A game place's layout (a town, a temple, a fort) copied to x, y: pieces swapped for twins, the ground shaped as
+    the game's there, load doors locked. One Undo (layoutserve)."""
+    import layoutserve
+    srv = agent.srv
+    body = {'from': from_place, 'from_world': from_world, 'from_x': from_x, 'from_y': from_y, 'r': r, 'swap': swap,
+            'swap_only': swap_only, 'keep_types': keep_types, 'skip': skip}
+    body = {k: v for k, v in body.items() if v is not None}
+    if preview:
+        with srv._lock:
+            got = layoutserve._summary(layoutserve._plan(body))
+        return got
+    body.update(x=x, y=y, turn=turn, ground=ground, clear=clear, world=world, place=place, near=near,
+                match_water=match_water)
+    if level is not None:
+        body['level'] = level
+    got = layoutserve.copy(body)
+    got.pop('edits', None)
+    agent.shown = list(got.get('keys') or [])[:60]
+    got['keys'] = len(got.get('keys') or [])
+    return got
+
+
 def x_plan_picture(agent, place=None, x=None, y=None, radius=None, size=480, below=None):
     """A plan of a place from above as a picture (an agent that can see images looks at what it built; the file is
     kept for the user too)."""
@@ -1448,6 +1504,64 @@ def x_check_placed(agent, place=None, x=None, y=None, radius=None):
     return out
 
 
+def x_new_world_from_heightmap(agent, file, name, px_per_cell=32, crop=None, turn=0, sea=0, vscale=1, sea_z=0,
+                               edid=None, like=None, ltex=None, preview=False, curve=None, detail=None, seed=0,
+                               paint=None, swap=None):
+    """A whole landmass as a worldspace of the plugin's own, from a greyscale height picture."""
+    import reliefserve
+    got = reliefserve.heightmap_world({'file': file, 'name': name, 'px_per_cell': px_per_cell, 'crop': crop,
+                                       'turn': turn, 'sea': sea, 'vscale': vscale, 'sea_z': sea_z, 'edid': edid,
+                                       'like': like, 'ltex': ltex, 'preview': preview, 'curve': curve,
+                                       'detail': detail, 'seed': seed, 'paint': paint, 'swap': swap})
+    got.pop('edits', None)
+    if got.get('key'):
+        agent.cell = got['middle_cell']
+        got['next'] = ('plan_picture {place: "%s", radius: 20000} to see it; world_checklist {world: "%s"} for what '
+                       'it still needs.' % (got['middle_cell'], got['key']))
+    return got
+
+
+def x_navmesh_world(agent, world, action='status', rect=None, workers=1, wait=0):
+    """Navmesh for a whole world of the plugin's own, as a background job (navjob.py)."""
+    import navjob
+    if action == 'start':
+        got = navjob.start({'world': world, 'rect': rect, 'workers': workers})
+    elif action == 'stop':
+        got = navjob.stop_job({'world': world})
+    elif action == 'status':
+        got = navjob.status({'world': world})
+    else:
+        raise ValueError('action: start, status or stop.')
+    if wait and got.get('state') in ('running', 'stopping'):
+        got = navjob.wait(min(float(wait), 600.0))
+        if got.get('world') != world:
+            got = navjob.status({'world': world})
+    got = {k: v for k, v in got.items() if k not in ('started',)}
+    if got.get('state') == 'running':
+        got['next'] = 'navmesh_world {world, action: "status"} now and then (it keeps going on its own; "stop" stops it).'
+    return got
+
+
+def x_world_checklist(agent, world):
+    import reliefserve
+    return reliefserve.checklist({'world': world})
+
+
+def x_dress_world(agent, world, bands, keep_out=None, seed=0, preview=False, sample=None):
+    """A whole height map world dressed with trees, plants and rocks by bands of height (worlddressserve): the preview
+    at once, the dressing as a job waited for here (minutes for a large world)."""
+    import worlddressserve
+    body = {'world': world, 'bands': bands, 'keep_out': keep_out, 'seed': seed, 'preview': preview, 'sample': sample}
+    got = worlddressserve.dress_world(body)
+    if preview:
+        return got
+    got = worlddressserve.wait()
+    got.pop('edits', None)
+    got['next'] = ('plan_picture {place: a cell of the world, radius: 6000} to look; check_placed for floating '
+                   'things; generate_navmesh after, so people walk round the trees.')
+    return got
+
+
 def x_flatten_ground(agent, x, y, r, level=None, edge=0.4, world=None):
     """The ground made level round a point outside (a yard, a house's footing, a terrace), the rim blended back into
     the ground round it; things standing on the ground there go up and down with it. One Undo."""
@@ -1527,6 +1641,100 @@ def x_flatten_ground(agent, x, y, r, level=None, edge=0.4, world=None):
     return out
 
 
+def _slope(agent, fn, body, preview):
+    srv = agent.srv
+    with srv._lock:
+        body['world'] = _world_of(agent, body.get('world'))
+        got = fn({k: v for k, v in body.items() if v is not None})
+        if not preview:
+            srv.keep_recovery()
+    plan = got.pop('plan', None)
+    keys = got.pop('keys', None) or []
+    got.pop('edits', None)
+    got.pop('changed_cells', None)
+    if preview:
+        got['rock'] = (plan or [])[:20]
+    else:
+        agent.shown = keys[:60]
+        got['rock_placed'] = len(keys)
+    return got
+
+
+def x_shape_path(agent, points, world=None, width=None, grade=None, from_z=None, to_z=None, walls=True, wall=None,
+                 preview=False):
+    """The ground cut and banked into a bench along a line (slopeserve.shape): one Undo."""
+    import slopeserve
+    return _slope(agent, slopeserve.shape, {'world': world, 'points': points, 'width': width, 'grade': grade,
+                                            'from_z': from_z, 'to_z': to_z, 'walls': walls, 'wall': wall,
+                                            'preview': bool(preview)}, preview)
+
+
+def x_ramp_ground(agent, start, end, world=None, width=None, walls=False, preview=False):
+    """The Ground card's Ramp: an even slope between two points (slopeserve.ramp): one Undo."""
+    import slopeserve
+    return _slope(agent, slopeserve.ramp, {'world': world, 'from': start, 'to': end, 'width': width, 'walls': walls,
+                                           'preview': bool(preview)}, preview)
+
+
+def x_place_map_marker(agent, name, x, y, z=None, type=None, visible=False, travel=False, world=None):
+    """A map marker outside (worldmapserve.map_marker): on the ground at x, y unless z is given."""
+    srv = agent.srv
+    if z is None:
+        got = x_ground_at(agent, [[x, y]], world)
+        world = got['world']
+        pt = got['points'][0]
+        z = pt['ground'] if pt['ground'] is not None else 0.0
+        if pt.get('water') is not None and pt['water'] > z:
+            z = pt['water']
+    with srv._lock:
+        world = _world_of(agent, world)
+        got = srv.worldmapserve.map_marker({'world': world, 'p': [float(x), float(y), float(z)], 'name': name,
+                                            'type': type, 'visible': visible, 'travel': travel})
+        srv.keep_recovery()
+    agent.shown = [got['key']]
+    got = dict(got)
+    got.pop('edits', None)
+    return got
+
+
+def x_lay_road(agent, points, world=None, kind='road', look='auto', follow=True, max_grade=None, wade=None, width=None,
+               clear=True, preview=False, switchbacks=True, turn_radius=None, walls=None, wall=None):
+    """The game's road pieces along a line, bedded in the ground (roadserve.lay): one Undo."""
+    import roadserve
+    srv = agent.srv
+    with srv._lock:
+        world = _world_of(agent, world)
+        body = {'world': world, 'points': points, 'kind': kind, 'look': look, 'follow': follow, 'clear': clear,
+                'preview': bool(preview), 'max_grade': max_grade, 'wade': wade, 'width': width,
+                'switchbacks': switchbacks, 'turn_radius': turn_radius, 'walls': walls, 'wall': wall}
+        got = roadserve.lay({k: v for k, v in body.items() if v is not None})
+        if not preview:
+            srv.keep_recovery()
+    plan = got.pop('plan', None)
+    keys = got.pop('keys', None) or []
+    got.pop('edits', None)
+    if preview:
+        got['plan'] = (plan or [])[:30]
+        if plan and len(plan) > 30:
+            got['plan_more'] = len(plan) - 30
+    else:
+        agent.shown = keys[:60]
+        got['placed'] = len(keys)
+        got['first_keys'] = keys[:6]
+    notes = []
+    if got.get('in_the_way_count'):
+        notes.append('in_the_way stands on the road (rocks, walls, buildings): move it, or undo_last_change and give '
+                     'points that go round it.')
+    if got.get('crosses_road_pieces'):
+        notes.append('It crosses road pieces already there: a crossing is fine; a road laid over itself is not.')
+    if got.get('wet'):
+        notes.append('Boardwalks cross the water at wet (x0, y0, x1, y1, deepest).')
+    if not preview:
+        notes.append('Look at it with plan_picture; people walk it once the cells have a navmesh (generate_navmesh).')
+    got['note'] = ' '.join(notes)
+    return got
+
+
 def x_check_plugin(agent):
     out = {'health': _http('GET', '/api/health').get('findings')}
     try:
@@ -1576,6 +1784,22 @@ TOOLS = [
      'shapes skyforge_api_routes describes). Changes are the user\'s unsaved edits, one Undo each, marked as yours. '
      'Saving, starting the game, the user\'s settings and files outside the plugin are refused.',
      {'route': S, 'method': S, 'query': O, 'body': O}, ['route']),
+    ('make_model', 'Make a model', WRITE,
+     'A new model made in Skyforge (Tools > Model Maker): a kind and its numbers, written as a Skyrim SE mesh with '
+     'collision, checked, kept with the plugin (Save copies it beside it), and a Static record using it (record: false '
+     'for the mesh only). Kinds: round_hut (a round thatched hut with a framed doorway), lily_pads (floating pads and '
+     'flowers, set on the water surface), post (a wooden post or pole), platform (a plank deck on posts: jetty, '
+     'porch, walkway; rise makes it a ramp), longhouse (a long reed house, a door in one end or both), stall (a market '
+     'stall: awning and counter, facing -y), drying_rack (poles with fish and a net hung on them). Without kind: the numbers of each kind, ranges and texture slots. params: only the numbers to '
+     'change (held to their ranges); textures {slot: a texture path the game or plugin has}; seed: another of the same. '
+     'uv {slot: k}: that texture drawn k times bigger. parts: several kinds in one model instead of kind '
+     '([{kind, params, textures, uv, at: [x, y, z], rz: degrees, scale}]: a hut on a platform, posts round it). dirt '
+     '{height, strength 0-1}: its foot shaded with dirt and damp up to height. sculpt: steps done on the finished shape '
+     '([{brush: push|pull|smooth|noise|droop|flatten, points: [[x, y, z]...], radius, strength} or {brush: grab, points: '
+     '[[x, y, z]], radius, move: [dx, dy, dz]}]). try_only: the counts, size, each part\'s box and check without keeping '
+     'anything. name: letters and digits (MarshHut01).',
+     {'kind': S, 'params': O, 'textures': O, 'name': S, 'record': {'type': 'boolean'}, 'try_only': {'type': 'boolean'},
+      'parts': {'type': 'array', 'items': O}, 'dirt': O, 'sculpt': {'type': 'array', 'items': O}, 'uv': O}, []),
     ('import_model', 'Import a model', WRITE,
      'A model of your own for the plugin: nif = a .nif on this PC (Skyrim SE), textures = the .dds/.png files it uses '
      '(found by file name); or game_model = a mesh the game has (meshes\\...) copied, with retexture_map {texture path in '
@@ -1700,6 +1924,20 @@ TOOLS = [
      'built and how wide it is.',
      {'interior': S, 'place': S, 'x': N, 'y': N, 'facing': N, 'door': S, 'like': S, 'flatten': B, 'clear': B},
      ['interior', 'place', 'x', 'y']),
+    ('copy_layout', 'Copy a game place\'s layout', WRITE,
+     'A whole game place laid out again in your world, the way Bethesda placed it: a town, a temple, a fort (from_place: '
+     'a location\'s editor ID such as MorthalLocation, RagnvaldLocation; or from_x, from_y, r in from_world, default '
+     'Tamriel). Its placed pieces go with their middle at x, y (world: the world to build in, or place: an outdoor cell), '
+     'turned `turn` degrees clockwise; swap {game model path or editor ID: your record (editor ID or key)} puts your '
+     'own twin of a piece in its place (a repainted kit); swap_only leaves out pieces without a twin (keep_types: kinds '
+     'kept anyway, e.g. ["CONT", "FURN", "LIGH"]). ground: copy (the ground made the shape the game\'s is there, the '
+     'middle at `level`, default the ground there or just above the water), flatten, or keep. Trees, rocks and plants '
+     'inside are taken away (clear). People, markers, snow and landscape are left out; load doors come locked '
+     '(Requires key) until you build what\'s behind them. near: look this far round x, y for the spot where it stands '
+     'on the most dry, even ground (a town by a lake). preview: what would come, nothing changed. One Undo.',
+     {'x': N, 'y': N, 'world': S, 'place': S, 'from_place': S, 'from_world': S, 'from_x': N, 'from_y': N, 'r': N,
+      'turn': N, 'swap': O, 'swap_only': B, 'keep_types': {'type': 'array', 'items': S}, 'skip': {'type': 'array', 'items': S},
+      'ground': S, 'level': N, 'clear': B, 'preview': B, 'near': N, 'match_water': B}, ['x', 'y']),
     ('plan_picture', 'Picture from above', READ,
      'A plan of a place seen from above as a picture (north up): outside the ground shaded by height with water blue; '
      'things as their outlines by kind (buildings, trees, rocks, roads, furniture, containers, doors with a tick the way '
@@ -1712,11 +1950,118 @@ TOOLS = [
      'Outside: things the plugin placed or moved that float over the ground or are buried in it (by their bounds), with '
      'the z that sets each down. place: an outdoor cell key; x, y, radius (default 1.5 cells round the cell).',
      {'place': S, 'x': N, 'y': N, 'radius': N}, []),
+    ('new_world_from_heightmap', 'New world from a height map', WRITE,
+     'A whole landmass as a worldspace of the plugin\'s own, from a greyscale height picture on this PC (16-bit PNG '
+     'best): crop [left, top, right, bottom] in its pixels, px_per_cell = its pixels a game cell (Skyrim\'s own land has '
+     '32 height points a cell), turn = degrees clockwise, sea = the picture\'s value at sea level, vscale = game units '
+     'per picture unit, sea_z = the sea\'s game height. At most 128 x 128 cells. preview: true says how many cells it '
+     'would make, making nothing. The heights are kept in a file of their own (not in the edits), so even a big world '
+     'keeps Undo and recovery small. Shaping as the game\'s regions are: curve [[in, out], ...] (heights over the sea '
+     'in game units) presses or lifts bands of height, e.g. a swamp [[0, 30], [600, 110], [3000, 260], [7000, 800], '
+     '[13000, 3000]]: wide flats just above the water, hills kept; detail [{region: "Marsh", upto: 1024, from: -200, '
+     'to: 300, fade: 900}, ...] adds a game region\'s own small-scale roughness to a band of height (the picture keeps '
+     'the large shapes). paint [{region: "Marsh", from: -2000, to: 500, fade: 500, drop: ["snow", "ice"]}, ...] paints the '
+     'ground as those regions of the game do, by height bands (drop leaves out textures whose editor IDs hold a word; a '
+     'band\'s own swap {"LSnow01": "LRocks01"} changes one in that band only: snowy mountains made rock); '
+     'swap {"LFrozenMarshGrass01": "LReachGrass01"} replaces one everywhere. Measure the result against the region '
+     'before building. One Undo. Returns the world key and '
+     'its middle cell. Before building on it, look '
+     'at it with plan_picture (a large radius) and check it lies as the picture does: north up, coasts where they '
+     'should be (a picture whose land is turned from the game\'s needs turn; measure it on land the game also has).',
+     {'file': S, 'name': S, 'px_per_cell': N, 'crop': {'type': 'array', 'items': N}, 'turn': N, 'sea': N,
+      'vscale': N, 'sea_z': N, 'edid': S, 'like': S, 'ltex': S, 'preview': B,
+      'curve': {'type': 'array', 'items': {'type': 'array', 'items': N}}, 'detail': {'type': 'array', 'items': O},
+      'seed': I, 'paint': {'type': 'array', 'items': O}, 'swap': O}, ['file', 'name']),
+    ('navmesh_world', 'Navmesh a whole world', WRITE,
+     'Navmesh for every land cell of a worldspace of the plugin\'s own, as a job that runs in the background (2-7 s a '
+     'cell; a 100 x 120 cell world takes hours): action "start" (rect [x0, y0, x1, y1] in cells for part of it; workers '
+     '1-3 processes, default 1), "status" (cells done of the total, the cell it is on, seconds left), "stop". Each cell is '
+     'kept as soon as it is made and joined to the cells round it; start again carries on, making again only cells whose '
+     'ground or things changed. Cells all under water get none; a cell whose navmesh the edits hold (generate_navmesh, '
+     'edited by hand) keeps that one. The first start is one Undo step for the whole job. wait: seconds to wait for it to '
+     'end before answering (at most 600).',
+     {'world': S, 'action': {'type': 'string', 'enum': ['start', 'status', 'stop']}, 'rect': {'type': 'array', 'items': I},
+      'workers': I, 'wait': N}, ['world']),
+    ('world_checklist', 'What a world still needs', READ,
+     'For a worldspace of the plugin\'s own: what it still lacks before it\'s ready to play (things placed, navmesh by '
+     'cell, map markers, distant land, border, a way in, checks), each with the tool or route that makes it. Run it after '
+     'each part of building a world, and before ask_user_to_save.', {'world': S}, ['world']),
+    ('dress_world', 'Dress a whole world', WRITE,
+     'Trees, plants and rocks over every cell of a world made from a height map, as regions of the game have theirs '
+     '(Skyrim\'s hold 25-45 things a cell), by bands of height over the sea: bands [{region: "Marsh", from: -500, to: '
+     '600, fade: 400, density: 1 (the game\'s), wade: 0 (how deep in water things may stand), palette: {"MyMod_TreeBig01": '
+     '2, "MyMod_PlantReed01": 5} (base keys or editor IDs, or a family as a range of editor IDs, "MyMod_Cypress01-12": '
+     'one choice, its share split among its members, each placed one of them at random; ranges work as targets too; replaces that family of the region\'s things, weights are '
+     'shares; a value may be {weight, scale: [lo, hi], family: tree | rock | plant}: giants at [2.5, 3.2]; or {with: '
+     '"MyMod_TreeGiant01", scale}: one placed at the foot of each of those, not by share; {hang: tree(s), count: [1, 3], '
+     'scale}: hung in the crown of each, the model origin its top (Spanish moss); {span: tree(s), chance: 0.3, '
+     'scale: [0.6, 1.5]}: from a share of those to the nearest other, the model drawn from its origin along +x, turned '
+     'and scaled to reach (lianas); {place: "water", weight, depth: [20, 300], scale}: on the face of the water where it is '
+     'that deep (lily pads; weight = a share of the number a cell of the region with palette_mode all, else things a cell of '
+     'water)), '
+     'palette_mode: "replace" | "all" (the whole palette instead of all the region\'s things, weights = shares of '
+     'everything placed) | "add" (weights = things a cell)}, ...]. Each band scatters as its region does '
+     '(slope preferences, spacing, groves, scale; seated by the model\'s foot), off road textures, off what the plugin '
+     'already placed (buildings, road pieces: their footprints) and out of keep_out [[x0, y0, x1, y1], ...] (game units: '
+     'where towns will go). preview: true works out a sample (sample pieces of 4 x 4 cells, 12) and says what the whole '
+     'world would get by band and kind, how long it takes and how big the file and plugin grow; nothing made. Without '
+     'preview it waits for the whole world (minutes) and is one Undo. The things live in a file of their own, not the '
+     'edits; each can still be moved or deleted like any placed thing. Dressing again replaces the earlier dressing. '
+     'The result says how many stand in water (within what their band wades; floating and hung things are not '
+     'standing) and too_deep (should be 0); GET '
+     '/api/world/dress/check?world= checks again after hand changes.',
+     {'world': S, 'bands': {'type': 'array', 'items': O}, 'keep_out': {'type': 'array', 'items': {'type': 'array', 'items': N}},
+      'seed': I, 'preview': B, 'sample': I}, ['world', 'bands']),
     ('flatten_ground', 'Level the ground', WRITE,
      'Level the ground outside round a point (x, y) for a yard, a house\'s footing or a terrace: inside the radius r '
      'it becomes level (default: the height at the point), the outer edge share (0.4) blends into the ground round '
      'it. Things standing on the ground there move with it; road pieces moved are warned about. One Undo.',
      {'x': N, 'y': N, 'r': N, 'level': N, 'edge': N, 'world': S}, ['x', 'y', 'r']),
+    ('place_map_marker', 'Place a map marker', WRITE,
+     "A map marker outside, as the game's own (MapMarker, persistent): name (what the map shows), type (a name such as "
+     'City, Town, Settlement, Cave, Camp, Fort, Nordic ruin, Dwemer ruin, Shipwreck, Grove, Landmark, Farm, Mine, '
+     'Shrine, Docks, or its number), at x, y (z: the ground there, or the water over it, unless given). visible: on the '
+     'map from the start; travel: fast travel from the start; neither = found by the player coming near, as most of '
+     "the game's. world: the worldspace (default the open outdoor place's). One Undo. A world of your own also wants "
+     'its world map fitted (skyforge_api POST /api/world/mapfit {id: world}) and its distant land (POST '
+     "/api/lod/generate {world}), or the game's map shows it black.",
+     {'name': S, 'x': N, 'y': N, 'z': N, 'type': S, 'visible': B, 'travel': B, 'world': S}, ['name', 'x', 'y']),
+    ('lay_road', 'Lay a road', WRITE,
+     'A road outside along a line of points: the game\'s own road pieces (RoadStraight01, long ones where it runs '
+     'straight, an end piece at each end) turned and pitched along it as the game lays them, the ground bedded under '
+     'them (cut and fill eased back), plants under the stone taken up, things on moved ground moved with it, level '
+     'boardwalks over water no deeper than wade (deeper is gone round). points: [x, y] pairs, or keys of placed things '
+     'or outdoor cells (two places: a road between them). follow (true): find a way over the ground between the points, '
+     'round steep slopes, deep water and buildings, a province apart if need be (a road over ~30 cells is refused with the '
+     'way found, in stretches to lay one by one); false: exactly along them. kind path: a painted dirt path with '
+     'stones along it instead. look: auto (as the game\'s roads near it), stone, snow, reach, rift, or the start of a '
+     'road set of a plugin\'s own (MyMod_Road: its MyMod_RoadStraight01, StraightLong01/02, Straight01End, the Chunk pieces, '
+     'and MyMod_WalkwayFull03). max_grade: rise '
+     'over run (0.2). A way steeper than max_grade even when gone round zigzags up in switchbacks (switchbacks: true): '
+     'legs at the grade joined by level landings turn_radius round (640), cut into the slope, the game\'s cliff rocks '
+     'on faces steeper than ~35 degrees (walls: true for them along the whole road, false for none; wall: a rock '
+     'piece). preview: true changes nothing and returns the plan. Works in the game\'s worlds and the plugin\'s '
+     'own. One Undo. Then plan_picture to look, and generate_navmesh for the cells so people walk it.',
+     {'points': {'type': 'array', 'items': {'anyOf': [{'type': 'array', 'items': N}, S]}}, 'world': S, 'kind': S,
+      'look': S, 'follow': B, 'max_grade': N, 'wade': N, 'width': N, 'clear': B, 'preview': B, 'switchbacks': B,
+      'turn_radius': N, 'walls': B, 'wall': S}, ['points']),
+    ('shape_path', 'Shape a sloped path', WRITE,
+     'Cut and bank the ground outside into a bench along a line of points: level across, at an even grade from the '
+     'first point\'s height to the last\'s (or at grade, rise over run from the first point: + up, - down; or from_z / '
+     'to_z), cut into the uphill side, banked up on the downhill side, the rims eased back into the ground. Where a '
+     'face comes out steeper than the game leaves bare ground (~35 degrees) and 160 or more high, the game\'s cliff '
+     'rocks go on it as on its road banks (the RockCliff pieces placed nearby, else RockCliff03 / 06; wall: a rock '
+     'piece\'s key or editor ID; walls: false for none). Things on moved ground move with it; road pieces on it are '
+     'warned about. width: 972 (a road piece\'s). For a road up a mountainside: shape_path, then lay_road along it '
+     'with follow: false. preview: true changes nothing. One Undo.',
+     {'points': {'type': 'array', 'items': {'type': 'array', 'items': N}}, 'world': S, 'width': N, 'grade': N,
+      'from_z': N, 'to_z': N, 'walls': B, 'wall': S, 'preview': B}, ['points']),
+    ('ramp_ground', 'Make a ramp', WRITE,
+     'The Ground card\'s Ramp: an even slope between start and end ([x, y], or [x, y, z] to set its height there; '
+     'else the ground\'s), width wide (512), eased into the ground either side. Things on moved ground move with it. '
+     'walls: true puts the game\'s cliff rocks on faces steeper than ~35 degrees. preview: true changes nothing. One Undo.',
+     {'start': {'type': 'array', 'items': N}, 'end': {'type': 'array', 'items': N}, 'world': S, 'width': N,
+      'walls': B, 'preview': B}, ['start', 'end']),
     ('check_plugin', 'Check the plugin', READ,
      'Skyforge\'s checks over the plugin and the load order (missing masters, ITMs, deleted references, light plugin '
      'limits, Check my mod\'s warnings). Run it before asking the user to save.', {}, []),
@@ -1729,8 +2074,9 @@ TOOLS = [
      {'why': S}, []),
 ]
 
-NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'vary_model', 'import_texture', 'game_texture', 'import_sound', 'voice_line',
+NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'vary_model', 'make_model', 'import_texture', 'game_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
-          'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'plan_picture', 'check_placed'}
+          'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'copy_layout', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',
+          'place_map_marker', 'lay_road', 'dress_world', 'navmesh_world', 'shape_path', 'ramp_ground'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

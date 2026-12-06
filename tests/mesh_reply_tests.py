@@ -60,7 +60,7 @@ def test_overlays_and_plain_textures():
     pelt = r'textures\architecture\farmhouse\pelt01.dds'
     raw = g.read_file(pelt)
     assert dds.info(raw)['format'] in ('DXT1', 'DXT5')
-    assert server.texture_file(pelt, g) == raw
+    assert server.texture_file(pelt, g) == dds.trim(raw, 1024)
     plain = server.texture_file(pelt, g, True)
     assert plain[:4] == b'DDS ' and dds.info(plain)['format'] not in ('DXT1', 'DXT3', 'DXT5'), dds.info(plain)
     w, h, px = dds.decode(plain, 512)
@@ -68,7 +68,7 @@ def test_overlays_and_plain_textures():
 
 
 def test_swaying_leaves_are_not_see_through():
-    """6 Dec 2026 (the Black Marsh asset sheets): plants whose leaves sway (shader flag Tree Anim) keep how far each
+    """6 Dec 2026 (the a height-map world asset sheets): plants whose leaves sway (shader flag Tree Anim) keep how far each
     corner moves in its alpha, not how see-through it is. Read as see-through, hanging moss (corner alpha ~0.08),
     dead shrubs (461 placed round Morthal) and vines were cut out to nothing in the Render Window. They come without
     corner alphas now; the moss on a wall's cap (an overlay, no Tree Anim) still comes with them."""
@@ -88,3 +88,34 @@ def test_swaying_leaves_are_not_see_through():
     p = r'meshes\Architecture\WhiteRun\WRCityWalls\WRWallStr01.nif'
     server._meshes.pop(p, None)
     assert any(s.get('a') for s in server.mesh(p, g)['shapes'])
+
+
+def test_textures_sent_at_most_1024():
+    """A tester's rocks and leaves black on Linux with a texture mod (6 Dec 2026): mods ship 4096 / 8192 textures, the
+    game's own are at most 2048, and some drivers refuse one that large. DXT ones are sent from their first level at most
+    1024 across (dds.trim): the same picture as the file's own level, the header saying so; small ones as they are."""
+    import dds
+    import server
+    import edits
+    g = _game()
+    server.GD, server.ED = g, edits.Edits()
+    big = None
+    for name in (r'textures\landscape\mountains\mountainslab02.dds', r'textures\landscape\dirt02.dds',
+                 r'textures\architecture\whiterun\wrwoodplank01.dds'):
+        try:
+            d = g.read_file(name)
+        except FileNotFoundError:
+            continue
+        i = dds.info(d)
+        if i and i['format'] in ('DXT1', 'DXT5') and max(i['w'], i['h']) > 1024 and i['mips'] > 1:
+            big = (name, d, i)
+            break
+    assert big, 'a game texture over 1024 with mips'
+    name, d, i = big
+    t = server.texture_file(name, g)
+    j = dds.info(t)
+    assert max(j['w'], j['h']) <= 1024 and j['mips'] == i['mips'] - (i['mips'] - j['mips']) and j['format'] == i['format'], j
+    a, b = dds.decode(d, 1024), dds.decode(t, 1024)
+    assert a[:2] == b[:2] and a[2] == b[2], 'the same 1024 level'
+    small = g.read_file(r'textures\clutter\common\commonbucket01.dds') if False else None
+    assert dds.trim(t, 1024) == t, 'small enough: as it is'

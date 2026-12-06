@@ -38,6 +38,30 @@ def info(data):
     return {'format': fmt, 'w': w, 'h': h, 'mips': mips}
 
 
+def trim(data, most=1024):
+    """A DXT1/3/5 file (four-letter header, no DX10) with its larger levels left off, so the top one is at most
+    `most` across: the same file from its first mip that fits, the header saying so. As it was when it's small enough,
+    has no smaller levels to start from, or isn't that kind of file. (Texture mods ship 4096 and 8192 textures; the
+    game's own are at most 2048; some graphics drivers refuse a texture that large and draw it black.)"""
+    if len(data) < 128 or data[:4] != b'DDS ' or data[84:88] not in (b'DXT1', b'DXT3', b'DXT5'):
+        return data
+    h, w = struct.unpack_from('<II', data, 12)
+    mips = max(1, struct.unpack_from('<I', data, 28)[0])
+    step = 8 if data[84:88] == b'DXT1' else 16
+    size = lambda a, b: max(1, (a + 3) // 4) * max(1, (b + 3) // 4) * step
+    off, k = 128, 0
+    while max(w, h) > most and k + 1 < mips:
+        off += size(w, h)
+        w, h, k = max(1, w // 2), max(1, h // 2), k + 1
+    if not k or off > len(data):
+        return data
+    head = bytearray(data[:128])
+    struct.pack_into('<II', head, 12, h, w)
+    struct.pack_into('<I', head, 20, size(w, h))           # (pitch or linear size: the top level's bytes)
+    struct.pack_into('<I', head, 28, mips - k)
+    return bytes(head) + data[off:]
+
+
 def _shift(mask):
     """How far right a colour mask's bits sit, and the most they can hold."""
     s = 0

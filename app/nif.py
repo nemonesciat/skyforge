@@ -694,7 +694,7 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None):
             # front of what they lie on. Without the corner alphas they drew whole, fighting the road underneath)
             # (but not where the leaves sway (Tree Anim): there the corners' alpha is how far each one moves in the
             # wind. Read as see-through it hid hanging moss, dead shrubs and vines (alpha ~0.07 a corner) and thinned
-            # every tree's leaves: 6 Dec 2026, the Black Marsh asset sheets)
+            # every tree's leaves: 6 Dec 2026, the a height-map world asset sheets)
             if sh['shader_flags'] & SLSF1_VERTEX_ALPHA and not sh['shader_flags2'] & SLSF2_TREE_ANIM and c \
                     and len(c) == 4 * (len(v) // 3) and any(x < 0.98 for x in c[3::4]):
                 got['a'] = [round(min(1.0, max(0.0, x)), 2) for x in c[3::4]]

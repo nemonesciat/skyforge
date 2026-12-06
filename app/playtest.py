@@ -365,6 +365,21 @@ def _set_ini(keys, path=None):
     home.write_text(path, '\n'.join(out) + '\n', encoding='latin-1', newline='\r\n')
 
 
+def _masters_of(gd, name, seen=None):
+    """A loaded plugin's masters that aren't the game's own (gamedata.OFFICIAL, always on), theirs first."""
+    seen = set() if seen is None else seen
+    official = {n.lower() for n in gamedata.OFFICIAL}
+    out = []
+    pf = next((p for p in getattr(gd, 'plugins', []) if os.path.basename(p.path).lower() == name.lower()), None)
+    for m in (pf.header.get('masters') if pf is not None else []) or []:
+        low = m.lower()
+        if low in official or low.startswith('cc') or low in seen:
+            continue
+        seen.add(low)
+        out += _masters_of(gd, m, seen) + [m]
+    return out
+
+
 def _set_plugins(on):
     """plugins.txt with these plugins switched on (added at the end when missing)."""
     path = plugins_txt()
@@ -923,6 +938,10 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
             except ValueError as e:
                 raise CantPlay(str(e))
         on = [active] if active and os.path.exists(os.path.join(data_dir, active)) else []
+        if on:
+            # (its own masters that aren't the game's switched on first: a mod's data master such as BlackMarsh_Data.esm
+            # from an extra data folder, off or missing in plugins.txt, left the game without it; 6 Dec 2026)
+            on = [m for m in _masters_of(gd, active) if os.path.exists(os.path.join(data_dir, m))] + on
         command = ''
         console = []
         seq = hostos.ci_join(data_dir, os.path.join('SEQ', gamedata.seq_name(PLAY_PLUGIN)))

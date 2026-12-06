@@ -259,6 +259,23 @@ def test_data_folders_play():
         assert snapshot() == before and not os.path.exists(playtest.RESTORE)
         with open(ptxt) as f:
             assert f.read() == '*SkyforgeFolderB.esp\n'
+        # (working on B, whose master A is a mod's file from an extra folder: A is switched on too, before B; a mod's
+        # data master left off had left Black Marsh's plugin without it, 6 Dec 2026)
+        import tes4
+
+        class _GD:
+            plugins = [tes4.PluginFile(os.path.join(b, 'SkyforgeFolderB.esp'), held=True)]
+        with open(ptxt, 'w') as f:
+            f.write('SkyforgeFolderA.esp\n')
+        playtest.start(_GD(), data, 'SkyforgeFolderB.esp', 'open', lay=datafolders.Folders(data, [a, b, w]))
+        with open(ptxt) as f:
+            lines = f.read().split()
+        assert '*SkyforgeFolderA.esp' in lines and '*SkyforgeFolderB.esp' in lines, lines
+        assert lines.index('*SkyforgeFolderA.esp') < lines.index('*SkyforgeFolderB.esp'), lines
+        assert playtest.restore()
+        with open(ptxt) as f:
+            assert f.read() == 'SkyforgeFolderA.esp\n'
+        assert snapshot() == before
     finally:
         (playtest.RESTORE, playtest.ini_path, playtest.plugins_txt, playtest.launch, playtest.game_running,
          playtest._watch, home.BACKUPS, state) = keep

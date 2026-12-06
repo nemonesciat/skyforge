@@ -38,6 +38,7 @@ import localize
 import mergein
 import navmesh
 import navgame
+import navjob
 import plugintree
 import refprops
 import relief
@@ -206,6 +207,9 @@ class Writer:
                 cells.add(gd.from_key(ck))
         self.navplan = self._nav_plan(navs)
         cells.update(self.navplan['cells'])
+        # (a world navmesh job's cells (navjob.py: kept in a store of their own, the edits point at it), where the
+        # edits don't have a navmesh of their own for the cell)
+        self.navfile = navjob.saved_cells(ed)
         for g, e in changed:
             cells.add(self._home_cell(gd.ref_cell[g], e, gd.forms[g][1].flags))
         for _k, e in new:
@@ -304,6 +308,12 @@ class Writer:
             for k in _keys_in(changes):
                 need.add(self._owner(gd.from_key(k)))
         self.records = records
+        if self.navfile:
+            need.add(self._owner(NAVI_FORM))
+        for _ck, st, x, y in self.navfile:
+            for k in (st.cell(x, y) or {}).get('doors') or []:
+                if k and not k.startswith('+'):
+                    need.add(self._owner(gd.from_key(k)))
         for _ck, v in navs:
             need.add(self._owner(NAVI_FORM))
             for k in v.get('doors', []):
@@ -1103,6 +1113,9 @@ class Writer:
             for j in range(len(v.get('extra') or [])):
                 self.nav_fid[(ck, j + 1)] = own | next_id
                 next_id += 1
+        for ck, _st, _x, _y in self.navfile:        # (a world navmesh job's cells)
+            self.nav_fid[ck] = own | next_id
+            next_id += 1
         self.made = made
         try:
             mergein.write(self, ORDER)              # (the merged plugins' records, before edits that may change them)
@@ -1221,7 +1234,7 @@ class Writer:
         """Each generated navmesh as a new NAVM (stored compressed, as the game keeps them) in its cell's temporary
         group, and the game's NAVI overridden with an NVMI for each (as the CK writes it: NVER, the plugin's own
         navmeshes' entries, NVPP copied from the masters' version). The game merges NAVI entry by entry."""
-        if not self.navs:
+        if not self.navs and not self.navfile:
             return
         gd = self.gd
         plan = self.navplan
@@ -1229,46 +1242,113 @@ class Writer:
         # (a cell's navmesh and its separate pieces (the CK's Move Selection To Separate NavMesh): a NAVM each)
         for ck, v, pi in [(ck, piece, pi) for ck, top in self.navs
                           for pi, piece in enumerate([top] + list(top.get('extra') or []))]:
-            nm = json.loads(json.dumps(v['nvnm']))
             fid = self.nav_fid[ck if pi == 0 else (ck, pi)]
-            where = None
-            if ck.startswith('+C') and '|' in ck:
-                w, xy = ck.split('|')[:2]
-                x, y = (int(a) for a in xy.split(','))
-                where = (self.place_fid[w], x, y)
-            elif not ck.startswith('+C') and gd.from_key(ck) in gd.ext_cells:
-                c = gd.from_key(ck)
-                where = (self.local(gd.ext_cells[c]),) + tuple(gd.cell_grid(c))
-            if where:
-                # (outside: the world and the grid square, y then x, as the game's own exterior navmeshes have it)
-                nm['world'], nm['cell'], nm['grid'] = where[0], None, (where[2], where[1])
-            else:
-                cell = self.place_fid[ck] if ck.startswith('+C') else self.local(gd.from_key(ck))
-                nm['world'], nm['cell'], nm['grid'] = 0, cell, None
-            doors = v.get('doors', [])
-            refs = []
-            for n, d in enumerate(nm['doors']):
-                k = doors[n] if n < len(doors) else None
-                # (a door of these edits taken away since: the triangle stays, unlinked)
-                ref = (self.made.get(k, 0) if k.startswith('+') else self._door_fid(k)) if k else 0
-                d[1], d[2] = DOOR_CRC, ref
-                refs.append(ref)
-            # (door triangles whose door is gone lose their door flag)
-            keys = [doors[n] if n < len(doors) else None for n in range(len(nm['doors']))]
-            nm['doors'], door_keys = [d for d in nm['doors'] if d[2]], [k for d, k in zip(nm['doors'], keys) if d[2]]
-            linked = set(d[0] for d in nm['doors'])
-            for ti, t in enumerate(nm['tris']):
-                if t[6] & navmesh.TRI_DOOR and ti not in linked:
-                    t[6] &= ~navmesh.TRI_DOOR
-            # (links to itself (ledges) stay; links to other navmeshes are worked out again below)
-            for t in nm['tris']:
-                for k in range(3):
-                    if t[6] & (1 << k) and nm['links'][t[3 + k]][1] != '':
-                        t[6] &= ~(1 << k)
-                        t[3 + k] = -1
-            nm['links'] = [[typ, fid if o == '' else o, tri] for typ, o, tri in nm.get('links', [])]
-            navgame.compact(nm)
+            nm, refs, where, door_keys = self._nav_made(ck, v, fid)
             made.append((ck, fid, nm, refs, where, door_keys))
+        # (a world navmesh job's cells: joined to each other in their store already; those beside a cell whose navmesh
+        # the edits hold are joined to it below with the rest, the others written one at a time after)
+        stores = []
+        for _ck, st, _x, _y in self.navfile:
+            if st not in stores:
+                stores.append(st)
+        for st in stores:
+            st.lock.acquire()
+        try:
+            self._nav_file_cells(made)
+            self._write_navmeshes_joined(made)
+        finally:
+            for st in stores:
+                st.lock.release()
+
+    def _nav_made(self, ck, v, fid, links=None):
+        """A navmesh waiting for Save as this plugin writes it: (nm, door refs, where, door keys). Its links to other
+        navmeshes are taken out (worked out again at Save), unless links maps them (a world navmesh job's cells: the
+        other cell's name -> its form ID here, None = that edge opened)."""
+        gd = self.gd
+        nm = json.loads(json.dumps(v['nvnm']))
+        where = None
+        if ck.startswith('+C') and '|' in ck:
+            w, xy = ck.split('|')[:2]
+            x, y = (int(a) for a in xy.split(','))
+            where = (self.place_fid[w], x, y)
+        elif not ck.startswith('+C') and gd.from_key(ck) in gd.ext_cells:
+            c = gd.from_key(ck)
+            where = (self.local(gd.ext_cells[c]),) + tuple(gd.cell_grid(c))
+        if where:
+            # (outside: the world and the grid square, y then x, as the game's own exterior navmeshes have it)
+            nm['world'], nm['cell'], nm['grid'] = where[0], None, (where[2], where[1])
+        else:
+            cell = self.place_fid[ck] if ck.startswith('+C') else self.local(gd.from_key(ck))
+            nm['world'], nm['cell'], nm['grid'] = 0, cell, None
+        doors = v.get('doors', [])
+        refs = []
+        for n, d in enumerate(nm['doors']):
+            k = doors[n] if n < len(doors) else None
+            # (a door of these edits taken away since: the triangle stays, unlinked)
+            ref = (self.made.get(k, 0) if k.startswith('+') else self._door_fid(k)) if k else 0
+            d[1], d[2] = DOOR_CRC, ref
+            refs.append(ref)
+        # (door triangles whose door is gone lose their door flag)
+        keys = [doors[n] if n < len(doors) else None for n in range(len(nm['doors']))]
+        nm['doors'], door_keys = [d for d in nm['doors'] if d[2]], [k for d, k in zip(nm['doors'], keys) if d[2]]
+        linked = set(d[0] for d in nm['doors'])
+        for ti, t in enumerate(nm['tris']):
+            if t[6] & navmesh.TRI_DOOR and ti not in linked:
+                t[6] &= ~navmesh.TRI_DOOR
+        # (links to itself (ledges) stay; links to other navmeshes are worked out again below)
+        for t in nm['tris']:
+            for k in range(3):
+                if t[6] & (1 << k) and nm['links'][t[3 + k]][1] != '' and (links is None or links.get(nm['links'][t[3 + k]][1]) is None):
+                    t[6] &= ~(1 << k)
+                    t[3 + k] = -1
+        nm['links'] = [[typ, fid if o == '' else (links or {}).get(o, 0), tri] for typ, o, tri in nm.get('links', [])]
+        navgame.compact(nm)
+        return nm, refs, where, door_keys
+
+    def _nav_file_cells(self, made):
+        """A world navmesh job's cells: those beside a cell whose navmesh the edits hold go into `made` (joined with
+        it below); the rest are written now, one at a time (8,000 cells' navmeshes never all held at once)."""
+        if not self.navfile:
+            self.nav_streamed = {}
+            return
+        edited = set(ck for ck, _v in self.navs)
+        streamed = {}
+        ours = set(ck for ck, _st, _x, _y in self.navfile)
+        door_ref = lambda k: self.made.get(k, 0) if k.startswith('+') else self._door_fid(k)
+        for ck, st, x, y in self.navfile:
+            w = ck.split('|')[0]
+            fid = self.nav_fid[ck]
+            near = any('%s|%d,%d' % (w, x + dx, y + dy) in edited for dx, dy in navgame.SIDES)
+            if not near:                            # (the quick way: the stored bytes patched, nothing decoded)
+                raw = st.raw(x, y)
+                fast = raw and navjob.save_bytes(raw[0], raw[1], self.place_fid[w], x, y, fid,
+                                                 lambda o, w=w: self.nav_fid['%s|%s' % (w, o)] if '%s|%s' % (w, o) in ours else None,
+                                                 door_ref)
+                if fast:
+                    b, centre, linked, refs = fast
+                    self._put_navm(fid, 0, [('NVNM', b)], ck)
+                    streamed[fid] = navgame.nvmi_encode({
+                        'fid': fid, 'flags': 0, 'centre': centre, 'f': 0, 'merged': sorted(linked - {fid}), 'pref': [],
+                        'doors': [[DOOR_CRC, r] for r in sorted(set(refs))], 'island': b'\0', 'magic': navmesh.MAGIC,
+                        'world': self.place_fid[w], 'cell': None, 'grid': [y, x]})
+                    continue
+            v = st.get(x, y)
+            if v is None:                           # (gone from the store since: written as nothing)
+                continue
+            # (links to the store's other cells written here; one to a cell whose navmesh the edits hold is opened)
+            links = {o: self.nav_fid['%s|%s' % (w, o)] if '%s|%s' % (w, o) in ours else None
+                     for _t, o, _tri in v['nvnm']['links'] if o != ''}
+            nm, refs, where, door_keys = self._nav_made(ck, v, fid, links)
+            if near:
+                made.append((ck, fid, nm, refs, where, door_keys))
+                continue
+            self._put_navm(fid, 0, [('NVNM', navmesh.encode(nm))], ck)
+            streamed[fid] = navgame.nvmi_encode(navgame.nvmi_new(fid, nm, set(l[1] for l in nm['links']), [r for r in refs if r]))
+        self.nav_streamed = streamed
+
+    def _write_navmeshes_joined(self, made):
+        gd = self.gd
+        plan = self.navplan
         # the game's navmeshes next door: their links into replaced navmeshes taken out, then joined again
         gone = set(self.local(f) for f in plan['replaced'])
         kept = []
@@ -1290,7 +1370,7 @@ class Writer:
         joined = navgame.join([(fid, nm, where, False) for _ck, fid, nm, _r, where, _k in made if where] +
                               [(self.local(g), d, (world_of(w[0]), w[1], w[2]), True) for g, _i, _rec, d, w, _c, _n in kept],
                               gd.CELL_SIZE)
-        entries = {}
+        entries = dict(self.nav_streamed)
         for ck, fid, nm, refs, where, door_keys in made:
             self._put_navm(fid, 0, [('NVNM', navmesh.encode(nm))], ck if ck.startswith('+C') else gd.from_key(ck))
             targets = set(l[1] for l in nm['links']) | joined.get(fid, set()) | inside.get(fid, set())

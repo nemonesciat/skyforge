@@ -231,6 +231,14 @@ def changes_list():
                                                          ' + %d separate' % len(e['extra']) if e.get('extra') else '',
                                                          ", replaces the game's" if e.get('replace') else ''),
                         'go': {'kind': 'place', 'key': k[1:]}})
+    for k in sorted(S.ED.meta):
+        if k.startswith('$nav|') and S.ED.meta[k]:      # (a world navmesh job: its store, one row; Undo takes it all)
+            import navjob
+            st = navjob.store(S.ED.meta[k]['file'])
+            add('Navmesh', {'key': k, 'label': S._cell_label(k[5:]) or k[5:],
+                            'sub': 'world navmesh: %d cells, %d triangles' % (
+                                len(st.done()), sum(c.get('tris', 0) for c in list(st.index['cells'].values()) if c.get('s') == 'done')),
+                            'go': {'kind': 'place', 'key': k[5:]}})
     for k in sorted(S.ED.meta.get('$flow') or {}):
         world_file, xy = k.split('|')
         add('Water flow', {'key': '$flow|' + k, 'label': 'Cell %s' % xy.replace(',', ', '),

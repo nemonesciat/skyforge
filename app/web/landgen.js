@@ -6,7 +6,7 @@
 // for worldspaces of your own; Fit (the region's roughness and textures over the ground's own shape) and Shapes work
 // on the game's too.
 ICONS.crosshair = 'M12 2v4 M12 18v4 M2 12h4 M18 12h4 M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z';
-const LG = Object.assign({mode: 'new', like: null, n: 5, seed: 1, rough: 1, things: 1, level: '', ground: true, textures: true, scatter: true, scatterShapes: false},
+const LG = Object.assign({mode: 'new', like: null, n: 5, seed: 1, rough: 1, things: 1, level: '', ground: true, textures: true, scatter: true, scatterShapes: false, keepBuilt: true},
   JSON.parse(localStorage.getItem('skyforge-landgen') || '{}'),
   {on: false, cx: 0, cy: 0, shapes: [], tool: null, draft: null, regions: null, learn: null, area: null, preview: null,
    backup: null, marks: null, outline: null, busy: false, report: null});
@@ -19,7 +19,7 @@ const LG_FIELDS = {hill: [['height', 'Height', 1000], ['r', 'Radius', 2048]], mo
   road: [['width', 'Width', 320]]};
 const LG_MAP = 276;
 function lgSave(){ localStorage.setItem('skyforge-landgen', JSON.stringify({mode: LG.mode, like: LG.like, n: LG.n, seed: LG.seed, rough: LG.rough,
-  things: LG.things, level: LG.level, ground: LG.ground, textures: LG.textures, scatter: LG.scatter, scatterShapes: LG.scatterShapes})); }
+  things: LG.things, level: LG.level, ground: LG.ground, textures: LG.textures, scatter: LG.scatter, scatterShapes: LG.scatterShapes, keepBuilt: LG.keepBuilt})); }
 const lgOwn = () => !!(OUT.world && OUT.world.startsWith('+C'));
 function lgRect(){
   const h = Math.floor((LG.n - 1) / 2);
@@ -122,6 +122,7 @@ function lgDraw(){
         `<label title="Landscape textures by slope, as the region paints them"><input type="checkbox" data-lg="textures" ${LG.textures ? 'checked' : ''}>Textures</label>` +
         `<label title="The region's trees, rocks and plants"><input type="checkbox" data-lg="scatter" ${LG.scatter ? 'checked' : ''}>Things</label></div>` :
         `<div class="lg-row"><span>Make</span><label title="The region's trees, rocks and plants on the ground the shapes change, as thick as the region has them"><input type="checkbox" data-lg="scatterShapes" ${LG.scatterShapes ? 'checked' : ''}>Things</label></div>`) +
+    `<div class="lg-row"><span>Keep</span><label title="Buildings, walls, streets, roads and ruins keep the ground they stand on; the new land is blended in round them (they don't move with the ground, so without this a town sinks or is buried)"><input type="checkbox" data-lg="keepBuilt" ${LG.keepBuilt ? 'checked' : ''}>Ground under buildings and roads</label></div>` +
     `<div class="lg-count" id="lg-count">${LG.area ? `${LG.area.cells.length} cells · ${lgNum(LG.area.things)} things now` : 'Reading the ground…'}${said ? '<br>' + said : ''}</div>` +
     (rep && rep.beyond_border && !LG.preview ? `<div class="lg-row lg-border"><span title="Past the world's border region the game stops the player: “You cannot go that way”">Border</span>` +
       `<em>${lgNum(rep.beyond_border)} cells out of bounds</em><button data-lg="border" title="A border region of the plugin's own round these cells, as Dawnguard did for Castle Volkihar (one Undo)">Let the player go there</button></div>` : '') +
@@ -142,7 +143,7 @@ function lgDraw(){
   on('reglevel', 'onclick', () => { LG.level = Math.round(LG.area.water + reg.over_water); lgSave(); lgDraw(); });
   on('seed', 'onchange', e => { LG.seed = Math.max(0, Math.round(+e.target.value || 0)); lgSave(); });
   on('dice', 'onclick', () => { LG.seed = Math.floor(Math.random() * 99999); lgSave(); lgDraw(); if (LG.preview) lgRun(true); });
-  for (const k of ['ground', 'textures', 'scatter']) on(k, 'onchange', e => { LG[k] = e.target.checked; lgSave(); });
+  for (const k of ['ground', 'textures', 'scatter', 'keepBuilt']) on(k, 'onchange', e => { LG[k] = e.target.checked; lgSave(); });
   on('scatterShapes', 'onchange', e => { LG.scatterShapes = e.target.checked; lgSave(); lgUnpreview(); lgDraw(); });
   on('preview', 'onclick', e => lgRun(true, e.currentTarget));
   on('unpreview', 'onclick', () => { lgUnpreview(); lgDraw(); });
@@ -169,7 +170,7 @@ function lgSaid(r, preview){
   const fam = Object.entries(r.families || {}).map(([f, n]) => `${lgNum(n)} ${f}${n === 1 ? '' : 's'}`).join(', ');
   const shapes = (r.shapes || []).map(s => `${s.kind} ${lgNum(s.asked)} → ${lgNum(s.made)}`).join(' · ');
   return `<b>${preview ? 'Preview' : 'Made'}:</b> ${r.cells} cells, ${lgNum(r.after)} things after${r.scattered ? ` (${lgNum(r.scattered)} new: ${fam})` : ''}` +
-    `${r.moved ? ` · ${lgNum(r.moved)} moved with the ground` : ''}${r.lifted ? ` · ${Math.round(r.lifted * 100)}% lifted over the water` : ''} · feet: ${r.floating} floating, ${r.buried} buried` + (shapes ? `<br>${esc(shapes)}` : '');
+    `${r.moved ? ` · ${lgNum(r.moved)} moved with the ground` : ''}${r.lifted ? ` · ${Math.round(r.lifted * 100)}% lifted over the water` : ''}${r.kept_built ? ` · ground kept under buildings and roads` : ''} · feet: ${r.floating} floating, ${r.buried} buried` + (shapes ? `<br>${esc(shapes)}` : '');
 }
 
 // ---------- the card's map: the cells' relief, the shapes on it ----------
@@ -312,7 +313,7 @@ function lgBody(preview){
   const shapes = LG.shapes.map(s => Object.assign({}, s));
   return Object.assign({world: OUT.world, mode: LG.mode, like: LG.like, seed: LG.seed, rough: LG.rough, things: LG.things,
     level: LG.mode === 'new' ? LG.level : '', ground: LG.ground, textures: LG.textures,
-    scatter: LG.mode === 'shapes' ? LG.scatterShapes : LG.scatter, shapes, preview}, r);
+    scatter: LG.mode === 'shapes' ? LG.scatterShapes : LG.scatter, keep_built: LG.keepBuilt !== false, shapes, preview}, r);
 }
 async function lgRun(preview, btn){
   if (LG.busy) return;

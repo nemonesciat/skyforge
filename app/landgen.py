@@ -571,6 +571,52 @@ def _soft_floor(v, floor, k):
     return v if d >= k else floor + k * math.exp((d - k) / k)
 
 
+BUILT_FEATHER = 384.0       # (built ground kept, the new land blended in over this outside it)
+
+
+def _keep_built(G, E, cells):
+    """The ground under and round what's built (houses, walls, streets, roads, ruins: things the area marks 'built'
+    with their radius 'r') is kept as it was, the new land blended into it over BUILT_FEATHER: buildings don't follow
+    the ground, so reshaping under them sank or buried a town (a tester's Fit over Whiterun, 6 Dec 2026). Returns how
+    many points were kept wholly."""
+    keep = {}
+    for (cx, cy), c in cells.items():
+        if c.get('city'):
+            # (a walled city's own cell: kept whole, blended into the land round it)
+            reach = BUILT_FEATHER
+            i0, i1 = int((cx * 4096 - reach) // PT) - G.X0, int(((cx + 1) * 4096 + reach) // PT) - G.X0
+            j0, j1 = int((cy * 4096 - reach) // PT) - G.Y0, int(((cy + 1) * 4096 + reach) // PT) - G.Y0
+            for j in range(max(0, j0), min(G.ny - 1, j1) + 1):
+                for i in range(max(0, i0), min(G.nx - 1, i1) + 1):
+                    px, py = (G.X0 + i) * PT, (G.Y0 + j) * PT
+                    d = math.hypot(max(cx * 4096 - px, 0, px - (cx + 1) * 4096), max(cy * 4096 - py, 0, py - (cy + 1) * 4096))
+                    w = 1.0 if d <= 0 else 1.0 - smooth(d / BUILT_FEATHER)
+                    n = j * G.nx + i
+                    if w > keep.get(n, 0.0):
+                        keep[n] = w
+    for c in cells.values():
+        for t in (c.get('things') or []) + (c.get('kept') or []):
+            if not t.get('built'):
+                continue
+            x, y, r = t['p'][0], t['p'][1], float(t.get('r') or 128.0)
+            reach = r + BUILT_FEATHER
+            i0, i1 = int(math.floor((x - reach) / PT)) - G.X0, int(math.ceil((x + reach) / PT)) - G.X0
+            j0, j1 = int(math.floor((y - reach) / PT)) - G.Y0, int(math.ceil((y + reach) / PT)) - G.Y0
+            for j in range(max(0, j0), min(G.ny - 1, j1) + 1):
+                for i in range(max(0, i0), min(G.nx - 1, i1) + 1):
+                    d = math.hypot((G.X0 + i) * PT - x, (G.Y0 + j) * PT - y) - r
+                    w = 1.0 if d <= 0 else 1.0 - smooth(d / BUILT_FEATHER)
+                    if w > 0:
+                        n = j * G.nx + i
+                        if w > keep.get(n, 0.0):
+                            keep[n] = w
+    whole = 0
+    for n, w in keep.items():
+        G.h[n] = E.h[n] * w + G.h[n] * (1 - w)
+        whole += w >= 1.0
+    return whole
+
+
 def make(req, area):
     """req: {mode, seed, rough, level, things, ground, textures, scatter, shapes}. area: {x0, y0, x1, y1, cells:
     {(x, y): {cell, land, water, things}}, region (learnt, or None), models, have(key), tex_of(key), road_tex}.
@@ -653,6 +699,8 @@ def make(req, area):
     for s in req.get('shapes') or []:
         report['shapes'].append(apply_shape(G, s, shape_keep, water, rng, road_mask, wet_mask, region, cell_water))
     settle(G, req.get('shapes') or [], shape_keep)
+    if req.get('keep_built', True):
+        report['kept_built'] = _keep_built(G, E, cells)
     _limit_steps(G, E)
     # (onto the 8-unit steps of the ground round it, so the saved ground is exactly this)
     rho = _residue(E)
@@ -681,7 +729,11 @@ def make(req, area):
             continue
         L = c['land']
         bi, bj = (x - x0) * 32, (y - y0) * 32
-        h = [G.h[(bj + r) * E.nx + bi + k] for r in range(SIDE) for k in range(SIDE)]
+        # (a point the make didn't change keeps this cell's own height: neighbouring cells needn't agree on their
+        # shared edge in the game (a walled city's ground beside the parent's it borrows: up to 1,056 apart round
+        # Whiterun), and the grid holds one height a point, so the city's edge had taken Tamriel's)
+        h = [G.h[n] if abs(G.h[n] - E.h[n]) > 0.01 else L['h'][r * SIDE + k]
+             for r in range(SIDE) for k in range(SIDE) for n in ((bj + r) * E.nx + bi + k,)]
         cw = c.get('water')
         qs = []
         for q in range(4):

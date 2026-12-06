@@ -265,6 +265,7 @@ def test_land_fit_game_ground():
         cell = g.grid(wr)[(5, -2)]
         server.ED = __import__('edits').Edits()
         got = landserve.make({'world': g.key(wr), 'x0': 4, 'y0': -3, 'x1': 6, 'y1': -1, 'mode': 'shapes',
+                              'keep_built': False,      # (inside the walls on purpose: hidden quarters, not keeping)
                               'shapes': [{'kind': 'hill', 'at': [5 * 4096 + 2048, -2 * 4096 + 2048], 'r': 1500, 'height': 300}]})
         e = server.ED.land['#' + g.key(cell)]
         assert e['hide'] == 0xF and got['report']['shapes'][0]['kind'] == 'hill'
@@ -389,6 +390,7 @@ def test_navmesh_follows_ground():
         was_h = list(server.world_cells(tam, [(5, -12)], things=False)[0]['land']['h'])
         was = _nav_points(server, key)
         got = landserve.make({'world': tam, 'x0': 4, 'y0': -13, 'x1': 6, 'y1': -11, 'mode': 'shapes',
+                              'keep_built': False,      # (Riverwood's middle: a test of the hill, not of keeping the village)
                               'shapes': [{'kind': 'hill', 'at': [ox + 2048, oy + 2048], 'r': 1500, 'height': 400}]})
         n_undo = len(server.ED.undo)
         assert '~' + key in server.ED.nav and server.ED.nav['~' + key]['how'] == 'edited'
@@ -638,3 +640,52 @@ def test_city_world_water_goes_to_its_parent_too():
         assert g2.plugins[i].path.endswith('CityWater.esp'), 'Tamriel cell overridden'
         f = g2.fields(pc)
         assert f['DATA'][0] & 0x2 and abs(struct.unpack_from('<f', f['XCLW'])[0] - there['props']['water']) < 0.01
+
+
+def test_land_keeps_built_ground():
+    """A tester's Fit, river and lake round Whiterun (6 Dec 2026) sank the city's ground under its houses, walls and
+    streets (they don't follow the ground). The ground under and round what's built (architecture, dungeons, roads) is
+    kept, a walled city's own cells whole, and from Tamriel the ground the city borrows there too; with Keep off it
+    would have moved hundreds."""
+    import landserve
+    with _Home() as H:
+        server = H.server
+        g = server.GD
+        wr = next(w for w in g.worlds() if g.edid(w) == 'WhiterunWorld')
+        tam = g.parent_world(wr, 1)
+        tundra = next(r['key'] for r in landserve.regions()['regions']
+                      if 'tundra' in r['name'].lower() and 'volcanic' not in r['name'].lower())
+        rect = {'x0': 3, 'y0': -5, 'x1': 9, 'y1': 1}
+        shapes = [{'kind': 'river', 'pts': [[3.3 * 4096, 0.8 * 4096], [3.3 * 4096, -3.5 * 4096], [9 * 4096, -4.5 * 4096]],
+                   'width': 512, 'depth': 180},
+                  {'kind': 'lake', 'at': [3.6 * 4096, -4.5 * 4096], 'r': 1664, 'depth': 400}]
+
+        def worst(world, keep):
+            wk = g.key(world)
+            area = landserve._area(wk, (3, -5, 9, 1), tundra)
+            got = landserve.make(dict(rect, world=wk, mode='fit', like=tundra, shapes=shapes, preview=True, seed=1,
+                                      keep_built=keep))
+            hs = {(c['x'], c['y']): c['land']['h'] for c in got['cells']}
+            bad, n = 0.0, 0
+            for xy, c in area['cells'].items():
+                if xy not in hs:
+                    continue
+                for t in (c.get('things') or []) + (c.get('kept') or []):
+                    if not t.get('built'):
+                        continue
+                    k = int(round((t['p'][0] - xy[0] * 4096) / 128))
+                    r = int(round((t['p'][1] - xy[1] * 4096) / 128))
+                    if 0 <= k <= 32 and 0 <= r <= 32:
+                        n += 1
+                        bad = max(bad, abs(hs[xy][r * 33 + k] - c['land']['h'][r * 33 + k]))
+                if c.get('city'):
+                    bad = max(bad, max(abs(a - b) for a, b in zip(hs[xy], c['land']['h'])))
+            return bad, n
+        city, n1 = worst(wr, True)
+        assert n1 > 300 and city <= 24, (city, n1)
+        off, _n = worst(wr, False)
+        assert off > 200, off
+        outside, n2 = worst(tam, True)
+        assert n2 > 300 and outside <= 24, (outside, n2)
+        print('    Whiterun: ground under %d built pieces moved %.0f at most (%.0f with Keep off); from Tamriel %.0f'
+              % (n1, city, off, outside))

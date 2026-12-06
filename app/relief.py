@@ -362,7 +362,7 @@ TEX_MAGIC = b'SFRT'
 TEX_KEEP = 8                    # (textures kept over the whole world: the commonest; a quarter shows at most 7)
 
 
-def _tables(np, regions, drops=None, swap=None):
+def _tables(np, regions, drops=None, swap=None, swaps=None):
     """Each region's texture odds for every band (landlearn's tex: slope band x relief band x wet), as arrays
     [180, K] over the keys they use, with the land maker's fallbacks for thin bands (landgen.Painter)."""
     import landgen
@@ -381,7 +381,8 @@ def _tables(np, regions, drops=None, swap=None):
                     b = LL.tex_bin(deg, rv, wb)
                     odds = {}
                     for k, v in p.odds(deg, rv, wb).items():    # (a texture swapped for another, one dropped)
-                        k = (swap or {}).get(k, k)
+                        own = (swaps or [None] * len(regions))[len(rows)] or {}
+                        k = own.get(k, (swap or {}).get(k, k))
                         if drops and k in drops[len(rows)]:
                             continue
                         odds[k] = odds.get(k, 0.0) + v
@@ -406,14 +407,16 @@ def paint(rid, layers, seed=0, swap=None):
     """Textures for a height map world: layers [{region (landlearn's region dict), from, to, fade}, ...] by height
     over the sea, each painting as that region paints its ground (by slope, relief and wetness), mixed by height and
     varied in patches; a layer's drop_keys are textures it never uses (Skyrim's marsh is a frozen one: its snow and
-    frozen grass dropped for a warm swamp), swap {key: key} replaces a texture everywhere (the game's by a plugin's own). Written beside the heights as <id>.tex: the TEX_KEEP commonest textures' share at every point
+    frozen grass dropped for a warm swamp), swap {key: key} replaces a texture everywhere (the game's by a plugin's own), a layer's swap_keys only in that layer
+    (a mountain's snow made rock). Written beside the heights as <id>.tex: the TEX_KEEP commonest textures' share at every point
     (uint8). Needs numpy (a world of 12 million points)."""
     import numpy as np
     import landlearn as LL
     r = load(rid)
     w, n = r.width, r.rows * STEP + 1
     sea_z = float(r.water or 0.0)
-    keys, tabs = _tables(np, [l['region'] for l in layers], [set(l.get('drop_keys') or ()) for l in layers], swap)
+    keys, tabs = _tables(np, [l['region'] for l in layers], [set(l.get('drop_keys') or ()) for l in layers], swap,
+                         [l.get('swap_keys') for l in layers])
     H = np.frombuffer(r.h, dtype=np.float32).reshape(n, w)
     BAND = 192
     R = LL.REACH

@@ -1,7 +1,7 @@
 """A worldspace of one's own from a height map, and the checklist a new world needs before it's handed over.
 
 POST /api/world/heightmap {file, px_per_cell, crop?, turn?, sea?, vscale?, sea_z?, name, edid?, like?, ltex?, preview?,
-    curve?, detail?, seed?, paint?, swap?}: paint [{region, from, to, fade, drop: [words]}] paints the ground as those
+    curve?, detail?, seed?, paint?, swap?}: paint [{region, from, to, fade, drop: [words], swap: {edid: edid}}] paints the ground as those
     regions of the game do, by bands of height over the sea; swap {editor ID: editor ID} replaces a texture.
     preview: only says how big it would be (cells, heights), nothing made. Otherwise the relief file is made (relief.make,
     outside the lock: a ~100 x 120 cell world takes seconds with numpy, much longer without) and the world added as one
@@ -95,7 +95,7 @@ def _paint_layers(paint):
                 if any(w in e for w in words):
                     drop.add(k)
         out.append({'region': reg, 'from': p.get('from', -1e9), 'to': p.get('to', 1e9), 'fade': p.get('fade', 500),
-                    'drop_keys': drop})
+                    'drop_keys': drop, 'swap_keys': {_ltex(a): _ltex(b) for a, b in (p.get('swap') or {}).items()}})
     return out
 
 

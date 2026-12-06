@@ -487,6 +487,13 @@ def test_height_map_world_painted():
                                   {'region': high, 'from': 2000, 'fade': 300}], seed=1, swap={frozen: grass})
         assert snow not in got['keys'] and frozen not in got['keys'], got
         assert {mud, grass, rock} <= set(got['keys']), got
+        # (a band's own swap: the high band's rock made snow there only; the low band keeps no snow)
+        alt = relief.paint('pt', [{'region': low, 'to': 2000, 'fade': 300, 'drop_keys': {snow}},
+                                  {'region': high, 'from': 2000, 'fade': 300, 'swap_keys': {rock: snow}}], seed=1,
+                           swap={frozen: grass})
+        assert snow in alt['keys'] and rock not in alt['keys'], alt
+        relief.paint('pt', [{'region': low, 'to': 2000, 'fade': 300, 'drop_keys': {snow}},
+                            {'region': high, 'from': 2000, 'fade': 300}], seed=1, swap={frozen: grass})
         server.ED.apply('w', {'+C000900': {'kind': 'world', 'edid': 'PaintTest', 'name': 'Paint', 'size': 3,
                                            'height': 0.0, 'water': 0.0, 'like': None, 'ltex': mud, 'relief': 'pt'}})
         pl = server.ED.places['+C000900']

@@ -422,11 +422,75 @@ def _tex_norm(p):
     return p[i:] if i >= 0 else 'textures\\' + p
 
 
-def retexture(data, mapping):
+def _mesh_textures(n):
+    """The first (colour) texture of each texture set in a parsed mesh."""
+    return [n.block(i)['textures'][0] for i, t in enumerate(n.types)
+            if t == 'BSShaderTextureSet' and n.block(i) and n.block(i)['textures']]
+
+
+SLSF1_OWN_EMIT = 1 << 22              # (BSLightingShaderProperty flags 1: the shape gives off its emissive colour)
+GLOW_SHADER = 2                         # (shader type Glow: the emissive colour is shaped by the glow map, slot 3)
+
+
+def _lighting_at(n, i):
+    """Where a BSLightingShaderProperty's fields lie: (offset of its shader type or None, of flags 1, of its texture set
+    reference, of its emissive colour). Skyrim LE and SE keep the shader type first; Fallout 4's layout isn't read."""
+    import nif
+    if n.bsver >= 130:
+        raise ValueError('Only Skyrim meshes (LE or SE) are retextured with a glow.')
+    r = nif.Reader(n.data, n.offsets[i])
+    st = r.p
+    r.u32()                                     # shader type
+    r.i32()                                     # name
+    r.many('i', r.u32())                        # extra data
+    r.i32()                                     # controller
+    flags = r.p
+    r.u32(); r.u32(); r.many('f', 4)            # flags 1, 2, UV offset, scale
+    ts = r.p
+    r.i32()
+    return st, flags, ts, r.p
+
+
+def retexture(data, mapping, glow=None):
     """A mesh's bytes with texture paths in its texture sets changed (mapping {old path: new path}, either with or
-    without 'textures\\'); every other byte kept. Returns (bytes, how many paths changed)."""
+    without 'textures\\'; any slot: colour, normal map (_n), glow...); every other byte kept. glow {base colour texture
+    path (as the mesh has it): (glow map path, (r, g, b) 0-1, strength)}: the shapes drawn with that picture give off
+    light where the glow map is bright (shader type Glow, Own Emit and Glow Map flags, emissive colour and strength;
+    the glow map in the texture set's third slot), as the game's glowing mushrooms and Dwemer lights do. Returns
+    (bytes, how many paths changed)."""
     import nif
     n = nif.Nif(data)
+    glow = {_tex_norm(k): v for k, v in (glow or {}).items()}
+    lit = {}                    # texture set block -> its shader blocks, for the glow
+    if glow:
+        for i, t in enumerate(n.types):
+            if t == 'BSLightingShaderProperty':
+                ts = struct.unpack_from('<i', data, _lighting_at(n, i)[2])[0]
+                lit.setdefault(ts, []).append(i)
+    out0 = bytearray(data)
+    glowed = set()
+    for ts, shaders in lit.items():
+        b = n.block(ts) if 0 <= ts < len(n.types) and n.types[ts] == 'BSShaderTextureSet' else None
+        base = _tex_norm(b['textures'][0]) if b and b['textures'] else None
+        if base not in glow:
+            continue
+        _gpath, rgb, strength = glow[base]
+        for i in shaders:
+            st, fl, _t, em = _lighting_at(n, i)
+            kind = struct.unpack_from('<I', data, st)[0]
+            if kind not in (0, GLOW_SHADER):
+                raise ValueError('%s is drawn with shader type %d, which keeps fields of its own: a glow is given only '
+                                 'to plain shapes (type 0).' % (b['textures'][0], kind))
+            f1, f2 = struct.unpack_from('<II', data, fl)
+            struct.pack_into('<I', out0, st, GLOW_SHADER)
+            struct.pack_into('<II', out0, fl, f1 | SLSF1_OWN_EMIT, f2 | nif.SLSF2_GLOW_MAP)
+            struct.pack_into('<4f', out0, em, float(rgb[0]), float(rgb[1]), float(rgb[2]), float(strength))
+        glowed.add(ts)
+    missing = set(glow) - {_tex_norm(n.block(ts)['textures'][0]) for ts in glowed}
+    if missing:
+        raise ValueError('No shape of the mesh is drawn with %s (its textures: %s).' % (
+            ', '.join(sorted(missing)), ', '.join(_tex_norm(x) for x in _mesh_textures(n))))
+    data = bytes(out0)
     r = nif.Reader(data, data.find(b'\n') + 1)
     r.u32(); r.u8(); r.u32(); count = r.u32(); bsver = r.u32()
     r.short()
@@ -458,6 +522,11 @@ def retexture(data, mapping):
                 changed += 1
                 s = got
             new.append(s)
+        if i in glowed:
+            new += [''] * (3 - len(new))
+            new[2] = glow[_tex_norm(paths[0])][0]
+            changed += 1
+            k = len(new)
         body = struct.pack('<i', k) + b''.join(struct.pack('<I', len(s.encode('cp1252'))) + s.encode('cp1252') for s in new)
         out[o:o + size] = body
         struct.pack_into('<I', out, sizes_at + 4 * i, len(body))
@@ -498,7 +567,54 @@ def x_import_texture(agent, file, name=None):
             'use': 'Give this path to a texture set (TXST) or to retexture in import_model.'}
 
 
-def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_map=None, name=None):
+def png_bytes(w, h, rgba):
+    """An RGBA picture (rows from the top) as PNG bytes (8 bits a channel, rows unfiltered)."""
+    raw = bytearray()
+    row = w * 4
+    for y in range(h):
+        raw.append(0)
+        raw += rgba[y * row:(y + 1) * row]
+
+    def chunk(tag, d):
+        return struct.pack('>I', len(d)) + tag + d + struct.pack('>I', zlib.crc32(tag + d) & 0xFFFFFFFF)
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) +
+            chunk(b'IDAT', zlib.compress(bytes(raw), 6)) + chunk(b'IEND', b''))
+
+
+def x_game_texture(agent, path, size=1024):
+    """(see TOOLS)"""
+    import dds
+    import home
+    srv = agent.srv
+    rel = _tex_norm(path)
+    if not rel.endswith('.dds'):
+        rel += '.dds'
+    with srv._lock:
+        try:
+            data = srv.GD.read_file(rel)
+        except (FileNotFoundError, OSError, KeyError):
+            raise ValueError('The game has no %s.' % rel)
+    size = max(16, min(4096, int(size or 1024)))
+    h0, w0 = struct.unpack_from('<II', data, 12) if data[:4] == b'DDS ' and len(data) >= 20 else (0, 0)
+    got = dds.decode(data, min(size, max(w0, h0)) if w0 else size)
+    if not got:
+        raise ValueError('%s is a kind of texture Skyforge can\'t read.' % rel)
+    w, h, px = got
+    folder = os.path.join(home.HOME, 'pictures', 'textures')
+    os.makedirs(folder, exist_ok=True)
+    out = os.path.join(folder, os.path.splitext(os.path.basename(rel))[0] + '.png')
+    with open(out, 'wb') as f:
+        f.write(png_bytes(w, h, px))
+    small = dds.decode(data, 256) or got
+    return {'file': out, 'texture': rel, 'width': w, 'height': h, 'game_size': [w0, h0],
+            'see_through': any(a < 255 for a in px[3::4]),
+            'use': 'Repaint it (keep its size and layout: the mesh\'s corners point into it), then import_model '
+                   'retexture_map {"%s": "<your .png>"}.' % rel,
+            '_image': base64.b64encode(png_bytes(*small)).decode('ascii')}
+
+
+def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_map=None, name=None, glow_map=None,
+                   glow_colour=None, glow_strength=None):
     """(see TOOLS)"""
     srv = agent.srv
     import assets
@@ -519,16 +635,24 @@ def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_ma
         nm = os.path.basename(gm)
     extra, new_tex, changed = [], {}, 0
     folder = None
-    if retexture_map:
+    if retexture_map or glow_map:
         with srv._lock:
             folder = _plugin_folder(srv)
-        mapping = {}
-        for old, src in retexture_map.items():
+
+        def stage(src):
             b = to_dds(_read(src, 'texture'), os.path.basename(src))
             rel = 'textures\\%s\\%s.dds' % (folder, assets.safe_stem(os.path.basename(src)))
+            if rel in new_tex and new_tex[rel] != b:
+                raise ValueError('Two different pictures are both named %s: name them apart.' % os.path.basename(src))
             new_tex[rel] = b
-            mapping[old] = rel
-        data, changed = retexture(data, mapping)
+            return rel
+        mapping = {old: stage(src) for old, src in (retexture_map or {}).items()}
+        rgb = [float(x) for x in (glow_colour or (1.0, 1.0, 1.0))][:3]
+        if len(rgb) != 3 or not all(0 <= x <= 1 for x in rgb):
+            raise ValueError('glow_colour is [red, green, blue], each 0 to 1.')
+        glow = {old: (stage(src), rgb, float(glow_strength if glow_strength is not None else 1.0))
+                for old, src in (glow_map or {}).items()}
+        data, changed = retexture(data, mapping, glow)
         if not changed:
             raise ValueError('None of those textures is in the mesh. Its textures: %s' % assets.textures_named(data))
     for t in textures or []:
@@ -1302,11 +1426,22 @@ TOOLS = [
     ('import_model', 'Import a model', WRITE,
      'A model of your own for the plugin: nif = a .nif on this PC (Skyrim SE), textures = the .dds/.png files it uses '
      '(found by file name); or game_model = a mesh the game has (meshes\\...) copied, with retexture_map {texture path in '
-     'the mesh: a .png or .dds on this PC} giving it pictures of your own (a .png becomes the game\'s .dds). Drawn at '
-     'once; Save copies it into the plugin\'s folder. Returns the model path for a record\'s MODL. A weapon has a '
+     'the mesh: a .png or .dds on this PC} giving it pictures of your own (a .png becomes the game\'s .dds; any of its '
+     'textures: the colour picture, its normal map (_n), ...; game_texture gives you the game\'s own to repaint). '
+     'glow_map {colour texture path in the mesh: a .png or .dds}: the shapes drawn with that picture glow where the '
+     'glow map is bright (black = no glow), in glow_colour [r, g, b] 0-1 (default white) at glow_strength (default 1), '
+     'as the game\'s glowing mushrooms do. Drawn at once; Save copies it into the plugin\'s folder. Returns the model '
+     'path for a record\'s MODL. A weapon has a '
      'second, first-person model: its WNAM static\'s MODL (often a separate _1st mesh): import that too and give the '
      'weapon a copied static (new_record) with it, or the player sees the old look in first person.',
-     {'nif': S, 'game_model': S, 'textures': {'type': 'array', 'items': S}, 'retexture_map': O, 'name': S}, []),
+     {'nif': S, 'game_model': S, 'textures': {'type': 'array', 'items': S}, 'retexture_map': O, 'name': S,
+      'glow_map': O, 'glow_colour': {'type': 'array', 'items': N}, 'glow_strength': N}, []),
+    ('game_texture', 'A game texture as a picture', READ,
+     'One of the game\'s textures (a path as get_record or import_model\'s error lists them, textures\\...) written '
+     'as a .png on this PC (file), to repaint and give back through import_model\'s retexture_map or import_texture: '
+     'a retexture that starts from the game\'s own picture keeps its shading and fits the mesh. size: at most this '
+     'wide (default 1024; the game\'s own picture when smaller). Also shown to you as an image.',
+     {'path': S, 'size': I}, ['path']),
     ('import_texture', 'Import a texture', WRITE,
      'A .png (made the game\'s .dds, with mipmaps) or .dds on this PC kept as textures\\<plugin>\\<name>.dds for the '
      'plugin (texture sets, retextures). Save copies it beside the plugin.', {'file': S, 'name': S}, ['file']),
@@ -1423,7 +1558,7 @@ TOOLS = [
      {'why': S}, []),
 ]
 
-NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture', 'import_sound', 'voice_line',
+NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture', 'game_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
           'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'plan_picture', 'check_placed'}

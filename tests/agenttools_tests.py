@@ -312,3 +312,59 @@ def test_agent_sees_a_plan_and_checks_what_floats():
     assert not err and chk['floating'], chk
     f = chk['floating'][0]
     assert f['gap'] > 250 and abs(f['fix_z'] - (z + 300 - f['gap'])) < 1, f
+
+
+def test_agent_retexture_with_a_glow_and_the_games_own_picture():
+    """For Black Marsh's Hist (6 Dec 2026): a game mesh retextured with a glow map glows where the map is bright, as the
+    game's glowing mushrooms do (shader type Glow, Glow Map flag, the glow map in the texture set's third slot, the
+    emissive colour and strength); every block but those two kinds is kept byte for byte, and the view reads the glow.
+    A texture the mesh doesn't draw with is refused by name. game_texture gives the game's own picture as a .png
+    (shown to the agent too) to repaint and give back."""
+    import agenttools
+    import home
+    import nif
+    server, g, out, call, sid = _agent_setup()
+    home_was = home.HOME
+    home.HOME = out
+    try:
+        mesh = r'meshes\landscape\trees\wrtempletree02.nif'
+        bark = r'textures\architecture\whiterun\WRTreeAliveBark01.dds'
+        data = g.read_file(mesh)
+        new, n = agenttools.retexture(data, {}, {bark: (r'textures\AgentMod\SapGlow.dds', (1.0, 0.7, 0.2), 3.0)})
+        assert n == 1
+        a, b = nif.Nif(data), nif.Nif(new)
+        assert a.types == b.types
+        for k, t in enumerate(a.types):
+            if t not in ('BSShaderTextureSet', 'BSLightingShaderProperty'):
+                assert a.data[a.offsets[k]:a.offsets[k] + a.sizes[k]] == b.data[b.offsets[k]:b.offsets[k] + b.sizes[k]], t
+        glowing = [b.block(k) for k, t in enumerate(b.types) if t == 'BSLightingShaderProperty'
+                   and b.block(b.block(k)['texset'])['textures'][0].lower() == bark.lower()]
+        assert glowing and all(s['shader_type'] == agenttools.GLOW_SHADER and s['shader_flags2'] & nif.SLSF2_GLOW_MAP
+                               and s['shader_flags'] & agenttools.SLSF1_OWN_EMIT for s in glowing)
+        assert all(abs(s['emissive'][1] - 0.7) < 1e-6 and s['emissive_mult'] == 3.0 for s in glowing)
+        assert b.block(glowing[0]['texset'])['textures'][2] == r'textures\AgentMod\SapGlow.dds'
+        others = [b.block(k) for k, t in enumerate(b.types) if t == 'BSLightingShaderProperty' and b.block(k) not in glowing]
+        assert others and all(s['shader_type'] == 0 and not s['shader_flags2'] & nif.SLSF2_GLOW_MAP for s in others)
+        assert any(s.get('glow', '').lower() == r'textures\agentmod\sapglow.dds' for s in nif.mesh_from_nif(new))
+        try:
+            agenttools.retexture(data, {}, {r'textures\nothing\here.dds': ('x.dds', (1, 1, 1), 1)})
+            assert False, 'a texture the mesh lacks was taken'
+        except ValueError as e:
+            assert 'here.dds' in str(e) and 'wrtreealivebark01' in str(e).lower(), e
+        # the game's own picture, out as a .png, back in with a glow through the tool
+        err, got = call('game_texture', path=bark, size=256)
+        assert not err, got
+        assert got['file'].startswith(out) and os.path.isfile(got['file']) and got['width'] <= 256
+        w, h, px = agenttools.png_rgba(open(got['file'], 'rb').read())
+        assert (w, h) == (got['width'], got['height']) and max(px[0::4]) > 40      # (a picture, not black)
+        glow_png = os.path.join(out, 'SapGlow.png')
+        with open(glow_png, 'wb') as fh:
+            fh.write(_png(4, 4, bytes([255, 180, 60, 255] * 16)))
+        err, got = call('import_model', game_model=mesh, retexture_map={bark: got['file']}, glow_map={bark: glow_png},
+                        glow_colour=[1, 0.7, 0.2], glow_strength=3, name='HistTree')
+        assert not err, got
+        assert got['retextured'] == 2
+        err, got = call('import_model', game_model=mesh, glow_map={bark: glow_png}, glow_colour=[2, 0, 0], name='Bad')
+        assert err and 'glow_colour' in got
+    finally:
+        home.HOME = home_was

@@ -7,6 +7,7 @@ const GUIDES = [
   ['editing-things', 'Placing and changing things', 'move'],
   ['shaping-the-land', 'Shaping the land', 'terrain'],
   ['new-places', 'New places and doors', 'door'],
+  ['dungeon-styles', 'Making a dungeon style of your own', 'door'],
   ['characters-and-quests', 'Characters, quests and the game\'s rules', 'person'],
   ['playing-it', 'Trying it in the game', 'play'],
   ['skyrim-settings', 'Skyrim\'s settings', 'gear'],
@@ -16,6 +17,7 @@ const GUIDES = [
   ['agent-tools', 'Agent tools: everything an agent can do', 'list'],
 ];
 const TIPS = [
+  'Pieces of your own can build dungeons: twin each to a game piece in a style file (Help › Making a dungeon style of your own).',
   'Ctrl+K finds more than names: type a grid cell like 0, -2, a town, a map marker or a worldspace and go straight there.',
   'Help › Agent tools lists everything a coding agent can do in Skyforge, tool by tool.',
   'New town › Street › Draw it: draw your own streets on the map and the houses line up along them, along the game’s roads too.',

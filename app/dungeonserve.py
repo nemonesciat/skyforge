@@ -12,6 +12,7 @@ import dungeon
 import dunlearn
 import dunprove
 import dunshell
+import dunstyle
 import home
 import hostos
 import survey
@@ -51,7 +52,7 @@ def dungeon_status():
     """{state: none | learning | ready | error, done, total, what, kits, sizes}: what New dungeon can build from."""
     folder, _job, status = S._dun_files()
     if os.path.isfile(os.path.join(folder, dunlearn.cache_name(S.GD, S._survey_skip()))) and S._dun_data() is not None:
-        return {'state': 'ready', 'kits': dungeon.kits(S._DUN['data']), 'sizes': list(dungeon.SIZES),
+        return {'state': 'ready', 'kits': dungeon.kits(S._DUN['data']) + _own_kits(), 'sizes': list(dungeon.SIZES),
                 'proving': S._dun_prover()}
     p = S._DUN['proc']
     if p is None:
@@ -79,7 +80,7 @@ def dungeon_learn():
     os.makedirs(folder, exist_ok=True)
     lo = S.LOADOUT
     home.write_json(job, {'data': S.GD.data_dir, 'plugins': [x.path for x in S.GD.plugins], 'skip': S._survey_skip(),
-                          'mo2': [lo.instance.folder, lo.profile] if lo else None, 'out': folder, 'status': status})
+                          'mo2': lo.spec() if lo else None, 'out': folder, 'status': status})
     if os.path.isfile(status):
         os.remove(status)
     flags = 0x00004000 | 0x08000000 if os.name == 'nt' else 0      # (below normal priority, no window)
@@ -111,7 +112,7 @@ def _dun_prover():
         for i in range(n):
             job = os.path.join(folder, 'dunprove-job-%d.json' % i)
             home.write_json(job, {'data': S.GD.data_dir, 'plugins': [x.path for x in S.GD.plugins],
-                                  'skip': S._survey_skip(), 'mo2': [lo.instance.folder, lo.profile] if lo else None,
+                                  'skip': S._survey_skip(), 'mo2': lo.spec() if lo else None,
                                   'out': folder, 'status': status[i], 'parent': os.getpid(), 'share': i, 'shares': n})
             if os.path.isfile(status[i]):
                 os.remove(status[i])
@@ -145,15 +146,21 @@ def dungeon_plan(body):
     if data is None:
         raise ValueError("Skyforge hasn't learnt the game's dungeons yet.")
     style = body.get('style')
+    own = None
+    if str(style or '').startswith(dunstyle.PREFIX):
+        own, data = _own_data(style, data)
     if style not in data['styles']:
         raise ValueError('Skyforge has not learnt that style of dungeon.')
+    if own is not None and not data['styles'][style]['sections']:
+        raise ValueError('No section of %s is made whole by its twins yet: GET /api/dungeon/style_check?style=%s says '
+                         'which game pieces to twin next.' % (own['label'], style))
     old = S._DUN['job']
     if old and old['state'] == 'working':
         raise ValueError('A layout is being made already.')
     opts = {k: body[k] for k in S.DUN_OPTS if k in body}
     opts['seed'] = int(opts.get('seed', 0))
     job = {'id': (old['id'] + 1) if old else 1, 'state': 'working', 'done': 0, 'total': 0, 'what': 'Laying it out',
-           'style': style, 'opts': opts, 'got': None, 'error': ''}
+           'style': style, 'opts': opts, 'got': None, 'error': '', 'data': data if own is not None else None}
     S._DUN['job'] = job
     gd = S.GD
     if S._DUN['shapes'] is None or S._DUN['shapes'].gd is not gd:
@@ -167,7 +174,8 @@ def dungeon_plan(body):
 
     def run():
         try:
-            job['got'] = dungeon.sealed(gd, data, style, verdicts, progress, shapes, prove_path=proven, **opts)
+            got = dungeon.sealed(gd, data, style, verdicts, progress, shapes, prove_path=proven, **opts)
+            job['got'] = dunstyle.swap(got, own) if own is not None else got
             job['state'] = 'ready'
         except Exception as e:          # (no layout closed up; a file closed under it by Save)
             job.update(state='error', error=str(e) or type(e).__name__)
@@ -197,9 +205,15 @@ def dungeon_make(body):
     job = S._DUN['job']
     if not job or job['state'] != 'ready' or int(body.get('job', 0)) != job['id']:
         raise ValueError('That layout is gone: make it again.')
-    got, data = job['got'], S._dun_data()
+    got, data = job['got'], job.get('data') or S._dun_data()
     style = job['style']
     like = next((c for c in dungeon.style_cell(data, style) if S._known_cell(c)), None)
+    own = data['styles'][style].get('own')
+    if own and own.get('like'):
+        try:
+            like = S.layoutserve._record(own['like'])
+        except ValueError:
+            pass
     label = data['styles'][style].get('label', 'Dungeon')
     name = (body.get('name') or '').strip() or label
     key = S.ED.new_place_key()
@@ -247,6 +261,102 @@ def dungeon_make(body):
     S._DUN['job'] = dict(job, state='used')
     return {'key': key, 'entrance': got['entrance'], 'look': got.get('look', 0.0), 'rooms': rooms_kept, 'counts': got['counts'], 'placed': n,
             'furnished': len(furnished), 'edits': S.ED.summary()}
+
+
+# ---------- dungeon styles of one's own (dunstyle.py: a mod's pieces as twins of the game's) ----------
+def _own_files():
+    gd = S.GD
+    return dunstyle.find(gd.data_dir, getattr(gd, 'view', None), home.HOME)
+
+
+def _own(style):
+    """A style file read and its names looked up: the dunstyle.resolve() dict, with 'id' and 'path'."""
+    path = _own_files().get(style)
+    if not path:
+        raise ValueError('There is no dungeon style %s (style files: Data\\Skyforge\\DungeonStyles\\*.json, or '
+                         'dungeon-styles in Skyforge\'s home folder).' % style)
+    R = dunstyle.resolve(dunstyle.load(path), S.layoutserve._record)
+    return dict(R, id=style, path=path)
+
+
+def _own_data(style, data):
+    """(the style, the learnt data with the style added as one more, cut to the sections its twins make whole)."""
+    R = _own(style)
+    base = dungeon.style_data(data, R['from'])
+    if not base:
+        raise ValueError('%s twins pieces of "%s", a style Skyforge has not learnt (the styles: %s).' % (
+            R['label'], R['from'], ', '.join(sorted(data['styles']))))
+    return R, dict(data, styles=dict(data['styles'], **{style: dunstyle.derive(base, R)}))
+
+
+def _own_kits():
+    """The style files as New dungeon lists styles; one that can't be read is listed with what's wrong."""
+    data = S._DUN['data']
+    out = []
+    for sid, path in sorted(_own_files().items()):
+        try:
+            R, d = _own_data(sid, data)
+            st = d['styles'][sid]
+            kinds = {}
+            for sec in st['sections']:
+                kinds[sec['kind']] = kinds.get(sec['kind'], 0) + 1
+            out.append({'id': sid, 'label': R['label'], 'sections': len(st['sections']), 'cells': st.get('cells', 0),
+                        'kinds': kinds, 'own': True, 'from': R['from'], 'twins': len(R['twins']),
+                        'missing': R['missing'][:20]})
+        except (ValueError, KeyError) as e:
+            out.append({'id': sid, 'label': os.path.splitext(os.path.basename(path))[0], 'sections': 0, 'cells': 0,
+                        'kinds': {}, 'own': True, 'error': str(e)})
+    return out
+
+
+def dungeon_style_check(style, piece=None):
+    """Checks a dungeon style of one's own: each twin against its game piece (footprint, floor height, the openings
+    in each side, collision: dunstyle.check_twin), the names that weren't found, and how far the twins go
+    (sections made whole of the game style's, by kind, and the game pieces that would make the most more whole next).
+    piece: only the twin of that game piece. {style, label, from, twins: [{game, own, ok, problems, measured}],
+    missing, coverage}."""
+    data = S._dun_data()
+    if data is None:
+        raise ValueError("Skyforge hasn't learnt the game's dungeons yet (New dungeon learns them).")
+    R, d = _own_data(style, data)
+    gd = S.GD
+    if S._DUN['shapes'] is None or S._DUN['shapes'].gd is not gd:
+        S._DUN['shapes'] = dunshell.Shapes(gd)
+    shapes = S._DUN['shapes']
+    import havok
+
+    def model(k):
+        try:
+            return gd.describe(S._base_fid(k))[3]
+        except (KeyError, ValueError):
+            return ''
+
+    def has_collision(m):
+        try:
+            return bool(havok.collision(gd.read_file('meshes\\' + m))) if m else None
+        except Exception:
+            return None
+    want = S.layoutserve._record(piece) if piece else None
+    rows = []
+    for g, o in R['twins'].items():
+        if want and want not in (g, o):
+            continue
+        gm, om = model(g), model(o)
+        problems, m = dunstyle.check_twin(dunstyle.tris_of(shapes, gm), dunstyle.tris_of(shapes, om),
+                                          has_collision(om), has_collision(gm))
+        rows.append({'game': g, 'game_edid': gd.edid(S._base_fid(g)) if gm else '', 'game_model': gm,
+                     'own': o, 'own_model': om, 'ok': not problems, 'problems': problems, 'measured': m})
+    base = dungeon.style_data(data, R['from'])
+    cov = dunstyle.coverage(base, R['twins'])
+    for row in cov['next']:
+        try:
+            row.insert(1, gd.edid(S._base_fid(row[0])))
+        except (KeyError, ValueError):
+            row.insert(1, '')
+    return {'style': style, 'label': R['label'], 'from': R['from'], 'file': R['path'], 'twins': rows,
+            'bad': sum(1 for r in rows if not r['ok']), 'missing': R['missing'],
+            'usable_sections': len(d['styles'][style]['sections']), 'coverage': cov,
+            'about': 'coverage.next: [game piece, editor ID, sections its twin would make whole now, uses]'}
 
 
 def dungeon_room_at(cell_key, point):

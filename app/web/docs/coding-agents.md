@@ -115,6 +115,10 @@ Every tool, with what it takes: **Agent tools: everything an agent can do** (in 
   forts: a game place laid out again where you want it (copy_layout), turned, with the ground shaped as the game's
   there and your own repainted pieces swapped in for the game's. Land shapes keep the ground under buildings and
   roads, as the Land card does.
+- **Dungeons of your own style**: your mod's pieces, each a twin of a game dungeon piece (same footprint, doorways
+  and floor), listed in a style file; build_dungeon then builds with it like the game's styles, and
+  `GET /api/dungeon/style_check?style=own:<name>` says which twins don't fit and which game piece to twin next
+  (**Making a dungeon style of your own**).
 - **Whole worlds**: a worldspace of your own from a height map (a greyscale picture; north up), its ground painted by
   bands of height like the game's regions; a navmesh for the whole world as a background job; distant land (LOD)
   after you save.

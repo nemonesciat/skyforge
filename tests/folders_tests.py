@@ -281,3 +281,20 @@ def test_data_folders_play():
          playtest._watch, home.BACKUPS, state) = keep
         playtest.STATE.clear()
         playtest.STATE.update(state)
+
+
+def test_every_learner_job_takes_extra_folders():
+    """A background learner (dungeons, the joints' provers, the survey, land, towns) is given the load order as
+    lo.spec(), which an MO2 profile and extra data folders both have: New dungeon's learner took lo.instance (MO2
+    only), so with extra data folders it refused with "'Folders' object has no attribute 'instance'" (6 Dec 2026)."""
+    import inspect
+    import dungeonserve
+    import landserve
+    import learnserve
+    import townserve
+    for mod in (dungeonserve, landserve, learnserve, townserve):
+        src = inspect.getsource(mod)
+        assert 'lo.instance' not in src, mod.__name__
+        for line in src.splitlines():
+            if "'mo2':" in line and 'lo' in line:
+                assert 'lo.spec()' in line, (mod.__name__, line.strip())

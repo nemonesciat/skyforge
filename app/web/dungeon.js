@@ -52,6 +52,34 @@ async function dungeonNew(){
   try { await dungeonDialog(); } finally { DUN.open = null; }
 }
 
+function dunKitTip(k){
+  if (!k.own) return `${k.sections} sections from ${k.cells} of the game’s cells`;
+  if (k.error) return k.error;
+  return `Your style: twins of ${k.twins} ${k.from} pieces make ${k.sections} of the game’s sections whole` +
+    (k.missing && k.missing.length ? ` · names not found: ${k.missing.join(', ')}` : '');
+}
+
+// (a dungeon style of one's own: each twin against its game piece, and how far the twins go)
+async function dunStyleCheck(style){
+  const r = await get('/api/dungeon/style_check?style=' + encodeURIComponent(style));
+  if (r.error){ fail(r.error); return; }
+  const row = t => `<div class="dun-chk ${t.ok ? 'ok' : 'bad'}"><b>${t.ok ? '✓' : '✗'} ${esc(t.game_edid || t.game)}</b> → ${esc(t.own_model || t.own)}` +
+    (t.problems.length ? `<ul>${t.problems.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : '') + `</div>`;
+  const c = r.coverage;
+  const body = document.createElement('div');
+  body.className = 'dun-chk-list';
+  body.style.cssText = 'max-height:60vh;overflow:auto';
+  body.innerHTML =
+    `<p>${r.twins.length - r.bad} of ${r.twins.length} twins match their game piece. ` +
+    `They make ${r.usable_sections} of ${c.sections} ${esc(r.from)} sections whole` +
+    (Object.keys(c.by_kind).length ? ` (${Object.entries(c.by_kind).map(([k, n]) => `${n} ${esc(k)}`).join(', ')})` : '') + `.</p>` +
+    (r.missing.length ? `<p>Names not found in the files loaded: ${r.missing.map(esc).join(', ')}</p>` : '') +
+    r.twins.filter(t => !t.ok).map(row).join('') + r.twins.filter(t => t.ok).map(row).join('') +
+    (c.next.length ? `<p>Twin these next (each makes this many more sections whole on its own):</p><ul>${c.next.map(n =>
+      `<li>${esc(n[1] || n[0])}: ${n[2]} more (used ${n[3]} times)</li>`).join('')}</ul>` : '');
+  dialog({title: `Check: ${r.label}`, body, width: 640, buttons: [['Close', null, true]]});
+}
+
 async function dungeonDialog(){
   if (!S.state || S.state.loading || !S.state.forms){ toast('Still reading the game'); return; }
   let st;
@@ -67,7 +95,8 @@ async function dungeonDialog(){
     `<div class="dun-side">` +
       `<label class="dun-row"><span>Name</span><input class="dlg-in" data-f="name" placeholder="Dungeon"></label>` +
       `<label class="dun-row"><span>Style</span><select class="dlg-in" data-f="style">${st.kits.map(k =>
-        `<option value="${esc(k.id)}" ${k.id === V.style ? 'selected' : ''} title="${k.sections} sections from ${k.cells} of the game’s cells">${esc(k.label)}</option>`).join('')}</select></label>` +
+        `<option value="${esc(k.id)}" ${k.id === V.style ? 'selected' : ''} ${k.own && !k.sections ? 'disabled' : ''} title="${esc(dunKitTip(k))}">${esc(k.label)}${k.own ? ' (yours)' : ''}</option>`).join('')}</select></label>` +
+      `<div class="dun-row dun-own" style="display:none"><span></span><button data-a="check" title="Each of your pieces against the game piece it twins: footprint, floor, doorways, collision; and which game pieces to twin next">Check twins</button></div>` +
       `<div class="dun-row"><span>Size</span><div class="furn-seg">${DUN_SIZES.map(([v, l]) =>
         `<button data-size="${v}" class="${v === V.size ? 'on' : ''}">${l}</button>`).join('')}</div></div>` +
       DUN_SLIDERS.map(([k, l, lo, hi, _d, tip]) =>
@@ -136,6 +165,11 @@ async function dungeonDialog(){
       bar.style.width = '0%';
     } finally { setBusy(false); }
   };
+  const ownRow = body.querySelector('.dun-own');
+  const showOwn = () => { ownRow.style.display = String($f('style').value).startsWith('own:') ? '' : 'none'; };
+  $f('style').onchange = showOwn;
+  showOwn();
+  body.querySelector('[data-a="check"]').onclick = () => dunStyleCheck($f('style').value);
   body.querySelector('[data-a="lay"]').onclick = () => lay(false);
   body.querySelector('[data-a="again"]').onclick = () => lay(true);
   canvas.onmousemove = e => {

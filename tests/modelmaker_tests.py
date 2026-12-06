@@ -81,6 +81,83 @@ def test_modelmaker_hut_doorway_and_pictures():
     assert modelkinds.paint('round_hut', 'wall', 1) is None
 
 
+def test_modelmaker_parts_dirt_and_sculpting():
+    """Several parts in one model, placed, turned and scaled; a texture drawn bigger; dirt at the foot; each brush does
+    what it says where it went, and nothing elsewhere; steps done again make the same mesh."""
+    import modelkinds
+    import nifmake
+    hut = {'kind': 'round_hut'}
+    one = modelkinds.compose({'parts': [hut]})
+    two = modelkinds.compose({'parts': [hut, {'kind': 'post', 'at': [400, 0, 0], 'rz': 90, 'scale': 2}]})
+    assert len(two[1]) == len(one[1]) + 1 and len(two[3]) == 2
+    bx = two[3][1]
+    assert 380 < (bx[0] + bx[3]) / 2 < 420 and bx[5] > 2 * 220 * 0.9, bx          # (moved, and twice as tall)
+    assert two[3][0] == one[3][0]
+    # a texture drawn twice as big: its picture's coordinates halved
+    big = modelkinds.compose({'parts': [dict(hut, uv={'wall': 2})]})[0]
+    wall = lambda sh: next(s for s in sh if s['tex'].endswith('thatch02.dds'))
+    a, b = wall(one[0])['uv'], wall(big)['uv']
+    assert max(abs(x) for x in b) < max(abs(x) for x in a) * 0.6
+    # dirt: corners near the foot darker, the top untouched
+    d = modelkinds.compose({'parts': [hut], 'dirt': {'height': 80, 'strength': 1}})[0]
+    w = wall(d)
+    low = [w['c'][4 * k] for k in range(len(w['p']) // 3) if w['p'][3 * k + 2] < 5]
+    high = [w['c'][4 * k] for k in range(len(w['p']) // 3) if w['p'][3 * k + 2] > 150]
+    assert low and max(low) < 0.8 and min(high) == 1.0, (max(low), min(high))
+    # each brush where it went: a point on the hut's wall (+x side, half way up) and one far round it
+    R, H = 180.0, 200.0
+    at, far = [R, 0.0, H / 2], [-R, 0.0, H / 2]
+
+    def near_x(sh, pt, r=30):
+        out = []
+        for s in sh:
+            P = s['p']
+            out += [P[k:k + 3] for k in range(0, len(P), 3) if abs(P[k] - pt[0]) < r and abs(P[k + 1] - pt[1]) < r and abs(P[k + 2] - pt[2]) < r]
+        return out
+    base = sorted(map(tuple, near_x(one[0], far)))
+    # (the wall's corner nearest the brush, found once: the same corner after each brush)
+    wi = next(i for i, s in enumerate(one[0]) if s['tex'].endswith('thatch02.dds'))
+    P0 = one[0][wi]['p']
+    k0 = min(range(0, len(P0), 3), key=lambda k: sum((P0[k + a] - at[a]) ** 2 for a in range(3)))
+    for brush, test in (('push', lambda v: math.hypot(v[0], v[1]) > math.hypot(P0[k0], P0[k0 + 1]) + 8),
+                        ('pull', lambda v: math.hypot(v[0], v[1]) < math.hypot(P0[k0], P0[k0 + 1]) - 8),
+                        ('droop', lambda v: v[2] < P0[k0 + 2] - 8)):
+        sh = modelkinds.compose({'parts': [hut], 'steps': [{'brush': brush, 'points': [at], 'radius': 50, 'strength': 15}]})[0]
+        assert test(sh[wi]['p'][k0:k0 + 3]), (brush, P0[k0:k0 + 3], sh[wi]['p'][k0:k0 + 3])
+        assert sorted(map(tuple, near_x(sh, far))) == base, brush + ' reached the far side'
+        assert nifmake.check(nifmake.build('x', sh, one[1]), sh, one[1]) == [], brush
+    rough = modelkinds.compose({'parts': [hut], 'steps': [{'brush': 'noise', 'points': [at], 'radius': 50, 'strength': 15}]})[0]
+    smooth = modelkinds.compose({'parts': [hut], 'steps': [{'brush': 'noise', 'points': [at], 'radius': 50, 'strength': 15},
+                                                           {'brush': 'smooth', 'points': [at], 'radius': 60, 'strength': 1},
+                                                           {'brush': 'smooth', 'points': [at], 'radius': 60, 'strength': 1}]})[0]
+    spread = lambda sh: (lambda xs: max(xs) - min(xs))([math.hypot(x, y) for x, y, z in near_x(sh, at, 25) if 60 < z < 140])
+    assert spread(smooth) < spread(rough), (spread(smooth), spread(rough))
+    flat = modelkinds.compose({'parts': [hut], 'steps': [{'brush': 'noise', 'points': [at], 'radius': 50, 'strength': 15},
+                                                         {'brush': 'flatten', 'points': [at], 'radius': 60, 'strength': 1}]})[0]
+    assert spread(flat) < spread(rough)
+    # grab: the corner nearest the roof's tip lifted 40, the eaves left where they were
+    tip = max((v for s in one[0] for v in [s['p'][k:k + 3] for k in range(0, len(s['p']), 3)]), key=lambda v: v[2])
+    up = modelkinds.compose({'parts': [hut], 'steps': [{'brush': 'grab', 'points': [tip], 'radius': 0, 'move': [0, 0, 40]}]})[0]
+    assert abs(max(z for s in up for z in s['p'][2::3]) - (tip[2] + 40)) < 1e-3
+    # the same steps: the same mesh
+    st = [{'brush': 'push', 'points': [at, [R, 40, H / 2]], 'radius': 40, 'strength': 5}]
+    assert nifmake.build('x', modelkinds.compose({'parts': [hut], 'steps': st})[0]) == \
+        nifmake.build('x', modelkinds.compose({'parts': [hut], 'steps': st})[0])
+    for bad in ([{'brush': 'melt', 'points': [at]}], [{'brush': 'push', 'points': []}], [{'brush': 'push', 'points': [[1, 2]]}],
+                [{'brush': 'push', 'points': [at], 'radius': 'big'}]):
+        try:
+            modelkinds.compose({'parts': [hut], 'steps': bad})
+            raise AssertionError('took %r' % bad)
+        except modelkinds.KindError:
+            pass
+    for bad in ({'parts': []}, {'parts': [hut] * 30}, {'parts': [dict(hut, at=[0, 0])]}):
+        try:
+            modelkinds.compose(bad)
+            raise AssertionError('took %r' % bad)
+        except modelkinds.KindError:
+            pass
+
+
 def test_modelmaker_make_into_plugin():
     import agenttools
     import assets
@@ -103,7 +180,8 @@ def test_modelmaker_make_into_plugin():
         assert [k['id'] for k in kinds['kinds']] == ['round_hut', 'lily_pads', 'post', 'platform'] and kinds['recipes'] == []
         # the preview: drawn as the Render Window reads it, its hulls, its painted pictures kept for the view only
         pv = modelserve.preview({'kind': 'lily_pads', 'params': {'count': 3}})
-        assert pv['shapes'] and pv['hulls'] == [] and pv['check'] == [] and pv['missing'] == [] and pv['params']['count'] == 3
+        assert pv['shapes'] and pv['hulls'] == [] and pv['check'] == [] and pv['missing'] == []
+        assert pv['recipe']['parts'][0]['params']['count'] == 3 and len(pv['boxes']) == 1
         assert any(s['tex'].startswith(modelserve.PREVIEW) for s in pv['shapes'])
         hv = modelserve.preview({'kind': 'round_hut', 'params': {'radius': 150}})
         assert len(hv['hulls']) == hv['solids'] and hv['bounds'][3] > 150 and hv['missing'] == []
@@ -132,13 +210,29 @@ def test_modelmaker_make_into_plugin():
         assert again['key'] == hut['key'] and again.get('again') and len(server.ED.records) == n
         assert assets.staged('meshes' + bs + hut['model']) != assets.staged(mesh)
         assert [r['name'] for r in modelserve.recipes()] == ['TestHut', 'TestPads']
-        assert modelserve.recipes()[0]['params']['roof_rise'] == 250
+        assert modelserve.recipes()[0]['parts'][0]['params']['roof_rise'] == 250
         # a texture neither the game nor the plugin has: refused, nothing kept
         try:
             modelserve.make({'kind': 'post', 'name': 'TestPost', 'textures': {'wood': 'textures' + bs + 'nothing' + bs + 'here.dds'}})
             raise AssertionError('made with a missing texture')
         except ValueError as ex:
             assert 'here.dds' in str(ex)
+        # textures to choose from: colour textures only, with pictures; kinds of one's own kept and listed
+        found = modelserve.textures({'q': 'farmhouse thatch'})['textures']
+        assert 'textures' + bs + 'architecture' + bs + 'farmhouse' + bs + 'thatch02.dds' in found
+        assert not any(t.endswith('_n.dds') for t in found)
+        pic = modelserve.texture_picture({'path': found[0], 'size': 64})
+        assert pic['png'] and max(pic['w'], pic['h']) <= 64
+        assert modelserve.texture_picture({'path': 'textures' + bs + 'none.dds'})['png'] is None
+        two = {'parts': [{'kind': 'round_hut'}, {'kind': 'post', 'at': [260, 0, 0]}], 'dirt': {'strength': 0.5}}
+        kept = modelserve.own_kind_save({'label': 'Hut and post', 'recipe': two})['own']
+        assert [o['label'] for o in kept] == ['Hut and post'] and len(kept[0]['recipe']['parts']) == 2
+        assert modelserve.kinds()['own'][0]['recipe']['dirt']['strength'] == 0.5
+        assert modelserve.own_kind_delete({'label': 'Hut and post'})['own'] == []
+        # several parts made into one model: one mesh, each part's collision
+        both = modelserve.make(dict(two, name='TestHutPost'))
+        assert both['solids'] == hut['solids'] + 1
+        n = len(server.ED.records)
         # the agent's tool: the kinds listed without a kind; try_only keeps nothing; made with a record
         class Agent:
             srv = server
@@ -153,7 +247,7 @@ def test_modelmaker_make_into_plugin():
         g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'MakerTest.esp')])
         try:
             by = {g2.edid(f): f for f in g2.forms if f >> 24 == len(g2.plugins) - 1}
-            for edid in ('TestPads', 'TestHut', 'TestPost'):
+            for edid in ('TestPads', 'TestHut', 'TestPost', 'TestHutPost'):
                 i, rec = g2.forms[by[edid]]
                 assert rec.tag == 'STAT'
                 f = g2.plugins[i].fields(rec)

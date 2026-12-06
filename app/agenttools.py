@@ -774,24 +774,28 @@ def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_ma
     return got
 
 
-def x_make_model(agent, kind=None, params=None, textures=None, name=None, record=True, try_only=False):
+def x_make_model(agent, kind=None, params=None, textures=None, name=None, record=True, try_only=False, parts=None,
+                 dirt=None, sculpt=None, uv=None):
     """(see TOOLS)"""
     import modelkinds
     import modelserve
     srv = agent.srv
-    if not kind:
+    if not kind and not parts:
         return {'kinds': [{'kind': k['id'], 'for': k['for'],
                            'params': {p['id']: '%s (%s to %s%s)' % (p['value'], p['min'], p['max'], ', ' + p['unit'] if p['unit'] else '')
                                       for p in k['params']},
                            'textures': {t['id']: t['value'] for t in k['textures']}} for k in modelkinds.kinds()],
-                'use': 'Call again with kind, params (only the ones to change), name.'}
+                'brushes': list(modelkinds.BRUSHES),
+                'use': 'Call again with kind, params (only the ones to change), name; or parts for several together.'}
+    recipe = {'parts': parts or [{'kind': kind, 'params': params, 'textures': textures, 'uv': uv}],
+              'dirt': dirt or {}, 'steps': sculpt or []}
     with srv._lock:
         if try_only:
-            got = modelserve.preview({'kind': kind, 'params': params, 'textures': textures})
-            return {k: got[k] for k in ('tris', 'parts', 'solids', 'bytes', 'bounds', 'check', 'missing', 'params', 'textures')}
+            got = modelserve.preview(recipe)
+            return {k: got[k] for k in ('tris', 'parts', 'solids', 'bytes', 'bounds', 'boxes', 'check', 'missing', 'recipe')}
         if not name:
             raise ValueError('Give name (letters and digits, e.g. MarshHut01): the mesh is meshes\\<plugin>\\<name>.nif.')
-        got = modelserve.make({'kind': kind, 'params': params, 'textures': textures, 'name': name, 'record': record})
+        got = modelserve.make(dict(recipe, name=name, record=record))
         srv.keep_recovery()
     got.pop('edits', None)
     got['use'] = ('Place it with place_objects (base %s); made again under the same name, the mesh is replaced and '
@@ -1675,8 +1679,14 @@ TOOLS = [
      'flowers, set on the water surface), post (a wooden post or pole), platform (a plank deck on posts: jetty, '
      'porch, walkway). Without kind: the numbers of each kind, ranges and texture slots. params: only the numbers to '
      'change (held to their ranges); textures {slot: a texture path the game or plugin has}; seed: another of the same. '
-     'try_only: the counts, size and check without keeping anything. name: letters and digits (MarshHut01).',
-     {'kind': S, 'params': O, 'textures': O, 'name': S, 'record': {'type': 'boolean'}, 'try_only': {'type': 'boolean'}}, []),
+     'uv {slot: k}: that texture drawn k times bigger. parts: several kinds in one model instead of kind '
+     '([{kind, params, textures, uv, at: [x, y, z], rz: degrees, scale}]: a hut on a platform, posts round it). dirt '
+     '{height, strength 0-1}: its foot shaded with dirt and damp up to height. sculpt: steps done on the finished shape '
+     '([{brush: push|pull|smooth|noise|droop|flatten, points: [[x, y, z]...], radius, strength} or {brush: grab, points: '
+     '[[x, y, z]], radius, move: [dx, dy, dz]}]). try_only: the counts, size, each part\'s box and check without keeping '
+     'anything. name: letters and digits (MarshHut01).',
+     {'kind': S, 'params': O, 'textures': O, 'name': S, 'record': {'type': 'boolean'}, 'try_only': {'type': 'boolean'},
+      'parts': {'type': 'array', 'items': O}, 'dirt': O, 'sculpt': {'type': 'array', 'items': O}, 'uv': O}, []),
     ('import_model', 'Import a model', WRITE,
      'A model of your own for the plugin: nif = a .nif on this PC (Skyrim SE), textures = the .dds/.png files it uses '
      '(found by file name); or game_model = a mesh the game has (meshes\\...) copied, with retexture_map {texture path in '

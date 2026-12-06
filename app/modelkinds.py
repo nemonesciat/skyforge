@@ -695,3 +695,251 @@ def painted_cut(kind, slot):
     """The alpha cut a painted picture is drawn at (for dds.encode's mipmaps), or None for an opaque one."""
     return 128 if (kind, slot) == ('lily_pads', 'flower') else None
 
+
+
+# ---------- a model of several parts, its textures' scale, dirt at its foot, and sculpting ----------
+
+MAX_PARTS = 24
+MAX_STEPS = 400
+DIRT = (0.42, 0.36, 0.27)           # (the colour dirt and damp shade a model's foot towards: a corner's colour multiplies its picture)
+
+
+def recipe_of(r):
+    """A recipe in its full form: {parts: [{kind, params, textures, uv, at, rz, scale}], dirt: {height, strength},
+    steps: [...]}; an old one ({kind, params, textures}) is one part at the middle."""
+    r = dict(r or {})
+    if 'parts' not in r:
+        r['parts'] = [{'kind': r.get('kind'), 'params': r.get('params') or {}, 'textures': r.get('textures') or {}}]
+    if not r['parts']:
+        raise KindError('A model needs a part at least.')
+    if len(r['parts']) > MAX_PARTS:
+        raise KindError('A model holds %d parts at most.' % MAX_PARTS)
+    parts = []
+    for q in r['parts']:
+        p, t = settle(q.get('kind'), q.get('params'), q.get('textures'))
+        uv = {}
+        for slot, v in (q.get('uv') or {}).items():
+            if slot not in t:
+                raise KindError('A %s has no texture %r.' % (KINDS[q['kind']]['label'].lower(), slot))
+            uv[slot] = min(8.0, max(0.125, float(v)))
+        at = [float(x) for x in (q.get('at') or (0, 0, 0))][:3]
+        sc = min(10.0, max(0.1, float(q.get('scale') or 1.0)))
+        if len(at) != 3 or not all(math.isfinite(x) for x in at + [float(q.get('rz') or 0), sc]):
+            raise KindError('A part\'s place is three numbers, its turn and scale numbers.')
+        parts.append({'kind': q['kind'], 'params': p, 'textures': t, 'uv': uv, 'at': at, 'rz': float(q.get('rz') or 0) % 360.0,
+                      'scale': sc})
+    d = r.get('dirt') or {}
+    dirt = {'height': min(400.0, max(0.0, float(d.get('height', 60)))), 'strength': min(1.0, max(0.0, float(d.get('strength', 0))))}
+    steps = list(r.get('steps') or [])
+    if len(steps) > MAX_STEPS:
+        raise KindError('A model keeps %d sculpting steps at most.' % MAX_STEPS)
+    return {'parts': parts, 'dirt': dirt, 'steps': steps}
+
+
+def _move_solid(solid, at, rz, sc):
+    c, s = math.cos(math.radians(rz)), math.sin(math.radians(rz))
+    pts = [(at[0] + sc * (c * x - s * y), at[1] + sc * (s * x + c * y), at[2] + sc * z) for x, y, z in nifmake.solid_points(solid)]
+    return {'points': pts, 'material': solid.get('material', 'wood')}
+
+
+def compose(recipe, normal_of=None, painted_for=None):
+    """(shapes, solids, recipe in full form, boxes: each part's [x0, y0, z0, x1, y1, z1]). painted_for(part index,
+    kind, slot, seed) -> the texture path a painted picture is kept at."""
+    r = recipe_of(recipe)
+    shapes, solids, boxes = [], [], []
+    for n, q in enumerate(r['parts']):
+        painted = {slot: painted_for(n, q['kind'], slot, int(q['params']['seed'])) if painted_for else 'textures\\painted.dds'
+                   for slot, v in q['textures'].items() if v == PAINTED}
+        sh, so, _p, t = make(q['kind'], q['params'], q['textures'], normal_of, painted)
+        for slot, k in q['uv'].items():                     # (a texture drawn bigger (k > 1) or smaller)
+            if t[slot] == PAINTED:
+                continue
+            for s in sh:
+                if s['tex'] == t[slot]:
+                    s['uv'] = [x / k for x in s['uv']]
+        sh = [nifmake.moved(s, q['at'][0], q['at'][1], q['at'][2], q['rz'], q['scale']) for s in sh]
+        P = [v for s in sh for v in s['p']]
+        boxes.append([min(P[a::3]) for a in range(3)] + [max(P[a::3]) for a in range(3)])
+        shapes += sh
+        solids += [_move_solid(s, q['at'], q['rz'], q['scale']) for s in so]
+    if r['steps']:
+        shapes = sculpt(shapes, r['steps'])
+    if r['dirt']['strength'] > 0:
+        shapes = dirty(shapes, r['dirt']['height'], r['dirt']['strength'])
+    return _join_by_look(shapes), solids, r, boxes
+
+
+def dirty(shapes, height, strength, seed=11):
+    """Each corner shaded towards dirt and damp the nearer it is to the model's foot (its lowest point), unevenly: the
+    game multiplies a shape's picture by its corners' colours. Not on see-through shapes (leaves, petals)."""
+    zs = [z for s in shapes for z in s['p'][2::3]]
+    z0 = min(zs) if zs else 0.0
+    out = []
+    for s in shapes:
+        if s.get('alpha'):
+            out.append(s)
+            continue
+        P, C = s['p'], []
+        for k in range(0, len(P), 3):
+            x, y, z = P[k:k + 3]
+            f = max(0.0, 1.0 - (z - z0) / max(height, 1.0)) if height > 0 else 0.0
+            f *= 0.7 + 0.3 * noise2(seed, x / 90.0, y / 90.0 + z / 60.0)
+            f = max(0.0, min(1.0, f * strength))
+            C += [1 - f * (1 - DIRT[0]), 1 - f * (1 - DIRT[1]), 1 - f * (1 - DIRT[2]), 1.0]
+        out.append(dict(s, c=C))
+    return out
+
+
+# ----- sculpting: steps kept with the recipe, done again whenever the model is made -----
+
+BRUSHES = ('push', 'pull', 'smooth', 'noise', 'droop', 'flatten', 'grab')
+
+
+def _falloff(d, r):
+    if r <= 0:
+        return 1.0 if d < 0.6 else 0.0
+    if d >= r:
+        return 0.0
+    t = d / r
+    return (1 - t * t) ** 2
+
+
+class _Mesh:
+    """Every shape's corners welded by position (seams move together), with each welded point's normal and
+    neighbours, worked out again as the steps change it."""
+
+    def __init__(self, shapes):
+        self.shapes = [dict(s, p=list(s['p'])) for s in shapes]
+        key = {}
+        self.of = []                                    # (shape, corner) -> welded point
+        self.members = []
+        for si, s in enumerate(self.shapes):
+            row = []
+            P = s['p']
+            for k in range(len(P) // 3):
+                kk = (round(P[3 * k], 1), round(P[3 * k + 1], 1), round(P[3 * k + 2], 1))
+                g = key.get(kk)
+                if g is None:
+                    g = key[kk] = len(self.members)
+                    self.members.append([])
+                self.members[g].append((si, k))
+                row.append(g)
+            self.of.append(row)
+        self.pos = [list(self.shapes[m[0][0]]['p'][3 * m[0][1]:3 * m[0][1] + 3]) for m in self.members]
+        self.near = [set() for _ in self.members]
+        for si, s in enumerate(self.shapes):
+            T, row = s['i'], self.of[si]
+            for k in range(0, len(T), 3):
+                a, b, c = row[T[k]], row[T[k + 1]], row[T[k + 2]]
+                self.near[a].update((b, c))
+                self.near[b].update((a, c))
+                self.near[c].update((a, b))
+        self.normals()
+
+    def normals(self):
+        acc = [[0.0, 0.0, 0.0] for _ in self.members]
+        for si, s in enumerate(self.shapes):
+            T, row = s['i'], self.of[si]
+            for k in range(0, len(T), 3):
+                a, b, c = row[T[k]], row[T[k + 1]], row[T[k + 2]]
+                n = nifmake._cross(_sub(self.pos[b], self.pos[a]), _sub(self.pos[c], self.pos[a]))
+                for g in (a, b, c):
+                    for x in range(3):
+                        acc[g][x] += n[x]
+        self.nrm = [nifmake._unit(v) for v in acc]
+
+    def within(self, c, r):
+        r2 = (max(r, 0.6)) ** 2
+        return [(g, math.sqrt(d2)) for g, p in enumerate(self.pos)
+                for d2 in ((p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 + (p[2] - c[2]) ** 2,) if d2 < r2]
+
+    def out(self):
+        for g, m in enumerate(self.members):
+            for si, k in m:
+                self.shapes[si]['p'][3 * k:3 * k + 3] = self.pos[g]
+        for s in self.shapes:
+            s.pop('n', None)                            # (worked out again from the new shape)
+        return self.shapes
+
+
+def _num(v, lo, hi, what):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        raise KindError('A sculpting step\'s %s is a number.' % what)
+    if not math.isfinite(v):
+        raise KindError('A sculpting step\'s %s is a number.' % what)
+    return min(hi, max(lo, v))
+
+
+def _point(p):
+    if not isinstance(p, (list, tuple)) or len(p) != 3:
+        raise KindError('A sculpting step\'s points are [x, y, z].')
+    return [_num(x, -1e5, 1e5, 'point') for x in p]
+
+
+def sculpt(shapes, steps):
+    """The shapes with the sculpting steps done on them in order. A step: {brush: push | pull | smooth | noise | droop |
+    flatten, points: [[x, y, z], ...] (where the brush went, a stroke), radius, strength} or {brush: grab, points: [the
+    corner picked], radius (0: that corner alone; more: its neighbourhood, softly), move: [dx, dy, dz]}. Strength: units
+    a dab for push, pull, droop and noise; 0-1 for smooth and flatten."""
+    m = _Mesh(shapes)
+    for n, st in enumerate(steps):
+        if not isinstance(st, dict) or st.get('brush') not in BRUSHES:
+            raise KindError('Sculpting step %d: brush is one of %s.' % (n + 1, ', '.join(BRUSHES)))
+        b = st['brush']
+        pts = [_point(p) for p in (st.get('points') or [])][:200]
+        if not pts:
+            raise KindError('Sculpting step %d has no points.' % (n + 1))
+        r = _num(st.get('radius', 40), 0, 2000, 'radius')
+        if b == 'grab':
+            mv = st.get('move') or [0, 0, 0]
+            mv = [_num(x, -2000, 2000, 'move') for x in (list(mv) + [0, 0, 0])[:3]]
+            hit = m.within(pts[0], r)
+            for g, d in hit:
+                w = _falloff(d, r)
+                m.pos[g] = [m.pos[g][x] + mv[x] * w for x in range(3)]
+            m.normals()
+            continue
+        s = _num(st.get('strength', 4), 0, 200, 'strength')
+        for c in pts:
+            hit = m.within(c, r)
+            if not hit:
+                continue
+            # (only the surface the brush is on: not a thin wall's other face, which faces away; as sculpting tools
+            # work on the front faces)
+            ref = m.nrm[min(hit, key=lambda gd: gd[1])[0]]
+            hit = [(g, d) for g, d in hit if sum(m.nrm[g][x] * ref[x] for x in range(3)) > 0.0]
+            if b in ('push', 'pull', 'droop', 'noise'):
+                sign = -1.0 if b == 'pull' else 1.0
+                for g, d in hit:
+                    w = _falloff(d, r)
+                    if b == 'droop':
+                        m.pos[g][2] -= s * w
+                    else:
+                        k = s * w * (sign if b != 'noise' else noise2(97 + n, m.pos[g][0] / max(r / 3, 4) + m.pos[g][2] / 50.0,
+                                                                         m.pos[g][1] / max(r / 3, 4)))
+                        m.pos[g] = [m.pos[g][x] + m.nrm[g][x] * k for x in range(3)]
+            elif b == 'smooth':
+                f = min(1.0, s)
+                new = {}
+                for g, d in hit:
+                    nb = m.near[g]
+                    if not nb:
+                        continue
+                    avg = [sum(m.pos[h][x] for h in nb) / len(nb) for x in range(3)]
+                    w = _falloff(d, r) * f
+                    new[g] = [m.pos[g][x] + (avg[x] - m.pos[g][x]) * w for x in range(3)]
+                for g, p in new.items():
+                    m.pos[g] = p
+            elif b == 'flatten':
+                f = min(1.0, s)
+                ws = [(g, _falloff(d, r)) for g, d in hit]
+                tot = sum(w for _g, w in ws) or 1.0
+                cen = [sum(m.pos[g][x] * w for g, w in ws) / tot for x in range(3)]
+                nn = nifmake._unit([sum(m.nrm[g][x] * w for g, w in ws) for x in range(3)])
+                for g, w in ws:
+                    dd = sum((m.pos[g][x] - cen[x]) * nn[x] for x in range(3))
+                    m.pos[g] = [m.pos[g][x] - nn[x] * dd * w * f for x in range(3)]
+            m.normals()
+    return m.out()

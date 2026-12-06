@@ -1,0 +1,14 @@
+[b]Skyforge 1.0.2[/b]
+
+[b]Fixed[/b]
+[list]
+[*]Decals: moved ones stay lying on what they face; the Decal brush paints on buildings, walls and rocks outside, not only the landscape.
+[*]Changes > In the plugin: a cell opens again to list what your plugin placed or changed there.
+[*]The Object Window's preview no longer draws one model over another.
+[*]Dress it names Hearthfire's build-menu pieces (like Tall Bookshelf) and the shelf to place instead.
+[/list]
+
+[b]New[/b]
+[list]
+[*]Search finds the game's own words: bookshelf finds shelves, carpet rugs and pelts, couch benches, vase urns, lamp lanterns and sconces.
+[/list]

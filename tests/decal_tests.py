@@ -194,3 +194,13 @@ def test_render_window_can_be_turned_off():
     assert "label: 'Render Window'" in r and 'skyforge-render-off' in r
     assert 'renderoff.js' in open(os.path.join(web, 'index.html'), encoding='utf-8').read()
     assert 'ResizeObserver loop' in open(os.path.join(web, 'ui.js'), encoding='utf-8').read()
+
+
+def test_object_window_columns_resize():
+    """A tester, 6 Dec 2026: "field column resize". Each Object Window column header has a grip at its right edge: drag
+    to resize (remembered in localStorage skyforge-okcols-w), double-click for its own width again; the drag doesn't
+    sort. Walked in the page: Editor ID 200 -> 280 px, still 280 after the list redrew, no sort."""
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'web', 'app.js'),
+               encoding='utf-8').read()
+    d = src[src.index('function okDraw()'):src.index('function okDraw()') + 9000]
+    assert 'col-grip' in d and 'skyforge-okcols-w' in d and 'grip.onclick = e => e.stopPropagation()' in d

@@ -417,16 +417,34 @@ function okDraw(){
   const cols = all.filter(([c]) => c === 'edid' || !OK_HIDE.has(c));
   const num = (r, c) => r[c] === undefined ? '<span class="mutedv" title="Still counting (a few seconds after loading)">…</span>' : r[c] ? r[c].toLocaleString() : '<span class="mutedv">0</span>';
   const xnum = (r, c) => { const v = (r.x || {})[c]; return v === undefined ? '' : (+v).toLocaleString(undefined, {maximumFractionDigits: 2}); };
-  const width = c => c === 'edid' ? (named && !kindCols.length ? '38%' : '') : c === 'name' ? '' : c === 'id' ? '58px' : c === 'users' ? '46px' : '50px';
+  // (a column dragged wider or narrower by the grip at its header's right edge keeps that width: a tester, 6 Dec 2026)
+  const OKW = JSON.parse(localStorage.getItem('skyforge-okcols-w') || '{}');
+  const width = c => OKW[c] ? OKW[c] + 'px' : c === 'edid' ? (named && !kindCols.length ? '38%' : '') : c === 'name' ? '' : c === 'id' ? '58px' : c === 'users' ? '46px' : '50px';
   const cell = (r, c) => c === 'edid' ? `<td title="${esc(r.edid)}">${esc(r.edid)}</td>` : c === 'name' ? `<td title="${esc(r.name)}">${esc(r.name)}</td>`
     : c === 'count' || c === 'users' ? `<td class="num">${num(r, c)}</td>` : c === 'id' ? `<td class="mono" title="${esc(r.plugin)}">${esc(r.key.split(':')[1] || 'new')}</td>`
     : `<td class="num">${xnum(r, c)}</td>`;
   // (the editor ID and name keep room for a name; past that the list scrolls sideways, as the CK's does)
-  const minW = cols.reduce((a, [c]) => a + (c === 'edid' ? 130 : c === 'name' ? 110 : parseInt(width(c)) || 50), 0);
+  const minW = cols.reduce((a, [c]) => a + (OKW[c] || (c === 'edid' ? 130 : c === 'name' ? 110 : parseInt(width(c)) || 50)), 0);
   $('obj-list').innerHTML = `<table class="ok-t" style="min-width:${minW}px"><colgroup>` + cols.map(([c]) => `<col${width(c) ? ` style="width:${width(c)}"` : ''}>`).join('') + '</colgroup><tr>' +
-    cols.map(([c, l, t]) => `<th data-ok="${c}" class="${k === c ? 'on' : ''}" title="${esc(t)}: click to sort, right-click to choose the columns">${l}${k === c ? (srt.desc ? ' ↓' : ' ↑') : ''}</th>`).join('') + '</tr>' + rows.map(r =>
+    cols.map(([c, l, t]) => `<th data-ok="${c}" class="${k === c ? 'on' : ''}" title="${esc(t)}: click to sort, right-click to choose the columns, drag its right edge to resize">${l}${k === c ? (srt.desc ? ' ↓' : ' ↑') : ''}<span class="col-grip" title="Drag to resize; double-click: back to its own width"></span></th>`).join('') + '</tr>' + rows.map(r =>
     `<tr class="row" draggable="true" data-key="${esc(r.key)}" data-name="${esc(r.name || '')}">` + cols.map(([c]) => cell(r, c)).join('') + '</tr>').join('') + '</table>' +
     (d.total > d.records.length ? `<div class="empty-note">${d.records.length} of ${d.total.toLocaleString()}: filter to find the rest (* matches anything: NorRmSm*Ex)</div>` : '');
+  const colEls = [...$('obj-list').querySelectorAll('col')];
+  $('obj-list').querySelectorAll('th[data-ok]').forEach((th, n) => {
+    const grip = th.querySelector('.col-grip'), c = th.dataset.ok;
+    grip.onclick = e => e.stopPropagation();
+    grip.ondblclick = e => { e.stopPropagation(); delete OKW[c]; localStorage.setItem('skyforge-okcols-w', JSON.stringify(OKW)); okDraw(); };
+    grip.onpointerdown = e => {
+      e.preventDefault(); e.stopPropagation();
+      const x0 = e.clientX, w0 = th.getBoundingClientRect().width, tbl = th.closest('table'), t0 = tbl.getBoundingClientRect().width;
+      const move = ev => {
+        const w = Math.max(30, Math.round(w0 + ev.clientX - x0));
+        colEls[n].style.width = w + 'px'; tbl.style.minWidth = Math.max(0, t0 + w - w0) + 'px'; OKW[c] = w;
+      };
+      const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); localStorage.setItem('skyforge-okcols-w', JSON.stringify(OKW)); };
+      addEventListener('pointermove', move); addEventListener('pointerup', up);
+    };
+  });
   for (const th of $('obj-list').querySelectorAll('th[data-ok]')){
     th.onclick = () => {
       const c = th.dataset.ok; S.okSort = {col: c, desc: srt.col === c ? !srt.desc : (c === 'count' || c === 'users' || c.includes('.'))}; okDraw();

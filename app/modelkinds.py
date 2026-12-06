@@ -1,0 +1,697 @@
+"""Model Maker's kinds: things to make a model of (a round hut, lily pads, a post, a plank platform), each a set of
+sliders (KINDS[kind]['params']) and texture slots, turned into shapes and collision solids for nifmake.build.
+
+Every kind is drawn from its numbers alone (the same numbers and seed make the same model), so a model can be made
+again from its recipe ({kind, params, textures}) and changed later. Textures default to the game's own; a slot whose
+value is 'painted' is a picture Skyforge paints for it (the lily pads' leaf and flower: the game has no lily pad).
+
+Game units, z up, the model's foot at z 0 (a pad's on the water at z 0); 270 degrees (anticlockwise from +x, seen from
+above) is the -y side. Standard library only."""
+import math
+
+import nifmake
+
+PAINTED = 'painted'
+
+
+class KindError(ValueError):
+    pass
+
+
+# ---------- noise: smooth, made from the seed alone ----------
+
+def _hash(seed, *ints):
+    h = (int(seed) * 0x9E3779B1) & 0xFFFFFFFF
+    for v in ints:
+        h ^= (int(v) * 0x85EBCA77) & 0xFFFFFFFF
+        h = ((h << 13) | (h >> 19)) & 0xFFFFFFFF
+        h = (h * 5 + 0xE6546B64) & 0xFFFFFFFF
+    h ^= h >> 16
+    h = (h * 0x85EBCA6B) & 0xFFFFFFFF
+    h ^= h >> 13
+    return (h & 0xFFFFFF) / float(0x7FFFFF) - 1.0           # (-1 .. 1)
+
+
+def _fade(t):
+    return t * t * (3 - 2 * t)
+
+
+def noise1(seed, x, period=None):
+    i = math.floor(x)
+    t = _fade(x - i)
+    a, b = int(i), int(i) + 1
+    if period:
+        a, b = a % period, b % period
+    return _hash(seed, a) * (1 - t) + _hash(seed, b) * t
+
+
+def noise2(seed, x, y, period_x=None):
+    i, j = math.floor(x), math.floor(y)
+    tx, ty = _fade(x - i), _fade(y - j)
+    a, b = int(i), int(i) + 1
+    if period_x:
+        a, b = a % period_x, b % period_x
+    j = int(j)
+    top = _hash(seed, a, j) * (1 - tx) + _hash(seed, b, j) * tx
+    bot = _hash(seed, a, j + 1) * (1 - tx) + _hash(seed, b, j + 1) * tx
+    return top * (1 - ty) + bot * ty
+
+
+def rand(seed, *k):
+    """0 .. 1, the same for the same seed and k."""
+    return (_hash(seed, 7919, *k) + 1.0) / 2.0
+
+
+# ---------- shape helpers ----------
+
+def _sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _area2(a, b, c):
+    n = nifmake._cross(_sub(b, a), _sub(c, a))
+    return n[0] * n[0] + n[1] * n[1] + n[2] * n[2]
+
+
+def grid(rows, uvs, tex, skip=None, **look):
+    """A surface from rows of corners (each row the same length, rows going 'up' the surface, corners along it going
+    'across'): it faces the side across x up (a wall with its corners anticlockwise round and its rows rising faces
+    out). uvs: the same layout of (u, v). skip(i, j): leave out the quad from row i, corner j. Triangles with no area
+    (a cone's tip) are left out."""
+    P, UV, T = [], [], []
+    w = len(rows[0])
+    for row, urow in zip(rows, uvs):
+        if len(row) != w or len(urow) != w:
+            raise KindError('a surface\'s rows differ in length')
+        for p, uv in zip(row, urow):
+            P += [float(p[0]), float(p[1]), float(p[2])]
+            UV += [float(uv[0]), float(uv[1])]
+    for i in range(len(rows) - 1):
+        for j in range(w - 1):
+            if skip and skip(i, j):
+                continue
+            a, b, c, d = i * w + j, i * w + j + 1, (i + 1) * w + j + 1, (i + 1) * w + j
+            for t in ((a, b, c), (a, c, d)):
+                if _area2(*(P[3 * x:3 * x + 3] for x in t)) > 1e-8:
+                    T += t
+    shape = {'p': P, 'uv': UV, 'i': T, 'tex': tex}
+    shape.update(look)
+    return shape
+
+
+def _frame(t):
+    up = (0.0, 0.0, 1.0) if abs(t[2]) < 0.9 else (1.0, 0.0, 0.0)
+    a = nifmake._unit(nifmake._cross(t, up))
+    b = nifmake._unit(nifmake._cross(a, t))
+    return a, b
+
+
+def tube(path, radius, tex, sides=8, closed=False, caps=True, uv_round=1.0, uv_along=64.0, **look):
+    """A tube along a path of points (a post, a log, a rope round a wall): radius a number or one a point; faces out.
+    closed: the path is a loop (a rope band). caps: flat ends on an open tube."""
+    n = len(path)
+    if n < 2:
+        raise KindError('a tube needs two points')
+    rs = radius if isinstance(radius, (list, tuple)) else [radius] * n
+    rows, uvs = [], []
+    run = 0.0
+    pts = list(path) + ([path[0]] if closed else [])
+    rs = list(rs) + ([rs[0]] if closed else [])
+    for k, p in enumerate(pts):
+        prv = pts[k - 1] if k > 0 else (path[-1] if closed else p)
+        nxt = pts[k + 1] if k + 1 < len(pts) else (pts[1] if closed else p)
+        t = nifmake._unit(_sub(nxt, prv))
+        a, b = _frame(t)
+        if k:
+            run += math.sqrt(sum(x * x for x in _sub(p, pts[k - 1])))
+        ring, uring = [], []
+        for s in range(sides + 1):
+            ang = 2 * math.pi * s / sides
+            c, si = math.cos(ang), math.sin(ang)
+            ring.append(tuple(p[x] + rs[k] * (c * a[x] + si * b[x]) for x in range(3)))
+            uring.append((uv_round * s / sides, -run / uv_along))
+        rows.append(ring)
+        uvs.append(uring)
+    # (rows along the path, corners round it: with b = a x t, round goes a -> b, anticlockwise seen from the path's end:
+    # across x up = round x along points inward; so the rows are taken the other way round)
+    shape = grid([list(reversed(r)) for r in rows], [list(reversed(u)) for u in uvs], tex, **look)
+    if caps and not closed:
+        for k, sign in ((0, -1), (len(pts) - 1, 1)):
+            p = pts[k]
+            t = nifmake._unit(_sub(pts[min(k + 1, len(pts) - 1)], pts[max(k - 1, 0)]))
+            a, b = _frame(t)
+            ring = [tuple(p[x] + rs[k] * (math.cos(2 * math.pi * s / sides) * a[x] + math.sin(2 * math.pi * s / sides) * b[x])
+                          for x in range(3)) for s in range(sides)]
+            base = len(shape['p']) // 3
+            shape['p'] += [float(x) for q in [p] + ring for x in q]
+            shape['uv'] += [0.5, 0.5] + [v for s in range(sides) for v in
+                                         (0.5 + 0.5 * math.cos(2 * math.pi * s / sides), 0.5 + 0.5 * math.sin(2 * math.pi * s / sides))]
+            for s in range(sides):
+                i, j = base + 1 + s, base + 1 + (s + 1) % sides
+                shape['i'] += [base, j, i] if sign > 0 else [base, i, j]
+    return shape
+
+
+def disc_grid(center, radius_at, z_at, a0, a1, cols, rings, uv_at, tex, **look):
+    """A disc (or a slice of one, a0 to a1 degrees) facing up: rings from the middle out; radius_at(a), z_at(f, a) with
+    f 0 (middle) .. 1 (rim); uv_at(x, y) from the local corner."""
+    rows, uvs = [], []
+    for k in range(rings + 1):
+        f = k / float(rings)
+        row, urow = [], []
+        for j in range(cols + 1):
+            a = a0 + (a1 - a0) * j / cols
+            r = f * radius_at(a)
+            x, y = r * math.cos(math.radians(a)), r * math.sin(math.radians(a))
+            row.append((center[0] + x, center[1] + y, center[2] + z_at(f, a)))
+            urow.append(uv_at(x, y))
+        rows.append(row)
+        uvs.append(urow)
+    # (rows going out, corners anticlockwise: across x up = anticlockwise x outward = down; so taken the other way)
+    return grid([list(reversed(r)) for r in rows], [list(reversed(u)) for u in uvs], tex, **look)
+
+
+def _moved(shape, dx, dy, dz, rz=0.0, scale=1.0):
+    return nifmake.moved(shape, dx, dy, dz, rz, scale)
+
+
+def _join_by_look(shapes):
+    """Shapes with the same texture and settings made one (fewer draw calls), in the order first seen."""
+    groups = {}
+    order = []
+    for s in shapes:
+        k = (s['tex'], s.get('normal'), bool(s.get('alpha')), bool(s.get('double')), s.get('glow'))
+        if k not in groups:
+            groups[k] = []
+            order.append(k)
+        groups[k].append(s)
+    return [nifmake.join(groups[k]) if len(groups[k]) > 1 else groups[k][0] for k in order]
+
+
+# ---------- kinds ----------
+
+def _p(id_, label, lo, hi, value, step=1, unit='', tip=''):
+    return {'id': id_, 'label': label, 'min': lo, 'max': hi, 'value': value, 'step': step, 'unit': unit, 'tip': tip}
+
+
+def _t(id_, label, value, tip=''):
+    return {'id': id_, 'label': label, 'value': value, 'tip': tip}
+
+
+HUT_TEX = {'wall': 'textures\\architecture\\farmhouse\\thatch02.dds',
+           'roof': 'textures\\architecture\\farmhouse\\thatch03.dds',
+           'wood': 'textures\\architecture\\whiterun\\wrtreedeadbark01.dds',
+           'floor': 'textures\\architecture\\whiterun\\wrwoodplanks01.dds',
+           'rope': 'textures\\architecture\\farmhouse\\rope01.dds'}
+
+
+def round_hut(p, tex):
+    """A round hut: a lumpy wall of reeds with a framed doorway (posts and a lintel log, wall over the door), posts
+    round the outside, rope bands, a thick thatched roof in overlapping tiers with a tied top knot, a plank floor."""
+    R, H, T = p['radius'], p['wall_height'], 12.0
+    dw = min(p['door_width'], R * 1.1)
+    dh = min(p['door_height'], H - 25.0)
+    at, rise, eav, lump, seed = p['door_at'], p['roof_rise'], p['eaves'], p['lumpy'], int(p['seed'])
+    sides = int(p['sides'])
+    half = math.degrees(dw / 2.0 / R)
+    g0, g1 = at - half, at + half                      # (the doorway, degrees)
+    shapes, solids = [], []
+    look = lambda slot: {'normal': tex.get(slot + '_n')}
+
+    def bulge(a, z):
+        return lump * (5.0 * noise2(seed, a / 360.0 * sides * 0.7, z / 55.0, None) + 4.0 * math.sin(math.pi * min(1.0, z / H)))
+
+    def top_z(a):
+        return H - lump * 5.0 * abs(noise1(seed + 1, a / 360.0 * 13.0, 13))
+
+    # the wall: columns round (the doorway's edges among them), rows up (the door's top among them)
+    # (round from the doorway's right edge g1 to its left g0 (+360), then across the doorway itself)
+    cols = [g1 + (g0 + 360.0 - g1) * k / sides for k in range(sides + 1)] + [g0 + 360.0 + (g1 - g0) * k / 3.0 for k in (1, 2, 3)]
+    zrows = sorted(set([H * k / 6.0 for k in range(6)] + [dh]))
+
+    def wall_rows(r0, row_top=True):
+        rows, uvs = [], []
+        for z in zrows + [None]:
+            row, urow = [], []
+            for a in cols:
+                zz = top_z(a) if z is None else z
+                r = r0 + bulge(a, zz)
+                row.append((r * math.cos(math.radians(a)), r * math.sin(math.radians(a)), zz))
+                urow.append(((a - g1) / 360.0 * 2 * math.pi * R / 128.0, -zz / 128.0))
+            rows.append(row)
+            uvs.append(urow)
+        return rows, uvs
+
+    def skip(i, j):                                     # (the doorway, below the door's top)
+        return j >= sides and i < len(zrows) and zrows[i] < dh - 1e-6
+    rows, uvs = wall_rows(R)
+    shapes.append(grid(rows, uvs, tex['wall'], skip=skip, **look('wall')))
+    rows_in, uvs_in = wall_rows(R - T)
+    shapes.append(nifmake.flipped(grid(rows_in, uvs_in, tex['wall'], skip=skip, **look('wall'))))
+    # (the wall's top, between the two)
+    top_o, top_i = rows[-1], rows_in[-1]
+    shapes.append(grid([top_o, top_i], [[(u, 0.0) for u, _v in uvs[-1]], [(u, T / 128.0) for u, _v in uvs[-1]]],
+                       tex['wall'], **look('wall')))
+    # (the doorway's sides and its top)
+    for a in (g0, g1):
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+        q = [((R - T + bulge(a, z)) * ca, (R - T + bulge(a, z)) * sa, z) for z in (0.0, dh)]
+        o = [((R + bulge(a, z)) * ca, (R + bulge(a, z)) * sa, z) for z in (0.0, dh)]
+        rws = [[q[0], o[0]], [q[1], o[1]]]
+        uv = [[(0, 0), (T / 128.0, 0)], [(0, -dh / 128.0), (T / 128.0, -dh / 128.0)]]
+        s = grid(rws, uv, tex['wall'], **look('wall'))
+        if a == g0:                                     # (each faces into the doorway)
+            s = nifmake.flipped(s)
+        shapes.append(s)
+    gap_cols = cols[sides:]
+    under_o = [((R + bulge(a, dh)) * math.cos(math.radians(a)), (R + bulge(a, dh)) * math.sin(math.radians(a)), dh) for a in gap_cols]
+    under_i = [((R - T + bulge(a, dh)) * math.cos(math.radians(a)), (R - T + bulge(a, dh)) * math.sin(math.radians(a)), dh) for a in gap_cols]
+    shapes.append(grid([under_i, under_o], [[(k / 3.0, 0) for k in range(len(gap_cols))], [(k / 3.0, T / 128.0) for k in range(len(gap_cols))]],
+                       tex['wall'], **look('wall')))
+
+    # door frame: two posts and a lintel log, a little proud of the wall
+    rf = R + 5.0
+    ends = []
+    for a in (g0, g1):
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+        lean = (rand(seed, 3, int(a)) - 0.5) * 6.0
+        shapes.append(tube([(rf * ca, rf * sa, -4.0), (rf * ca + lean * sa, rf * sa - lean * ca, dh + 16.0)], 7.5, tex['wood'],
+                           sides=8, uv_along=96.0, **look('wood')))
+        ends.append((rf * ca, rf * sa))
+    d = (ends[1][0] - ends[0][0], ends[1][1] - ends[0][1])
+    ln = math.hypot(*d) or 1.0
+    d = (d[0] / ln, d[1] / ln)
+    shapes.append(tube([(ends[0][0] - 14 * d[0], ends[0][1] - 14 * d[1], dh + 8.0), (ends[1][0] + 14 * d[0], ends[1][1] + 14 * d[1], dh + 9.5)],
+                       7.0, tex['wood'], sides=8, uv_along=96.0, **look('wood')))
+
+    # posts round the outside (none at the doorway)
+    n_posts = int(p['posts'])
+    for k in range(n_posts):
+        a = g1 + (360.0 - (g1 - g0)) * (k + 0.5) / n_posts + (rand(seed, 5, k) - 0.5) * 8.0
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+        rr = R + 4.0 + bulge(a, H / 2)
+        tilt = (rand(seed, 6, k) - 0.5) * 5.0
+        shapes.append(tube([(rr * ca, rr * sa, -6.0), ((rr + 2) * ca - tilt * sa, (rr + 2) * sa + tilt * ca, H + 6.0)],
+                           5.5 + rand(seed, 7, k) * 1.5, tex['wood'], sides=7, uv_along=96.0, **look('wood')))
+
+    # rope bands, hugging the wall (open across the doorway below the door's top)
+    for k in range(int(p['ropes'])):
+        z = H * (0.28 + 0.62 * (k + 1) / (int(p['ropes']) + 1))
+        steps = sides
+        if z < dh:
+            arc = [g1 + (360.0 - (g1 - g0)) * s / steps for s in range(steps + 1)]
+        else:
+            arc = [g1 + 360.0 * s / steps for s in range(steps)]
+        path = [((R + 2.5 + bulge(a, z)) * math.cos(math.radians(a)), (R + 2.5 + bulge(a, z)) * math.sin(math.radians(a)),
+                 z + 2.0 * noise1(seed + 9, a / 40.0)) for a in arc]
+        shapes.append(tube(path, 2.6, tex['rope'], sides=5, closed=z >= dh, uv_along=32.0, **look('rope')))
+
+    # the roof: a thick thatch in three overlapping tiers, the lowest over the wall's top, a knot at the tip
+    s_ = rise / R
+    th = 14.0
+    tip = H + th + rise
+    surf = lambda r: H + th + (R - r) * s_                   # (the roof's top surface over radius r)
+    rcols = [360.0 * k / sides for k in range(sides + 1)]
+    tiers = [(R + eav, 0.62 * R), (0.70 * R, 0.30 * R), (0.36 * R, 0.0)]
+    for n, (r_lo, r_hi) in enumerate(tiers):
+        lip = 7.0 if n else 0.0                              # (each tier's eaves stand out over the one below)
+        rows, uvs = [], []
+        ring_r = [r_lo, r_lo * 0.66 + r_hi * 0.34, r_lo * 0.33 + r_hi * 0.67, r_hi]
+        for m, r in enumerate(ring_r):
+            row, urow = [], []
+            for a in rcols:
+                droop = lump * 7.0 * noise1(seed + 20 + n, a / 360.0 * 11.0, 11) if m == 0 else 0.0
+                rr = r + (lip if m == 0 else 0.0) + (lump * 6.0 * noise1(seed + 30 + n, a / 360.0 * 9.0, 9) if m == 0 else 0.0)
+                rr = max(rr, 0.0)
+                z = surf(r) + lump * 3.0 * noise2(seed + 40, a / 360.0 * 14.0, r / 40.0, 14) - abs(droop) + (2.0 if n else 0.0)
+                row.append((rr * math.cos(math.radians(a)), rr * math.sin(math.radians(a)), z if r > 0 else tip))
+                urow.append((a / 360.0 * 2 * math.pi * max(r_lo, 40.0) / 128.0, -(r_lo - r) * math.hypot(1, s_) / 128.0))
+            rows.append(row)
+            uvs.append(urow)
+        # (rows inward and up the roof, corners anticlockwise: across x up faces out and up)
+        shapes.append(grid(rows, uvs, tex['roof'], **look('roof')))
+        # its eaves' edge: the thatch's thickness, straight down from the lip
+        edge = rows[0]
+        low = [(x, y, z - th) for x, y, z in edge]
+        shapes.append(grid([low, edge], [[(u, th / 128.0) for u, _v in uvs[0]], [(u, 0.0) for u, _v in uvs[0]]],
+                           tex['roof'], **look('roof')))
+        if n == 0:
+            # (seen from inside: the underside, from the eaves' edge up to the tip)
+            urows = [low] + [[(rr * math.cos(math.radians(a)), rr * math.sin(math.radians(a)), surf(rr) - th - 1.0) for a in rcols]
+                             for rr in (R - T - 1.0, R * 0.5, 0.0)]
+            uuv = [[(a / 360.0 * 2 * math.pi * R / 128.0, -k * R / 3 / 128.0) for a in rcols] for k in range(4)]
+            shapes.append(nifmake.flipped(grid(urows, uuv, tex['roof'], **look('roof'))))
+    # the top knot: a bound bundle and its flared tuft
+    kz = tip - 18.0
+    shapes.append(tube([(0, 0, kz), (0, 0, tip + 16.0)], [16.0, 13.0], tex['roof'], sides=10, uv_along=64.0, **look('roof')))
+    cap = nifmake.lathe([(20.0, tip + 14.0), (0.0, tip + 34.0)], tex['roof'], 10, normal=tex.get('roof_n'))
+    shapes.append(cap)
+    shapes.append(tube([(17.0 * math.cos(2 * math.pi * k / 12), 17.0 * math.sin(2 * math.pi * k / 12), tip + 2.0) for k in range(12)],
+                       2.6, tex['rope'], sides=6, closed=True, uv_along=32.0, **look('rope')))
+
+    # the floor
+    fr = R - T + 1.0
+    shapes.append(disc_grid((0, 0, 3.0), lambda a: fr, lambda f, a: 0.0, 0.0, 360.0, sides, 2,
+                            lambda x, y: (x / 128.0, -y / 128.0), tex['floor'], **look('floor')))
+
+    # collision: the wall in pieces round the doorway, the wall over it, the floor, the roof from the wall's top
+    solids += nifmake.ring_solids(R - T, R, 0.0, H, g1, g0 + 360.0, material='grass')
+    solids += nifmake.ring_solids(R - T, R, dh, H, g0, g1, pieces=1, material='grass')
+    ring = [(fr * math.cos(2 * math.pi * k / 16), fr * math.sin(2 * math.pi * k / 16)) for k in range(16)]
+    solids.append(nifmake.prism_solid(ring, 0.0, 3.0, 'wood'))
+    solids.append(nifmake.cone_solid(R + eav, H, tip, 16, 'grass'))
+    return _join_by_look(shapes), solids
+
+
+# ----- lily pads -----
+
+def lily_pads(p, tex):
+    """Lily pads floating on still water (z 0), one or a cluster in one model, each with its notch, a rim that waves and
+    curls up a little, drawn from both sides; flowers sitting on some. No collision (walked through, as the game's
+    own small plants)."""
+    seed, n = int(p['seed']), int(p['count'])
+    size, spread = p['size'], p['spread']
+    pads = []
+    tries = 0
+    while len(pads) < n and tries < n * 60:
+        tries += 1
+        if not pads:
+            x = y = 0.0
+        else:
+            ang, d = rand(seed, 1, tries) * 2 * math.pi, math.sqrt(rand(seed, 2, tries)) * spread
+            x, y = d * math.cos(ang), d * math.sin(ang)
+        r = size * (0.62 + 0.53 * rand(seed, 3, tries)) if n > 1 else size
+        if all(math.hypot(x - q[0], y - q[1]) > (r + q[2]) * 0.92 for q in pads):
+            pads.append((x, y, r, rand(seed, 4, tries) * 360.0))
+    notch = p['notch']
+    shapes = []
+    for k, (x, y, r, rz) in enumerate(pads):
+        ps = seed * 31 + k
+        rim = lambda a, ps=ps, r=r: r * (1.0 + 0.03 * noise1(ps, a / 360.0 * 9.0, 9))
+        z_at = lambda f, a, ps=ps: (p['cup'] * f ** 3 + p['wave'] * 1.8 * noise1(ps + 5, a / 360.0 * 7.0, 7) * f ** 2) + 0.4
+        pad = disc_grid((0.0, 0.0, 0.0), rim, z_at, notch / 2.0, 360.0 - notch / 2.0, 24, 3,
+                        lambda u, v, r=r: (0.5 + u / (2 * r * 1.04), 0.5 - v / (2 * r * 1.04)), tex['leaf'],
+                        normal=tex.get('leaf_n'), double=True)
+        shapes.append(_moved(pad, x, y, 0.0, rz))
+    for k in range(min(int(p['flowers']), len(pads))):
+        x, y, r, rz = pads[k * 2 % len(pads)] if k * 2 < len(pads) else pads[k]
+        fx, fy = x + r * 0.25 * math.cos(math.radians(rz + 180)), y + r * 0.25 * math.sin(math.radians(rz + 180))
+        shapes += _flower(seed * 7 + k, (fx, fy, 1.0), size * 0.30, tex['flower'], tex.get('flower_n'))
+    return _join_by_look(shapes), []
+
+
+def _flower(seed, at, L, tex, normal):
+    """A water lily: two rings of cupped petals (the left half of the flower picture) round a yellow heart (its right)."""
+    out = []
+    for ring, (count, tilt, scale) in enumerate(((8, 28.0, 1.0), (7, 58.0, 0.78), (6, 78.0, 0.55))):
+        for k in range(count):
+            a = 360.0 * k / count + ring * 22.0 + rand(seed, ring, k) * 10.0
+            l, w = L * scale, L * scale * 0.42
+            rows, uvs = [], []
+            for i in range(4):
+                f = i / 3.0
+                lift = math.sin(math.radians(tilt)) * l * f + 0.10 * l * f * f
+                dist = math.cos(math.radians(tilt)) * l * f + 3.0
+                row, urow = [], []
+                for j in range(3):
+                    g = j / 2.0 - 0.5
+                    cup = abs(g) * w * 0.35
+                    row.append((dist, g * w, lift + cup))
+                    urow.append((0.02 + 0.46 * (j / 2.0), 0.98 - 0.96 * f))
+                rows.append(row)
+                uvs.append(urow)
+            petal = grid(rows, uvs, tex, normal=normal, alpha=True, double=True)
+            out.append(_moved(petal, at[0], at[1], at[2], a))
+    heart = nifmake.lathe([(L * 0.16, 0.0), (L * 0.16, L * 0.16), (0.0, L * 0.22)], tex, 10, normal=normal)
+    heart['uv'] = [0.55 + (heart['uv'][k] % 1.0) * 0.4 if k % 2 == 0 else 0.1 + (heart['uv'][k] % 1.0) * 0.8
+                   for k in range(len(heart['uv']))]
+    out.append(_moved(dict(heart, alpha=True, double=True), at[0], at[1], at[2]))
+    return out
+
+
+# ----- a post -----
+
+def post(p, tex):
+    """A wooden post or pole: tapering, leaning a little, its top flat, cut to a point or forked; sunk `sunk` into the
+    ground or water. Collision: its hull."""
+    seed, h, r = int(p['seed']), p['height'], p['radius']
+    lean = p['lean']
+    sunk = p['sunk']
+    steps = 6
+    path, radii = [], []
+    for k in range(steps + 1):
+        f = k / float(steps)
+        wob = 2.0 * noise1(seed, f * 3.0)
+        path.append((lean * f * f + wob, 0.7 * wob, -sunk + (h + sunk) * f))
+        radii.append(r * (1.0 - p['taper'] * f) * (1.0 + 0.06 * noise1(seed + 2, f * 5.0)))
+    shapes = []
+    top = int(p['top'])
+    if top == 1:                                       # (cut to a point)
+        path.append((path[-1][0], path[-1][1], h + r * 1.6))
+        radii.append(0.6)
+    shapes.append(tube(path, radii, tex['wood'], sides=9, uv_along=96.0, normal=tex.get('wood_n')))
+    if top == 2:                                       # (forked: two short arms)
+        for sgn in (-1, 1):
+            base = path[-2]
+            shapes.append(tube([base, (base[0] + sgn * r * 1.6, base[1], h + r * 2.2)], [radii[-2] * 0.6, radii[-1] * 0.45],
+                               tex['wood'], sides=7, uv_along=96.0, normal=tex.get('wood_n')))
+    # (its hull: the foot's ring and the top's (a frustum; a point or a fork stands over it), a little inside the bark)
+    pts = [(x + radii[k] * 0.9 * math.cos(2 * math.pi * s / 8), y + radii[k] * 0.9 * math.sin(2 * math.pi * s / 8), z)
+           for k, (x, y, z) in enumerate(path[:steps + 1]) if k in (0, steps) for s in range(8)]
+    return _join_by_look(shapes), [{'points': pts, 'material': 'wood'}]
+
+
+# ----- a plank platform -----
+
+def platform(p, tex):
+    """A deck of planks on beams and posts, standing `height` over the ground or water (a jetty, a hut's porch, a
+    walkway's piece): planks across its width with gaps, each a little uneven; posts at the corners and along its
+    length, sunk `sunk` under the foot. Collision: the deck as one board, the posts."""
+    seed = int(p['seed'])
+    L, Wd, h = p['length'], p['width'], p['height']
+    pw, gap, th = p['plank_width'], p['gap'], 5.0
+    shapes = []
+    n = max(1, int(L // (pw + gap)))
+    span = n * (pw + gap) - gap
+    x = -span / 2.0
+    for k in range(n):
+        dz = (rand(seed, 1, k) - 0.5) * 1.6
+        dl = (rand(seed, 2, k) - 0.5) * 10.0
+        y0, y1 = -Wd / 2.0 - 4.0 + dl, Wd / 2.0 + 4.0 + dl * 0.5
+        shapes.append(nifmake.box(x, y0, h - th + dz, x + pw, y1, h + dz, tex['planks'], uv_size=128.0, normal=tex.get('planks_n')))
+        x += pw + gap
+    # (two beams under the planks, along its length)
+    for yb in (-Wd / 2.0 + 10.0, Wd / 2.0 - 10.0):
+        shapes.append(tube([(-span / 2.0 - 6.0, yb, h - th - 6.0), (span / 2.0 + 6.0, yb + 1.0, h - th - 6.5)], 6.0, tex['wood'],
+                           sides=7, uv_along=96.0, normal=tex.get('wood_n')))
+    # (posts: at the corners and every `post_every` along)
+    m = max(1, int(math.ceil(span / max(p['post_every'], 64.0))))
+    solids = [nifmake.box_solid(-span / 2.0, -Wd / 2.0 - 4.0, h - th - 1.0, span / 2.0, Wd / 2.0 + 4.0, h + 1.0, 'wood')]
+    for k in range(m + 1):
+        px = -span / 2.0 + span * k / m
+        for yb in (-Wd / 2.0 + 10.0, Wd / 2.0 - 10.0):
+            tilt = (rand(seed, 3, k, int(yb)) - 0.5) * 6.0
+            shapes.append(tube([(px + tilt, yb + tilt * 0.5, -p['sunk']), (px, yb, h - th - 2.0)], 6.5, tex['wood'], sides=7,
+                               uv_along=96.0, normal=tex.get('wood_n')))
+            solids.append(nifmake.box_solid(px - 6.5, yb - 6.5, -min(p['sunk'], 20.0), px + 6.5, yb + 6.5, h - th - 2.0, 'wood'))
+    return _join_by_look(shapes), solids
+
+
+KINDS = {
+    'round_hut': {
+        'label': 'Round hut', 'for': 'A small round home with a framed doorway: villages, camps, a marsh.',
+        'make': round_hut,
+        'params': [_p('radius', 'Radius', 110, 320, 180, 5, 'units'),
+                   _p('wall_height', 'Wall height', 140, 320, 200, 5, 'units'),
+                   _p('door_width', 'Door width', 60, 160, 84, 2, 'units'),
+                   _p('door_height', 'Door height', 110, 220, 150, 2, 'units'),
+                   _p('door_at', 'Door faces', 0, 359, 270, 1, 'degrees', '270: the -y side, as most of the game\'s doors'),
+                   _p('roof_rise', 'Roof rise', 60, 360, 190, 5, 'units'),
+                   _p('eaves', 'Eaves overhang', 10, 90, 42, 1, 'units'),
+                   _p('posts', 'Posts round it', 0, 16, 8),
+                   _p('ropes', 'Rope bands', 0, 3, 2),
+                   _p('lumpy', 'Unevenness', 0, 1, 0.6, 0.05),
+                   _p('sides', 'Roundness', 12, 40, 24, 1, 'sides'),
+                   _p('seed', 'Seed', 1, 9999, 7, 1, '', 'another seed: the same hut, lumped differently')],
+        'textures': [_t('wall', 'Wall', HUT_TEX['wall']), _t('roof', 'Roof', HUT_TEX['roof']),
+                     _t('wood', 'Posts and frame', HUT_TEX['wood']), _t('floor', 'Floor', HUT_TEX['floor']),
+                     _t('rope', 'Rope', HUT_TEX['rope'])]},
+    'lily_pads': {
+        'label': 'Lily pads', 'for': 'Floating pads (and flowers) for still water: set the model on the water\'s surface.',
+        'make': lily_pads,
+        'params': [_p('count', 'Pads', 1, 12, 7),
+                   _p('size', 'Size', 20, 90, 44, 1, 'units', 'a pad\'s radius; in a cluster they vary round it'),
+                   _p('spread', 'Spread', 40, 400, 150, 5, 'units'),
+                   _p('notch', 'Notch', 6, 50, 16, 1, 'degrees'),
+                   _p('wave', 'Rim wave', 0, 1, 0.5, 0.05),
+                   _p('cup', 'Rim curl', 0, 5, 1.6, 0.1, 'units'),
+                   _p('flowers', 'Flowers', 0, 4, 2),
+                   _p('seed', 'Seed', 1, 9999, 3)],
+        'textures': [_t('leaf', 'Leaf', PAINTED, 'painted by Skyforge; or any texture'),
+                     _t('flower', 'Flower', PAINTED, 'painted by Skyforge (petals on the left half, the heart on the right)')]},
+    'post': {
+        'label': 'Post', 'for': 'A wooden post or pole: fences, mooring posts, a hut\'s frame, a marker.',
+        'make': post,
+        'params': [_p('height', 'Height', 40, 800, 220, 5, 'units'),
+                   _p('radius', 'Thickness', 3, 30, 8, 0.5, 'units'),
+                   _p('taper', 'Taper', 0, 0.8, 0.25, 0.05),
+                   _p('lean', 'Lean', 0, 60, 6, 1, 'units'),
+                   _p('top', 'Top (0 flat, 1 point, 2 fork)', 0, 2, 0),
+                   _p('sunk', 'Sunk below', 0, 120, 30, 5, 'units'),
+                   _p('seed', 'Seed', 1, 9999, 1)],
+        'textures': [_t('wood', 'Wood', HUT_TEX['wood'])]},
+    'platform': {
+        'label': 'Plank platform', 'for': 'A deck of planks on posts: a jetty, a porch, a piece of walkway over water.',
+        'make': platform,
+        'params': [_p('length', 'Length', 64, 1024, 384, 8, 'units'),
+                   _p('width', 'Width', 48, 512, 160, 8, 'units'),
+                   _p('height', 'Height', 0, 300, 60, 5, 'units'),
+                   _p('plank_width', 'Plank width', 10, 40, 22, 1, 'units'),
+                   _p('gap', 'Gaps', 0, 8, 2, 0.5, 'units'),
+                   _p('post_every', 'Posts every', 64, 512, 192, 8, 'units'),
+                   _p('sunk', 'Posts sunk', 0, 200, 60, 5, 'units'),
+                   _p('seed', 'Seed', 1, 9999, 5)],
+        'textures': [_t('planks', 'Planks', HUT_TEX['floor']), _t('wood', 'Posts and beams', HUT_TEX['wood'])]},
+}
+
+
+def kinds():
+    """What the window lists: each kind's label, use, sliders and texture slots (no functions)."""
+    return [{'id': k, 'label': v['label'], 'for': v['for'], 'params': v['params'], 'textures': v['textures']}
+            for k, v in KINDS.items()]
+
+
+def settle(kind, params=None, textures=None):
+    """The kind's numbers and textures with defaults filled in and every number held to its slider's range.
+    KindError for an unknown kind, slider or slot."""
+    if kind not in KINDS:
+        raise KindError('No kind %r: %s.' % (kind, ', '.join(KINDS)))
+    k = KINDS[kind]
+    p = {x['id']: x['value'] for x in k['params']}
+    for name, v in (params or {}).items():
+        spec = next((x for x in k['params'] if x['id'] == name), None)
+        if spec is None:
+            raise KindError('A %s has no %r (it has %s).' % (k['label'].lower(), name, ', '.join(x['id'] for x in k['params'])))
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            raise KindError('%s is a number (%s to %s).' % (spec['label'], spec['min'], spec['max']))
+        if not math.isfinite(v):
+            raise KindError('%s is a number (%s to %s).' % (spec['label'], spec['min'], spec['max']))
+        p[name] = min(spec['max'], max(spec['min'], v))
+    t = {x['id']: x['value'] for x in k['textures']}
+    for name, v in (textures or {}).items():
+        if name not in t:
+            raise KindError('A %s has no texture %r (it has %s).' % (k['label'].lower(), name, ', '.join(t)))
+        v = (v or '').strip()
+        t[name] = PAINTED if v.lower() == PAINTED or not v else nifmake.tex_path(v)
+    return p, t
+
+
+def make(kind, params=None, textures=None, normal_of=None, painted=None):
+    """(shapes, solids, params, textures): the model. normal_of(texture path) -> its normal map or None (the game's
+    _n beside it); painted: {slot: texture path} where a slot set to 'painted' is drawn from (the picture painted for
+    it, kept by the caller)."""
+    p, t = settle(kind, params, textures)
+    use = {}
+    for slot, v in t.items():
+        if v == PAINTED:
+            if not painted or slot not in painted:
+                raise KindError('The %s picture is painted by Skyforge: paint it first (paint()).' % slot)
+            use[slot] = painted[slot]
+            use[slot + '_n'] = None
+        else:
+            use[slot] = v
+            use[slot + '_n'] = normal_of(v) if normal_of else None
+    shapes, solids = KINDS[kind]['make'](p, use)
+    for s in shapes:
+        if not s.get('normal'):
+            s.pop('normal', None)
+    return shapes, solids, p, t
+
+
+# ---------- painted pictures (the lily pads': the game has no lily pad) ----------
+
+def _mix(a, b, t):
+    return tuple(a[k] + (b[k] - a[k]) * t for k in range(len(a)))
+
+
+def paint_leaf(seed, size=256):
+    """A lily pad's leaf seen from above, filling the picture (the pad's rim on its edge): greens varying in patches,
+    veins running out from the middle and forking, a reddish rim, a few dark spots and yellowed edges. RGBA bytes."""
+    out = bytearray(size * size * 4)
+    dark, mid, light, rim = (34, 66, 24), (62, 104, 36), (110, 150, 62), (118, 60, 40)
+    veins = 26
+    for py in range(size):
+        y = (py + 0.5) / size * 2 - 1
+        for px in range(size):
+            x = (px + 0.5) / size * 2 - 1
+            r = math.hypot(x, y)
+            a = math.atan2(y, x)
+            blot = noise2(seed, x * 3.2 + 9, y * 3.2 + 9)
+            fine = noise2(seed + 1, x * 18 + 3, y * 18 + 3)
+            c = _mix(dark, mid, 0.55 + 0.35 * blot + 0.10 * fine)
+            # (veins: lighter lines out from the middle, each forking once halfway, fading to the rim)
+            k = a / (2 * math.pi) * veins
+            fork = 2 if r > 0.5 else 1
+            d = abs(((k * fork) % 1.0) - 0.5) * 2              # 1 on a vein's line, 0 between
+            line = max(0.0, (d - 0.86) / 0.14) * (1.0 - 0.7 * r) * (0.6 if fork == 2 else 1.0)
+            c = _mix(c, light, min(1.0, line * 0.8))
+            # (the middle, where the stalk joins: a pale spot)
+            if r < 0.07:
+                c = _mix(c, light, (0.07 - r) / 0.07 * 0.8)
+            # (yellowed patches near the rim, dark spots)
+            yel = max(0.0, noise2(seed + 2, x * 2.5, y * 2.5)) * max(0.0, r - 0.55) * 1.6
+            c = _mix(c, (150, 140, 60), min(0.6, yel))
+            spot = noise2(seed + 3, x * 9, y * 9)
+            if spot > 0.62:
+                c = _mix(c, (28, 34, 16), min(0.7, (spot - 0.62) * 3))
+            # (the rim: a thin reddish edge)
+            if r > 0.93:
+                c = _mix(c, rim, min(1.0, (r - 0.93) / 0.05))
+            i = (py * size + px) * 4
+            out[i:i + 4] = bytes((int(max(0, min(255, c[0]))), int(max(0, min(255, c[1]))), int(max(0, min(255, c[2]))), 255))
+    return size, size, bytes(out)
+
+
+def paint_flower(seed, size=256):
+    """A water lily's picture: one petal on the left half (white, blushing pink to its tip, see-through round it), the
+    flower's yellow heart on the right (opaque). Half the height: (size, size // 2) RGBA bytes."""
+    w, h = size, size // 2
+    out = bytearray(w * h * 4)
+    for py in range(h):
+        v = 1.0 - (py + 0.5) / h                       # 0 at the petal's foot (bottom), 1 at its tip
+        for px in range(w):
+            i = (py * w + px) * 4
+            if px < w // 2:
+                u = (px + 0.5) / (w // 2) * 2 - 1           # -1 .. 1 across the petal
+                half = 0.92 * math.sin(math.pi * min(1.0, v * 0.98 + 0.02)) ** 0.7 * (1 - 0.25 * v)
+                inside = abs(u) < half
+                base = _mix((236, 238, 226), (232, 150, 178), max(0.0, v - 0.45) * 1.5)
+                base = _mix(base, (200, 214, 140), max(0.0, 0.18 - v) * 4)
+                streak = 0.06 * noise2(seed, u * 6, v * 30)
+                c = tuple(x * (1 + streak) for x in base)
+                c = _mix(c, (150, 150, 140), max(0.0, abs(u) / max(half, 1e-3) - 0.75) * 0.6)
+                a = 255 if inside else 0
+            else:
+                u, vv = (px - w // 2 + 0.5) / (w // 2), v
+                n = noise2(seed + 4, u * 14, vv * 14)
+                c = _mix((238, 196, 40), (196, 140, 20), 0.5 + 0.5 * n)
+                a = 255
+            out[i:i + 4] = bytes((int(max(0, min(255, c[0]))), int(max(0, min(255, c[1]))), int(max(0, min(255, c[2]))), a))
+    return w, h, bytes(out)
+
+
+PAINTERS = {('lily_pads', 'leaf'): paint_leaf, ('lily_pads', 'flower'): paint_flower}
+
+
+def paint(kind, slot, seed):
+    """(w, h, RGBA bytes) of the picture Skyforge paints for a kind's slot, or None if it paints none for it."""
+    f = PAINTERS.get((kind, slot))
+    return f(int(seed)) if f else None
+
+
+def painted_cut(kind, slot):
+    """The alpha cut a painted picture is drawn at (for dds.encode's mipmaps), or None for an opaque one."""
+    return 128 if (kind, slot) == ('lily_pads', 'flower') else None
+

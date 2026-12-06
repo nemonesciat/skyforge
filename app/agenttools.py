@@ -229,7 +229,7 @@ ROUTE_TOOLS = {'/api/furnish': 'furnish_room', '/api/house': 'build_house', '/ap
                '/api/navmesh/world': 'navmesh_world', '/api/navmesh/world/stop': 'navmesh_world',
                '/api/doors/link': 'link_doors', '/api/place': 'place_objects', '/api/edit': 'move_objects',
                '/api/newplace': 'new_interior', '/api/navmesh/generate': 'generate_navmesh', '/api/record/edit': 'edit_record',
-               '/api/flow': 'set_quest_flow', '/api/voice': 'voice_line', '/api/model/import': 'import_model',
+               '/api/flow': 'set_quest_flow', '/api/voice': 'voice_line', '/api/model/import': 'import_model', '/api/modelmaker/make': 'make_model', '/api/modelmaker/preview': 'make_model',
                '/api/refprops': 'set_thing_properties', '/api/vmad': 'set_attached_scripts', '/api/mapmarker': 'place_map_marker'}
 
 
@@ -771,6 +771,32 @@ def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_ma
     got['retextured'] = changed
     got['use'] = ('Set it as a record\'s model: edit_record {key, set: {"MODL": "%s"}} (get_record shows the model '
                   'field\'s path), or new_record from a similar record with that set.' % got['model'])
+    return got
+
+
+def x_make_model(agent, kind=None, params=None, textures=None, name=None, record=True, try_only=False):
+    """(see TOOLS)"""
+    import modelkinds
+    import modelserve
+    srv = agent.srv
+    if not kind:
+        return {'kinds': [{'kind': k['id'], 'for': k['for'],
+                           'params': {p['id']: '%s (%s to %s%s)' % (p['value'], p['min'], p['max'], ', ' + p['unit'] if p['unit'] else '')
+                                      for p in k['params']},
+                           'textures': {t['id']: t['value'] for t in k['textures']}} for k in modelkinds.kinds()],
+                'use': 'Call again with kind, params (only the ones to change), name.'}
+    with srv._lock:
+        if try_only:
+            got = modelserve.preview({'kind': kind, 'params': params, 'textures': textures})
+            return {k: got[k] for k in ('tris', 'parts', 'solids', 'bytes', 'bounds', 'check', 'missing', 'params', 'textures')}
+        if not name:
+            raise ValueError('Give name (letters and digits, e.g. MarshHut01): the mesh is meshes\\<plugin>\\<name>.nif.')
+        got = modelserve.make({'kind': kind, 'params': params, 'textures': textures, 'name': name, 'record': record})
+        srv.keep_recovery()
+    got.pop('edits', None)
+    got['use'] = ('Place it with place_objects (base %s); made again under the same name, the mesh is replaced and '
+                  'what is placed shows the new one.' % got['key'] if got.get('key') else
+                  'Set it as a record\'s model: edit_record {key, set: {"MODL": "%s"}}.' % got['model'])
     return got
 
 
@@ -1642,6 +1668,15 @@ TOOLS = [
      'shapes skyforge_api_routes describes). Changes are the user\'s unsaved edits, one Undo each, marked as yours. '
      'Saving, starting the game, the user\'s settings and files outside the plugin are refused.',
      {'route': S, 'method': S, 'query': O, 'body': O}, ['route']),
+    ('make_model', 'Make a model', WRITE,
+     'A new model made in Skyforge (Tools > Model Maker): a kind and its numbers, written as a Skyrim SE mesh with '
+     'collision, checked, kept with the plugin (Save copies it beside it), and a Static record using it (record: false '
+     'for the mesh only). Kinds: round_hut (a round thatched hut with a framed doorway), lily_pads (floating pads and '
+     'flowers, set on the water surface), post (a wooden post or pole), platform (a plank deck on posts: jetty, '
+     'porch, walkway). Without kind: the numbers of each kind, ranges and texture slots. params: only the numbers to '
+     'change (held to their ranges); textures {slot: a texture path the game or plugin has}; seed: another of the same. '
+     'try_only: the counts, size and check without keeping anything. name: letters and digits (MarshHut01).',
+     {'kind': S, 'params': O, 'textures': O, 'name': S, 'record': {'type': 'boolean'}, 'try_only': {'type': 'boolean'}}, []),
     ('import_model', 'Import a model', WRITE,
      'A model of your own for the plugin: nif = a .nif on this PC (Skyrim SE), textures = the .dds/.png files it uses '
      '(found by file name); or game_model = a mesh the game has (meshes\\...) copied, with retexture_map {texture path in '
@@ -1857,7 +1892,7 @@ TOOLS = [
      {'why': S}, []),
 ]
 
-NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture', 'game_texture', 'import_sound', 'voice_line',
+NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'make_model', 'import_texture', 'game_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
           'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',

@@ -509,6 +509,342 @@ def platform(p, tex):
     return _join_by_look(shapes), solids
 
 
+# ----- straight walls, a long house, a market stall, a drying rack -----
+
+def _hull(points, material):
+    return {'points': [tuple(float(v) for v in q) for q in points], 'material': material}
+
+
+def _wall_run(a, b, H, T, tex, normal, seed, lump, door=None):
+    """A straight reed wall from a to b ((x, y) on the ground), H high and T thick, facing out on the right of a -> b
+    (a house's walls taken anticlockwise round it): its two faces lumpy (but meeting the corners true), its top, and
+    with door (u0, u1, dh) an opening u0 .. u1 along it, dh high, with its jambs and the wall's underside over it.
+    (shapes, solids)."""
+    L = math.hypot(b[0] - a[0], b[1] - a[1])
+    d = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+    n = (d[1], -d[0])
+    us = [L * k / max(2, int(L // 48)) for k in range(max(2, int(L // 48)) + 1)]
+    if door:
+        u0, u1, dh = door
+        us = sorted(set([u for u in us if not u0 - 6 < u < u1 + 6] + [u0, u1] + [u0 + (u1 - u0) * k / 3.0 for k in (1, 2)]))
+    zrows = sorted(set([H * k / 5.0 for k in range(6)] + ([door[2]] if door else [])))
+
+    def bulge(u, z):
+        fade = max(0.0, min(1.0, u / 30.0, (L - u) / 30.0))
+        return lump * fade * (4.0 * noise2(seed, u / 60.0, z / 55.0) + 3.0 * math.sin(math.pi * min(1.0, z / H)))
+
+    def at(u, z, off):
+        o = off + bulge(u, z)
+        return (a[0] + d[0] * u + n[0] * o, a[1] + d[1] * u + n[1] * o, z)
+
+    def rows_at(off):
+        return ([[at(u, z, off) for u in us] for z in zrows], [[(u / 128.0, -z / 128.0) for u in us] for z in zrows])
+
+    def in_door(i, j):
+        return bool(door) and door[0] - 1e-6 <= us[j] and us[j + 1] <= door[1] + 1e-6 and zrows[i] < door[2] - 1e-6
+    shapes = []
+    ro, uo = rows_at(T / 2.0)
+    shapes.append(grid(ro, uo, tex, skip=in_door, normal=normal))
+    ri, ui = rows_at(-T / 2.0)
+    shapes.append(nifmake.flipped(grid(ri, ui, tex, skip=in_door, normal=normal)))
+    shapes.append(grid([ro[-1], ri[-1]], [[(u / 128.0, 0.0) for u in us], [(u / 128.0, T / 128.0) for u in us]], tex, normal=normal))
+    solids = []
+    pad = T / 2.0 + 2.0
+    box = lambda v0, v1, z0, z1: _hull([(a[0] + d[0] * u + n[0] * o, a[1] + d[1] * u + n[1] * o, z)
+                                        for u in (v0, v1) for o in (-pad, pad) for z in (z0, z1)], 'grass')
+    if door:
+        u0, u1, dh = door
+        for u, flip in ((u0, True), (u1, False)):
+            s = grid([[at(u, 0.0, -T / 2.0), at(u, 0.0, T / 2.0)], [at(u, dh, -T / 2.0), at(u, dh, T / 2.0)]],
+                     [[(0, 0), (T / 128.0, 0)], [(0, -dh / 128.0), (T / 128.0, -dh / 128.0)]], tex, normal=normal)
+            shapes.append(nifmake.flipped(s) if flip else s)
+        gap = [u for u in us if u0 - 1e-6 <= u <= u1 + 1e-6]
+        shapes.append(grid([[at(u, dh, -T / 2.0) for u in gap], [at(u, dh, T / 2.0) for u in gap]],
+                           [[(u / 128.0, 0) for u in gap], [(u / 128.0, T / 128.0) for u in gap]], tex, normal=normal))
+        solids += [box(0.0, u0, 0.0, H), box(u1, L, 0.0, H), box(u0, u1, dh, H)]
+    else:
+        solids.append(box(0.0, L, 0.0, H))
+    return shapes, solids
+
+
+def _frame_door(a, b, u0, u1, dh, out, tex, normal, seed):
+    """A doorway's frame on the wall a -> b: two posts and a lintel log, `out` proud of the wall's middle."""
+    L = math.hypot(b[0] - a[0], b[1] - a[1])
+    d = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+    n = (d[1], -d[0])
+    pt = lambda u, z, o=out: (a[0] + d[0] * u + n[0] * o, a[1] + d[1] * u + n[1] * o, z)
+    shapes = []
+    for k, u in enumerate((u0, u1)):
+        lean = (rand(seed, 41, k) - 0.5) * 5.0
+        top = pt(u + lean, dh + 16.0)
+        shapes.append(tube([pt(u, -4.0), top], 7.0, tex, sides=8, uv_along=96.0, normal=normal))
+    shapes.append(tube([pt(u0 - 14.0, dh + 8.0), pt(u1 + 14.0, dh + 9.5)], 6.5, tex, sides=8, uv_along=96.0, normal=normal))
+    return shapes
+
+
+def longhouse(p, tex):
+    """A long, low house of reeds and timber: four lumpy reed walls on a timber frame (posts at the corners and along
+    the long sides, rails along them), a framed doorway in one end or both, a thick thatched roof of two slopes with
+    its ridge bound, gable ends of reeds under it, a plank floor. Long along x; the first door is in its +x end.
+    Collision: each wall round its doorway, the gables, the two roof slopes, the floor."""
+    L, W, H = p['length'], p['width'], p['wall_height']
+    T, th = 12.0, 14.0
+    seed, lump = int(p['seed']), p['lumpy']
+    dw = min(p['door_width'], W - 70.0)
+    dh = min(p['door_height'], H - 25.0)
+    rise, eav = p['roof_rise'], p['eaves']
+    x0, x1, y0, y1 = -L / 2.0, L / 2.0, -W / 2.0, W / 2.0
+    n_ = lambda slot: tex.get(slot + '_n')
+    shapes, solids = [], []
+    door = (W / 2.0 - dw / 2.0, W / 2.0 + dw / 2.0, dh)
+    walls = [((x0, y0), (x1, y0), None), ((x1, y0), (x1, y1), door),
+             ((x1, y1), (x0, y1), None), ((x0, y1), (x0, y0), door if int(p['doors']) > 1 else None)]
+    for k, (a, b, dr) in enumerate(walls):
+        sh, so = _wall_run(a, b, H, T, tex['wall'], n_('wall'), seed + 11 * k, lump, dr)
+        shapes += sh
+        solids += so
+        if dr:
+            shapes += _frame_door(a, b, dr[0], dr[1], dh, T / 2.0 + 5.0, tex['wood'], n_('wood'), seed + k)
+    # gable ends: reeds from the walls' top up under the ridge, both faces
+    for x, sgn in ((x1, 1), (x0, -1)):
+        for off, flip in ((T / 2.0, False), (-T / 2.0, True)):
+            xx = x + sgn * off
+            ya, yb = (y0, y1) if sgn > 0 else (y1, y0)
+            s = grid([[(xx, ya, H), (xx, (ya + yb) / 2.0, H), (xx, yb, H)], [(xx, 0.0, H + rise)] * 3],
+                     [[(0, 0), (W / 256.0, 0), (W / 128.0, 0)], [(W / 256.0, -rise / 128.0)] * 3], tex['wall'], normal=n_('wall'))
+            shapes.append(nifmake.flipped(s) if flip else s)
+        solids.append(_hull([(x + e, y, H) for e in (-T / 2.0, T / 2.0) for y in (y0, y1)] +
+                            [(x + e, 0.0, H + rise) for e in (-T / 2.0, T / 2.0)], 'grass'))
+        # (a tie beam across the gable's foot)
+        shapes.append(tube([(x + sgn * (T / 2.0 + 5.0), y0 - 10.0, H - 4.0), (x + sgn * (T / 2.0 + 5.0), y1 + 10.0, H - 3.0)], 6.0,
+                           tex['wood'], sides=7, uv_along=96.0, normal=n_('wood')))
+    # the timber frame: corner posts, posts along the long sides, rails along them
+    o = T / 2.0 + 4.0
+    for cx, cy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+        sx, sy = (1 if cx > 0 else -1), (1 if cy > 0 else -1)
+        shapes.append(tube([(cx + sx * 3.0, cy + sy * 3.0, -6.0), (cx + sx * 3.0, cy + sy * 3.0, H + 4.0)], 9.0, tex['wood'],
+                           sides=8, uv_along=96.0, normal=n_('wood')))
+    m = max(1, int(round(L / max(p['post_every'], 64.0))))
+    for k in range(1, m):
+        x = x0 + L * k / m + (rand(seed, 51, k) - 0.5) * 10.0
+        for y, sy in ((y0, -1), (y1, 1)):
+            tilt = (rand(seed, 52, k, sy) - 0.5) * 4.0
+            shapes.append(tube([(x, y + sy * o, -6.0), (x + tilt, y + sy * (o + 1.0), H + 2.0)], 6.0 + rand(seed, 53, k, sy) * 1.5,
+                               tex['wood'], sides=7, uv_along=96.0, normal=n_('wood')))
+    for y, sy in ((y0, -1), (y1, 1)):
+        for z in (H * 0.42, H - 10.0):
+            shapes.append(tube([(x0 - 6.0, y + sy * (o + 4.0), z), (x1 + 6.0, y + sy * (o + 4.0), z + 1.5)], 4.5, tex['wood'],
+                               sides=6, uv_along=96.0, normal=n_('wood')))
+    # the roof: two thick slopes of thatch, past the ends by the eaves, the ridge bound with a bundle and ties
+    s_ = rise / (W / 2.0)
+    xa, xb = x0 - eav * 0.7, x1 + eav * 0.7
+    cols = [xa + (xb - xa) * k / max(4, int((xb - xa) // 56)) for k in range(max(4, int((xb - xa) // 56)) + 1)]
+    ye = y0 - eav
+    top = lambda y: H + th + (W / 2.0 - abs(y)) * s_
+
+    def slope(sd):
+        rows, uvs = [], []
+        for mm in range(5):
+            f = mm / 4.0
+            y = ye * (1.0 - f)
+            row, urow = [], []
+            for x in cols:
+                droop = lump * 6.0 * abs(noise1(sd, x / 70.0)) if mm == 0 else 0.0
+                bump = lump * 3.0 * noise2(sd + 1, x / 60.0, y / 40.0) if mm < 4 else 0.0
+                row.append((x, y + (lump * 5.0 * noise1(sd + 2, x / 50.0) if mm == 0 else 0.0), top(y) - droop + bump))
+                urow.append((x / 128.0, -(y - ye) * math.hypot(1, s_) / 128.0))
+            rows.append(row)
+            uvs.append(urow)
+        out = [grid(rows, uvs, tex['roof'], normal=n_('roof'))]
+        low = [(x, y, z - th) for x, y, z in rows[0]]
+        out.append(grid([low, rows[0]], [[(u, th / 128.0) for u, _v in uvs[0]], [(u, 0.0) for u, _v in uvs[0]]], tex['roof'], normal=n_('roof')))
+        under = [[(x, y, z - th) for x, y, z in r] for r in rows]
+        out.append(nifmake.flipped(grid(under, uvs, tex['roof'], normal=n_('roof'))))
+        for j, flip in ((len(cols) - 1, False), (0, True)):                # (its two ends' edges, the thatch's thickness)
+            e = grid([[under[mm][j] for mm in range(5)], [rows[mm][j] for mm in range(5)]],
+                     [[(mm / 4.0, th / 128.0) for mm in range(5)], [(mm / 4.0, 0.0) for mm in range(5)]], tex['roof'], normal=n_('roof'))
+            out.append(nifmake.flipped(e) if flip else e)
+        return out
+    for k, sh in enumerate(slope(seed + 60)):
+        shapes.append(sh)
+    for sh in slope(seed + 70):
+        shapes.append(_moved(sh, 0.0, 0.0, 0.0, 180.0))
+    rz = H + th + rise
+    shapes.append(tube([(xa - 4.0, 0.0, rz + 2.0), (xb + 4.0, 0.0, rz + 3.0)], 13.0, tex['roof'], sides=10, uv_along=64.0, normal=n_('roof')))
+    for k in range(int((xb - xa) // 90) + 1):
+        x = xa + 20.0 + k * 90.0
+        if x > xb - 10.0:
+            break
+        shapes.append(tube([(x, 14.5 * math.cos(2 * math.pi * q / 10), rz + 2.5 + 14.5 * math.sin(2 * math.pi * q / 10)) for q in range(10)],
+                           2.4, tex['rope'], sides=5, closed=True, uv_along=32.0, normal=n_('rope')))
+    for sgn in (1, -1):
+        yy = sgn * (-ye)
+        solids.append(_hull([(x, y, z) for x in (xa, xb) for y, z in ((yy, top(yy) - th - 4), (yy, top(yy) + 2), (0.0, rz - th), (0.0, rz + 4))], 'grass'))
+    # the floor
+    shapes.append(nifmake.box(x0 + T / 2.0, y0 + T / 2.0, 0.0, x1 - T / 2.0, y1 - T / 2.0, 3.0, tex['floor'], uv_size=128.0, normal=n_('floor')))
+    solids.append(nifmake.box_solid(x0 + T / 2.0, y0 + T / 2.0, 0.0, x1 - T / 2.0, y1 - T / 2.0, 3.0, 'wood'))
+    return _join_by_look(shapes), solids
+
+
+def stall(p, tex):
+    """A market stall: four posts, a thatched awning sloping down to the front (past the front posts by the overhang,
+    sagging between them), its rafters and beams, a plank counter across the front. It faces -y. Collision: the posts,
+    the awning, the counter's top, front and ends (open behind it)."""
+    Wd, D, Hf, Hb = p['width'], p['depth'], p['front_height'], p['back_height']
+    Hc, ov, sag, seed = p['counter_height'], p['overhang'], p['sag'], int(p['seed'])
+    Hb = max(Hb, Hf)
+    n_ = lambda slot: tex.get(slot + '_n')
+    shapes, solids = [], []
+    xs, yf, yb = (-Wd / 2.0, Wd / 2.0), -D / 2.0, D / 2.0
+    for x in xs:
+        for y, h in ((yf, Hf), (yb, Hb)):
+            lean = (rand(seed, 3, int(x), int(y)) - 0.5) * 5.0
+            shapes.append(tube([(x, y, -8.0), (x + lean, y, h + 6.0)], 6.0, tex['wood'], sides=7, uv_along=96.0, normal=n_('wood')))
+            solids.append(nifmake.box_solid(x - 6.0, y - 6.0, 0.0, x + 6.0, y + 6.0, h, 'wood'))
+    # (beams across the posts' tops, rafters front to back)
+    for y, h in ((yf, Hf), (yb, Hb)):
+        shapes.append(tube([(xs[0] - 12.0, y, h + 1.0), (xs[1] + 12.0, y, h + 2.0)], 5.0, tex['wood'], sides=7, uv_along=96.0, normal=n_('wood')))
+    nr = max(2, int(Wd // 70) + 1)
+    for k in range(nr):
+        x = xs[0] + Wd * k / (nr - 1)
+        shapes.append(tube([(x, yb + 14.0, Hb + 7.0), (x, yf - ov * 0.8, Hf + 7.0 - ov * 0.8 * (Hb - Hf) / D)], 3.8, tex['wood'], sides=6,
+                           uv_along=96.0, normal=n_('wood')))
+    # the awning
+    th = 9.0
+    s_ = (Hb - Hf) / D
+    ya, yz = yf - ov, yb + 18.0
+    xa, xz = xs[0] - 22.0, xs[1] + 22.0
+    cols = [xa + (xz - xa) * k / 8.0 for k in range(9)]
+    rows, uvs = [], []
+    for mm in range(4):
+        y = ya + (yz - ya) * mm / 3.0
+        row, urow = [], []
+        for x in cols:
+            u = (x - xa) / (xz - xa)
+            z = Hf + 11.0 + (y - yf) * s_ - sag * math.sin(math.pi * u) * (1.0 - mm / 3.0 * 0.6)
+            z += 2.5 * noise2(seed + 5, x / 50.0, y / 40.0)
+            rr = (lambda q: q - 4.0 * abs(noise1(seed + 6, x / 30.0)) if mm == 0 else q)(y)
+            row.append((x, rr, z))
+            urow.append((x / 128.0, -(y - ya) * math.hypot(1, s_) / 128.0))
+        rows.append(row)
+        uvs.append(urow)
+    shapes.append(grid(rows, uvs, tex['roof'], normal=n_('roof')))
+    under = [[(x, y, z - th) for x, y, z in r] for r in rows]
+    shapes.append(nifmake.flipped(grid(under, uvs, tex['roof'], normal=n_('roof'))))
+    shapes.append(grid([under[0], rows[0]], [[(u, th / 128.0) for u, _v in uvs[0]], [(u, 0.0) for u, _v in uvs[0]]], tex['roof'], normal=n_('roof')))
+    shapes.append(nifmake.flipped(grid([under[-1], rows[-1]], [[(u, th / 128.0) for u, _v in uvs[-1]], [(u, 0.0) for u, _v in uvs[-1]]],
+                                       tex['roof'], normal=n_('roof'))))
+    for j, flip in ((len(cols) - 1, False), (0, True)):
+        e = grid([[under[mm][j] for mm in range(4)], [rows[mm][j] for mm in range(4)]],
+                 [[(mm / 3.0, th / 128.0) for mm in range(4)], [(mm / 3.0, 0.0) for mm in range(4)]], tex['roof'], normal=n_('roof'))
+        shapes.append(nifmake.flipped(e) if flip else e)
+    plane = lambda y: Hf + 11.0 + (y - yf) * s_                   # (the awning's slope without its sag and lumps)
+    solids.append(_hull([(x, y, plane(y) + dz) for x in (xa, xz) for y in (ya, yz) for dz in (2.0, -th - sag)], 'grass'))
+    # the counter: a top board, a front of planks and two ends, open behind
+    cd, ct = 44.0, 6.0
+    cx0, cx1 = xs[0] + 8.0, xs[1] - 8.0
+    pl = dict(uv_size=128.0, normal=n_('planks'))
+    shapes.append(nifmake.box(cx0 - 4.0, yf - 6.0, Hc - ct, cx1 + 4.0, yf + cd, Hc, tex['planks'], **pl))
+    shapes.append(nifmake.box(cx0, yf - 4.0, 0.0, cx1, yf, Hc - ct, tex['planks'], **pl))
+    for x in (cx0, cx1 - 4.0):
+        shapes.append(nifmake.box(x, yf, 0.0, x + 4.0, yf + cd - 4.0, Hc - ct, tex['planks'], **pl))
+    solids += [nifmake.box_solid(cx0 - 4.0, yf - 6.0, Hc - ct, cx1 + 4.0, yf + cd, Hc, 'wood'),
+               nifmake.box_solid(cx0, yf - 4.0, 0.0, cx1, yf, Hc - ct, 'wood')]
+    solids += [nifmake.box_solid(x, yf, 0.0, x + 4.0, yf + cd - 4.0, Hc - ct, 'wood') for x in (cx0, cx1 - 4.0)]
+    return _join_by_look(shapes), solids
+
+
+def drying_rack(p, tex):
+    """A rack for drying fish (or nets): two A-frames of poles, a pole along their tops and bars down each side, fish
+    hung from them by their tails, a net hung over the top. Collision: the poles (the fish and net walked through)."""
+    L, H, seed = p['length'], p['height'], int(p['seed'])
+    sp = H * 0.36
+    n_ = lambda slot: tex.get(slot + '_n')
+    shapes, solids = [], []
+    pole = lambda a, b, r: (shapes.append(tube([a, b], r, tex['wood'], sides=6, uv_along=96.0, normal=n_('wood'))),
+                            solids.append(_hull([(q[0] + dx, q[1] + dy, q[2]) for q in (a, b) for dx in (-r, r) for dy in (-r, r)], 'wood')))
+    for x in (-L / 2.0, L / 2.0):
+        for sy in (-1, 1):
+            lean = (rand(seed, 2, int(x), sy) - 0.5) * 6.0
+            pole((x + lean, sy * sp, -10.0), (x, sy * 3.0, H + 10.0), 4.5)
+    pole((-L / 2.0 - 18.0, 0.0, H + 1.0), (L / 2.0 + 18.0, 0.0, H + 2.5), 4.0)
+    bars = int(p['bars'])
+    hooks = [(0.0, H - 2.0)]
+    for k in range(1, bars + 1):
+        z = H * (1.0 - 0.32 * k)
+        w = sp * (1.0 - z / (H + 10.0)) + 4.0
+        for sy in (-1, 1):
+            shapes.append(tube([(-L / 2.0 - 10.0, sy * w, z), (L / 2.0 + 10.0, sy * w, z + 1.0)], 3.0, tex['wood'], sides=6, uv_along=96.0,
+                               normal=n_('wood')))
+            hooks.append((sy * w, z - 2.0))
+    # the fish: hung by their tails, head down, along the bars
+    nf = int(p['fish'])
+    for k in range(nf):
+        y, z = hooks[k % len(hooks)]
+        x = -L / 2.0 + 16.0 + (L - 32.0) * rand(seed, 7, k)
+        fl, fw = 40.0 + 14.0 * rand(seed, 8, k), 13.0 + 3.0 * rand(seed, 9, k)
+        q = [[(-fw / 2.0, 0.0, -fl), (fw / 2.0, 0.0, -fl)], [(-fw / 2.0, 0.0, 0.0), (fw / 2.0, 0.0, 0.0)]]
+        uv = [[(0.0, 1.0), (1.0, 1.0)], [(0.0, 0.0), (1.0, 0.0)]]
+        f = grid(q, uv, tex['fish'], normal=n_('fish'), alpha=True, double=True)
+        shapes.append(_moved(f, x, y, z - 1.0, 90.0 * (rand(seed, 10, k) - 0.5) + (90.0 if y == 0.0 else 0.0)))
+    # the net, over the top pole and down one side, sagging
+    if p['net'] > 0:
+        nw = L * 0.62
+        xn = (rand(seed, 11) - 0.5) * (L - nw) * 0.8
+        rows, uvs = [], []
+        for i in range(6):
+            f = i / 5.0
+            z = H + 3.0 - f * H * 0.72
+            yy = 3.0 + f * (sp * 0.72 + 6.0)
+            row, urow = [], []
+            for j in range(7):
+                g = j / 6.0
+                x = xn - nw / 2.0 + nw * g
+                zz = z - 10.0 * math.sin(math.pi * g) * f - 3.0 * noise1(seed + 12, g * 5.0 + i)
+                row.append((x, yy, zz))
+                urow.append((x / 96.0, (H - zz) / 96.0))
+            rows.append(row)
+            uvs.append(urow)
+        shapes.append(grid(rows, uvs, tex['net'], normal=n_('net'), alpha=True, double=True))
+    return _join_by_look(shapes), solids
+
+
+def paint_fish(seed, size=256):
+    """A dried fish hung by its tail: the tail's fin at the top, the head at the bottom, gold-brown and darker along
+    its back, see-through round it. (size // 2, size) RGBA bytes."""
+    w, h = size // 2, size
+    out = bytearray(w * h * 4)
+    for py in range(h):
+        v = (py + 0.5) / h                                 # 0 at the top (the tail) .. 1 at the bottom (the head)
+        if v < 0.14:                                       # (the tail's fin, fanning out to the top)
+            half = 0.18 + 0.75 * (0.14 - v) / 0.14
+            notch = 0.25 * (0.14 - v) / 0.14
+        else:
+            t = (v - 0.14) / 0.86
+            half = 0.12 + 0.82 * math.sin(math.pi * min(1.0, t * 0.92 + 0.04)) ** 0.75 * (1.0 - 0.25 * t)
+            notch = 0.0
+        for px in range(w):
+            u = (px + 0.5) / w * 2 - 1
+            inside = abs(u) < half and not (abs(u) < notch and v < 0.06)
+            i = (py * w + px) * 4
+            if not inside:
+                out[i:i + 4] = bytes((60, 50, 36, 0))
+                continue
+            side = u / max(half, 1e-3)
+            c = _mix((124, 104, 74), (70, 56, 40), max(0.0, side) * 0.8)           # (darker along its back)
+            c = _mix(c, (168, 156, 128), max(0.0, -side - 0.4) * 0.7)            # (pale belly)
+            sc = noise2(seed, u * 18 + v * 9, v * 60)                             # (scales, dried and cracked)
+            c = tuple(x * (1.0 + 0.10 * sc) for x in c)
+            if v < 0.14:
+                c = _mix(c, (90, 70, 48), 0.5 + 0.3 * math.sin(u * 40))
+            if 0.80 < v < 0.83:                             # (the gill's edge)
+                c = _mix(c, (70, 46, 30), 0.6)
+            if math.hypot(u - 0.18, (v - 0.9) * 2.0) < 0.08:   # (the eye)
+                c = (30, 24, 18)
+            out[i:i + 4] = bytes((int(max(0, min(255, c[0]))), int(max(0, min(255, c[1]))), int(max(0, min(255, c[2]))), 255))
+    return w, h, bytes(out)
+
+
 KINDS = {
     'round_hut': {
         'label': 'Round hut', 'for': 'A small round home with a framed doorway: villages, camps, a marsh.',
@@ -565,6 +901,47 @@ KINDS = {
                    _p('sunk', 'Posts sunk', 0, 200, 60, 5, 'units'),
                    _p('seed', 'Seed', 1, 9999, 5)],
         'textures': [_t('planks', 'Planks', HUT_TEX['floor']), _t('wood', 'Posts and beams', HUT_TEX['wood'])]},
+    'longhouse': {
+        'label': 'Long house', 'for': 'A long, low house of reeds on a timber frame, a door in one end or both: villages, stilts.',
+        'make': longhouse,
+        'params': [_p('length', 'Length', 256, 1200, 640, 8, 'units'),
+                   _p('width', 'Width', 160, 480, 288, 8, 'units'),
+                   _p('wall_height', 'Wall height', 140, 300, 190, 5, 'units'),
+                   _p('doors', 'Doors (1: the +x end, 2: both ends)', 1, 2, 1),
+                   _p('door_width', 'Door width', 60, 160, 92, 2, 'units'),
+                   _p('door_height', 'Door height', 110, 220, 156, 2, 'units'),
+                   _p('roof_rise', 'Roof rise', 60, 300, 150, 5, 'units'),
+                   _p('eaves', 'Eaves overhang', 10, 90, 44, 1, 'units'),
+                   _p('post_every', 'Posts every', 96, 400, 160, 8, 'units'),
+                   _p('lumpy', 'Unevenness', 0, 1, 0.55, 0.05),
+                   _p('seed', 'Seed', 1, 9999, 13)],
+        'textures': [_t('wall', 'Wall', HUT_TEX['wall']), _t('roof', 'Roof', HUT_TEX['roof']),
+                     _t('wood', 'Frame', HUT_TEX['wood']), _t('floor', 'Floor', HUT_TEX['floor']),
+                     _t('rope', 'Rope', HUT_TEX['rope'])]},
+    'stall': {
+        'label': 'Market stall', 'for': 'An open stall: posts, a thatched awning, a counter across the front (it faces -y).',
+        'make': stall,
+        'params': [_p('width', 'Width', 96, 400, 200, 4, 'units'),
+                   _p('depth', 'Depth', 64, 240, 120, 4, 'units'),
+                   _p('front_height', 'Front height', 140, 260, 175, 5, 'units'),
+                   _p('back_height', 'Back height', 140, 320, 215, 5, 'units'),
+                   _p('counter_height', 'Counter height', 50, 110, 78, 2, 'units'),
+                   _p('overhang', 'Awning overhang', 0, 80, 34, 2, 'units'),
+                   _p('sag', 'Awning sag', 0, 20, 6, 1, 'units'),
+                   _p('seed', 'Seed', 1, 9999, 17)],
+        'textures': [_t('roof', 'Awning', HUT_TEX['roof']), _t('wood', 'Posts and beams', HUT_TEX['wood']),
+                     _t('planks', 'Counter', HUT_TEX['floor'])]},
+    'drying_rack': {
+        'label': 'Drying rack', 'for': 'A rack of poles with fish drying on it and a net hung over it: by a jetty, a shack.',
+        'make': drying_rack,
+        'params': [_p('length', 'Length', 64, 400, 180, 4, 'units'),
+                   _p('height', 'Height', 80, 220, 150, 5, 'units'),
+                   _p('bars', 'Bars down each side', 0, 2, 1),
+                   _p('fish', 'Fish', 0, 30, 12),
+                   _p('net', 'Net over it (0 or 1)', 0, 1, 1),
+                   _p('seed', 'Seed', 1, 9999, 19)],
+        'textures': [_t('wood', 'Poles', HUT_TEX['wood']), _t('fish', 'Fish', PAINTED, 'painted by Skyforge; or any picture with a see-through edge'),
+                     _t('net', 'Net', 'textures\\architecture\\riften\\fishingnet01.dds')]},
 }
 
 
@@ -695,7 +1072,8 @@ def paint_flower(seed, size=256):
     return w, h, bytes(out)
 
 
-PAINTERS = {('lily_pads', 'leaf'): paint_leaf, ('lily_pads', 'flower'): paint_flower}
+PAINTERS = {('lily_pads', 'leaf'): paint_leaf, ('lily_pads', 'flower'): paint_flower, ('drying_rack', 'fish'): paint_fish}
+CUT = {('lily_pads', 'flower'), ('drying_rack', 'fish')}       # (pictures with a see-through edge)
 
 
 def paint(kind, slot, seed):
@@ -706,7 +1084,7 @@ def paint(kind, slot, seed):
 
 def painted_cut(kind, slot):
     """The alpha cut a painted picture is drawn at (for dds.encode's mipmaps), or None for an opaque one."""
-    return 128 if (kind, slot) == ('lily_pads', 'flower') else None
+    return 128 if (kind, slot) in CUT else None
 
 
 

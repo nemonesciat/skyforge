@@ -59,7 +59,15 @@ function shadowsSet(on){
   // (materials are built again for the change)
   W.scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
   clearInterval(SHD.timer);
-  if (on){ shadowsFlag(); shadowsFollow(); SHD.timer = setInterval(() => { shadowsFlag(); shadowsFollow(); }, 300); }
+  if (on){ shadowsFlag(); shadowsFollow(); SHD.timer = setInterval(shadowsFlag, 300); }
+  // the sun is laid right before every frame: assignLights (every 300 ms) and the sky put it back to a short direction
+  // from the origin while its target stayed by the camera, so for a few frames in each 300 ms the shadows fell from the
+  // wrong side (the owner and a tester: flickering)
+  if (!W.ren._shdWrapped){
+    const _render = W.ren.render.bind(W.ren);
+    W.ren.render = function(scene, cam){ if (SHD.on && scene === W.scene) shadowsFollow(); return _render(scene, cam); };
+    W.ren._shdWrapped = true;
+  }
 }
 (() => {
   const view = (MENUS.find(m => m[0] === 'View') || [])[1];

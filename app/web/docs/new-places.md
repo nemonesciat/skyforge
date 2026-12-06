@@ -5,6 +5,14 @@
 - **Link to another door…** joins two doors; the card shows where you arrive. **Go to destination** goes through.
 - **New worldspace…**: a square of flat land with water, sized and styled as you choose; shape it with the Ground
   card.
+- **New world from a picture…** (World menu): a whole land from a greyscale height picture (light is high; a 16-bit
+  PNG keeps the most detail). Set its **Size** in cells across (Skyrim's own land is about 119 × 94), a small **Turn**
+  to set its north, the **Sea level** (the sea shows blue on the picture as you slide), how high its **Highest** point
+  stands and how deep the **Sea floor** goes. **Regions by height** paint each band as a region of Skyrim has it
+  (Marsh by the water, Tundra inland, Mountains on the peaks…), and with **Plants and trees** ticked its trees, plants
+  and rocks grow there too, in the background. **Click the picture** to pin a town: give it a name and a kind, and it
+  gets a map marker there. **Make** is one Undo and opens the world at your first town. Then World › Generate LOD for
+  its distant land and map, NavMesh › Navmesh the whole world, and a way in from Skyrim (Door to…).
 - **Rename…** and **Delete** a place of your own; deleting puts back where its doors led.
 - **Furnish this room…** (right-click the floor › Tools, the Tools menu, or Ctrl+Shift+F): fills the room you
   clicked in with what the game puts in that kind of place (an inn, a house, a store…), where the game puts it:

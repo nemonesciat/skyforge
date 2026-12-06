@@ -181,3 +181,16 @@ def test_data_list_filter_and_sort():
     d = src[src.index('function drawData()'):src.index('function dataTickMasters(')]
     for want in ('id="data-filter"', "data-s=\"name\"", "data-s=\"status\"", "data-s=\"tick\"", 'data-listcol', "w === 'ticked'"):
         assert want in d, want
+
+
+def test_render_window_can_be_turned_off():
+    """A tester, 6 Dec 2026: "how do I close the render window" (the CK can). View › Render Window: off, world.js draws
+    nothing (W.renderOff) and the docks share the width; remembered; the browser's harmless ResizeObserver notice isn't
+    reported as an error. Walked in the page: off, docks 507 + 507; reloaded still off; on again, docks 300 / 320."""
+    web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'web')
+    w = open(os.path.join(web, 'world.js'), encoding='utf-8').read()
+    assert '!W.paused && !W.renderOff' in w
+    r = open(os.path.join(web, 'renderoff.js'), encoding='utf-8').read()
+    assert "label: 'Render Window'" in r and 'skyforge-render-off' in r
+    assert 'renderoff.js' in open(os.path.join(web, 'index.html'), encoding='utf-8').read()
+    assert 'ResizeObserver loop' in open(os.path.join(web, 'ui.js'), encoding='utf-8').read()

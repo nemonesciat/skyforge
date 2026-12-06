@@ -289,6 +289,7 @@ const MENU_TIPS = {
   'Make another house': 'Takes back the last New house and picks another.',
   'Make another town': 'Takes back the last New town and makes another.',
   'Decode textures in Skyforge': 'Skyforge turns every texture into a plain picture before your graphics card sees it. Slower to open a place; use it when textures draw solid black (some graphics drivers, often on Linux, refuse a mod’s large or oddly sized compressed textures).',
+  'Render Window': 'Turns the 3D view off or on. Off, nothing is drawn (your graphics card rests) and the panels share the space; the place stays open, so turning it on shows it where it was.',
   'Texture report': 'Says, for each part of the selected thing, which texture it uses, where that comes from (a mod or an archive), its format and size, what Skyforge sends, and what your graphics made of it: copy it to send with a report of something drawn wrong.',
   'Decal brush': 'Paints the game’s decals (blood, scorch marks, glow, painted symbols, shadowmarks) onto walls, floors and the ground under the mouse, square to the surface. One Undo a stroke.',
   'Dress it': 'Dresses the selected table, shelf, counter or dresser with a whole set of things the game put on the same model in one of its own places: food and tankards, books, wares. One Undo.',

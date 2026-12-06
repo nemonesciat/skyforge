@@ -370,6 +370,42 @@ def test_agent_retexture_with_a_glow_and_the_games_own_picture():
         home.HOME = home_was
 
 
+def test_a_statics_distant_models_are_fields():
+    """CK parity (6 Dec 2026, Black Marsh's mountains: their copies kept the game's grey distant models): a static's
+    distant models (MNAM, four paths of 260 bytes) show as four model fields, levels 4 / 8 / 16 / 32; one set to a new
+    path keeps the others, a meshes\\ prefix comes off, a too-long path and a level the game hasn't are refused, all
+    four cleared takes MNAM away; the record written reads back with them."""
+    import espwrite
+    import gamedata
+    server, g, out, call, sid = _agent_setup()
+    src = next(g.key(f) for f, (i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f) == 'MountainCliff01')
+    err, got = call('new_record', **{'from': src, 'edid': 'BMD_TestCliff', 'set': {}})
+    assert not err, got
+    key = got['key']
+    err, rec = call('get_record', key=key)
+    lod = {f['path']: f['value'] for f in rec['fields'] if f['path'].startswith('MNAM.')}
+    assert lod == {'MNAM.4': r'LOD\Mountains\MountainCliff01_LOD_0L.nif', 'MNAM.8': r'LOD\Mountains\MountainCliff01_LOD_1.nif',
+                   'MNAM.16': r'LOD\Mountains\MountainCliff01_LOD_2.nif', 'MNAM.32': ''}, lod
+    err, got = call('edit_record', key=key, set={'MNAM.4': r'meshes\BlackMarsh\LOD\TestCliff_LOD_0.nif'})
+    assert not err, got
+    err, rec = call('get_record', key=key)
+    lod = {f['path']: f['value'] for f in rec['fields'] if f['path'].startswith('MNAM.')}
+    assert lod['MNAM.4'] == r'BlackMarsh\LOD\TestCliff_LOD_0.nif' and lod['MNAM.8'].endswith('_LOD_1.nif'), lod
+    for bad, why in (({'MNAM.5': 'x.nif'}, 'levels'), ({'MNAM.8': 'a' * 300 + '.nif'}, '259')):
+        err, got = call('edit_record', key=key, set=bad)
+        assert err and why in str(got), (bad, got)
+    espwrite.Writer(g, server.ED, 'TestLod.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'TestLod.esp')])
+    n = len(g2.plugins) - 1
+    mine = [f for f, (i, r) in g2.forms.items() if i == n]
+    mn = g2.fields(mine[0])['MNAM']
+    assert len(mn) == 1040 and mn[:260].split(b'\0')[0] == rb'BlackMarsh\LOD\TestCliff_LOD_0.nif', mn[:60]
+    err, got = call('edit_record', key=key, set={'MNAM.4': '', 'MNAM.8': '', 'MNAM.16': ''})
+    assert not err, got
+    err, rec = call('get_record', key=key)
+    assert all(not f['value'] for f in rec['fields'] if f['path'].startswith('MNAM.')), rec['fields']
+
+
 def test_a_data_master_is_written_as_one():
     """Black Marsh keeps its assets' base records in a data master of their own, as Tamriel Rebuilt keeps Tamriel_Data
     (the owner, 6 Dec 2026): a new .esm is written with the master flag (light too when asked, its forms from FE 800),

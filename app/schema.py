@@ -4216,6 +4216,56 @@ def _race_models_apply(which):
     return app
 
 
+# ---------- a static's distant models (CK parity, 6 Dec 2026: the Static window's LOD models): MNAM is four paths
+# under meshes, 260 bytes each, zero-padded (the levels the game draws far off: 4, 8, 16, 32), as every one of the
+# game's statics with distant models keeps it (MountainCliff01: LOD\Mountains\MountainCliff01_LOD_0L.nif, _1, _2, '').
+# Black Marsh's overgrown mountains needed theirs in a mossy stone: the copies kept the game's grey ones.
+STAT_LOD_LEVELS = (4, 8, 16, 32)
+
+
+def _stat_lod_paths(fields):
+    b = next((b for t, b in fields if t == 'MNAM'), b'')
+    return [b[k * 260:(k + 1) * 260].split(b'\0', 1)[0].decode('cp1252', 'replace') if len(b) >= (k + 1) * 260 else ''
+            for k in range(4)]
+
+
+def _stat_lod_decode(fields, key_of, name_of, text_of):
+    return [{'path': 'MNAM.%d' % lv, 'label': 'Distant model, level %d' % lv, 'kind': 'model', 'value': p}
+            for lv, p in zip(STAT_LOD_LEVELS, _stat_lod_paths(fields))]
+
+
+def _stat_lod_apply(fields, path, value, fid_of, text_bytes):
+    lv = int(path.partition('.')[2] or 0)
+    if lv not in STAT_LOD_LEVELS:
+        raise ValueError('A static\'s distant models are levels 4, 8, 16 and 32.')
+    to = value.get('path', '') if isinstance(value, dict) else (value or '')
+    to = str(to).replace('/', '\\').strip()
+    if to.lower().startswith('meshes\\'):
+        to = to[7:]
+    if len(to.encode('cp1252', 'replace')) > 259:
+        raise ValueError('A distant model\'s path holds 259 letters at most.')
+    paths = _stat_lod_paths(fields)
+    k = STAT_LOD_LEVELS.index(lv)
+    if paths[k] == to:
+        return fields                       # (the same path laid back: the field byte for byte, the game's often
+                                            # carry leftover bytes after a path's end, ICLOD.nif's among them)
+    paths[k] = to
+    old = next((b for t, b in fields if t == 'MNAM'), b'')
+    old = old.ljust(1040, b'\0')[:1040]
+    at = next((n for n, (t, _b) in enumerate(fields) if t == 'MNAM'), None)
+    fields = [(t, b) for t, b in fields if t != 'MNAM']
+    if any(paths):
+        b = old[:k * 260] + to.encode('cp1252', 'replace').ljust(260, b'\0') + old[(k + 1) * 260:]
+        if at is None:
+            at = next((n + 1 for n in range(len(fields) - 1, -1, -1)
+                       if fields[n][0] in ('DNAM', 'MODS', 'MODT', 'MODL')), len(fields))
+        fields.insert(at, ('MNAM', b))
+    return fields
+
+
+SHOW['STAT'] += [('MNAM', 'Distant models', 'custom', _stat_lod_decode, _stat_lod_apply)]
+
+
 SHOW['RACE'] += [
     ('ANAM', 'Skeleton', 'custom', _race_models_decode('ANAM', 'Skeleton'), _race_models_apply('ANAM')),
     ('NAM3', 'Behaviour graph', 'custom', _race_models_decode('NAM3', 'Behaviour graph'), _race_models_apply('NAM3')),

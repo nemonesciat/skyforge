@@ -568,6 +568,18 @@ def test_agent_lays_a_road():
     os.remove(told['file'])
 
 
+def test_agent_shapes_a_bench_and_a_ramp():
+    """shape_path and ramp_ground: previews change nothing; done, each is one Undo marked as the agent's; a grade
+    past 0.6 is refused in words."""
+    server, g, out, call, sid = _agent_setup()
+    err, pre = call('shape_path', points=[[2000, -49000], [5000, -48500]], world='Tamriel', grade=0.05, preview=True)
+    assert not err and pre['preview'] and not server.ED.undo and abs(pre['grade'] - 0.05) < 1e-6, pre
+    err, got = call('ramp_ground', start=[2000, -49000], end=[3500, -49000], world='Tamriel', width=384)
+    assert not err and got['cells'] >= 1 and len(server.ED.undo) == 1 and 'tester' in server.ED.undo[0][0], got
+    err, bad = call('shape_path', points=[[2000, -49000], [2500, -49000]], world='Tamriel', grade=0.9, preview=True)
+    assert err and 'grade' in bad, bad
+
+
 def test_agent_retexture_with_a_glow_and_the_games_own_picture():
     """For Black Marsh's Hist (6 Dec 2026): a game mesh retextured with a glow map glows where the map is bright, as the
     game's glowing mushrooms do (shader type Glow, Glow Map flag, the glow map in the texture set's third slot, the

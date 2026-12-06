@@ -3,7 +3,8 @@
 Open an outside cell, then the **Ground** card (toolbar, or **World › Ground brush**).
 
 - **Raise / Lower** (Ctrl: the other way), **Smooth**, **Flatten** (to where the stroke began).
-- **Ramp**: click where it starts, click where it ends.
+- **Ramp**: click where it starts, click where it ends: an even slope between, as wide as the brush. (Agents:
+  `ramp_ground`, or POST /api/ground/ramp.)
 - **Paint** with Skyrim's landscape textures (the eyedropper beside the texture, or Shift+click, takes the one under the brush; right-click › Take the texture here too). **Tint** colours the
   ground.
 - **Scatter** places records along the stroke. **What grows here** fills the list with the trees, plants and rocks
@@ -85,6 +86,31 @@ round you between the heights you give.
   deeper water is gone round. Things in the way that aren't plants (rocks, walls, houses) are named, not moved.
 - Roads work in Skyrim's own worlds and in worldspaces of your own. People walk them once the cells have a navmesh
   (NavMesh › Generate navmesh).
+- **Switchbacks**: a way steeper than **Steepest %** even when gone round zigzags up the hill as it is: each leg
+  runs across the hillside where it rises at about that slope (as a road is set out on a real hill), turning back at
+  level turns ~640 round (the game turns its roads on level stone pads, RoadCurve90R01, and lays them nearly flat)
+  when it strays too far to one side; on gentle ground it heads straight on. Each leg is cut into the hill and banked
+  below. A hill too steep for that (the road would fall far under it) is refused in words. Off: the road goes
+  straight up, cut and filled to the slope.
+- **Rock on steep faces**: where a cut or bank comes out steeper than ~35 degrees and 160 or more high, the game's
+  cliff rocks go on it as on its own road banks: the RockCliff pieces placed near (in their look: snow, pine forest,
+  the Reach), else RockCliff03 and 06, upright, their face down the slope, sunk well into it, one row for each
+  ~0.7 of a rock's height. The game has no retaining walls by its roads: past 35 degrees its banks are under rock,
+  cliff and mountain pieces (88% at 35-40 degrees, 93-98% steeper), and so are these. Along switchbacks always;
+  along a whole road with walls (agents: `walls: true`).
+
+## A sloped path (Road along a line › Kind: Bench)
+
+**Bench (ground only)** in the same card shapes the ground and lays nothing: a bench along your points, level
+across, as wide as **Bench width** (972, a road piece's), at an even slope from the first point's height to the
+last's, cut into the uphill side and banked up on the downhill side, its rims eased back into the ground as wide as
+need be to keep the faces gentle. Faces still steeper than the game leaves bare get its cliff rocks (above). Things
+standing on ground that moved go with it; road pieces on it are named, since they now go up and down. One Undo.
+
+Agents use `shape_path` (or POST /api/ground/path): `grade` sets the slope from the first point (rise over run, +
+up, - down) instead of ending at the last point's height; `from_z` / `to_z` set the heights; `walls: false` for no
+rock, `wall` to name the rock piece. A road up a mountainside: shape the bench, then `lay_road` along it with
+`follow: false`.
 
 ## Scatter like a region
 

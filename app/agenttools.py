@@ -1363,6 +1363,21 @@ def x_world_checklist(agent, world):
     return reliefserve.checklist({'world': world})
 
 
+def x_dress_world(agent, world, bands, keep_out=None, seed=0, preview=False, sample=None):
+    """A whole height map world dressed with trees, plants and rocks by bands of height (worlddressserve): the preview
+    at once, the dressing as a job waited for here (minutes for a large world)."""
+    import worlddressserve
+    body = {'world': world, 'bands': bands, 'keep_out': keep_out, 'seed': seed, 'preview': preview, 'sample': sample}
+    got = worlddressserve.dress_world(body)
+    if preview:
+        return got
+    got = worlddressserve.wait()
+    got.pop('edits', None)
+    got['next'] = ('plan_picture {place: a cell of the world, radius: 6000} to look; check_placed for floating '
+                   'things; generate_navmesh after, so people walk round the trees.')
+    return got
+
+
 def x_flatten_ground(agent, x, y, r, level=None, edge=0.4, world=None):
     """The ground made level round a point outside (a yard, a house's footing, a terrace), the rim blended back into
     the ground round it; things standing on the ground there go up and down with it. One Undo."""
@@ -1694,6 +1709,20 @@ TOOLS = [
      'For a worldspace of the plugin\'s own: what it still lacks before it\'s ready to play (things placed, navmesh by '
      'cell, map markers, distant land, border, a way in, checks), each with the tool or route that makes it. Run it after '
      'each part of building a world, and before ask_user_to_save.', {'world': S}, ['world']),
+    ('dress_world', 'Dress a whole world', WRITE,
+     'Trees, plants and rocks over every cell of a world made from a height map, as regions of the game have theirs '
+     '(Skyrim\'s hold 25-45 things a cell), by bands of height over the sea: bands [{region: "Marsh", from: -500, to: '
+     '600, fade: 400, density: 1 (the game\'s), wade: 0 (how deep in water things may stand), palette: {"BMD_TreeHist01": '
+     '2, "BMD_PlantReed01": 5} (base keys or editor IDs; replaces that family of the region\'s things, weights are '
+     'shares), palette_mode: "replace" | "add" (weights = things a cell)}, ...]. Each band scatters as its region does '
+     '(slope preferences, spacing, groves, scale; seated by the model\'s foot), off road textures, off what the plugin '
+     'already placed (buildings, road pieces: their footprints) and out of keep_out [[x0, y0, x1, y1], ...] (game units: '
+     'where towns will go). preview: true works out a sample (sample pieces of 4 x 4 cells, 12) and says what the whole '
+     'world would get by band and kind, how long it takes and how big the file and plugin grow; nothing made. Without '
+     'preview it waits for the whole world (minutes) and is one Undo. The things live in a file of their own, not the '
+     'edits; each can still be moved or deleted like any placed thing. Dressing again replaces the earlier dressing.',
+     {'world': S, 'bands': {'type': 'array', 'items': O}, 'keep_out': {'type': 'array', 'items': {'type': 'array', 'items': N}},
+      'seed': I, 'preview': B, 'sample': I}, ['world', 'bands']),
     ('flatten_ground', 'Level the ground', WRITE,
      'Level the ground outside round a point (x, y) for a yard, a house\'s footing or a terrace: inside the radius r '
      'it becomes level (default: the height at the point), the outer edge share (0.4) blends into the ground round '
@@ -1738,5 +1767,5 @@ NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
           'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',
-          'place_map_marker', 'lay_road'}
+          'place_map_marker', 'lay_road', 'dress_world'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

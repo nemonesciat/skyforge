@@ -1345,3 +1345,13 @@ table.ver td.win{font-weight:600}
 @keyframes alspin{to{transform:rotate(360deg)}}
 .alog .al-say{display:block;border-left:3px solid var(--gold);background:var(--hover)}
 .alog .al-say-t{color:var(--text)}
+/* World › Dress the whole world… (worlddress.js) */
+.wd-t{width:100%;border-collapse:collapse;margin:6px 0}
+.wd-t th{color:var(--muted);font-weight:normal;font-size:12px;text-align:left;padding:2px 4px}
+.wd-t td{padding:2px 4px}
+.wd-t select{width:130px}
+.wd-n{width:58px}
+.wd-pal{width:100%;min-width:150px}
+.wd-row{display:flex;align-items:center;gap:8px;margin:6px 0}
+.wd-sp{flex:1}
+.wd-said ul{margin:4px 0 4px 18px;padding:0}

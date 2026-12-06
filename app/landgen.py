@@ -902,11 +902,12 @@ def area_points(G, area, inside, road_mask=None, wet_mask=None, blocked=None):
 
 
 def region_scatter(G, area, region, inside, rng, density=1.0, road_mask=None, wet_mask=None, existing=None,
-                   inside_xy=None, blocked=None, have=None):
+                   inside_xy=None, blocked=None, have=None, clump_seed=None):
     """The region's things over the points of G where inside[n] is set. area: {cells: {(x, y): {water, land}},
     models, have(key)}. existing: [(x, y, r)] kept clear of (what grows there: its trunk); blocked[n]: points under
     what stands there (footprints, road meshes). inside_xy(x, y): is a spot in the area (a brush's circles).
-    have {base: n}: as many of a base already in the area are taken off what's wanted of it.
+    have {base: n}: as many of a base already in the area are taken off what's wanted of it. clump_seed: the groves'
+    pattern from this seed rather than from rng (a whole world dressed in pieces: the groves run on across them).
     Returns {items: [{base, p, s, x, y, family, shape}], want: {key: expected}, points, bands: [points a band]}."""
     T = Things(region, area['models'], area['have'])
     nb = len(LL.SLOPES) + 1
@@ -947,7 +948,8 @@ def region_scatter(G, area, region, inside, rng, density=1.0, road_mask=None, we
     hashed = {}
     for px, py, r in existing or ():
         hashed.setdefault((int(px // HS), int(py // HS)), []).append((px, py, r))
-    clump = {f: LL.Noise(rng.randrange(1 << 30), [1.0], 0.0) for f in ('tree', 'rock', 'plant')}
+    clump = {f: LL.Noise(rng.randrange(1 << 30) if clump_seed is None else clump_seed * 7919 + k, [1.0], 0.0)
+             for k, f in enumerate(('tree', 'rock', 'plant'))}
     fam = region.get('families') or {}
 
     def clear(px, py, r):

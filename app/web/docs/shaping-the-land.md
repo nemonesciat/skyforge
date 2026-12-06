@@ -96,6 +96,30 @@ plants, the way the game has them there:
 **Area**: **Brush** (drag over the ground), or click for the **Cell**, the **3 x 3** or the **5 x 5** cells round
 the click. **How thick**: 1 is as thick as the game has it. Each is one Undo, and what it placed is left selected.
 
+## Dress the whole world (World › Dress the whole world…)
+
+A world made from a height map can be dressed all at once: trees, plants and rocks over every cell, as Scatter does
+them, by **bands of height** over the sea. Each band is **Like** a region of the game (Marsh by the water, the Reach on
+the hills…), from one height **To** another, thinning out over **Fade** past its ends.
+
+- **Thick**: 1 is as thick as the game's region (Skyrim's hold 25 to 45 things a cell).
+- **Wade**: how deep in the water things of that band may stand (0: never in water; 150: reeds in the shallows).
+- **Your own**: things of yours instead of a family of the region's, editor IDs with a weight, e.g.
+  `BMD_TreeHist01 2, BMD_TreeHist02 1`: the region's trees give way to these, two of the first for each of the second,
+  as many a cell as the region's were, growing where its trees grow. Rocks and plants stay the region's unless you
+  name some of yours too.
+- **Keep clear**: rectangles (x0 y0 x1 y1 in game units) where towns will go. Roads (their textures and road pieces)
+  and what you have already placed are kept clear anyway.
+- **Preview** works out a sample of the land and says what the whole world would get, band by band, how long it takes
+  and how much the plugin grows. **Dress** then runs (a bar says how far: a few minutes for a large world) and is one
+  Undo.
+
+Each thing is a placed thing like any other: select it, move it, delete it, give it properties. A world's dressing is
+kept in a file of its own beside your work, not in the unsaved edits, so a world of 300,000 things keeps Undo and the
+recovery copy small; what you change by hand is kept in the edits over it. Dressing again replaces the earlier
+dressing, your changes to it included (Undo brings it back). Save writes them all into the plugin (about 73 bytes each: 300,000 things add ~21 MB and ~4 s),
+and **Generate LOD** after Save gives the trees their distant billboards.
+
 ## Distant land, trees and buildings (World › Generate LOD)
 
 Outside, **World › Generate LOD** makes what the game shows far off, for the world you're in:

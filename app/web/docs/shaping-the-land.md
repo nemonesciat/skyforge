@@ -86,10 +86,19 @@ the ground, so nothing floats or is buried; bigger areas take longer (the card s
   **Shapes** does only what you draw.
 - Draw on the card's map: **Hill**, **Mountain**, **Plateau**, **Lake** (click, or drag out the size), **Valley**,
   **River**, **Road** (click along it, double-click to end). Heights come out as you ask: a 1,000 hill stands
-  1,000 over the ground round its foot. Rivers and lakes lie under the world's water.
+  1,000 over the ground round its foot. Low down, rivers and lakes lie under the world's water; up in the hills (well
+  above the sea) a lake sits at its shore's lowest point and a river steps down cell by cell, each cell given its own
+  water, which shows as soon as you press **Make**.
+- **Keep: Ground under buildings and roads** (on by default): houses, walls, streets, roads and ruins keep the ground
+  they stand on and the new land is blended in round them; buildings don't move with the ground, so without it a town
+  sinks or is buried. A shape drawn right on a town shows less than asked ("hill 400 → 46"): untick Keep to shape
+  under the buildings anyway.
+- **Walled cities** (Whiterun, Solitude, Windhelm, Markarth, Riften) have worldspaces of their own that only show
+  inside their walls; outside them the game shows **Tamriel**. Shape the land round a city from Tamriel: the card
+  says when you're in a city's worldspace.
 - **Preview** shows it in the view first; **Make** is one Undo. The card says how many things there are before
-  and after, and that none float or are buried. Things already there stay where they stand, going up or down with
-  the ground under them.
+  and after, and that none float or are buried. Small things already there (plants, rocks, clutter) go up or down
+  with the ground under them.
 - **Shapes** with **Things** ticked also scatters the region's things on the ground the shapes changed.
 - **Land past the map's edge**: the game keeps the player inside a border ("You cannot go that way"). When land you
   make lies beyond it, the card says how many cells are out of bounds and offers **Let the player go there**: a

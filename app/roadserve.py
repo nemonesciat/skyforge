@@ -505,9 +505,10 @@ def simplify(pts, eps):
     return simplify(pts[:k + 1], eps)[:-1] + simplify(pts[k:], eps)
 
 
-def profile(g, line, grade):
+def profile(g, line, grade, fixed=None):
     """The road's height at each point of the line: the ground smoothed over ~800, kept to `grade` both ways, never
-    under the water where it's dry ground. [(z, ground, depth)]."""
+    under the water where it's dry ground; fixed: {index: height} kept as given (a switchback's legs and landings).
+    [(z, ground, depth)]."""
     raw = []
     for x, y in line:
         z = g.at(x, y)
@@ -521,12 +522,17 @@ def profile(g, line, grade):
     for k, (z, deep, w) in enumerate(raw):
         if w is not None and deep <= WET:
             prof[k] = max(prof[k], w + 16)          # (dry road over a puddle: above the water)
+    fixed = fixed or {}
+    for k, z in fixed.items():
+        prof[k] = z
     rise = grade * SAMPLE
     for _ in range(2):
         for k in range(1, len(prof)):
-            prof[k] = max(prof[k - 1] - rise, min(prof[k - 1] + rise, prof[k]))
+            if k not in fixed:
+                prof[k] = max(prof[k - 1] - rise, min(prof[k - 1] + rise, prof[k]))
         for k in range(len(prof) - 2, -1, -1):
-            prof[k] = max(prof[k + 1] - rise, min(prof[k + 1] + rise, prof[k]))
+            if k not in fixed:
+                prof[k] = max(prof[k + 1] - rise, min(prof[k + 1] + rise, prof[k]))
     return [(prof[k], raw[k][0], raw[k][1], raw[k][2]) for k in range(len(raw))]
 
 
@@ -722,8 +728,12 @@ def _beds(pieces, line, prof, path_runs, width):
     return out
 
 
-def bed_ground(g, beds):
-    """The land brought to the beds: {(cx, cy): new heights}; the most cut and filled."""
+def bed_ground(g, beds, even=False, shoulder=None):
+    """The land brought to the beds: {(cx, cy): new heights}; the most cut and filled. even: a bench's ground, where
+    beds overlap their mean, to the nearest 8 (not a road's: under its pieces' tops, rounded up). shoulder: a bench's
+    shoulders, wide enough that a face stays under `shoulder` (its slope, rise over run) as far as the hill's own slope
+    across allows, and where two benches' shoulders meet (switchback legs) blended between them, not stepped; a road's
+    are as wide as its cut or fill is high, 1.2 times."""
     pt = 128.0
     under, near = {}, {}
     for (x, y, hx, hy, hl, hw, z, rise) in beds:
@@ -733,7 +743,14 @@ def bed_ground(g, beds):
             gz = g.at(x + hy * lx + hx * ly, y - hx * lx + hy * ly, new=False)
             if gz is not None:
                 worst = max(worst, abs(z + rise * ly - gz))
-        sw = max(FADE, min(FADE_MOST, worst * 1.2))
+        if shoulder is None:
+            sw = max(FADE, min(FADE_MOST, worst * 1.2))
+        else:
+            # (smoothed, a shoulder's steepest is 1.5 times its mean, and the hill's own slope across adds to it)
+            gr = g.at(x + hy * (hw + 256), y - hx * (hw + 256), new=False)
+            gl_ = g.at(x - hy * (hw + 256), y + hx * (hw + 256), new=False)
+            across = abs(gr - gl_) / (2 * (hw + 256)) if gr is not None and gl_ is not None else 0.0
+            sw = max(FADE, min(2 * FADE_MOST, worst * 1.5 / max(0.2, shoulder - across)))
         reach = FLAT + sw
         rad = math.hypot(hl, hw) + reach
         for gy in range(int(math.ceil((y - rad) / pt)), int(math.floor((y + rad) / pt)) + 1):
@@ -752,6 +769,13 @@ def bed_ground(g, beds):
                     u[0].append(want)
                     if abs(lx) <= hw - (HALF_W - STONE_W) + 64 and abs(ly) <= hl:
                         u[1].append(want)               # (under its stone, not only its verge)
+                elif shoulder is not None:
+                    t = (d - FLAT) / sw
+                    w = 1 - t * t * (3 - 2 * t)
+                    acc = near.setdefault((gx, gy), [0.0, 0.0, 0.0])
+                    acc[0] += w
+                    acc[1] += w * want
+                    acc[2] = max(acc[2], w)
                 else:
                     was = near.get((gx, gy))
                     if was is None or (d - FLAT) / sw < was[0]:
@@ -768,10 +792,24 @@ def bed_ground(g, beds):
             # (where pieces overlap, as high as the highest wants but never within LEEWAY of the lowest one's top:
             # each piece's top stands TOP + SUNK over its own plane, so nothing pokes through and few sides show)
             ws, stone = under[key]
+            if even:
+                v = round(sum(ws) / len(ws) / 8.0) * 8.0
+                if abs(v - now) >= 4:
+                    cut, fill = max(cut, now - v), max(fill, v - now)
+                    for (hx_, hy_), j in homes:
+                        if (hx_, hy_) not in new:
+                            new[(hx_, hy_)] = list(g.heights(hx_, hy_, new=False))
+                        new[(hx_, hy_)][j] = v
+                continue
             cap = min(stone or ws) + TOP + SUNK - LEEWAY
             v = min(max(ws), cap)
             up = math.ceil(v / 8.0) * 8.0           # (land goes in steps of 8: rounded up while it stays under)
             v = up if up <= cap else math.floor(v / 8.0) * 8.0
+        elif shoulder is not None:
+            sw_, swant, most = near[key]
+            if sw_ <= 0:
+                continue
+            v = round((now + (swant / sw_ - now) * most) / 8.0) * 8.0
         else:
             t, want = near[key]
             w = 1 - t * t * (3 - 2 * t)
@@ -919,16 +957,46 @@ def plan(body):
     clear = body.get('clear', True) is not False
     rng = random.Random(int(body.get('seed') or 1))
     g = Ground(world)
-    # 1. the line
+    # 1. the line (a way too steep for the grade zigzags up in switchbacks: legs at the grade, level landings)
+    import slopeserve
+    fixed, turns, legs = {}, [], 0
     if follow:
-        way = [pts[0]]
+        radius = float(body.get('turn_radius') or slopeserve.HAIRPIN_R)
+        parts = []
         for a, b in zip(pts, pts[1:]):
-            way += find_way(g, a, b, wade, grade)[1:]
-        line0 = smooth(way, 5)
+            way = find_way(g, a, b, wade, grade)
+            d = None
+            if body.get('switchbacks', True) is not False:
+                za, zb = g.at(*a), g.at(*b)
+                wl = sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(way, way[1:]))
+                if za is not None and zb is not None and abs(zb - za) > grade * wl * 1.02:
+                    d = slopeserve.switchback_design(za, zb, a, b, grade * 0.95, radius)
+            parts.append(('zig', d) if d else ('way', way))
+        line, length = [], 0.0
+        for kind_, d in parts:
+            if kind_ == 'way':
+                seg, L = resample(smooth(d, 5))
+                seg = eased(g, seg, wade)
+                zseg, tseg = None, []
+            else:
+                seg, zseg, tseg, L = slopeserve.resample_design(d)
+                legs += d['legs']
+            off = len(line) - 1 if line else 0
+            if line:
+                seg, zseg = seg[1:], (zseg[1:] if zseg else None)
+                off = len(line) - 1
+            base = len(line)
+            line += seg
+            if zseg:
+                for i, z in enumerate(zseg):
+                    fixed[base + i] = z
+                for j0, j1, c, r in tseg:
+                    turns.append((max(0, j0 + off), j1 + off, c, r))
+            length += L
     else:
         line0 = smooth(pts, 2) if len(pts) > 2 else pts
-    line, length = resample(line0)
-    line = eased(g, line, wade)
+        line, length = resample(line0)
+        line = eased(g, line, wade)
     if length < 256:
         raise RoadError('That\'s too short for a road: the points are %.0f apart.' % length)
     if length > MAX_LENGTH:
@@ -942,7 +1010,7 @@ def plan(body):
                                    for x, y in line[::4] + line[-1:] for dx in (-2000, 0, 2000) for dy in (-2000, 0, 2000)})
     near_cells = near_of(line)
     g.load(near_cells, things=True)
-    if follow:
+    if follow and not fixed:
         # (houses, walls and big rocks on the way: gone round, once)
         blocked = _blocked(g, near_cells, pts)
         if any((int(round(x / ROUTE_STEP)), int(round(y / ROUTE_STEP))) in blocked for x, y in line):
@@ -953,7 +1021,7 @@ def plan(body):
             line = eased(g, line, wade)
             near_cells = near_of(line)
             g.load(near_cells, things=True)
-    prof = profile(g, line, grade)
+    prof = profile(g, line, grade, fixed)
     runs = stretches(prof)
     deepest = max((p[2] for p in prof), default=0.0)
     if deepest > wade:
@@ -987,7 +1055,11 @@ def plan(body):
             continue
         ends = (True, True)
         if kind == 'road':
-            pieces += lay_dry(line, prof, i0, i1, K, rng, ends)
+            for what, a, b, c in slopeserve.split_run(i0, i1, turns):
+                if what == 'turn':
+                    pieces += slopeserve.lay_turn(line, prof, a, b, K)
+                elif b > a:
+                    pieces += lay_dry(line, prof, a, b, K, rng, (a == i0, b == i1))
         else:
             path_runs.append((i0, i1))
             if body.get('chunks', True) is not False:
@@ -996,8 +1068,14 @@ def plan(body):
         raise RoadError('The line crosses water and the game\'s boardwalk pieces aren\'t in the load order.')
     # 4. the ground brought to them
     beds = _beds(pieces, line, prof, path_runs, width)
-    new, cut, fill = bed_ground(g, beds)
+    new, cut, fill = bed_ground(g, beds, shoulder=slopeserve.SHOULDER if fixed else None)
     g.new = new
+    # (rock on faces steeper than the game leaves bare: along switchbacks, or the whole road with walls: true)
+    walls_on = body.get('walls')
+    if walls_on is not False and (fixed or walls_on):
+        kit_ = slopeserve.rock_kit(g, near_cells, body.get('wall'))
+        pieces += slopeserve.wall_pieces(g, line, [p[0] for p in prof], HALF_W + FLAT, kit_, rng,
+                                         None if walls_on else set(fixed))
     quarters = {}
     tex_key = None
     if kind == 'path' and path_runs:
@@ -1111,6 +1189,7 @@ def plan(body):
     steep = max((abs(p['pitch']) for p in pieces if p['kind'] == 'road'), default=0.0)
     rd = [p for p in pieces if p['kind'] == 'road']
     sharpest = max((abs((b['p'][5] - a['p'][5] + math.pi) % (2 * math.pi) - math.pi) for a, b in zip(rd, rd[1:])
+                    if not a.get('turn') and not b.get('turn')
                     if math.hypot(b['p'][0] - a['p'][0], b['p'][1] - a['p'][1]) < 2000), default=0.0)
     if kind == 'path':
         steep = max((abs(prof[k + 1][0] - prof[k][0]) / SAMPLE for k in range(len(prof) - 1)), default=0.0)
@@ -1123,14 +1202,15 @@ def plan(body):
         return {'ref': t['key'], 'what': t.get('base') or t.get('name') or t.get('bkey'), 'at': [round(v) for v in t['p'][:3]]}
     report = {'world': world, 'kind': kind, 'look': look, 'length': round(length),
               'pieces': counts.get('road', 0) + counts.get('end', 0), 'boardwalks': counts.get('walk', 0),
-              'chunks': counts.get('chunk', 0), 'steepest': round(steep, 3),
+              'chunks': counts.get('chunk', 0), 'walls': counts.get('wall', 0), 'switchback_turns': len(turns),
+              'steepest': round(steep, 3),
               'sharpest_turn': round(math.degrees(sharpest), 1), 'most_cut': round(cut), 'most_fill': round(fill),
               'wet': wet, 'cells': len(changed_cells), 'changed_cells': sorted([x, y] for x, y in changed_cells),
               'moved': len(moves), 'cleared': len(cleared),
               'in_the_way': [_what(t) for t in in_way[:30]], 'in_the_way_count': len(in_way),
               'crosses_road_pieces': crossed, 'sides_showing': showing,
               'line': [[round(x), round(y)] for x, y in line[::8]] + [[round(line[-1][0]), round(line[-1][1])]],
-              'plan': [{'base': p['base'], 'edid': _edid(p['base']), 'kind': p['kind'],
+              'plan': [{'base': p['base'], 'edid': _edid(p['base']), 'kind': p['kind'], **({'s': p['s']} if 's' in p else {}),
                         'p': [round(v, 2) for v in p['p'][:3]] + [round(v, 4) for v in p['p'][3:]],
                         **({'over': round(p['over'], 1)} if 'over' in p else {})} for p in pieces]}
     unplaced = [p for p in pieces if not g.placeable(p['p'][0], p['p'][1])]
@@ -1175,7 +1255,7 @@ def lay(body):
     keys = []
     for cell, p in placed:
         k = S.ED.new_key()
-        changes[k] = {'base': p['base'], 'cell': cell, 'p': [round(float(v), 4) for v in p['p']], 's': 1.0}
+        changes[k] = {'base': p['base'], 'cell': cell, 'p': [round(float(v), 4) for v in p['p']], 's': float(p.get('s', 1.0))}
         keys.append(k)
     if not changes:
         raise RoadError('Nothing to lay there.')

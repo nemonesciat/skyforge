@@ -80,7 +80,7 @@ def dungeon_learn():
     os.makedirs(folder, exist_ok=True)
     lo = S.LOADOUT
     home.write_json(job, {'data': S.GD.data_dir, 'plugins': [x.path for x in S.GD.plugins], 'skip': S._survey_skip(),
-                          'mo2': [lo.instance.folder, lo.profile] if lo else None, 'out': folder, 'status': status})
+                          'mo2': lo.spec() if lo else None, 'out': folder, 'status': status})
     if os.path.isfile(status):
         os.remove(status)
     flags = 0x00004000 | 0x08000000 if os.name == 'nt' else 0      # (below normal priority, no window)
@@ -112,7 +112,7 @@ def _dun_prover():
         for i in range(n):
             job = os.path.join(folder, 'dunprove-job-%d.json' % i)
             home.write_json(job, {'data': S.GD.data_dir, 'plugins': [x.path for x in S.GD.plugins],
-                                  'skip': S._survey_skip(), 'mo2': [lo.instance.folder, lo.profile] if lo else None,
+                                  'skip': S._survey_skip(), 'mo2': lo.spec() if lo else None,
                                   'out': folder, 'status': status[i], 'parent': os.getpid(), 'share': i, 'shares': n})
             if os.path.isfile(status[i]):
                 os.remove(status[i])

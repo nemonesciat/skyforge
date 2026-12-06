@@ -32,6 +32,7 @@ vertices within 0.004 (median), 0.036 (90%), 0.37 units at most.
 
 Not done (yet): normals and tangents stay the part's own (morphed shapes light as the unmorphed one did), the race's
 morph presets (MPAV), 'VampireMorph', BSTriShape parts kept as they are, characters taking their traits from a template."""
+import os
 import struct
 
 import dds
@@ -40,6 +41,43 @@ import tes4
 
 FACEGEOM = 'Meshes\\Actors\\Character\\FaceGenData\\FaceGeom\\%s\\%08X.nif'
 FACETINT = 'Textures\\Actors\\Character\\FaceGenData\\FaceTint\\%s\\%08X.dds'
+
+
+# ---------- a face's sculpting, kept once it's saved ----------
+# The Face window's brush strokes live beside the record's unsaved changes ('_sculpt') and are baked into the head at
+# Save; the changes are then cleared. A later Save that makes the head again (a head part, the weight, a flag of the
+# character's own) made it without them: the sculpting was lost (the save-twice sweep, 5 Dec 2026). So Save keeps each
+# face's sculpting here, by its head's path, and uses it whenever the edits don't say otherwise.
+def _sculpts_file():
+    import home
+    return os.path.join(home.HOME, 'cache', 'sculpts.json')
+
+
+def kept_sculpt(rel):
+    """The sculpting last saved with this head (FACEGEOM path), or None."""
+    import json
+    try:
+        return json.load(open(_sculpts_file(), encoding='utf-8')).get(rel.lower())
+    except (OSError, ValueError):
+        return None
+
+
+def keep_sculpt(rel, sculpt):
+    """Remember (or, with None, forget) the sculpting saved with this head."""
+    import json
+    import home
+    try:
+        kept = json.load(open(_sculpts_file(), encoding='utf-8'))
+    except (OSError, ValueError):
+        kept = {}
+    if sculpt:
+        kept[rel.lower()] = sculpt
+    elif rel.lower() in kept:
+        kept.pop(rel.lower())
+    else:
+        return
+    os.makedirs(os.path.dirname(_sculpts_file()), exist_ok=True)
+    home.write_json(_sculpts_file(), kept, 0)
 TINT_REF = 'data\\Textures\\Actors\\Character\\FaceGenData\\FaceTint\\%s\\%08X.dds'   # (how the CK names it in the mesh)
 # (NAM7, weight: the expressions' SkinnyMorph is laid on at 1 - weight / 100, so a new weight is a new head; '_sculpt':
 # the Face window's brush strokes, kept beside the record and baked in only here)

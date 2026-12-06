@@ -253,3 +253,57 @@ def test_face_import_kit():
     except ValueError as e:
         assert 'vertices' in str(e), e
     srv.ED = __import__('edits').Edits()
+
+
+def test_face_sculpt_survives_the_next_save():
+    """A sculpt saved once stays: the next Save that makes the head again (here only a weight change, as a new session
+    with no sculpt in the edits) lays the kept sculpting on again (it had been lost: the save-twice sweep, 5 Dec 2026);
+    the Face window shows it; clearing it on purpose clears it for good."""
+    import tempfile
+    import edits
+    import espwrite
+    import facegen
+    import home
+    import faceserve
+    g = _game()
+    srv = _server(g)
+    fields = faceserve._fields(LYDIA)
+    src = facegen.Source(g)
+    plain, _t = facegen.build(src, srv._rfid(LYDIA), fields, lambda x: x, 'Skyrim.esm', tint_too=False)
+    face = _dyn(plain)['FemaleHeadNord']
+    nv = len(face) // 4
+    top = sorted(range(nv), key=lambda v: -face[4 * v + 2])[:300]
+    sc = {'part': 'FemaleHeadNord', 'nv': nv, 'i': top, 'd': [x for _v in top for x in (0.0, 0.5, 0.0)]}
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    old = home.HOME, home.BACKUPS
+    home.HOME, home.BACKUPS = out, os.path.join(out, 'backups')
+    seen = []
+    real = facegen.build
+
+    def spy(*a, **k):
+        seen.append(k.get('sculpt'))
+        return real(*a, **k)
+    facegen.build = spy
+    try:
+        srv.ED = edits.Edits()
+        faceserve.sculpt_set({'key': LYDIA, 'sculpt': sc})
+        espwrite.Writer(g, srv.ED, 'Sculpted.esp', out).write()
+        assert seen[-1] == sc
+        rel = facegen.FACEGEOM % ('Skyrim.esm', 0x0A2C8E)
+        assert facegen.kept_sculpt(rel) == sc
+        # (a new session: nothing of the sculpt in the edits; only her weight changes)
+        srv.ED = edits.Edits()
+        assert faceserve._face_of(LYDIA)['sculpt'] == sc, 'the Face window shows the saved sculpting'
+        faceserve._lay(LYDIA, {'NAM7.weight': 20.0}, 'test')
+        res = espwrite.Writer(g, srv.ED, 'Sculpted.esp', out).write()
+        assert res['facegen'] == 1 and seen[-1] == sc, ('the sculpting was lost', seen[-1] is None)
+        # (cleared on purpose: made without it, and forgotten)
+        srv.ED = edits.Edits()
+        faceserve.sculpt_set({'key': LYDIA, 'sculpt': None})
+        assert srv.ED.records['%' + LYDIA].get('_sculpt', 'missing') is None
+        espwrite.Writer(g, srv.ED, 'Sculpted.esp', out).write()
+        assert seen[-1] is None and facegen.kept_sculpt(rel) is None
+    finally:
+        facegen.build = real
+        home.HOME, home.BACKUPS = old
+        srv.ED = edits.Edits()

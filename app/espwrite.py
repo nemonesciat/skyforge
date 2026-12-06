@@ -1577,8 +1577,10 @@ class Writer:
                 out.append((self._global(lf), lf))
         return out
 
-    def _sculpt_of(self, g, lf):
-        """The Face window's sculpt of a character being saved ('_sculpt' beside its changes), or None."""
+    def _sculpt_of(self, g, lf, rel=None):
+        """The Face window's sculpt of a character being saved ('_sculpt' beside its changes; None there = cleared on
+        purpose), else the one kept from the last Save of this head (facegen.kept_sculpt by its path rel)."""
+        import facegen
         for key, e in self.fresh:
             if self.new_records.get(key) == lf:
                 return e.get('_sculpt')
@@ -1586,7 +1588,9 @@ class Writer:
             e = self.edits.records.get('%' + self.gd.key(g))
         except (KeyError, ValueError, IndexError):
             e = None
-        return (e or {}).get('_sculpt')
+        if e and '_sculpt' in e:
+            return e['_sculpt']
+        return facegen.kept_sculpt(rel) if rel else None
 
     def _write_facegen(self):
         """Each target's head mesh and face tint where the game looks for them: Meshes\\...\\FaceGeom\\<the plugin
@@ -1626,8 +1630,9 @@ class Writer:
             if dict(fields).get('TPLT') and len(acbs) >= 24 and struct.unpack_from('<H', acbs, 22)[0] & facegen.USE_TRAITS:
                 continue                                # (its looks are its template's: the game draws that face)
             report = {}
+            sculpt = self._sculpt_of(g, lf, rels[0])
             try:
-                got = facegen.build(src, g, fields, self._global, plugin, report, sculpt=self._sculpt_of(g, lf))
+                got = facegen.build(src, g, fields, self._global, plugin, report, sculpt=sculpt)
             except (facegen.FaceGenError, nifwrite.NifError, FileNotFoundError, struct.error, KeyError, ValueError) as e:
                 self.warnings.append('%s\'s face wasn\'t made: %s.' % (who, e))
                 continue
@@ -1647,6 +1652,8 @@ class Writer:
                 self.facegen_files.append((p, old))
                 if not self.facegen_play:
                     made.add(p.lower())
+            if not self.facegen_play:
+                facegen.keep_sculpt(rels[0], sculpt if report.get('sculpt') in (None, 'ok') else None)
             n_written += 1
         if not self.facegen_play and self.facegen_files:
             os.makedirs(os.path.dirname(made_list), exist_ok=True)

@@ -173,11 +173,31 @@ def _check_sculpt(sc):
     return {'part': sc['part'], 'nv': sc['nv'], 'i': list(idx), 'd': [round(float(x), 5) for x in d]}
 
 
+def _kept_sculpt(key):
+    """The sculpting saved with this character's head (facegen.keep_sculpt), or None."""
+    import facegen
+    if key.startswith('+') or ':' not in key:
+        return None
+    plugin, fid = key.rsplit(':', 1)
+    try:
+        return facegen.kept_sculpt(facegen.FACEGEOM % (plugin, int(fid, 16)))
+    except ValueError:
+        return None
+
+
 def sculpt_set(body):
     key = body['key']
     _base(key)
     sc = _check_sculpt(body.get('sculpt'))
-    return _lay(key, {'_sculpt': sc}, body.get('label') or ('Sculpt the face' if sc else 'Clear the sculpting'))
+    label = body.get('label') or ('Sculpt the face' if sc else 'Clear the sculpting')
+    if sc is None and _kept_sculpt(key):
+        # (a saved sculpting cleared on purpose: said in the changes, so Save makes the head without it rather than
+        # laying the kept copy on again)
+        now = dict(S.ED.records.get('%' + key, {}), _sculpt=None)
+        _fields(key, now)
+        S.ED.apply(label, {'%' + key: now})
+        return {'edits': S.ED.summary()}
+    return _lay(key, {'_sculpt': sc}, label)
 
 
 def _face_of(key):
@@ -189,7 +209,8 @@ def _face_of(key):
     return {'race': _link(_val(plain, 'RNAM')), 'female': bool((_val(plain, 'ACBS.flags') or 0) & FEMALE),
             'value': v, 'parts': [_link(x) for x in (_val(plain, 'PNAM') or [])], 'hair': _link(_val(plain, 'HCLF')) or '',
             'complexion': _link(_val(plain, 'FTST')) or '', 'weight': _val(plain, 'NAM7.weight'),
-            'sculpt': (S.ED.records.get('%' + key) or {}).get('_sculpt'),
+            'sculpt': (S.ED.records.get('%' + key) or {}).get('_sculpt') if '_sculpt' in (S.ED.records.get('%' + key) or {})
+            else _kept_sculpt(key),
             'name': _val(plain, 'FULL') or _val(plain, 'EDID') or key}
 
 

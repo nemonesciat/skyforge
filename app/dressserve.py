@@ -208,14 +208,52 @@ def _target(cell_key, key):
     return t, things
 
 
+def _stands_for(fid):
+    """The placed record a build-menu item stands for: Hearthfire's 'BYOHHouseInteriorPart…' Misc. Items carry a menu
+    model 'BYOHinterface<name>.nif' of the shelf, table or chest they build, placed in the game as <name> (the owner,
+    6 Dec 2026, placed 'Tall Bookshelf' (BYOHinterfaceNobleShelf02) and was told the game never dresses it; the shelf it
+    builds, NobleShelf02, is dressed in 135 places). (base fid, editor ID) or None."""
+    m = _model(fid).rsplit('\\', 1)[-1]
+    if not m.startswith('byohinterface'):
+        return None
+    want = '\\' + m[len('byohinterface'):]
+    _same_mesh(fid)
+    best = None
+    ix = _index()
+    for model, bases in (_CACHE['by_model'] or {}).items():
+        if model.endswith(want):
+            for b in bases:
+                n = ix['uses'].get(b, 0)
+                if best is None or n > best[0]:
+                    best = (n, b)
+    return (best[1], S.GD.edid(best[1])) if best else None
+
+
+def _why_none(t, fid):
+    """Why there's nothing to dress it from, in a sentence that says what to do instead."""
+    name = t.get('name') or t.get('base') or 'this'
+    try:
+        btype = S.GD.describe(fid)[0]
+    except (KeyError, ValueError):
+        btype = ''
+    real = _stands_for(fid)
+    if real:
+        return ('%s is Hearthfire\'s build-menu item (a misc item that names the piece in the crafting menu), not the '
+                'piece itself: the game places %s, which it dresses. Place %s instead and Dress it.'
+                % (name, real[1], real[1]))
+    if btype in ('MISC', 'BOOK', 'WEAP', 'ARMO', 'ALCH', 'INGR', 'KEYM', 'SLGM', 'AMMO', 'SCRL', 'APPA'):
+        return '%s is an item, picked up in the game: only tables, shelves, counters and the like are dressed.' % name
+    return ('In the game\'s own places nothing stands on %s (its model, in any of its placements), so there\'s no '
+            'example to copy. Shelves such as CommonShelf01, NobleShelf01-05 and UpperShelf01 have many.' % name)
+
+
 def dress_info(cell_key, key):
     """{can, why, examples, dressed}: whether the piece can be dressed (for the right-click menu)."""
     t, things = _target(cell_key, key)
     fid = S._base_fid(t['bkey'])
     ex = examples(fid)
     mine = [k for k, e in S.ED.new.items() if e.get('dress') == key]
-    return {'can': bool(ex), 'examples': len(ex), 'dressed': bool(mine),
-            'why': '' if ex else 'The game never puts anything on %s.' % (t.get('name') or t.get('base') or 'this')}
+    return {'can': bool(ex), 'examples': len(ex), 'dressed': bool(mine), 'why': '' if ex else _why_none(t, fid)}
 
 
 def dress(body):
@@ -224,12 +262,12 @@ def dress(body):
     ck, key = body['cell'], body['key']
     t, things = _target(ck, key)
     fid = S._base_fid(t['bkey'])
+    ex = examples(fid)
+    if not ex:
+        raise ValueError(_why_none(t, fid))
     box = _box(fid)
     if not box:
         raise ValueError('%s has no size in its record (OBND), so what rests on it can\'t be told.' % t.get('base'))
-    ex = examples(fid)
-    if not ex:
-        raise ValueError('The game never puts anything on %s: nothing to learn from.' % (t.get('name') or t.get('base')))
     old = [k for k, e in S.ED.new.items() if e.get('dress') == key]
     oldset = set(old)
     p, s = t['p'], float(t.get('s') or 1.0)

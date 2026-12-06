@@ -72,7 +72,11 @@ function dressedBy(key){
     const E = _entries(key, point);
     const ts = selThingsNow();
     const one = ts.length === 1 ? ts[0] : null;
-    if (one && !one.actor && !one.marker && !one.door && !['DOOR', 'NPC_', 'LIGH'].includes(one.type)){
+    // (items are picked up, not dressed; Hearthfire's build-menu pieces are items too, kept so the answer can say
+    // which placed piece they stand for)
+    const item = ['MISC', 'BOOK', 'WEAP', 'ARMO', 'ALCH', 'INGR', 'KEYM', 'SLGM', 'AMMO', 'SCRL', 'APPA'].includes(one && one.type)
+      && !/byohinterface/i.test(one.model || '');
+    if (one && !item && !one.actor && !one.marker && !one.door && !['DOOR', 'NPC_', 'LIGH'].includes(one.type)){
       const again = dressedBy(one.key);
       E.push({label: again ? 'Dress again' : 'Dress it', icon: 'layers', group: 'Tools', quick: true, key: 'Alt+D',
               run: () => dressPiece(one.key)});

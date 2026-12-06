@@ -6026,7 +6026,7 @@ def test_dress_it():
         dressserve.dress({'cell': ck, 'key': door['key']})
         raise AssertionError('a door dressed')
     except ValueError as e:
-        assert 'never puts anything' in str(e) or 'no size' in str(e), e
+        assert 'no example to copy' in str(e) and 'NobleShelf01' in str(e), e
 
 
 def test_furnish_a_room():

@@ -76,3 +76,33 @@ def test_preview_clears_the_last_model():
     assert 'PVW.live = null' not in body, 'forgetting the model without taking it out of the scene'
     assert body.count('pvClear()') >= 2 and 'PVW.pivot = pivot' in body
     assert re.search(r"function pvClear\(\)\{\s*if \(PVW.pivot && PVW.scene\) PVW.scene.remove\(PVW.pivot\)", src)
+
+
+def test_dress_a_build_menu_item():
+    """The owner, 6 Dec 2026: Hearthfire's build-menu "Tall Bookshelf" (BYOHHouseInteriorPart117BookshelfTall05, a Misc.
+    Item with the menu model BYOHinterfaceNobleShelf02) placed and Dress it pressed: "The game never puts anything on
+    Tall Bookshelf" read as nonsense. Now it says it's the build-menu item and which shelf the game places (NobleShelf02),
+    which Dress it does dress."""
+    import dressserve
+    import edits
+    import gamedata
+    import shelfserve
+    import server
+    g = gamedata.GameData(plugins=['Skyrim.esm', 'Update.esm', 'HearthFires.esm'])
+    keep = (server.GD, server.ED)
+    server.GD, server.ED = g, edits.Edits()
+    try:
+        tall = next(f for f in g.forms if g.edid(f) == 'BYOHHouseInteriorPart117BookshelfTall05')
+        assert dressserve._stands_for(tall)[1] == 'NobleShelf02'
+        cell = next(c for c in g.interiors if g.edid(c) == 'WhiterunBreezehome')
+        k = server.place({'cell': g.key(cell), 'items': [{'base': g.key(tall), 'p': [9000, 9000, -3000, 0, 0, 0], 's': 1.0}]})['keys'][0]
+        try:
+            dressserve.dress({'cell': g.key(cell), 'key': k})
+            raise AssertionError('a build-menu item dressed')
+        except ValueError as e:
+            assert 'build-menu item' in str(e) and 'Place NobleShelf02 instead' in str(e), e
+        assert dressserve.examples(next(f for f in g.forms if g.edid(f) == 'NobleShelf02'))
+    finally:
+        server.GD, server.ED = keep
+        for p in g.plugins:
+            p.close()

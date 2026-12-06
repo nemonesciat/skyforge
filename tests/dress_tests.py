@@ -189,6 +189,19 @@ def test_dress_palette():
     assert m2['x\\A.nif'] is shape
     r3, _m3 = worlddress.with_palette(reg, {}, {'A': 4}, 'add', of)
     assert all(k in r3['things'] for k in trees) and r3['things']['A']['per_cell'] == 4
+    # all: the palette in place of everything, shares of the region's whole number; a scale range; a family named
+    every = sum(t['per_cell'] for t in reg['things'].values())
+    r4, _m4 = worlddress.with_palette(reg, {}, {'A': 3, 'G': {'share': 1, 'scale': '2.5-3.2'},
+                                                 'C': {'weight': 6, 'family': 'rock'}}, 'all', of)
+    got = r4['things']
+    assert set(got) == {'A', 'G', 'C'} and got['C']['family'] == 'rock', got.keys()
+    assert abs(sum(t['per_cell'] for t in got.values()) - every) < 0.01 and abs(got['C']['per_cell'] - every * 0.6) < 0.01
+    assert got['G']['scale'] == [2.85, 0.175] and got['A']['scale'][0] == 1.0
+    try:
+        worlddress.palette_entry({'family': 'fish'})
+        assert False
+    except ValueError:
+        pass
 
 
 def measure_dress_save(count=300000, side=30):

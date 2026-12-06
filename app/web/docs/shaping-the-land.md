@@ -107,7 +107,9 @@ the hills…), from one height **To** another, thinning out over **Fade** past i
 - **Your own**: things of yours instead of a family of the region's, editor IDs with a weight, e.g.
   `BMD_TreeHist01 2, BMD_TreeHist02 1`: the region's trees give way to these, two of the first for each of the second,
   as many a cell as the region's were, growing where its trees grow. Rocks and plants stay the region's unless you
-  name some of yours too.
+  name some of yours too. (Agents and the route can also give each one a size range, e.g. giants at 2.5 to 3.2, a
+  family, and palette_mode "all": the palette stands in for all the region's things, weights being shares of
+  everything placed.)
 - **Keep clear**: rectangles (x0 y0 x1 y1 in game units) where towns will go. Roads (their textures and road pieces)
   and what you have already placed are kept clear anyway.
 - **Preview** works out a sample of the land and says what the whole world would get, band by band, how long it takes

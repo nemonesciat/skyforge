@@ -95,10 +95,9 @@ def _bands(body):
         reg = reliefserve._region(b['region'])
         pal = {}
         for k, w in (b.get('palette') or {}).items():
-            pal[_base(k)] = float(w)
+            worlddress.palette_entry(w)                 # (said before anything is read: a weight, or {weight, scale, family})
+            pal[_base(k)] = w
         mode = b.get('palette_mode') or 'replace'
-        if mode not in ('replace', 'add'):
-            raise ValueError('palette_mode is replace or add.')
         region, models = worlddress.with_palette(reg, got['models'], pal, mode, _things_of(shapes))
         GD = S.GD
         out.append({'name': b.get('name') or reg.get('name') or b['region'], 'region': region, 'models': models,
@@ -172,9 +171,10 @@ def _report(got, scale, r, bands):
 def dress_world(body):
     """Dress a whole height map world of one's own: trees, plants and rocks over every cell, as learnt regions of the
     game have theirs, by bands of height over the sea. Body {world, bands: [{region: 'Marsh', from, to, fade (500),
-    density (1 = the game's), wade (how deep in water it may stand, 0), palette: {base key or editor ID: weight},
-    palette_mode: 'replace' (that family of the region's things gives way: weights are shares) | 'add' (weights are
-    things a cell)}], keep_out: [[x0, y0, x1, y1]] in game units, seed, preview: true (a sample of the land worked
+    density (1 = the game's), wade (how deep in water it may stand, 0), palette: {base key or editor ID: weight, or
+    {weight, scale: [lo, hi], family: tree | rock | plant}}, palette_mode: 'replace' (that family of the region's
+    things gives way: weights are shares) | 'all' (all the region's things give way: weights are shares of everything
+    placed) | 'add' (weights are things a cell)}], keep_out: [[x0, y0, x1, y1]] in game units, seed, preview: true (a sample of the land worked
     out, counts by band and kind for the whole world, nothing made), sample: pieces to work out for the preview (12)}.
     The things go in a file of their own (home/worlds/<id>.things), the world keeps its id: one Undo. Each is a placed
     thing like any other (select, move, delete: kept in the edits over the file). Dressing again replaces the earlier

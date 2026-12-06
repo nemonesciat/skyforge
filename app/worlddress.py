@@ -244,36 +244,67 @@ def every(ed, wkey, pl):
 
 # ---------- palettes: one's own things in place of a family of the region's ----------
 
+def palette_entry(v):
+    """A palette's value: a weight, or {weight (or share), scale: [lo, hi] or "lo-hi", family: tree | rock | plant}."""
+    if isinstance(v, dict):
+        w = float(v.get('weight', v.get('share', 1.0)))
+        sc = v.get('scale')
+        if isinstance(sc, str):
+            sc = [float(x) for x in sc.replace(' ', '').split('-')[:2]]
+        if sc is not None:
+            sc = [float(x) for x in (sc if isinstance(sc, (list, tuple)) else [sc, sc])]
+            if len(sc) == 1:
+                sc = sc * 2
+            if not 0.05 <= min(sc) <= max(sc) <= 20:
+                raise ValueError('A palette scale is a range like [0.8, 1.3] (0.05 to 20).')
+        fam = v.get('family')
+        if fam not in (None, 'tree', 'rock', 'plant'):
+            raise ValueError('A palette family is tree, rock or plant.')
+        return w, sc, fam
+    return float(v), None, None
+
+
 def with_palette(region, models, palette, mode, things_of):
-    """A copy of a learnt region whose things include a palette's. palette {base key: weight}; things_of(key) ->
-    {model, family, type, shape} of a base. mode 'replace': for each family the palette has, the region's things of
-    that family give way, the palette's sharing their number a cell by weight; 'add': the palette's added, a weight
-    being things a cell. Each palette thing grows where the region's own of its family grow (their slopes and
-    wetness), as deep and as far apart. Returns (region, models)."""
+    """A copy of a learnt region whose things include a palette's. palette {base key: weight or {weight, scale,
+    family}} (palette_entry); things_of(key) -> {model, family, type, shape} of a base. mode 'replace': for each
+    family the palette has, the region's things of that family give way, the palette's sharing their number a cell by
+    weight; 'all': all the region's things give way, the palette's sharing the region's whole number a cell by weight
+    (shares of everything placed, trees, rocks and plants together); 'add': the palette's added, a weight being things
+    a cell. Each palette thing grows where the region's own of its family grow (their slopes and wetness), as deep
+    and as far apart; sized within its scale range when it has one (giants), else round 1. Returns (region, models)."""
     if not palette:
         return region, models
+    if mode not in ('replace', 'all', 'add'):
+        raise ValueError('palette_mode is replace, all or add.')
     region = dict(region)
-    things = dict(region.get('things') or {})
+    orig = dict(region.get('things') or {})
+    things = dict(orig)
     models = dict(models)
     mine = {}
-    for key, wgt in palette.items():
+    for key, v in palette.items():
+        w, sc, fam = palette_entry(v)
         t = things_of(key)
         if not t or not t.get('shape') or not t['shape'].get('foot'):
             raise ValueError('%s has no model Skyforge can seat on the ground (no mesh, or one it can\'t read).' % key)
-        mine[key] = dict(t, weight=float(wgt))
+        mine[key] = dict(t, weight=w, range=sc, family=fam or t['family'])
         models[t['model']] = t['shape']
     fams = {}
-    for k, t in things.items():
+    for k, t in orig.items():
         fams.setdefault(t['family'], []).append(t)
     nb = len(region.get('slopes') or [1.0])
+    everything = sum(t['per_cell'] for t in orig.values()) or \
+        sum(f.get('per_cell', 0.0) for f in (region.get('families') or {}).values()) or 1.0
+    if mode == 'all':
+        things = {}
+    wall = sum(t['weight'] for t in mine.values()) or 1.0
     for fam in sorted({t['family'] for t in mine.values()}):
         own = fams.get(fam) or []
         total = sum(t['per_cell'] for t in own) or (region.get('families') or {}).get(fam, {}).get('per_cell', 0.0) or 1.0
         n = sum(float(t['n']) for t in own)
         if own and n > 0:
-            slope = [sum(t['slope'][b] / float(t['n']) * t['n'] for t in own if b < len(t['slope'])) / n
+            slope = [sum(t['slope'][b] for t in own if b < len(t['slope'])) / n
                      for b in range(max(len(t['slope']) for t in own))]
-            wet = [sum(t['wet'][w] / float(t['n']) * t['n'] for t in own) / n for w in range(3)]
+            wet = [sum(t['wet'][w] for t in own) / n for w in range(3)]
             wsum = sum(t['per_cell'] for t in own) or 1.0
             avg = lambda f, d=0.0: sum((t.get(f) or d) * t['per_cell'] for t in own) / wsum
             depth, near, lean = avg('depth'), avg('near', 200.0), avg('lean')
@@ -281,17 +312,23 @@ def with_palette(region, models, palette, mode, things_of):
         else:
             slope = list(region.get('slopes') or [1.0 / nb] * nb)
             wet, depth, near, lean, sd = [0.0, 0.2, 1.0], 8.0, 200.0, 0.0, 0.1
-        if mode != 'add':
+        if mode == 'replace':
             for k in [k for k, t in things.items() if t['family'] == fam]:
                 del things[k]
         ws = [t for t in mine.values() if t['family'] == fam]
         wtot = sum(t['weight'] for t in ws) or 1.0
         for t in ws:
-            per = total * t['weight'] / wtot if mode != 'add' else t['weight']
+            per = t['weight'] if mode == 'add' else everything * t['weight'] / wall if mode == 'all' else \
+                total * t['weight'] / wtot
+            if t['range']:
+                lo, hi = t['range']
+                scale = [round((lo + hi) / 2.0, 3), round((hi - lo) / 4.0, 3)]
+            else:
+                scale = [1.0, round(min(0.25, sd), 3)]
             N = 1000.0
             things[t['key']] = {'n': N, 'cells': 1, 'per_cell': round(per, 3), 'type': t.get('type'), 'family': fam,
                                 'model': t['model'], 'slope': [v * N for v in slope], 'relief': [], 'wet': [v * N for v in wet],
-                                'scale': [1.0, round(min(0.25, sd), 3)], 'depth': depth, 'lean': lean, 'near': near,
+                                'scale': scale, 'depth': depth, 'lean': lean, 'near': near * scale[0],
                                 'float': 0, 'buried': 0, 'edid': t.get('edid', ''), 'palette': True}
     region['things'] = things
     fam_tot = {}

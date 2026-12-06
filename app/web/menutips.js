@@ -298,6 +298,7 @@ const MENU_TIPS = {
   'Make a static collection': 'Joins the selected statics into one static collection (fewer draw calls in the game).',
   'Merge into one mesh': 'Joins the selected things into one new mesh of your own.',
   'Take apart': 'Splits a static collection or merged mesh back into its pieces.',
+  'Vary…': 'Variants of a plant, tree or other model, each reshaped from its own seed: a family, alike and none the same.',
   'Merchant…': 'Makes the selected person a merchant: what they sell, their chest, their hours.',
   'Companion…': 'Makes the selected person a follower, or someone to marry, as the game\'s own are: factions, voice, behaviour and friendship (one Undo).',
   'Face…': 'The selected person\'s face: sliders, head parts, tints, made into the game\'s FaceGen at Save.',

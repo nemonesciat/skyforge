@@ -499,8 +499,10 @@ def test_vary_makes_a_family_of_one_mesh():
     allp = [(s['p'][j:j + 3], q['p'][j:j + 3]) for s, q in zip(p0, p1) for j in range(0, len(s['p']), 3)]
     z0 = min(a[2] for a, _b in allp)
     z1 = max(a[2] for a, _b in allp)
-    low = [math.dist(a, b) for a, b in allp if a[2] < z0 + 0.2 * (z1 - z0)]
-    assert low and max(low) < 1e-3, max(low)                 # (the foot, and so the trunk's solid, unmoved)
+    low = [math.dist(a, b) for a, b in allp if a[2] < z0 + 0.05 * (z1 - z0)]
+    assert low and max(low) < 1e-3, max(low)                 # (the foot on the ground, unmoved)
+    lowish = [math.dist(a, b) for a, b in allp if a[2] < z0 + 0.2 * (z1 - z0)]
+    assert max(lowish) < 3, max(lowish)                      # (barely, up to a fifth: the trunk keeps its solid)
     assert max(math.dist(a, b) for a, b in allp) > 50
     for k, t in enumerate(n1.types):
         if t in vary.SHAPES:
@@ -561,7 +563,7 @@ def test_vary_bends_convex_collision_with_the_model():
     assert got['bodies'] and got['bodies'][0]['shapes'][0].get('hull'), got
     assert len(nif.mesh_from_nif(new)) == len(nif.mesh_from_nif(data))
     rock, info = vary.vary(g.read_file(r'meshes\landscape\rocks\wetrocks\rockl02wet.nif'), 3, noise=0.06)
-    assert 'held still' in info['collision'] and 'inside the solid' in info['collision'], info
+    assert 'touching it held still' in info['collision'] and 'use smaller' not in info['collision'], info
 
 
 def test_vary_window_keeps_finds_remakes_and_deletes_a_family():
@@ -616,6 +618,11 @@ def test_vary_window_keeps_finds_remakes_and_deletes_a_family():
     assert [m['edid'] for m in fams[0]['members']] == ['TestSwampTree02'], fams
     server.ED.do_undo()
     assert server.ED.get(pk)['base'] == made[0]['key'] and ('%' + made[0]['key']) in server.ED.records
+    # (an agent's vary_model given a record makes a family the window lists, with the kind's preset)
+    err, got = call('vary_model', key=key, count=2, seed=7, name='AgentSwampTree')
+    assert not err and [m['edid'] for m in got['made']] == ['AgentSwampTree01', 'AgentSwampTree02'], got
+    assert got['made'][0]['amounts'] == src['preset']
+    assert 'AgentSwampTree' in [f['family'] for f in varyserve.families()['families']]
 
 
 def test_agent_stretch_makes_reeds_taller():

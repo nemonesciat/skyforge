@@ -644,13 +644,25 @@ def vary_mesh(data, v):
 
 
 def x_vary_model(agent, game_model=None, nif=None, count=4, seed=1, name=None, bend=None, twist=None, wave=None,
-                 taper=None, lean=None, noise=None, retexture_map=None):
+                 taper=None, lean=None, noise=None, retexture_map=None, key=None):
     """(see TOOLS)"""
     count = int(count or 1)
     if not 1 <= count <= 16:
         raise ValueError('count is 1 to 16.')
     amounts = {k: v for k, v in dict(bend=bend, twist=twist, wave=wave, taper=taper, lean=lean, noise=noise).items()
                if v is not None}
+    if key:                         # (a record: a family as Tools > Vary keeps one, records and recipe, one Undo)
+        import varyserve
+        srv = agent.srv
+        with srv._lock:
+            src = varyserve.source(key)
+            got = varyserve.keep({'key': key, 'family': name or re.sub(r'\d+$', '', src.get('edid') or 'Variant'),
+                                  'members': [{'seed': int(seed) + k, 'amounts': amounts or src['preset']}
+                                              for k in range(count)]})
+            srv.keep_recovery()
+        return {'family': got['family'], 'made': got['made'], 'recipe': got['recipe'],
+                'use': 'Records made (key, edid): place them mixed, turned and scaled; Tools > Vary > Families shows '
+                       'the family to the user.'}
     base = name or os.path.splitext(os.path.basename((game_model or nif or 'Model').replace('\\', '/')))[0]
     made = []
     for k in range(count):
@@ -1587,10 +1599,14 @@ TOOLS = [
      'wave (a sine sway up it, share of the height, 0-0.5), taper (the top this much wider + or narrower -), lean '
      '(degrees it tips over), noise (smooth lumps, share of its size, 0-0.3: rocks, gnarled trunks). The foot stays '
      'put; normals bend with the surface; a mesh with collision keeps it (its lowest third then holds still). Plants: '
-     'bend 0.15, twist 40, wave 0.05; rocks: noise 0.04-0.08. retexture_map as import_model. import_model\'s vary '
-     '{seed, bend, ...} makes one. Returns the model paths, for records\' MODL.',
+     'bend 0.15, twist 40, wave 0.05; trees bend 0.12, twist 30, lean 4. Rocks: their collision is Havok\'s '
+     'compressed mesh, which can\'t be reshaped (the parts touching it hold still): vary rocks by turn and scale where '
+     'placed. key = a record (instead of game_model / nif): a family as Tools > Vary keeps it (a copy of the record a '
+     'variant, its recipe kept, one Undo; amounts left out: the kind\'s preset), shown in its Families tab. Without '
+     'key: retexture_map as import_model; import_model\'s vary {seed, bend, ...} makes one; returns the model paths, '
+     'for records\' MODL.',
      {'game_model': S, 'nif': S, 'count': N, 'seed': N, 'name': S, 'bend': N, 'twist': N, 'wave': N, 'taper': N,
-      'lean': N, 'noise': N, 'retexture_map': O}, []),
+      'lean': N, 'noise': N, 'retexture_map': O, 'key': S}, []),
     ('game_texture', 'A game texture as a picture', READ,
      'One of the game\'s textures (a path as get_record or import_model\'s error lists them, textures\\...) written '
      'as a .png on this PC (file), to repaint and give back through import_model\'s retexture_map or import_texture: '

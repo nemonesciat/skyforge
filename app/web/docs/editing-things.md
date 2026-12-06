@@ -68,6 +68,18 @@
 - **Prefabs** (B, Tools menu): sets of things to place again in one go, your own (**Save as a prefab…**, Shift+B) and
   ones learnt from the game. **Make a static collection** joins the selected statics into one (fewer draw calls in
   the game); **Merge into one mesh** makes them a mesh of your own; **Take apart** (Ctrl+Shift+B) splits either back.
+- **Vary…** (Tools menu, or right-click a thing): variants of a plant, tree or other model, so a forest isn't one tree
+  copied. Choose the record; its variants show as tiles, each beside a person for size, turning together. The
+  sliders (Bend, Twist, Sway, Taper, Lean, Lumps) are the most of each change: each tile's seed picks how much and
+  which way. **Reroll** gives the unlocked tiles new seeds; the lock keeps one; the magnifier opens a tile big so the
+  sliders change only that one; **Show the original over each** outlines what it was. Ticked tiles are kept with
+  **Keep**: a mesh each in your plugin's Vary folder and a copy of the record using it (named after the family:
+  SwampCypress01, 02…), one Undo. Collision: a model's convex solids bend with it; Havok's compressed mesh (most trees,
+  every rock) can't be reshaped, so the parts touching it hold still and the rest varies (a rock, solid all over, is
+  best varied by turning and scaling it where it's placed). A tile says when it moved a lot, and the foot always stays
+  on the ground. **Families** lists what you kept: how often each is placed, **Remake** when the original changed,
+  and **×** takes one out (where it's placed, you choose a sibling to stand there instead). The recipes go with your
+  plugin beside the meshes, so the families are there next time too.
 
 ## Changing records
 

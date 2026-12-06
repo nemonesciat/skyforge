@@ -64,6 +64,10 @@ def _record(key):
         r['model'] = next((f.get('value') for f in r.get('plain') or [] if f.get('path') == 'MODL'), '') or ''
     if not r.get('model'):
         raise ValueError('%s has no model to vary.' % (r.get('edid') or key))
+    m = r['model'].replace('/', chr(92))     # (a game record's comes with meshes\ in front, a new one's without:
+    if m.lower().startswith('meshes' + chr(92)):  # one form, under meshes\, for the page and the recipes)
+        m = m[7:]
+    r['model'] = m
     return r
 
 
@@ -94,9 +98,9 @@ def source(key):
         kind = 'plant'
     notes = []
     if coll == 'held':
-        notes.append('Its collision is Havok\'s compressed mesh, which Skyforge can\'t reshape: Vary holds its foot '
-                     'still, and anything changed inside the solid no longer matches it. A rock varies best by its turn '
-                     'and scale where it is placed.')
+        notes.append("Its collision is Havok's compressed mesh, which Skyforge can't reshape: the parts touching it "
+                     'hold still (a trunk keeps its solid), the rest varies. A rock is solid all over: it varies best '
+                     'by its turn and scale where it is placed.')
     elif coll == 'bends':
         notes.append('Its collision is convex solids: they bend with it.')
     fam = next((f for f in families()['families'] if f['base']['key'] == key or

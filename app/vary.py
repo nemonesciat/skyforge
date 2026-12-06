@@ -153,8 +153,8 @@ def settle(seed, amounts):
 
 def deformer(frame, p, still_foot=False):
     """f(x, y, z) -> (x, y, z) for a model's frame (foot x, y, z, height, size) and settled numbers p. still_foot:
-    the lowest third holds still and the change grows in above it (a mesh with collision: its trunk's solid still
-    fits)."""
+    its foot holds still and the change grows in above it, full from 30% of its height (what stands on the ground
+    stays on it: roots, knees, a stalk's base)."""
     fx, fy, z0, H, S = frame
     cb, sb = math.cos(p['bend_dir']), math.sin(p['bend_dir'])
     cw, sw = math.cos(p['wave_dir']), math.sin(p['wave_dir'])
@@ -165,12 +165,12 @@ def deformer(frame, p, still_foot=False):
     wl = S / 3.0
     ns = p['noise_seed']
 
-    def f(x, y, z):
+    def f(x, y, z, w=1.0):
         h = min(1.0, max(0.0, (z - z0) / H))
-        g = 1.0
+        g = w
         if still_foot:
-            g = min(1.0, max(0.0, (h - 0.2) / 0.3))
-            g = g * g * (3 - 2 * g)
+            g = min(1.0, max(0.0, (h - 0.05) / 0.25))
+            g = w * g * g * (3 - 2 * g)
         dx, dy = x - fx, y - fy
         k = 1.0 + p['taper'] * h
         dx, dy = dx * k, dy * k
@@ -233,8 +233,11 @@ def vary(data, seed, **amounts):
     bhk = [t for t in n.types if t.startswith('bhk')]
     solid = bool(bhk)
     hulls = solid and _hulls_bendable(n)
-    f = deformer(frame, p, still_foot=solid and not hulls)
-    cbox = _collision_box(data) if solid and not hulls else None
+    f = deformer(frame, p, still_foot=True)        # (its foot on the ground: nothing floats off it or sinks in)
+    near = _collision_near(data) if solid and not hulls else None
+    if near:                            # (the parts touching the solid hold still, the rest varies: a game tree's trunk
+        f = deformer(frame, p, still_foot=True)   # keeps its collision, its crown bends; a rock, solid all over, hardly
+                                        # moves; its foot still too, so roots on the ground neither float nor sink)
     eps = max(S * 1e-3, 0.01)
     out = bytearray(data)
     moved_low = moved = 0.0
@@ -245,10 +248,11 @@ def vary(data, seed, **amounts):
         has_n, has_t = bool(flags & nif.VF_NORMAL), bool(flags & nif.VF_TANGENT)
         newl = []
         for k, q in enumerate(wp):
-            q2 = f(*q)
+            wq = near.weight(q) if near else 1.0
+            q2 = f(*q, wq)
             d = math.dist(q, q2)
             moved = max(moved, d)
-            if cbox and all(cbox[0][a] - 8 <= q[a] <= cbox[1][a] + 8 for a in range(3)):
+            if near and near(q):
                 moved_low = max(moved_low, d)
             new_world.append(q2)
             lp = [(q2[a] - t[a]) / s for a in range(3)]
@@ -259,9 +263,9 @@ def vary(data, seed, **amounts):
             if not (has_n or has_t):
                 continue
             # (the deformation's derivatives at this corner: columns ca, cb, cc)
-            fx_ = f(q[0] + eps, q[1], q[2])
-            fy_ = f(q[0], q[1] + eps, q[2])
-            fz_ = f(q[0], q[1], q[2] + eps)
+            fx_ = f(q[0] + eps, q[1], q[2], wq)
+            fy_ = f(q[0], q[1] + eps, q[2], wq)
+            fz_ = f(q[0], q[1], q[2] + eps, wq)
             ca = [(fx_[a] - q2[a]) / eps for a in range(3)]
             cb = [(fy_[a] - q2[a]) / eps for a in range(3)]
             cc = [(fz_[a] - q2[a]) / eps for a in range(3)]
@@ -309,10 +313,13 @@ def vary(data, seed, **amounts):
     if hulls:
         out = _bend_hulls(bytes(out), n, f)
         info['collision'] = 'bent with it (its convex solids reshaped)'
+    elif solid and near:
+        info['collision'] = ("kept as it was (a kind Skyforge can't rebuild): the parts touching it held still%s"
+                             % (', yet the surface moved up to %.0f units where it touches it: use smaller amounts'
+                                % moved_low if moved_low > 8 else ''))
     elif solid:
-        info['collision'] = ('kept as it was (a kind Skyforge can\'t rebuild), its foot held still; inside the solid '
-                             'the surface moved up to %.0f units%s'
-                             % (moved_low, ': it no longer matches, use smaller amounts' if moved_low > 16 else ''))
+        info['collision'] = ("kept as it was (a kind Skyforge can't rebuild, nor read here): its foot held still; "
+                             'check it in game')
     return bytes(out), info
 
 
@@ -332,6 +339,66 @@ def _hulls_bendable(n):
     root = n.block(0)
     return bool(root) and 0 <= root.get('collision', -1) < len(n.types) and \
         n.types[root['collision']] == 'bhkCollisionObject'
+
+
+def _collision_near(data, reach=24.0, cell=48.0):
+    """near(point) -> True when a point is within `reach` of the mesh's collision surface (game units): its corners and
+    points along its triangles, kept in a coarse grid. None when there is none to read. (The solid's box took in half a
+    tree's crown and called every tile off: 6 Dec 2026, the Vary window's first run.)"""
+    try:
+        import havok
+        pts = []
+        for b in havok.collision(data).get('bodies', []):
+            for sh in b.get('shapes', []):
+                m = sh.get('mesh') or {}
+                v, tri = m.get('v') or [], m.get('i') or m.get('t') or []
+                P = [v[k:k + 3] for k in range(0, len(v) - 2, 3)]
+                pts += P
+                for k in range(0, len(tri) - 2, 3):
+                    a, b2, c = (P[tri[k + j]] for j in range(3)) if max(tri[k:k + 3]) < len(P) else (None,) * 3
+                    if a is None:
+                        continue
+                    for u, w in ((1 / 3, 1 / 3), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5)):
+                        pts.append([a[x] + u * (b2[x] - a[x]) + w * (c[x] - a[x]) for x in range(3)])
+                pts += [list(q) for q in sh.get('hull') or []]
+        if not pts:
+            return None
+    except Exception:
+        return None
+    grid = {}
+    for q in pts:
+        grid.setdefault(tuple(int(math.floor(q[a] / cell)) for a in range(3)), []).append(q)
+    r2 = reach * reach
+
+    def dist(q, cap=96.0):
+        c0 = [int(math.floor(q[a] / cell)) for a in range(3)]
+        k = int(math.ceil(cap / cell))
+        best = cap * cap
+        for dx in range(-k, k + 1):
+            for dy in range(-k, k + 1):
+                for dz in range(-k, k + 1):
+                    for p in grid.get((c0[0] + dx, c0[1] + dy, c0[2] + dz), ()):
+                        d2 = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2
+                        if d2 < best:
+                            best = d2
+        return math.sqrt(best)
+
+    def weight(q):
+        t = min(1.0, max(0.0, (dist(q) - 16.0) / 64.0))
+        return t * t * (3 - 2 * t)
+
+    def near(q):
+        c0 = [int(math.floor(q[a] / cell)) for a in range(3)]
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    for p in grid.get((c0[0] + dx, c0[1] + dy, c0[2] + dz), ()):
+                        if (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2 <= r2:
+                            return True
+        return False
+    near.weight = weight
+    near.dist = dist
+    return near
 
 
 def _collision_box(data):

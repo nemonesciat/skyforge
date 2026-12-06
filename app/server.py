@@ -2430,6 +2430,12 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(clean_fix(body))
                     except clean.CantClean as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path in ('/api/plugin/split', '/api/plugin/split/show'):
+                    try:
+                        import fileserve as _fs
+                        return self.send(_fs.plugin_split(body) if u.path.endswith('split') else _fs.split_show(body))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/plugin/takeout':
                     try:
                         return self.send(plugin_take_out(body))

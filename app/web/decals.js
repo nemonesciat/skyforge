@@ -116,8 +116,22 @@ function decPose(h){
   const at = h.point.clone().addScaledVector(n, 1.5);
   return [at.x, at.y, at.z, -e.x, -e.y, -e.z].map(v => Math.round(v * 10000) / 10000);
 }
+// (what's under the mouse to paint on: anything drawn, ground included, whatever Picking or "only my plugin's things"
+// allow clicks to select; decals already there are seen through. A tester, 6 Dec 2026: outside it only painted on the
+// landscape, not on meshes: hitThing goes by what can be picked)
+function decHit(e){
+  const r = ray(e);
+  const hits = r.intersectObjects(visibleGroups().concat(W.lands ? [...W.lands] : []), true);
+  for (const h of hits){
+    let o = h.object; while (o && !o.userData.thing && !o.userData.land) o = o.parent;
+    if (o && o.userData.thing && o.userData.thing.decal) continue;
+    if (h.object.material && (h.object.material.userData || {}).fx) continue;     // (mist, glows: not surfaces)
+    return {point: h.point, normal: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : new T.Vector3(0, 0, 1)};
+  }
+  return null;
+}
 function decDab(e){
-  const h = hitThing(e);
+  const h = decHit(e);
   if (!h) return;
   const st = DEC.stroke;
   if (st.last && st.last.distanceTo(h.point) < DEC.spacing * DEC.size / 100) return;

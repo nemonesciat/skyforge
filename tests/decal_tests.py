@@ -137,3 +137,21 @@ def test_plugin_cells_can_be_opened():
     rule = next(ln for ln in css.splitlines() if ln.startswith('.chg-r .chg-tw{'))
     assert 'margin-left:-' not in rule and 'left:3px' in rule, rule
     assert '.chg-r:has(> .chg-tw){position:relative}' in css.replace('.chg-r.chg-r2, ', '')
+
+
+def test_decals_land_on_their_face_and_paint_on_meshes():
+    """A tester, 6 Dec 2026: (1) moved decals stood up on end with Lean with the ground (leanTo turns a thing's up to
+    the slope; a decal faces along its own +Y); (2) outside the brush painted only on the landscape (hitThing goes by
+    what may be picked: with Picking or "only my plugin's things" it went through buildings to the land). Walked in the
+    page: a moved floor decal kept its turn and lay 1.4 above the floor; with only-mine picking, the brush's pick hit
+    WRHouseStores01 where hitThing said land."""
+    web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'web')
+    h = open(os.path.join(web, 'handling.js'), encoding='utf-8').read()
+    land = h[h.index('function landEach('):h.index('function landEach(') + 300]
+    assert 'isDecal(n)) landDecal' in land and 'filter(n => !isDecal(n))' in land
+    sel = h[h.index('  landSelected = () => {'):h.index('  landSelected = () => {') + 600]
+    assert 'W.sel.filter(isDecal)' in sel
+    d = open(os.path.join(web, 'decals.js'), encoding='utf-8').read()
+    dab = d[d.index('function decDab('):d.index('function decDab(') + 200]
+    assert 'decHit(e)' in dab and 'hitThing' not in dab
+    assert 'visibleGroups()' in d[d.index('function decHit('):d.index('function decDab(')]

@@ -407,8 +407,28 @@ function raiseWorld(node, dz){
   node.position.copy(node.parent ? node.parent.worldToLocal(wp) : wp);
   node.updateMatrixWorld(true);
 }
+// A decal (decals.js) lies on its face: it projects along its own +Y, so "upright" means nothing to it. Landed, it
+// keeps its turn and moves along its own facing onto the nearest surface it faces (the tester, 6 Dec 2026: three
+// blood decals stood up on end after a move, turned by Lean with the ground). false when there's nothing in reach.
+function isDecal(node){ return !!(node.userData.thing && node.userData.thing.decal); }
+function landDecal(node, except){
+  node.updateMatrixWorld(true);
+  const d = new T.Vector3(0, 1, 0).applyQuaternion(node.getWorldQuaternion(new T.Quaternion())).normalize();
+  const p = node.getWorldPosition(new T.Vector3());
+  const r = new T.Raycaster(p.clone().addScaledVector(d, -60), d, 0, 400);
+  const skip = new Set((except || []).concat([node]));
+  const hit = r.intersectObjects(visibleGroups([...skip]).concat(W.lands ? [...W.lands] : []), true)
+    .find(h => { let o = h.object; while (o && !o.userData.thing) o = o.parent; return !o || !isDecal(o); });
+  if (!hit) return false;
+  const at = hit.point.clone().addScaledVector(d, -1.5);
+  node.position.copy(node.parent ? node.parent.worldToLocal(at) : at);
+  node.updateMatrixWorld(true);
+  return true;
+}
 // each of nodes onto what's below it; lean: tilted to the slope too. except: what the rays go through.
 function landEach(nodes, lean, except){
+  for (const n of nodes) if (isDecal(n)) landDecal(n, except);
+  nodes = nodes.filter(n => !isDecal(n));
   const box = n => { n.updateMatrixWorld(true); const b = new T.Box3().setFromObject(n); return b.isEmpty() ? null : b; };
   const all = nodes.map(n => ({n, b: box(n)})).filter(x => x.b).sort((a, c) => a.b.min.z - c.b.min.z);
   const lap = (a, c) => a.min.x < c.max.x && a.max.x > c.min.x && a.min.y < c.max.y && a.max.y > c.min.y;
@@ -429,6 +449,17 @@ function landEach(nodes, lean, except){
 (() => {
   const _land = landSelected;
   landSelected = () => {
+    // (decals each onto the surface they face, turn kept; the rest as set)
+    const dec = W.sel.filter(isDecal);
+    if (dec.length){
+      for (const g of dec) landDecal(g, W.sel);
+      if (dec.length === W.sel.length){ refreshSel(); return; }
+      const keep = W.sel; W.sel = W.sel.filter(g => !isDecal(g));
+      try { if (!HP.landEach && !HP.landTilt) _land(); else landEach(W.sel, HP.landTilt, keep); }
+      finally { W.sel = keep; }
+      refreshSel();
+      return;
+    }
     if (!HP.landEach && !HP.landTilt) return _land();
     landEach(W.sel, HP.landTilt, W.sel);
     refreshSel();

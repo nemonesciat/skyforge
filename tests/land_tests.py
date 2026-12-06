@@ -706,3 +706,10 @@ def test_cells_meet_on_their_shared_edge():
         ra, rb = land.heights_of(land.encode_heights(a)), land.heights_of(land.encode_heights(b))
         assert all(ra[r * 33 + 32] == rb[r * 33] for r in range(33))
         assert max(abs(x - y) for x, y in zip(ra, a)) <= 4.01
+    # (a point exactly between two steps, from two cells with different starts: the same step both ways)
+    a = [0.0] * (33 * 33)
+    b = [24.0 + c * 8 for r in range(33) for c in range(33)]
+    for r in range(33):
+        a[r * 33 + 32] = b[r * 33] = 164.0          # (20.5 steps)
+    ra, rb = land.heights_of(land.encode_heights(a)), land.heights_of(land.encode_heights(b))
+    assert all(ra[r * 33 + 32] == rb[r * 33] for r in range(33)), [(ra[r * 33 + 32], rb[r * 33]) for r in range(3)]

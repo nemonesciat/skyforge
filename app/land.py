@@ -6,6 +6,7 @@ point before it, all times 8. Colours (VCLR) are one RGB per point. The cell is 
 (0 south-west, 1 south-east, 2 north-west, 3 north-east), 17 x 17 points each: a base texture (BTXT) and layers over it
 (ATXT), each followed by how strongly it shows at some of the quarter's points (VTXT: point number, strength).
 Textures name an LTEX, whose TNAM is a texture set (TXST) whose TX00 is the picture."""
+import math
 import struct
 
 import tes4
@@ -103,18 +104,21 @@ def encode_heights(h):
     # (a whole number to start from, so every cell's heights sit on the same 8-unit steps and two cells' shared edge
     # comes out the same: a start with its own fraction left neighbours up to 8 apart, cracks you could see through:
     # 375 cell edges of Black Marsh, 6 Dec 2026)
-    start = float(round(v[0]))
+    # (each point to its own whole step, halves always up: Python's round() takes halves to the even number, so counted
+    # from two cells' different starts a point exactly between steps came out 8 apart on their shared edge)
+    t = [math.floor(x + 0.5) for x in v]
+    start = float(t[0])
     steps = []
-    row_start = start
+    row_start = t[0]
     for r in range(SIDE):
-        d = max(-128, min(127, round(v[r * SIDE] - row_start)))
+        d = max(-128, min(127, t[r * SIDE] - row_start))
         row_start += d
-        steps.append(d)
+        steps.append(int(d))
         cur = row_start
         for c in range(1, SIDE):
-            d = max(-128, min(127, round(v[r * SIDE + c] - cur)))
+            d = max(-128, min(127, t[r * SIDE + c] - cur))
             cur += d
-            steps.append(d)
+            steps.append(int(d))
     return struct.pack('<f', start) + struct.pack('<%db' % len(steps), *steps) + bytes(3)
 
 

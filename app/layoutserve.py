@@ -31,6 +31,8 @@ CLEAR_TYPES = ('TREE', 'FLOR', 'GRAS')
 CLEAR_WORDS = ('tree', 'rock', 'bush', 'shrub', 'plant', 'fern', 'grass', 'stump', 'log', 'boulder', 'flower', 'reed',
                'snag', 'cliff', 'mush')
 REQUIRES_KEY = 255
+AREA_PAD = 600.0           # (how far past a location's own pieces the cells round it are taken from)
+DOOR_NEAR = 200.0          # (a load door counts as on a building within this of its outline)
 FADE_MAX = 3000.0           # (the farthest a town's ground fades back into the land round it)
 CLEAR_PAD = 250.0           # (trees and rocks this close to a piece's outline go: a crown through a roof)
 KEEP_WORDS = ('road', 'walkway', 'path', 'bridge', 'dock', 'causeway', 'mapmarker', 'marker')
@@ -125,10 +127,25 @@ def gather(body):
     keep_land = bool(body.get('landscape'))
     types = set(body.get('types') or TYPES)
     seen, out, dropped = set(), [], {}
+    area = None
+    if loc is not None:
+        # (the cells round the location's too, for what stands within its area: a house across a cell border can sit
+        # in a cell of its own location while its door and steps are in the town's: Morthal's came as a lone door)
+        have = {(cx, cy) for cx, cy, _c in cells}
+        grid = gd.grid(world)
+        ring = {(cx + dx, cy + dy) for cx, cy in have for dx in (-1, 0, 1) for dy in (-1, 0, 1)} - have
+        cells = cells + [(cx, cy, grid[(cx, cy)]) for cx, cy in sorted(ring) if (cx, cy) in grid]
     for _cx, _cy, c in cells:
         for ref in gd.refs(c):
             if ref['ref'] in seen or not ref['pos'] or ref['base'] not in gd.forms:
                 continue
+            if loc is not None and (_cx, _cy) not in have:
+                if area is None:
+                    pts = [q[0]['pos'] for q in out] or [[0, 0]]
+                    area = (min(p[0] for p in pts) - AREA_PAD, min(p[1] for p in pts) - AREA_PAD,
+                            max(p[0] for p in pts) + AREA_PAD, max(p[1] for p in pts) + AREA_PAD)
+                if not (area[0] <= ref['pos'][0] <= area[2] and area[1] <= ref['pos'][1] <= area[3]):
+                    continue
             seen.add(ref['ref'])
             tag = gd.forms[ref['base']][1].tag
             entry = gd.cell_refs.get(c, {}).get(ref['ref'])
@@ -200,6 +217,33 @@ def _swaps(body):
     return out
 
 
+import re
+SNOWY = re.compile(r'snow|_sn$|frost')
+_PLAIN = {}
+
+
+def _plain_twin(fid, model):
+    """The same piece without its snow: a record of the same type and model whose editor ID has no snow word (the game
+    gives most buildings a 'Snow' copy that only adds a snow material), or None."""
+    gd = S.GD
+    if _PLAIN.get('gd') is not gd:
+        _PLAIN.clear()
+        _PLAIN['gd'] = gd
+        by = {}
+        for f, (_i, r) in gd.forms.items():
+            if r.tag in ('STAT', 'SCOL'):
+                e = gd.edid(f) or ''
+                if e and not SNOWY.search(e.lower()):
+                    mm = _norm_model(_model(f))
+                    if mm:
+                        by.setdefault(mm, f)
+        _PLAIN['by'] = by
+    f = _PLAIN['by'].get(model)
+    if f is None or any(w in (gd.edid(f) or '').lower() for w in SKIP_WORDS if w != 'snow'):
+        return None
+    return gd.key(f)
+
+
 def _plan(body):
     gd = S.GD
     got = gather(body)
@@ -210,6 +254,8 @@ def _plan(body):
     for ref, m, tag, why in got['pieces']:
         edid = (gd.edid(ref['base']) or '').lower()
         to = swaps.get(edid) or swaps.get(m)
+        if to is None and why == 'skipped' and SNOWY.search(edid):
+            to = _plain_twin(ref['base'], m)    # (Morthal's smithy is FarmhouseSmith01Snow: its plain self, same model)
         if to is None and why:
             dropped[why] = dropped.get(why, 0) + 1
             continue
@@ -222,6 +268,25 @@ def _plan(body):
             kept[edid] = kept.get(edid, 0) + 1
         pieces.append({'ref': ref, 'base': to or gd.key(ref['base']), 'type': tag, 'model': m,
                        'door': tag == 'DOOR' and ref['leads']})
+    # (no door with no building at it: a load door whose house didn't come stood alone in a field)
+    import exteriorserve
+    built = []
+    for p in pieces:
+        if p['type'] in ('STAT', 'SCOL') and p['model'].startswith(('architecture\\', 'dungeons\\')):
+            box = exteriorserve._obnd(p['ref']['base'])
+            if box:
+                built.append((box, p['ref']))
+    keep = []
+    for p in pieces:
+        if p['door']:
+            rp = p['ref']
+            near = any(exteriorserve._dist_to_box(box, ref['pos'], ref['scale'] or 1.0, ref['rot'][2], rp['pos'][0],
+                                                  rp['pos'][1]) <= DOOR_NEAR for box, ref in built if ref is not rp)
+            if not near:
+                dropped['door with no building'] = dropped.get('door with no building', 0) + 1
+                continue
+        keep.append(p)
+    pieces = keep
     got.update(pieces=pieces, swapped=swapped, kept=kept, dropped=dropped)
     return got
 

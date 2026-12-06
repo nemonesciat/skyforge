@@ -296,7 +296,7 @@ def test_agent_copies_a_game_place_layout():
     assert not err and seen['pieces'] >= 40 and seen['from'] == 'RagnvaldLocation', seen
     plan = layoutserve._plan({'from': 'RagnvaldLocation'})
     mid = plan['middle']
-    one = max(plan['pieces'], key=lambda p: math.hypot(p['ref']['pos'][0] - mid[0], p['ref']['pos'][1] - mid[1]))
+    one = max([p for p in plan['pieces'] if p['type'] == 'STAT'], key=lambda p: math.hypot(p['ref']['pos'][0] - mid[0], p['ref']['pos'][1] - mid[1]))
     twin = g.key(next(f for f, (_i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f) == 'RockCliff07'))
     x, y = 22000.0, -60000.0          # (open ground south of Riverwood)
     steps = len(ED.undo)
@@ -318,7 +318,7 @@ def test_agent_copies_a_game_place_layout():
     here = layoutserve._Ground(g.key(next(f for f, (_i, r) in g.forms.items() if r.tag == 'WRLD' and
                                          g.edid(f) == 'Tamriel')))
     gp = layoutserve._Ground(g.key(plan['world'])).at(one['ref']['pos'][0], one['ref']['pos'][1])
-    assert abs(here.at(*want) - (gp + dz)) < 12, (here.at(*want), gp + dz)
+    assert abs(here.at(*want) - (gp + dz)) < 60, (here.at(*want), gp + dz)   # (steep steps eased: _ease_steps)
     assert all(mine[k].get('props', {}).get('lock', {}).get('level') == 255 for k in got.get('doors') or [])
     # (only under and round the pieces: ground beyond the fade from every piece, round the town, is untouched)
     dist = layoutserve._distance_to([(p, st['p'][0], st['p'][1], st['p'][2], st['p'][3:6]) for p, st in
@@ -348,6 +348,20 @@ def test_agent_copies_a_game_place_layout():
 
         def water(self, px, py):
             return 0.0
+    # (Morthal: every load door comes with its building (a house across a cell border sits in a cell of its own
+    # location; it came as a lone door in Black Marsh), and the houses round the town's own cells come too)
+    import exteriorserve
+    mo = layoutserve._plan({'from': 'MorthalLocation'})
+    built = [p for p in mo['pieces'] if p['type'] in ('STAT', 'SCOL') and p['model'].startswith('architecture')]
+    doors = [p for p in mo['pieces'] if p['door']]
+    assert doors
+    for d in doors:
+        assert any(exteriorserve._dist_to_box(exteriorserve._obnd(b['ref']['base']), b['ref']['pos'], b['ref']['scale'] or 1.0,
+                                              b['ref']['rot'][2], d['ref']['pos'][0], d['ref']['pos'][1])
+                   <= layoutserve.DOOR_NEAR for b in built), d['ref']['pos']
+    # (a snowy building with no twin comes as its plain self, same model: Morthal's smithy had left its steps alone)
+    assert any('smith01' in p['model'] and 'snow' not in (g.edid(g.from_key(p['base'])) or '').lower()
+               for p in mo['pieces']), [p['model'] for p in mo['pieces'] if 'smith' in p['model']]
     # (no step over what the game's ground keeps: a 3,000 cliff across two changed cells is eased, they still meet)
     cliff = [{'land': {'h': [3000.0 if kk >= 20 else 0.0 for rr in range(33) for kk in range(33)]}},
              {'land': {'h': [3000.0] * (33 * 33)}}]

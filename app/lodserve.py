@@ -450,8 +450,8 @@ def _slots(srv):
     out = _numbered(loadorder.loads_as(rows))
     act = (srv.ACTIVE or '').lower()
     if act and act not in out and (lo is None or getattr(lo, 'kind', '') == 'folders'):
-        # (Skyforge reading Data or extra folders while the game is started from an MO2 profile: Black Marsh, 6 Dec
-        # 2026, BlackMarsh.esp is on only in the profile "Black Marsh", where the Creation Club's 74 files put it at
+        # (Skyforge reading Data or extra folders while the game is started from an MO2 profile: a height-map world, 6 Dec
+        # 2026, MyMod.esp is on only in the profile "MyMod", where the Creation Club's 74 files put it at
         # slot 15. The profiles that have the plugin on, if they all number it alike, say how the game will)
         got = _slots_mo2(srv.GD.data_dir, srv.ACTIVE)
         if got:

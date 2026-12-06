@@ -108,7 +108,7 @@ function outsideTick(){
 // ---------- far land: the whole world's ground, coarse, past the cells drawn round the camera ----------
 // (farland.py: a few heights a cell side with the painted textures' colours, water flat where the ground lies under it;
 // one mesh, one draw call. The cells this view has drawn itself are left out of it, so the two never overlap. Without
-// it a 100 x 121 cell world's mountains vanished a few cells off: Black Marsh, 6 Dec 2026)
+// it a 100 x 121 cell world's mountains vanished a few cells off: a height-map world, 6 Dec 2026)
 const FAR = {world: null, mesh: null, d: null, hole: '', tries: 0, timer: null};
 const FAR_R = 80;                                   // (cells it reaches: the camera's far plane and the fog's end)
 function outReach(){ return FAR.mesh ? CELL * FAR_R : CELL * (LAND_R + 1); }     // (fog's end: skyview.js too)

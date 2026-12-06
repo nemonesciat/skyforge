@@ -103,7 +103,7 @@ def encode_heights(h):
     v = [x / 8.0 for x in h]
     # (a whole number to start from, so every cell's heights sit on the same 8-unit steps and two cells' shared edge
     # comes out the same: a start with its own fraction left neighbours up to 8 apart, cracks you could see through:
-    # 375 cell edges of Black Marsh, 6 Dec 2026)
+    # 375 cell edges of a world made from a height map, 6 Dec 2026)
     # (each point to its own whole step, halves always up: Python's round() takes halves to the even number, so counted
     # from two cells' different starts a point exactly between steps came out 8 apart on their shared edge)
     t = [math.floor(x + 0.5) for x in v]

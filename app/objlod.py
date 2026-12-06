@@ -144,7 +144,7 @@ def parts(data):
 
 
 # ---------- far-off models made from a static's own mesh ----------
-# (6 Dec 2026, Black Marsh: 360,000 placed rocks, cliffs, roots and logs, none with an MNAM, and none to borrow: the
+# (6 Dec 2026, a height-map world: 360,000 placed rocks, cliffs, roots and logs, none with an MNAM, and none to borrow: the
 # game's own rocks and cliffs they were copied from (RockL01Wet, RockCliff07 and its 25 others, CoastDriftWood01...)
 # have none either (979 of the game's statics have one: buildings, walls, mountains). The game's LOD models are made by
 # hand, 4 to 100 triangles (NorTmpExtPlatWall02_LOD: 4); these are the model itself drawn coarser: its points gathered

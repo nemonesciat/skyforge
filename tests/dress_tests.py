@@ -1,4 +1,4 @@
-"""Dressing a whole world of one's own (worlddress.py, worlddressserve.py; Black Marsh, 6 Dec 2026)."""
+"""Dressing a whole world of one's own (worlddress.py, worlddressserve.py; a height-map world, 6 Dec 2026)."""
 import math
 import os
 import struct
@@ -190,7 +190,7 @@ def test_dress_whole_world():
 def test_dress_wading_shore():
     """A full dress of a shore that runs gently into the sea, its low band wading 120: the job's own check and the
     check route both say none stands deeper than allowed (too_deep 0), some do stand in the water, and each thing's
-    depth measured again here on the heights file (the game's triangles) is within 120 + the slack. (Black Marsh,
+    depth measured again here on the heights file (the game's triangles) is within 120 + the slack. (a height-map world,
     6 Dec 2026: placing measured the ground between four points, the check on two triangles; 8 of 360,573 came out
     a few units too deep.)"""
     import pngio
@@ -383,7 +383,7 @@ def measure_dress_speed(side=24, learnt_dir=None):
         took = time.time() - t0
         cells = side * side
         line = ('%d cells: %d things (%.1f a cell: %s) in %.1f s = %.2f s a 4 x 4 piece, %.0f things/s; preview said %d '
-                '(%.1f s for its sample); file %.2f MB. Black Marsh at this rate (8,558 land cells): ~%.0f min' % (
+                '(%.1f s for its sample); file %.2f MB. a height-map world at this rate (8,558 land cells): ~%.0f min' % (
                     cells, got['things'], got['things'] / float(cells),
                     ', '.join('%s %d' % (b['name'], b['things']) for b in got['bands']), took, took / got['tiles'],
                     got['things'] / took, pre['things'], pre['sample_seconds'], got['file_bytes'] / 1048576.0,

@@ -750,7 +750,7 @@ def game_ground(gd, world, edited=None, colour=None):
         if (cx, cy) in edited:
             return edited[(cx, cy)]
         # (decoded here, not through outside.land_of: that keeps every cell it's asked for, for the view, and a
-        # saved Black Marsh's 12,100 cells took the LOD job from 1 GB to over 2.3 (6 Dec 2026). Ground keeps the
+        # saved a height-map world's 12,100 cells took the LOD job from 1 GB to over 2.3 (6 Dec 2026). Ground keeps the
         # recent ones itself)
         e = gd.land_at(world, cx, cy)
         return land.decode(gd, e, tex) if e else None

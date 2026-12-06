@@ -64,7 +64,7 @@ _MARKERS = {}       # ({(id(GD), world fid): [markers]}: a mod's world's map mar
 def places_find(q):
     """GET /api/places/find?q=: worlds and the map markers of mods' own worlds (and unsaved ones) whose names match, for
     Open a place (Ctrl+K): an outdoor world of one's own has no named cells, so typing its name or a town's found
-    nothing (the owner, 6 Dec 2026, Black Marsh). [{kind 'world'|'marker', name, edid, world, p}]."""
+    nothing (the owner, 6 Dec 2026, a world made from a height map). [{kind 'world'|'marker', name, edid, world, p}]."""
     import outside
     text = str((q or {}).get('q') or '').strip().lower()
     if len(text) < 2:

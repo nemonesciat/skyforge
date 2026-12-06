@@ -68,7 +68,7 @@ def test_overlays_and_plain_textures():
 
 
 def test_swaying_leaves_are_not_see_through():
-    """6 Dec 2026 (the Black Marsh asset sheets): plants whose leaves sway (shader flag Tree Anim) keep how far each
+    """6 Dec 2026 (the a height-map world asset sheets): plants whose leaves sway (shader flag Tree Anim) keep how far each
     corner moves in its alpha, not how see-through it is. Read as see-through, hanging moss (corner alpha ~0.08),
     dead shrubs (461 placed round Morthal) and vines were cut out to nothing in the Render Window. They come without
     corner alphas now; the moss on a wall's cap (an overlay, no Tree Anim) still comes with them."""

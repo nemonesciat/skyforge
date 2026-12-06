@@ -236,7 +236,7 @@ def _shapes_places(gd, i):
 def learnt_from(gd, skip_plugin=None):
     """The plugins a learner's result can depend on, in load order: the game's own files always, any other that
     changes a form or adds places or placed things, and the masters those need (whose base records they place).
-    A data master that only adds models and textures for a mod (a tester's BlackMarsh_Data.esm, 6 Dec 2026) is left
+    A data master that only adds models and textures for a mod (a tester's MyMod_Data.esm, 6 Dec 2026) is left
     out, so rebuilding it doesn't make Skyrim's own land, interiors and towns be learnt again."""
     skip = (skip_plugin or '').lower()
     official = {n.lower() for n in OFFICIAL}

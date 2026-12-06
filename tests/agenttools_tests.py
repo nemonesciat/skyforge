@@ -285,7 +285,7 @@ def test_agent_builds_the_outside_with_its_door():
 
 
 def test_agent_copies_a_game_place_layout():
-    """copy_layout (towns session, 6 Dec 2026, Black Marsh's villages: the game's own places are the best plans for a
+    """copy_layout (towns session, 6 Dec 2026, a swamp world's villages: the game's own places are the best plans for a
     repainted kit): a game location's pieces laid down elsewhere turned as asked, a twin swapped in for a piece by its
     model, the ground made the shape the game's is there, load doors locked, roads never cleared, one Undo."""
     import math
@@ -349,7 +349,7 @@ def test_agent_copies_a_game_place_layout():
         def water(self, px, py):
             return 0.0
     # (Morthal: every load door comes with its building (a house across a cell border sits in a cell of its own
-    # location; it came as a lone door in Black Marsh), and the houses round the town's own cells come too)
+    # location; it came as a lone door), and the houses round the town's own cells come too)
     import exteriorserve
     mo = layoutserve._plan({'from': 'MorthalLocation'})
     built = [p for p in mo['pieces'] if p['type'] in ('STAT', 'SCOL') and p['model'].startswith('architecture')]
@@ -362,7 +362,7 @@ def test_agent_copies_a_game_place_layout():
     # (a snowy building with no twin comes as its plain self, same model: Morthal's smithy had left its steps alone)
     assert any('smith01' in p['model'] and 'snow' not in (g.edid(g.from_key(p['base'])) or '').lower()
                for p in mo['pieces']), [p['model'] for p in mo['pieces'] if 'smith' in p['model']]
-    # (ground lifted out of the water takes the dry land's texture, not its lake bed: Thorn's read as ice patches)
+    # (ground lifted out of the water takes the dry land's texture, not its lake bed: one read as ice patches)
     import landgen
     old = [-100.0 if kk < 16 else 200.0 for rr in range(33) for kk in range(33)]
     lifted = [{'land': {'h': [50.0 if kk < 16 else 200.0 for rr in range(33) for kk in range(33)],
@@ -373,7 +373,7 @@ def test_agent_copies_a_game_place_layout():
     fr = landgen.quarter_fractions(lifted[0]['land']['q'][0])
     assert fr.get('Skyrim.esm:0A0002', [0] * 289)[0] > 0.9, fr     # (a lifted point: the dry ground's texture now)
     # (a place by water lays its water on the world's: Dawnstar copied onto itself with a height asked far off still puts
-    # its ship where the game has it; a level by the land alone had sunk it under Black Marsh's water)
+    # its ship where the game has it; a level by the land alone had sunk it under the world's water)
     da = layoutserve._plan({'from': 'DawnstarLocation'})
     ship = next(p for p in da['pieces'] if 'ship' in (g.edid(p['ref']['base']) or '').lower())
     n_before = len(ED.undo)
@@ -462,7 +462,7 @@ def test_agent_place_map_marker():
 
 
 def test_agent_makes_a_world_from_a_height_map():
-    """new_world_from_heightmap (Black Marsh from a Tamriel heightmap, 6 Dec 2026): a 16-bit picture becomes a
+    """new_world_from_heightmap (a province from a Tamriel heightmap, 6 Dec 2026): a 16-bit picture becomes a
     worldspace of its own size (not size x size), its heights in a file of their own (the edits hold only its id), the
     cells meeting along every edge; Save writes every cell's LAND with exactly those heights and NAM0/NAM9 round them;
     preview makes nothing; world_checklist lists what the world still needs; one Undo."""
@@ -561,7 +561,7 @@ def test_height_map_world_faces_north():
 
 
 def test_height_map_shaping():
-    """A height map shaped as the game's regions are (Black Marsh: the map's lowlands were rolling hills, 23 degrees on
+    """A height map shaped as the game's regions are (a swamp province: the map's lowlands were rolling hills, 23 degrees on
     the middle, where Skyrim's marsh is near flat): the curve maps heights over the sea (lowlands pressed, hills kept),
     detail adds noise only within its band of height, the sea floor is left as it was, and the same seed makes the same
     land."""
@@ -606,7 +606,7 @@ def test_height_map_mounds_only_raise():
 
 
 def test_height_map_world_painted():
-    """A height map world's ground painted as the game's regions paint theirs, by bands of height (Black Marsh: Marsh
+    """A height map world's ground painted as the game's regions paint theirs, by bands of height (a swamp province: Marsh
     by the water, the Reach on the rolling land); a dropped texture never shows (Skyrim's marsh is frozen: its snow left
     out), a swapped one shows as its replacement; drawn cells and the saved LAND carry those textures."""
     import math
@@ -708,7 +708,7 @@ def test_agent_shapes_a_bench_and_a_ramp():
 
 
 def test_agent_retexture_with_a_glow_and_the_games_own_picture():
-    """For Black Marsh's Hist (6 Dec 2026): a game mesh retextured with a glow map glows where the map is bright, as the
+    """For a swamp mod's giant tree (6 Dec 2026): a game mesh retextured with a glow map glows where the map is bright, as the
     game's glowing mushrooms do (shader type Glow, Glow Map flag, the glow map in the texture set's third slot, the
     emissive colour and strength); every block but those two kinds is kept byte for byte, and the view reads the glow.
     A texture the mesh doesn't draw with is refused by name. game_texture gives the game's own picture as a .png
@@ -764,7 +764,7 @@ def test_agent_retexture_with_a_glow_and_the_games_own_picture():
 
 
 def test_a_data_master_is_written_as_one():
-    """Black Marsh keeps its assets' base records in a data master of their own, as Tamriel Rebuilt keeps Tamriel_Data
+    """A big mod keeps its assets' base records in a data master of their own, as Tamriel Rebuilt keeps Tamriel_Data
     (the owner, 6 Dec 2026): a new .esm is written with the master flag (light too when asked, its forms from FE 800),
     an .esp stays a plain plugin, and Save takes an .esm name. Its copies read back with their new models."""
     import espwrite
@@ -773,7 +773,7 @@ def test_a_data_master_is_written_as_one():
     import tes4
     server, g, out, call, sid = _agent_setup()
     src = next(g.key(f) for f, (i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f) == 'WRTempleTree02Roots')
-    err, got = call('new_record', **{'from': src, 'edid': 'BMD_TestRoots', 'set': {'MODL': r'BlackMarsh\Test\Roots.nif'}})
+    err, got = call('new_record', **{'from': src, 'edid': 'MyMod_TestRoots', 'set': {'MODL': r'MyMod\Test\Roots.nif'}})
     assert not err, got
     espwrite.Writer(g, server.ED, 'TestData.esm', out, light=True).write()
     espwrite.Writer(g, server.ED, 'TestPlain.esp', out).write()
@@ -785,7 +785,7 @@ def test_a_data_master_is_written_as_one():
     n = len(g2.plugins) - 2
     mine = [f for f, (i, r) in g2.forms.items() if i == n]
     assert len(mine) == 1 and (mine[0] & 0xFFFFFF) >= 0x800
-    assert tes4.zstr(g2.fields(mine[0])['MODL']) == r'BlackMarsh\Test\Roots.nif'
+    assert tes4.zstr(g2.fields(mine[0])['MODL']) == r'MyMod\Test\Roots.nif'
     assert "'.esm'" in inspect.getsource(server.save) and "'.esm'" in inspect.getsource(server._check_new_name)
 
 
@@ -827,7 +827,7 @@ def test_agent_retexture_reaches_effects():
 
 
 def test_agent_stretch_makes_reeds_taller():
-    """For Black Marsh's reeds (6 Dec 2026): import_model stretch scales a game mesh: [1, 1, 1.6] makes the beach grass
+    """For a swamp mod's reeds (6 Dec 2026): import_model stretch scales a game mesh: [1, 1, 1.6] makes the beach grass
     1.6 times as tall and no wider (every vertex, the bounding sphere), every byte but the positions kept; a mesh with
     collision (a rock: its Havok shape would stay the old size) and a bad stretch are refused."""
     import agenttools

@@ -163,7 +163,7 @@ def test_road_in_an_own_world_with_water():
 
 
 def test_road_with_a_plugins_own_road_set():
-    """look names a road set of the plugin's own by its editor IDs' start (BlackMarsh_Data's BMD_RoadMud...): its
+    """look names a road set of the plugin's own by its editor IDs' start (MyMod_Data's MyMod_RoadMud...): its
     straight, long and end pieces are laid, new records not yet saved included; kit names pieces one by one; a look
     with no such pieces is refused in words."""
     import roadserve
@@ -191,7 +191,7 @@ def test_road_with_a_plugins_own_road_set():
 def test_road_ends_stand_on_their_own_straights():
     """Each end piece lies on the straight it ends, turned out of the road and at that straight's height: the far one
     too (it stood on the near end's piece, turned back, its height carried the road's whole length: ~2,900 off on a
-    13-cell road up a hill in Black Marsh, 6 Dec 2026)."""
+    13-cell road up a hill in a height-map world, 6 Dec 2026)."""
     import random
     import roadserve as R
     line, _L = R.resample([(0.0, 0.0), (20000.0, 0.0)])
@@ -235,7 +235,7 @@ class _Province:
 
 
 def test_road_way_across_a_province():
-    """Towns 30 to 45 cells apart (Black Marsh's): the way is found (coarse first, then fine near it), round an inlet
+    """Towns 30 to 45 cells apart (a height-map world's): the way is found (coarse first, then fine near it), round an inlet
     that reaches past the box first searched, and never over a channel narrower than the coarse grid's step."""
     import roadserve as R
     # (an inlet 1,000 deep from the west to x = 60,000 along y = 0: the way goes round its end, ~15 cells east)
@@ -273,7 +273,7 @@ def test_road_way_across_a_province():
 def test_road_goes_round_a_ridge():
     """A ridge 6,000 high, its slopes gentle (1 in 10), ending 16,000 east of two points 120,000 apart across it: the
     way goes round its end, not over it. Before, a slope under max_grade cost almost nothing and the search kept within
-    8,192 of the points, so Black Marsh's roads climbed 12,000 over its hills between towns at sea level."""
+    8,192 of the points, so a height-map world's roads climbed 12,000 over its hills between towns at sea level."""
     import roadserve as R
     ridge = lambda x, y: 6000.0 * max(0.0, 1 - abs(y) / 60000.0) if x < 16000 else 0.0
     g = _Province(lambda x, y: False, rise=ridge)

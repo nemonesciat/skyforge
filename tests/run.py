@@ -71,7 +71,7 @@ from findreplace_tests import *    # noqa: E402,F401,F403  (Find Text's Replace 
 from agentfix_tests import *       # noqa: E402,F401,F403  (what an agent ran into making a whole mod)
 from worldmap_tests import *       # noqa: E402,F401,F403  (own worlds: world map, map markers, LOD after Save)
 from navjob_tests import *         # noqa: E402,F401,F403  (navmesh for a whole world as a background job)
-from bmfix_tests import *          # noqa: E402,F401,F403  (what building Black Marsh turned up: learnt land keys, files held, recovery, far land)
+from bmfix_tests import *          # noqa: E402,F401,F403  (what building a height-map world turned up: learnt land keys, files held, recovery, far land)
 from routes_tests import *         # noqa: E402,F401,F403  (every address the page asks for has a server route: 1.0.7 shipped half of Open a place)
 from agentdoc_tests import *       # noqa: E402,F401,F403  (the agent tools page lists every tool as the code has it)
 

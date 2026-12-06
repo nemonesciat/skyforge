@@ -436,7 +436,7 @@ def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=Tr
 # Measured on Tamriel's open ground (Whiterun tundra, the Rift's forest, Hjaalmarch's marsh; 6 x 6 cells each): the
 # game's navmeshes have 360-590 triangles a cell (median), their largest triangles' longest edge ~1,000 (at most
 # ~1,550), and stand a median 12 off the land (p90 63-98). The grid above gave ~8,500 a cell on rolling ground (every
-# square that isn't a plane two triangles): a whole Black Marsh plugin of ~1 GB.
+# square that isn't a plane two triangles): a whole a height-map world plugin of ~1 GB.
 SIMPLIFY_TOL = 32.0     # how far the simplified navmesh may stand off the land (under CLIMB: a step a person takes)
 SIMPLIFY_ON = 8.0       # a point this near the land stands on it; only those are taken out (rocks, things kept)
 MAX_EDGE_OUT = 1280.0   # the longest edge a simplified triangle may have

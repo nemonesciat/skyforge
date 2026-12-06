@@ -1,4 +1,4 @@
-"""Navmesh for a whole world of one's own as a background job (6 Dec 2026, for Black Marsh: 8,558 land cells).
+"""Navmesh for a whole world of one's own as a background job (6 Dec 2026, for a height-map world: 8,558 land cells).
 
 FOLab's Waikiki lesson: a whole-world navmesh run took hours, couldn't be stopped or resumed, and nothing was kept
 until a batch ended. Here a job goes over a world's land cells (or a rectangle of them) row by row, south to north,
@@ -236,7 +236,7 @@ def saved_cells(ed):
 
 
 def save_bytes(head, b, world, x, y, me, fid_of, door_ref):
-    """Save's quick way with a stored cell (no decoding of its triangles: ~8,500 a Black Marsh cell): the NVNM bytes
+    """Save's quick way with a stored cell (no decoding of its triangles: ~8,500 a a height-map world cell): the NVNM bytes
     with the world and grid square set, each link's navmesh made a form ID (fid_of(cell name), me for itself) and each
     door's reference set (door_ref(door key)). (bytes, centre, form IDs it links to), or None when an edge must be
     opened (a cell not written from the store) or a door is gone: then it goes the long way (decoded)."""

@@ -117,7 +117,7 @@ class Writer:
         self.ai = gd.names.index(name.lower()) if name.lower() in gd.names else None
         self.exists = os.path.isfile(self.path)
         self.light = name.lower().endswith('.esl') if light is None else light
-        # (a master: an .esm, or asked for. Black Marsh's assets go in a data master of their own, as Tamriel
+        # (a master: an .esm, or asked for. a height-map world's assets go in a data master of their own, as Tamriel
         # Rebuilt's in Tamriel_Data (the owner, 6 Dec 2026); a light one too when it stays under 4,096 records)
         self.master = name.lower().endswith('.esm') if master is None else master
         self.author, self.description = author, description

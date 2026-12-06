@@ -1,7 +1,7 @@
 """Far land for the Render Window: a world's ground beyond the cells drawn round the camera, coarse, in one piece.
 
 The Render Window draws the ground of the cells within LAND_R of the camera (outside.js); past them there was only
-sky, so a 100 x 121 cell world's mountains vanished a few cells away (Black Marsh, 6 Dec 2026). This makes the whole
+sky, so a 100 x 121 cell world's mountains vanished a few cells away (a height-map world, 6 Dec 2026). This makes the whole
 world's ground once, coarse: a few heights a cell side (4, every 1,024 units; fewer for a very big world, at most
 MAX_POINTS in all) with the colour of what's painted there (each landscape texture's average colour, as Generate LOD
 colours its tiles), water flat where the ground lies under it. The page draws it as one mesh, one draw call, leaving

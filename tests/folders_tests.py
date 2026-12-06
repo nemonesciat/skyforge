@@ -260,7 +260,7 @@ def test_data_folders_play():
         with open(ptxt) as f:
             assert f.read() == '*SkyforgeFolderB.esp\n'
         # (working on B, whose master A is a mod's file from an extra folder: A is switched on too, before B; a mod's
-        # data master left off had left Black Marsh's plugin without it, 6 Dec 2026)
+        # data master left off had left a mod's plugin without it, 6 Dec 2026)
         import tes4
 
         class _GD:

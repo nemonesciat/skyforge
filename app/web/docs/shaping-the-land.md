@@ -174,7 +174,7 @@ the hills…), from one height **To** another, thinning out over **Fade** past i
 - **Thick**: 1 is as thick as the game's region (Skyrim's hold 25 to 45 things a cell).
 - **Wade**: how deep in the water things of that band may stand (0: never in water; 150: reeds in the shallows).
 - **Your own**: things of yours instead of a family of the region's, editor IDs with a weight, e.g.
-  `BMD_TreeHist01 2, BMD_TreeHist02 1`: the region's trees give way to these, two of the first for each of the second,
+  `MyMod_Tree01 2, MyMod_Tree02 1`: the region's trees give way to these, two of the first for each of the second,
   as many a cell as the region's were, growing where its trees grow. Rocks and plants stay the region's unless you
   name some of yours too. (Agents and the route can also give each one a size range, e.g. giants at 2.5 to 3.2, a
   family, and palette_mode "all": the palette stands in for all the region's things, weights being shares of

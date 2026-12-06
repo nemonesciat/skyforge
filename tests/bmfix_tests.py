@@ -1,4 +1,4 @@
-"""What building the Black Marsh showcase turned up (6 Dec 2026): learnt land keyed to every loaded plugin, plugins
+"""What building a height-map world showcase turned up (6 Dec 2026): learnt land keyed to every loaded plugin, plugins
 held open, the start-up dialog offering the live edits, no distant land for a world of one's own. Made-up plugins in
 a temp folder only: the real Data folder is read, never written. Imported by tests/run.py."""
 import hashlib
@@ -36,7 +36,7 @@ def _stat(fid, edid):
 
 def test_learnt_land_keyed_to_what_it_reads():
     """Learnt land, interiors, dungeons and towns are kept under a name made from the plugins they can learn from:
-    a mod's data master that only adds base records (BlackMarsh_Data.esm) doesn't count, so rebuilding it finds what
+    a mod's data master that only adds base records (MyMod_Data.esm) doesn't count, so rebuilding it finds what
     was learnt from the game's own files; a plugin that places things or changes the game's forms does count, and its
     masters with it. With every plugin counting, the name is the one used before (no relearning after the update)."""
     import dunlearn

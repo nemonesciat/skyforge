@@ -694,7 +694,7 @@ def test_land_keeps_built_ground():
 def test_cells_meet_on_their_shared_edge():
     """Two neighbouring cells written with the same heights on their shared edge read back the same there, whatever
     fractions the heights have (a starting height with its own fraction put each cell on its own 8-unit steps: 375
-    cracks you could see through in Black Marsh, 6 Dec 2026)."""
+    cracks you could see through in a world made from a height map, 6 Dec 2026)."""
     import random
     import land
     rnd = random.Random(7)

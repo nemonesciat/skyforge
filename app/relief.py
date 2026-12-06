@@ -1,4 +1,4 @@
-"""Worldspaces of one's own made from a height map (a whole landmass: Black Marsh from a Tamriel heightmap, 6 Dec 2026).
+"""Worldspaces of one's own made from a height map (a whole landmass: a height-map world from a Tamriel heightmap, 6 Dec 2026).
 
 A world's ground lives in a file of its own beside the work (home/worlds/<id>.relief), not in the edits: a world of
 ~100 x 120 cells holds ~12 million heights, and FOLab's Waikiki taught that one huge file saved on every change costs

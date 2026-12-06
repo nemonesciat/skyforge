@@ -1147,7 +1147,7 @@ async function gotoPlace(){
   const inp = box.querySelector('input'), list = box.querySelector('.list');
   let hits = [], outs = [], asked = '', timer = 0;
   // (worlds and a mod world's map markers: an outdoor world of one's own has no named cells, so typing its name or a
-  // town's found nothing; the owner, 6 Dec 2026, Black Marsh)
+  // town's found nothing; the owner, 6 Dec 2026, a world made from a height map)
   const askOuts = () => {
     const q = inp.value.trim();
     if (q.length < 2 && !/\d/.test(q)){ outs = []; return; }

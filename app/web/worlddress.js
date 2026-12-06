@@ -15,7 +15,7 @@ function wdRow(b){
     `<td>${num('fade', b.fade ?? 500, 'How far past its ends a band thins out')}</td>` +
     `<td>${num('density', b.density ?? 1, '1 = as thick as the game\'s region')}</td>` +
     `<td>${num('wade', b.wade ?? 0, 'How deep in water things may stand')}</td>` +
-    `<td><input class="wd-pal" value="${esc(pal)}" title="Your own things instead of a family of the region's: editor IDs with a weight, e.g. BMD_TreeHist01 2, BMD_PlantReed01 5"></td>` +
+    `<td><input class="wd-pal" value="${esc(pal)}" title="Your own things instead of a family of the region's: editor IDs with a weight, e.g. MyMod_Tree01 2, MyMod_PlantReed01 5"></td>` +
     `<td><button class="wd-x" title="Remove this band">×</button></td></tr>`;
 }
 

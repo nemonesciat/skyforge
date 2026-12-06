@@ -1,4 +1,4 @@
-"""Copy a game place's layout (towns session, 6 Dec 2026; learnt making Black Marsh's villages: the game's own towns,
+"""Copy a game place's layout (towns session, 6 Dec 2026; learnt making a swamp world's villages: the game's own towns,
 temples and forts are the best plans there are, and a mod with its own look of a kit (Morthal's houses repainted as
 stilt huts, a Nordic temple's stones as a xanmeer) needs them laid out the way Bethesda laid out the kit).
 
@@ -354,7 +354,7 @@ STEP_MAX = 1000.0          # (VHGT keeps a step of at most 127 x 8 = 1,016 betwe
 
 def _repaint_raised(land, olds):
     """Ground the copy lifted out of the water gets the texture the dry ground round it shows most, not its lake bed
-    (Thorn's lifted lake bed read as pale ice patches in the game). Changes each such cell's quarters in place; returns
+    (a village's lifted lake bed read as pale ice patches in the game). Changes each such cell's quarters in place; returns
     how many points."""
     import landgen
     import land as landmod
@@ -477,7 +477,7 @@ def _on_ground(p):
 def _distance_to(placed, pad, reach):
     """dist(x, y): how far the point is from the nearest piece's outline grown by pad (0 inside), at most reach.
     The ground is shaped as the game's only there: between the buildings and along roads through the town the land
-    stays as it was (a whole circle of Morthal's ground, bluffs and all, had put a wall in Helstrom's road)."""
+    stays as it was (a whole circle of Morthal's ground, bluffs and all, had put a wall in a village's road)."""
     import exteriorserve
     grid = {}
     G = 1024.0

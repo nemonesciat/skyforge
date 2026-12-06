@@ -939,7 +939,7 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
                 raise CantPlay(str(e))
         on = [active] if active and os.path.exists(os.path.join(data_dir, active)) else []
         if on:
-            # (its own masters that aren't the game's switched on first: a mod's data master such as BlackMarsh_Data.esm
+            # (its own masters that aren't the game's switched on first: a mod's data master such as MyMod_Data.esm
             # from an extra data folder, off or missing in plugins.txt, left the game without it; 6 Dec 2026)
             on = [m for m in _masters_of(gd, active) if os.path.exists(os.path.join(data_dir, m))] + on
         command = ''

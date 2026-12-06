@@ -1,4 +1,4 @@
-"""A whole world of one's own dressed with trees, plants and rocks as the game's regions are (Black Marsh, 6 Dec 2026:
+"""A whole world of one's own dressed with trees, plants and rocks as the game's regions are (a height-map world, 6 Dec 2026:
 "set trees and plants and rocks, textures, etc, make it look good").
 
 Skyrim's regions hold 25-45 things a cell, so a dressed world of ~8,500 land cells is ~300,000 placed things: far too

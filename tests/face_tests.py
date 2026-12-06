@@ -353,3 +353,34 @@ def test_face_shows_in_the_view_before_save():
         assert 'facegendata' in [p['model'] for p in got['parts'] if p.get('face')][0].lower()
     finally:
         srv.ED = edits.Edits()
+
+
+def test_facegen_with_bones_at_the_origin():
+    """A tester, 6 Dec 2026: every person Rigmor of Bruma adds had their head at their feet. That mod's FaceGen files
+    leave every bone node at the origin (the game places heads on the actor's skeleton and never reads them); the
+    game's own all put the bones at one set of places (nif.FACEGEN_BONES). Lydia's head with its bones zeroed the same
+    way lands where her own does; her own file is drawn as before."""
+    import facegen
+    import nif
+    g = _game()
+    data = g.read_file(facegen.FACEGEOM % ('Skyrim.esm', 0x0A2C8E))
+    own = nif.mesh_from_nif(data)
+    f = nif.Nif(data)
+    zeroed = bytearray(data)
+    n = 0
+    for i, t in enumerate(f.types):
+        b = f.block(i)
+        if t == 'NiNode' and (b.get('name') or '') in nif.FACEGEN_BONES:
+            raw = struct.pack('<3f', *b['t'])
+            at = zeroed.find(raw)
+            assert at > 0 and zeroed.find(raw, at + 1) < 0, b['name']
+            zeroed[at:at + 12] = bytes(12)
+            n += 1
+    assert n >= 2
+    assert all(abs(v) < 1e-6 for i, t in enumerate(nif.Nif(bytes(zeroed)).types) if t == 'NiNode'
+               and (nif.Nif(bytes(zeroed)).block(i).get('name') or '') in nif.FACEGEN_BONES
+               for v in nif.Nif(bytes(zeroed)).block(i)['t'])
+    fixed = nif.mesh_from_nif(bytes(zeroed))
+    assert len(fixed) == len(own)
+    for a, b in zip(own, fixed):
+        assert max(abs(x - y) for x, y in zip(a['p'], b['p'])) < 0.05, (a['tex'])

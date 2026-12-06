@@ -714,6 +714,7 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None):
             for c in b['children']:
                 place(c, *world[i])
         place(0, I3, [0.0, 0.0, 0.0], 1.0)
+        _facegen_bones(nif, world)
         visit(0, I3, [0.0, 0.0, 0.0], 1.0)
     # (numbers that aren't numbers: some of the game's meshes hold half-float texture coordinates that read as NaN or
     # -Infinity (Whiterun's guard house WRGuardHouse01, WRScafGuardTowerLarge01). The game shrugs them off; JSON can't
@@ -724,6 +725,36 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None):
             if v and not all(math.isfinite(x) for x in v):
                 s[k] = [x if math.isfinite(x) else 0.0 for x in v]
     return shapes
+
+
+# Where a FaceGen head's bones stand: every one of the game's own FaceGeom files (2,500 read over every race, both sexes,
+# children and elders, 6 Dec 2026) puts these nodes at exactly these places, unturned and unscaled; the head's points
+# are stored relative to them. Some mods' FaceGen files (Rigmor of Bruma's: a tester, 6 Dec 2026, every one of its
+# people with their head at their feet) leave every bone node at the origin: the game places a head on the actor's own
+# skeleton and never reads them, so those heads look right in the game. Such a file is laid on these instead.
+FACEGEN_BONES = {
+    'NPC Head [Head]': (-0.0003, -1.5475, 120.3436),
+    'NPC Spine2 [Spn2]': (0.0, -5.9318, 91.2488),
+    'NPC Spine1 [Spn1]': (0.0, -4.8585, 81.4433),
+    'NPC Neck [Neck]': (0.0, -2.9603, 113.0871),
+    'NPC R Clavicle [RClv]': (1.6951, 2.5022, 109.7421),
+    'NPC L Clavicle [LClv]': (-1.6951, 2.5022, 109.7421),
+    'NPC R UpperArm [RUar]': (12.969, -5.2289, 106.5231),
+    'NPC L UpperArm [LUar]': (-12.9689, -5.229, 106.5231),
+    'NPC R UpperarmTwist1 [RUt1]': (12.969, -5.2289, 106.5231),
+    'NPC L UpperarmTwist1 [LUt1]': (-12.9689, -5.229, 106.5231),
+}
+
+
+def _facegen_bones(nif, world):
+    """A FaceGen head whose bone nodes all stand at the origin gets the game's FaceGen bone places (FACEGEN_BONES)."""
+    if 'BSFaceGenNiNodeSkinned' not in [(nif.block(i) or {}).get('name') for i in world]:
+        return
+    bones = [i for i in world if (nif.block(i) or {}).get('name') in FACEGEN_BONES]
+    if not bones or any(abs(v) > 0.01 for i in bones for v in world[i][1]):
+        return
+    for i in bones:
+        world[i] = (((1, 0, 0), (0, 1, 0), (0, 0, 1)), list(FACEGEN_BONES[nif.block(i)['name']]), 1.0)
 
 
 if __name__ == '__main__':

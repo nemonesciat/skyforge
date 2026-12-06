@@ -294,7 +294,8 @@ def test_face_sculpt_survives_the_next_save():
         assert facegen.kept_sculpt(rel) == sc
         # (a new session: nothing of the sculpt in the edits; only her weight changes)
         srv.ED = edits.Edits()
-        assert faceserve._face_of(LYDIA)['sculpt'] == sc, 'the Face window shows the saved sculpting'
+        assert faceserve._face_of(LYDIA)['sculpt'] == sc, 'copying a face takes the saved sculpting'
+        assert faceserve.face({'key': LYDIA})['sculpt'] == sc, 'the Face window (GET /api/face) shows the saved sculpting'
         faceserve._lay(LYDIA, {'NAM7.weight': 20.0}, 'test')
         res = espwrite.Writer(g, srv.ED, 'Sculpted.esp', out).write()
         assert res['facegen'] == 1 and seen[-1] == sc, ('the sculpting was lost', seen[-1] is None)

@@ -118,7 +118,7 @@ def face(q):
            'race': _val(plain, 'RNAM'), 'female': female, 'weight': _val(plain, 'NAM7.weight'),
            'value': _val(plain, 'NAM9'), 'parts': own, 'hair': _named(plain, 'HCLF'), 'complexion': _named(plain, 'FTST'),
            'sliders': [list(s) for s in SLIDERS], 'presets': [list(p) for p in PRESETS],
-           'sculpt': (S.ED.records.get('%' + key) or {}).get('_sculpt')}
+           'sculpt': sculpt_now(key)}
     f = dict(fields)
     acbs = f.get('ACBS', b'')
     out['templated'] = bool(f.get('TPLT')) and len(acbs) >= 24 and bool(struct.unpack_from('<H', acbs, 22)[0] & facegen.USE_TRAITS)
@@ -185,6 +185,14 @@ def _kept_sculpt(key):
         return None
 
 
+def sculpt_now(key):
+    """A character's sculpting as it stands: the unsaved one (None there = cleared), else the one Save kept with the
+    head. (The Face window read only the unsaved one: after a Save it opened with no sculpting while the head and the
+    Render Window had it: the owner, test44, 5 Dec 2026.)"""
+    e = S.ED.records.get('%' + key) or {}
+    return e['_sculpt'] if '_sculpt' in e else _kept_sculpt(key)
+
+
 def sculpt_set(body):
     key = body['key']
     _base(key)
@@ -209,8 +217,7 @@ def _face_of(key):
     return {'race': _link(_val(plain, 'RNAM')), 'female': bool((_val(plain, 'ACBS.flags') or 0) & FEMALE),
             'value': v, 'parts': [_link(x) for x in (_val(plain, 'PNAM') or [])], 'hair': _link(_val(plain, 'HCLF')) or '',
             'complexion': _link(_val(plain, 'FTST')) or '', 'weight': _val(plain, 'NAM7.weight'),
-            'sculpt': (S.ED.records.get('%' + key) or {}).get('_sculpt') if '_sculpt' in (S.ED.records.get('%' + key) or {})
-            else _kept_sculpt(key),
+            'sculpt': sculpt_now(key),
             'name': _val(plain, 'FULL') or _val(plain, 'EDID') or key}
 
 

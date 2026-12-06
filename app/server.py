@@ -1614,8 +1614,11 @@ def play_how():
             return {'how': None, 'say': 'Choose the program to start in Play options (%s has none set up).' % lo.title}
         import vfsplay
         if vfsplay.find_usvfs(lo.instance):
+            roots = len(vfsplay.root_folders(lo))
+            rb = (' Root Builder\'s Root folders (%d mod%s) go beside SkyrimSE.exe for the run: programs and libraries '
+                  'linked there, taken away again when the game closes.' % (roots, '' if roots == 1 else 's')) if roots else ''
             return {'how': 'mo2', 'say': 'Starts %s with %s: its mods laid over the game as MO2 does, MO2 itself not '
-                                         'opened.' % (exe['title'], lo.title)}
+                                         'opened.%s' % (exe['title'], lo.title, rb)}
         return {'how': 'mo2', 'say': 'Starts %s with %s, through Mod Organizer 2 itself (MO2 must be closed first; its '
                                      'small window shows while you play).' % (exe['title'], lo.title)}
     d = gamedata.find_data_dir()

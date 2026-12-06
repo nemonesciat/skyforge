@@ -81,7 +81,46 @@ def links(lo, data_dir, local_appdata, my_games, extra_files=(), plugins_txt=Non
         out.append((saves, os.path.join(my_games, 'Saves'), LINKFLAG_RECURSIVE | LINKFLAG_CREATETARGET, True))
     for src, dst in extra_files:
         out.append((src, dst, 0, False))
+    out += root_plan(lo, os.path.dirname(os.path.normpath(data_dir)))[0]
     return out
+
+
+# (Root Builder, the MO2 plugin: a mod's top-level "Root" folder goes into the game's folder beside SkyrimSE.exe,
+# where ENB, SKSE installed as a mod and preloaders such as Engine Fixes' part 2 live. Programs and libraries can't
+# come through usvfs: usvfsCreateProcessHooked refuses a program that's only in a layer (error 2, measured 6 Dec 2026),
+# and the game loads its libraries from its folder before any hook. Root Builder itself links those (its default
+# link extensions exe, dll); the rest it lays in, as Skyforge does here.)
+ROOT_LINKED = ('.exe', '.dll')
+
+
+def root_folders(lo):
+    """[(layer name, its Root folder)] of the mods that are on and overwrite, lowest priority first."""
+    out = []
+    for name, folder in lo.layers():
+        if name == 'Data folder' or folder == getattr(lo, 'data_dir', None) or not os.path.isdir(folder):
+            continue
+        root = next((os.path.join(folder, d) for d in os.listdir(folder)
+                     if d.lower() == 'root' and os.path.isdir(os.path.join(folder, d))), None)
+        if root:
+            out.append((name, root))
+    return out
+
+
+def root_plan(lo, game_dir):
+    """What Root Builder's folders give the game: ([(Root folder, game folder, flags, True)] for usvfs, {file in the
+    game folder: the Root file it is} for programs and libraries, linked for the game's run (the highest mod wins;
+    never one the game folder has of its own), [layer names])."""
+    lay, files, names = [], {}, []
+    for name, root in root_folders(lo):
+        names.append(name)
+        lay.append((root, game_dir, LINKFLAG_RECURSIVE, True))
+        for d, dirs, fns in os.walk(root):
+            for fn in fns:
+                if os.path.splitext(fn)[1].lower() in ROOT_LINKED:
+                    rel = os.path.relpath(os.path.join(d, fn), root)
+                    files[os.path.normcase(os.path.join(game_dir, rel))] = (os.path.join(game_dir, rel), os.path.join(d, fn))
+    linked = {dst: src for dst, src in files.values() if not os.path.lexists(dst)}
+    return lay, linked, names
 
 
 def executables(instance):

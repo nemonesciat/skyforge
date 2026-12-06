@@ -288,3 +288,82 @@ def test_play_through_a_profile_needs_no_mo2():
     assert 'playtest.start_vfs if vfsplay.find_usvfs(lo.instance) else playtest.start_mo2' in src, src
     how = inspect.getsource(server.play_how)
     assert 'MO2 itself not' in how and 'find_usvfs' in how
+
+
+@quiet_pc
+def test_play_through_mo2_with_root_builder():
+    """Root Builder (a tester, 6 Dec 2026: "will it actually read ... even SKSE plugins?"): each switched-on mod's Root
+    folder reaches the game's folder for the run. Programs and libraries are linked there (usvfs can't start a program
+    that's only in a layer: error 2), the higher mod winning, never over the game folder's own files, and taken away
+    when the game closes; the rest (ENB's ini, its shader folder) is laid over by usvfs. A switched-off mod's Root
+    doesn't come. A file changed since it was linked is left alone."""
+    import mo2
+    import playtest
+    import home
+    import vfsplay
+    out = tempfile.mkdtemp(prefix='skyforge-vfs-')
+    game, data, inst = _made_up(out, '')
+    _put(out, 'MO2/mods/ModA/Root/d3d11.dll', 'A dll')
+    _put(out, 'MO2/mods/ModA/Root/enbseries.ini', 'enb from A')
+    _put(out, 'MO2/mods/ModA/Root/enbseries/effect.fx', 'fx')
+    _put(out, 'MO2/mods/ModA/Root/SkyrimSE.exe', 'not the game')
+    _put(out, 'MO2/mods/ModB/root/d3d11.dll', 'B dll')
+    _put(out, 'MO2/mods/ModB/root/tools/helper.dll', 'helper')
+    _put(out, 'MO2/mods/Off/Root/off.dll', 'off')
+    lo = mo2.Loadout(mo2.Instance(inst), 'P')
+    lo.data_dir = data
+    lay, linked, names = vfsplay.root_plan(lo, game)
+    assert names == ['ModA', 'ModB'], names
+    assert [os.path.basename(os.path.dirname(s)) for s, d, f, i in lay] == ['ModA', 'ModB'] and all(d == game for s, d, f, i in lay)
+    want = {os.path.join(game, 'd3d11.dll'): os.path.join(inst, 'mods', 'ModB', 'root', 'd3d11.dll'),
+            os.path.join(game, 'tools', 'helper.dll'): os.path.join(inst, 'mods', 'ModB', 'root', 'tools', 'helper.dll')}
+    assert linked == want, linked                   # (the game's own SkyrimSE.exe kept; the ini laid, not linked)
+    la, mg = os.path.join(out, 'AppData'), os.path.join(out, 'Docs', 'My Games', 'Skyrim Special Edition')
+    assert any(d == game and s.endswith(os.path.join('ModA', 'Root')) for s, d, f, i in vfsplay.links(lo, data, la, mg))
+    keep_home = home.HOME
+    home.HOME = os.path.join(out, 'home')
+    try:
+        # (placed and taken away; a file someone changed since is left)
+        made = playtest.root_links_place(linked)
+        assert len(made) == 2 and open(os.path.join(game, 'd3d11.dll')).read() == 'B dll'
+        os.remove(os.path.join(game, 'tools', 'helper.dll'))
+        _put(out, 'Game/tools/helper.dll', 'someone else changed it')
+        playtest.root_links_remove()
+        assert not os.path.exists(os.path.join(game, 'd3d11.dll'))
+        assert open(os.path.join(game, 'tools', 'helper.dll')).read() == 'someone else changed it'
+        assert not os.path.exists(playtest.root_record())
+        assert open(os.path.join(inst, 'mods', 'ModB', 'root', 'd3d11.dll')).read() == 'B dll', 'the mod untouched'
+        os.remove(os.path.join(game, 'tools', 'helper.dll'))
+        os.rmdir(os.path.join(game, 'tools'))
+        # (what the game sees through a real run, when MO2's usvfs is on this PC)
+        if not _usvfs():
+            print('    (no Mod Organizer 2 usvfs_x64.dll on this PC: the run part skipped)')
+            return
+        seen = os.path.join(out, 'seen.txt')
+        exe = vfsplay.executables(lo.instance)[0]
+        exe['arguments'] = ('/c dir /b /s "%s" > "%s" & type "%s\\d3d11.dll" >> "%s" & echo. >> "%s" & '
+                            'type "%s\\enbseries.ini" >> "%s"') % (game, seen, game, seen, seen, game, seen)
+        env = {'SKYFORGE_DOCUMENTS': os.path.join(out, 'Docs'), 'SKYFORGE_LOCALAPPDATA': la, 'SKYFORGE_EDITION': 'gog'}
+        keep_env = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        try:
+            before = sorted(os.listdir(game))
+            got = playtest.start_vfs(None, data, lo, exe, None, None, 'open')
+            assert 'Root Builder' in got['via'], got
+            t0 = time.time()
+            while playtest.STATE['running'] and time.time() - t0 < 60:
+                time.sleep(0.5)
+            assert not playtest.STATE['running']
+            text = open(seen, encoding='utf-8', errors='replace').read()
+            assert 'B dll' in text and 'enb from A' in text, text
+            assert 'effect.fx' in text and 'off.dll' not in text, text
+            assert sorted(os.listdir(game)) == before, ('taken away after the run', os.listdir(game))
+            assert not os.path.exists(playtest.root_record())
+        finally:
+            for k, v in keep_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+    finally:
+        home.HOME = keep_home

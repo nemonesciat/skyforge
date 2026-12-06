@@ -314,6 +314,8 @@ def restore():
 
 def restore_if_left():
     """At start: a Play here left unfinished (Skyforge closed while the game ran) is tidied once the game's gone."""
+    if os.path.exists(root_record()) and not game_running():
+        root_links_remove()
     if os.path.exists(RESTORE) and not game_running():
         try:
             with open(RESTORE, encoding='utf-8') as f:
@@ -446,6 +448,83 @@ def vfs_folder():
     return os.path.join(home.HOME, 'cache', 'play-vfs')
 
 
+def root_record():
+    return os.path.join(home.HOME, 'cache', 'play-root.json')
+
+
+def root_links_place(linked):
+    """Root Builder's programs and libraries put in the game folder for one run, as Root Builder does: a hard link
+    (a copy across drives), only where the game folder has no file of that name; each written down first
+    (play-root.json) and taken away by root_links_remove when the game has closed (or at the next start)."""
+    import shutil
+    made = []
+    rec = root_record()
+    os.makedirs(os.path.dirname(rec), exist_ok=True)
+    for dst, src in sorted(linked.items()):
+        if os.path.lexists(dst):
+            continue
+        new_dirs, d = [], os.path.dirname(dst)
+        while d and not os.path.isdir(d):
+            new_dirs.append(d)
+            d = os.path.dirname(d)
+        made.append({'path': dst, 'src': src, 'dirs': new_dirs})
+        home.write_json(rec, {'made': made})              # (written down before it exists: never left unknown)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        try:
+            os.link(src, dst)
+        except OSError:
+            shutil.copy2(src, dst)
+        st = os.stat(dst)
+        made[-1].update(size=st.st_size, mtime=st.st_mtime)
+        home.write_json(rec, {'made': made})
+    return made
+
+
+def root_links_remove():
+    """Takes away what root_links_place put in the game folder: only files still as they were made (same size and
+    time), so nothing anyone changed or replaced since is touched; folders it made, once empty."""
+    rec = root_record()
+    try:
+        with open(rec, encoding='utf-8') as f:
+            made = json.load(f).get('made') or []
+    except (OSError, ValueError):
+        return []
+    left, dirs = [], []
+    for m in made:
+        p = m.get('path')
+        dirs += m.get('dirs') or []
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        if 'size' in m:
+            ours = st.st_size == m['size'] and abs(st.st_mtime - m.get('mtime', 0)) < 2
+        else:                               # (stopped while making it: ours if it is still its Root file's copy)
+            try:
+                ours = os.path.samefile(p, m['src']) or os.path.getsize(m['src']) == st.st_size
+            except OSError:
+                ours = False
+        if not ours:
+            continue                        # (changed or replaced since: someone else's now, left alone)
+        try:
+            os.remove(p)
+        except OSError:
+            left.append(m)                  # (held open: tried again next time)
+    for d in sorted(set(dirs), key=len, reverse=True):
+        try:
+            os.rmdir(d)                     # (only an empty folder it made: anything put in it since keeps it)
+        except OSError:
+            pass
+    if left:
+        home.write_json(rec, {'made': left})
+    else:
+        try:
+            os.remove(rec)
+        except OSError:
+            pass
+    return left
+
+
 def start_vfs(gd, data_dir, lo, exe, active=None, active_path=None, mode='here', cell=None, p=None, give=None,
               options=None, unsaved=None):
     """Start Skyrim with a MO2 profile's mods (lo, a mo2.Loadout) laid over Data by usvfs, as MO2 would, without MO2:
@@ -465,7 +544,10 @@ def start_vfs(gd, data_dir, lo, exe, active=None, active_path=None, mode='here',
         raise CantPlay('Mod Organizer 2\'s usvfs_x64.dll wasn\'t found beside it: Skyforge uses it to lay the '
                        'profile\'s mods over the game.')
     no_game_check(exe.get('binary') if exe else None, game_dir(data_dir))
-    if not exe or not os.path.isfile(exe.get('binary', '')):
+    root_links_remove()                     # (an earlier run's, if Skyforge closed before the game did)
+    _lay_root, root_linked, _roots = vfsplay.root_plan(lo, game_dir(data_dir))
+    have = {os.path.normcase(d) for d in root_linked}
+    if not exe or not (os.path.isfile(exe.get('binary', '')) or os.path.normcase(exe.get('binary', '')) in have):
         raise CantPlay('The program to start (%s) isn\'t there.' % ((exe or {}).get('binary') or 'none chosen'))
     options = options or {}
     base = vfs_folder()
@@ -514,9 +596,14 @@ def start_vfs(gd, data_dir, lo, exe, active=None, active_path=None, mode='here',
            'status': os.path.join(work, 'status.json')}
     jp = os.path.join(work, 'job.json')
     home.write_json(jp, job)
+    root_links_place(root_linked)
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'DETACHED_PROCESS', 0)
-    subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vfsplay.py'), jp],
-                     creationflags=flags, cwd=work)
+    try:
+        subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vfsplay.py'), jp],
+                         creationflags=flags, cwd=work)
+    except OSError:
+        root_links_remove()
+        raise
     got = {}
     t0 = time.time()
     while time.time() - t0 < 30:
@@ -529,8 +616,10 @@ def start_vfs(gd, data_dir, lo, exe, active=None, active_path=None, mode='here',
             break
         time.sleep(0.2)
     if got.get('state') == 'error':
+        root_links_remove()
         raise CantPlay('Skyrim didn\'t start: ' + got.get('error', ''))
     if got.get('state') not in ('running', 'done'):
+        root_links_remove()
         raise CantPlay('Skyrim didn\'t start within 30 seconds (the helper that lays the mods said nothing).')
     STATE.update(running=True, phase='starting', started=time.time())
 
@@ -543,9 +632,14 @@ def start_vfs(gd, data_dir, lo, exe, active=None, active_path=None, mode='here',
             except (OSError, ValueError):
                 pass
             time.sleep(2)
+        for _i in range(10):                # (the game's last process may hold a library a moment longer)
+            if not root_links_remove():
+                break
+            time.sleep(1)
         STATE.update(running=False, phase='')
     threading.Thread(target=watch, daemon=True).start()
-    return {'via': '%s with %s (its mods laid over the game, as MO2 does)' % (exe['title'], lo.title),
+    return {'via': '%s with %s (its mods laid over the game, as MO2 does%s)'
+                   % (exe['title'], lo.title, ', Root Builder\'s Root folders too' if _roots else ''),
             'saved': bool(options.get('save')) and mode == 'here', 'unsaved': bool(unsaved), 'console': console,
             'laid': None}
 

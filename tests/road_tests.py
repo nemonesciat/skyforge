@@ -149,6 +149,10 @@ def test_road_in_an_own_world_with_water():
         assert 'deep' in str(e), e
     round_ = roadserve.lay({'world': w, 'points': [[-6000, 2000], [6000, 2000]], 'preview': True})
     assert not round_['wet'] and min(p[1] for p in round_['line']) < -4000, round_['line']     # (round the south end)
+    # (a path given point by point keeps its line, a hairpin too: it has no pieces to turn)
+    pin = roadserve.lay({'world': w, 'points': [[-4000, -7000], [-1000, -7000], [-700, -6800], [-1000, -6600],
+                                                [-4000, -6600]], 'kind': 'path', 'follow': False, 'preview': True})
+    assert max(p[0] for p in pin['line']) > -1100, pin['line']
     path = roadserve.lay({'world': w, 'points': [[-6000, -6500], [6000, -6500]], 'kind': 'path', 'follow': False})
     assert path['pieces'] == 0 and path['chunks'] >= 5 and path['cells'] >= 1, path
     tex = roadserve.PATH_TEX['']

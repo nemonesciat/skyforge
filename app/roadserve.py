@@ -1004,7 +1004,10 @@ def plan(body):
     else:
         line0 = smooth(pts, 2) if len(pts) > 2 else pts
         line, length = resample(line0)
-        line = eased(g, line, wade)
+        if kind != 'path':
+            # (road pieces turn ~20 degrees each at most; a painted path has none, and keeps its line as given:
+            # easing opened a mountain track's tight hairpins out across the slope)
+            line = eased(g, line, wade)
     if length < 256:
         raise RoadError('That\'s too short for a road: the points are %.0f apart.' % length)
     if length > MAX_LENGTH:

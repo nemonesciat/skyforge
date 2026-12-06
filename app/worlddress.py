@@ -482,7 +482,7 @@ def dress(r, water, bands, snap, keep_out=(), seed=0, progress=None, tiles=None,
                 xy = (it['x'], it['y'])
                 if not (r.x0 <= xy[0] < r.x0 + r.cols and r.y0 <= xy[1] < r.y0 + r.rows):
                     continue                # (nudged past the world's edge: no cell there to stand in)
-                if water is not None and water - G.at(it['p'][0], it['p'][1]) > wade + WADE_SLACK:
+                if water is not None and too_deep(water - grid_ground(G, it['p'][0], it['p'][1]), wade):
                     counts['too_deep'] += 1     # (nudged off its point into deeper water than the band wades)
                     continue
                 out.setdefault(xy, []).append((it['base'], it['p'], it['s'], bn))
@@ -523,6 +523,34 @@ def _companion(G, p, key, shape, rng_scale, rng, landgen):
     return q, s
 
 
+def tri(get, fx, fy):
+    """The ground between four points as the game draws it: two triangles a square (relief.Relief.at's). get(i, j):
+    the height of point i, j; fx, fy: where, in points."""
+    i, j = math.floor(fx), math.floor(fy)
+    u, v = fx - i, fy - j
+    h00, h10, h01, h11 = get(i, j), get(i + 1, j), get(i, j + 1), get(i + 1, j + 1)
+    if u + v <= 1:
+        return h00 + (h10 - h00) * u + (h01 - h00) * v
+    return h11 + (h01 - h11) * (1 - u) + (h10 - h11) * (1 - v)
+
+
+def grid_ground(G, x, y):
+    """The ground at x, y of a landgen.Grid, as the game draws it (the one depth measure: placing and checking)."""
+    return tri(G.get, x / 128.0 - G.X0, y / 128.0 - G.Y0)
+
+
+def cell_ground(h, cx, cy, x, y):
+    """The ground at x, y of a cell's 33 x 33 heights (cell cx, cy), as the game draws it."""
+    fx = min(32.0, max(0.0, x / 128.0 - cx * 32))
+    fy = min(32.0, max(0.0, y / 128.0 - cy * 32))
+    return tri(lambda i, j: h[min(32, j) * 33 + min(32, i)], fx, fy)
+
+
+def too_deep(depth, allowed):
+    """The one water rule: deeper than what may wade there, give or take the ground's own steps."""
+    return depth > allowed + WADE_SLACK
+
+
 def wade_at(over, bands):
     """How deep in water things may stand at ground this high over the sea: the most any band there wades."""
     return max([float(b.get('wade') or 0) for b in bands if band_weight(over, b) > 0] or [0.0])
@@ -543,7 +571,7 @@ def check(things, ground_at, water, bands):
         if depth <= 0:
             continue
         allowed = wade_at(g - water, bands)
-        if depth > allowed + WADE_SLACK:
+        if too_deep(depth, allowed):
             out['too_deep'].append((k, round(depth), allowed))
         else:
             out['in_water'] += 1

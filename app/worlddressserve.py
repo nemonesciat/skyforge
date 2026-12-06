@@ -287,7 +287,6 @@ def water_check(q):
     """Dressed things standing in water (GET /api/world/dress/check?world=): {checked, in_water (no deeper than their
     band wades), too_deep (count), deepest: [{key, depth, allowed, at}] (the 30 deepest)}, on the ground as it is now
     (hand-brushed cells included)."""
-    import navgame
     world = (q or {}).get('world')
     with S._lock:
         pl = dict(_world(world))
@@ -303,7 +302,7 @@ def water_check(q):
     def ground(x, y):
         cx, cy = int(math.floor(x / cs)), int(math.floor(y / cs))
         h = land.get('#%s|%d,%d' % (world, cx, cy))
-        return navgame.ground_at(h, cx * cs, cy * cs, x, y, cs) if h else r.at(x, y)
+        return worlddress.cell_ground(h, cx, cy, x, y) if h else r.at(x, y)
     got = worlddress.check(things, ground, pl.get('water'), bands)
     deep = sorted(got['too_deep'], key=lambda t: -t[1])
     pos = {k: p for k, _b, p, _s in things}

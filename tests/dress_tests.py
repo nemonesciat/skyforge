@@ -187,6 +187,45 @@ def test_dress_whole_world():
         assert not any(t['key'].startswith('+D') for c in server.own_world_cells(w, [(1, -1)]) for t in c['things'])
 
 
+def test_dress_wading_shore():
+    """A full dress of a shore that runs gently into the sea, its low band wading 120: the job's own check and the
+    check route both say none stands deeper than allowed (too_deep 0), some do stand in the water, and each thing's
+    depth measured again here on the heights file (the game's triangles) is within 120 + the slack. (Black Marsh,
+    6 Dec 2026: placing measured the ground between four points, the check on two triangles; 8 of 360,573 came out
+    a few units too deep.)"""
+    import pngio
+    import relief
+    import reliefserve
+    import worlddress
+    import worlddressserve
+    with _Home() as H:
+        server = H.server
+        like = next(iter(_learnt()['regions']))
+        w, h = 160, 64
+        vals = [int(30000 + (x - 70) * 14 + 40 * math.sin(y / 5.0) * math.cos(x / 7.0)) for y in range(h) for x in range(w)]
+        pic = os.path.join(H.out, 'shore.png')
+        with open(pic, 'wb') as f:
+            f.write(pngio.write_gray16(w, h, vals))
+        made = reliefserve.heightmap_world({'file': pic, 'name': 'Shore', 'px_per_cell': 32, 'sea': 30000, 'vscale': 0.5,
+                                            'sea_z': 0})
+        wk = made['key']
+        bands = [{'region': like, 'to': 150, 'fade': 100, 'wade': 120, 'density': 2},
+                 {'region': like, 'from': 150, 'fade': 100}]
+        worlddressserve.dress_world({'world': wk, 'bands': bands, 'seed': 3})
+        got = worlddressserve.wait(limit=600, every=0.2)
+        assert got['water']['too_deep'] == 0 and got['water']['in_water'] > 0, got['water']
+        wc = worlddressserve.water_check({'world': wk})
+        assert wc['too_deep'] == 0 and wc['in_water'] == got['water']['in_water'], wc
+        pl = server.ED.places[wk]
+        r = relief.load(pl['relief'])
+        deepest = 0.0
+        for _k, _b, p, _s in worlddress.every(server.ED, wk, pl):
+            deepest = max(deepest, 0.0 - r.at(p[0], p[1]))
+        assert deepest <= 120 + worlddress.WADE_SLACK, deepest
+        print('    shore: %d things, %d in the water, deepest %.0f (allowed 120 + %d), %d left out while placing'
+              % (got['things'], got['water']['in_water'], deepest, worlddress.WADE_SLACK, got['too_deep_left_out']))
+
+
 def test_dress_water_rule():
     """What stands in water is judged by the most any band at that height wades: within it is fine, deeper is said."""
     import worlddress
@@ -197,6 +236,25 @@ def test_dress_water_rule():
     got = worlddress.check(things, lambda x, y: grounds[x], 0.0, bands)
     assert got['checked'] == 3 and got['in_water'] == 1 and [k for k, _d, _a in got['too_deep']] == ['c'], got
     assert worlddress.wade_at(-50, bands) == 120 and worlddress.wade_at(400, bands) == 0
+    # one depth measure: placing (on the piece's grid), the check (on the heights file, or a brushed cell's heights)
+    import array
+    import random
+    import landgen
+    import relief
+    rnd = random.Random(4)
+    hs = array.array('f', [rnd.uniform(-600, 600) for _ in range(65 * 65)])
+    r = relief.Relief({'cols': 2, 'rows': 2, 'x0': -1, 'y0': -1, 'water': 0.0}, hs)
+    G = landgen.Grid(-1, -1, 0, 0)
+    G.h = list(hs)
+    cell = r.cell(0, 0)
+    worst = bilinear = 0.0
+    for _ in range(2000):
+        x, y = rnd.uniform(-4096, 4095), rnd.uniform(-4096, 4095)
+        worst = max(worst, abs(worlddress.grid_ground(G, x, y) - r.at(x, y)))
+        bilinear = max(bilinear, abs(G.at(x, y) - r.at(x, y)))
+        if x >= 0 and y >= 0:
+            worst = max(worst, abs(worlddress.cell_ground(cell, 0, 0, x, y) - r.at(x, y)))
+    assert worst < 1e-2 and bilinear > 50, (worst, bilinear)       # (the old measure differed by this much)
 
 
 def test_dress_palette():

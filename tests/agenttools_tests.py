@@ -372,6 +372,18 @@ def test_agent_copies_a_game_place_layout():
     assert layoutserve._repaint_raised(lifted, [(old, 0.0)]) > 0
     fr = landgen.quarter_fractions(lifted[0]['land']['q'][0])
     assert fr.get('Skyrim.esm:0A0002', [0] * 289)[0] > 0.9, fr     # (a lifted point: the dry ground's texture now)
+    # (a place by water lays its water on the world's: Dawnstar copied onto itself with a height asked far off still puts
+    # its ship where the game has it; a level by the land alone had sunk it under Black Marsh's water)
+    da = layoutserve._plan({'from': 'DawnstarLocation'})
+    ship = next(p for p in da['pieces'] if 'ship' in (g.edid(p['ref']['base']) or '').lower())
+    n_before = len(ED.undo)
+    err, got2 = call('copy_layout', x=da['middle'][0], y=da['middle'][1], world='Tamriel', from_place='DawnstarLocation',
+                     level=5000, clear=False, ground='keep')
+    assert not err, got2
+    st = next(ED.new[k] for k in list(ED.new)[-got2['keys']:] if ED.new[k]['base'] == g.key(ship['ref']['base']))
+    assert abs(st['p'][2] - ship['ref']['pos'][2]) < 1, (st['p'][2], ship['ref']['pos'][2])
+    call('undo_last_change')
+    assert len(ED.undo) == n_before
     # (no step over what the game's ground keeps: a 3,000 cliff across two changed cells is eased, they still meet)
     cliff = [{'land': {'h': [3000.0 if kk >= 20 else 0.0 for rr in range(33) for kk in range(33)]}},
              {'land': {'h': [3000.0] * (33 * 33)}}]

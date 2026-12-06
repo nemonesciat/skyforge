@@ -31,6 +31,7 @@ CLEAR_TYPES = ('TREE', 'FLOR', 'GRAS')
 CLEAR_WORDS = ('tree', 'rock', 'bush', 'shrub', 'plant', 'fern', 'grass', 'stump', 'log', 'boulder', 'flower', 'reed',
                'snag', 'cliff', 'mush')
 REQUIRES_KEY = 255
+WATER_NEAR = 600.0         # (a game place whose middle is this close over its water is a place by water)
 WORK_WARN = 400.0          # (mean earthworks under the pieces above which the copy says so)
 AREA_PAD = 600.0           # (how far past a location's own pieces the cells round it are taken from)
 DOOR_NEAR = 200.0          # (a load door counts as on a building within this of its outline)
@@ -559,6 +560,13 @@ def copy(body):
             level = under[len(under) // 2] if under else dst.at(x, y)     # (the ground under most pieces)
             if water is not None and level < water + above:
                 level = water + above
+        # (a place by water (Dawnstar on its sea, Morthal on its river): its water laid on ours, so ground, piers and
+        # boats keep their height over the water as in the game; a level by the land alone sank Dawnstar's ship)
+        sw, ow = src.water(mx, my), dst.water(x, y)
+        if body.get('match_water', True) and sw is not None and ow is not None and src_level - sw < WATER_NEAR:
+            level = ow + max(src_level - sw, float(body.get('above_water', 24)))
+            notes.append('By water in the game: its water put at this world\'s (%d), the ground %d over it.'
+                         % (ow, level - ow))
         dz = level - src_level
         work = sum(abs(g - level) for g in under) / len(under) if under else 0.0
         if work > WORK_WARN:

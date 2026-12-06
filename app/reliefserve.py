@@ -187,6 +187,7 @@ def checklist(q):
         for e in things:
             per_cell[e['cell']] = per_cell.get(e['cell'], 0) + 1
         busy = sorted(per_cell.items(), key=lambda kv: -kv[1])[:5]
+        has_map = S.worldmapserve.has_map(S, world)
     items = [
         {'item': 'ground', 'ok': True, 'what': '%d cells, %d of them land%s' % (len(cells), len(landish),
                                                                                ' (from a height map)' if rel else '')},
@@ -197,9 +198,12 @@ def checklist(q):
         {'item': 'navmesh', 'ok': not no_nav, 'what': '%d of %d land cells without one' % (len(no_nav), len(landish)),
          'how': 'generate_navmesh {place: a cell, around: true} (3 x 3 cells a call)', 'cells': [list(c) for c in no_nav[:20]]},
         {'item': 'map markers', 'ok': len(markers) > 0, 'what': '%d placed' % len(markers),
-         'how': 'place_map_marker when there; until then the game\'s MapMarker (Skyrim.esm:000010) with place_objects'},
-        {'item': 'distant land (LOD)', 'ok': None, 'what': 'not checked here', 'how': 'World > Generate LOD for this world '
-         '(own worlds: coming), after the ground and big things are final'},
+         'how': 'place_map_marker {name, x, y, type}'},
+        {'item': 'world map', 'ok': has_map, 'what': 'its map area and camera are %s' % ('set' if has_map else 'not set'),
+         'how': 'skyforge_api POST /api/world/mapfit {id: world} (World properties › Map and LOD › Fit to the land)'},
+        {'item': 'distant land (LOD)', 'ok': None, 'what': 'not checked here', 'how': 'skyforge_api POST /api/lod/generate '
+         '{world} (World > Generate LOD), after the ground and big things are final, and again after Save for the '
+         'distant trees (they need form IDs); the game\'s map is drawn from it'},
         {'item': 'border', 'ok': None, 'what': 'not checked here', 'how': 'skyforge_api_routes "border": a border region '
          'round the land so the player can\'t walk off the edge'},
         {'item': 'a way in', 'ok': None, 'what': 'a door, ship or road from Skyrim into this world',

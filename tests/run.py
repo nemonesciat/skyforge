@@ -65,6 +65,7 @@ from agenttools_tests import *     # noqa: E402,F401,F403  (coding agents making
 from bridge_tests import *         # noqa: E402,F401,F403  (Claude Code's bridge to Skyforge)
 from findreplace_tests import *    # noqa: E402,F401,F403  (Find Text's Replace over every text field)
 from agentfix_tests import *       # noqa: E402,F401,F403  (what an agent ran into making a whole mod)
+from worldmap_tests import *       # noqa: E402,F401,F403  (own worlds: world map, map markers, LOD after Save)
 
 GD = None
 
@@ -4942,9 +4943,10 @@ def test_lod_own_world():
     n = nif.Nif(open(p, 'rb').read())
     b = n.block(1)
     assert b['s'] == 4.0 and n.block(3)['textures'][0] == 'Data\\Textures\\Terrain\\SkyforgeLodLand\\SkyforgeLodLand.4.-2.-2.DDS'
-    # the hill in cell 0, 0 (the tile's north-east quarter), flat 512 elsewhere, water at 0
+    # the hill in cell 0, 0 (the tile's north-east quarter), flat 512 elsewhere; the water at 0 lies under all of it,
+    # so no distant water (as the game's tiles: only cells with ground under their water get it)
     top = max(b['verts'][2::3]) * 4
-    assert abs(top - 1412.0) < 1 and n.strings == ['chunk', 'land', 'WATER'], (top, n.strings)
+    assert abs(top - 1412.0) < 1 and n.strings == ['chunk', 'land'], (top, n.strings)
     corner = [b['verts'][3 * k + 2] * 4 for k in range(len(b['verts']) // 3) if b['verts'][3 * k] == 0 and b['verts'][3 * k + 1] == 0]
     assert corner[0] == 512.0 and min(corner) == 512.0 - lodgen.SKIRT[4], corner
     for kind in ('', '_n'):

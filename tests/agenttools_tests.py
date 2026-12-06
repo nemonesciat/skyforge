@@ -314,6 +314,26 @@ def test_agent_sees_a_plan_and_checks_what_floats():
     assert f['gap'] > 250 and abs(f['fix_z'] - (z + 300 - f['gap'])) < 1, f
 
 
+def test_agent_place_map_marker():
+    """place_map_marker: a named, typed map marker on the ground of a world of the agent's own (z found there), one
+    Undo; a type the game hasn't got is refused in words."""
+    import edits
+    server, g, out, call, sid = _agent_setup()
+    try:
+        server.ED = edits.Edits()
+        wk = server.new_world({'name': 'Marker Land', 'size': 4, 'height': 300, 'water': -200})['key']
+        err, got = call('place_map_marker', name='Lookout', x=1000, y=1500, type='Landmark', travel=True, world=wk)
+        assert not err, got
+        e = server.ED.new[got['key']]
+        assert e['base'] == 'Skyrim.esm:000010' and e['cell'] == wk + '|0,0' and abs(e['p'][2] - 300) < 1, e
+        assert e['props']['marker'] == {'name': 'Lookout', 'type': 11, 'flags': 2} and e['props']['persistent'], e
+        assert e['props']['loctypes'] == ['Skyrim.esm:10F63C']
+        err, text = call('place_map_marker', name='Nowhere', x=0, y=0, type='Spaceport', world=wk)
+        assert err and 'No map marker type' in text, text
+    finally:
+        server.ED = edits.Edits()
+
+
 def test_agent_makes_a_world_from_a_height_map():
     """new_world_from_heightmap (Black Marsh from a Tamriel heightmap, 6 Dec 2026): a 16-bit picture becomes a
     worldspace of its own size (not size x size), its heights in a file of their own (the edits hold only its id), the

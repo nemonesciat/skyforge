@@ -16,8 +16,10 @@ async function lodGenerate(){
   const lv = (s.levels.length === 1 ? 'level ' : 'levels ') + s.levels.join(', ');
   const land = !s.cells ? '' : s.own ? `All of ${esc(s.name)}: ${n(s.cells, 'cell')}, ${n(s.tiles, 'tile')} at ${lv}.`
     : `${n(s.tiles, 'tile')} of ${esc(s.name)} over the ${n(s.cells, 'cell')} whose ground you changed (${lv}).`;
-  const trees = s.trees ? `${n(s.tree_tiles, 'distant-tree tile')} for the ${n(s.trees, 'tree')} you added, moved or removed.` : '';
-  const objects = s.objects ? `${n(s.object_tiles, 'object tile')} for the ${n(s.objects, 'building or rock')} with a far-off model you added, moved or removed.` : '';
+  const trees = !s.trees ? '' : s.own ? `${n(s.tree_tiles, 'distant-tree tile')} for its ${n(s.trees, 'tree')}.` :
+    `${n(s.tree_tiles, 'distant-tree tile')} for the ${n(s.trees, 'tree')} you added, moved or removed.`;
+  const objects = !s.objects ? '' : s.own ? `${n(s.object_tiles, 'object tile')} for its ${n(s.objects, 'building or rock')} with a far-off model.` :
+    `${n(s.object_tiles, 'object tile')} for the ${n(s.objects, 'building or rock')} with a far-off model you added, moved or removed.`;
   const what = [land, trees, objects].filter(Boolean).join(' ');
   const ok = await dialog({title: 'Distant land', width: 460, body:
     `<p>${what}</p><p class="note">Terrain meshes and textures, written as loose files beside the plugin in ${where}. ` +

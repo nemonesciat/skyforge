@@ -293,6 +293,8 @@ const MENU_TIPS = {
   'Changes over time…': 'A place that changes in stages: things appear or go as the player comes near, uses something, or days pass.',
   'Learn from the game': 'Measures every interior of the game once (what stands where), for furnishing and building tools.',
   "Learn the game’s land": 'Measures the game\'s regions once (heights, slopes, what grows), for Land and Scatter.',
+  'Map marker here…': "Places one of the game's map markers on the ground you clicked: its name, type, and whether it's shown from the start.",
+  'Fit to the land': "Sets the world map's area and camera from your world's own land.",
   'Generate LOD': 'Makes the distant land the game draws far away, for your changed or new ground.',
   'Save as a prefab…': 'Keeps the selected things as a prefab to place again.',
   'Make a static collection': 'Joins the selected statics into one static collection (fewer draw calls in the game).',

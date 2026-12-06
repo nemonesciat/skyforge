@@ -46,6 +46,11 @@
   place on the parent's map, its bounds and LOD. As the Creation Kit's World Spaces window. Each change is one
   Undo; Save writes the worldspace into your plugin (only the world, none of its cells unless you changed them).
   Works on your own worldspaces too.
+- **A worldspace of your own, finished**: the game's map draws your world from its distant land, so give it both.
+  World properties › Map and LOD › **Fit to the land** sets the world map's area and camera from your land, and
+  **World › Generate LOD** makes its distant land, trees (with Skyrim's own tree pictures) and far-off buildings,
+  beside the plugin (trees need the world saved first). Right-click the ground › **Map marker here…** places a map
+  marker: its name, its kind (city, cave, fort…), and whether it's on the map from the start or found by coming near.
 
 - **Regions** (Ctrl+Shift+Y): the world's regions (areas with their own weather, sounds and scattered things), their
   outlines on the map and the ground, and Generate objects inside one.

@@ -229,7 +229,7 @@ ROUTE_TOOLS = {'/api/furnish': 'furnish_room', '/api/house': 'build_house', '/ap
                '/api/doors/link': 'link_doors', '/api/place': 'place_objects', '/api/edit': 'move_objects',
                '/api/newplace': 'new_interior', '/api/navmesh/generate': 'generate_navmesh', '/api/record/edit': 'edit_record',
                '/api/flow': 'set_quest_flow', '/api/voice': 'voice_line', '/api/model/import': 'import_model',
-               '/api/refprops': 'set_thing_properties', '/api/vmad': 'set_attached_scripts'}
+               '/api/refprops': 'set_thing_properties', '/api/vmad': 'set_attached_scripts', '/api/mapmarker': 'place_map_marker'}
 
 
 def _route_fields(agent, route):
@@ -1272,6 +1272,27 @@ def x_flatten_ground(agent, x, y, r, level=None, edge=0.4, world=None):
     return out
 
 
+def x_place_map_marker(agent, name, x, y, z=None, type=None, visible=False, travel=False, world=None):
+    """A map marker outside (worldmapserve.map_marker): on the ground at x, y unless z is given."""
+    srv = agent.srv
+    if z is None:
+        got = x_ground_at(agent, [[x, y]], world)
+        world = got['world']
+        pt = got['points'][0]
+        z = pt['ground'] if pt['ground'] is not None else 0.0
+        if pt.get('water') is not None and pt['water'] > z:
+            z = pt['water']
+    with srv._lock:
+        world = _world_of(agent, world)
+        got = srv.worldmapserve.map_marker({'world': world, 'p': [float(x), float(y), float(z)], 'name': name,
+                                            'type': type, 'visible': visible, 'travel': travel})
+        srv.keep_recovery()
+    agent.shown = [got['key']]
+    got = dict(got)
+    got.pop('edits', None)
+    return got
+
+
 def x_check_plugin(agent):
     out = {'health': _http('GET', '/api/health').get('findings')}
     try:
@@ -1459,6 +1480,15 @@ TOOLS = [
      'it becomes level (default: the height at the point), the outer edge share (0.4) blends into the ground round '
      'it. Things standing on the ground there move with it; road pieces moved are warned about. One Undo.',
      {'x': N, 'y': N, 'r': N, 'level': N, 'edge': N, 'world': S}, ['x', 'y', 'r']),
+    ('place_map_marker', 'Place a map marker', WRITE,
+     "A map marker outside, as the game's own (MapMarker, persistent): name (what the map shows), type (a name such as "
+     'City, Town, Settlement, Cave, Camp, Fort, Nordic ruin, Dwemer ruin, Shipwreck, Grove, Landmark, Farm, Mine, '
+     'Shrine, Docks, or its number), at x, y (z: the ground there, or the water over it, unless given). visible: on the '
+     'map from the start; travel: fast travel from the start; neither = found by the player coming near, as most of '
+     "the game's. world: the worldspace (default the open outdoor place's). One Undo. A world of your own also wants "
+     'its world map fitted (skyforge_api POST /api/world/mapfit {id: world}) and its distant land (POST '
+     "/api/lod/generate {world}), or the game's map shows it black.",
+     {'name': S, 'x': N, 'y': N, 'z': N, 'type': S, 'visible': B, 'travel': B, 'world': S}, ['name', 'x', 'y']),
     ('check_plugin', 'Check the plugin', READ,
      'Skyforge\'s checks over the plugin and the load order (missing masters, ITMs, deleted references, light plugin '
      'limits, Check my mod\'s warnings). Run it before asking the user to save.', {}, []),
@@ -1474,5 +1504,6 @@ TOOLS = [
 NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
-          'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist'}
+          'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',
+          'place_map_marker'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

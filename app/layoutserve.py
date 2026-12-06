@@ -280,6 +280,62 @@ def _driest(dst, offs, x, y, near, above):
     return best[1], best[2]
 
 
+STEP_MAX = 1000.0          # (VHGT keeps a step of at most 127 x 8 = 1,016 between neighbouring points)
+
+
+def _ease_steps(land, xys, dst):
+    """No two neighbouring ground points more than STEP_MAX apart: the changed cells' points eased together (each pair
+    over it closes by the excess, shared between them; points of cells not changed hold still), over the whole area at
+    once so neighbouring cells keep meeting. The game's own steepest steps are 1,016 (VHGT's limit): a copied mountain
+    temple's ground, sampled turned, had steps of 1,600 that Save would have cut short. Returns how many points moved."""
+    pts = {}
+    own = {}
+    for e, (ax, ay) in zip(land, xys):
+        h = e['land']['h']
+        for rr in range(33):
+            for kk in range(33):
+                k = (ax * 32 + kk, ay * 32 + rr)
+                pts[k] = h[rr * 33 + kk]
+                own.setdefault(k, []).append((h, rr * 33 + kk))
+    size = S.GD.CELL_SIZE
+    fixed = {}
+
+    def value(k):
+        if k in pts:
+            return pts[k]
+        if k not in fixed:
+            fixed[k] = dst.at(k[0] * size / 32, k[1] * size / 32)
+        return fixed[k]
+    moved = set()
+    for _ in range(60):
+        worst = 0.0
+        for k in list(pts):
+            for d in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+                n = (k[0] + d[0], k[1] + d[1])
+                vn = value(n)
+                if vn is None:
+                    continue
+                diff = pts[k] - vn
+                over = abs(diff) - STEP_MAX
+                if over <= 0:
+                    continue
+                worst = max(worst, over)
+                sign = 1 if diff > 0 else -1
+                if n in pts:
+                    pts[k] -= sign * over / 2
+                    pts[n] += sign * over / 2
+                    moved.add(n)
+                else:
+                    pts[k] -= sign * over
+                moved.add(k)
+        if worst <= 0:
+            break
+    for k in moved:
+        for h, i in own.get(k, ()):
+            h[i] = round(pts[k], 2)
+    return len(moved)
+
+
 def _distance_to(placed, pad, reach):
     """dist(x, y): how far the point is from the nearest piece's outline grown by pad (0 inside), at most reach.
     The ground is shaped as the game's only there: between the buildings and along roads through the town the land
@@ -391,6 +447,7 @@ def copy(body):
             outer = radius + edge
             under = None if body.get('shape') == 'all' else _distance_to(placed, float(body.get('pad', 300)), FADE_MAX)
             outer = radius + FADE_MAX if under is not None else outer
+            land_xy = []
             # (one fade length for the whole town, 1.5 x the most it lifts or lowers the ground under a piece: no step
             # steeper than ~34 degrees, and no jump where the length would change from point to point)
             span = edge
@@ -448,6 +505,7 @@ def copy(body):
                             continue
                         land.append({'cell': c['cell'], 'land': {'h': h, 'c': c['land'].get('c'), 'q': c['land']['q'],
                                                                  'hide': c['land'].get('hide', 0)}})
+                        land_xy.append((ax, ay))
                         for t_ in c.get('things') or []:
                             tp = t_.get('p') or [0, 0, 0]
                             if not (ox0 <= tp[0] < ox0 + size and oy0 <= tp[1] < oy0 + size):
@@ -459,6 +517,10 @@ def copy(body):
                             if abs(dzt) >= 0.5:
                                 moves.append({'key': t_['key'], 'p': [tp[0], tp[1], tp[2] + dzt] + list(tp[3:6])})
             if land:
+                eased = _ease_steps(land, land_xy, dst)
+                if eased:
+                    notes.append('%d ground points eased: the copied ground was steeper there than the game can keep '
+                                 '(%d between two points 128 apart)' % (eased, STEP_MAX))
                 S.land_edit({'cells': land, 'moves': moves, 'label': 'Ground for the copy'})
                 cells_changed = len(land)
         changes, keys, doors = {}, [], []

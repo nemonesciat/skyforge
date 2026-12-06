@@ -348,6 +348,16 @@ def test_agent_copies_a_game_place_layout():
 
         def water(self, px, py):
             return 0.0
+    # (no step over what the game's ground keeps: a 3,000 cliff across two changed cells is eased, they still meet)
+    cliff = [{'land': {'h': [3000.0 if kk >= 20 else 0.0 for rr in range(33) for kk in range(33)]}},
+             {'land': {'h': [3000.0] * (33 * 33)}}]
+    layoutserve._ease_steps(cliff, [(0, 0), (1, 0)], Lake())
+    h0, h1 = cliff[0]['land']['h'], cliff[1]['land']['h']
+    for h in (h0, h1):
+        for rr in range(33):
+            for kk in range(32):
+                assert abs(h[rr * 33 + kk + 1] - h[rr * 33 + kk]) <= layoutserve.STEP_MAX + 1, (rr, kk)
+    assert all(abs(h0[rr * 33 + 32] - h1[rr * 33]) < 1e-6 for rr in range(33))
     offs = [(dx, dy) for dx in (-800, 0, 800) for dy in (-800, 0, 800)]
     bx, by = layoutserve._driest(Lake(), offs, 2500.0, 0.0, 4000.0, 24)
     assert bx + 800 <= 1000 and bx > -1500, (bx, by)

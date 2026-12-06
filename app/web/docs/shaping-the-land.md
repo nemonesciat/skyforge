@@ -78,6 +78,9 @@ round you between the heights you give.
 - **Look**: Auto takes what the game's roads near the line are made of: stone, snow, the Reach's dirt or the Rift's.
 - **Follow the ground** finds a way between your points round steep slopes, deep water and buildings; off, the road
   goes along the points as you clicked them. **Steepest %** keeps it walkable (20 is about the game's steepest).
+  It goes round a ridge rather than gently over it, and finds ways between places a province apart (40 cells and
+  more, round long inlets); a road longer than ~30 cells is laid in stretches, and the refusal gives the points of
+  the way it found to lay them by.
 - **Water**: water no deeper than **Boardwalk depth** is crossed on level boardwalks on posts, as Morthal's are;
   deeper water is gone round. Things in the way that aren't plants (rocks, walls, houses) are named, not moved.
 - Roads work in Skyrim's own worlds and in worldspaces of your own. People walk them once the cells have a navmesh

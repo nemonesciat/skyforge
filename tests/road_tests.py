@@ -182,3 +182,77 @@ def test_road_with_a_plugins_own_road_set():
     k = roadserve.lay({'world': w, 'points': [[-6000, 2000], [6000, 2000]], 'follow': False, 'preview': True,
                        'kit': {'straight': made['RoadStraight01'], 'long': []}})
     assert {p['base'] for p in k['plan'] if p['kind'] == 'road'} == {made['RoadStraight01']}, k['plan']
+
+
+class _Province:
+    """A made-up province's ground for the router alone (no server): land at 200 over a sea at 0, `deep` saying where
+    water 1,000 deep cuts it."""
+    size = 4096.0
+
+    def __init__(self, deep, half=60 * 4096.0, rise=None):
+        self.deep, self.half, self.new, self.asked, self.rise = deep, half, {}, 0, rise
+
+    def load(self, xys, things=False):
+        pass
+
+    def at(self, x, y, new=True):
+        self.asked += 1
+        if abs(x) > self.half or abs(y) > self.half:
+            return None
+        if self.deep(x, y):
+            return -1000.0
+        return 200.0 + (self.rise(x, y) if self.rise else 150.0 * math.sin(x / 9000.0) * math.cos(y / 7000.0))
+
+    def water(self, x, y):
+        return 0.0
+
+    def placeable(self, x, y):
+        return abs(x) <= self.half and abs(y) <= self.half
+
+
+def test_road_way_across_a_province():
+    """Towns 30 to 45 cells apart (Black Marsh's): the way is found (coarse first, then fine near it), round an inlet
+    that reaches past the box first searched, and never over a channel narrower than the coarse grid's step."""
+    import roadserve as R
+    # (an inlet 1,000 deep from the west to x = 60,000 along y = 0: the way goes round its end, ~15 cells east)
+    inlet = lambda x, y: abs(y) < 1500 and x < 60000
+    g = _Province(inlet)
+    a, b = (0.0, 60000.0), (0.0, -60000.0)
+    way = R.find_way(g, a, b, R.WADE, R.GRADE)
+    assert way[0] == a and way[-1] == b
+    assert max(x for x, y in way) > 60000, 'the way must go round the inlet\'s end'
+    line, length = R.resample(way)
+    assert not any(inlet(x, y) for x, y in line), 'the way crosses the inlet'
+    assert length < 2.0 * 120000 + 2 * 62000, length
+    # (45 cells apart over open ground: found, and about as long as the crow flies)
+    g = _Province(lambda x, y: False)
+    a, b = (-90000.0, -90000.0), (100000.0, 60000.0)
+    way = R.find_way(g, a, b, R.WADE, R.GRADE)
+    _line, length = R.resample(way)
+    assert length < 1.15 * math.dist(a, b), (length, math.dist(a, b))
+    # (a channel 600 wide from edge to edge: the coarse grid's 1,024 steps don't jump it)
+    g = _Province(lambda x, y: abs(y - 3000) < 300)
+    try:
+        R.find_way(g, (0.0, 60000.0), (0.0, -60000.0), R.WADE, R.GRADE)
+        raise AssertionError('a way was found over a channel 1,000 deep')
+    except R.RoadError as e:
+        assert 'no way' in str(e), e
+    # (too far for one go: refused in words)
+    g = _Province(lambda x, y: False, half=200 * 4096.0)
+    try:
+        R.find_way(g, (-700000.0, -700000.0), (700000.0, 700000.0), R.WADE, R.GRADE)
+        raise AssertionError('a way over 340 x 340 cells was searched')
+    except R.RoadError as e:
+        assert 'too far apart' in str(e), e
+
+
+def test_road_goes_round_a_ridge():
+    """A ridge 6,000 high, its slopes gentle (1 in 10), ending 16,000 east of two points 120,000 apart across it: the
+    way goes round its end, not over it. Before, a slope under max_grade cost almost nothing and the search kept within
+    8,192 of the points, so Black Marsh's roads climbed 12,000 over its hills between towns at sea level."""
+    import roadserve as R
+    ridge = lambda x, y: 6000.0 * max(0.0, 1 - abs(y) / 60000.0) if x < 16000 else 0.0
+    g = _Province(lambda x, y: False, rise=ridge)
+    way = R.find_way(g, (0.0, 60000.0), (0.0, -60000.0), R.WADE, R.GRADE)
+    line, _length = R.resample(way)
+    assert max(g.at(x, y) for x, y in line) < 1000, max(g.at(x, y) for x, y in line)

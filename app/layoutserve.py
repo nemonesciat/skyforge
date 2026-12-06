@@ -463,6 +463,17 @@ def _ease_steps(land, xys, dst):
     return len(moved)
 
 
+ROADLIKE = ('landscape\\roads\\', 'roads\\')
+BOATS = re.compile(r'boat|ship(?!ment)|canoe|rowboat')
+BOAT_SHORE = 800.0          # (a boat is kept with water this close)
+
+
+def _on_ground(p):
+    """A street or path piece: it lies on the ground, the ground isn't shaped for it."""
+    m = p['model']
+    return m.startswith(ROADLIKE) or 'roadchunk' in (S.GD.edid(p['ref']['base']) or '').lower()
+
+
 def _distance_to(placed, pad, reach):
     """dist(x, y): how far the point is from the nearest piece's outline grown by pad (0 inside), at most reach.
     The ground is shaped as the game's only there: between the buildings and along roads through the town the land
@@ -472,7 +483,7 @@ def _distance_to(placed, pad, reach):
     G = 1024.0
     for p, px, py, _pz, ang in placed:
         box = exteriorserve._obnd(p['ref']['base'])
-        if not box or p['type'] not in ('STAT', 'SCOL', 'FURN', 'CONT', 'DOOR', 'MSTT'):
+        if not box or p['type'] not in ('STAT', 'SCOL', 'FURN', 'CONT', 'DOOR', 'MSTT') or _on_ground(p):
             continue
         s = p['ref']['scale'] or 1.0
         x1, y1, x2, y2 = box[0] * s - pad, box[1] * s - pad, box[3] * s + pad, box[4] * s + pad
@@ -691,6 +702,28 @@ def copy(body):
                             changes[k] = None if k.startswith('+') else dict(S.ED.get(k) or S._game_state(k),
                                                                              removed=True)
                             cleared += 1
+        # (street pieces lie on the ground as it now is, at their height over the game's ground there, not on a pad
+        # of the game's ground: a copied street had stood on a raised slab with hard edges; boats are kept only where
+        # there is water close by: Dawnstar's beached boats had come out on dry grass far from any shore)
+        now = _Ground(world)
+        kept = []
+        for p, px, py, pz, ang in placed:
+            if _on_ground(p):
+                g0 = src.at(p['ref']['pos'][0], p['ref']['pos'][1])
+                g1 = now.at(px, py)
+                if g0 is not None and g1 is not None:
+                    pz = g1 + (p['ref']['pos'][2] - g0)
+            if BOATS.search((gd.edid(p['ref']['base']) or '').lower()):
+                w = now.water(px, py)
+                spots = [(px, py)] + [(px + BOAT_SHORE * math.sin(i * math.pi / 4),
+                                       py + BOAT_SHORE * math.cos(i * math.pi / 4)) for i in range(8)]
+                grounds = [now.at(sx, sy) for sx, sy in spots]
+                near = w is not None and any(gg is not None and gg < w + 16 for gg in grounds)
+                if not near:
+                    got['dropped']['boat far from water'] = got['dropped'].get('boat far from water', 0) + 1
+                    continue
+            kept.append((p, px, py, pz, ang))
+        placed = kept
         for p, px, py, pz, ang in placed:
             k = S.ED.new_key()
             st = {'base': p['base'], 'cell': cell_at(px, py), 'p': [px, py, pz] + [float(a) for a in ang],

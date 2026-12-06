@@ -1317,7 +1317,7 @@ def x_build_outside(agent, interior, place, x, y, facing=180, door=None, like=No
 
 def x_copy_layout(agent, x, y, world=None, place=None, from_place=None, from_world=None, from_x=None, from_y=None,
                   r=None, turn=0, swap=None, swap_only=False, keep_types=None, skip=None, ground='copy', level=None,
-                  clear=True, preview=False, near=None):
+                  clear=True, preview=False, near=None, match_water=True):
     """A game place's layout (a town, a temple, a fort) copied to x, y: pieces swapped for twins, the ground shaped as
     the game's there, load doors locked. One Undo (layoutserve)."""
     import layoutserve
@@ -1329,7 +1329,8 @@ def x_copy_layout(agent, x, y, world=None, place=None, from_place=None, from_wor
         with srv._lock:
             got = layoutserve._summary(layoutserve._plan(body))
         return got
-    body.update(x=x, y=y, turn=turn, ground=ground, clear=clear, world=world, place=place, near=near)
+    body.update(x=x, y=y, turn=turn, ground=ground, clear=clear, world=world, place=place, near=near,
+                match_water=match_water)
     if level is not None:
         body['level'] = level
     got = layoutserve.copy(body)
@@ -1822,7 +1823,7 @@ TOOLS = [
      'on the most dry, even ground (a town by a lake). preview: what would come, nothing changed. One Undo.',
      {'x': N, 'y': N, 'world': S, 'place': S, 'from_place': S, 'from_world': S, 'from_x': N, 'from_y': N, 'r': N,
       'turn': N, 'swap': O, 'swap_only': B, 'keep_types': {'type': 'array', 'items': S}, 'skip': {'type': 'array', 'items': S},
-      'ground': S, 'level': N, 'clear': B, 'preview': B, 'near': N}, ['x', 'y']),
+      'ground': S, 'level': N, 'clear': B, 'preview': B, 'near': N, 'match_water': B}, ['x', 'y']),
     ('plan_picture', 'Picture from above', READ,
      'A plan of a place seen from above as a picture (north up): outside the ground shaded by height with water blue; '
      'things as their outlines by kind (buildings, trees, rocks, roads, furniture, containers, doors with a tick the way '

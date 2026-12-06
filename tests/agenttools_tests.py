@@ -384,6 +384,18 @@ def test_agent_copies_a_game_place_layout():
     assert abs(st['p'][2] - ship['ref']['pos'][2]) < 1, (st['p'][2], ship['ref']['pos'][2])
     call('undo_last_change')
     assert len(ED.undo) == n_before
+    # (Dawnstar copied far inland: its boats stay out, its street pieces lie on the ground as it now is)
+    err, got3 = call('copy_layout', x=22000, y=-60000, world='Tamriel', from_place='DawnstarLocation', match_water=False)
+    assert not err, got3
+    assert got3['dropped'].get('boat far from water', 0) >= 1, got3['dropped']
+    new3 = [ED.new[k] for k in list(ED.new)[-got3['keys']:]]
+    assert not any('ship' in (g.edid(g.from_key(st['base'])) or '').lower() for st in new3 if ':' in st['base'])
+    tam3 = layoutserve._Ground(g.key(next(f for f, (_i, r) in g.forms.items() if r.tag == 'WRLD' and g.edid(f) == 'Tamriel')))
+    chunks = [st for st in new3 if 'roadchunk' in (g.edid(g.from_key(st['base'])) or '').lower()]
+    for st in chunks:
+        assert abs(st['p'][2] - tam3.at(st['p'][0], st['p'][1])) < 120, st['p']
+    call('undo_last_change')
+    assert len(ED.undo) == n_before
     # (no step over what the game's ground keeps: a 3,000 cliff across two changed cells is eased, they still meet)
     cliff = [{'land': {'h': [3000.0 if kk >= 20 else 0.0 for rr in range(33) for kk in range(33)]}},
              {'land': {'h': [3000.0] * (33 * 33)}}]

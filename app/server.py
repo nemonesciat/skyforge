@@ -217,6 +217,8 @@ import changeserve  # noqa: E402
 changeserve.bind(sys.modules[__name__])    # (changeserve.py: Changes over time; its routes below)
 import worldmapserve  # noqa: E402
 worldmapserve.bind(sys.modules[__name__])  # (worldmapserve.py: own worlds' world map data and map markers)
+import farland  # noqa: E402
+farland.bind(sys.modules[__name__])        # (farland.py: the Render Window's far land beyond the cells drawn round you)
 import textserve  # noqa: E402
 textserve.bind(sys.modules[__name__])      # (textserve.py: Find Text and the Dialogue library; its routes below)
 import merchants  # noqa: E402  (right-click a person › Merchant…: bound before main)
@@ -810,6 +812,9 @@ def state():
             'active': ACTIVE, 'new_name': None if ACTIVE else NEW_NAME, 'new_light': NEW_LIGHT, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(),
             'recovery': recovery_found() if GD and not STATE['loading'] else None,
             'recoveries': recoveries() if GD and not STATE['loading'] else [],
+            # (loaded plugins another tool rebuilt since they were read, the active file apart: the page offers to load
+            # them again. Most aren't kept open (GameData._open), so the rebuild could happen)
+            'changed_files': GD.changed_on_disk(ACTIVE) if GD and not STATE['loading'] else [],
             'mo2': LOADOUT.title if LOADOUT and LOADOUT.kind == 'mo2' else None,     # (through MO2 a plugin is saved as a mod, not into Data)
             'folders': _folders_state(),     # (with extra folders: where a new plugin goes)
             'play': dict(playtest.STATE), **STATE}
@@ -951,7 +956,22 @@ def revert(body):
 RECOVERY = os.path.join(home.HOME, 'recovery.json')
 
 
-_recovery_waiting = [os.path.exists(RECOVERY)]     # last time's copy, not yet brought back or thrown away
+def _other_runs_copy():
+    """recovery.json is the live edits of another Skyforge running on this home now (a second copy started in the same
+    folder, or a restart while the old one hadn't gone yet: 6 Dec 2026, a test copy offered "Unsaved edits from last
+    time" for them, and the server rightly refused Throw away): the copy names the process that wrote it, and that's
+    the server skyforge_running.json names, still running. A crashed run's copy (its process gone) is still offered."""
+    try:
+        with open(RECOVERY, encoding='utf-8') as f:
+            pid = json.load(f).get('pid')
+        with open(os.path.join(home.HOME, 'skyforge_running.json'), encoding='utf-8') as f:
+            live = json.load(f).get('pid')
+    except (OSError, ValueError, AttributeError):
+        return False
+    return bool(pid) and pid == live and pid != os.getpid() and hostos.pid_alive(pid)
+
+
+_recovery_waiting = [os.path.exists(RECOVERY) and not _other_runs_copy()]     # last time's copy, not yet brought back or thrown away
 
 
 def _from_earlier_run():
@@ -963,11 +983,23 @@ def _from_earlier_run():
     return bool(_recovery_waiting[0]) and os.path.exists(RECOVERY)
 
 
+def _not_ours():
+    """recovery.json was written by another Skyforge (one not offered at start because it was running then): set aside
+    before this run writes its own, never written over."""
+    try:
+        with open(RECOVERY, 'rb') as f:
+            head = f.read(1024)         # (after every change: its pid is near the start, the edits come last)
+    except OSError:
+        return False
+    m = re.search(rb'"pid": (\d+)', head)
+    return bool(m) and int(m.group(1)) != os.getpid()
+
+
 def keep_recovery():
     """After every change: the unsaved edits written beside Skyforge, so a crash or a closed window loses nothing.
     Last time's copy, while the page hasn't answered for it yet, is never written over: it's put in backups/ first."""
     try:
-        if _recovery_waiting[0] and os.path.exists(RECOVERY):
+        if (_recovery_waiting[0] or _not_ours()) and os.path.exists(RECOVERY):
             shutil.copy2(RECOVERY, _aside_name())      # (listed on the start card: Unsaved work)
         _recovery_waiting[0] = False
         ed = prefabs.main_edits(ED)        # (an open prefab workspace is never kept: the plugin's edits are)
@@ -977,7 +1009,8 @@ def keep_recovery():
             return
         tmp = RECOVERY + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump({'active': ACTIVE, 'when': time.time(), 'load': _recovery_load(), 'edits': ed.to_json()}, f)
+            json.dump({'active': ACTIVE, 'when': time.time(), 'pid': os.getpid(), 'load': _recovery_load(),
+                       'edits': ed.to_json()}, f)
         home.replace(tmp, RECOVERY)
     except OSError as e:
         print('recovery copy not kept: %s' % e, flush=True)
@@ -985,7 +1018,11 @@ def keep_recovery():
 
 def drop_recovery(why='thrown'):
     """The recovery copy taken away (edits thrown away on purpose): moved into backups/, never deleted, since a click
-    can be a mistake."""
+    can be a mistake. Only this run's own copy: last time's, still waiting for the page's answer, isn't the work being
+    thrown away (File > Data with "throw away" on a fresh start threw it away unasked, and the start-up dialog still
+    open for it then had its answer refused, 6 Dec 2026): it stays, offered as before."""
+    if _from_earlier_run():
+        return
     if os.path.exists(RECOVERY):
         os.makedirs(home.BACKUPS, exist_ok=True)
         home.replace(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-' + why + '.json')))
@@ -1231,7 +1268,7 @@ def recovery_take(body):
     path = _recovery_path(rid)
     if rid == 'recovery.json' and not _from_earlier_run():
         # (this run's own copy: answered already from another page, or the live work's. Never thrown away from here)
-        return {'error': _IN_HAND, 'edits': ED.summary(), 'recoveries': recoveries()}
+        return {'error': _IN_HAND, 'answered': True, 'edits': ED.summary(), 'recoveries': recoveries()}
     if not body.get('keep'):
         if not _THROWN.match(rid or ''):           # (thrown away already: it stays as it is)
             home.replace(path, _aside_name('-thrown'))
@@ -1936,6 +1973,11 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(changeserve.GET[u.path](q))
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path in farland.GET:
+                    try:
+                        return self.send(farland.GET[u.path](q))
+                    except (KeyError, ValueError) as e:
+                        return self.send({'error': str(e) or 'Not loaded.'}, code=400)
                 if u.path == '/api/worlds':
                     return self.send(worlds())
                 if u.path == '/api/cells':

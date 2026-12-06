@@ -222,6 +222,9 @@ async function poll(){
         .finally(() => { S.afterLoading = false; });
     }
     if (s.recovery && !S.recoveryAsked && !s.loading) offerRecovery(s.recovery);
+    const cf = (!s.loading && s.changed_files) || [];
+    if (cf.length && cf.join('|') !== S.changedSaid) diskChanged(s, cf);
+    if (!s.loading) S.changedSaid = cf.join('|');
     if (s.no_game && !S.gameAsked) askGameFolder(s.no_game);
     if (s.home_moved && !S.homeSaid){
       // (its own folder can't be written: a portable copy in Program Files. Said once a start)
@@ -251,6 +254,18 @@ async function askGameFolder(info){
     note = r.error;
   }
 }
+// A loaded plugin rebuilt by another tool while Skyforge runs (a mod's data master: Skyforge reads it into memory and
+// lets the file go, so the rebuild can happen): said once, a click loads what's loaded again (unsaved edits asked about
+// first, as File > Data does)
+function diskChanged(s, names){
+  const t = toast(`${names.join(', ')} changed on disk: click to load ${names.length === 1 ? 'it' : 'them'} again`, 'warn', 20000);
+  t.title = 'Skyforge still shows the file as it was when loaded. Loading again reads it as it is now (what is open stays open)';
+  t.onclick = () => {
+    t.classList.add('out'); setTimeout(() => t.remove(), 250);
+    fmLoad({plugins: s.loaded, active: s.active, new_name: s.new_name, new_light: s.new_light}, 'Loading again: ' + names.join(', '))
+      .then(ok => { if (ok) S.reopenAfterLoad = S.openCell; });
+  };
+}
 async function offerRecovery(r){
   S.recoveryAsked = true;
   const when = r.when ? new Date(r.when * 1000).toLocaleString() : 'last time';
@@ -260,6 +275,10 @@ async function offerRecovery(r){
           `(kept in Skyforge's backups all the same). Later: the start card's Unsaved work.</p>`,
     buttons: [['Throw away', false], ['Bring back', true, true]]});
   if (keep === null) return;          // (not now: it stays on the start card's Unsaved work, not asked again)
+  // (asked again before answering: while the dialog was open the copy may have been answered elsewhere, another page
+  // or File > Data, and recovery.json since then holds the edits in hand: never offered those, 6 Dec 2026)
+  const now = await get('/api/state').catch(() => null);
+  if (now && !now.recovery){ toast("Those unsaved edits were already answered (the start card's Unsaved work lists every copy kept)"); return; }
   await recoveryTake('recovery.json', keep);
 }
 
@@ -269,6 +288,7 @@ async function offerRecovery(r){
 async function recoveryTake(id, keep){
   let r = await post('/api/recovery/take', {id, keep});
   if (r.error === 'unsaved'){ fail('Save or undo the changes you have now first, then get it back'); return; }
+  if (r.answered){ if (S.state) S.state.recoveries = r.recoveries || []; toast("Those unsaved edits were already answered (the start card's Unsaved work lists every copy kept)"); return; }
   if (r.error) return fail(r.error);
   if (r.load){
     const go = await ask('Get it back', `That work belongs to ${r.load.title}. Skyforge opens it first, then puts the work back.`, 'Open it', 'Cancel');
@@ -1261,7 +1281,7 @@ setInterval(() => {
 function prefLandApply(){
   if (typeof LAND_R === 'undefined') return;
   LAND_R = HP.landR || 4;
-  if (typeof outsideResync === 'function' && typeof OUT !== 'undefined' && OUT.world){ W.cam.far = 4096 * (LAND_R + 2); W.cam.updateProjectionMatrix(); outsideResync(); }
+  if (typeof outsideResync === 'function' && typeof OUT !== 'undefined' && OUT.world){ farReachApply(); outsideResync(); }
 }
 addEventListener('load', () => { W.look = HP.look || 1; W.invertY = !!HP.invertY; prefLandApply(); });
 

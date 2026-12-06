@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import threading
 import time
 
@@ -261,16 +262,43 @@ def _own_refs(srv, wkey, world):
     return out
 
 
+def _static_look(gd, base, seen):
+    """(model path, largest side of its bounds) of a STAT without a far-off model, or None."""
+    if base in seen:
+        return seen[base]
+    got = None
+    try:
+        i, rec = gd.forms[base]
+        if rec.tag == 'STAT':
+            f = gd.plugins[i].fields(rec)
+            m = (f.get('MODL') or b'').split(b'\0')[0].decode('latin-1').strip()
+            if m and 'OBND' in f:
+                b = struct.unpack_from('<6h', f['OBND'])
+                got = (m, float(max(b[3] - b[0], b[4] - b[1], b[5] - b[2])))
+    except (KeyError, struct.error):
+        got = None
+    seen[base] = got
+    return got
+
+
 def own_objects(srv, wkey, world):
-    """Every far-off object of a world of the plugin's own, as object_plan's changes (nothing taken out: no game tiles)."""
+    """Every far-off object of a world of the plugin's own, as object_plan's changes (nothing taken out: no game tiles).
+    A static with no far-off model (MNAM) of its own gets one made from its model (objlod.auto_parts) where it's placed
+    at least objlod.AUTO_MIN across: a plugin's own rocks and cliffs, which the game's (and their copies) never had."""
     import objlod
-    models = objlod.lod_models(srv.GD)
-    ch = []
+    gd = srv.GD
+    models = objlod.lod_models(gd)
+    ch, seen, made = [], {}, 0
     for _fid, base, p_, sc in _own_refs(srv, wkey, world):
         ms = models.get(base)
-        if ms:
-            ch.append((None, (ms, tuple(p_[:3]), tuple(p_[3:6]), sc)))
-    return {'changes': ch}
+        if not ms:
+            look = _static_look(gd, base, seen)
+            if not look or look[1] * (sc or 1.0) < objlod.AUTO_MIN:
+                continue
+            ms = tuple(objlod.auto_path(lv, look[0]) for lv in objlod.LEVELS)
+            made += 1
+        ch.append((None, (ms, tuple(p_[:3]), tuple(p_[3:6]), sc)))
+    return {'changes': ch, 'made': made}
 
 
 TREE_ATLAS_FROM = 'Tamriel'        # (whose tree billboards an own world's distant trees use: the .lst and its atlas)
@@ -280,24 +308,70 @@ def tree_atlas_path(world):
     return 'textures\\terrain\\%s\\trees\\%streelod.dds' % (world.lower(), world.lower())
 
 
+def _tree_min():
+    import treebill
+    return int(treebill.MIN_TOP)
+
+
+def _tree_look(gd, base, seen):
+    """(model path, top over its foot in game units) of a TREE record, or None."""
+    if base in seen:
+        return seen[base]
+    got = None
+    try:
+        i, rec = gd.forms[base]
+        if rec.tag == 'TREE':
+            f = gd.plugins[i].fields(rec)
+            m = (f.get('MODL') or b'').split(b'\0')[0].decode('latin-1').strip()
+            if m:
+                top = struct.unpack_from('<6h', f['OBND'])[5] if 'OBND' in f else 0
+                got = (m, float(top))
+    except (KeyError, struct.error):
+        got = None
+    seen[base] = got
+    return got
+
+
+def _tree_kind(gd, types, base, sc, seen):
+    """('t', Tamriel's billboard), ('m', base: one to be drawn from its model), 'small' (a bush, a fern: none, as the
+    game's) or None (not a tree)."""
+    import treebill
+    ti = types.get(base)
+    if ti is not None:
+        return ('t', ti)
+    look = _tree_look(gd, base, seen)
+    if look is None:
+        return None
+    if look[1] * (sc or 1.0) < treebill.MIN_TOP:
+        return 'small'
+    return ('m', base)
+
+
 def own_trees_unsaved(srv, wkey, world=None):
     import treelod
     types = treelod.game_index(srv.GD, TREE_ATLAS_FROM)[0]
-    return sum(1 for fid, base, _p, _s in _own_refs(srv, wkey, world) if fid is None and base in types)
+    seen = {}
+    return sum(1 for fid, base, _p, sc in _own_refs(srv, wkey, world)
+               if fid is None and isinstance(_tree_kind(srv.GD, types, base, sc, seen), tuple))
 
 
 def own_tree_plan(srv, world, sw):
-    """Every tree of a saved world of the plugin's own that Tamriel's billboards draw: {'full': {tile: [(type, [trees
-    as .btt holds them])]}, 'unsaved', 'nobillboard', 'off'}."""
+    """Every tree of a saved world of the plugin's own: those Tamriel's billboards draw, and the plugin's own trees,
+    whose billboards are drawn from their models (treebill.py) when the files are made: {'full': {tile: [(type,
+    [trees as .btt holds them])]}, 'made': [TREE keys, types after Tamriel's in that order], 'tamriel': whether any of
+    Tamriel's are used, 'small', 'unsaved', 'nobillboard', 'off'}."""
     import treelod
     gd = srv.GD
     types = treelod.game_index(gd, TREE_ATLAS_FROM)[0]
     slots = _slots(srv)
-    full, unsaved, nobill, off = {}, 0, 0, False
+    full, unsaved, small, off = {}, 0, 0, False
+    seen = {}
     for fid, base, p_, sc in _own_refs(srv, gd.key(world), world):
-        if base not in types:
-            if base in gd.forms and gd.forms[base][1].tag == 'TREE':
-                nobill += 1
+        kind = _tree_kind(gd, types, base, sc, seen)
+        if kind is None:
+            continue
+        if kind == 'small':
+            small += 1
             continue
         if fid is None:
             unsaved += 1
@@ -309,20 +383,54 @@ def own_tree_plan(srv, world, sw):
         turn = ((fid * 2654435761) & 0xFFFF) / 65536.0 * 6.283185
         tile = treelod.tile_of(int(p_[0] // 4096), int(p_[1] // 4096), sw)
         groups = full.setdefault(tile, {})
-        groups.setdefault(types[base], []).append((p_[0], p_[1], p_[2], turn, sc, treelod.runtime_id(fid, slot), bytes(4)))
-    full = {t: [(ti, g[ti]) for ti in sorted(g)] for t, g in full.items()}
-    return {'changes': {}, 'full': full, 'unsaved': unsaved, 'nobillboard': nobill, 'off': off}
+        groups.setdefault(kind, []).append((p_[0], p_[1], p_[2], turn, sc, treelod.runtime_id(fid, slot), bytes(4)))
+    tam = {k[1] for g in full.values() for k in g if k[0] == 't'}
+    made = sorted({k[1] for g in full.values() for k in g if k[0] == 'm'})
+    n_tam = len(treelod.read_lst(bytes(gd.read_file(treelod.lst_path(TREE_ATLAS_FROM))))) if tam else 0
+    index = {('t', i): i for i in tam}
+    index.update({('m', b): n_tam + j for j, b in enumerate(made)})
+    full = {t: sorted(((index[k], v) for k, v in g.items()), key=lambda kv: kv[0]) for t, g in full.items()}
+    return {'changes': {}, 'full': full, 'unsaved': unsaved, 'nobillboard': 0, 'small': small, 'off': off,
+            'made': [gd.key(b) for b in made], 'tamriel': bool(tam)}
 
 
 def own_tree_files(gd, p):
-    """The distant-tree files of a saved own world: its .lst and billboard atlas (Tamriel's, under the world's name:
-    the game finds both by the world's editor ID) and a .btt a tile."""
+    """The distant-tree files of a saved own world: its .lst and billboard atlas (the game finds both by the world's
+    editor ID) and a .btt a tile. Only Tamriel's kinds: Tamriel's two files under the world's name. The plugin's own
+    trees: each drawn from its model (treebill.render) into the world's own atlas, under Tamriel's kept whole when its
+    kinds are placed too."""
+    import objlod
+    import treebill
     import treelod
-    full = (p.get('trees') or {}).get('full') or {}
+    tr = p.get('trees') or {}
+    full = tr.get('full') or {}
     if not full:
         return {}
-    files = {treelod.lst_path(p['edid']): bytes(gd.read_file(treelod.lst_path(TREE_ATLAS_FROM))),
-             tree_atlas_path(p['edid']): bytes(gd.read_file(tree_atlas_path(TREE_ATLAS_FROM)))}
+    made = tr.get('made') or []
+    if not made:
+        files = {treelod.lst_path(p['edid']): bytes(gd.read_file(treelod.lst_path(TREE_ATLAS_FROM))),
+                 tree_atlas_path(p['edid']): bytes(gd.read_file(tree_atlas_path(TREE_ATLAS_FROM)))}
+    else:
+        def read(path):
+            return bytes(gd.read_file(path))
+        pics, failed, seen = [], [], {}
+        for k in made:
+            look = _tree_look(gd, gd.from_key(k), seen)
+            pic = treebill.render(read, objlod.mesh_path(look[0])) if look else None
+            if pic is None:
+                failed.append(k)
+                pic = treebill.blank()
+            pics.append(pic)
+        tam, base = [], None
+        if tr.get('tamriel'):
+            tam = treelod.read_lst(bytes(gd.read_file(treelod.lst_path(TREE_ATLAS_FROM))))
+            base = treebill.read_base(bytes(gd.read_file(tree_atlas_path(TREE_ATLAS_FROM))))
+        data, uvs, (us, vs) = treebill.atlas(pics, base)
+        entries = [(i, w, h, u0 * us, v0 * vs, u1 * us, v1 * vs, z) for i, w, h, u0, v0, u1, v1, z in tam]
+        for j, (pic, uv) in enumerate(zip(pics, uvs)):
+            entries.append((len(tam) + j, pic['w'], pic['h'], uv[0], uv[1], uv[2], uv[3], 0))
+        files = {treelod.lst_path(p['edid']): treelod.write_lst(entries), tree_atlas_path(p['edid']): data}
+        p['tree_info'] = {'drawn': len(made) - len(failed), 'failed': [gd.edid(gd.from_key(k)) for k in failed]}
     for (x, y), groups in sorted(full.items()):
         files[treelod.btt_path(p['edid'], x, y)] = treelod.write_btt(groups)
     return files
@@ -534,6 +642,18 @@ def summary(p):
     if tr.get('nobillboard'):
         notes.append('%d tree%s of a kind the game has no far-off picture for stay out of the distant trees.' % (
             tr['nobillboard'], '' if tr['nobillboard'] == 1 else 's'))
+    if tr.get('made'):
+        notes.append('%d kind%s of tree with no far-off picture in the game get one drawn from their own model.' % (
+            len(tr['made']), '' if len(tr['made']) == 1 else 's'))
+    if tr.get('small'):
+        notes.append('%d bush%s and small plant%s (under %d units tall) stay out of the distant trees, as the game\'s '
+                     'do.' % (tr['small'], '' if tr['small'] == 1 else 'es', '' if tr['small'] == 1 else 's',
+                              _tree_min()))
+    made_obj = (p.get('objects') or {}).get('made')
+    if made_obj:
+        notes.append('%d placed rock%s, cliff%s or other static%s with no far-off model of %s own get%s one made from '
+                     'its model, drawn coarser.' % (made_obj, *(('', '', '', 'its', 's') if made_obj == 1 else
+                                                               ('s', 's', 's', 'their', ''))))
     if p['own'] and p.get('map') is False:
         notes.append("Its world map isn't set yet: World properties › Map and LOD › Fit to the land, so the game's map "
                      'shows this land.')
@@ -659,11 +779,13 @@ def _generate_objects(gd, p, progress=None):
             return gd.read_file(path)
         except (KeyError, OSError, ValueError):
             return None
+    cache = {}          # (each model's parts made once for the whole job: a made far-off model takes a moment)
     for n, ((lv, x, y), (old, new)) in enumerate(sorted(tiles.items())):
         if progress:
             progress(n, len(tiles), 'object tile %d, %d (level %d)' % (x, y, lv))
         path = objlod.bto_path(p['edid'], lv, x, y)
-        b, got = objlod.make_tile(None if p['own'] else _game_bto(gd, path), lv, (x, y), old, new, read_model, meshmerge.euler_matrix)
+        b, got = objlod.make_tile(None if p['own'] else _game_bto(gd, path), lv, (x, y), old, new, read_model,
+                                  meshmerge.euler_matrix, cache)
         for k in info:
             info[k] += got[k]
         if b:
@@ -791,6 +913,7 @@ def run(srv, body):
     tiles = sum(1 for k in files if k.endswith('.btr'))
     return dict(got, world=p['world'], edid=p['edid'], tiles=tiles, tree_tiles=sum(1 for k in files if k.endswith('.btt')),
                 object_tiles=sum(1 for k in files if k.endswith('.bto')), object_info=p.get('object_info') or {},
+                tree_info=p.get('tree_info') or {},
                 folder=p['folder'], seconds=round(time.time() - t, 1), own=p['own'], map=p.get('map'))
 
 

@@ -297,10 +297,17 @@ def shape(h, w, n, sea_z, curve=None, detail=None, seed=0):
                     wgt[bb < -200] = 0
                     if not wgt.any():
                         continue
+                    XX, YY = X[None, :] + 0 * Y, Y + 0 * X[None, :]
+                    if d.get('patchy'):             # (strength varied across the land: smooth mud here, hummocks there)
+                        pw = float(d.get('patch_size') or 8192)
+                        m = _np_noise(np, XX / pw, YY / pw, seed * 977 + li * 131 + 7)
+                        wgt = wgt * np.clip(0.5 + m * float(d['patchy']), 0, 1)
                     for wl, amp in sorted((float(k), float(v)) for k, v in (d.get('amps') or {}).items()):
                         if amp:
-                            a[j0:j1] += wgt * amp * _np_noise(np, X[None, :] / wl + 0 * Y, Y / wl + 0 * X[None, :],
-                                                              seed * 977 + li * 131 + int(wl))
+                            nz = _np_noise(np, XX / wl, YY / wl, seed * 977 + li * 131 + int(wl))
+                            if d.get('mounds'):     # (one-sided: flat ground with mounds, as Skyrim's marsh (skew +4))
+                                nz = np.maximum(nz, 0) ** 1.5 * 2.2
+                            a[j0:j1] += wgt * amp * nz
         h[:] = array.array('f', (a + sea_z).astype(np.float32).ravel().tobytes())
         return
     import landlearn

@@ -441,3 +441,18 @@ def test_height_map_shaping():
         if z < -200 - 100 or z > 300 + 100:
             assert all(abs(a1[j * w + i] - h[j * w + i]) < 1e-3 for j in range(n)), i
     assert max(moved) > 20
+
+
+def test_height_map_mounds_only_raise():
+    """detail with mounds (Skyrim's marsh is flat ground with mounds, skew +4, not even bumps) never lowers the
+    ground; patchy varies its strength, so some ground is left smooth."""
+    import array
+    import relief
+    w = n = 129
+    vals = [100.0] * (w * n)
+    h = array.array('f', vals)
+    relief.shape(h, w, n, 0.0, detail=[{'amps': {'256': 40, '512': 70}, 'from': -200, 'to': 300, 'mounds': True,
+                                       'patchy': 1.2, 'patch_size': 4096}], seed=5)
+    up = [v - 100 for v in h]
+    assert min(up) >= -1e-3 and max(up) > 30
+    assert sum(1 for v in up if v < 0.5) > len(up) * 0.2              # (smooth patches left)

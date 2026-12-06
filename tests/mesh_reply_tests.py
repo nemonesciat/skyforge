@@ -65,3 +65,26 @@ def test_overlays_and_plain_textures():
     assert plain[:4] == b'DDS ' and dds.info(plain)['format'] not in ('DXT1', 'DXT3', 'DXT5'), dds.info(plain)
     w, h, px = dds.decode(plain, 512)
     assert w >= 256 and len(px) == w * h * 4 and max(px[0::4]) > 40      # (a picture, not black)
+
+
+def test_swaying_leaves_are_not_see_through():
+    """6 Dec 2026 (the Black Marsh asset sheets): plants whose leaves sway (shader flag Tree Anim) keep how far each
+    corner moves in its alpha, not how see-through it is. Read as see-through, hanging moss (corner alpha ~0.08),
+    dead shrubs (461 placed round Morthal) and vines were cut out to nothing in the Render Window. They come without
+    corner alphas now; the moss on a wall's cap (an overlay, no Tree Anim) still comes with them."""
+    import edits
+    import nif
+    import server
+    g = _game()
+    server.GD, server.ED = g, edits.Edits()
+    for p in (r'meshes\plants\florahangingmoss01.nif', r'meshes\landscape\plants\deadshrub01.nif',
+              r'meshes\landscape\trees\reachtree01.nif'):
+        n = nif.Nif(g.read_file(p))
+        assert any(n.block(i)['shader_flags2'] & nif.SLSF2_TREE_ANIM and n.block(i)['shader_flags'] & nif.SLSF1_VERTEX_ALPHA
+                   for i, t in enumerate(n.types) if t == 'BSLightingShaderProperty'), p
+        server._meshes.pop(p, None)
+        shapes = server.mesh(p, g)['shapes']
+        assert shapes and not any(s.get('a') for s in shapes), (p, [(s['tex'], bool(s.get('a'))) for s in shapes])
+    p = r'meshes\Architecture\WhiteRun\WRCityWalls\WRWallStr01.nif'
+    server._meshes.pop(p, None)
+    assert any(s.get('a') for s in server.mesh(p, g)['shapes'])

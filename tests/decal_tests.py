@@ -126,3 +126,14 @@ def test_search_finds_the_games_own_words():
     assert 'CommonShelf01' in eds or 'NobleShelf01' in eds, eds[:20]
     exact = [r['edid'] for r in server.find_records('commonshelf', limit=300)]
     assert exact and exact[0].lower().startswith('commonshelf')
+
+
+def test_plugin_cells_can_be_opened():
+    """A tester, 6 Dec 2026: Changes › In the plugin listed "WhiterunOrigin 129 placed" but the cell couldn't be opened
+    to its things: the ▸ stood 16px left of the panel (absolute, margin-left -16px, in a row with no position).
+    Measured in the page after: at x 3, and opening the cell lists what the plugin placed there."""
+    css = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'web', 'skyforge.css'),
+               encoding='utf-8').read()
+    rule = next(ln for ln in css.splitlines() if ln.startswith('.chg-r .chg-tw{'))
+    assert 'margin-left:-' not in rule and 'left:3px' in rule, rule
+    assert '.chg-r:has(> .chg-tw){position:relative}' in css.replace('.chg-r.chg-r2, ', '')

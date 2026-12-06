@@ -74,17 +74,23 @@ _BASES = {'gd': None, 'by': {}}
 
 
 def bases():
-    """{editor ID lower: record key} of the road and walkway pieces (once a load)."""
+    """{editor ID lower: record key} of the road and walkway pieces (once a load): the game's and any plugin's
+    (BlackMarsh_Data's BMD_RoadCwStraight01...), and the active plugin's new records not yet saved."""
     if _BASES['gd'] is not S.GD:
         by = {}
         for f, (_i, r) in S.GD.forms.items():
             if r.tag != 'STAT':
                 continue
             e = (S.GD.edid(f) or '').lower()
-            if e.startswith(('road', 'walkway')):
+            if 'road' in e or 'walkway' in e:
                 by[e] = S.GD.key(f)
         _BASES.update(gd=S.GD, by=by)
-    return _BASES['by']
+    out = dict(_BASES['by'])
+    for k, rec in (getattr(S.ED, 'records', None) or {}).items():
+        e = str((rec or {}).get('EDID') or '').lower()
+        if k.startswith('%+R') and ('road' in e or 'walkway' in e):
+            out[e] = k[1:]
+    return out
 
 
 def piece(name, suf=''):
@@ -101,6 +107,30 @@ def kit(suf):
     k['long'] = [x for x in k['long'] if x]
     k['chunks'] = [x for x in k['chunks'] if x]
     return k
+
+
+def custom_kit(prefix):
+    """A road set of a plugin's own, named as the game's with the game's 'Road' replaced by `prefix`
+    (BMD_RoadMud: BMD_RoadMudStraight01, BMD_RoadMudStraightLong01/02, BMD_RoadMudStraight01End,
+    BMD_RoadMudChunkS01...); its boardwalk the same plugin's <head>WalkwayFull03 (BMD_WalkwayFull03), else the game's.
+    The pieces are taken to have the game's pieces' shapes (copies of them, retextured)."""
+    by = bases()
+    p = prefix.lower()
+    get = lambda name: by.get(p + name.lower())
+    head = p[:p.rindex('road')] if 'road' in p else p
+    k = {'straight': get('Straight01'), 'long': [x for x in (get('StraightLong01'), get('StraightLong02')) if x],
+         'end': get('Straight01End'), 'walk': by.get(head + 'walkwayfull03') or piece('WalkwayFull03'),
+         'chunks': [x for x in (get('Chunk%s0%d' % (sz, n)) for sz, top in (('S', 4), ('M', 4)) for n in range(1, top + 1)) if x]}
+    if not k['straight']:
+        raise RoadError('There is no %sStraight01 in the load order: look is auto, stone, snow, reach, rift, or the '
+                        'start of a road set\'s editor IDs (BMD_RoadMud for BMD_RoadMudStraight01...).' % prefix)
+    return k
+
+
+def _edid(key):
+    if str(key).startswith('+R'):
+        return (S.ED.records.get('%' + key) or {}).get('EDID') or key
+    return S.GD.edid(S.GD.from_key(key))
 
 
 def _suffix_of(edid):
@@ -858,10 +888,12 @@ def plan(body):
                     votes[s] = votes.get(s, 0) + 1
         suf = max(votes, key=votes.get) if votes else ''
         look = next((k for k, v in LOOKS.items() if v == suf), 'stone')
-    if look not in LOOKS:
-        raise RoadError('look is auto, stone, snow, reach or rift.')
-    suf = LOOKS[look]
-    K = kit(suf)
+    suf = LOOKS.get(look, '')
+    K = kit(suf) if look in LOOKS else custom_kit(look)
+    for part, key in (body.get('kit') or {}).items():          # (pieces named one by one: record keys)
+        if part not in ('straight', 'long', 'end', 'walk', 'chunks'):
+            raise RoadError('kit parts are straight, long, end, walk and chunks (record keys).')
+        K[part] = list(key) if part in ('long', 'chunks') else key
     if kind == 'road' and not K['straight']:
         raise RoadError('The game\'s road pieces (RoadStraight01) aren\'t in the load order.')
     # 3. the pieces
@@ -1015,7 +1047,7 @@ def plan(body):
               'in_the_way': [_what(t) for t in in_way[:30]], 'in_the_way_count': len(in_way),
               'crosses_road_pieces': crossed, 'sides_showing': showing,
               'line': [[round(x), round(y)] for x, y in line[::8]] + [[round(line[-1][0]), round(line[-1][1])]],
-              'plan': [{'base': p['base'], 'edid': GD.edid(GD.from_key(p['base'])), 'kind': p['kind'],
+              'plan': [{'base': p['base'], 'edid': _edid(p['base']), 'kind': p['kind'],
                         'p': [round(v, 2) for v in p['p'][:3]] + [round(v, 4) for v in p['p'][3:]],
                         **({'over': round(p['over'], 1)} if 'over' in p else {})} for p in pieces]}
     unplaced = [p for p in pieces if not g.placeable(p['p'][0], p['p'][1])]

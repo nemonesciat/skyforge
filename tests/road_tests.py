@@ -156,3 +156,29 @@ def test_road_in_an_own_world_with_water():
             for q in st['q'] for l in q['layers']} | {server.GD.edid(server.GD.from_key(q['bkey'])).lower()
                                                      for st in server.ED.land.values() if st for q in st['q'] if q.get('bkey')}
     assert tex[0] in keys, keys
+
+
+def test_road_with_a_plugins_own_road_set():
+    """look names a road set of the plugin's own by its editor IDs' start (BlackMarsh_Data's BMD_RoadMud...): its
+    straight, long and end pieces are laid, new records not yet saved included; kit names pieces one by one; a look
+    with no such pieces is refused in words."""
+    import roadserve
+    server, g = _server()
+    w = server.new_world({'name': 'Kit Land', 'size': 4, 'height': 0, 'water': -200})['key']
+    made = {}
+    for name in ('RoadStraight01', 'RoadStraightLong01', 'RoadStraight01End'):
+        got = server.record_new({'from': roadserve.piece(name), 'set': {'EDID': 'TST_' + name.replace('Road', 'RoadMud')}})
+        made[name] = got.get('key') or got.get('id')
+    assert all(made.values()), made
+    r = roadserve.lay({'world': w, 'points': [[-6000, -6000], [6000, -6000]], 'follow': False, 'look': 'TST_RoadMud'})
+    bases = {server.ED.get(k)['base'] for k in r['keys']}
+    assert bases <= set(made.values()) and made['RoadStraight01End'] in bases, (bases, made)
+    assert r['look'] == 'TST_RoadMud'
+    try:
+        roadserve.lay({'world': w, 'points': [[-6000, 0], [6000, 0]], 'look': 'NoSuchRoad', 'preview': True})
+        raise AssertionError('a look with no pieces was laid')
+    except roadserve.RoadError as e:
+        assert 'NoSuchRoadStraight01' in str(e), e
+    k = roadserve.lay({'world': w, 'points': [[-6000, 2000], [6000, 2000]], 'follow': False, 'preview': True,
+                       'kit': {'straight': made['RoadStraight01'], 'long': []}})
+    assert {p['base'] for p in k['plan'] if p['kind'] == 'road'} == {made['RoadStraight01']}, k['plan']

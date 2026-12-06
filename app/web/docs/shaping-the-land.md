@@ -86,11 +86,12 @@ round you between the heights you give.
   deeper water is gone round. Things in the way that aren't plants (rocks, walls, houses) are named, not moved.
 - Roads work in Skyrim's own worlds and in worldspaces of your own. People walk them once the cells have a navmesh
   (NavMesh › Generate navmesh).
-- **Switchbacks**: a way steeper than **Steepest %** even when gone round zigzags up the hill: legs cutting across
-  it at that slope, joined by level turns ~640 round (the game turns its roads on level stone pads, RoadCurve90R01,
-  and lays them nearly flat), each leg cut into the hill and banked below. The legs are spaced so the hill between
-  one and the next stays no steeper than the game leaves bare ground where the slope allows; a hill too steep for
-  turns of that size is refused in words. Off: the road goes straight up, cut and filled to the slope.
+- **Switchbacks**: a way steeper than **Steepest %** even when gone round zigzags up the hill as it is: each leg
+  runs across the hillside where it rises at about that slope (as a road is set out on a real hill), turning back at
+  level turns ~640 round (the game turns its roads on level stone pads, RoadCurve90R01, and lays them nearly flat)
+  when it strays too far to one side; on gentle ground it heads straight on. Each leg is cut into the hill and banked
+  below. A hill too steep for that (the road would fall far under it) is refused in words. Off: the road goes
+  straight up, cut and filled to the slope.
 - **Rock on steep faces**: where a cut or bank comes out steeper than ~35 degrees and 160 or more high, the game's
   cliff rocks go on it as on its own road banks: the RockCliff pieces placed near (in their look: snow, pine forest,
   the Reach), else RockCliff03 and 06, upright, their face down the slope, sunk well into it, one row for each

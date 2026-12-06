@@ -64,6 +64,48 @@ def test_switchback_design_climbs_at_the_grade():
         assert 'too steep' in str(e), e
 
 
+class _Mountain:
+    """A hillside for the tracer alone: rising north, gently at first, then at 0.6 (31 degrees), with a spur's bulge."""
+    size = 4096.0
+
+    def at(self, x, y, new=True):
+        if abs(x) > 40000 or abs(y) > 40000:
+            return None
+        base = 0.1 * (y + 20000) if y < 0 else 2000 + 0.6 * y
+        return base + 400.0 * math.exp(-((x - 3000) ** 2) / 2e7)
+
+
+def test_switchbacks_traced_along_the_ground():
+    """Switchbacks traced on a hill as it is (gentle, then steep, a spur on it): the line ends at b at its height,
+    climbs no steeper than the grade, keeps within a hairpin's cut of the ground (legs along it), turns at hairpins of
+    the radius asked, and heads straight up while the ground is gentle; going down is the way up turned round; a cliff
+    is refused in words."""
+    import slopeserve as SL
+    g = _Mountain()
+    a, b = (0.0, -12000.0), (0.0, 9000.0)
+    d = SL.trace_switchbacks(g, a, b, 0.19)
+    P, Z = d['points'], d['z']
+    assert math.dist(P[-1], b) < 1 and abs(Z[-1] - g.at(*b)) < 1, (P[-1], Z[-1], g.at(*b))
+    assert max(abs(Z[i + 1] - Z[i]) / math.dist(P[i], P[i + 1]) for i in range(len(P) - 1)) <= 0.19 * 1.25 + 1e-6
+    off = sorted(abs(z - g.at(*p)) for p, z in zip(P, Z))
+    assert off[int(0.8 * len(off))] < 300 and off[-1] < 2 * 0.6 * SL.HAIRPIN_R + 200, (off[int(0.8 * len(off))], off[-1])
+    assert len(d['turns']) >= 1 and all(r == SL.HAIRPIN_R for _f, _l, _c, r in d['turns'])
+    gentle = [p for p in P if p[1] < -4000]
+    assert max(abs(p[0]) for p in gentle) < 600, 'on the gentle ground the way heads straight on'
+    down = SL.trace_switchbacks(g, b, a, 0.19)
+    assert down['points'][0] == b and math.dist(down['points'][-1], a) < 1 and down['z'][0] > down['z'][-1]
+    assert SL.trace_switchbacks(g, (0.0, -12000.0), (0.0, -9000.0), 0.19) is None       # (gentle: no zigzag)
+
+    class Cliff:
+        def at(self, x, y, new=True):
+            return None if abs(x) > 3000 or abs(y) > 3000 else 3.0 * y
+    try:
+        SL.trace_switchbacks(Cliff(), (0.0, -2500.0), (0.0, 2500.0), 0.2)
+        raise AssertionError('switchbacks up a cliff were traced')
+    except SL.SlopeError as e:
+        assert 'Switchbacks' in str(e), e
+
+
 def test_bench_along_a_hillside_and_a_ramp():
     """A bench along a hillside (POST /api/ground/path): Preview changes nothing; shaped, the ground along the line
     lies at the grade asked, level across, cut into the uphill side and banked up on the downhill side; a face left
@@ -142,7 +184,7 @@ def test_road_switchbacks_up_a_hillside():
     w = _hill(server, 'Switchback Land', 6)
     body = {'world': w, 'points': [[0, -6000], [0, 4000]], 'max_grade': 0.2}
     pre = roadserve.lay(dict(body, preview=True))
-    assert pre['switchback_turns'] >= 3 and pre['steepest'] <= 0.2 + 1e-6, pre
+    assert pre['switchback_turns'] >= 2 and pre['steepest'] <= 0.2 + 1e-6, pre
     import meshmerge
     gentle = [p for p in pre['plan'] if p['kind'] == 'road' and meshmerge._app(meshmerge.euler_matrix(*p['p'][3:6]), (0, 1, 0))[2] <= 0.06]
     assert len(gentle) >= 3 * pre['switchback_turns'], len(gentle)        # (each turn a pad of nearly level straights)

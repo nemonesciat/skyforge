@@ -970,7 +970,11 @@ def plan(body):
                 za, zb = g.at(*a), g.at(*b)
                 wl = sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(way, way[1:]))
                 if za is not None and zb is not None and abs(zb - za) > grade * wl * 1.02:
-                    d = slopeserve.switchback_design(za, zb, a, b, grade * 0.95, radius)
+                    # (legs along the hill as it is, at the grade; on ground too broken for that, the even zigzag)
+                    try:
+                        d = slopeserve.trace_switchbacks(g, a, b, grade * 0.95, radius)
+                    except slopeserve.SlopeError:
+                        d = slopeserve.switchback_design(za, zb, a, b, grade * 0.95, radius)
             parts.append(('zig', d) if d else ('way', way))
         line, length = [], 0.0
         for kind_, d in parts:

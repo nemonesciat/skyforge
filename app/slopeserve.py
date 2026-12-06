@@ -38,6 +38,7 @@ LEG_MOST = 20480.0          # (nor longer than this: five cells across the slope
 PATH_W = 972.0              # (a bench as wide as a road piece by default)
 GAP_MOST = 4096.0           # (switchback legs at most this far apart along the way up)
 TURN_STEP = 420.0           # (a landing's straights this far apart round it: ~45 degrees at HAIRPIN_R)
+BEHIND_MOST = 1600.0        # (traced switchbacks this far under the ground (a cut) and the hill is too steep)
 
 
 def bind(server):
@@ -155,6 +156,140 @@ def switchback_design(za, zb, a, b, grade, radius=HAIRPIN_R, room=None):
     zs[-1] = zb
     return {'points': [(x, y) for x, y, _t in pts], 'z': zs, 'turns': [(f, l, o, radius) for f, l, o in turns],
             'legs': m + 1, 'across': w, 'radius': radius, 'spacing': sp, 'leg_grade': gl}
+
+
+def trace_switchbacks(g, a, b, grade, radius=HAIRPIN_R, across=None, step=128.0, landing=LANDING, za=None):
+    """Switchbacks that follow the ground: from a, each leg runs across the hill where it rises at a little under
+    `grade` (a grade line, as a road is set out on a real hillside), the road climbing at `grade` but never above the
+    ground; a leg turns back at a hairpin of `radius` (toward the uphill side; level, or climbing `landing`: a
+    track's may) when it strays `across` to one side of the line a-b or the ground ends; on ground gentler than the
+    grade it heads straight for b. Downhill is
+    traced from b and turned round. za: the height to start from (a's ground by default). {'points', 'z',
+    'turns', 'legs', 'across'} as switchback_design, or None when the climb is gentle enough; refused in words when
+    it can't get up."""
+    zg = g.at(*a)
+    za, zb = (zg if za is None else za), g.at(*b)
+    if za is None or zb is None:
+        raise SlopeError('There is no ground at one end.')
+    D = math.dist(a, b)
+    if D < 1 or abs(zb - za) <= grade * D * 1.02:
+        return None
+    if zb < za:
+        d = trace_switchbacks(g, b, a, grade, radius, across, step, landing)
+        d['z'][-1] = za
+        d['points'].reverse()
+        d['z'].reverse()
+        n = len(d['points']) - 1
+        d['turns'] = [(n - l, n - f, c, r) for f, l, c, r in reversed(d['turns'])]
+        return d
+    across = across or max(2048.0, min(LEG_MOST / 2, D * 0.6))
+    u = ((b[0] - a[0]) / D, (b[1] - a[1]) / D)
+    v = (-u[1], u[0])
+    aim = grade * 0.8                                # (the ground along a leg: the road catches up with it)
+
+    def grad(x, y, e=128.0):
+        zx1, zx0, zy1, zy0 = g.at(x + e, y), g.at(x - e, y), g.at(x, y + e), g.at(x, y - e)
+        if None in (zx1, zx0, zy1, zy0):
+            return None
+        return (zx1 - zx0) / (2 * e), (zy1 - zy0) / (2 * e)
+    pts, zs, turns = [tuple(a)], [za], []
+    p, z = tuple(a), za
+    side = 1.0 if (b[0] - a[0]) * v[0] + (b[1] - a[1]) * v[1] >= 0 else 1.0
+    # (the first leg goes the side whose way across rises toward b)
+    G = grad(*p)
+    if G and math.hypot(*G) > grade:
+        s_ = math.hypot(*G)
+        U = (G[0] / s_, G[1] / s_)
+        phi = math.acos(min(1.0, aim / s_))
+        dl = (U[0] * math.cos(phi) - U[1] * math.sin(phi), U[0] * math.sin(phi) + U[1] * math.cos(phi))
+        side = 1.0 if dl[0] * v[0] + dl[1] * v[1] <= 0 else -1.0
+    leg_len, legs, total, limit = 0.0, 1, 0.0, max(40 * D, 400000.0)
+    def straight_on(p, z):
+        # (b in reach: straight on at no more than the grade, over ground that lies near that straight)
+        L = math.dist(p, b)
+        if abs(zb - z) > grade * L:
+            return False
+        m = max(1, int(L / step))
+        for i in range(1, m):
+            gz = g.at(p[0] + (b[0] - p[0]) * i / m, p[1] + (b[1] - p[1]) * i / m)
+            if gz is None or abs(gz - (z + (zb - z) * i / m)) > 160:
+                return False
+        return True
+    while True:
+        if math.dist(p, b) <= step * 1.5 or z >= zb - 1 or (len(pts) % 4 == 0 and straight_on(p, z)):
+            # (there, or high enough: straight on to b over the ground, no steeper than the grade)
+            if math.dist(p, b) > 1:
+                m = max(1, int(math.ceil(math.dist(p, b) / step)))
+                z0, left = z, math.dist(p, b)
+                for i in range(1, m + 1):
+                    q = (p[0] + (b[0] - p[0]) * i / m, p[1] + (b[1] - p[1]) * i / m)
+                    # (evenly to b's height if the grade allows; else as near as it does)
+                    z = z0 + max(-grade * left, min(grade * left, zb - z0)) * i / m
+                    pts.append(q)
+                    zs.append(z)
+            break
+        if total > limit:
+            raise SlopeError('Switchbacks from %.0f, %.0f could not get up to %.0f, %.0f at a grade of %.2f: the hill '
+                             'is too steep or too broken. Give a higher max_grade, or points nearer each other.'
+                             % (a[0], a[1], b[0], b[1], grade))
+        G = grad(*p)
+        sl = math.hypot(*G) if G else 0.0
+        tb = ((b[0] - p[0]) / math.dist(p, b), (b[1] - p[1]) / math.dist(p, b))
+        if G is None or sl <= grade:
+            d = tb                                   # (gentle here: on toward b)
+        else:
+            U = (G[0] / sl, G[1] / sl)
+            # (under the ground (after a level hairpin): flatter across the hill, so the road catches up with it;
+            # so far under that it never will, the hill is too steep for switchbacks at this grade)
+            behind = (g.at(*p) or z) - z
+            if behind > BEHIND_MOST:
+                raise SlopeError('Switchbacks from %.0f, %.0f fall %.0f under the ground at %.0f, %.0f: the hill is too '
+                                 'steep for them at a grade of %.2f. Give a higher max_grade, or another way up.'
+                                 % (a[0], a[1], behind, p[0], p[1], grade))
+            phi = math.acos(min(1.0, aim * max(0.25, 1 - behind / 400.0) / sl)) * side
+            d = (U[0] * math.cos(phi) - U[1] * math.sin(phi), U[0] * math.sin(phi) + U[1] * math.cos(phi))
+            lat = (p[0] - a[0]) * v[0] + (p[1] - a[1]) * v[1]
+            going = d[0] * v[0] + d[1] * v[1]
+            q = (p[0] + d[0] * step, p[1] + d[1] * step)
+            if leg_len > 2 * radius and (abs(lat) > across and lat * going > 0 or g.at(*q) is None):
+                # (the hairpin: level, round toward the uphill side, onto the other way across)
+                d2 = (U[0] * math.cos(-phi) - U[1] * math.sin(-phi), U[0] * math.sin(-phi) + U[1] * math.cos(-phi))
+                h = (pts[-1][0] - pts[-2][0], pts[-1][1] - pts[-2][1]) if len(pts) > 1 else d
+                hn = math.hypot(*h) or 1.0
+                h = (h[0] / hn, h[1] / hn)
+                turn = math.atan2(h[0] * d2[1] - h[1] * d2[0], h[0] * d2[0] + h[1] * d2[1])
+                if abs(turn) < math.radians(60):
+                    turn = math.copysign(math.pi, turn)
+                perp = (-h[1], h[0]) if turn > 0 else (h[1], -h[0])
+                c = (p[0] + perp[0] * radius, p[1] + perp[1] * radius)
+                first = len(pts) - 1
+                m = max(3, int(math.ceil(abs(turn) * radius / step)))
+                a0 = math.atan2(p[1] - c[1], p[0] - c[0])
+                for i in range(1, m + 1):
+                    ang = a0 + turn * i / m
+                    q = (c[0] + radius * math.cos(ang), c[1] + radius * math.sin(ang))
+                    gz = g.at(*q)
+                    if landing and gz is not None:
+                        z = max(z - landing * abs(turn) * radius / m, min(z + landing * abs(turn) * radius / m, gz))
+                    pts.append(q)
+                    zs.append(z)
+                turns.append((first, len(pts) - 1, c, radius))
+                total += abs(turn) * radius
+                p = pts[-1]
+                side, leg_len, legs = -side, 0.0, legs + 1
+                continue
+        q = (p[0] + d[0] * step, p[1] + d[1] * step)
+        gz = g.at(*q)
+        if gz is None:
+            raise SlopeError('Switchbacks from %.0f, %.0f ran off the ground at %.0f, %.0f.' % (a[0], a[1], q[0], q[1]))
+        z = max(z - grade * step, min(z + grade * step, gz))
+        pts.append(q)
+        zs.append(z)
+        p = q
+        leg_len += step
+        total += step
+    pts[-1] = tuple(b)
+    return {'points': pts, 'z': zs, 'turns': turns, 'legs': legs, 'across': across, 'radius': radius}
 
 
 def resample_design(d):

@@ -433,6 +433,62 @@ def test_agent_retexture_reaches_effects():
     assert not err, got
 
 
+def test_vary_makes_a_family_of_one_mesh():
+    """Vary (the owner, 6 Dec 2026: "randomly transform plants and trees to make them vary organically"): a seed bends,
+    twists, waves and lumps a game tree; the same seed gives the same bytes, another seed another shape; only the
+    shapes' corners, normals, tangents, bounding spheres and the bounds box change (every other block byte for byte);
+    the tree's foot holds still (its collision still fits); normals stay unit; every shape reads back. Nothing asked
+    for, a bad amount and an unknown one are refused, and import_model / vary_model make the variants."""
+    import math
+    import struct
+    import agenttools
+    import nif
+    import vary
+    server, g, out, call, sid = _agent_setup()
+    mesh = r'meshes\landscape\trees\reachtree01.nif'
+    data = g.read_file(mesh)
+    amt = dict(bend=0.25, twist=60, wave=0.08, noise=0.03)
+    a1, info = vary.vary(data, 1, **amt)
+    assert vary.vary(data, 1, **amt)[0] == a1
+    a2, _ = vary.vary(data, 2, **amt)
+    assert len(a1) == len(data) == len(a2) and a1 != data and a2 != a1
+    assert 'collision' in info and info['moved'] > 20
+    n0, n1 = nif.Nif(data), nif.Nif(a1)
+    assert n0.types == n1.types
+    for k, t in enumerate(n0.types):
+        if t not in vary.SHAPES and t != 'BSBound':
+            assert n0.data[n0.offsets[k]:n0.offsets[k] + n0.sizes[k]] == n1.data[n1.offsets[k]:n1.offsets[k] + n1.sizes[k]], t
+    p0, p1 = nif.mesh_from_nif(data), nif.mesh_from_nif(a1)
+    assert len(p0) == len(p1) and all(len(x['p']) == len(y['p']) for x, y in zip(p0, p1))
+    allp = [(s['p'][j:j + 3], q['p'][j:j + 3]) for s, q in zip(p0, p1) for j in range(0, len(s['p']), 3)]
+    z0 = min(a[2] for a, _b in allp)
+    z1 = max(a[2] for a, _b in allp)
+    low = [math.dist(a, b) for a, b in allp if a[2] < z0 + 0.2 * (z1 - z0)]
+    assert low and max(low) < 1e-3, max(low)                 # (the foot, and so the trunk's solid, unmoved)
+    assert max(math.dist(a, b) for a, b in allp) > 50
+    for k, t in enumerate(n1.types):
+        if t in vary.SHAPES:
+            sph, desc, nv, start = vary._layout(a1, n1, k)
+            if desc >> 44 & nif.VF_NORMAL and nv:
+                o = ((desc >> 16) & 0xF) * 4
+                for j in range(0, nv, 37):
+                    v = [x / 127.5 - 1 for x in a1[start + j * (desc & 0xF) * 4 + o:][:3]]
+                    assert abs(math.sqrt(sum(x * x for x in v)) - 1) < 0.03, v
+    for bad, why in ((dict(), 'at least one'), (dict(bend=5), 'bend'), (dict(wobble=1), 'wobble')):
+        try:
+            agenttools.vary_mesh(data, dict(bad, seed=1))
+            assert False, bad
+        except ValueError as e:
+            assert why in str(e), (bad, e)
+    err, got = call('import_model', game_model=r'meshes\landscape\plants\swordfern01.nif', name='FernVaried',
+                    vary={'seed': 4, 'bend': 0.3, 'twist': 90, 'taper': 0.4})
+    assert not err and got['varied']['seed'] == 4, got
+    err, got = call('vary_model', game_model=r'meshes\landscape\plants\swordfern01.nif', count=3, seed=10,
+                    name='SwampFern', bend=0.3, wave=0.1)
+    assert not err and [m['model'] for m in got['models']][-1].endswith('SwampFern03.nif'), got
+    assert [m['varied']['seed'] for m in got['models']] == [10, 11, 12]
+
+
 def test_agent_stretch_makes_reeds_taller():
     """For Black Marsh's reeds (6 Dec 2026): import_model stretch scales a game mesh: [1, 1, 1.6] makes the beach grass
     1.6 times as tall and no wider (every vertex, the bounding sphere), every byte but the positions kept; a mesh with

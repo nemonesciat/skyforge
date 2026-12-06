@@ -115,7 +115,7 @@ Everything else is the same as for any agent: it works in your unsaved edits, an
 - **Dialogue and voices**: a character's own lines and greetings; voices from Windows' own voice, or from a
   recording it made with a speech tool of its own.
 - **Your own assets**: a .nif model, a .png or .dds texture, a game mesh copied with pictures of its own (any of its
-  textures, normal maps too; one can glow where a glow map is bright, like the game's glowing mushrooms; one can be made bigger, or taller and no wider, as reeds from the beach grass), sounds.
+  textures, normal maps too; one can glow where a glow map is bright, like the game's glowing mushrooms; one can be made bigger, or taller and no wider, as reeds from the beach grass; and varied: vary_model makes a family of a plant, tree or rock, each bent, twisted, swayed and lumped its own way from a seed, so a forest isn't one tree copied), sounds.
   The agent can take any game texture out as a .png (kept in Skyforge's `pictures\textures` folder) to repaint.
 - **Everything else in the window**: the agent can list every route Skyforge's window uses (ground, land shapes,
   water flow, companions, merchants, scenes, changes over time…) with what each takes, and call it.

@@ -33,6 +33,7 @@ MIN_GAP = 200.0             # (plans never nearer than this)
 NEAR = 0.7                  # (centres never nearer than this share of the measured spacing)
 FRONT = 100.0               # (you arrive this far in front of a door)
 WATER_CLEAR = 40.0
+MAX_DRAWN = 40              # (buildings along drawn streets at most)
 STREET_SKIP = re.compile(r'water|cliff|lever|sawmill|lumbermill|resource|gravestone|tent|bedroll|dock|mooring|'
                          r'banner|civilwar|confiscated|ingot|fx|lod|marker|soldier|pickaxe|shovel|axe|road', re.I)
 FENCE = re.compile(r'fence', re.I)
@@ -275,6 +276,8 @@ class Town:
         self.report = {}
         self.why = {}
         self._feet = {}
+        self._fractions = {}
+        self._road_boxes = None
 
     # ----- streets -----
 
@@ -304,6 +307,10 @@ class Town:
 
     def lay_streets(self, n):
         sp = self.F['spacing'] * DENSITY.get(self.o.get('density', 'normal'), 1.0)
+        if self.o.get('streets'):
+            self.roads = self.drawn_streets(self.o['streets'])
+            self.spacing = sp
+            return
         per_side = max(1, int(math.ceil(n / 2.0)))
         length = max(2048.0, per_side * sp * 0.85 + sp * 0.8)
         hw = self.F['width'] / 2.0
@@ -319,16 +326,107 @@ class Town:
             self.roads.append(self._road(px, py, b, length * 0.5, hw * 0.85, self.rng.uniform(40, 160)))
         self.spacing = sp
 
+    # ----- streets drawn by hand -----
+
+    def road_share(self, x, y):
+        """How much (x, y) is one of the game's roads (0..1): on a road mesh (Skyrim's roads are pieces under
+        landscape\\roads\\ laid over the ground: Tamriel has hardly any road texture), else one of the road or path
+        textures."""
+        if self._road_boxes is None:
+            self._road_boxes = {}
+            for c in self.area['cells'].values():
+                for t in c.get('things') or []:
+                    if not t.get('road') or t.get('state') == 'removed' or not t.get('base'):
+                        continue
+                    ob = self.obnd_of(t['base'])
+                    if not ob:
+                        continue
+                    b = Box(ob, t['p'][0], t['p'][1], t['p'][5], t.get('s') or 1.0, pad=-16.0)
+                    for gx, gy in {(int(cx // 1024), int(cy // 1024)) for cx, cy in b.corners() + [(b.x, b.y)]}:
+                        self._road_boxes.setdefault((gx, gy), []).append(b)
+        for b in self._road_boxes.get((int(x // 1024), int(y // 1024)), ()):
+            if b.inside(x, y):
+                return 1.0
+        keys = self.area.get('road_keys') or ()
+        if not keys:
+            return 0.0
+        cx, cy = int(x // 4096), int(y // 4096)
+        c = self.area['cells'].get((cx, cy))
+        if not c:
+            return 0.0
+        lx, ly = x - cx * 4096.0, y - cy * 4096.0
+        q = (1 if lx >= 2048 else 0) + (2 if ly >= 2048 else 0)
+        k = min(16, max(0, int(round((lx - (q & 1) * 2048) / 128.0))))
+        r = min(16, max(0, int(round((ly - (q >> 1) * 2048) / 128.0))))
+        cache = self._fractions
+        fr = cache.get((cx, cy, q))
+        if fr is None:
+            fr = cache[(cx, cy, q)] = landgen.quarter_fractions(c['land']['q'][q])
+        return min(1.0, sum(v[r * 17 + k] for key, v in fr.items() if key in keys))
+
+    def drawn_streets(self, lines):
+        """The streets as drawn: each line a Road. A line drawn along one of the game's own roads (most of its points
+        within REACH of road texture) is laid onto that road's middle and keeps it as it is: nothing painted, its
+        width as measured."""
+        REACH, STEP = 768.0, 64.0
+        out = []
+        for line in lines:
+            pts = [(float(p[0]), float(p[1])) for p in line]
+            pts = [p for i, p in enumerate(pts) if i == 0 or math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 16]
+            if len(pts) < 2:
+                continue
+            raw = Road(pts, 1.0)
+            n = max(2, int(raw.length // 256) + 1)
+            mids, widths, on = [], [], 0
+            for i in range(n + 1):
+                px, py, tx, ty = raw.at(raw.length * i / n)
+                nx, ny = -ty, tx
+                hits = [o for o in [STEP * k for k in range(-int(REACH // STEP), int(REACH // STEP) + 1)]
+                        if self.road_share(px + nx * o, py + ny * o) > 0.5]
+                if hits:
+                    # (the run of road texture nearest the line: its middle and width)
+                    near = min(hits, key=abs)
+                    run = [near]
+                    for d in (STEP, -STEP):
+                        o = near + d
+                        while o in hits:
+                            run.append(o)
+                            o += d
+                    mid = (min(run) + max(run)) / 2.0
+                    mids.append((px + nx * mid, py + ny * mid))
+                    widths.append(max(run) - min(run) + STEP)
+                    on += 1
+                else:
+                    mids.append((px, py))
+            if on >= 0.6 * (n + 1):
+                # (smoothed over three points: texture edges are ragged)
+                sm = [mids[0]] + [((mids[i - 1][0] + mids[i][0] + mids[i + 1][0]) / 3, (mids[i - 1][1] + mids[i][1] + mids[i + 1][1]) / 3)
+                                  for i in range(1, len(mids) - 1)] + [mids[-1]]
+                road = Road(sm[::2] + ([sm[-1]] if len(sm) % 2 == 0 else []), min(320.0, max(96.0, _med(widths, 256.0) / 2.0)))
+                road.game = True
+            else:
+                road = Road(pts, self.F['width'] / 2.0)
+                road.game = False
+            out.append(road)
+        if not out:
+            raise ValueError('Draw the street with at least two points.')
+        return out
+
     def plots(self):
         """Candidate plots along the streets: (road index, s, side), nearest the middle first."""
         out = []
+        sides = {'left': (1,), 'right': (-1,)}.get(self.o.get('sides'), (1, -1))
+        drawn = bool(self.o.get('streets'))
         for ri, road in enumerate(self.roads):
             step = self.spacing * 0.3
-            s = step * 0.6 if ri == 0 else road.hw * 2 + self.spacing * 0.5
+            s = step * 0.6 if ri == 0 or drawn else road.hw * 2 + self.spacing * 0.5
             while s < road.length - step * 0.4:
-                for side in (1, -1):
-                    if ri > 0 and s < self.roads[0].hw * 3:
+                for side in sides:
+                    if ri > 0 and not drawn and s < self.roads[0].hw * 3:
                         continue
+                    if drawn and any(other.dist(*road.at(s)[:2]) < other.hw + self.spacing * 0.4
+                                     for oi, other in enumerate(self.roads) if oi != ri):
+                        continue        # (where two drawn streets meet: the crossing stays open)
                     px, py, _tx, _ty = road.at(s)
                     out.append((math.hypot(px - self.cx, py - self.cy) + self.rng.uniform(0, 300), ri, s, side))
                 s += step * self.rng.uniform(0.85, 1.15)
@@ -473,16 +571,52 @@ class Town:
         plots = self.plots()
         self.settled, self.feathered = set(), {}
         used = set()
-        for role, key in want:
-            for pi, (ri, s, side) in enumerate(plots):
-                if pi in used:
+        # (edits made in the preview, by the building's number: taken out (its plot stays empty), put on the given
+        # side of its street (1 = the street's left), another model. Each building's jitter comes from its own number, so an edit to one
+        # leaves the rest where they were as far as their plots allow)
+        E = self.o.get('edits') or {}
+        drop = {int(i) for i in E.get('drop') or ()}
+        want_side, near = {}, {}
+        for i, v in (E.get('side') or {}).items():
+            # (a side, or {side, at}: the other side of the street near where it stood)
+            sv = v.get('side', 1) if isinstance(v, dict) else v
+            want_side[int(i)] = 1 if sv > 0 else -1
+            if isinstance(v, dict) and v.get('at'):
+                near[int(i)] = (float(v['at'][0]), float(v['at'][1]))
+        other = {int(i): int(v) for i, v in (E.get('other') or {}).items()}
+        seed = int(self.o.get('seed', 0))
+        houses = [k for v in by.values() for k in v]
+        for bi, (role, key) in enumerate(want):
+            if bi in other and houses:
+                same = [k for k in by.get(role, houses)] or houses
+                key = same[(same.index(key) + other[bi]) % len(same)] if key in same else same[other[bi] % len(same)]
+            order = list(range(len(plots)))
+            if bi in near:
+                nx_, ny_ = near[bi]
+                order.sort(key=lambda pi: math.hypot(self.roads[plots[pi][0]].at(plots[pi][1])[0] - nx_,
+                                                     self.roads[plots[pi][0]].at(plots[pi][1])[1] - ny_))
+            # (on the side asked when one fits there, else where it would have stood)
+            def _near(pi):
+                if bi not in near:
+                    return True
+                px, py = self.roads[plots[pi][0]].at(plots[pi][1])[:2]
+                return math.hypot(px - near[bi][0], py - near[bi][1]) < 2 * self.spacing
+            tries = [o for o in order if plots[o][2] == want_side[bi] and _near(o)] + order if bi in want_side else order
+            placed = False
+            for pi in tries:
+                ri, s, side = plots[pi]
+                if pi in used or placed:
                     continue
+                self.rng = random.Random(seed * 7919 + 1000 * (bi + 1) + pi)
                 x, y, rz, door, front = self.pose(key, ri, s, side)
                 got = self.fits(key, x, y, rz, front)
                 if not got:
                     continue
                 b, zg = got
                 used.add(pi)
+                placed = True
+                if bi in drop:
+                    break
                 m = self.L['models'][key]
                 z = zg + m['front_dz']
                 self.boxes.append(b)
@@ -493,8 +627,9 @@ class Town:
                                        'door': {'base': max(m['doors'], key=m['doors'].get), 'p': [round(door[0], 2), round(door[1], 2), round(z + dz, 2), 0.0, 0.0, round((rz + drot) % (2 * math.pi), 5)]},
                                        'front': [round(front[0], 1), round(front[1], 1), round(zg, 1)],
                                        'interiors': m['interiors'], 'edid': m['edid'], 'road': ri, 's': s, 'side': side,
-                                       'yards': len(m['yards'])})
+                                       'yards': len(m['yards']), 'n': bi})
                 break
+        self.rng = random.Random(seed * 7919 + 13)
         self.ease()
         self.report['asked'] = n
 
@@ -695,6 +830,8 @@ class Town:
             px, py = G.xy(n)
             v = 0.0
             for road in self.roads:
+                if getattr(road, 'game', False):
+                    continue            # (one of the game's own roads: kept as it is)
                 d = road.dist(px, py)
                 v = max(v, 1.0 - landgen.smooth((d - road.hw + 96) / 192.0))
             for p in paths:
@@ -770,6 +907,10 @@ def plan(learnt, area, opts, obnd_of, shape_of, have, type_of, edid_of, plan_of=
     T = Town(learnt, area, opts, obnd_of, shape_of, have, type_of, edid_of, plan_of)
     n = SIZES.get(opts.get('size', 'village'), 6)
     T.lay_streets(n)
+    if opts.get('streets'):
+        # (drawn streets: as many buildings as fit along them, both sides or the side asked)
+        per = 2 if opts.get('sides') in (None, 'both') else 1
+        n = min(MAX_DRAWN, max(1, int(sum(r.length for r in T.roads) / T.spacing * per + 0.5)))
     T.place_buildings(n)
     if not T.buildings:
         raise ValueError('No room for a town here: the ground is too steep or taken. Try a flatter spot.' +
@@ -805,7 +946,8 @@ def plan(learnt, area, opts, obnd_of, shape_of, have, type_of, edid_of, plan_of=
                street=sum(1 for i in T.items if i['what'] == 'street'), walls=walls, removed=len(remove),
                moved=len(moves), dropped=len(bad), floated_first=first['floating'], buried_first=first['buried'], refused=T.why, roads=[round(r.length) for r in T.roads], spacing=round(T.spacing),
                setback=round(T.F['setback']), width=round(T.F['width']), like=T.F['towns'][:6], **chk)
-    return {'buildings': T.buildings, 'items': T.items, 'roads': [{'pts': [[round(x), round(y)] for x, y in r.pts], 'hw': r.hw} for r in T.roads],
+    return {'buildings': T.buildings, 'items': T.items, 'roads': [{'pts': [[round(x), round(y)] for x, y in r.pts], 'hw': r.hw,
+                                                                   'game': getattr(r, 'game', False)} for r in T.roads],
             'cells': cells, 'remove': remove, 'moves': moves, 'report': rep, 'road_tex': T.F['road_tex']}
 
 

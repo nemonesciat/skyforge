@@ -133,6 +133,7 @@ def area_view(q):
     W, H = (x1 - x0 + 1) * n + 1, (y1 - y0 + 1) * n + 1
     hs = [None] * (W * H)
     have, things, waters = [], 0, []
+    roads, built = [], []           # (the game's road pieces and buildings, for maps that draw on the land: New town)
     for c in got:
         if not c.get('land') or not c.get('cell'):
             continue
@@ -140,6 +141,14 @@ def area_view(q):
         if c.get('water') is not None:
             waters.append(c['water'])
         things += sum(1 for t in c.get('things') or [] if t.get('state') != 'removed')
+        for t in c.get('things') or []:
+            if t.get('state') == 'removed' or t.get('marker'):
+                continue
+            m = landlearn._norm(t.get('model'))
+            if m.startswith('landscape\\roads\\'):
+                roads.append([round(t['p'][0]), round(t['p'][1])])
+            elif m.startswith('architecture\\') and t.get('type') == 'STAT':
+                built.append([round(t['p'][0]), round(t['p'][1])])
         h = c['land']['h']
         for r in range(0, 33, 4):
             for k in range(0, 33, 4):
@@ -148,7 +157,7 @@ def area_view(q):
     known = [v for v in hs if v is not None]
     return {'w': W, 'h': H, 'heights': hs, 'cells': have, 'things': things, 'water': min(waters) if waters else None,
             'mean': round(sum(known) / len(known), 1) if known else 0.0, 'own': world.startswith('+C'),
-            'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1}
+            'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'roads': roads, 'built': built[:4000]}
 
 
 def _area(world, rect, like):

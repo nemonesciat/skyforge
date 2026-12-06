@@ -1182,6 +1182,10 @@ table.ver td.win{font-weight:600}
 .dun-bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
 .dun-st{margin-top:6px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:16px}
 .dun-row .furn-seg{flex:1;min-width:0}
+.tw-pop{position:absolute;z-index:2;display:flex;flex-direction:column;gap:2px;padding:6px;min-width:190px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+.tw-pop[hidden]{display:none}
+.tw-pop b{font-size:12px;padding:2px 4px 4px;color:var(--muted);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tw-pop button{text-align:left}
 .dun-row .furn-seg button{flex:1 0 auto;min-width:0;padding:4px 4px}   /* (sized to their words: "Medium" was cut at 46px) */
 
 /* Unsaved work on the start card (app.js unsavedWorkHtml): one row a kept copy, its buttons on the right */

@@ -278,9 +278,20 @@ class Ground:
         self.default = default
         self._h, self._c = {}, {}
 
+    # (cells kept read at once: a world of ~100 x 120 cells held every cell's heights and colours, gigabytes; the
+    # tiles are made a square at a time (Job.make), so only the cells round the last ones are wanted again)
+    KEEP_H, KEEP_C = 3072, 512
+
+    @staticmethod
+    def _trim(d, most):
+        if len(d) > most:
+            for k in list(d)[:len(d) - most // 2]:
+                del d[k]
+
     def cell_heights(self, cx, cy):
         k = (cx, cy)
         if k not in self._h:
+            self._trim(self._h, self.KEEP_H)
             self._h[k] = self._heights(cx, cy)
         return self._h[k]
 
@@ -299,6 +310,7 @@ class Ground:
     def cell_colours(self, cx, cy):
         k = (cx, cy)
         if k not in self._c:
+            self._trim(self._c, self.KEEP_C)
             self._c[k] = self._colours(cx, cy)
         return self._c[k]
 
@@ -634,19 +646,49 @@ class Job:
             out[lv] = sorted({tile_of(cx, cy, self.sw, lv) for cx, cy in cells})
         return out
 
-    def make(self, cells, with_settings=True):
+    def make(self, cells, with_settings=True, emit=None):
+        """{path: bytes} of every tile over the cells (and the lodsettings); with emit(path, bytes) each file goes there
+        as it's made instead (nothing kept: a big world's tiles are hundreds of MB). Tiles are made a top-level square
+        at a time, children before parents, and a child's pictures are let go once its parent has them."""
         tiles = self.tiles_for(cells)
+        want = {lv: set(v) for lv, v in tiles.items()}
         total = sum(len(v) for v in tiles.values())
-        files, done = {}, 0
-        for lv in sorted(tiles):
-            for tx, ty in tiles[lv]:
-                self.progress(done, total, 'level %d tile %d, %d' % (lv, tx, ty))
-                files.update(self.tile(lv, tx, ty))
-                done += 1
+        files = {}
+        put = emit or files.__setitem__
+        done = [0]
+        lo, hi = min(self.levels), max(self.levels)
+
+        def visit(lv, tx, ty):
+            kids = []
+            if lv > lo:
+                h = lv // 2
+                for q in range(4):
+                    kx, ky = tx + (q & 1) * h, ty + (q >> 1) * h
+                    if (kx, ky) in want[h] or self._touches(h, kx, ky, self._either()):
+                        visit(h, kx, ky)
+                        kids.append((h, kx, ky))
+            if (tx, ty) in want[lv]:
+                self.progress(done[0], total, 'level %d tile %d, %d' % (lv, tx, ty))
+                for path, data in self.tile(lv, tx, ty).items():
+                    put(path, data)
+                done[0] += 1
+            elif lv < hi:
+                self.images(lv, tx, ty)
+            for k in kids:
+                self._img.pop(k, None)
+        for tx, ty in tiles[hi]:
+            visit(hi, tx, ty)
+            self._img.pop((hi, tx, ty), None)
         if with_settings:
-            files[settings_path(self.edid)] = settings(self.sw, self.stride, self.levels)
+            put(settings_path(self.edid), settings(self.sw, self.stride, self.levels))
         self.progress(total, total, 'done')
         return files
+
+    def paths(self, cells, with_settings=True):
+        """The paths make() writes, before it runs."""
+        out = [p for lv, ts in self.tiles_for(cells).items() for tx, ty in ts
+               for p in (mesh_path(self.edid, lv, tx, ty), tex_path(self.edid, lv, tx, ty), tex_path(self.edid, lv, tx, ty, True))]
+        return out + ([settings_path(self.edid)] if with_settings else [])
 
     def tile(self, level, tx, ty):
         mesh = land_mesh(self.g, level, tx, ty)

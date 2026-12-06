@@ -132,7 +132,8 @@ function wpDraw(){
       `<div class="cs-sub">Defaults</div><div class="kv cp-kv">` + wpNum('land_height', 'Land height', 'Where a cell without ground of its own stands') +
       wpNum('water_height', 'Water height', 'The water height of cells that don\'t set their own') + '</div>';
   } else {
-    b.innerHTML = WP_MAP.map(([title, rows]) => `<div class="cs-sub">${esc(title)}</div><div class="kv cp-kv">` +
+    b.innerHTML = `<div class="cp-flags"><button data-a="mapfit" title="The world map's area and camera worked out from this world's own land (Tamriel's proportions), Small world off: a world of your own only">${icon('map')} Fit to the land</button></div>` +
+      WP_MAP.map(([title, rows]) => `<div class="cs-sub">${esc(title)}</div><div class="kv cp-kv">` +
       rows.map(([k, label, tip]) => wpNum(k, label, tip)).join('') + '</div>').join('') +
       `<div class="cs-sub">HD LOD textures</div><div class="kv cp-kv">` +
       [['lod_diffuse', 'Diffuse'], ['lod_normal', 'Normal'], ['env_map', 'Water environment map']].map(([k, label]) =>
@@ -196,6 +197,8 @@ function wpWire(b){
   };
   for (const x of b.querySelectorAll('[data-clear]')) x.onclick = () => wpSet({[x.dataset.clear]: null}, 'No ' + x.closest('.cp-f').previousElementSibling.textContent.toLowerCase()).catch(() => {});
   for (const a of b.querySelectorAll('a.fl[data-world]')) a.onclick = () => worldProps(a.dataset.world);
+  const fit = b.querySelector('[data-a="mapfit"]');
+  if (fit) fit.onclick = () => mapFit(WP.key).catch(() => {});
 }
 
 {

@@ -157,7 +157,19 @@ def area_view(q):
     known = [v for v in hs if v is not None]
     return {'w': W, 'h': H, 'heights': hs, 'cells': have, 'things': things, 'water': min(waters) if waters else None,
             'mean': round(sum(known) / len(known), 1) if known else 0.0, 'own': world.startswith('+C'),
-            'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'roads': roads, 'built': built[:4000]}
+            'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'roads': roads, 'built': built[:4000], 'parent': _parent_name(world)}
+
+
+def _parent_name(world):
+    """The world whose ground this one shows (a walled city's: Whiterun's is Tamriel), by name, or None."""
+    if world.startswith('+C'):
+        return None
+    try:
+        w = S.GD.from_key(world)
+        p = S.GD.parent_world(w, 1)
+        return (S.GD.name(p) or S.GD.edid(p)) if p is not None else None
+    except (KeyError, ValueError):
+        return None
 
 
 def _area(world, rect, like):
@@ -348,16 +360,26 @@ def make(body):
         for m in got['moves']:
             changes[m['key']] = dict(S._ref_state(m['key']), p=m['p'])
         # (a river or lake above the sea: the cells it crosses get its water height, as the game's highland rivers)
+        wfid = None if world.startswith('+C') else S.GD.from_key(world)
         for xy, lv in (got.get('water') or {}).items():
             ck = area['cells'][xy]['cell']
             if '|' in str(ck):
                 continue
-            ci = dict(S.ED.cellinfo.get('@' + ck) or {})
-            props = dict(ci.get('props') or {})
-            props['water'] = lv
-            props['has_water'] = True
-            ci['props'] = props
-            changes['@' + ck] = ci
+            keys = [ck]
+            # (a walled city's cell that shows its parent's ground (Whiterun's outside its walls shows Tamriel's): Save
+            # changes the parent's ground there too, so the parent's cell gets the water as well, or Tamriel would
+            # show the river as a dry trench)
+            if wfid is not None and S.GD.from_key(ck) not in S.GD.land:
+                pc = S.GD.land_cell(wfid, xy[0], xy[1])
+                if pc is not None and S.GD.key(pc) != ck:
+                    keys.append(S.GD.key(pc))
+            for k in keys:
+                ci = dict(changes.get('@' + k) or S.ED.cellinfo.get('@' + k) or {})
+                props = dict(ci.get('props') or {})
+                props['water'] = lv
+                props['has_water'] = True
+                ci['props'] = props
+                changes['@' + k] = ci
         if got.get('water'):
             got['report']['water_cells'] = len(got['water'])
         made = _new_things(world, got['items'])

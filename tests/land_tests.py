@@ -588,7 +588,53 @@ def test_highland_water_sits_where_drawn():
         assert water and rep.get('water_cells') == len(water), (rep.get('water_cells'), len(water))
         for k, v in water.items():
             assert v['props']['has_water'] and v['props']['water'] > lo - 200, v['props']
+        # (drawn before Save: the Render Window's cells carry the new water; testers, 6 Dec 2026: "no water")
+        wet = {k[1:] for k in water}
+        xys = [(x, y) for x in range(2, 7) for y in range(-6, -1)]
+        shown = {c['cell']: c['water'] for c in server.world_cells(tam, xys, things=False) if c['cell'] in wet}
+        assert shown and all(shown[k] == round(water['@' + k]['props']['water'], 2) for k in shown), shown
         server.undo_redo('undo')
         assert not any((v.get('props') or {}).get('water') is not None for v in server.ED.cellinfo.values())
         print('    lake and river by Whiterun: lowest ground %.0f -> %.0f, %d cells given their own water'
               % (lo, min(after.h), len(water)))
+
+
+def test_city_world_water_goes_to_its_parent_too():
+    """A tester shaped a lake and river from Whiterun's own worldspace (outside its walls it borrows Tamriel's ground)
+    and saw nothing in the game. Save already copies such ground to Tamriel's cell; the water now goes to Tamriel's
+    cell as well (else a dry trench), and the Land card's area says which world shows there."""
+    import landserve
+    with _Home() as H:
+        server = H.server
+        g = server.GD
+        wr = next(w for w in g.worlds() if g.edid(w) == 'WhiterunWorld')
+        wk = g.key(wr)
+        tam = g.parent_world(wr, 1)
+        assert tam is not None
+        borrowed = [(x, y) for (x, y), c in g.grid(wr).items() if c not in g.land and g.land_cell(wr, x, y) is not None]
+        assert borrowed, 'Whiterun borrows Tamriel ground'
+        x, y = sorted(borrowed)[len(borrowed) // 2]
+        view = landserve.area_view({'world': wk, 'x0': x, 'y0': y, 'x1': x, 'y1': y})
+        assert view['parent'], view.get('parent')
+        rect = {'x0': x - 1, 'y0': y - 1, 'x1': x + 1, 'y1': y + 1}
+        lake = {'kind': 'lake', 'at': [(x + 0.5) * 4096, (y + 0.5) * 4096], 'r': 1200, 'depth': 300}
+        got = landserve.make(dict(rect, world=wk, mode='shapes', shapes=[lake]))
+        assert got['report'].get('water_cells'), ('no water given', got['report'].get('shapes'), (x, y))
+        here = server.ED.cellinfo.get('@' + g.key(g.grid(wr)[(x, y)]))
+        there = server.ED.cellinfo.get('@' + g.key(g.land_cell(wr, x, y)))
+        assert here and there, "both the city cell and Tamriel's"
+        assert here['props']['water'] == there['props']['water'] and there['props']['has_water']
+        # (and Save writes it: Tamriel's cell in the plugin has the water and the has-water flag)
+        import os
+        import struct
+        import tempfile
+        import espwrite
+        import gamedata
+        out = tempfile.mkdtemp(prefix='skyforge-test-')
+        espwrite.Writer(g, server.ED, 'CityWater.esp', out).write()
+        g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'CityWater.esp')])
+        pc = g.land_cell(wr, x, y)
+        i, rec = g2.forms[pc]
+        assert g2.plugins[i].path.endswith('CityWater.esp'), 'Tamriel cell overridden'
+        f = g2.fields(pc)
+        assert f['DATA'][0] & 0x2 and abs(struct.unpack_from('<f', f['XCLW'])[0] - there['props']['water']) < 0.01

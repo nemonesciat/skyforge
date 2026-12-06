@@ -279,7 +279,10 @@ async function outsideResync(selectKeys){
     const got = await get(`/api/outside?world=${encodeURIComponent(OUT.world)}&xy=${part.map(c => c.x + ',' + c.y).join(';')}`);
     if (token !== OUT.token) return;
     part.forEach((c, n) => {
+      const wet = got[n].water !== c.data.water;
+      c.data.water = got[n].water;
       if (JSON.stringify(got[n].land) !== JSON.stringify(c.data.land)){ c.data.land = got[n].land; landRebuild(c); }
+      else if (wet) waterRebuild(c);         // (water given or taken since: the Land card's rivers and lakes, Undo)
       c.data.changed_land = got[n].changed_land;
       if (!c.shown){ c.data.things = got[n].things; return; }
       const fresh = got[n].things, keys = new Set(fresh.map(t => t.key));

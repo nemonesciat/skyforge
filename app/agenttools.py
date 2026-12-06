@@ -1739,7 +1739,7 @@ TOOLS = [
      'for the mesh only). Kinds: round_hut (a round thatched hut with a framed doorway), lily_pads (floating pads and '
      'flowers, set on the water surface), post (a wooden post or pole), platform (a plank deck on posts: jetty, '
      'porch, walkway; rise makes it a ramp), longhouse (a long reed house, a door in one end or both), stall (a market '
-     'stall: awning and counter, facing -y), drying_rack (poles with fish and a net hung on them). Without kind: the numbers of each kind, ranges and texture slots. params: only the numbers to '
+     'stall: awning and counter, facing -y), drying_rack (poles with fish and a net hung on them), counter (a shop counter, a shelf rack behind), hatchery (glowing sap pools with eggs in a ring of roots and stones). Without kind: the numbers of each kind, ranges and texture slots. params: only the numbers to '
      'change (held to their ranges); textures {slot: a texture path the game or plugin has}; seed: another of the same. '
      'uv {slot: k}: that texture drawn k times bigger. parts: several kinds in one model instead of kind '
      '([{kind, params, textures, uv, at: [x, y, z], rz: degrees, scale}]: a hut on a platform, posts round it). dirt '

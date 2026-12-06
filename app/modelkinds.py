@@ -512,7 +512,10 @@ def platform(p, tex):
 # ----- straight walls, a long house, a market stall, a drying rack -----
 
 def _hull(points, material):
-    return {'points': [tuple(float(v) for v in q) for q in points], 'material': material}
+    """A convex solid round points: only its corners kept (a point inside it, or on a face but not at a corner, would
+    leave the game's hull open)."""
+    _planes, corners = nifmake.convex_planes([tuple(float(v) for v in q) for q in points])
+    return {'points': [c for c, _on in corners], 'material': material}
 
 
 def _wall_run(a, b, H, T, tex, normal, seed, lump, door=None):
@@ -845,6 +848,166 @@ def paint_fish(seed, size=256):
     return w, h, bytes(out)
 
 
+# ----- a counter, a hatchery -----
+
+def counter(p, tex):
+    """A plank counter (a shop's, an inn's): a top board, a front of planks and two ends, open behind; with a shelf
+    rack against the wall behind it. Faces -y; its front at y 0. Collision: its boards and the rack."""
+    Wd, D, H, seed = p['width'], p['depth'], p['height'], int(p['seed'])
+    n_ = lambda slot: tex.get(slot + '_n')
+    pl = dict(uv_size=128.0, normal=n_('planks'))
+    ct = 6.0
+    shapes, solids = [], []
+    parts = [(-Wd / 2.0 - 4.0, -6.0, H - ct, Wd / 2.0 + 4.0, D, H), (-Wd / 2.0, -4.0, 0.0, Wd / 2.0, 0.0, H - ct),
+             (-Wd / 2.0, 0.0, 0.0, -Wd / 2.0 + 4.0, D - 4.0, H - ct), (Wd / 2.0 - 4.0, 0.0, 0.0, Wd / 2.0, D - 4.0, H - ct)]
+    for b in parts:
+        shapes.append(nifmake.box(*b, tex['planks'], **pl))
+        solids.append(nifmake.box_solid(*b, material='wood'))
+    if p['shelf'] > 0:
+        y0, y1 = D + p['gap'], D + p['gap'] + 34.0
+        sh_h = p['shelf_height']
+        for x in (-Wd / 2.0 + 6.0, Wd / 2.0 - 6.0):
+            shapes.append(tube([(x, (y0 + y1) / 2.0, 0.0), (x + (rand(seed, 1, int(x)) - 0.5) * 3.0, (y0 + y1) / 2.0, sh_h)], 4.5,
+                               tex['wood'], sides=6, uv_along=96.0, normal=n_('wood')))
+        for k in range(3):
+            z = sh_h * (0.3 + 0.32 * k)
+            shapes.append(nifmake.box(-Wd / 2.0, y0, z - 3.0, Wd / 2.0, y1, z, tex['planks'], **pl))
+        solids.append(nifmake.box_solid(-Wd / 2.0, y0, 0.0, Wd / 2.0, y1, sh_h, 'wood'))
+    return _join_by_look(shapes), solids
+
+
+def _rock(seed, at, r, tex, normal):
+    """A lumpy stone, half sunk: a squashed ball pushed in and out by noise. (shape, the corners of its collision)"""
+    rings, sides = 5, 9
+    rows, uvs = [], []
+    for i in range(rings + 1):
+        a = -0.25 * math.pi + 0.75 * math.pi * i / rings            # (from below the ground up to its top)
+        row, urow = [], []
+        for j in range(sides + 1):
+            b = 2 * math.pi * j / sides
+            k = 1.0 + 0.28 * noise2(seed, j % sides * 0.9, i * 0.9)
+            rr = r * math.cos(a) * k
+            row.append((at[0] + rr * math.cos(b), at[1] + rr * math.sin(b) * 0.85, at[2] + r * 0.7 * math.sin(a) * k))
+            urow.append((j / sides * 2.0, -i / rings))
+        rows.append(row)
+        uvs.append(urow)
+    shape = grid(rows, uvs, tex, normal=normal)
+    corners = [q for row in rows[::2] for q in row[:-1:2]] + [rows[-1][0]]
+    return shape, corners
+
+
+def hatchery(p, tex):
+    """A hatchery: shallow pools of glowing sap in raised mud rims, eggs half sunk in them, a ring of thick roots
+    arching out of the ground round them with stones between, open to the sky. Origin on the ground at its middle.
+    Collision: the pools' rims, the roots, the stones (the sap and eggs walked through)."""
+    R, seed = p['radius'], int(p['seed'])
+    n_ = lambda slot: tex.get(slot + '_n')
+    shapes, solids = [], []
+    npool = int(p['pools'])
+    pr = p['pool_size']
+    spots = [(0.0, 0.0)] if npool == 1 else \
+        [(R * 0.42 * math.cos(2 * math.pi * k / npool + 0.4), R * 0.42 * math.sin(2 * math.pi * k / npool + 0.4)) for k in range(npool)]
+    if npool >= 5:
+        spots = [(0.0, 0.0)] + spots[:npool - 1]
+    rim = 16.0
+    for k, (cx, cy) in enumerate(spots):
+        r0 = pr * (0.85 + 0.3 * rand(seed, 1, k))
+        wob = lambda a, k=k: 1.0 + 0.08 * noise1(seed + 3 + k, a / 360.0 * 7.0, 7)
+        # (the rim: up from the ground outside, over its lip, down inside to the pool's bed)
+        prof = [(r0 + 22.0, -2.0), (r0 + 12.0, rim * 0.8), (r0 + 4.0, rim), (r0 - 2.0, rim * 0.6), (r0 - 8.0, 3.0)]
+        rows, uvs = [], []
+        for rr, z in prof:
+            row = [(cx + rr * wob(a) * math.cos(math.radians(a)), cy + rr * wob(a) * math.sin(math.radians(a)), z) for a in range(0, 361, 20)]
+            rows.append(row)
+            uvs.append([(a / 360.0 * 2 * math.pi * r0 / 128.0, -(r0 + 22.0 - rr) / 64.0) for a in range(0, 361, 20)])
+        # (rows going in, corners anticlockwise: across x up faces up)
+        shapes.append(grid(rows, uvs, tex['mud'], normal=n_('mud')))
+        shapes.append(disc_grid((cx, cy, 2.0), lambda a: (r0 - 6.0) * wob(a), lambda f, a: -2.0 * (1 - f), 0.0, 360.0, 18, 2,
+                                lambda x, y: (x / 128.0, -y / 128.0), tex['mud'], normal=n_('mud')))
+        # (the sap: a still, glowing surface a little under the lip)
+        shapes.append(disc_grid((cx, cy, 8.0 + 0.2 * k), lambda a: (r0 - 1.0) * wob(a), lambda f, a: 0.0, 0.0, 360.0, 18, 2,
+                                lambda x, y: (0.5 + x / (2.4 * r0), 0.5 - y / (2.4 * r0)), tex['sap'], normal=n_('sap'),
+                                glow=tex['sap'], glow_mult=p['glow']))
+        solids += [{'points': [(cx + x, cy + y, z) for x, y, z in nifmake.solid_points(so)], 'material': so['material']}
+                   for so in nifmake.ring_solids(r0 - 4.0, r0 + 14.0, 0.0, rim, 0.0, 360.0, pieces=8, material='dirt')]   # (round its pool)
+        # (eggs, half sunk)
+        for e in range(int(p['eggs'])):
+            a = 2 * math.pi * (e + rand(seed, 4, k, e) * 0.6) / max(1, int(p['eggs']))
+            d = (r0 - 22.0) * math.sqrt(0.15 + 0.85 * rand(seed, 5, k, e))
+            ew = 7.5 + 2.0 * rand(seed, 6, k, e)
+            eh = ew * 1.45
+            prof_e = [(0.01, -eh * 0.9), (ew * 0.75, -eh * 0.6), (ew, -eh * 0.05), (ew * 0.82, eh * 0.55), (ew * 0.4, eh * 0.9), (0.0, eh)]
+            egg = nifmake.lathe(prof_e, tex['egg'], 10, uv_size=2.0 * eh, normal=n_('egg'))
+            shapes.append(_moved(egg, cx + d * math.cos(a), cy + d * math.sin(a), 8.0 + eh * 0.2, math.degrees(a)))
+    # the roots: arching out of the ground and back, round the ring, tapering, with knots
+    nroot = int(p['roots'])
+    for k in range(nroot):
+        a0 = 2 * math.pi * k / nroot + rand(seed, 7, k) * 0.3
+        span = 2 * math.pi / nroot * (0.75 + 0.3 * rand(seed, 8, k))
+        hgt = p['root_height'] * (0.7 + 0.5 * rand(seed, 9, k))
+        rad = 13.0 + 6.0 * rand(seed, 10, k)
+        path, rs = [], []
+        for s in range(9):
+            f = s / 8.0
+            a = a0 + span * f
+            rr = R * (1.0 + 0.06 * noise1(seed + 11 + k, f * 3.0))
+            path.append((rr * math.cos(a), rr * math.sin(a), -12.0 + (hgt + 12.0) * math.sin(math.pi * f) ** 0.8))
+            rs.append(rad * (1.0 - 0.45 * f) * (1.0 + 0.15 * noise1(seed + 12 + k, f * 6.0)))
+        shapes.append(tube(path, rs, tex['root'], sides=9, uv_along=96.0, uv_round=2.0, normal=n_('root')))
+        for s in range(8):
+            a, b = path[s], path[s + 1]
+            r_ = max(rs[s], rs[s + 1])
+            solids.append(nifmake.box_solid(min(a[0], b[0]) - r_ * 0.8, min(a[1], b[1]) - r_ * 0.8, max(-4.0, min(a[2], b[2]) - r_),
+                                            max(a[0], b[0]) + r_ * 0.8, max(a[1], b[1]) + r_ * 0.8, max(a[2], b[2]) + r_ * 0.8, 'wood'))
+    # stones between the roots
+    for k in range(int(p['stones'])):
+        a = 2 * math.pi * (k + 0.5) / max(1, int(p['stones'])) + rand(seed, 13, k) * 0.4
+        rr = R * (0.88 + 0.22 * rand(seed, 14, k))
+        size = 16.0 + 22.0 * rand(seed, 15, k)
+        cx, cy = rr * math.cos(a), rr * math.sin(a)
+        st, _corners = _rock(seed * 7 + k, (cx, cy, 0.0), size, tex['stone'], n_('stone'))
+        shapes.append(st)
+        # (its collision: an eight-sided block a little inside it, from the ground to most of its height)
+        ring = [(cx + size * 0.85 * math.cos(2 * math.pi * q / 8), cy + size * 0.72 * math.sin(2 * math.pi * q / 8)) for q in range(8)]
+        solids.append(nifmake.prism_solid(ring, -4.0, size * 0.6, 'stone'))
+    return _join_by_look(shapes), solids
+
+
+def paint_sap(seed, size=256):
+    """Glowing sap seen from above: deep amber with brighter swirls and a few bubbles. Opaque RGBA bytes (it is both
+    the picture and its glow)."""
+    out = bytearray(size * size * 4)
+    for py in range(size):
+        for px in range(size):
+            x, y = px / size * 4.0, py / size * 4.0
+            w = noise2(seed, x + 0.8 * noise2(seed + 1, x, y, 4), y, 4)
+            c = _mix((150, 70, 12), (255, 176, 60), 0.5 + 0.5 * w)
+            b = noise2(seed + 2, x * 6, y * 6, 24)
+            if b > 0.7:
+                c = _mix(c, (255, 228, 150), min(1.0, (b - 0.7) * 3))
+            i = (py * size + px) * 4
+            out[i:i + 4] = bytes((int(max(0, min(255, c[0]))), int(max(0, min(255, c[1]))), int(max(0, min(255, c[2]))), 255))
+    return size, size, bytes(out)
+
+
+def paint_egg(seed, size=128):
+    """A leathery egg's shell, wrapped round it (across: round it, down: its length): pale grey-green, mottled darker,
+    speckled. Opaque RGBA bytes."""
+    out = bytearray(size * size * 4)
+    for py in range(size):
+        for px in range(size):
+            x, y = px / size * 4.0, py / size * 4.0
+            m = noise2(seed, x * 1.5, y * 1.5, 6)
+            c = _mix((196, 202, 176), (120, 140, 104), max(0.0, m) * 0.9)
+            s = noise2(seed + 1, x * 9, y * 9, 36)
+            if s > 0.55:
+                c = _mix(c, (74, 84, 60), min(0.8, (s - 0.55) * 3))
+            c = tuple(v * (0.94 + 0.06 * noise2(seed + 2, x * 20, y * 20, 80)) for v in c)
+            i = (py * size + px) * 4
+            out[i:i + 4] = bytes((int(max(0, min(255, c[0]))), int(max(0, min(255, c[1]))), int(max(0, min(255, c[2]))), 255))
+    return size, size, bytes(out)
+
+
 KINDS = {
     'round_hut': {
         'label': 'Round hut', 'for': 'A small round home with a framed doorway: villages, camps, a marsh.',
@@ -942,6 +1105,32 @@ KINDS = {
                    _p('seed', 'Seed', 1, 9999, 19)],
         'textures': [_t('wood', 'Poles', HUT_TEX['wood']), _t('fish', 'Fish', PAINTED, 'painted by Skyforge; or any picture with a see-through edge'),
                      _t('net', 'Net', 'textures\\architecture\\riften\\fishingnet01.dds')]},
+    'counter': {
+        'label': 'Counter', 'for': 'A plank counter with a shelf rack behind it: a shop, a trading post, an inn (it faces -y).',
+        'make': counter,
+        'params': [_p('width', 'Width', 64, 480, 220, 4, 'units'),
+                   _p('depth', 'Depth', 24, 80, 44, 2, 'units'),
+                   _p('height', 'Height', 50, 110, 80, 2, 'units'),
+                   _p('shelf', 'Shelf rack behind (0 or 1)', 0, 1, 1),
+                   _p('gap', 'Room behind it', 40, 160, 72, 4, 'units', 'between the counter and the shelf rack'),
+                   _p('shelf_height', 'Shelf rack height', 80, 240, 170, 5, 'units'),
+                   _p('seed', 'Seed', 1, 9999, 23)],
+        'textures': [_t('planks', 'Planks', HUT_TEX['floor']), _t('wood', 'Posts', HUT_TEX['wood'])]},
+    'hatchery': {
+        'label': 'Hatchery', 'for': 'Pools of glowing sap with eggs in them, in a ring of roots and stones, open to the sky.',
+        'make': hatchery,
+        'params': [_p('radius', 'Ring radius', 160, 600, 320, 5, 'units'),
+                   _p('pools', 'Pools', 1, 7, 5),
+                   _p('pool_size', 'Pool size', 40, 140, 70, 2, 'units'),
+                   _p('eggs', 'Eggs in each pool', 0, 12, 5),
+                   _p('roots', 'Roots round it', 0, 16, 8),
+                   _p('root_height', 'Roots arch up', 20, 160, 70, 5, 'units'),
+                   _p('stones', 'Stones', 0, 24, 9),
+                   _p('glow', 'Sap glow', 0, 3, 1.2, 0.1),
+                   _p('seed', 'Seed', 1, 9999, 29)],
+        'textures': [_t('sap', 'Sap (glows)', PAINTED, 'painted by Skyforge; it is its own glow'),
+                     _t('egg', 'Eggs', PAINTED), _t('mud', 'Rims of the pools', 'textures\\landscape\\rivermud.dds'),
+                     _t('root', 'Roots', HUT_TEX['wood']), _t('stone', 'Stones', 'textures\\landscape\\rocks01.dds')]},
 }
 
 
@@ -1072,7 +1261,8 @@ def paint_flower(seed, size=256):
     return w, h, bytes(out)
 
 
-PAINTERS = {('lily_pads', 'leaf'): paint_leaf, ('lily_pads', 'flower'): paint_flower, ('drying_rack', 'fish'): paint_fish}
+PAINTERS = {('lily_pads', 'leaf'): paint_leaf, ('lily_pads', 'flower'): paint_flower, ('drying_rack', 'fish'): paint_fish,
+            ('hatchery', 'sap'): paint_sap, ('hatchery', 'egg'): paint_egg}
 CUT = {('lily_pads', 'flower'), ('drying_rack', 'fish')}       # (pictures with a see-through edge)
 
 

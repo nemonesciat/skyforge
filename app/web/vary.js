@@ -1,7 +1,7 @@
 // ---------- Tools › Vary…: families of variants of a model (varyserve.py, vary.py) ----------
 // (the owner, 6 Dec 2026: "randomly transform plants and trees to make them vary organically", then "when we make the
 // human tool make sure Vary makes sense ... find, choose, delete them easily, slide and preview them, change specific
-// things about a variant". Built after making Black Marsh's families by hand: docs/vary.md says what that taught.)
+// things about a variant". Built after making a swamp world's families by hand: docs/vary.md says what that taught.)
 // A record's model is shown as a grid of tiles, each the model reshaped from its own seed, all from the same camera
 // beside a 128-unit person, turning together; sliders set the most of each change (a seed picks how much and which
 // way); each tile can be rerolled, locked, opened big with changes of its own, ticked to keep. Keep makes the ticked

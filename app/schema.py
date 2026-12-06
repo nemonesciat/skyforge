@@ -4219,7 +4219,7 @@ def _race_models_apply(which):
 # ---------- a static's distant models (CK parity, 6 Dec 2026: the Static window's LOD models): MNAM is four paths
 # under meshes, 260 bytes each, zero-padded (the levels the game draws far off: 4, 8, 16, 32), as every one of the
 # game's statics with distant models keeps it (MountainCliff01: LOD\Mountains\MountainCliff01_LOD_0L.nif, _1, _2, '').
-# Black Marsh's overgrown mountains needed theirs in a mossy stone: the copies kept the game's grey ones.
+# a swamp world's overgrown mountains needed theirs in a mossy stone: the copies kept the game's grey ones.
 STAT_LOD_LEVELS = (4, 8, 16, 32)
 
 

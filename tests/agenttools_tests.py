@@ -764,7 +764,7 @@ def test_agent_retexture_with_a_glow_and_the_games_own_picture():
 
 
 def test_a_statics_distant_models_are_fields():
-    """CK parity (6 Dec 2026, Black Marsh's mountains: their copies kept the game's grey distant models): a static's
+    """CK parity (6 Dec 2026, a swamp world's mountains: their copies kept the game's grey distant models): a static's
     distant models (MNAM, four paths of 260 bytes) show as four model fields, levels 4 / 8 / 16 / 32; one set to a new
     path keeps the others, a meshes\\ prefix comes off, a too-long path and a level the game hasn't are refused, all
     four cleared takes MNAM away; the record written reads back with them."""
@@ -772,18 +772,18 @@ def test_a_statics_distant_models_are_fields():
     import gamedata
     server, g, out, call, sid = _agent_setup()
     src = next(g.key(f) for f, (i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f) == 'MountainCliff01')
-    err, got = call('new_record', **{'from': src, 'edid': 'BMD_TestCliff', 'set': {}})
+    err, got = call('new_record', **{'from': src, 'edid': 'MyMod_TestCliff', 'set': {}})
     assert not err, got
     key = got['key']
     err, rec = call('get_record', key=key)
     lod = {f['path']: f['value'] for f in rec['fields'] if f['path'].startswith('MNAM.')}
     assert lod == {'MNAM.4': r'LOD\Mountains\MountainCliff01_LOD_0L.nif', 'MNAM.8': r'LOD\Mountains\MountainCliff01_LOD_1.nif',
                    'MNAM.16': r'LOD\Mountains\MountainCliff01_LOD_2.nif', 'MNAM.32': ''}, lod
-    err, got = call('edit_record', key=key, set={'MNAM.4': r'meshes\BlackMarsh\LOD\TestCliff_LOD_0.nif'})
+    err, got = call('edit_record', key=key, set={'MNAM.4': r'meshes\MyMod\LOD\TestCliff_LOD_0.nif'})
     assert not err, got
     err, rec = call('get_record', key=key)
     lod = {f['path']: f['value'] for f in rec['fields'] if f['path'].startswith('MNAM.')}
-    assert lod['MNAM.4'] == r'BlackMarsh\LOD\TestCliff_LOD_0.nif' and lod['MNAM.8'].endswith('_LOD_1.nif'), lod
+    assert lod['MNAM.4'] == r'MyMod\LOD\TestCliff_LOD_0.nif' and lod['MNAM.8'].endswith('_LOD_1.nif'), lod
     for bad, why in (({'MNAM.5': 'x.nif'}, 'levels'), ({'MNAM.8': 'a' * 300 + '.nif'}, '259')):
         err, got = call('edit_record', key=key, set=bad)
         assert err and why in str(got), (bad, got)
@@ -792,7 +792,7 @@ def test_a_statics_distant_models_are_fields():
     n = len(g2.plugins) - 1
     mine = [f for f, (i, r) in g2.forms.items() if i == n]
     mn = g2.fields(mine[0])['MNAM']
-    assert len(mn) == 1040 and mn[:260].split(b'\0')[0] == rb'BlackMarsh\LOD\TestCliff_LOD_0.nif', mn[:60]
+    assert len(mn) == 1040 and mn[:260].split(b'\0')[0] == rb'MyMod\LOD\TestCliff_LOD_0.nif', mn[:60]
     err, got = call('edit_record', key=key, set={'MNAM.4': '', 'MNAM.8': '', 'MNAM.16': ''})
     assert not err, got
     err, rec = call('get_record', key=key)
@@ -921,7 +921,7 @@ def test_vary_makes_a_family_of_one_mesh():
 
 
 def test_vary_bends_convex_collision_with_the_model():
-    """A model's convex solids bend with it (6 Dec 2026: Black Marsh's varied trees leaned off their own trunk
+    """A model's convex solids bend with it (6 Dec 2026: a swamp world's varied trees leaned off their own trunk
     solids): the game's basket keeps one convex solid on a plain body; varied, its corners are the old ones moved as
     the surface is, every face plane has the radius between it and the corners, each corner is on three faces at
     least, Skyforge's Havok reader reads the solid back, and the foot is free to move (no held-still part); a mesh with

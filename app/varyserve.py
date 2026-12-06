@@ -23,7 +23,7 @@ import vary
 
 S = None            # (server.py)
 
-PRESETS = {         # (what Black Marsh's families were made with, 6 Dec 2026: docs/vary.md lesson 2)
+PRESETS = {         # (what a swamp world's families were made with, 6 Dec 2026: docs/vary.md lesson 2)
     'tree': {'bend': 0.12, 'twist': 30, 'wave': 0.04, 'lean': 4, 'noise': 0.015},
     'plant': {'bend': 0.25, 'twist': 70, 'wave': 0.08, 'taper': 0.25, 'lean': 8, 'noise': 0.03},
     'grass': {'bend': 0.3, 'twist': 90, 'wave': 0.1, 'taper': 0.3},

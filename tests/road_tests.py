@@ -184,6 +184,26 @@ def test_road_with_a_plugins_own_road_set():
     assert {p['base'] for p in k['plan'] if p['kind'] == 'road'} == {made['RoadStraight01']}, k['plan']
 
 
+def test_road_ends_stand_on_their_own_straights():
+    """Each end piece lies on the straight it ends, turned out of the road and at that straight's height: the far one
+    too (it stood on the near end's piece, turned back, its height carried the road's whole length: ~2,900 off on a
+    13-cell road up a hill in Black Marsh, 6 Dec 2026)."""
+    import random
+    import roadserve as R
+    line, _L = R.resample([(0.0, 0.0), (20000.0, 0.0)])
+    prof = [(0.1 * x, 0.1 * x, 0.0, None) for x, _y in line]          # (a steady climb east, 2,000 over the road)
+    K = {'straight': 'S', 'long': [], 'end': 'E', 'walk': None, 'chunks': []}
+    out = R.lay_dry(line, prof, 0, len(line) - 1, K, random.Random(1), (True, True))
+    ends = [p for p in out if p['kind'] == 'end']
+    assert len(ends) == 2
+    near = min(ends, key=lambda p: p['p'][0])
+    far = max(ends, key=lambda p: p['p'][0])
+    assert near['h'][0] < -0.99 and far['h'][0] > 0.99, (near['h'], far['h'])     # (each turned out of the road)
+    for e in (near, far):
+        want = 0.1 * e['p'][0] + R.SUNK
+        assert abs(e['p'][2] - want) < 40, (e['p'], want)
+
+
 class _Province:
     """A made-up province's ground for the router alone (no server): land at 200 over a sea at 0, `deep` saying where
     water 1,000 deep cuts it."""

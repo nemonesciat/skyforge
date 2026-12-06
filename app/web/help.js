@@ -68,7 +68,7 @@ function mdHtml(md){
   return out.join('');
 }
 
-async function guides(which){
+async function guides(which, heading){
   const box = document.createElement('div');
   box.className = 'guides';
   box.innerHTML = `<div class="g-list">${GUIDES.map(([k, t, ic]) => `<button data-g="${k}">${icon(ic)}<span>${esc(t)}</span></button>`).join('')}</div><div class="g-page"></div>`;
@@ -80,6 +80,10 @@ async function guides(which){
       page.innerHTML = r.ok ? mdHtml(await r.text()) : '<div class="empty-note">That guide is missing</div>';
     } catch (e){ page.innerHTML = '<div class="empty-note">Couldn\'t read the guide</div>'; }
     page.scrollTop = 0;
+    // (opened at a section: a card's ? button goes straight to its own steps)
+    const h = heading && [...page.querySelectorAll('h1, h2, h3')].find(x => x.textContent.trim().toLowerCase().startsWith(heading.toLowerCase()));
+    if (h) setTimeout(() => { page.scrollTop = h.offsetTop - page.offsetTop - 6; }, 0);
+    heading = null;
     localStorage.setItem('skyforge-guide', k);
   };
   for (const b of box.querySelectorAll('[data-g]')) b.onclick = () => show(b.dataset.g);

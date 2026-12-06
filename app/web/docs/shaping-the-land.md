@@ -41,6 +41,37 @@ or delete any that sit in the way.
 **Import height map** puts one back: Skyforge's own go back where they came from; another tool's cover the cells
 round you between the heights you give.
 
+## Your first land, step by step
+
+The **Land** card makes ground that looks like a part of Skyrim (the Reach, the pine forest, the tundra…): hills
+as rough as the game's, the right textures on the right slopes, the trees and rocks that grow there. It doesn't
+sculpt by hand: for that, use the **Ground** card's brushes (the section above).
+
+1. **Go outside.** Open an outdoor place: one of the game's worlds or a worldspace of your own
+   (World › New worldspace). The card works on the cells round the camera.
+2. **Open the card:** World › Land (Shift+T).
+3. **Let it learn, once.** The first time, the **Like** row says *Learning… 43%*: Skyforge measures the game's own land
+   region by region. It takes a few minutes, runs in the background, and only happens once for your load order. Keep
+   working meanwhile.
+4. **Pick a region** in **Like**: the look you want (Reach, Pine forest, Tundra, Snow, Rift, Coast…).
+5. **Pick the area.** **Area** sets how many cells a side (start small: 3 x 3 or 5 x 5); the two buttons beside it
+   centre it on the camera or let you click a spot on the world map. The little map on the card shows that area from
+   above.
+6. **Choose what to do** with the three buttons at the top. **Fit** is the safest start: the ground keeps its shape and
+   gets the region's roughness, textures and things. **New ground** makes fresh ground in the region's style round
+   **Level** (worldspaces of your own only). **Shapes** does nothing but what you draw on the map.
+7. **Draw shapes if you want them** on the card's map: pick **Hill**, **Mountain**, **Plateau** or **Lake**, then click
+   its middle (drag for its size); pick **Valley**, **River** or **Road**, then click along it and double-click to end.
+   A shape's × takes it away.
+8. **Tune it:** **Roughness** (1 is the region as the game has it; less is smoother), **Things** (how thick the trees
+   and rocks grow; 0 for none), **Seed** (the dice button gives another version of the same idea). **Make** ticks say
+   what changes: the **Ground**'s heights, its **Textures**, and the **Things** that grow on it.
+9. **Preview** lays it on the view to look at. Fly round it. Nothing is changed yet.
+10. **Make** when you like it. It's one Undo (Ctrl+Z) if you don't. Then **Save**.
+
+Tips: start with **Fit** on a small area to see what a region does; things already standing there ride up or down with
+the ground, so nothing floats or is buried; bigger areas take longer (the card says how long before it starts).
+
 ## Land like a region of Skyrim's
 
 **World › Land** (Shift+T, or right-click › Tools) opens the **Land** card.

@@ -102,7 +102,7 @@ function lgDraw(){
   const rep = LG.report;
   const said = rep ? lgSaid(rep, !!LG.preview) : '';
   if (!CARDWIN.lgen) cardWindow(box, 'lgen', 'Land', 'terrain', landOff);
-  box.innerHTML = `<div class="gb-h">${icon('terrain')}<b>Land</b><span class="sp"></span>${cardDockBtn('lgen')}<button class="ib" data-lg="close" title="Close (Shift+T)">${icon('x')}</button></div>` +
+  box.innerHTML = `<div class="gb-h">${icon('terrain')}<b>Land</b><span class="sp"></span><button class="ib" data-lg="help" title="How to use it, step by step (the guide)">${icon('help')}</button>${cardDockBtn('lgen')}<button class="ib" data-lg="close" title="Close (Shift+T)">${icon('x')}</button></div>` +
     `<div class="lg-modes">${modes.map(([k, l, t]) => `<button class="${LG.mode === k ? 'on' : ''}" data-mode="${k}" title="${esc(t)}" ${k === 'new' && !own ? 'disabled' : ''}>${l}</button>`).join('')}</div>` +
     (st === 'ready' ? `<label class="lg-row"><span>Like</span><select data-lg="like">${regs.map(r => `<option value="${esc(r.key)}" ${r.key === LG.like ? 'selected' : ''} title="${esc(r.edid)}">${esc(r.name)}</option>`).join('')}</select></label>` +
       (reg ? `<div class="lg-note" title="${esc(reg.edid + ' · ' + reg.cells + ' cells learnt · textures: ' + reg.tex.join(', '))}">${lgNum(reg.trees)} trees, ${lgNum(reg.rocks)} rocks, ${lgNum(reg.plants)} plants a cell</div>` : '') : learnRow) +
@@ -129,6 +129,7 @@ function lgDraw(){
   const q = s => box.querySelector(`[data-lg="${s}"]`);
   const on = (k, ev, fn) => { const el = q(k); if (el) el[ev] = fn; };
   on('close', 'onclick', landOff);
+  on('help', 'onclick', () => guides('shaping-the-land', 'Your first land'));
   on('learn', 'onclick', lgLearn);
   on('here', 'onclick', () => lgHere());
   on('map', 'onclick', lgPickOnMap);

@@ -12,7 +12,8 @@
   the mouse back. With **F11** it fills the window. View › Camera has both.
 - **Wheel** moves forward and back.
 - **F** (World › Focus on the selection) flies to what's selected. **Alt+←** goes back to the last place.
-- **Ctrl+K** opens a place by name; **Ctrl+M** the world map (click to go there).
+- **Ctrl+K** opens a place by name: an interior, a town, a map marker, a worldspace, or a grid cell such as `0, -2`
+  (in every world that has one, your own world first). **Ctrl+M** the world map (click to go there).
 - Outside, the ground loads round you as you fly; the cell under the camera is the *open cell*, shown bottom left.
 - **View › Camera › Mouse** switches to Creation Kit or Blender style controls.
 - **File › Preferences**: camera speed, look speed, **up and down the other way**, and how far round you the ground

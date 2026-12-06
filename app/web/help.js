@@ -13,8 +13,11 @@ const GUIDES = [
   ['scripts', 'Scripts', 'file'],
   ['scripting', 'Scripting and automation', 'keyboard'],
   ['coding-agents', 'Making a mod with a coding agent', 'person'],
+  ['agent-tools', 'Agent tools: everything an agent can do', 'list'],
 ];
 const TIPS = [
+  'Ctrl+K finds more than names: type a grid cell like 0, -2, a town, a map marker or a worldspace and go straight there.',
+  'Help › Agent tools lists everything a coding agent can do in Skyforge, tool by tool.',
   'New town › Street › Draw it: draw your own streets on the map and the houses line up along them, along the game’s roads too.',
   'The Land card keeps the ground under buildings and roads, so a town never sinks: untick Keep to shape under them anyway.',
   'Shaping land round Whiterun or another walled city? Do it from Tamriel: the city’s own worldspace only shows inside its walls.',
@@ -38,7 +41,8 @@ const TIPS = [
 
 // (just enough Markdown for the guides: headings, lists, paragraphs, bold, emphasis, code)
 function mdHtml(md){
-  const inline = t => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+  const inline = t => esc(t).replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
     .replace(/\*([^*]+)\*/g, '<i>$1</i>');
   const out = [];
   let list = null, para = [], code = null;

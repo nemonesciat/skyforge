@@ -396,7 +396,7 @@ def _bounds(key):
 
 def rock_kit(g, cells, want=None):
     """The cliff pieces a steep face gets: [(record key, bounds)]. want: a record key, or an editor ID or its start
-    (RockCliff03, BMD_RockCliff); else the RockCliff pieces most placed near (in their look: Snow, PineForest...);
+    (RockCliff03, MyMod_RockCliff); else the RockCliff pieces most placed near (in their look: Snow, PineForest...);
     else the game's RockCliff03 and 06."""
     by = rock_records()
     keys = []

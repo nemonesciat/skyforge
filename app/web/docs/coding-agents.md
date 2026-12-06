@@ -103,6 +103,9 @@ Everything else is the same as for any agent: it works in your unsaved edits, an
 
 ## What it can do
 
+Every tool, with what it takes: **Agent tools: everything an agent can do** (in Help, and on GitHub as
+`app/web/docs/agent-tools.md`).
+
 - **Places**: find and open places, look at what's in them, place, move and delete things, link doors, new
   interiors, houses rebuilt from the game's own, dungeons from the game's own pieces, furnishing, navmesh; the
   ground's height at any point outside, and level ground for a yard or a house (it warns when a road moves). A house

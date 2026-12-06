@@ -86,7 +86,7 @@ _BASES = {'gd': None, 'by': {}}
 
 def bases():
     """{editor ID lower: record key} of the road and walkway pieces (once a load): the game's and any plugin's
-    (BlackMarsh_Data's BMD_RoadCwStraight01...), and the active plugin's new records not yet saved."""
+    (MyMod_Data's MyMod_RoadCwStraight01...), and the active plugin's new records not yet saved."""
     if _BASES['gd'] is not S.GD:
         by = {}
         for f, (_i, r) in S.GD.forms.items():
@@ -122,8 +122,8 @@ def kit(suf):
 
 def custom_kit(prefix):
     """A road set of a plugin's own, named as the game's with the game's 'Road' replaced by `prefix`
-    (BMD_RoadMud: BMD_RoadMudStraight01, BMD_RoadMudStraightLong01/02, BMD_RoadMudStraight01End,
-    BMD_RoadMudChunkS01...); its boardwalk the same plugin's <head>WalkwayFull03 (BMD_WalkwayFull03), else the game's.
+    (MyMod_RoadMud: MyMod_RoadMudStraight01, MyMod_RoadMudStraightLong01/02, MyMod_RoadMudStraight01End,
+    MyMod_RoadMudChunkS01...); its boardwalk the same plugin's <head>WalkwayFull03 (MyMod_WalkwayFull03), else the game's.
     The pieces are taken to have the game's pieces' shapes (copies of them, retextured)."""
     by = bases()
     p = prefix.lower()
@@ -134,7 +134,7 @@ def custom_kit(prefix):
          'chunks': [x for x in (get('Chunk%s0%d' % (sz, n)) for sz, top in (('S', 4), ('M', 4)) for n in range(1, top + 1)) if x]}
     if not k['straight']:
         raise RoadError('There is no %sStraight01 in the load order: look is auto, stone, snow, reach, rift, or the '
-                        'start of a road set\'s editor IDs (BMD_RoadMud for BMD_RoadMudStraight01...).' % prefix)
+                        'start of a road set\'s editor IDs (MyMod_RoadMud for MyMod_RoadMudStraight01...).' % prefix)
     return k
 
 
@@ -1255,7 +1255,7 @@ def plan(body):
 
 def lay(body):
     """POST /api/road {world, points: [[x, y] | place key, ...], kind: road | path, look: auto | stone | snow | reach |
-    rift | a road set's editor-ID start (BMD_RoadMud), kit {straight, long, end, walk, chunks: record keys}, follow (find a way over the ground between the points: true), max_grade (0.2), wade (160: water this deep is
+    rift | a road set's editor-ID start (MyMod_RoadMud), kit {straight, long, end, walk, chunks: record keys}, follow (find a way over the ground between the points: true), max_grade (0.2), wade (160: water this deep is
     crossed on boardwalks), width (a path's, 320), clear (plants and trees under the road taken up: true), chunks (a
     path's stones: true), seed, preview}: the game's road pieces laid along the line and the ground bedded under them,
     one Undo. preview: true changes nothing and returns the plan."""

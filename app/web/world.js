@@ -979,9 +979,23 @@ function focusSel(){
 
 // where g would sit if set down on whatever is under it (outside, the ground too); null when there's nothing below.
 // fromTop: looking down from its top rather than its underside, so a thing moved over a table lands on the table.
+// The box round what's drawn, from its own points, not from each part's box turned with it (a tester, 6 Dec 2026: a
+// tent leaned with the ground landed by "the bottom of the boundary of the object", floating: a tilted part's turned
+// box reaches below the mesh). Effects and markers' stand-ins left out when the thing has a real mesh too.
+function meshBox(g){
+  g.updateMatrixWorld(true);
+  const box = new T.Box3(), v = new T.Vector3();
+  g.traverse(o => {
+    if (!o.isMesh || !o.visible || !o.geometry) return;
+    const p = o.geometry.getAttribute('position'); if (!p) return;
+    const step = p.count > 60000 ? Math.ceil(p.count / 60000) : 1;      // (a huge mesh sampled: still its shape)
+    for (let i = 0; i < p.count; i += step){ v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); box.expandByPoint(v); }
+  });
+  return box.isEmpty() ? new T.Box3().setFromObject(g) : box;
+}
 function dropDown(g, fromTop){
   g.updateMatrixWorld(true);
-  const b = new T.Box3().setFromObject(g);
+  const b = meshBox(g);
   if (b.isEmpty()) return null;
   const c = b.getCenter(new T.Vector3());
   const r = new T.Raycaster(new T.Vector3(c.x, c.y, (fromTop ? b.max.z : b.min.z) + 2), new T.Vector3(0, 0, -1), 0, 20000);
@@ -996,7 +1010,7 @@ function landSelected(){
   if (!W.sel.length) return;
   let low = null, lz = Infinity;
   const b = new T.Box3();
-  for (const g of W.sel){ g.updateMatrixWorld(true); b.setFromObject(g); if (!b.isEmpty() && b.min.z < lz){ lz = b.min.z; low = g; } }
+  for (const g of W.sel){ const m = meshBox(g); if (!m.isEmpty() && m.min.z < lz){ lz = m.min.z; low = g; } }
   if (!low) return;
   const z = dropDown(low, true); if (z === null) return;
   const dz = z - low.position.z;

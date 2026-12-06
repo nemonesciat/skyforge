@@ -155,3 +155,18 @@ def test_decals_land_on_their_face_and_paint_on_meshes():
     dab = d[d.index('function decDab('):d.index('function decDab(') + 200]
     assert 'decHit(e)' in dab and 'hitThing' not in dab
     assert 'visibleGroups()' in d[d.index('function decHit('):d.index('function decDab(')]
+
+
+def test_landing_goes_by_the_mesh():
+    """A tester, 6 Dec 2026: a tent leaned with the ground landed by the bottom of its box, not its mesh. Landing
+    (Drop to what's below, landing after a move, Lean with the ground) measures the drawn points (world.js meshBox).
+    Walked in the page: a bedroll tipped 25 degrees, whose turned box reached 6.1 below its mesh, landed with its lowest
+    point exactly on the floor both ways."""
+    web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'web')
+    w = open(os.path.join(web, 'world.js'), encoding='utf-8').read()
+    assert 'function meshBox(g)' in w
+    drop = w[w.index('function dropDown('):w.index('function dropDown(') + 200]
+    assert 'meshBox(g)' in drop and 'setFromObject' not in drop
+    h = open(os.path.join(web, 'handling.js'), encoding='utf-8').read()
+    land = h[h.index('function landEach('):h.index('function landEach(') + 400]
+    assert 'meshBox(n)' in land

@@ -429,7 +429,7 @@ function landDecal(node, except){
 function landEach(nodes, lean, except){
   for (const n of nodes) if (isDecal(n)) landDecal(n, except);
   nodes = nodes.filter(n => !isDecal(n));
-  const box = n => { n.updateMatrixWorld(true); const b = new T.Box3().setFromObject(n); return b.isEmpty() ? null : b; };
+  const box = n => { const b = meshBox(n); return b.isEmpty() ? null : b; };     // (by the mesh, not turned boxes)
   const all = nodes.map(n => ({n, b: box(n)})).filter(x => x.b).sort((a, c) => a.b.min.z - c.b.min.z);
   const lap = (a, c) => a.min.x < c.max.x && a.max.x > c.min.x && a.min.y < c.max.y && a.max.y > c.min.y;
   for (const x of all){

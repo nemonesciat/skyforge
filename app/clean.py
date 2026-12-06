@@ -274,7 +274,7 @@ def fix(gd, i, path, backups, what=('itm', 'udr'), release=None):
 def take_out(gd, i, path, backups, fids, release=None):
     """The Creation Kit's File Details › Ignore, by hand (CK parity, 3 Dec 2026): these records (load-order form IDs)
     taken out of plugin i's file. The same file step as cleaning: the old file into backups/ first, the new one read
-    back before it replaces it. Cells, worlds and topics hold other records and aren't taken out this way. Returns
+    back before it replaces it. A cell, world or topic goes with everything it holds (its children group). Returns
     {'removed': [fid], 'backup'}."""
     name = os.path.basename(path)
     refuse_official(gd, name)
@@ -283,18 +283,26 @@ def take_out(gd, i, path, backups, fids, release=None):
     tree = plugintree.Plugin.read(path)
     removed = []
 
+    # (a cell, world or topic goes with what it holds: its children group right after it, labelled with its form ID.
+    # Testers, 6 Dec 2026: "change records in the created esp, is there any way to delete the changes?": topics and
+    # cells had no Take out at all)
     def sweep(kids):
         keep = []
+        going = going_tag = None            # (the form ID whose children group comes next and goes too)
         for k in kids:
             if k.__class__ is plugintree.Group:
+                if going is not None and k.label == going and k.gtype in PARENTS.get(going_tag, ()):
+                    going = None
+                    continue
                 k.kids = sweep(k.kids)
                 if k.kids:
                     keep.append(k)
                 continue
+            going = None
             if k.formid in want:
-                if k.tag in PARENTS:
-                    raise CantClean('A %s holds other records: it can’t be taken out on its own.' % k.tag)
                 removed.append(want[k.formid])
+                if k.tag in PARENTS:
+                    going, going_tag = k.formid, k.tag
                 continue
             keep.append(k)
         return keep

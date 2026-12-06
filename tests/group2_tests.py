@@ -529,7 +529,9 @@ def test_take_out_of_plugin():
     sword, bucket = _key(g, 'WEAP', 'IronSword'), _key(g, 'MISC', 'Bucket01')
     server.record_edit({'key': sword, 'set': {'FULL': 'Taken Out Sword'}})
     server.record_edit({'key': bucket, 'set': {'FULL': 'Kept Bucket'}})
-    server.new_place({'name': 'Take Out Room', 'like': _key(g, 'CELL', 'WhiterunBreezehome')})
+    room = server.new_place({'name': 'Take Out Room', 'like': _key(g, 'CELL', 'WhiterunBreezehome')})
+    room_key = room.get('key') or next(k for k in server.ED.places)
+    server.place({'cell': room_key, 'items': [{'base': bucket, 'p': [0, 0, 0, 0, 0, 0], 's': 1.0}]})
     espwrite.Writer(g, server.ED, 'TakeOut.esp', out).write()
     path = os.path.join(out, 'TakeOut.esp')
     g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [path])
@@ -549,14 +551,27 @@ def test_take_out_of_plugin():
     finally:
         pf.close()
     assert cells
-    if cells:
-        g3 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [path])
-        try:
-            clean.take_out(g3, len(g3.plugins) - 1, path, backups, [g3.to_global(len(g3.plugins) - 1, cells[0])],
-                           release=lambda: g3.plugins[-1].close())
-            raise AssertionError('a cell was taken out on its own')
-        except clean.CantClean:
-            pass
+    # (testers, 6 Dec 2026: cells and topics had no way out of the plugin. A cell now goes with what's in it)
+    pf = tes4.PluginFile(path)
+    try:
+        refs = [r.formid for r, _g in pf.walk() if r.tag == 'REFR']
+    finally:
+        pf.close()
+    assert refs, 'the bucket placed in the room was saved'
+    g3 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [path])
+    got = clean.take_out(g3, len(g3.plugins) - 1, path, backups, [g3.to_global(len(g3.plugins) - 1, cells[0])],
+                         release=lambda: g3.plugins[-1].close())
+    assert len(got['removed']) == 1
+    pf = tes4.PluginFile(path)
+    try:
+        left = [(r.tag, r.formid) for r, _g in pf.walk()]
+    finally:
+        pf.close()
+    assert not any(t == 'CELL' and f == cells[0] for t, f in left) and not any(f in refs for _t, f in left), left
+    assert ('MISC', g.from_key(bucket) & 0xFFFFFF) in {(t, f & 0xFFFFFF) for t, f in left}, 'the rest kept'
+    g4 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [path])     # (the file still reads)
+    for p in g4.plugins:
+        p.close()
 
 
 def test_world_properties():

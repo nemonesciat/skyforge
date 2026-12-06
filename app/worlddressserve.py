@@ -93,27 +93,55 @@ def _bands(body):
     out = []
     for b in bands:
         reg = reliefserve._region(b['region'])
-        pal, comps = {}, {}
+        pal, comps, hangs, spans, floats = {}, {}, {}, [], []
         of = _things_of(shapes)
-        for k, w in (b.get('palette') or {}).items():
+        mode = b.get('palette_mode') or 'replace'
+
+        def shape(k):
+            t = of(k)
+            if not t or not (t.get('shape') or {}).get('foot'):
+                raise ValueError('%s has no model Skyforge can read.' % k)
+            return t['shape']
+
+        def targets(v):
+            return [_base(x) for x in (v if isinstance(v, list) else [v])]
+        entries = b.get('palette') or {}
+        for k, w in entries.items():
             worlddress.palette_entry(w)                 # (said before anything is read: a weight, or {weight, scale, family})
-            if isinstance(w, dict) and w.get('with'):
+        wall = sum(worlddress.palette_entry(w)[0] for w in entries.values()
+                   if not (isinstance(w, dict) and (w.get('with') or w.get('hang') or w.get('span')))) or 1.0
+        everything = sum(t['per_cell'] for t in (reg.get('things') or {}).values()) or 1.0
+        for k, w in entries.items():
+            wt, sc, _f = worlddress.palette_entry(w)
+            kind = worlddress.placing(w)
+            if kind == 'with':
                 # (placed with another, one each, not by share: a giant tree's roots at its foot)
                 ck = _base(k)
-                t = of(ck)
-                if not t or not (t.get('shape') or {}).get('foot'):
-                    raise ValueError('%s has no model Skyforge can seat on the ground.' % k)
-                _w, sc, _f = worlddress.palette_entry(w)
-                for target in (w['with'] if isinstance(w['with'], list) else [w['with']]):
-                    comps.setdefault(_base(target), []).append((ck, t['shape'], sc))
-                continue
-            pal[_base(k)] = w
-        mode = b.get('palette_mode') or 'replace'
-        region, models = worlddress.with_palette(reg, got['models'], pal, mode, of)
+                for target in targets(w['with']):
+                    comps.setdefault(target, []).append((ck, shape(ck), sc))
+            elif kind == 'hang':
+                # (hung in another's crown, a few each: Spanish moss under the branches)
+                ck = _base(k)
+                for target in targets(w['hang']):
+                    hangs.setdefault(target, []).append((ck, shape(ck), sc, worlddress.count_range(w.get('count'))))
+            elif kind == 'span':
+                # (strung from a tree to the next: lianas)
+                ck = _base(k)
+                spans.append((ck, shape(ck), sc, set(targets(w['span'])), float(w.get('chance', 0.3))))
+            elif kind == 'water':
+                # (on the water's face: lily pads; a share of the region's things a cell (palette_mode all), else so
+                # many a cell of water)
+                ck = _base(k)
+                rate = everything * wt / wall if mode == 'all' else wt
+                floats.append((ck, shape(ck), sc, rate, worlddress.depth_range(w.get('depth'))))
+            else:
+                pal[_base(k)] = w
+        region, models = worlddress.with_palette(reg, got['models'], pal, mode, of, wall=wall)
         GD = S.GD
         out.append({'name': b.get('name') or reg.get('name') or b['region'], 'region': region, 'models': models,
                     'from': float(b.get('from', -1e9)), 'to': float(b.get('to', 1e9)), 'fade': float(b.get('fade', 500)),
                     'density': float(b.get('density', 1.0)), 'wade': float(b.get('wade') or 0), 'companions': comps,
+                    'hangs': hangs, 'spans': spans, 'floats': floats,
                     'have': lambda k: k.startswith('+R') or GD.from_key(k) in GD.forms})
     return out
 
@@ -303,7 +331,18 @@ def water_check(q):
         cx, cy = int(math.floor(x / cs)), int(math.floor(y / cs))
         h = land.get('#%s|%d,%d' % (world, cx, cy))
         return worlddress.cell_ground(h, cx, cy, x, y) if h else r.at(x, y)
-    got = worlddress.check(things, ground, pl.get('water'), bands)
+    of, los = _things_of({}), {}
+
+    def lo_of(base):
+        if base not in los:
+            try:
+                with S._lock:
+                    t = of(base)
+                los[base] = ((t or {}).get('shape') or {}).get('lo', 0.0)
+            except Exception:
+                los[base] = 0.0
+        return los[base]
+    got = worlddress.check(things, ground, pl.get('water'), bands, lo_of)
     deep = sorted(got['too_deep'], key=lambda t: -t[1])
     pos = {k: p for k, _b, p, _s in things}
     return {'world': world, 'checked': got['checked'], 'in_water': got['in_water'], 'too_deep': len(deep),

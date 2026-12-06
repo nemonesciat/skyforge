@@ -1923,7 +1923,12 @@ TOOLS = [
      '600, fade: 400, density: 1 (the game\'s), wade: 0 (how deep in water things may stand), palette: {"MyMod_TreeBig01": '
      '2, "MyMod_PlantReed01": 5} (base keys or editor IDs; replaces that family of the region\'s things, weights are '
      'shares; a value may be {weight, scale: [lo, hi], family: tree | rock | plant}: giants at [2.5, 3.2]; or {with: '
-     '"MyMod_TreeGiant01", scale}: one placed at the foot of each of those, not by share), '
+     '"MyMod_TreeGiant01", scale}: one placed at the foot of each of those, not by share; {hang: tree(s), count: [1, 3], '
+     'scale}: hung in the crown of each, the model origin its top (Spanish moss); {span: tree(s), chance: 0.3, '
+     'scale: [0.6, 1.5]}: from a share of those to the nearest other, the model drawn from its origin along +x, turned '
+     'and scaled to reach (lianas); {place: "water", weight, depth: [20, 300], scale}: on the face of the water where it is '
+     'that deep (lily pads; weight = a share of the number a cell of the region with palette_mode all, else things a cell of '
+     'water)), '
      'palette_mode: "replace" | "all" (the whole palette instead of all the region\'s things, weights = shares of '
      'everything placed) | "add" (weights = things a cell)}, ...]. Each band scatters as its region does '
      '(slope preferences, spacing, groves, scale; seated by the model\'s foot), off road textures, off what the plugin '
@@ -1932,7 +1937,8 @@ TOOLS = [
      'world would get by band and kind, how long it takes and how big the file and plugin grow; nothing made. Without '
      'preview it waits for the whole world (minutes) and is one Undo. The things live in a file of their own, not the '
      'edits; each can still be moved or deleted like any placed thing. Dressing again replaces the earlier dressing. '
-     'The result says how many stand in water (within what their band wades) and too_deep (should be 0); GET '
+     'The result says how many stand in water (within what their band wades; floating and hung things are not '
+     'standing) and too_deep (should be 0); GET '
      '/api/world/dress/check?world= checks again after hand changes.',
      {'world': S, 'bands': {'type': 'array', 'items': O}, 'keep_out': {'type': 'array', 'items': {'type': 'array', 'items': N}},
       'seed': I, 'preview': B, 'sample': I}, ['world', 'bands']),

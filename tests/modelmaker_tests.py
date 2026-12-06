@@ -11,9 +11,10 @@ import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
 
-PAINTED = {'leaf': 'textures\\x\\leaf.dds', 'flower': 'textures\\x\\flower.dds', 'fish': 'textures\\x\\fish.dds'}
+PAINTED = {'leaf': 'textures\\x\\leaf.dds', 'flower': 'textures\\x\\flower.dds', 'fish': 'textures\\x\\fish.dds',
+           'sap': 'textures\\x\\sap.dds', 'egg': 'textures\\x\\egg.dds'}
 BUDGET = {'round_hut': 6000, 'lily_pads': 4500, 'post': 600, 'platform': 4000, 'longhouse': 9000, 'stall': 2000,
-          'drying_rack': 1500}     # (triangles at the sliders' highest)
+          'drying_rack': 1500, 'counter': 400, 'hatchery': 16000}     # (triangles at the sliders' highest)
 
 
 def test_modelmaker_every_kind_builds():
@@ -210,6 +211,26 @@ def test_modelmaker_longhouse_stall_and_rack():
     alpha = px[3::4]
     assert (w, h) == (128, 256) and alpha[0] == 0 and alpha[(h // 2) * w + w // 2] == 255
     assert modelkinds.painted_cut('drying_rack', 'fish') == 128
+    # a counter: its boards solid, open behind it, its shelf rack against the wall behind
+    sh, so, p, _t = modelkinds.make('counter')
+    assert blocked(sh, so, (0.0, 20.0, p['height'] - 2.0))[1] and not blocked(sh, so, (0.0, p['depth'] + 30.0, 40.0))[1]
+    assert blocked(sh, so, (0.0, p['depth'] + p['gap'] + 17.0, 60.0))[1]
+    assert len(modelkinds.make('counter', {'shelf': 0})[1]) == 4
+    # a hatchery: the sap glows (its picture its own glow) and is walked through, as the eggs; the rims, roots and
+    # stones are solid; every solid closes; the sap and egg pictures painted
+    sh, so, p, _t = modelkinds.make('hatchery', painted=PAINTED)
+    sap = [s for s in sh if s['tex'] == PAINTED['sap']]
+    assert len(sap) == 1 and sap[0]['glow'] == PAINTED['sap'] and sap[0]['glow_mult'] == p['glow']
+    assert len(so) == p['pools'] * 8 + p['roots'] * 8 + p['stones']
+    assert nifmake.check(nifmake.build('x', sh, so), sh, so) == []
+    assert not blocked([], so, (0.0, 0.0, 9.0))[1]                                     # (in the middle pool's sap)
+    centres = [(sum(q[0] for q in nifmake.solid_points(x)) / len(nifmake.solid_points(x)),
+                sum(q[1] for q in nifmake.solid_points(x)) / len(nifmake.solid_points(x))) for x in so[:p['pools'] * 8]]
+    rims = [(sum(c[0] for c in centres[k:k + 8]) / 8, sum(c[1] for c in centres[k:k + 8]) / 8) for k in range(0, len(centres), 8)]
+    assert sum(1 for c in rims if math.hypot(*c) > p['radius'] * 0.3) == p['pools'] - 1, rims   # (each rim round its own pool)
+    for slot in ('sap', 'egg'):
+        w, h, px = modelkinds.paint('hatchery', slot, 5)
+        assert w == h and min(px[3::4]) == 255 and modelkinds.painted_cut('hatchery', slot) is None
 
 
 def test_modelmaker_make_into_plugin():
@@ -232,7 +253,7 @@ def test_modelmaker_make_into_plugin():
     try:
         kinds = modelserve.kinds()
         assert [k['id'] for k in kinds['kinds']] == ['round_hut', 'lily_pads', 'post', 'platform', 'longhouse', 'stall',
-                                                'drying_rack'] and kinds['recipes'] == []
+                                                'drying_rack', 'counter', 'hatchery'] and kinds['recipes'] == []
         # the preview: drawn as the Render Window reads it, its hulls, its painted pictures kept for the view only
         pv = modelserve.preview({'kind': 'lily_pads', 'params': {'count': 3}})
         assert pv['shapes'] and pv['hulls'] == [] and pv['check'] == [] and pv['missing'] == []
@@ -292,7 +313,8 @@ def test_modelmaker_make_into_plugin():
         class Agent:
             srv = server
         listed = agenttools.x_make_model(Agent())
-        assert {k['kind'] for k in listed['kinds']} == {'round_hut', 'lily_pads', 'post', 'platform', 'longhouse', 'stall', 'drying_rack'}
+        assert {k['kind'] for k in listed['kinds']} == {'round_hut', 'lily_pads', 'post', 'platform', 'longhouse', 'stall', 'drying_rack', 'counter',
+                                                            'hatchery'}
         tried = agenttools.x_make_model(Agent(), kind='platform', params={'length': 256}, try_only=True)
         assert tried['check'] == [] and tried['solids'] >= 3 and len(server.ED.records) == n
         made = agenttools.x_make_model(Agent(), kind='post', name='TestPost', params={'top': 1})

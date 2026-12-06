@@ -1807,7 +1807,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in ('/api/mesh', '/api/file', '/api/collision', '/api/model/shapes', '/api/model/graph'):
                 gd = GD
                 try:
-                    got, kind = asset_answer(u.path, q['path'], gd, q.get('pose'))
+                    got, kind = asset_answer(u.path, q['path'], gd, q.get('pose'), q.get('plain') == '1')
                 except FileNotFoundError:
                     return self.send({'error': 'not found'}, code=404)
                 if GD is not gd:

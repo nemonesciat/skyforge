@@ -39,3 +39,29 @@ def test_mesh_reply_never_carries_nan():
     assert clean == {'a': [1.0, 0.0, 0.0], 'b': {'c': 0.0}, 'd': 'NaN'}, clean
     import inspect
     assert 'allow_nan=False' in inspect.getsource(server.Handler.send)
+
+
+def test_overlays_and_plain_textures():
+    """Testers, 6 Dec 2026: black triangles flickering on Whiterun's streets; trees, rocks and rugs black (Linux). An
+    overlay (moss on a wall cap) comes with its corners' alphas, its decal flag and its alpha threshold, so the page
+    cuts it out and draws it in front of what it lies on, as the game does; a DXT texture asked for plain (a driver
+    without S3TC) comes as an uncompressed 32-bit DDS of the same picture, and as it is otherwise."""
+    import edits
+    import server
+    import dds
+    g = _game()
+    server.GD, server.ED = g, edits.Edits()
+    p = r'meshes\Architecture\WhiteRun\WRCityWalls\WRWallStr01.nif'
+    server._meshes.pop(p, None)
+    shapes = server.mesh(p, g)['shapes']
+    over = [s for s in shapes if s.get('decal')]
+    assert over and any(s.get('a') for s in shapes), [(s['tex'], s['alpha'], bool(s.get('a'))) for s in shapes]
+    assert all(s['alpha'] in ('test', 'blend') for s in over) and any(s.get('at') for s in over)
+    pelt = r'textures\architecture\farmhouse\pelt01.dds'
+    raw = g.read_file(pelt)
+    assert dds.info(raw)['format'] in ('DXT1', 'DXT5')
+    assert server.texture_file(pelt, g) == raw
+    plain = server.texture_file(pelt, g, True)
+    assert plain[:4] == b'DDS ' and dds.info(plain)['format'] not in ('DXT1', 'DXT3', 'DXT5'), dds.info(plain)
+    w, h, px = dds.decode(plain, 512)
+    assert w >= 256 and len(px) == w * h * 4 and max(px[0::4]) > 40      # (a picture, not black)

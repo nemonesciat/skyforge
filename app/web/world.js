@@ -58,7 +58,7 @@ function ddsTexture(buf){
 }
 function texture(path, urgent){
   if (W.tex[path]){ if (urgent) hurry('t:' + path); return W.tex[path]; }
-  W.tex[path] = asset('t:' + path, priority => fetch('/api/file?path=' + encodeURIComponent(path) + (W.fresh ? '&r=' + W.fresh : ''), {priority})
+  W.tex[path] = asset('t:' + path, priority => fetch('/api/file?path=' + encodeURIComponent(path) + (W.plainTex ? '&plain=1' : '') + (W.fresh ? '&r=' + W.fresh : ''), {priority})
     .then(r => r.ok ? r.arrayBuffer() : null).then(buf => {
       const tex = buf && ddsTexture(buf);
       if (!tex) return null;
@@ -73,8 +73,9 @@ function texture(path, urgent){
 
 // (tint: [r, g, b] the texture is multiplied by, as the game's hair shader does with a person's hair colour)
 // (urgent: for something just placed: its pictures go before the rest)
-function material(tex, alpha, double, shaded, glow, tint, urgent){
-  const k = tex + '|' + alpha + '|' + double + (shaded ? (shaded === 'a' ? '|ca' : '|c') : '') + (glow ? '|g' + glow : '') + (tint ? '|t' + tint.join(',') : '');
+// (decal: drawn in front of the surface it lies on, as the game's decal shapes; at: the alpha test's threshold, 0..1)
+function material(tex, alpha, double, shaded, glow, tint, urgent, decal, at){
+  const k = tex + '|' + alpha + '|' + double + (shaded ? (shaded === 'a' ? '|ca' : '|c') : '') + (glow ? '|g' + glow : '') + (tint ? '|t' + tint.join(',') : '') + (decal ? '|d' : '') + (at ? '|at' + at : '');
   if (!tex && alpha === 'skin') return W.mats[k] = W.mats[k] || new T.MeshLambertMaterial({color: 0xc8a888});
   // (a shape drawn by the game's water shader (nif.py: Whiterun's canals and pools): see-through water, as the cells' own)
   if (alpha === 'water') return W.mats[k] = W.mats[k] || new T.MeshLambertMaterial({color: 0x335a6c, transparent: true,
@@ -97,7 +98,9 @@ function material(tex, alpha, double, shaded, glow, tint, urgent){
   // plain sand colour until the texture arrives (and for the few shapes that have none)
   const m = new T.MeshLambertMaterial({color: 0xb8a888, side: double || alpha === 'blend' ? T.DoubleSide : T.FrontSide});
   if (shaded) m.vertexColors = true;          // (the shade baked into a model's corners: the game multiplies by it)
-  if (alpha === 'test') m.alphaTest = 0.5;
+  if (shaded === 'a') m.vertexAlphas = true;  // (each corner's alpha: an overlay of dirt or moss fades out where it ends)
+  if (alpha === 'test') m.alphaTest = at || 0.5;
+  if (decal){ m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; }
   if (alpha === 'blend'){ m.transparent = true; m.depthWrite = false; if (!tex) m.opacity = 0.25; }
   // (ready: when its picture is on it, and tex: which, for the shelf's pictures: shelf.js hurries and waits for it)
   if (tex) m.userData.tex = tex;
@@ -114,9 +117,10 @@ function material(tex, alpha, double, shaded, glow, tint, urgent){
 // (a request that fails is asked again, and if it never gets through it isn't remembered: that piece isn't left invisible for good)
 function askMesh(path, tries, urgent, pose){
   // (&f: the mesh reply's form; raised when what the server sends changes, so the browser's 10-minute copies of the
-  // old one aren't used: 2 = no NaN / Infinity, 1 Dec 2026, when a NaN in a mesh hid Whiterun's guard house)
+  // old one aren't used: 2 = no NaN / Infinity, 1 Dec 2026, when a NaN in a mesh hid Whiterun's guard house;
+  // 4 = overlays' corner alphas, decals and alpha thresholds, 6 Dec 2026)
   // (pose: a placed character's key @ its saved ragdoll pose's version: its skinned shapes bent to that pose)
-  return asset('m:' + path + (pose ? '@' + pose : ''), priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&f=3' + (W.fresh ? '&r=' + W.fresh : '') + '&path=' + encodeURIComponent(path) + (pose ? '&pose=' + encodeURIComponent(pose) : ''), priority), urgent).catch(e => {
+  return asset('m:' + path + (pose ? '@' + pose : ''), priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&f=4' + (W.fresh ? '&r=' + W.fresh : '') + '&path=' + encodeURIComponent(path) + (pose ? '&pose=' + encodeURIComponent(pose) : ''), priority), urgent).catch(e => {
     if (tries <= 1) throw e;
     return new Promise(r => setTimeout(r, 400)).then(() => askMesh(path, tries - 1, urgent, pose));
   });
@@ -136,7 +140,7 @@ function model(path, tex, hair, urgent, pose){
       if (s.uv.length === s.p.length / 3 * 2) g.setAttribute('uv', new T.Float32BufferAttribute(s.uv, 2));
       let shaded = !!(s.c && s.c.length === s.p.length);
       if (s.a && s.a.length === s.p.length / 3){
-        // (an effect's corners fade: colour and alpha together, white where it has no colours of its own)
+        // (an effect's or an overlay's corners fade: colour and alpha together, white where it has no colours of its own)
         const rgba = new Float32Array(s.a.length * 4);
         for (let k = 0; k < s.a.length; k++){
           for (let j = 0; j < 3; j++) rgba[4 * k + j] = shaded ? s.c[3 * k + j] : 1;
@@ -150,7 +154,7 @@ function model(path, tex, hair, urgent, pose){
       g.setIndex(s.i);
       g.computeVertexNormals();
       g.computeBoundingBox();
-      parts.push([g, material(s.tex, s.alpha, s.double, shaded, s.glow, s.hair ? hair || s.hair : null, urgent), s.alpha === 'blend' || s.alpha === 'fx' || s.alpha === 'fx:mix' || s.alpha === 'water']);
+      parts.push([g, material(s.tex, s.alpha, s.double, shaded, s.glow, s.hair ? hair || s.hair : null, urgent, s.decal, s.at), s.alpha === 'blend' || s.alpha === 'fx' || s.alpha === 'fx:mix' || s.alpha === 'water']);
     }
     return parts;
   }).catch(() => { delete W.models[key]; return []; });
@@ -281,6 +285,9 @@ function worldInit(box){
   try { W.ren = new T.WebGLRenderer({antialias: true}); }
   catch (e){ W.noGL = String(e && e.message || e); W.ren = noGLRenderer(); setTimeout(noGLNote, 0); }
   W.ren.setPixelRatio(window.devicePixelRatio);
+  // (no S3TC in this graphics driver (software renderers, some Linux / Wine set-ups): DXT textures would draw black,
+  // so the server decodes them too (a tester, 6 Dec 2026: trees, rocks and rugs black, other textures fine))
+  try { W.plainTex = !W.noGL && !W.ren.extensions.get('WEBGL_compressed_texture_s3tc'); } catch (e){ W.plainTex = false; }
   W.ren.domElement.tabIndex = 0;              // (so the view can hold the keyboard: WASD while a search box was last used)
   W.ren.domElement.style.outline = 'none';
   box.appendChild(W.ren.domElement);

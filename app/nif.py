@@ -30,7 +30,9 @@ VF_FULLPREC = 0x400
 
 # BSLightingShaderProperty shader flags 1 / 2 the view cares about
 SLSF1_VERTEX_ALPHA = 1 << 3
-SLSF1_REFRACTION = 1 << 15              # heat haze and the like: bends what's behind, draws nothing of its own
+SLSF1_DECAL = 1 << 26                   # drawn in front of the surface it lies on (the game's depth bias)
+SLSF1_DYNAMIC_DECAL = 1 << 27
+SLSF1_REFRACTION = 1 << 15             # heat haze and the like: bends what's behind, draws nothing of its own
 SLSF2_DOUBLE_SIDED = 1 << 4
 SLSF2_VERTEX_COLORS = 1 << 5
 SLSF1_EXTERNAL_EMITTANCE = 1 << 6       # glow from the world's lighting
@@ -684,6 +686,19 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None):
             if sh and sh['shader_flags'] & SLSF1_VERTEX_ALPHA and c and len(c) == 4 * (len(v) // 3) \
                     and any(x < 0.98 for x in c[3::4]):
                 got['a'] = [round(min(1.0, max(0.0, x)), 2) for x in c[3::4]]
+        elif sh and sh['type'] == 'BSLightingShaderProperty' and (blend or test):
+            # (a tester, 6 Dec 2026: black triangles flickering over Whiterun's roads. Overlays of dirt, moss and wear
+            # lie on the surface they dress, in the same place: the game cuts them out by the alpha painted into each
+            # corner (Vertex Alpha) against its alpha test, and draws decal shapes (SLSF1 Decal / Dynamic Decal) in
+            # front of what they lie on. Without the corner alphas they drew whole, fighting the road underneath)
+            if sh['shader_flags'] & SLSF1_VERTEX_ALPHA and c and len(c) == 4 * (len(v) // 3) \
+                    and any(x < 0.98 for x in c[3::4]):
+                got['a'] = [round(min(1.0, max(0.0, x)), 2) for x in c[3::4]]
+            if sh['shader_flags'] & (SLSF1_DECAL | SLSF1_DYNAMIC_DECAL):
+                got['decal'] = True
+            al = nif.block(b.get('alpha_prop', -1))
+            if test and al and al.get('threshold'):
+                got['at'] = round(al['threshold'] / 255.0, 3)
         shapes.append(got)
         total[0] += len(v) // 3
 

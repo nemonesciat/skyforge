@@ -44,6 +44,7 @@ import relief
 import rooms
 import schema
 import vmad
+import worlddress
 import voice as _voice
 import sound as _sound
 import tes4
@@ -166,6 +167,19 @@ class Writer:
         gd, ed = self.gd, self.edits
         changed = [(gd.from_key(key), entry) for key, entry in ed.refs.items()]
         new = list(ed.new.items())
+        # (a dressed world's things (worlddress.py): those changed by hand go with the placed things, the files' own are
+        # written cell by cell as the world is built; a change to a dressing the world no longer uses is left out)
+        live = {pl['dress']: k for k, pl in ed.places.items() if pl.get('kind') == 'world' and pl.get('dress')}
+        self.dress_files, self.dress_ids, self.dress_over = {}, {}, {}
+        for did, wk in live.items():
+            self.dress_files[wk], self.dress_ids[wk] = worlddress.load(did), did
+        for k, e in sorted(getattr(ed, 'dress', {}).items()):
+            got = worlddress.parse(k)
+            if not got or got[0] not in live:
+                continue
+            self.dress_over.setdefault(live[got[0]], set()).add(got[1:])
+            if not e.get('removed'):
+                new.append((k, e))
         places = list(ed.places.items())
         renamed = [(gd.from_key(k[1:]), v) for k, v in ed.cellinfo.items()]
         # (a worldspace renamed or given other properties in the World properties card goes with the worlds)
@@ -222,6 +236,10 @@ class Writer:
         for _k, e in new:
             if not e['base'].startswith('+R'):          # (a new record's masters are the record's own)
                 need.add(self._owner(gd.from_key(e['base'])))
+        for d in self.dress_files.values():
+            for b in d.bases:
+                if not b.startswith('+R'):
+                    need.add(self._owner(gd.from_key(b)))
         for _k, e in ed.refs.items():
             if e.get('base') and not e['base'].startswith('+R'):     # (a reference given another base: Search and replace)
                 need.add(self._owner(gd.from_key(e['base'])))
@@ -915,6 +933,35 @@ class Writer:
                     fidmap.encode(land.encode(base, [], self._tex_link if painted else (lambda _k: ltex), beyond))
                 temp.kids.append(plugintree.Rec.packed('LAND', 0, lfid, ground))
                 self.world_cell_kids[ck] = ckids
+                if key in self.dress_files:
+                    self._write_dress(key, x, y, temp)
+
+    def _write_dress(self, key, x, y, temp):
+        """A dressed world's things of one cell, as plain REFRs (NAME, XSCL when not 1, DATA) in its temporary group:
+        straight from the file's records, no thing decoded into the edits' shape (300,000 of them)."""
+        d = self.dress_files[key]
+        got = d.index.get((x, y))
+        if not got:
+            return
+        names = getattr(self, '_dress_names', {}).get(key)
+        if names is None:
+            names = [self.new_records[b] if b.startswith('+R') else self.local(self.gd.from_key(b)) for b in d.bases]
+            self.__dict__.setdefault('_dress_names', {})[key] = names
+        first, count = got
+        over = {n for (ox, oy, n) in self.dress_over.get(key, ()) if (ox, oy) == (x, y)}
+        fid0 = self.dress_fid[key] + first
+        rec_ = worlddress.REC
+        pk_i, pk_f, pk_6 = struct.Struct('<I').pack, struct.Struct('<f').pack, struct.Struct('<6f').pack
+        kids = temp.kids
+        for n in range(count):
+            if n in over:
+                continue
+            r = rec_.unpack_from(d.data, (first + n) * rec_.size)
+            body = b'NAME\x04\x00' + pk_i(names[r[0]])
+            if r[7] != 1000:
+                body += b'XSCL\x04\x00' + pk_f(r[7] / 1000.0)
+            body += b'DATA\x18\x00' + pk_6(*worlddress.unpack_p(r))
+            kids.append(plugintree.Rec.new('REFR', 0, fid0 + n, body))
 
     def _ref_group(self, c, persistent):
         if isinstance(c, str) and '|' in c:
@@ -1030,6 +1077,10 @@ class Writer:
                     self.place_fid[ck] = own | next_id
                     self.place_fid[ck + '|land'] = own | (next_id + 1)
                     next_id += 2
+        self.dress_fid = {}
+        for key, d in sorted(self.dress_files.items()):     # (a dressed world's things: one block of form IDs, in file order)
+            self.dress_fid[key] = own | next_id
+            next_id += d.count
         for key, _e in sorted(self.new, key=lambda kv: kv[0]):
             made[key] = own | next_id
             next_id += 1

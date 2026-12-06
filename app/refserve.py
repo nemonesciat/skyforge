@@ -34,7 +34,7 @@ def _card_props(c, key):
 def card(key):
     """A thing's card, with the unsaved edits laid over: where an edited or new door now leads."""
     if key.startswith('+'):
-        e = S.ED.new.get(key)
+        e = S.new_entry(key)
         if e is None:
             raise KeyError(key)
         c = {'type': 'REFR', 'key': key, 'edid': '', 'base': refinfo.base_card(S.GD, S._base_fid(e['base'])),
@@ -71,7 +71,7 @@ def _ref_type(key):
     if key.startswith('+R') or key.startswith('+C'):
         return None
     if key.startswith('+'):
-        e = S.ED.new.get(key)
+        e = S.new_entry(key)
         if e is None:
             return None
         bt = S._new_rec(e['base'])['_type'] if e['base'].startswith('+R') else S.GD.forms[S.GD.from_key(e['base'])][1].tag
@@ -98,7 +98,7 @@ def _rec_type(key):
 def _ref_base(key):
     """(base key, base type) of a placed reference."""
     if key.startswith('+'):
-        b = S.ED.new[key]['base']
+        b = S.new_entry(key)['base']
         return b, S._rec_type(b)
     b = S._base_of(key)
     return S.GD.key(b), S.GD.forms[b][1].tag if b in S.GD.forms else None

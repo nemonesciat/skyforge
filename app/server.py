@@ -127,7 +127,7 @@ from placeserve import (  # noqa: E402,F401
     _label, cell_props, cell_props_set, world_props, world_props_set, _edid_ok, _prim_kind, room_set, STYLES, styles, edid_from, place_info, _ref_state,
     new_place, _base_of, rename_place, delete_place, link_doors, DOOR_DATA, _DOOR_LOCK, _FRONT, _door_data,
     _door_partner_arrival, door_front, door_suggest, door_pair, unlink_door, GROUND_LTEX, ground_ltex, new_world,
-    own_world, own_world_info, own_world_cells, world_cells, move_to_cell, duplicate_place)
+    own_world, own_world_info, own_world_cells, world_cells, move_to_cell, duplicate_place, new_entry)
 import groundserve  # noqa: E402
 groundserve.bind(sys.modules[__name__])
 from groundserve import (  # noqa: E402,F401
@@ -179,6 +179,8 @@ import exteriorserve  # noqa: E402
 exteriorserve.bind(sys.modules[__name__])  # (a new interior's outside: the game's own building round its door)
 import reliefserve  # noqa: E402
 reliefserve.bind(sys.modules[__name__])    # (a worldspace from a height map; a new world's checklist)
+import worlddressserve  # noqa: E402
+worlddressserve.bind(sys.modules[__name__])    # (World › Dress the whole world…: worlddress.py)
 import shelfserve  # noqa: E402
 shelfserve.bind(sys.modules[__name__])     # (shelfserve.py: the shelf, View › Shelf)
 import navserve  # noqa: E402
@@ -827,6 +829,18 @@ def edit(body):
     for c in body['changes']:
         key = c['key']
         cur = ED.get(key)
+        if key.startswith('+D'):            # (a thing of a dressed world: the change is kept over its file; deleted = removed)
+            try:
+                cur = cur or _ref_state(key)
+            except KeyError:
+                continue
+            st = dict(cur, p=c.get('p', cur['p']), s=c.get('s', cur['s']))
+            if c.get('removed', cur.get('removed')):
+                st['removed'] = True
+            else:
+                st.pop('removed', None)
+            changes[key] = st
+            continue
         if key.startswith('+'):
             if cur is None:
                 continue
@@ -2047,6 +2061,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(exteriorserve.GET[u.path](q))
                 if u.path in reliefserve.GET:
                     return self.send(reliefserve.GET[u.path](q))
+                if u.path in worlddressserve.GET:
+                    return self.send(worlddressserve.GET[u.path](q))
                 if u.path == '/api/furnish/kinds':
                     at = [float(v) for v in q['at'].split(',')] if q.get('at') else None
                     return self.send(furnish_kinds(q.get('cell', ''), at))
@@ -2416,6 +2432,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(exteriorserve.POST[u.path](body))
                 if u.path in reliefserve.POST:
                     return self.send(reliefserve.POST[u.path](body))
+                if u.path in worlddressserve.POST:
+                    return self.send(worlddressserve.POST[u.path](body))
                 if u.path == '/api/dress':
                     try:
                         with _lock:

@@ -23,6 +23,7 @@ from test_linux import *    # noqa: E402,F401,F403  (Linux path logic on made-up
 from localize_tests import *    # noqa: E402,F401,F403 (localized plugins and translations)
 from views_tests import *          # noqa: E402,F401,F403  (dialogue views, region objects, previews)
 from land_tests import *           # noqa: E402,F401,F403  (land generation and shaping)
+from dress_tests import *          # noqa: E402,F401,F403  (a whole world dressed: worlddress.py)
 from people_tests import *         # noqa: E402,F401,F403  (hair tint, faces in plain words, animations)
 from face_tests import *           # noqa: E402,F401,F403  (the Face window: preview, sculpt, import kit)
 from oldmod_tests import *         # noqa: E402,F401,F403  (Update an old mod: old plugins, archives, meshes)

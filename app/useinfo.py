@@ -167,9 +167,22 @@ def usage_info(sv, key):
                 next(r for r in rows if r['key'] == rk)['how'] = _words(how)
                 continue
             add(_ref_row(sv, rk, None if rk.startswith('+') else gd.from_key(rk), how, st_ref))
+    more = 0
+    for wk, pl in list(ed.places.items()):      # (dressed worlds' things of this base: their file, hand changes over it)
+        if pl.get('kind') != 'world' or not pl.get('dress'):
+            continue
+        import worlddress
+        for dk, b, p_, s in worlddress.every(ed, wk, pl):
+            if b != key:
+                continue
+            if len(rows) >= MAX_ROWS:
+                more += 1
+                continue
+            got = worlddress.parse(dk)
+            add(_ref_row(sv, dk, None, ['NAME'], {'base': b, 'cell': '%s|%d,%d' % (wk, got[1], got[2]), 'p': p_, 's': s}))
     order = {'REFR': 1, 'ACHR': 1}
     rows.sort(key=lambda r: (order.get(r['type'], 0) if not r.get('placed') else 1, r['type'], (r.get('edid') or r.get('name') or '').lower()))
-    return {'key': key, 'status': st, 'users': rows[:MAX_ROWS], 'count': len(rows)}
+    return {'key': key, 'status': st, 'users': rows[:MAX_ROWS], 'count': len(rows) + more}
 
 
 def _naming_in(gd, rtype, fields, target):

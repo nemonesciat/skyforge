@@ -246,6 +246,18 @@ def _own_refs(srv, wkey, world):
         except (KeyError, ValueError, TypeError):
             continue
         out.append((None, base, list(e['p']), e.get('s') or 1.0))
+    pl = ed.places.get(wkey) if world is None else None
+    if pl and pl.get('dress'):              # (a dressed world's things: its file, the hand changes over it)
+        import worlddress
+        bases = {}
+        for _k, b, p_, sc in worlddress.every(ed, wkey, pl):
+            if b not in bases:
+                try:
+                    bases[b] = srv._base_fid(b)
+                except (KeyError, ValueError, TypeError):
+                    bases[b] = None
+            if bases[b] is not None:
+                out.append((None, bases[b], p_, sc))
     return out
 
 

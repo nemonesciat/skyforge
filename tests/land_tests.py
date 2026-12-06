@@ -242,6 +242,12 @@ def test_land_fit_game_ground():
             if i <= 32 or i >= before.nx - 33 or j <= 32 or j >= before.ny - 33:
                 assert before.h[n] == after.h[n], (i, j)
         assert sum(1 for a, b in zip(before.h, after.h) if a != b) > 3000
+        # (testers, 6 Dec 2026: "always make the landscape goes lower": Fit keeps the ground's height, only its
+        # roughness changes. The region's noise wasn't centred, so the whole area sank by its average, walls round it)
+        inner = [n for n in range(len(before.h)) if 40 <= n % before.nx < before.nx - 40 and 40 <= n // before.nx < before.ny - 40]
+        shift = sum(after.h[n] - before.h[n] for n in inner) / len(inner)
+        print('    Fit: average height change inside %.1f' % shift)
+        assert abs(shift) < 48, shift
         moved = 0
         for k, t in things.items():
             if not (4 <= t['p'][0] // 4096 <= 6 and -13 <= t['p'][1] // 4096 <= -11) or t.get('state') == 'removed':
@@ -553,3 +559,36 @@ def test_region_scatter_game_world():
             assert math.hypot(e['p'][0], e['p'][1]) < 3000 + 128, e['p']
         print('    %s here: %d things in cell %d, %d (%s); Shapes hill: %d things on it'
               % (here['name'], rep['scattered'], x, y, rep['families'], made))
+
+
+def test_highland_water_sits_where_drawn():
+    """Testers, 6 Dec 2026: a river and a lake drawn below Whiterun dug pits thousands deep with cliff walls (the bed
+    went under Tamriel's sea level) and Depth changed nothing. Above the sea a lake lies at the lowest point of its
+    shore and a river steps down cell by cell, each crossed cell given that water height (XCLW, has-water) in the same
+    Undo; Depth is depth under it; nothing is dug far under the ground there was."""
+    import landserve
+    with _Home() as H:
+        server = H.server
+        g = server.GD
+        tam = g.key(next(w for w in g.worlds() if g.edid(w) == 'Tamriel'))
+        rect = {'x0': 2, 'y0': -6, 'x1': 6, 'y1': -2}
+        before, _c = _grid_of(server, tam, 1, -7, 7, -1, saved=False)
+        lo = min(before.h)
+        cx, cy = 3.5 * 4096, -4.5 * 4096
+        lake = {'kind': 'lake', 'at': [cx, cy], 'r': 1500, 'depth': 300}
+        river = {'kind': 'river', 'pts': [[2.6 * 4096, -2.6 * 4096], [4 * 4096, -4 * 4096], [5.5 * 4096, -5.5 * 4096]],
+                 'width': 600, 'depth': 180}
+        got = landserve.make(dict(rect, world=tam, mode='shapes', shapes=[lake, river]))
+        rep = got['report']
+        for s in rep['shapes']:
+            assert s.get('own_water'), s
+        after, _c = _grid_of(server, tam, 1, -7, 7, -1, saved=False)
+        assert min(after.h) > lo - 700, (lo, min(after.h))          # (not dug to the sea, 1,000s below)
+        water = {k: v for k, v in server.ED.cellinfo.items() if (v.get('props') or {}).get('water') is not None}
+        assert water and rep.get('water_cells') == len(water), (rep.get('water_cells'), len(water))
+        for k, v in water.items():
+            assert v['props']['has_water'] and v['props']['water'] > lo - 200, v['props']
+        server.undo_redo('undo')
+        assert not any((v.get('props') or {}).get('water') is not None for v in server.ED.cellinfo.values())
+        print('    lake and river by Whiterun: lowest ground %.0f -> %.0f, %d cells given their own water'
+              % (lo, min(after.h), len(water)))

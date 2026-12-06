@@ -338,6 +338,19 @@ def make(body):
             changes['#' + area['cells'][xy]['cell']] = L
         for m in got['moves']:
             changes[m['key']] = dict(S._ref_state(m['key']), p=m['p'])
+        # (a river or lake above the sea: the cells it crosses get its water height, as the game's highland rivers)
+        for xy, lv in (got.get('water') or {}).items():
+            ck = area['cells'][xy]['cell']
+            if '|' in str(ck):
+                continue
+            ci = dict(S.ED.cellinfo.get('@' + ck) or {})
+            props = dict(ci.get('props') or {})
+            props['water'] = lv
+            props['has_water'] = True
+            ci['props'] = props
+            changes['@' + ck] = ci
+        if got.get('water'):
+            got['report']['water_cells'] = len(got['water'])
         made = _new_things(world, got['items'])
         changes.update(made)
         added = len(made)

@@ -64,6 +64,25 @@ round you between the heights you give.
   border region of your plugin's own round them, with two cells of sea all round and reaching back over the old
   border so the water between can be crossed, as Dawnguard did for Castle Volkihar. One Undo.
 
+## Roads (World › Road along a line…)
+
+**World › Road along a line…** (Shift+U, or right-click › Tools) lays a road the way the game lays its own. Click
+**Points**, then points on the ground in the Render Window (Backspace takes the last one back, Esc stops);
+**Preview** draws where each piece goes without changing anything; **Lay** lays it, one Undo.
+
+- **Road**: the game's own road pieces, straights where it bends and long ones where it runs straight, overlapping
+  and turned a little at a time as the game's are, pitched with the slope, an end piece at each end. The ground is
+  brought up or down to just under them, with the cut or fill eased back on each side, so no piece shows its side
+  or floats; plants and trees on the stone are taken up, and things standing on ground that moved go with it.
+- **Path**: the ground graded and painted as a dirt path (as most of Skyrim's paths are), with stones along it.
+- **Look**: Auto takes what the game's roads near the line are made of: stone, snow, the Reach's dirt or the Rift's.
+- **Follow the ground** finds a way between your points round steep slopes, deep water and buildings; off, the road
+  goes along the points as you clicked them. **Steepest %** keeps it walkable (20 is about the game's steepest).
+- **Water**: water no deeper than **Boardwalk depth** is crossed on level boardwalks on posts, as Morthal's are;
+  deeper water is gone round. Things in the way that aren't plants (rocks, walls, houses) are named, not moved.
+- Roads work in Skyrim's own worlds and in worldspaces of your own. People walk them once the cells have a navmesh
+  (NavMesh › Generate navmesh).
+
 ## Scatter like a region
 
 On the Ground card, **Scatter** with **Like** set to a region fills ground with that region's trees, rocks and

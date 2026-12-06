@@ -203,6 +203,8 @@ import townserve  # noqa: E402
 townserve.bind(sys.modules[__name__])      # (townserve.py: New town and Populate, on landserve's routes)
 import houseserve  # noqa: E402
 houseserve.bind(sys.modules[__name__])     # (houseserve.py: New house, on landserve's routes)
+import roadserve  # noqa: E402
+roadserve.bind(sys.modules[__name__])      # (roadserve.py: World › Road along a line, POST /api/road)
 import flowserve  # noqa: E402
 flowserve.bind(sys.modules[__name__])      # (flowserve.py: the quest flow; its routes below)
 import changeserve  # noqa: E402
@@ -2332,6 +2334,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing.update(changeserve.POST)
                 changing.update(worldmapserve.POST)
                 changing.update(checkserve.POST)
+                changing.update(roadserve.POST)
                 if u.path in faceserve.POST:         # (the Face window: one Undo each)
                     try:
                         got = faceserve.POST[u.path](body)

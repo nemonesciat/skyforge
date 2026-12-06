@@ -1293,6 +1293,43 @@ def x_place_map_marker(agent, name, x, y, z=None, type=None, visible=False, trav
     return got
 
 
+def x_lay_road(agent, points, world=None, kind='road', look='auto', follow=True, max_grade=None, wade=None, width=None,
+               clear=True, preview=False):
+    """The game's road pieces along a line, bedded in the ground (roadserve.lay): one Undo."""
+    import roadserve
+    srv = agent.srv
+    with srv._lock:
+        world = _world_of(agent, world)
+        body = {'world': world, 'points': points, 'kind': kind, 'look': look, 'follow': follow, 'clear': clear,
+                'preview': bool(preview), 'max_grade': max_grade, 'wade': wade, 'width': width}
+        got = roadserve.lay({k: v for k, v in body.items() if v is not None})
+        if not preview:
+            srv.keep_recovery()
+    plan = got.pop('plan', None)
+    keys = got.pop('keys', None) or []
+    got.pop('edits', None)
+    if preview:
+        got['plan'] = (plan or [])[:30]
+        if plan and len(plan) > 30:
+            got['plan_more'] = len(plan) - 30
+    else:
+        agent.shown = keys[:60]
+        got['placed'] = len(keys)
+        got['first_keys'] = keys[:6]
+    notes = []
+    if got.get('in_the_way_count'):
+        notes.append('in_the_way stands on the road (rocks, walls, buildings): move it, or undo_last_change and give '
+                     'points that go round it.')
+    if got.get('crosses_road_pieces'):
+        notes.append('It crosses road pieces already there: a crossing is fine; a road laid over itself is not.')
+    if got.get('wet'):
+        notes.append('Boardwalks cross the water at wet (x0, y0, x1, y1, deepest).')
+    if not preview:
+        notes.append('Look at it with plan_picture; people walk it once the cells have a navmesh (generate_navmesh).')
+    got['note'] = ' '.join(notes)
+    return got
+
+
 def x_check_plugin(agent):
     out = {'health': _http('GET', '/api/health').get('findings')}
     try:
@@ -1489,6 +1526,20 @@ TOOLS = [
      'its world map fitted (skyforge_api POST /api/world/mapfit {id: world}) and its distant land (POST '
      "/api/lod/generate {world}), or the game's map shows it black.",
      {'name': S, 'x': N, 'y': N, 'z': N, 'type': S, 'visible': B, 'travel': B, 'world': S}, ['name', 'x', 'y']),
+    ('lay_road', 'Lay a road', WRITE,
+     'A road outside along a line of points: the game\'s own road pieces (RoadStraight01, long ones where it runs '
+     'straight, an end piece at each end) turned and pitched along it as the game lays them, the ground bedded under '
+     'them (cut and fill eased back), plants under the stone taken up, things on moved ground moved with it, level '
+     'boardwalks over water no deeper than wade (deeper is gone round). points: [x, y] pairs, or keys of placed things '
+     'or outdoor cells (two places: a road between them). follow (true): find a way over the ground between the points, '
+     'round steep slopes, deep water and buildings; false: exactly along them. kind path: a painted dirt path with '
+     'stones along it instead. look: auto (as the game\'s roads near it), stone, snow, reach, rift, or the start of a '
+     'road set of a plugin\'s own (BMD_RoadMud: its BMD_RoadMudStraight01, StraightLong01/02, Straight01End, Chunk*, '
+     'and BMD_WalkwayFull03). max_grade: rise '
+     'over run (0.2). preview: true changes nothing and returns the plan. Works in the game\'s worlds and the plugin\'s '
+     'own. One Undo. Then plan_picture to look, and generate_navmesh for the cells so people walk it.',
+     {'points': {'type': 'array', 'items': {'anyOf': [{'type': 'array', 'items': N}, S]}}, 'world': S, 'kind': S,
+      'look': S, 'follow': B, 'max_grade': N, 'wade': N, 'width': N, 'clear': B, 'preview': B}, ['points']),
     ('check_plugin', 'Check the plugin', READ,
      'Skyforge\'s checks over the plugin and the load order (missing masters, ITMs, deleted references, light plugin '
      'limits, Check my mod\'s warnings). Run it before asking the user to save.', {}, []),
@@ -1505,5 +1556,5 @@ NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
           'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',
-          'place_map_marker'}
+          'place_map_marker', 'lay_road'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

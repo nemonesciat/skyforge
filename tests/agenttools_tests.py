@@ -564,6 +564,60 @@ def test_vary_bends_convex_collision_with_the_model():
     assert 'held still' in info['collision'] and 'inside the solid' in info['collision'], info
 
 
+def test_vary_window_keeps_finds_remakes_and_deletes_a_family():
+    """Tools › Vary's server side (docs/vary.md): a record described (a TREE gets the tree preset, its compressed
+    collision said); a preview drawn from memory (nothing kept); Keep makes the siblings (meshes under the plugin's
+    meshes\\Vary\\, copies of the record with them, bounds from the new mesh, the recipe beside them) as ONE Undo;
+    the family is found again from its recipe; Remake is one Undo; a placed sibling isn't deleted until another is
+    named for its placements, then they move to it and the record goes, one Undo, and Undo brings it back."""
+    import assets
+    import varyserve
+    server, g, out, call, sid = _agent_setup()
+    key = next(g.key(f) for f, (i, r) in g.forms.items() if r.tag == 'TREE' and g.edid(f) == 'TreeReachTree01')
+    src = varyserve.source(key)
+    assert src['kind'] == 'tree' and src['collision'] == 'held' and src['notes'] and src['tris'] > 100, src
+    staged_before = set(server.ED.meta.get('$assets') or {})
+    pv = varyserve.preview({'model': src['model'], 'seed': 3, 'amounts': src['preset']})
+    assert pv['shapes'] and pv['info']['moved'] > 1 and 'held still' in pv['info']['collision'], pv['info']
+    assert set(server.ED.meta.get('$assets') or {}) == staged_before, 'a preview keeps nothing'
+    for bad, why in (({'family': 'no good'}, 'Name the family'), ({'family': 'Ok', 'members': []}, '1 to 24')):
+        try:
+            varyserve.keep(dict({'key': key, 'members': [{'seed': 1}]}, **bad))
+            assert False, bad
+        except ValueError as e:
+            assert why in str(e), (bad, e)
+    n0 = len(server.ED.undo)
+    got = varyserve.keep({'key': key, 'family': 'TestSwampTree', 'members': [
+        {'seed': 1, 'amounts': src['preset']}, {'seed': 2, 'amounts': dict(src['preset'], twist=60)}]})
+    assert len(server.ED.undo) == n0 + 1, 'Keep is one Undo'
+    made = got['made']
+    assert [m['edid'] for m in made] == ['TestSwampTree01', 'TestSwampTree02'], made
+    for m in made:
+        rec = varyserve._record(m['key'])
+        assert rec['model'] == m['model'] and m['model'].startswith('AgentMod' + chr(92) + 'Vary' + chr(92)), (rec, m)
+        assert assets.staged('meshes' + chr(92) + m['model']) is not None
+    fams = varyserve.families()['families']
+    assert len(fams) == 1 and fams[0]['family'] == 'TestSwampTree' and not fams[0]['stale'], fams
+    assert [m['edid'] for m in fams[0]['members']] == ['TestSwampTree01', 'TestSwampTree02']
+    assert all(m['there'] and m['placed'] == 0 for m in fams[0]['members'])
+    assert varyserve.source(made[0]['key'])['family'] == 'TestSwampTree'
+    n1 = len(server.ED.undo)
+    assert varyserve.remake({'family': 'TestSwampTree'})['remade'] == 2 and len(server.ED.undo) == n1 + 1
+    # (placed once; deleting asks for another sibling, then moves the placement to it)
+    pk = server.ED.new_key()
+    server.ED.apply('place', {pk: {'base': made[0]['key'], 'cell': 'test', 'p': [0, 0, 0, 0, 0, 0]}})
+    ask = varyserve.delete({'key': made[0]['key']})
+    assert 'ask' in ask and ask['placed'] == 1, ask
+    n2 = len(server.ED.undo)
+    got = varyserve.delete({'key': made[0]['key'], 'to': made[1]['key']})
+    assert got['moved'] == 1 and len(server.ED.undo) == n2 + 1, got
+    assert server.ED.get(pk)['base'] == made[1]['key']
+    fams = varyserve.families()['families']
+    assert [m['edid'] for m in fams[0]['members']] == ['TestSwampTree02'], fams
+    server.ED.do_undo()
+    assert server.ED.get(pk)['base'] == made[0]['key'] and ('%' + made[0]['key']) in server.ED.records
+
+
 def test_agent_stretch_makes_reeds_taller():
     """For Black Marsh's reeds (6 Dec 2026): import_model stretch scales a game mesh: [1, 1, 1.6] makes the beach grass
     1.6 times as tall and no wider (every vertex, the bounding sphere), every byte but the positions kept; a mesh with

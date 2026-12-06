@@ -194,3 +194,57 @@ def test_lod_make_streams_in_squares():
     assert job.make(cells, emit=got.__setitem__) == {}
     assert sorted(got) == sorted(job.paths(cells)) and not job._img
     assert len([k for k in got if k.endswith('.btr')]) == 16 + 4 + 1
+
+
+def test_height_map_world_lod_and_map():
+    """A world made from a height map (relief.py: 3 x 2 cells from x -1, y 0, its own file): Generate LOD's square is
+    the height map's (south-west -1, 0), its land tile carries the height map's heights (a hand edit wins), water only
+    where ground lies under it; the map is fitted to the cells over the sea, not the sea round them."""
+    import edits
+    import home
+    import lodgen
+    import lodserve
+    import nif
+    import relief
+    import server
+    import worldmapserve
+    g = _game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    kept = _Kept((server, 'GD'), (server, 'ED'), (server, 'ACTIVE'), (server, 'NEW_NAME'), (server, 'LOADOUT'),
+                 (server, 'plugin_path'), (home, 'HOME'), (home, 'BACKUPS'), (relief, 'folder'))
+    try:
+        home.HOME, home.BACKUPS = out, os.path.join(out, 'backups')
+        relief.folder = lambda: os.path.join(out, 'worlds')
+        server.GD, server.ED, server.ACTIVE, server.NEW_NAME, server.LOADOUT = g, edits.Edits(), None, 'Relief.esp', None
+        server.plugin_path = lambda name, lo='current': None
+        cols, rows = 3, 2
+        w = cols * 32 + 1
+        # (sea floor -400 everywhere; an island of 800 over the east cell of the north row: points x 64..96, y 32..64)
+        hs = [800.0 if px >= 66 and py >= 34 else -400.0 for py in range(rows * 32 + 1) for px in range(w)]
+        relief.write('lodtest', {'cols': cols, 'rows': rows, 'x0': -1, 'y0': 0, 'water': 0.0}, hs)
+        wk = server.ED.new_place_key()
+        tam = next(x for x in g.worlds() if g.edid(x) == 'Tamriel')
+        server.ED.apply('World', {wk: {'kind': 'world', 'edid': 'ReliefLodLand', 'name': 'Relief Lod Land', 'size': 3,
+                                       'height': 0.0, 'water': 0.0, 'like': g.key(tam), 'ltex': None, 'relief': 'lodtest'}})
+        # a hand edit in the south-west cell wins over the height map
+        server.ED.apply('Raise', {'#%s|-1,0' % wk: {'h': [200.0] * 1089, 'c': None,
+                                                    'q': [{'base': None, 'bkey': None, 'layers': []} for _ in range(4)]}})
+        assert sorted(worldmapserve.world_cells(server, wk)) == [(-1, 0), (1, 1)]
+        p = lodserve.plan(server, wk)
+        assert p['sw'] == (-1, 0) and p['stride'] == 4 and len(p['cells']) == 6, (p['sw'], p['stride'], p['cells'])
+        files = lodserve.generate(g, p, 'unused')
+        assert lodgen.read_settings(files[lodgen.settings_path('ReliefLodLand')]) == {'sw': (-1, 0), 'stride': 4, 'levels': [4]}
+        n = nif.Nif(files[lodgen.mesh_path('ReliefLodLand', 4, -1, 0)])
+        b = n.block(1)
+        zs = {}
+        for k in range(len(b['verts']) // 3):
+            x, y, z = b['verts'][3 * k:3 * k + 3]
+            if 0 <= x <= 4096 * 3 / 4 and 0 <= y < 4096 / 2:
+                zs.setdefault((int(x // 1024), int(y // 1024)), set()).add(round(z * 4))
+        top = {round(v) for v in b['verts'][2::3]}
+        assert max(top) * 4 == 800 and zs[(0, 0)] >= {200} and -400 in zs[(1, 0)], (zs, max(top))
+        assert n.strings == ['chunk', 'land', 'WATER'], n.strings
+        m = worldmapserve.fit(worldmapserve.world_cells(server, wk))
+        assert -1 <= m['nw_x'] <= m['se_x'] <= 1 and 1 >= m['nw_y'] >= m['se_y'] >= 0, m
+    finally:
+        kept.back()

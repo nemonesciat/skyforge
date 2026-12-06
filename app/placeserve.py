@@ -415,15 +415,17 @@ def own_world(key):
 
 
 def own_world_info(key):
+    import relief
     pl = S.own_world(key)
-    n = pl['size']
-    x0 = -(n // 2)
-    return {'id': key, 'edid': pl['edid'], 'name': pl.get('name', ''), 'bounds': [x0, x0, x0 + n - 1, x0 + n - 1],
-            'water': pl['water'] if pl['water'] is not None else -14000.0, 'markers': [], 'cells': n * n,
-            'middle': [(x0 + n / 2) * S.GD.CELL_SIZE, (x0 + n / 2) * S.GD.CELL_SIZE], 'own': True}
+    x0, y0, x1, y1 = relief.bounds(pl)
+    return {'id': key, 'edid': pl['edid'], 'name': pl.get('name', ''), 'bounds': [x0, y0, x1, y1],
+            'water': pl['water'] if pl['water'] is not None else -14000.0, 'markers': [],
+            'cells': (x1 - x0 + 1) * (y1 - y0 + 1), 'relief': bool(pl.get('relief')),
+            'middle': [(x0 + x1 + 1) / 2 * S.GD.CELL_SIZE, (y0 + y1 + 1) / 2 * S.GD.CELL_SIZE], 'own': True}
 
 
 def own_world_cells(key, xys):
+    import relief
     pl = S.own_world(key)
     info = S.own_world_info(key)
     x0, y0, x1, y1 = info['bounds']
@@ -435,7 +437,7 @@ def own_world_cells(key, xys):
             continue
         ck = '%s|%d,%d' % (key, x, y)
         things = [t for t in (S.new_thing(k, e, ck) for k, e in S.ED.new.items() if e['cell'] == ck) if t]
-        ground = S.ED.land.get('#' + ck) or {'h': [pl['height']] * 1089, 'c': None,
+        ground = S.ED.land.get('#' + ck) or {'h': relief.base_heights(pl, x, y), 'c': None,
                                            'q': [{'base': tex, 'bkey': pl.get('ltex'), 'layers': []} for _ in range(4)]}
         out.append({'x': x, 'y': y, 'cell': ck, 'land_cell': ck, 'name': 'cell %d, %d' % (x, y), 'land': ground,
                     'water': pl['water'], 'things': things})

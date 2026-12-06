@@ -104,9 +104,10 @@ def plan(srv, wkey):
         pl = ed.places.get(wkey)
         if not pl or pl.get('kind') != 'world':
             return {'error': 'That worldspace is gone (undone or deleted).'}
-        n = int(pl['size'])
-        x0 = -(n // 2)
-        cells = [(x, y) for y in range(x0, x0 + n) for x in range(x0, x0 + n)]
+        import relief
+        bx0, by0, bx1, by1 = relief.bounds(pl)          # (a height map world's own size, else size x size)
+        n = max(bx1 - bx0, by1 - by0) + 1
+        cells = relief.cells(pl)
         edited = {}
         for x, y in cells:
             e = ed.land.get('#%s|%d,%d' % (wkey, x, y))
@@ -120,10 +121,11 @@ def plan(srv, wkey):
             except (KeyError, ValueError):
                 tex = None
         return {'own': True, 'world': wkey, 'edid': pl['edid'], 'name': pl.get('name') or pl['edid'], 'cells': cells,
-                'n': n, 'x0': x0, 'height': float(pl['height']), 'water': pl.get('water'), 'ltex': pl.get('ltex'),
-                'tex': tex, 'edited': edited, 'sw': (x0, x0), 'stride': lodgen.stride_for(n),
+                'n': n, 'bounds': (bx0, by0, bx1, by1), 'height': float(pl.get('height') or 0.0), 'water': pl.get('water'),
+                'ltex': pl.get('ltex'), 'tex': tex, 'edited': edited, 'sw': (bx0, by0), 'stride': lodgen.stride_for(n),
                 'folder': folder, 'why': why, 'levels': lodgen.levels_for(lodgen.stride_for(n)),
                 'objects': own_objects(srv, wkey, None), 'map': worldmapserve.has_map(srv, wkey),
+                'place': json.loads(json.dumps(pl)),
                 'trees': {'changes': {}, 'unsaved': own_trees_unsaved(srv, wkey)}}
     if worldmapserve.is_own(srv, wkey):
         return own_saved_plan(srv, wkey, folder, why)
@@ -549,13 +551,30 @@ def _ground(gd, p):
     colour = lodgen.texture_colours(gd)
     if not p['own'] or p.get('saved'):
         return lodgen.game_ground(gd, gd.from_key(p['world']), p['edited'], colour)
-    n, x0, h = p['n'], p['x0'], p['height']
-    inside = lambda cx, cy: x0 <= cx < x0 + n and x0 <= cy < x0 + n
-    flat_h = [h] * 1089
-    flat = {'h': flat_h, 'c': None, 'q': [{'base': p['tex'], 'bkey': p['ltex'], 'layers': []} for _ in range(4)]}
-    heights = lambda cx, cy: (p['edited'].get((cx, cy)) or flat)['h'] if inside(cx, cy) else None
-    looks = lambda cx, cy: (p['edited'].get((cx, cy)) or flat) if inside(cx, cy) else None
-    water = lambda cx, cy: p['water'] if inside(cx, cy) and p['water'] is not None else None
+    import relief
+    x0, y0, x1, y1 = p['bounds']
+    h = p['height']
+    pl = p.get('place') or {}
+    inside = lambda cx, cy: x0 <= cx <= x1 and y0 <= cy <= y1
+    q = [{'base': p['tex'], 'bkey': p['ltex'], 'layers': []} for _ in range(4)]
+
+    def heights(cx, cy):
+        if not inside(cx, cy):
+            return None
+        e = p['edited'].get((cx, cy))
+        return e['h'] if e and e.get('h') else relief.base_heights(pl, cx, cy)
+
+    def looks(cx, cy):
+        if not inside(cx, cy):
+            return None
+        return p['edited'].get((cx, cy)) or {'h': heights(cx, cy), 'c': None, 'q': q}
+
+    def water(cx, cy):
+        # (as game_ground: a cell's distant water only where some of its ground lies under it. The Writer gives every
+        # cell water, buried inland; the CK's tiles leave those out)
+        if not inside(cx, cy) or p['water'] is None:
+            return None
+        return p['water'] if min(heights(cx, cy)) < p['water'] else None
     # (beyond the world's cells the game shows its default land height: the Writer's DNAM, the land height - 2048)
     return lodgen.Ground(heights, looks, water, colour, h - 2048.0)
 

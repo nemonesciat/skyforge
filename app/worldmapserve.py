@@ -48,15 +48,40 @@ def is_own(srv, key):
 
 
 def world_cells(srv, key):
-    """The (x, y) of a world's cells that have ground: a world not yet saved its whole grid, else its cells with LAND
-    (every grid cell when none has)."""
+    """The (x, y) of a world's land: its cells whose ground rises over the water (a height map world's sea round it is
+    left out, so the map's camera stays over the land), else all its cells. Not yet saved: the height map or the
+    world's level ground, hand edits winning (relief.py); saved: each cell's LAND (unsaved edits winning)."""
+    import relief
     if key.startswith('+C'):
-        x0, y0, x1, y1 = srv.own_world_info(key)['bounds']
-        return [(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+        pl = srv.ED.places[key]
+        water = pl.get('water')
+        every = relief.cells(pl)
+
+        def hs(x, y):
+            e = srv.ED.land.get('#%s|%d,%d' % (key, x, y))
+            return e['h'] if e and e.get('h') else relief.base_heights(pl, x, y)
+        dry = every if water is None else [(x, y) for x, y in every if max(hs(x, y)) > water]
+        return dry or every
+    import land
+    import outside
     gd = srv.GD
-    grid = gd.grid(gd.from_key(key))
-    with_land = [xy for xy, c in grid.items() if c in gd.land]
-    return with_land or list(grid)
+    world = gd.from_key(key)
+    grid = gd.grid(world)
+    every = [xy for xy, c in grid.items() if c in gd.land] or list(grid)
+    dry = []
+    for xy in every:
+        c = grid[xy]
+        e = srv.ED.land.get('#' + gd.key(c))
+        if e and e.get('h'):
+            h = e['h']
+        else:
+            ent = gd.land.get(c)
+            v = gd.plugins[ent[0]].fields(ent[1]).get('VHGT') if ent else None
+            h = land.heights_of(v) if v else None
+        w = outside.water_of(gd, world, c)
+        if h and (w is None or max(h) > w):
+            dry.append(xy)
+    return dry or every
 
 
 def fit(cells):

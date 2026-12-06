@@ -40,6 +40,7 @@ import navmesh
 import navgame
 import plugintree
 import refprops
+import relief
 import rooms
 import schema
 import vmad
@@ -847,18 +848,20 @@ class Writer:
     def _world_build(self, key):
         """A new worldspace: its record (the climate, water and music of `like`'s; its own heights and bounds),
         its always-loaded cell, and size x size cells of flat land round the middle, each painted `ltex`."""
+        import relief
         pl = self.edits.places[key]
-        n, h = int(pl['size']), float(pl['height'])
+        h = float(pl['height'])
         water = pl.get('water')
-        x0 = -(n // 2)
+        x0, y0, x1, y1 = relief.bounds(pl)          # (a height map world's own size, else size x size)
         fields = []
         if pl.get('like'):
             _i, _rec, got = self._copy_fields(self.gd.from_key(pl['like']), self.local)
             fields = [(t, b) for t, b in got if t in self.WORLD_KEEP]
-        fields = [(t, b) for t, b in fields if t != 'DATA'] + [('DATA', b'\x01')]       # (a small world: no distant map needed)
+        if not pl.get('relief'):                    # (a small world: no distant map needed; a landmass keeps its model's)
+            fields = [(t, b) for t, b in fields if t != 'DATA'] + [('DATA', b'\x01')]
         fields += [('DNAM', struct.pack('<2f', h - 2048, water if water is not None else -14000.0)),
-                   ('NAM0', struct.pack('<2f', x0 * 4096.0, x0 * 4096.0)),
-                   ('NAM9', struct.pack('<2f', (x0 + n) * 4096.0, (x0 + n) * 4096.0))]
+                   ('NAM0', struct.pack('<2f', x0 * 4096.0, y0 * 4096.0)),
+                   ('NAM9', struct.pack('<2f', (x1 + 1) * 4096.0, (y1 + 1) * 4096.0))]
         fields = [('EDID', pl['edid'].encode('ascii') + b'\0'), ('FULL', tes4.text_bytes(pl.get('name')))] + fields
         if pl.get('wprops'):                    # (the World properties card's changes)
             fields = worldprops.apply(fields, pl['wprops'], self._rec_fid)
@@ -878,8 +881,8 @@ class Writer:
         lab = lambda a, b: struct.unpack('<I', struct.pack('<hh', b, a))[0]
         ltex = self.local(self.gd.from_key(pl['ltex'])) if pl.get('ltex') else 0
         flat = {'h': [h] * 1089, 'c': None, 'q': [{'bkey': 'ltex' if ltex else None, 'layers': []} for _ in range(4)]}
-        for x in range(x0, x0 + n):
-            for y in range(x0, x0 + n):
+        for x in range(x0, x1 + 1):
+            for y in range(y0, y1 + 1):
                 ck = '%s|%d,%d' % (key, x, y)
                 cfid, lfid = self.place_fid[ck], self.place_fid[ck + '|land']
                 cf = [('DATA', struct.pack('<H', 0x2 if water is not None else 0x0)), ('XCLC', struct.pack('<iiI', x, y, 0))]
@@ -895,13 +898,14 @@ class Writer:
                 edited = self.edits.land.get('#' + ck)
 
                 def next_door(dx, dy, x=x, y=y):
-                    if not (x0 <= x + dx < x0 + n and x0 <= y + dy < x0 + n):
+                    if not (x0 <= x + dx <= x1 and y0 <= y + dy <= y1):
                         return None
                     e = self.edits.land.get('#%s|%d,%d' % (key, x + dx, y + dy))
-                    return e['h'] if e and e.get('h') else flat['h']
+                    return e['h'] if e and e.get('h') else relief.base_heights(pl, x + dx, y + dy)
                 beyond = self._edge_reader(next_door)
+                base = dict(flat, h=relief.base_heights(pl, x, y)) if pl.get('relief') else flat
                 ground = fidmap.encode(land.encode(edited, [], self._tex_link, beyond)) if edited else \
-                    fidmap.encode(land.encode(flat, [], lambda _k: ltex, beyond))
+                    fidmap.encode(land.encode(base, [], lambda _k: ltex, beyond))
                 temp.kids.append(plugintree.Rec.packed('LAND', 0, lfid, ground))
                 self.world_cell_kids[ck] = ckids
 
@@ -1014,14 +1018,11 @@ class Writer:
             if pl['kind'] == 'world':
                 self.place_fid[key + '|persistent'] = own | next_id
                 next_id += 1
-                n = int(pl['size'])
-                x0 = -(n // 2)
-                for x in range(x0, x0 + n):
-                    for y in range(x0, x0 + n):
-                        ck = '%s|%d,%d' % (key, x, y)
-                        self.place_fid[ck] = own | next_id
-                        self.place_fid[ck + '|land'] = own | (next_id + 1)
-                        next_id += 2
+                for x, y in relief.cells(pl):           # (a height map world's own size, else size x size)
+                    ck = '%s|%d,%d' % (key, x, y)
+                    self.place_fid[ck] = own | next_id
+                    self.place_fid[ck + '|land'] = own | (next_id + 1)
+                    next_id += 2
         for key, _e in sorted(self.new, key=lambda kv: kv[0]):
             made[key] = own | next_id
             next_id += 1

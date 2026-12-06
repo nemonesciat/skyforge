@@ -213,8 +213,23 @@ def _shell(tris):
     return s
 
 
-def _floor(shell, x, y):
-    col = shell.column(x, y)
+def _up(tris):
+    """Faces that face up (a floor, a stair, a ledge: what a person stands on), as a shell of their own."""
+    out = []
+    for t in tris:
+        a, b, c = t
+        n = ((b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]),
+             (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]),
+             (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+        L = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+        if L > 1e-9 and n[2] / L > 0.35:
+            out.append(t)
+    return _shell(out)
+
+
+def _floor(up, x, y):
+    """The lowest face facing up over (x, y): where a person stands (a block's underside doesn't count)."""
+    col = up.column(x, y)
     return col[0] if col else None
 
 
@@ -231,28 +246,43 @@ def _sides(lo, hi):
     return out
 
 
-def openings(shell, lo, hi):
-    """Per side, where a person could walk out through it: [(side, [(from, to), ...])] along the side."""
+def side_states(shell, up, lo, hi):
+    """Per side, each sample along it: 'open' (a floor inside and nothing across the way out at knee and chest
+    height), 'wall' (a floor inside, the way out blocked) or None (no floor there to walk from)."""
     out = []
     for name, fixed, pts, axis, sgn in _sides(lo, hi):
-        runs, cur = [], None
+        row = []
         for a in pts:
             x, y = (a, fixed) if axis == 'x' else (fixed, a)
             ix, iy = (x, y - sgn * 40) if axis == 'x' else (x - sgn * 40, y)
             ox, oy = (x, y + sgn * 8) if axis == 'x' else (x + sgn * 8, y)
-            f = _floor(shell, ix, iy)
-            ok = f is not None and not any(shell.blocked(ix, iy, ox, oy, f + h) for h in HEIGHTS)
-            if ok and cur is None:
-                cur = [a - SIDE_STEP / 2, a + SIDE_STEP / 2]
-            elif ok:
-                cur[1] = a + SIDE_STEP / 2
-            elif cur is not None:
-                runs.append(tuple(round(v) for v in cur))
-                cur = None
-        if cur is not None:
-            runs.append(tuple(round(v) for v in cur))
-        out.append((name, runs))
+            f = _floor(up, ix, iy)
+            if f is None:
+                row.append((a, None))
+            else:
+                row.append((a, 'wall' if any(shell.blocked(ix, iy, ox, oy, f + h) for h in HEIGHTS) else 'open'))
+        out.append((name, row))
     return out
+
+
+def _runs(row, want):
+    runs, cur = [], None
+    for a, st in row:
+        if st == want and cur is None:
+            cur = [a - SIDE_STEP / 2, a + SIDE_STEP / 2]
+        elif st == want:
+            cur[1] = a + SIDE_STEP / 2
+        elif cur is not None:
+            runs.append(tuple(round(v) for v in cur))
+            cur = None
+    if cur is not None:
+        runs.append(tuple(round(v) for v in cur))
+    return runs
+
+
+def openings(shell, lo, hi, up=None):
+    """Per side, where a person could walk out through it: [(side, [(from, to), ...])] along the side."""
+    return [(name, _runs(row, 'open')) for name, row in side_states(shell, up or shell, lo, hi)]
 
 
 def check_twin(game_tris, own_tris, own_collision=None, game_collision=None):
@@ -270,6 +300,7 @@ def check_twin(game_tris, own_tris, own_collision=None, game_collision=None):
         if abs(gb[i] - ob[i]) > BOUND_TOL:
             problems.append('Footprint: the %s is at %d, the game piece\'s at %d.' % (what, ob[i], gb[i]))
     G, O = _shell(game_tris), _shell(own_tris)
+    GU, OU = _up(game_tris), _up(own_tris)
     lo, hi = (gb[0], gb[1]), (gb[3], gb[4])
     off, n, worst = 0, 0, (0.0, None)
     holes = 0
@@ -278,7 +309,7 @@ def check_twin(game_tris, own_tris, own_collision=None, game_collision=None):
     while x < hi[0]:
         y = lo[1] + step / 2
         while y < hi[1]:
-            fg, fo = _floor(G, x, y), _floor(O, x, y)
+            fg, fo = _floor(GU, x, y), _floor(OU, x, y)
             if fg is not None:
                 n += 1
                 if fo is None:
@@ -295,22 +326,26 @@ def check_twin(game_tris, own_tris, own_collision=None, game_collision=None):
             off, n, FLOOR_TOL, worst[0], list(worst[1])))
     if n and holes > max(2, 0.05 * n):
         problems.append('Floor: %d of %d spots have no surface where the game piece has one.' % (holes, n))
-    og, oo = dict(openings(G, lo, hi)), dict(openings(O, lo, hi))
-    m['openings'] = {k: {'game': og[k], 'own': oo.get(k, [])} for k in og}
-    for side, runs in og.items():
-        mine = oo.get(side, [])
-        for a, b in runs:
-            if b - a < 48:
-                continue                        # (a crack, not a way through)
-            if not any(c <= a + BOUND_TOL and d >= b - BOUND_TOL for c, d in mine):
-                problems.append('Opening: the game piece is open on its %s side from %d to %d; yours is not '
-                                '(open there: %s).' % (side, a, b, mine or 'nowhere'))
-        for c, d in mine:
-            if d - c < 48:
-                continue
-            if not any(a - BOUND_TOL <= c and b + BOUND_TOL >= d for a, b in runs):
-                problems.append('Opening: yours is open on its %s side from %d to %d; the game piece is closed '
-                                'there (a way out into nothing).' % (side, c, d))
+    gs, os_ = dict(side_states(G, GU, lo, hi)), dict(side_states(O, OU, lo, hi))
+    m['openings'] = {k: {'game': _runs(gs[k], 'open'), 'own': _runs(os_[k], 'open')} for k in gs}
+    for side, row in gs.items():
+        mine = dict(os_[side])
+        states = [st for _a, st in row]
+        for want, have, say in (('open', 'wall', 'the game piece is open on its %s side from %d to %d; yours is '
+                                                   'closed there'),
+                                ('wall', 'open', 'yours is open on its %s side from %d to %d; the game piece is '
+                                                 'closed there (a way out into nothing)')):
+            bad = []
+            for k, (a, st) in enumerate(row):
+                # (not within BOUND_TOL of where the game piece changes: an opening may be that much wider or narrower)
+                near = range(max(0, k - int(BOUND_TOL // SIDE_STEP) - 1), min(len(row), k + int(BOUND_TOL // SIDE_STEP) + 2))
+                if st == want and mine.get(a) == have and all(states[q] == want for q in near):
+                    bad.append((a, 'x'))
+                else:
+                    bad.append((a, None))
+            for c, d in _runs(bad, 'x'):
+                if d - c >= 32:
+                    problems.append('Opening: ' + say % (side, c, d) + '.')
     if own_collision is False and game_collision is not False:
         problems.append('Collision: yours has none, the game piece has (people would walk through it).')
     m['collision'] = own_collision

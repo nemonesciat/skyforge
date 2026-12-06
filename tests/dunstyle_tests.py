@@ -45,8 +45,8 @@ def test_twin_check_passes_a_true_twin_and_names_what_differs():
     assert problems == [], problems
     assert m['openings']['north (+y)']['game'] == m['openings']['north (+y)']['own'] != []
     moved, _ = dunstyle.check_twin(game, _room(open_north=(0.0, 128.0)), True, True)
-    assert any('Opening' in p and 'north' in p and 'yours is not' in p for p in moved), moved
-    assert any('Opening' in p and 'north' in p and 'closed there' in p for p in moved), moved
+    assert any('Opening' in p and 'north' in p and 'yours is closed there' in p for p in moved), moved
+    assert any('Opening' in p and 'north' in p and 'a way out into nothing' in p for p in moved), moved
     shut, _ = dunstyle.check_twin(game, _room(open_north=None), True, True)
     assert any('north' in p for p in shut), shut
     high, m = dunstyle.check_twin(game, _room(floor=40.0), True, True)

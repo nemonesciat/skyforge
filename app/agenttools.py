@@ -451,13 +451,27 @@ def _lighting_at(n, i):
     return st, flags, ts, r.p
 
 
-def retexture(data, mapping, glow=None):
+def _effect_at(n, i):
+    """Where a BSEffectShaderProperty's fields lie (Skyrim LE and SE): (offset of its source texture's length, of its
+    colour (r, g, b, a and strength, 5 floats) counted from the end of that texture's name)."""
+    import nif
+    r = nif.Reader(n.data, n.offsets[i])
+    r.i32()                                     # name
+    r.many('i', r.u32())                        # extra data
+    r.i32()                                     # controller
+    r.u32(); r.u32(); r.many('f', 4)            # flags 1, 2, UV offset, scale
+    return r.p, 4 + 16                          # (then clamp and three bytes, the four falloff numbers, the colour)
+
+
+def retexture(data, mapping, glow=None, fx_colour=None):
     """A mesh's bytes with texture paths in its texture sets changed (mapping {old path: new path}, either with or
-    without 'textures\\'; any slot: colour, normal map (_n), glow...); every other byte kept. glow {base colour texture
+    without 'textures\\'; any slot: colour, normal map (_n), glow...), and in its effect shaders (the source picture of
+    a glow, mist or sparkle); every other byte kept. glow {base colour texture
     path (as the mesh has it): (glow map path, (r, g, b) 0-1, strength)}: the shapes drawn with that picture give off
     light where the glow map is bright (shader type Glow, Own Emit and Glow Map flags, emissive colour and strength;
-    the glow map in the texture set's third slot), as the game's glowing mushrooms and Dwemer lights do. Returns
-    (bytes, how many paths changed)."""
+    the glow map in the texture set's third slot), as the game's glowing mushrooms and Dwemer lights do. fx_colour
+    {effect source texture (as the mesh has it): ((r, g, b) 0-1, strength)}: those effects drawn in that colour
+    (Blackreach's mushrooms' cyan sparkle, a mist's grey). Returns (bytes, how many paths changed)."""
     import nif
     n = nif.Nif(data)
     glow = {_tex_norm(k): v for k, v in (glow or {}).items()}
@@ -505,7 +519,31 @@ def retexture(data, mapping, glow=None):
     sizes_at = r.p
     want = {_tex_norm(k): v for k, v in mapping.items()}
     out, changed = bytearray(data), 0
+    fx = {_tex_norm(k): v for k, v in (fx_colour or {}).items()}
+    fx_seen = set()
     for i in reversed(range(len(n.types))):
+        if n.types[i] == 'BSEffectShaderProperty':
+            if n.bsver >= 130:
+                continue
+            at, colour_after = _effect_at(n, i)
+            m = struct.unpack_from('<I', data, at)[0]
+            src = data[at + 4:at + 4 + m].decode('cp1252', 'replace')
+            key = _tex_norm(src) if src.strip() else None
+            new = want.get(key) if key else None
+            tail = bytearray(data[at + 4 + m:n.offsets[i] + n.sizes[i]])
+            if key in fx:
+                rgb, strength = fx[key]
+                struct.pack_into('<3f', tail, colour_after, float(rgb[0]), float(rgb[1]), float(rgb[2]))
+                struct.pack_into('<f', tail, colour_after + 16, float(strength))
+                fx_seen.add(key)
+            if new is None and key not in fx:
+                continue
+            name = (new if new is not None else src).encode('cp1252')
+            changed += new is not None
+            body = data[n.offsets[i]:at] + struct.pack('<I', len(name)) + name + bytes(tail)
+            out[n.offsets[i]:n.offsets[i] + n.sizes[i]] = body
+            struct.pack_into('<I', out, sizes_at + 4 * i, len(body))
+            continue
         if n.types[i] != 'BSShaderTextureSet':
             continue
         o, size = n.offsets[i], n.sizes[i]
@@ -530,6 +568,8 @@ def retexture(data, mapping, glow=None):
         body = struct.pack('<i', k) + b''.join(struct.pack('<I', len(s.encode('cp1252'))) + s.encode('cp1252') for s in new)
         out[o:o + size] = body
         struct.pack_into('<I', out, sizes_at + 4 * i, len(body))
+    if set(fx) - fx_seen:
+        raise ValueError('No effect of the mesh is drawn with %s.' % ', '.join(sorted(set(fx) - fx_seen)))
     return bytes(out), changed
 
 
@@ -614,7 +654,7 @@ def x_game_texture(agent, path, size=1024):
 
 
 def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_map=None, name=None, glow_map=None,
-                   glow_colour=None, glow_strength=None):
+                   glow_colour=None, glow_strength=None, fx_colour=None):
     """(see TOOLS)"""
     srv = agent.srv
     import assets
@@ -635,7 +675,7 @@ def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_ma
         nm = os.path.basename(gm)
     extra, new_tex, changed = [], {}, 0
     folder = None
-    if retexture_map or glow_map:
+    if retexture_map or glow_map or fx_colour:
         with srv._lock:
             folder = _plugin_folder(srv)
 
@@ -652,8 +692,14 @@ def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_ma
             raise ValueError('glow_colour is [red, green, blue], each 0 to 1.')
         glow = {old: (stage(src), rgb, float(glow_strength if glow_strength is not None else 1.0))
                 for old, src in (glow_map or {}).items()}
-        data, changed = retexture(data, mapping, glow)
-        if not changed:
+        fx = {}
+        for old, v in (fx_colour or {}).items():
+            v = [float(x) for x in (v or [])]
+            if len(v) not in (3, 4) or not all(0 <= x <= 1 for x in v[:3]):
+                raise ValueError('fx_colour is {effect texture: [red, green, blue] each 0 to 1, optionally a strength}.')
+            fx[old] = (v[:3], v[3] if len(v) == 4 else 1.0)
+        data, changed = retexture(data, mapping, glow, fx)
+        if not changed and not fx:
             raise ValueError('None of those textures is in the mesh. Its textures: %s' % assets.textures_named(data))
     for t in textures or []:
         extra.append({'name': os.path.basename(t), 'data': base64.b64encode(to_dds(_read(t, 'texture'), t)).decode('ascii')})
@@ -1430,12 +1476,13 @@ TOOLS = [
      'textures: the colour picture, its normal map (_n), ...; game_texture gives you the game\'s own to repaint). '
      'glow_map {colour texture path in the mesh: a .png or .dds}: the shapes drawn with that picture glow where the '
      'glow map is bright (black = no glow), in glow_colour [r, g, b] 0-1 (default white) at glow_strength (default 1), '
-     'as the game\'s glowing mushrooms do. Drawn at once; Save copies it into the plugin\'s folder. Returns the model '
+     'as the game\'s glowing mushrooms do. An effect\'s picture (a mist, a sparkle) is retextured the same way, and '
+     'fx_colour {effect texture in the mesh: [r, g, b] 0-1, strength optional} draws it in that colour. Drawn at once; Save copies it into the plugin\'s folder. Returns the model '
      'path for a record\'s MODL. A weapon has a '
      'second, first-person model: its WNAM static\'s MODL (often a separate _1st mesh): import that too and give the '
      'weapon a copied static (new_record) with it, or the player sees the old look in first person.',
      {'nif': S, 'game_model': S, 'textures': {'type': 'array', 'items': S}, 'retexture_map': O, 'name': S,
-      'glow_map': O, 'glow_colour': {'type': 'array', 'items': N}, 'glow_strength': N}, []),
+      'glow_map': O, 'glow_colour': {'type': 'array', 'items': N}, 'glow_strength': N, 'fx_colour': O}, []),
     ('game_texture', 'A game texture as a picture', READ,
      'One of the game\'s textures (a path as get_record or import_model\'s error lists them, textures\\...) written '
      'as a .png on this PC (file), to repaint and give back through import_model\'s retexture_map or import_texture: '

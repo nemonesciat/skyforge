@@ -394,3 +394,40 @@ def test_a_data_master_is_written_as_one():
     assert len(mine) == 1 and (mine[0] & 0xFFFFFF) >= 0x800
     assert tes4.zstr(g2.fields(mine[0])['MODL']) == r'BlackMarsh\Test\Roots.nif'
     assert "'.esm'" in inspect.getsource(server.save) and "'.esm'" in inspect.getsource(server._check_new_name)
+
+
+def test_agent_retexture_reaches_effects():
+    """For the Hist's grove (6 Dec 2026): a mesh's effects (Blackreach's giant mushroom keeps its cyan sparkle in an
+    effect shader, a mist its cloud picture) are retextured with the rest and can be given a colour: the effect's
+    picture and colour change, its block grows by the longer name, everything else is kept byte for byte, the view
+    still reads it, and an effect the mesh doesn't have is refused by name."""
+    import agenttools
+    import nif
+    server, g, out, call, sid = _agent_setup()
+    mesh = r'meshes\clutter\blackreach\blackreachgiantmushroom01.nif'
+    fx = r'textures\dungeons\azurasstar\AzuraCrystal01.dds'
+    data = g.read_file(mesh)
+    new, n = agenttools.retexture(data, {fx: r'textures\AgentMod\AmberSpores01.dds'}, None, {fx: ((1.0, 0.6, 0.15), 2.5)})
+    assert n >= 1
+    a, b = nif.Nif(data), nif.Nif(new)
+    assert a.types == b.types
+    for k, t in enumerate(a.types):
+        if t != 'BSEffectShaderProperty':
+            assert a.data[a.offsets[k]:a.offsets[k] + a.sizes[k]] == b.data[b.offsets[k]:b.offsets[k] + b.sizes[k]], t
+    eff = [k for k, t in enumerate(b.types) if t == 'BSEffectShaderProperty' and b.block(k)['file']]
+    assert eff and all(b.block(k)['file'] == r'textures\AgentMod\AmberSpores01.dds' for k in eff)
+    for k in eff:
+        at, after = agenttools._effect_at(b, k)
+        m = struct.unpack_from('<I', new, at)[0]
+        r, gg, bb = struct.unpack_from('<3f', new, at + 4 + m + after)
+        assert (round(r, 3), round(gg, 3), round(bb, 3)) == (1.0, 0.6, 0.15)
+        assert abs(struct.unpack_from('<f', new, at + 4 + m + after + 16)[0] - 2.5) < 1e-6
+        assert b.sizes[k] == a.sizes[k] + len(r'textures\AgentMod\AmberSpores01.dds') - len(a.block(k)['file'])
+    assert any(s.get('alpha') == 'fx' and 'amberspores01' in s['tex'].lower() for s in nif.mesh_from_nif(new))
+    try:
+        agenttools.retexture(data, {}, None, {r'textures\effects\nothere.dds': ((1, 1, 1), 1)})
+        assert False, 'an effect the mesh lacks was taken'
+    except ValueError as e:
+        assert 'nothere.dds' in str(e)
+    err, got = call('import_model', game_model=mesh, fx_colour={fx: [1, 0.6, 0.15, 2.5]}, name='AmberMushroom')
+    assert not err, got

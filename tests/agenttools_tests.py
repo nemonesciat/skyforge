@@ -431,3 +431,48 @@ def test_agent_retexture_reaches_effects():
         assert 'nothere.dds' in str(e)
     err, got = call('import_model', game_model=mesh, fx_colour={fx: [1, 0.6, 0.15, 2.5]}, name='AmberMushroom')
     assert not err, got
+
+
+def test_agent_stretch_makes_reeds_taller():
+    """For Black Marsh's reeds (6 Dec 2026): import_model stretch scales a game mesh: [1, 1, 1.6] makes the beach grass
+    1.6 times as tall and no wider (every vertex, the bounding sphere), every byte but the positions kept; a mesh with
+    collision (a rock: its Havok shape would stay the old size) and a bad stretch are refused."""
+    import agenttools
+    import nif
+    server, g, out, call, sid = _agent_setup()
+    mesh = r'meshes\landscape\grass\beachgrassobj01.nif'
+    data = g.read_file(mesh)
+    new = agenttools.stretch_mesh(data, [1, 1, 1.6])
+    assert len(new) == len(data)
+    a, b = nif.Nif(data), nif.Nif(new)
+    assert a.types == b.types
+    shapes = [k for k, t in enumerate(a.types) if t == 'BSTriShape']
+    assert shapes
+    for k in shapes:
+        va, vb = a.block(k)['verts'], b.block(k)['verts']
+        assert len(va) == len(vb) and len(va) > 9
+        for j in range(0, len(va), 3):
+            assert abs(vb[j] - va[j]) < 1e-4 and abs(vb[j + 1] - va[j + 1]) < 1e-4
+            assert abs(vb[j + 2] - 1.6 * va[j + 2]) < 1e-3
+        assert a.block(k)['uv'] == b.block(k)['uv']
+    za = max(a.block(shapes[0])['verts'][2::3])
+    zb = max(nif.mesh_from_nif(new)[0]['p'][2::3])
+    assert abs(zb - 1.6 * za) < 1e-2, (za, zb)
+    for k, t in enumerate(a.types):
+        if t not in ('BSTriShape', 'BSBound') and k:
+            assert a.data[a.offsets[k]:a.offsets[k] + a.sizes[k]] == b.data[b.offsets[k]:b.offsets[k] + b.sizes[k]], t
+    for bad, why in ((r'meshes\landscape\rocks\rockl01.nif', 'collision'),):
+        try:
+            agenttools.stretch_mesh(g.read_file(bad), 2)
+            assert False, bad
+        except ValueError as e:
+            assert why in str(e)
+    try:
+        agenttools.stretch_mesh(data, [1, 0])
+        assert False
+    except ValueError as e:
+        assert 'stretch' in str(e)
+    err, got = call('import_model', game_model=mesh, stretch=[1, 1, 1.6], name='TallReeds')
+    assert not err, got
+    err, got = call('import_model', game_model=r'meshes\landscape\rocks\rockl01.nif', stretch=2, name='BigRock')
+    assert err and 'collision' in str(got)

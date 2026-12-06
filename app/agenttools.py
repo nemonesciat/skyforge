@@ -573,6 +573,60 @@ def retexture(data, mapping, glow=None, fx_colour=None):
     return bytes(out), changed
 
 
+def stretch_mesh(data, scale):
+    """A mesh's bytes made bigger or smaller: every shape's vertices, bounding spheres and bounds box, and where the
+    shapes sit, scaled by scale (one number, or [x, y, z]: [1, 1, 1.6] makes reeds taller, not wider); every other
+    byte kept. Skyrim SE shapes (BSTriShape) only. Refused for a mesh with collision (the game's Havok shapes would
+    stay the old size), skinned or face-moved shapes, and for an uneven stretch of a turned shape or node (its own
+    up isn't the world's)."""
+    import nif
+    s = [float(x) for x in (scale if isinstance(scale, (list, tuple)) else (scale, scale, scale))]
+    if len(s) != 3 or not all(0.05 <= x <= 20 for x in s):
+        raise ValueError('stretch is one number or [x, y, z], each 0.05 to 20.')
+    n = nif.Nif(data)
+    if n.bsver >= 130 or n.bsver < 83:
+        raise ValueError('Only Skyrim SE meshes are stretched.')
+    if any(t.startswith('bhk') for t in n.types):
+        raise ValueError('The mesh has collision, which would stay its old size: scale the placed thing instead.')
+    even = max(s) - min(s) < 1e-6
+    out = bytearray(data)
+    for i, t in enumerate(n.types):
+        if t == 'BSBound':
+            r = nif.Reader(data, n.offsets[i])
+            r.i32()
+            c = struct.unpack_from('<6f', data, r.p)
+            struct.pack_into('<6f', out, r.p, *[c[k] * s[k % 3] for k in range(6)])
+            continue
+        b = n.block(i)
+        if not b or 't' not in b:
+            continue
+        if t in ('NiTriShape', 'NiTriStrips', 'BSDynamicTriShape') or (t.endswith('TriShape') and b.get('skin', -1) >= 0):
+            raise ValueError('%s is a %s (old, skinned or face-moved shapes are not stretched).' % (b.get('name') or t, t))
+        if not even and any(abs(b['R'][a][c] - (a == c)) > 1e-4 for a in range(3) for c in range(3)):
+            raise ValueError('%s is turned: only an even stretch (one number) keeps it whole.' % (b.get('name') or t))
+        r = nif.Reader(data, n.offsets[i])
+        r.i32(); r.many('i', r.u32()); r.i32(); r.u32()     # name, extra data, controller, flags
+        if i:                                               # (the root stays where the game puts it)
+            struct.pack_into('<3f', out, r.p, *[b['t'][k] * s[k] for k in range(3)])
+        r.many('f', 13); r.i32()                            # translation, rotation, scale, collision
+        if not t.endswith('TriShape'):
+            continue
+        sph = r.p
+        cx, cy, cz, rad = r.many('f', 4)
+        struct.pack_into('<4f', out, sph, cx * s[0], cy * s[1], cz * s[2], rad * max(s))
+        r.i32(); r.i32(); r.i32()                           # skin, shader, alpha
+        desc = r.u64()
+        r.u16(); nv = r.u16(); size = r.u32()               # triangles, vertices, data size
+        if not size or not (desc >> 44) & nif.VF_VERTEX:
+            continue
+        stride = (desc & 0xF) * 4
+        for k in range(nv):
+            p = r.p + k * stride
+            x, y, z = struct.unpack_from('<3f', data, p)
+            struct.pack_into('<3f', out, p, x * s[0], y * s[1], z * s[2])
+    return bytes(out)
+
+
 def _plugin_folder(srv):
     import assets
     plugin = srv.ACTIVE or srv.NEW_NAME
@@ -654,7 +708,7 @@ def x_game_texture(agent, path, size=1024):
 
 
 def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_map=None, name=None, glow_map=None,
-                   glow_colour=None, glow_strength=None, fx_colour=None):
+                   glow_colour=None, glow_strength=None, fx_colour=None, stretch=None):
     """(see TOOLS)"""
     srv = agent.srv
     import assets
@@ -701,6 +755,8 @@ def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_ma
         data, changed = retexture(data, mapping, glow, fx)
         if not changed and not fx:
             raise ValueError('None of those textures is in the mesh. Its textures: %s' % assets.textures_named(data))
+    if stretch is not None:
+        data = stretch_mesh(data, stretch)
     for t in textures or []:
         extra.append({'name': os.path.basename(t), 'data': base64.b64encode(to_dds(_read(t, 'texture'), t)).decode('ascii')})
     nm = (name or os.path.splitext(nm)[0]) + '.nif'
@@ -1477,12 +1533,12 @@ TOOLS = [
      'glow_map {colour texture path in the mesh: a .png or .dds}: the shapes drawn with that picture glow where the '
      'glow map is bright (black = no glow), in glow_colour [r, g, b] 0-1 (default white) at glow_strength (default 1), '
      'as the game\'s glowing mushrooms do. An effect\'s picture (a mist, a sparkle) is retextured the same way, and '
-     'fx_colour {effect texture in the mesh: [r, g, b] 0-1, strength optional} draws it in that colour. Drawn at once; Save copies it into the plugin\'s folder. Returns the model '
+     'fx_colour {effect texture in the mesh: [r, g, b] 0-1, strength optional} draws it in that colour. stretch (one number, or [x, y, z]: [1, 1, 1.6] = taller, not wider) scales the mesh (no collision). Drawn at once; Save copies it into the plugin\'s folder. Returns the model '
      'path for a record\'s MODL. A weapon has a '
      'second, first-person model: its WNAM static\'s MODL (often a separate _1st mesh): import that too and give the '
      'weapon a copied static (new_record) with it, or the player sees the old look in first person.',
      {'nif': S, 'game_model': S, 'textures': {'type': 'array', 'items': S}, 'retexture_map': O, 'name': S,
-      'glow_map': O, 'glow_colour': {'type': 'array', 'items': N}, 'glow_strength': N, 'fx_colour': O}, []),
+      'glow_map': O, 'glow_colour': {'type': 'array', 'items': N}, 'glow_strength': N, 'fx_colour': O, 'stretch': {}}, []),
     ('game_texture', 'A game texture as a picture', READ,
      'One of the game\'s textures (a path as get_record or import_model\'s error lists them, textures\\...) written '
      'as a .png on this PC (file), to repaint and give back through import_model\'s retexture_map or import_texture: '

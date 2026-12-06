@@ -362,6 +362,16 @@ def test_agent_copies_a_game_place_layout():
     # (a snowy building with no twin comes as its plain self, same model: Morthal's smithy had left its steps alone)
     assert any('smith01' in p['model'] and 'snow' not in (g.edid(g.from_key(p['base'])) or '').lower()
                for p in mo['pieces']), [p['model'] for p in mo['pieces'] if 'smith' in p['model']]
+    # (ground lifted out of the water takes the dry land's texture, not its lake bed: Thorn's read as ice patches)
+    import landgen
+    old = [-100.0 if kk < 16 else 200.0 for rr in range(33) for kk in range(33)]
+    lifted = [{'land': {'h': [50.0 if kk < 16 else 200.0 for rr in range(33) for kk in range(33)],
+                        'q': [{'base': 'x', 'bkey': 'Skyrim.esm:0A0001', 'layers': [
+                            {'key': 'Skyrim.esm:0A0002', 'tex': 'y', 'a': [1.0 if (i % 17) + 16 * (q % 2) >= 16 else 0.0
+                                                                          for i in range(289)]}]} for q in range(4)]}}]
+    assert layoutserve._repaint_raised(lifted, [(old, 0.0)]) > 0
+    fr = landgen.quarter_fractions(lifted[0]['land']['q'][0])
+    assert fr.get('Skyrim.esm:0A0002', [0] * 289)[0] > 0.9, fr     # (a lifted point: the dry ground's texture now)
     # (no step over what the game's ground keeps: a 3,000 cliff across two changed cells is eased, they still meet)
     cliff = [{'land': {'h': [3000.0 if kk >= 20 else 0.0 for rr in range(33) for kk in range(33)]}},
              {'land': {'h': [3000.0] * (33 * 33)}}]

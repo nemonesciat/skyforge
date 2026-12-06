@@ -31,6 +31,7 @@ CLEAR_TYPES = ('TREE', 'FLOR', 'GRAS')
 CLEAR_WORDS = ('tree', 'rock', 'bush', 'shrub', 'plant', 'fern', 'grass', 'stump', 'log', 'boulder', 'flower', 'reed',
                'snag', 'cliff', 'mush')
 REQUIRES_KEY = 255
+WORK_WARN = 400.0          # (mean earthworks under the pieces above which the copy says so)
 AREA_PAD = 600.0           # (how far past a location's own pieces the cells round it are taken from)
 DOOR_NEAR = 200.0          # (a load door counts as on a building within this of its outline)
 FADE_MAX = 3000.0           # (the farthest a town's ground fades back into the land round it)
@@ -317,7 +318,7 @@ def _summary(got):
             'swapped': len(got.get('swapped') or {}), 'doors': sum(1 for p in got['pieces'] if p['door'])}
 
 
-def _driest(dst, offs, x, y, near, above):
+def _driest(dst, offs, x, y, near, above, level=None):
     """The middle within `near` of x, y where the pieces stand on the most ground already above the water and the
     least uneven: (x, y). Its cost: the mean height ground would have to be raised to stand clear of the water, the
     spread of the ground under the pieces, a little for each unit away from where asked."""
@@ -338,6 +339,8 @@ def _driest(dst, offs, x, y, near, above):
             mean = sum(gs) / len(gs)
             spread = (sum((g - mean) ** 2 for g in gs) / len(gs)) ** 0.5
             cost = fill + 0.3 * spread + 0.02 * math.hypot(cx - x, cy - y)
+            if level is not None:               # (the town at the height asked: the spot needing least earthworks)
+                cost += sum(abs(g - level) for g in gs) / len(gs)
             if best is None or cost < best[0]:
                 best = (cost, cx, cy)
     if best is None:
@@ -346,6 +349,64 @@ def _driest(dst, offs, x, y, near, above):
 
 
 STEP_MAX = 1000.0          # (VHGT keeps a step of at most 127 x 8 = 1,016 between neighbouring points)
+
+
+def _repaint_raised(land, olds):
+    """Ground the copy lifted out of the water gets the texture the dry ground round it shows most, not its lake bed
+    (Thorn's lifted lake bed read as pale ice patches in the game). Changes each such cell's quarters in place; returns
+    how many points."""
+    import landgen
+    import land as landmod
+    dry = {}
+    raised = []
+    for e, (old, water) in zip(land, olds):
+        if water is None:
+            raised.append(())
+            continue
+        h = e['land']['h']
+        fr = [landgen.quarter_fractions(q) for q in e['land']['q']]
+        pts = []
+        for rr in range(33):
+            for kk in range(33):
+                qs = [(qy * 2 + qx, (rr - 16 * qy) * 17 + (kk - 16 * qx)) for qy in (0, 1) for qx in (0, 1)
+                      if 16 * qy <= rr <= 16 * qy + 16 and 16 * qx <= kk <= 16 * qx + 16]
+                was, now = old[rr * 33 + kk], h[rr * 33 + kk]
+                if was >= water + 40:
+                    q, i = qs[0]
+                    top = max(fr[q].items(), key=lambda kv: kv[1][i], default=(None, None))[0]
+                    if top:
+                        dry[top] = dry.get(top, 0) + 1
+                elif was < water + 8 <= now:
+                    pts.append(qs)
+        raised.append(pts)
+    if not dry or not any(raised):
+        return 0
+    key = max(dry.items(), key=lambda kv: kv[1])[0]
+    seen = {}
+
+    def tex_of(k):
+        try:
+            return landmod.texture_of_fid(S.GD, S.GD.from_key(k), seen)
+        except (KeyError, ValueError):
+            return landmod.DEFAULT_TEXTURE
+    n = 0
+    for e, pts in zip(land, raised):
+        if not pts:
+            continue
+        quarters = [dict(q, layers=[dict(l, a=list(l['a'])) for l in q['layers']]) for q in e['land']['q']]
+        fr = [landgen.quarter_fractions(q) for q in quarters]
+        touched = set()
+        for qs in pts:
+            for q, i in qs:
+                for v in fr[q].values():
+                    v[i] = 0.0
+                fr[q].setdefault(key, [0.0] * 289)[i] = 1.0
+                touched.add(q)
+            n += 1
+        for q in touched:
+            quarters[q] = landgen.compose(fr[q], tex_of)
+        e['land']['q'] = quarters
+    return n
 
 
 def _ease_steps(land, xys, dst):
@@ -480,12 +541,14 @@ def copy(body):
         src_level = src.at(mx, my)
         if src_level is None:
             raise ValueError('The game place has no ground at its middle.')
+        notes = []
         size = gd.CELL_SIZE
         above = float(body.get('above_water', 24))
         offs = [_world(p['ref']['pos'][0] - mx, p['ref']['pos'][1] - my, turn) for p in got['pieces']]
         asked = (x, y)
         if body.get('near'):
-            x, y = _driest(dst, offs, x, y, float(body['near']), above)
+            x, y = _driest(dst, offs, x, y, float(body['near']), above,
+                           float(body['level']) if body.get('level') is not None else None)
         if dst.at(x, y) is None:
             raise ValueError('There is no ground at %d, %d.' % (x, y))
         under = sorted(g for g in (dst.at(x + ox, y + oy) for ox, oy in offs) if g is not None)
@@ -497,6 +560,10 @@ def copy(body):
             if water is not None and level < water + above:
                 level = water + above
         dz = level - src_level
+        work = sum(abs(g - level) for g in under) / len(under) if under else 0.0
+        if work > WORK_WARN:
+            notes.append('The ground under it is on average %d from the height asked (%d): expect cuts and fills; '
+                         'give near to look further for flatter ground, or another level.' % (work, level))
         # (where the pieces stand, turned and moved)
         placed = []
         for p in got['pieces']:
@@ -505,14 +572,13 @@ def copy(body):
             placed.append((p, x + ox, y + oy, ref['pos'][2] + dz, turned(list(ref['rot']), turn)))
         radius = max(math.hypot(q[1] - x, q[2] - y) for q in placed) + 200.0
         n0 = len(S.ED.undo)
-        notes = []
         cells_changed = 0
         moves = []
         if ground_mode in ('copy', 'flatten'):
             outer = radius + edge
             under = None if body.get('shape') == 'all' else _distance_to(placed, float(body.get('pad', 300)), FADE_MAX)
             outer = radius + FADE_MAX if under is not None else outer
-            land_xy = []
+            land_xy, land_old = [], []
             # (one fade length for the whole town, 1.5 x the most it lifts or lowers the ground under a piece: no step
             # steeper than ~34 degrees, and no jump where the length would change from point to point)
             span = edge
@@ -571,6 +637,7 @@ def copy(body):
                         land.append({'cell': c['cell'], 'land': {'h': h, 'c': c['land'].get('c'), 'q': c['land']['q'],
                                                                  'hide': c['land'].get('hide', 0)}})
                         land_xy.append((ax, ay))
+                        land_old.append((old, c.get('water')))
                         for t_ in c.get('things') or []:
                             tp = t_.get('p') or [0, 0, 0]
                             if not (ox0 <= tp[0] < ox0 + size and oy0 <= tp[1] < oy0 + size):
@@ -583,6 +650,9 @@ def copy(body):
                                 moves.append({'key': t_['key'], 'p': [tp[0], tp[1], tp[2] + dzt] + list(tp[3:6])})
             if land:
                 eased = _ease_steps(land, land_xy, dst)
+                painted = _repaint_raised(land, land_old)
+                if painted:
+                    notes.append('%d ground points raised out of the water repainted as the dry land round them' % painted)
                 if eased:
                     notes.append('%d ground points eased: the copied ground was steeper there than the game can keep '
                                  '(%d between two points 128 apart)' % (eased, STEP_MAX))

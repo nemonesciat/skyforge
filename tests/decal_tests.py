@@ -170,3 +170,14 @@ def test_landing_goes_by_the_mesh():
     h = open(os.path.join(web, 'handling.js'), encoding='utf-8').read()
     land = h[h.index('function landEach('):h.index('function landEach(') + 400]
     assert 'meshBox(n)' in land
+
+
+def test_data_list_filter_and_sort():
+    """A tester with 645 mods, 6 Dec 2026: "name and other sort filters" in File › Data. The list has a filter (words of
+    a name or mod, or ticked / light / master / active / on / off / cc) and sorts by tick, name and status (again: the
+    other way; a third time: load order), in the list's own column. Walked in the page: 'dawn' 2 of 123, name A-Z, Z-A."""
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'web', 'app.js'),
+               encoding='utf-8').read()
+    d = src[src.index('function drawData()'):src.index('function dataTickMasters(')]
+    for want in ('id="data-filter"', "data-s=\"name\"", "data-s=\"status\"", "data-s=\"tick\"", 'data-listcol', "w === 'ticked'"):
+        assert want in d, want

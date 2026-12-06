@@ -1662,11 +1662,48 @@ function dataFrom(f){
   if (!(S.source && S.source.folders) || !f.mod || f.mod === 'Data folder') return '';
   return `<b class="lo-tag dfo-tag" title="In the data folder ${esc(f.mod)} (File › Data › Data folders)">${esc(f.mod)}</b>`;
 }
+// (a filter and sortable columns: a tester with 645 mods, 6 Dec 2026: "name and other sort filters". The list keeps the
+// load order until a column is clicked; clicking again turns the order round; a third time goes back to load order)
+function dataStatus(f){ return f.error ? 'unreadable' : f.official ? 'game' : f.cc ? 'Creation Club' : f.on ? (S.source && S.source.mo2 ? 'on in profile' : 'on in game') : ''; }
 function drawData(){
-  $('data-list').innerHTML = '<table><colgroup><col style="width:34px"><col><col style="width:110px"></colgroup><tr><th></th><th>Filename</th><th>Status</th></tr>' + S.data.map((f, i) =>
+  const V = S.dataView = S.dataView || {q: '', sort: '', dir: 1};
+  const list = $('data-list');
+  if (!$('data-filter')){
+    const bar = document.createElement('div');
+    bar.className = 'data-filter';
+    bar.innerHTML = `<input id="data-filter" placeholder="Filter: name, master, light, ticked, active, on…" title="Words in a plugin's name, or: ticked, unticked, master, light, active, on, off, cc">` +
+      '<span id="data-count" class="note"></span>';
+    // (the box and the list share the list's column of the two-column pane: wrapped together where the list stood)
+    const col = document.createElement('div');
+    col.className = 'data-listcol';
+    list.parentNode.insertBefore(col, list);
+    col.appendChild(bar); col.appendChild(list);
+    $('data-filter').oninput = e => { V.q = e.target.value; drawData(); };
+    const st = document.createElement('style');
+    st.textContent = '.data-listcol{display:flex;flex-direction:column;min-height:0;min-width:0}.data-listcol>.list{flex:1;min-height:0}.data-filter{display:flex;gap:8px;align-items:center;margin:0 0 6px}.data-filter input{flex:1}#data-list th.sortable{cursor:pointer;user-select:none}#data-list th.sortable:hover{color:var(--text)}#data-list th .dsort{color:var(--accent);margin-left:4px}';
+    document.head.appendChild(st);
+  }
+  const words = V.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const keep = f => words.every(w => w === 'ticked' ? f.tick : w === 'unticked' ? !f.tick : w === 'master' ? f.master : w === 'light' ? f.light :
+    w === 'active' ? S.dataActive === f.name : w === 'on' ? f.on || f.official : w === 'off' ? !(f.on || f.official) : w === 'cc' ? f.cc :
+    f.name.toLowerCase().includes(w) || (f.mod || '').toLowerCase().includes(w));
+  let rows = S.data.map((f, i) => [f, i]).filter(([f]) => keep(f));
+  const by = {name: ([f]) => f.name.toLowerCase(), status: ([f]) => dataStatus(f) || '~', tick: ([f]) => f.tick ? 0 : 1};
+  if (V.sort && by[V.sort]) rows.sort((a, b) => { const x = by[V.sort](a), y = by[V.sort](b); return (x < y ? -1 : x > y ? 1 : a[1] - b[1]) * V.dir; });
+  const arrow = k => V.sort === k ? `<span class="dsort">${V.dir > 0 ? '▲' : '▼'}</span>` : '';
+  list.innerHTML = '<table><colgroup><col style="width:34px"><col><col style="width:110px"></colgroup>' +
+    `<tr><th class="sortable" data-s="tick" title="Ticked first (again: the other way; a third time: load order)">${arrow('tick') || '✓'}</th>` +
+    `<th class="sortable" data-s="name" title="Sort by name (again: the other way; a third time: load order)">Filename${arrow('name')}</th>` +
+    `<th class="sortable" data-s="status" title="Sort by status (again: the other way; a third time: load order)">Status${arrow('status')}</th></tr>` + rows.map(([f, i]) =>
     `<tr class="row${S.dataSel === i ? ' on' : ''}" data-i="${i}"><td><input type="checkbox" ${f.tick ? 'checked' : ''} ${f.official ? 'disabled' : ''}></td>` +
     `<td>${esc(f.name)}${dataFrom(f)}${f.master ? '<span class="tag">master</span>' : ''}${f.light ? '<span class="tag">light</span>' : ''}${S.dataActive === f.name ? '<span class="tag act">active</span>' : ''}</td>` +
-    `<td class="mono">${f.error ? 'unreadable' : f.official ? 'game' : f.cc ? 'Creation Club' : f.on ? (S.source && S.source.mo2 ? 'on in profile' : 'on in game') : ''}</td></tr>`).join('') + '</table>';
+    `<td class="mono">${dataStatus(f)}</td></tr>`).join('') + '</table>';
+  $('data-count').textContent = rows.length === S.data.length ? S.data.length + ' files' : rows.length + ' of ' + S.data.length;
+  for (const th of list.querySelectorAll('th.sortable')) th.onclick = () => {
+    const k = th.dataset.s;
+    if (V.sort !== k){ V.sort = k; V.dir = 1; } else if (V.dir > 0) V.dir = -1; else { V.sort = ''; V.dir = 1; }
+    drawData();
+  };
   for (const tr of $('data-list').querySelectorAll('tr.row')){
     const i = +tr.dataset.i, f = S.data[i];
     tr.onclick = e => {

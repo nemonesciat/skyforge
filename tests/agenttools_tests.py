@@ -525,6 +525,45 @@ def test_vary_makes_a_family_of_one_mesh():
     assert [m['varied']['seed'] for m in got['models']] == [10, 11, 12]
 
 
+def test_vary_bends_convex_collision_with_the_model():
+    """A model's convex solids bend with it (6 Dec 2026: Black Marsh's varied trees leaned off their own trunk
+    solids): the game's basket keeps one convex solid on a plain body; varied, its corners are the old ones moved as
+    the surface is, every face plane has the radius between it and the corners, each corner is on three faces at
+    least, Skyforge's Havok reader reads the solid back, and the foot is free to move (no held-still part); a mesh with
+    Havok's compressed mesh (a rock) is held still at its foot and says how far its surface moved inside the solid."""
+    import math
+    import struct
+    import havok
+    import nif
+    import vary
+    server, g, out, call, sid = _agent_setup()
+    data = g.read_file(r'meshes\clutter\basket01.nif')
+    amt = dict(bend=0.4, twist=60, noise=0.05)
+    new, info = vary.vary(data, 3, **amt)
+    assert 'bent with it' in info['collision'], info
+    n0, n1 = nif.Nif(data), nif.Nif(new)
+    assert n0.types == n1.types
+    i = n1.types.index('bhkConvexVerticesShape')
+    o = n1.offsets[i]
+    r = struct.unpack_from('<f', new, o + 4)[0]
+    nv = struct.unpack_from('<I', new, o + 32)[0]
+    pts = [struct.unpack_from('<3f', new, o + 36 + 16 * k) for k in range(nv)]
+    npl = struct.unpack_from('<I', new, o + 36 + 16 * nv)[0]
+    planes = [struct.unpack_from('<4f', new, o + 40 + 16 * nv + 16 * k) for k in range(npl)]
+    assert n1.sizes[i] == 40 + 16 * (nv + npl) and npl >= 4
+    tol = 1e-4
+    assert all(vary._dot(pl, q) + pl[3] <= -r + tol for pl in planes for q in pts)
+    assert all(sum(1 for pl in planes if abs(vary._dot(pl, q) + pl[3] + r) <= tol) >= 3 for q in pts)
+    o0 = n0.offsets[i]
+    old = [struct.unpack_from('<3f', data, o0 + 36 + 16 * k) for k in range(struct.unpack_from('<I', data, o0 + 32)[0])]
+    assert any(math.dist(a, b) > 1e-3 for a in old for b in pts[:1])
+    got = havok.collision(new)
+    assert got['bodies'] and got['bodies'][0]['shapes'][0].get('hull'), got
+    assert len(nif.mesh_from_nif(new)) == len(nif.mesh_from_nif(data))
+    rock, info = vary.vary(g.read_file(r'meshes\landscape\rocks\wetrocks\rockl02wet.nif'), 3, noise=0.06)
+    assert 'held still' in info['collision'] and 'inside the solid' in info['collision'], info
+
+
 def test_agent_stretch_makes_reeds_taller():
     """For Black Marsh's reeds (6 Dec 2026): import_model stretch scales a game mesh: [1, 1, 1.6] makes the beach grass
     1.6 times as tall and no wider (every vertex, the bounding sphere), every byte but the positions kept; a mesh with

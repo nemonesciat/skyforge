@@ -230,8 +230,11 @@ def vary(data, seed, **amounts):
     foot = [q for q in allw if q[2] <= lo[2] + 0.1 * H]
     frame = (sum(q[0] for q in foot) / len(foot), sum(q[1] for q in foot) / len(foot), lo[2], H, S)
     p = settle(seed, amounts)
-    solid = any(t.startswith('bhk') for t in n.types)
-    f = deformer(frame, p, still_foot=solid)
+    bhk = [t for t in n.types if t.startswith('bhk')]
+    solid = bool(bhk)
+    hulls = solid and _hulls_bendable(n)
+    f = deformer(frame, p, still_foot=solid and not hulls)
+    cbox = _collision_box(data) if solid and not hulls else None
     eps = max(S * 1e-3, 0.01)
     out = bytearray(data)
     moved_low = moved = 0.0
@@ -245,7 +248,7 @@ def vary(data, seed, **amounts):
             q2 = f(*q)
             d = math.dist(q, q2)
             moved = max(moved, d)
-            if q[2] <= lo[2] + H / 3:
+            if cbox and all(cbox[0][a] - 8 <= q[a] <= cbox[1][a] + 8 for a in range(3)):
                 moved_low = max(moved_low, d)
             new_world.append(q2)
             lp = [(q2[a] - t[a]) / s for a in range(3)]
@@ -303,7 +306,112 @@ def vary(data, seed, **amounts):
     info = {k: round(v, 3) if isinstance(v, float) else v for k, v in p.items() if not k.endswith('_seed')}
     info['moved'] = round(moved, 1)
     info['size'] = [round(hi[a] - lo[a], 1) for a in range(3)]
-    if solid:
-        info['collision'] = ('kept as it was; the lower third moved up to %.0f units%s'
+    if hulls:
+        out = _bend_hulls(bytes(out), n, f)
+        info['collision'] = 'bent with it (its convex solids reshaped)'
+    elif solid:
+        info['collision'] = ('kept as it was (a kind Skyforge can\'t rebuild), its foot held still; inside the solid '
+                             'the surface moved up to %.0f units%s'
                              % (moved_low, ': it no longer matches, use smaller amounts' if moved_low > 16 else ''))
     return bytes(out), info
+
+
+# ---------- collision that bends with the model ----------
+# Convex solids (bhkConvexVerticesShape: Model Maker's, and many of the game's props) are their corners and the
+# planes of their faces: the corners are moved as the model's surface is, the faces worked out again round them. Only
+# when every solid hangs on one plain body (bhkRigidBody, no transform of its own) on the model's root; anything else
+# (Havok's compressed meshes, which only Havok's tools can build) is kept, the model's foot held still.
+HAVOK = 69.99125                # game units per Havok unit (Skyrim)
+_BENDABLE = {'bhkCollisionObject', 'bhkRigidBody', 'bhkListShape', 'bhkConvexVerticesShape'}
+
+
+def _hulls_bendable(n):
+    bhk = [t for t in n.types if t.startswith('bhk')]
+    if not set(bhk) <= _BENDABLE or bhk.count('bhkCollisionObject') != 1 or 'bhkConvexVerticesShape' not in bhk:
+        return False
+    root = n.block(0)
+    return bool(root) and 0 <= root.get('collision', -1) < len(n.types) and \
+        n.types[root['collision']] == 'bhkCollisionObject'
+
+
+def _collision_box(data):
+    """The box round a mesh's collision in game units ((lo xyz), (hi xyz)), or None."""
+    try:
+        import havok
+        pts = []
+        for b in havok.collision(data).get('bodies', []):
+            for s in b.get('shapes', []):
+                v = (s.get('mesh') or {}).get('v') or []
+                pts += [v[k:k + 3] for k in range(0, len(v) - 2, 3)]
+                pts += [list(q) for q in s.get('hull') or []]
+        if not pts:
+            return None
+        return ([min(q[a] for q in pts) for a in range(3)], [max(q[a] for q in pts) for a in range(3)])
+    except Exception:
+        return None
+
+
+def _dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def hull_planes(points):
+    """The faces of the convex hull round points: [(nx, ny, nz, d)] with n.p + d <= 0 inside, and the points on the
+    hull (its corners). Every plane through three points with all the others behind it (a solid's few dozen corners)."""
+    pts = []
+    for q in points:
+        if all(math.dist(q, r) > 1e-5 for r in pts):
+            pts.append(tuple(q))
+    if len(pts) < 4:
+        raise VaryError('a solid lost its shape (fewer than four corners)')
+    size = max(math.dist(q, pts[0]) for q in pts) or 1.0
+    tol = 1e-6 * max(size, 1.0) * 10
+    planes = []
+    for i in range(len(pts)):
+        for j in range(i + 1, len(pts)):
+            e1 = [pts[j][a] - pts[i][a] for a in range(3)]
+            for k in range(j + 1, len(pts)):
+                nm = _cross(e1, [pts[k][a] - pts[i][a] for a in range(3)])
+                ln = math.sqrt(_dot(nm, nm))
+                if ln < 1e-9 * size * size:
+                    continue
+                nm = (nm[0] / ln, nm[1] / ln, nm[2] / ln)
+                d = -_dot(nm, pts[i])
+                side = [_dot(nm, q) + d for q in pts]
+                if max(side) <= tol:
+                    pl = (nm[0], nm[1], nm[2], d)
+                elif min(side) >= -tol:
+                    pl = (-nm[0], -nm[1], -nm[2], -d)
+                else:
+                    continue
+                if not any(_dot(pl, q) > 1 - 1e-7 and abs(pl[3] - q[3]) < tol for q in planes):
+                    planes.append(pl)
+    if len(planes) < 4:
+        raise VaryError('a solid went flat')
+    corners = [q for q in pts if sum(1 for pl in planes if abs(_dot(pl, q) + pl[3]) <= tol) >= 3]
+    return planes, corners
+
+
+def _bend_hulls(data, n, f):
+    """data with every convex solid's corners moved by f (game units, the model's own space: a plain body on the
+    root) and its planes made again, the solid's radius kept (the planes the radius outside the corners, as Havok
+    keeps them); the header's block sizes follow a block that grew or shrank."""
+    blocks = [(i, n.offsets[i], n.sizes[i]) for i, t in enumerate(n.types) if t == 'bhkConvexVerticesShape']
+    sizes = list(n.sizes)
+    table = data.find(struct.pack('<%dI' % len(sizes), *sizes))
+    if table < 0:
+        raise VaryError('the mesh\'s block table wasn\'t found')
+    out = data
+    for i, o, size in reversed(blocks):
+        head = data[o:o + 32]                       # (material, radius, two properties)
+        radius = struct.unpack_from('<f', data, o + 4)[0]
+        nv = struct.unpack_from('<I', data, o + 32)[0]
+        core = [struct.unpack_from('<3f', data, o + 36 + 16 * k) for k in range(nv)]
+        moved = [tuple(c / HAVOK for c in f(*(x * HAVOK for x in q))) for q in core]
+        planes, corners = hull_planes(moved)
+        planes = [(a, b, c, d - radius) for a, b, c, d in planes]    # (the outer surface, the radius out)
+        blk = (head + struct.pack('<I', len(corners)) + b''.join(struct.pack('<4f', *q, 0.0) for q in corners)
+               + struct.pack('<I', len(planes)) + b''.join(struct.pack('<4f', *pl) for pl in planes))
+        out = out[:o] + blk + out[o + size:]
+        sizes[i] = len(blk)
+    return out[:table] + struct.pack('<%dI' % len(sizes), *sizes) + out[table + 4 * len(sizes):]

@@ -198,6 +198,8 @@ def delete_place(body):
     for k in S.ED.nav:                        # (its generated navmeshes: a world's, every cell's)
         if k == '~' + key or k.startswith('~' + key + '|'):
             changes[k] = None
+    if '$nav|' + key in S.ED.meta:           # (its world navmesh job's store: the edits stop pointing at it)
+        changes['$nav|' + key] = None
     for k in S.ED.land:                       # (a world's shaped ground)
         if k.startswith('#' + key + '|'):
             changes[k] = None

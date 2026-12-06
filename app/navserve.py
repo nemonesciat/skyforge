@@ -9,6 +9,7 @@ import time
 
 import navgame
 import navgen
+import navjob
 import navmesh
 import outside
 import tes4
@@ -25,8 +26,8 @@ def bind(server):
 def navmesh_view(cell_key):
     """[{key, plugin, verts: [x, y, z, ...], tris: [[a, b, c, flags, cover], ...], doors, links}] for each navmesh
     of a cell (the winning version of each)."""
-    made = S.ED.nav.get('~' + cell_key)
-    if made:                            # (a generated or hand-edited one waiting for Save; its separate pieces after it)
+    made = navjob.nav_entry(cell_key)
+    if made:                            # (a generated or hand-edited one waiting for Save (else the world job's); its separate pieces after it)
         return S._nav_views(cell_key, made)
     if cell_key.startswith('+C'):
         return []
@@ -289,7 +290,7 @@ def _nav_seams(key, batch):
         if nk is None or nk in batch:
             continue
         w, nx, ny = S._nav_where(nk)
-        e = S.ED.nav.get('~' + nk)
+        e = navjob.nav_entry(nk)            # (the edits' own, else the world navmesh job's)
         if e:
             lst = [(e['nvnm'], None)]
         else:
@@ -469,6 +470,9 @@ def _nav_take(key):
     e = S.ED.nav.get('~' + key)
     if e:
         return json.loads(json.dumps(e))
+    e = navjob.entry(key)               # (the world navmesh job's: edited, a copy goes into the edits and wins)
+    if e:
+        return json.loads(json.dumps(dict(e, how='edited')))
     game = S._nav_game(key)
     if not game:
         raise ValueError('This place has no navmesh yet: Generate navmesh first.')
@@ -487,7 +491,8 @@ def nav_follow_ground(changes):
     for k in [k for k in changes if k.startswith('#') and changes[k]]:
         key = k[1:]
         where = S._nav_where(key)
-        if not where or '~' + key in changes or ('~' + key not in S.ED.nav and not S._nav_game(key)):
+        if not where or '~' + key in changes or ('~' + key not in S.ED.nav and not S._nav_game(key)
+                                                                     and not navjob.entry(key)):
             continue
         w, x, y = where
         try:
@@ -730,7 +735,7 @@ def _nav_remove(key):
     triangle sunk 30,000 under the cell with no links or doors (deleting a navmesh breaks what points at it; doors are
     pointed at it at Save, as at every takeover). One Undo."""
     game = S._nav_game(key)
-    if not game:
+    if not game and not navjob.entry(key):     # (a world navmesh job's cell is replaced by a sunk one, as the game's)
         if '~' + key not in S.ED.nav:
             raise ValueError('This place has no navmesh.')
         S.ED.apply('Navmesh: removed', {'~' + key: None})
@@ -750,7 +755,7 @@ def _nav_remove(key):
 
 def _nav_decoded(cell_key):
     """[(navmesh key, plugin, decoded NVNM)] of a cell: the unsaved one if there is one, else each of the game's."""
-    made = S.ED.nav.get('~' + cell_key)
+    made = navjob.nav_entry(cell_key)
     if made:
         return [('~' + cell_key, made.get('how', 'generated'), made['nvnm'])] +             [('~%s#%d' % (cell_key, j + 1), 'separate', x['nvnm']) for j, x in enumerate(made.get('extra') or [])]
     if cell_key.startswith('+C'):

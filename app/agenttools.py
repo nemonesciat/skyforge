@@ -226,6 +226,7 @@ def _http(method, route, query=None, body=None, timeout=900):
 # steps, 5 Dec 2026, with furnish_room right there)
 ROUTE_TOOLS = {'/api/furnish': 'furnish_room', '/api/house': 'build_house', '/api/house/plan': 'build_house',
                '/api/dungeon': 'build_dungeon', '/api/dungeon/plan': 'build_dungeon', '/api/doors/pair': 'door_outside', '/api/exterior': 'build_outside', '/api/world/heightmap': 'new_world_from_heightmap',
+               '/api/navmesh/world': 'navmesh_world', '/api/navmesh/world/stop': 'navmesh_world',
                '/api/doors/link': 'link_doors', '/api/place': 'place_objects', '/api/edit': 'move_objects',
                '/api/newplace': 'new_interior', '/api/navmesh/generate': 'generate_navmesh', '/api/record/edit': 'edit_record',
                '/api/flow': 'set_quest_flow', '/api/voice': 'voice_line', '/api/model/import': 'import_model',
@@ -1188,6 +1189,27 @@ def x_new_world_from_heightmap(agent, file, name, px_per_cell=32, crop=None, tur
     return got
 
 
+def x_navmesh_world(agent, world, action='status', rect=None, workers=1, wait=0):
+    """Navmesh for a whole world of the plugin's own, as a background job (navjob.py)."""
+    import navjob
+    if action == 'start':
+        got = navjob.start({'world': world, 'rect': rect, 'workers': workers})
+    elif action == 'stop':
+        got = navjob.stop_job({'world': world})
+    elif action == 'status':
+        got = navjob.status({'world': world})
+    else:
+        raise ValueError('action: start, status or stop.')
+    if wait and got.get('state') in ('running', 'stopping'):
+        got = navjob.wait(min(float(wait), 600.0))
+        if got.get('world') != world:
+            got = navjob.status({'world': world})
+    got = {k: v for k, v in got.items() if k not in ('started',)}
+    if got.get('state') == 'running':
+        got['next'] = 'navmesh_world {world, action: "status"} now and then (it keeps going on its own; "stop" stops it).'
+    return got
+
+
 def x_world_checklist(agent, world):
     import reliefserve
     return reliefserve.checklist({'world': world})
@@ -1449,6 +1471,16 @@ TOOLS = [
       'vscale': N, 'sea_z': N, 'edid': S, 'like': S, 'ltex': S, 'preview': B,
       'curve': {'type': 'array', 'items': {'type': 'array', 'items': N}}, 'detail': {'type': 'array', 'items': O},
       'seed': I, 'paint': {'type': 'array', 'items': O}, 'swap': O}, ['file', 'name']),
+    ('navmesh_world', 'Navmesh a whole world', WRITE,
+     'Navmesh for every land cell of a worldspace of the plugin\'s own, as a job that runs in the background (2-7 s a '
+     'cell; a 100 x 120 cell world takes hours): action "start" (rect [x0, y0, x1, y1] in cells for part of it; workers '
+     '1-3 processes, default 1), "status" (cells done of the total, the cell it is on, seconds left), "stop". Each cell is '
+     'kept as soon as it is made and joined to the cells round it; start again carries on, making again only cells whose '
+     'ground or things changed. Cells all under water get none; a cell whose navmesh the edits hold (generate_navmesh, '
+     'edited by hand) keeps that one. The first start is one Undo step for the whole job. wait: seconds to wait for it to '
+     'end before answering (at most 600).',
+     {'world': S, 'action': {'type': 'string', 'enum': ['start', 'status', 'stop']}, 'rect': {'type': 'array', 'items': I},
+      'workers': I, 'wait': N}, ['world']),
     ('world_checklist', 'What a world still needs', READ,
      'For a worldspace of the plugin\'s own: what it still lacks before it\'s ready to play (things placed, navmesh by '
      'cell, map markers, distant land, border, a way in, checks), each with the tool or route that makes it. Run it after '
@@ -1473,5 +1505,6 @@ TOOLS = [
 NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
-          'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist'}
+          'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',
+          'navmesh_world'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

@@ -174,6 +174,10 @@ def checklist(q):
                 landish.append((x, y))
         navs = {k for k in S.ED.nav if k.startswith('~' + world + '|')}
         nav_cells = {k.split('#')[0][1:] for k in navs}
+        import navjob
+        jid = navjob.pointer(world)
+        if jid:                                 # (the world navmesh job's cells)
+            nav_cells |= {'%s|%d,%d' % (world, x, y) for x, y in navjob.store(jid).done()}
         no_nav = [c for c in landish if '%s|%d,%d' % (world, c[0], c[1]) not in nav_cells]
         things = [e for e in S.ED.new.values() if str(e.get('cell', '')).startswith(world + '|')]
         markers = []
@@ -195,7 +199,9 @@ def checklist(q):
          'how': 'build_house / build_dungeon + build_outside, the town maker (skyforge_api_routes "town"), region '
                 'scatter ("scatter"), lay_road when there'},
         {'item': 'navmesh', 'ok': not no_nav, 'what': '%d of %d land cells without one' % (len(no_nav), len(landish)),
-         'how': 'generate_navmesh {place: a cell, around: true} (3 x 3 cells a call)', 'cells': [list(c) for c in no_nav[:20]]},
+         'how': 'navmesh_world {world, action: "start"} (the whole world in the background, kept as it goes; status, '
+                'stop, start again carries on), or generate_navmesh {place: a cell, around: true} (3 x 3 cells a call)',
+         'cells': [list(c) for c in no_nav[:20]]},
         {'item': 'map markers', 'ok': len(markers) > 0, 'what': '%d placed' % len(markers),
          'how': 'place_map_marker when there; until then the game\'s MapMarker (Skyrim.esm:000010) with place_objects'},
         {'item': 'distant land (LOD)', 'ok': None, 'what': 'not checked here', 'how': 'World > Generate LOD for this world '

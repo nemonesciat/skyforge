@@ -179,6 +179,8 @@ import exteriorserve  # noqa: E402
 exteriorserve.bind(sys.modules[__name__])  # (a new interior's outside: the game's own building round its door)
 import reliefserve  # noqa: E402
 reliefserve.bind(sys.modules[__name__])    # (a worldspace from a height map; a new world's checklist)
+import navjob  # noqa: E402
+navjob.bind(sys.modules[__name__])         # (navmesh for a whole world of one's own: a background job, kept as it goes)
 import shelfserve  # noqa: E402
 shelfserve.bind(sys.modules[__name__])     # (shelfserve.py: the shelf, View › Shelf)
 import navserve  # noqa: E402
@@ -2043,6 +2045,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(exteriorserve.GET[u.path](q))
                 if u.path in reliefserve.GET:
                     return self.send(reliefserve.GET[u.path](q))
+                if u.path in navjob.GET:
+                    return self.send(navjob.GET[u.path](q))
                 if u.path == '/api/furnish/kinds':
                     at = [float(v) for v in q['at'].split(',')] if q.get('at') else None
                     return self.send(furnish_kinds(q.get('cell', ''), at))
@@ -2299,6 +2303,11 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == '/api/thumb':              # (a picture the page drew for the shelf, kept: no lock)
                 try:
                     return self.send(shelfserve.thumb_put(body))
+                except ValueError as e:
+                    return self.send({'error': str(e)}, code=400)
+            if u.path in navjob.POST:               # (World navmesh: takes the lock itself; stopping waits for the job)
+                try:
+                    return self.send(navjob.POST[u.path](body))
                 except ValueError as e:
                     return self.send({'error': str(e)}, code=400)
             if u.path in landserve.FREE:            # (land generation: worked out outside the lock, laid on inside it)

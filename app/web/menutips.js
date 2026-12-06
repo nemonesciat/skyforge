@@ -268,6 +268,7 @@ const MENU_TIPS = {
   'Generate navmesh': 'Works out where people can walk in the open place and makes its navmesh.',
   'Check navmesh': 'Looks for navmesh problems: islands, broken links, one-way edges; a row flies there.',
   'Generate navmesh, this cell': 'Makes the navmesh of the cell under the camera only.',
+  'Navmesh the whole world…': 'Every land cell of a world of your own, made in the background and kept as it goes (a big world takes hours): stop any time, carry on later; only cells whose ground or things changed are made again. One Undo.',
   'Edit navmesh': 'Navmesh by hand: select, move and delete points and triangles, mark cover and water.',
   'Update lighting and effects': "The Render Window moves as the game does: effect textures scroll at their own speeds (smoke, foam, waterfalls) and lights flicker or pulse as their records say. Off, nothing moves. The Creation Kit's World › Update Lighting and Effects.",
   'Run Havok Sim': 'Loose things fall and settle on the game\'s collision, so they don\'t spring when the cell loads.',

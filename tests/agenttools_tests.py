@@ -284,6 +284,48 @@ def test_agent_builds_the_outside_with_its_door():
     assert err and 'like' in text, text
 
 
+def test_agent_copies_a_game_place_layout():
+    """copy_layout (towns session, 6 Dec 2026, Black Marsh's villages: the game's own places are the best plans for a
+    repainted kit): a game location's pieces laid down elsewhere turned as asked, a twin swapped in for a piece by its
+    model, the ground made the shape the game's is there, load doors locked, roads never cleared, one Undo."""
+    import math
+    import layoutserve
+    server, g, out, call, sid = _agent_setup()
+    ED = server.ED
+    err, seen = call('copy_layout', x=0, y=0, from_place='RagnvaldLocation', preview=True)
+    assert not err and seen['pieces'] >= 40 and seen['from'] == 'RagnvaldLocation', seen
+    plan = layoutserve._plan({'from': 'RagnvaldLocation'})
+    mid = plan['middle']
+    one = max(plan['pieces'], key=lambda p: math.hypot(p['ref']['pos'][0] - mid[0], p['ref']['pos'][1] - mid[1]))
+    twin = g.key(next(f for f, (_i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f) == 'RockCliff07'))
+    x, y = 22000.0, -60000.0          # (open ground south of Riverwood)
+    steps = len(ED.undo)
+    err, got = call('copy_layout', x=x, y=y, world='Tamriel', from_place='RagnvaldLocation', turn=90,
+                    swap={one['model']: 'RockCliff07'})
+    assert not err, got
+    assert len(ED.undo) == steps + 1, [u[0] for u in ED.undo[-3:]]
+    assert got['keys'] == seen['pieces'] and got['ground_cells'] > 0, got
+    mine = {k: ED.new[k] for k in list(ED.new)[-got['keys']:]}
+    assert sum(1 for st in mine.values() if st['base'] == twin) >= 1
+    # (turned 90 clockwise: a piece east of the middle now stands south of the new middle)
+    ox, oy = one['ref']['pos'][0] - mid[0], one['ref']['pos'][1] - mid[1]
+    want = (x + oy, y - ox)
+    assert any(math.hypot(st['p'][0] - want[0], st['p'][1] - want[1]) < 1 for st in mine.values()), want
+    # (heights as the game's over its ground: a piece's height over the middle kept)
+    dz = got['level'] - layoutserve._Ground(g.key(plan['world'])).at(*mid)
+    assert any(abs(st['p'][2] - (one['ref']['pos'][2] + dz)) < 1 for st in mine.values())
+    # (the new ground has the game's shape: its height at a piece equals the game's there, moved by dz)
+    here = layoutserve._Ground(g.key(next(f for f, (_i, r) in g.forms.items() if r.tag == 'WRLD' and
+                                         g.edid(f) == 'Tamriel')))
+    gp = layoutserve._Ground(g.key(plan['world'])).at(one['ref']['pos'][0], one['ref']['pos'][1])
+    assert abs(here.at(*want) - (gp + dz)) < 12, (here.at(*want), gp + dz)
+    assert all(mine[k].get('props', {}).get('lock', {}).get('level') == 255 for k in got.get('doors') or [])
+    err, back = call('undo_last_change')
+    assert not err and not any(k in ED.new for k in mine)
+    err, text = call('copy_layout', x=0, y=0, from_place='NoSuchPlaceAnywhere', preview=True)
+    assert err and 'location' in text, text
+
+
 def test_agent_sees_a_plan_and_checks_what_floats():
     """plan_picture (agents couldn't see what they built: a barrow's way in faced a hill until the owner's screenshot,
     4 Dec 2026): a PNG comes back as an image beside its description, the plugin's things counted; check_placed finds a

@@ -108,7 +108,8 @@ Everything else is the same as for any agent: it works in your unsaved edits, an
   ground's height at any point outside, and level ground for a yard or a house (it warns when a road moves). A house
   or dungeon of its own gets its outside too: the game's own building for it, put where it chooses, its door leading in.
   Roads between places: the game's own road pieces along a line, the ground bedded under them, boardwalks over
-  shallow water.
+  shallow water. Whole towns, temples and forts: a game place laid out again where you want it (copy_layout), turned,
+  with the ground shaped as the game's there and your own repainted pieces swapped in for the game's.
 - **Records**: find, read, copy and change any record Skyforge edits in plain fields (weapons, armour, characters,
   races, spells, packages…).
 - **Quests**: the quest flow (talk, give, pick up, kill, read, use; journal entries, objectives, dialogue trees with

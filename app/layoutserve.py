@@ -1,0 +1,413 @@
+"""Copy a game place's layout (towns session, 6 Dec 2026; learnt making Black Marsh's villages: the game's own towns,
+temples and forts are the best plans there are, and a mod with its own look of a kit (Morthal's houses repainted as
+stilt huts, a Nordic temple's stones as a xanmeer) needs them laid out the way Bethesda laid out the kit).
+
+copy({from, to/world, x, y, turn, swap, ...}): the placed pieces of a game location (its exterior cells' XLCN) or of a
+circle round a point, put down at x, y of any world turned `turn` degrees clockwise, each piece's base swapped where
+`swap` names a twin (by the game model or editor ID), the ground under it made the shape the game's is there (the
+place's middle at `level`), blended back into the ground round it; trees, rocks and plants inside taken away. Load
+doors come unlinked: locked 'Requires key' until something is built behind them. One Undo.
+
+POST /api/layout {from, ...}; GET /api/layout?from=&r= (what would come, nothing changed)."""
+import math
+import struct
+
+from dressserve import turned, _local, _world
+
+S = None
+
+
+def bind(server):
+    global S
+    S = server
+
+
+TYPES = {'STAT', 'MSTT', 'SCOL', 'FURN', 'CONT', 'LIGH', 'ACTI', 'DOOR'}
+SKIP_WORDS = ('snow', 'frost', 'ice0', 'icicle', 'marker', 'fxmist', 'fxsmoke', 'fxfog', 'fxambient', 'critter',
+              'hjaalmarch', 'banner', 'dragonclaw')
+SKIP_EDID = ('fx', 'sign', 'dlc1_wesc', 'dlc2_wesc', 'wesc', 'cwsiege', 'cwcamp')    # (effects, shop signs, events)
+LANDSCAPE = ('landscape\\', 'plants\\', 'trees\\')
+CLEAR_TYPES = ('TREE', 'FLOR', 'GRAS')
+CLEAR_WORDS = ('tree', 'rock', 'bush', 'shrub', 'plant', 'fern', 'grass', 'stump', 'log', 'boulder', 'flower', 'reed',
+               'snag', 'cliff', 'mush')
+REQUIRES_KEY = 255
+CLEAR_PAD = 250.0           # (trees and rocks this close to a piece's outline go: a crown through a roof)
+KEEP_WORDS = ('road', 'walkway', 'path', 'bridge', 'dock', 'causeway', 'mapmarker', 'marker')
+
+
+def _model(fid):
+    try:
+        return (S.GD.describe(fid)[3] or '').lower().replace('/', '\\').lstrip('\\')
+    except (KeyError, ValueError, IndexError):
+        return ''
+
+
+def _norm_model(m):
+    m = str(m or '').lower().replace('/', '\\').lstrip('\\')
+    return m[7:] if m.startswith('meshes\\') else m
+
+
+def _by_edid(name, kind):
+    """A loaded form by editor ID whose record type `kind` accepts (S._edid_all: made once a load)."""
+    for f in S._edid_all().get(str(name).lower(), ()):
+        if f in S.GD.forms and kind(S.GD.forms[f][1].tag):
+            return f
+    return None
+
+
+def _record(name):
+    """A record from a key or an editor ID (loaded files only)."""
+    gd = S.GD
+    k = str(name).strip()
+    if ':' in k or k.startswith('+R'):
+        return k if k.startswith('+R') else gd.key(gd.from_key(k))
+    fid = _by_edid(k, lambda t: t not in ('REFR', 'ACHR', 'PGRE', 'PHZD'))
+    if fid is None:
+        raise ValueError('There is no record with the editor ID %s in the files loaded.' % k)
+    return gd.key(fid)
+
+
+def _game_world(name):
+    gd = S.GD
+    if name is None:
+        name = 'Tamriel'
+    k = str(name)
+    if ':' in k:
+        return gd.from_key(k)
+    fid = _by_edid(k, lambda t: t == 'WRLD')
+    if fid is None:
+        raise ValueError('There is no worldspace %s in the game.' % k)
+    return fid
+
+
+def _location(name):
+    gd = S.GD
+    for n in (str(name), str(name) + 'Location'):
+        f = _by_edid(n, lambda t: t == 'LCTN')
+        if f is not None:
+            return f
+    raise ValueError('There is no location %s in the game: give its editor ID (MorthalLocation, RagnvaldLocation…) or '
+                     'from_world with from_x, from_y and r.' % name)
+
+
+def gather(body):
+    """The game place's pieces: [(ref dict, model, type)], its world, middle (x, y) and the ground there."""
+    gd = S.GD
+    frm = body.get('from')
+    r = float(body['r']) if body.get('r') else None
+    loc = None
+    if frm and body.get('from_x') is None:
+        loc = _location(frm)
+        world = None
+        cells = []
+        for w, grid in ((w, gd.grid(w)) for w in [_game_world(body.get('from_world'))]):
+            for (cx, cy), c in grid.items():
+                try:
+                    x = gd.fields(c).get('XLCN')
+                except (KeyError, ValueError):
+                    continue
+                if x and len(x) == 4 and gd.to_global(gd.forms[c][0], struct.unpack('<I', x)[0]) == loc:
+                    cells.append((cx, cy, c))
+                    world = w
+        if not cells:
+            raise ValueError('%s has no outdoor cells in %s.' % (gd.edid(loc), gd.edid(_game_world(body.get('from_world')))))
+    else:
+        world = _game_world(body.get('from_world'))
+        if body.get('from_x') is None or r is None:
+            raise ValueError('Say what to copy: from (a location\'s editor ID), or from_x, from_y and r.')
+        fx, fy = float(body['from_x']), float(body['from_y'])
+        size = gd.CELL_SIZE
+        grid = gd.grid(world)
+        cells = [(cx, cy, grid[(cx, cy)]) for cx in range(int(math.floor((fx - r) / size)), int(math.floor((fx + r) / size)) + 1)
+                 for cy in range(int(math.floor((fy - r) / size)), int(math.floor((fy + r) / size)) + 1) if (cx, cy) in grid]
+    skip = tuple(w.lower() for w in (body.get('skip') or ())) + SKIP_WORDS
+    keep_land = bool(body.get('landscape'))
+    types = set(body.get('types') or TYPES)
+    seen, out, dropped = set(), [], {}
+    for _cx, _cy, c in cells:
+        for ref in gd.refs(c):
+            if ref['ref'] in seen or not ref['pos'] or ref['base'] not in gd.forms:
+                continue
+            seen.add(ref['ref'])
+            tag = gd.forms[ref['base']][1].tag
+            entry = gd.cell_refs.get(c, {}).get(ref['ref'])
+            if entry is not None and entry[1].flags & 0x800:
+                continue                                        # (initially disabled)
+            if ref['parent']:
+                continue                                        # (comes and goes with something else: quests, Hearthfire)
+            if tag not in types:
+                continue
+            m = _norm_model(_model(ref['base']))
+            low = (gd.edid(ref['base']) or '').lower()
+            if not m:
+                continue
+            why = None
+            if m.startswith(LANDSCAPE) and not keep_land:
+                why = 'landscape'
+            elif any(w in m or w in low for w in skip) or low.startswith(SKIP_EDID):
+                why = 'skipped'
+            out.append((ref, m, tag, why))
+    if not out:
+        raise ValueError('Nothing to copy there.')
+    xs = [q[0]['pos'][0] for q in out]
+    ys = [q[0]['pos'][1] for q in out]
+    if body.get('from_x') is not None:
+        mx, my = float(body['from_x']), float(body['from_y'])
+    else:
+        mx, my = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    if r is not None:
+        out = [q for q in out if math.hypot(q[0]['pos'][0] - mx, q[0]['pos'][1] - my) <= r]
+    return {'pieces': out, 'world': world, 'middle': (mx, my), 'loc': loc, 'dropped': dropped}
+
+
+class _Ground:
+    """Heights of a world by point, cells read once."""
+    def __init__(self, world_key):
+        self.world = world_key
+        self.cells = {}
+
+    def cell(self, cx, cy):
+        if (cx, cy) not in self.cells:
+            got = S.world_cells(self.world, [(cx, cy)], things=False)
+            self.cells[(cx, cy)] = next((c['land']['h'] for c in got if c.get('land') and c['x'] == cx
+                                         and c['y'] == cy), None)
+        return self.cells[(cx, cy)]
+
+    def at(self, x, y):
+        import navgame
+        size = S.GD.CELL_SIZE
+        cx, cy = int(math.floor(x / size)), int(math.floor(y / size))
+        h = self.cell(cx, cy)
+        return None if h is None else navgame.ground_at(h, cx * size, cy * size, x, y, size)
+
+
+def _swaps(body):
+    """{game model or editor ID (lower): target key}."""
+    out = {}
+    for k, v in (body.get('swap') or {}).items():
+        if not v:
+            continue
+        out[_norm_model(k) if ('\\' in k or '/' in k or k.lower().endswith('.nif')) else str(k).lower()] = _record(v)
+    return out
+
+
+def _plan(body):
+    gd = S.GD
+    got = gather(body)
+    swaps = _swaps(body)
+    only = bool(body.get('swap_only'))
+    keep_types = set(body.get('keep_types') or ())
+    pieces, swapped, kept, dropped = [], {}, {}, dict(got['dropped'])
+    for ref, m, tag, why in got['pieces']:
+        edid = (gd.edid(ref['base']) or '').lower()
+        to = swaps.get(edid) or swaps.get(m)
+        if to is None and why:
+            dropped[why] = dropped.get(why, 0) + 1
+            continue
+        if to is None and only and tag not in keep_types:
+            dropped['no twin'] = dropped.get('no twin', 0) + 1
+            continue
+        if to is not None:
+            swapped[edid] = to
+        else:
+            kept[edid] = kept.get(edid, 0) + 1
+        pieces.append({'ref': ref, 'base': to or gd.key(ref['base']), 'type': tag, 'model': m,
+                       'door': tag == 'DOOR' and ref['leads']})
+    got.update(pieces=pieces, swapped=swapped, kept=kept, dropped=dropped)
+    return got
+
+
+def info(q):
+    """GET /api/layout?from=&r=&from_world=&from_x=&from_y=: what copy would bring, nothing changed."""
+    q = dict(q or {})
+    for k in ('swap', 'skip', 'types'):
+        q.pop(k, None)
+    with S._lock:
+        got = _plan(q)
+    return _summary(got)
+
+
+def _summary(got):
+    gd = S.GD
+    counts = {}
+    for p in got['pieces']:
+        e = gd.edid(p['ref']['base']) or p['base']
+        counts[e] = counts.get(e, 0) + 1
+    xs = [p['ref']['pos'][0] for p in got['pieces']]
+    ys = [p['ref']['pos'][1] for p in got['pieces']]
+    return {'from': gd.edid(got['loc']) if got['loc'] else None, 'game_world': gd.edid(got['world']),
+            'middle': [round(v) for v in got['middle']], 'pieces': len(got['pieces']),
+            'across': [round(max(xs) - min(xs)), round(max(ys) - min(ys))] if xs else [0, 0],
+            'radius': round(max([math.hypot(x - got['middle'][0], y - got['middle'][1]) for x, y in zip(xs, ys)] or [0])),
+            'kinds': sorted(counts.items(), key=lambda kv: -kv[1])[:40], 'dropped': got['dropped'],
+            'swapped': len(got.get('swapped') or {}), 'doors': sum(1 for p in got['pieces'] if p['door'])}
+
+
+def _footprints(placed, pad):
+    """in(x, y): does the point stand within pad of a placed piece's outline (its bounds, turned)?"""
+    import exteriorserve
+    grid = {}
+    G = 1024.0
+    for p, px, py, _pz, ang in placed:
+        box = exteriorserve._obnd(p['ref']['base'])
+        if not box:
+            continue
+        s = p['ref']['scale'] or 1.0
+        x1, y1, x2, y2 = box[0] * s - pad, box[1] * s - pad, box[3] * s + pad, box[4] * s + pad
+        reach = math.hypot(max(-x1, x2), max(-y1, y2))
+        item = (px, py, ang[2], x1, y1, x2, y2)
+        for gx in range(int(math.floor((px - reach) / G)), int(math.floor((px + reach) / G)) + 1):
+            for gy in range(int(math.floor((py - reach) / G)), int(math.floor((py + reach) / G)) + 1):
+                grid.setdefault((gx, gy), []).append(item)
+
+    def inside(x, y):
+        for px, py, rz, x1, y1, x2, y2 in grid.get((int(math.floor(x / G)), int(math.floor(y / G))), ()):
+            lx, ly = _local(x - px, y - py, rz)
+            if x1 <= lx <= x2 and y1 <= ly <= y2:
+                return True
+        return False
+    return inside
+
+
+def copy(body):
+    """POST /api/layout: the copy made (see the module's note). {pieces, keys, level, cells, cleared, doors, ...}"""
+    import navgame
+    gd = S.GD
+    x, y = float(body['x']), float(body['y'])
+    turn = math.radians(float(body.get('turn', 0)))
+    edge = float(body.get('edge', 600))
+    ground_mode = body.get('ground', 'copy')
+    with S._lock:
+        got = _plan(body)
+        if not got['pieces']:
+            raise ValueError('Nothing left to copy once the pieces without a twin were left out.')
+        import exteriorserve
+        world, cell_at = exteriorserve._place_world({'world': body.get('to') or body.get('world'),
+                                                     'place': body.get('place')})
+        src = _Ground(gd.key(got['world']))
+        dst = _Ground(world)
+        mx, my = got['middle']
+        src_level = src.at(mx, my)
+        if src_level is None:
+            raise ValueError('The game place has no ground at its middle.')
+        here = dst.at(x, y)
+        if here is None:
+            raise ValueError('There is no ground at %d, %d.' % (x, y))
+        level = float(body['level']) if body.get('level') is not None else here
+        water = None
+        size = gd.CELL_SIZE
+        for c in S.world_cells(world, [(int(math.floor(x / size)), int(math.floor(y / size)))], things=False):
+            water = c.get('water')
+        if body.get('level') is None and water is not None and level < water + float(body.get('above_water', 24)):
+            level = water + float(body.get('above_water', 24))
+        dz = level - src_level
+        # (where the pieces stand, turned and moved)
+        placed = []
+        for p in got['pieces']:
+            ref = p['ref']
+            ox, oy = _world(ref['pos'][0] - mx, ref['pos'][1] - my, turn)
+            placed.append((p, x + ox, y + oy, ref['pos'][2] + dz, turned(list(ref['rot']), turn)))
+        radius = max(math.hypot(q[1] - x, q[2] - y) for q in placed) + 200.0
+        n0 = len(S.ED.undo)
+        notes = []
+        cells_changed = 0
+        moves = []
+        if ground_mode in ('copy', 'flatten'):
+            outer = radius + edge
+            land = []
+            for ax in range(int(math.floor((x - outer) / size)), int(math.floor((x + outer) / size)) + 1):
+                for ay in range(int(math.floor((y - outer) / size)), int(math.floor((y + outer) / size)) + 1):
+                    for c in S.world_cells(world, [(ax, ay)], things=True):
+                        if not c.get('land') or not c.get('cell') or c['x'] != ax or c['y'] != ay:
+                            continue
+                        old = c['land']['h']
+                        h = list(old)
+                        ox0, oy0 = ax * size, ay * size
+                        step = size / 32
+                        changed = False
+                        for rr in range(33):
+                            for kk in range(33):
+                                px, py = ox0 + kk * step, oy0 + rr * step
+                                d = math.hypot(px - x, py - y)
+                                if d >= outer:
+                                    continue
+                                if ground_mode == 'copy':
+                                    lx, ly = _local(px - x, py - y, turn)
+                                    g = src.at(mx + lx, my + ly)
+                                    want = level if g is None else g + dz
+                                else:
+                                    want = level
+                                t = 1.0 if d <= radius else 1 - (d - radius) / edge
+                                t = t * t * (3 - 2 * t)
+                                v = old[rr * 33 + kk] + (want - old[rr * 33 + kk]) * t
+                                if abs(v - h[rr * 33 + kk]) > 0.01:
+                                    h[rr * 33 + kk] = round(v, 2)
+                                    changed = True
+                        if not changed:
+                            continue
+                        land.append({'cell': c['cell'], 'land': {'h': h, 'c': c['land'].get('c'), 'q': c['land']['q'],
+                                                                 'hide': c['land'].get('hide', 0)}})
+                        for t_ in c.get('things') or []:
+                            tp = t_.get('p') or [0, 0, 0]
+                            if not (ox0 <= tp[0] < ox0 + size and oy0 <= tp[1] < oy0 + size):
+                                continue
+                            was = navgame.ground_at(old, ox0, oy0, tp[0], tp[1], size)
+                            if abs(tp[2] - was) > 160:
+                                continue
+                            dzt = navgame.ground_at(h, ox0, oy0, tp[0], tp[1], size) - was
+                            if abs(dzt) >= 0.5:
+                                moves.append({'key': t_['key'], 'p': [tp[0], tp[1], tp[2] + dzt] + list(tp[3:6])})
+            if land:
+                S.land_edit({'cells': land, 'moves': moves, 'label': 'Ground for the copy'})
+                cells_changed = len(land)
+        changes, keys, doors = {}, [], []
+        cleared = 0
+        foot = _footprints(placed, float(body.get('clear_pad', CLEAR_PAD)))
+        if body.get('clear', True):
+            for ax in range(int(math.floor((x - radius) / size)), int(math.floor((x + radius) / size)) + 1):
+                for ay in range(int(math.floor((y - radius) / size)), int(math.floor((y + radius) / size)) + 1):
+                    try:
+                        ck = cell_at(ax * size + 1, ay * size + 1)
+                    except ValueError:
+                        continue
+                    for t_ in S.cell(ck)['things']:
+                        tp = t_.get('p') or [0, 0, 0]
+                        low = str(t_.get('base') or '').lower() + ' ' + str(t_.get('name') or '').lower()
+                        if t_.get('state') == 'removed' or math.hypot(tp[0] - x, tp[1] - y) > radius:
+                            continue
+                        if any(w in low for w in KEEP_WORDS):
+                            continue                        # (roads, paths, boardwalks, bridges stay)
+                        if not foot(tp[0], tp[1]):
+                            continue                        # (only what stands in or by a piece: the rest grows on)
+                        if t_.get('type') in CLEAR_TYPES or (t_.get('type') in ('STAT', 'MSTT') and
+                                                            any(w in low for w in CLEAR_WORDS)):
+                            k = t_['key']
+                            changes[k] = None if k.startswith('+') else dict(S.ED.get(k) or S._game_state(k),
+                                                                             removed=True)
+                            cleared += 1
+        for p, px, py, pz, ang in placed:
+            k = S.ED.new_key()
+            st = {'base': p['base'], 'cell': cell_at(px, py), 'p': [px, py, pz] + [float(a) for a in ang],
+                  's': float(p['ref']['scale'] or 1.0)}
+            if p['door']:
+                st['props'] = {'lock': {'level': REQUIRES_KEY}}
+                doors.append(k)
+            changes[k] = st
+            keys.append(k)
+        title = body.get('label') or 'Copy of %s' % (gd.edid(got['loc']) if got['loc'] else 'a game place')
+        S.ED.apply(title, changes)
+        if len(S.ED.undo) - n0 > 1:
+            S.ED.merge_last(len(S.ED.undo) - n0, title)
+        if hasattr(S, 'keep_recovery'):
+            S.keep_recovery()
+    out = _summary(got)
+    out.update(keys=keys, doors=doors, level=round(level, 1), ground_cells=cells_changed, moved=len(moves),
+               cleared=cleared, at=[round(x), round(y)], turn=round(math.degrees(turn)), label=title,
+               edits=S.ED.summary())
+    if notes:
+        out['notes'] = notes
+    return out
+
+
+GET = {'/api/layout': info}
+POST = {'/api/layout': copy}

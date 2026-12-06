@@ -177,6 +177,8 @@ dressserve.bind(sys.modules[__name__])     # (Dress it: a table, shelf or counte
 from dressserve import dress_info, dress  # noqa: E402,F401
 import exteriorserve  # noqa: E402
 exteriorserve.bind(sys.modules[__name__])  # (a new interior's outside: the game's own building round its door)
+import layoutserve  # noqa: E402
+layoutserve.bind(sys.modules[__name__])  # (a game place's layout copied, pieces swapped for twins)
 import reliefserve  # noqa: E402
 reliefserve.bind(sys.modules[__name__])    # (a worldspace from a height map; a new world's checklist)
 import worlddressserve  # noqa: E402
@@ -2107,6 +2109,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(dress_info(q.get('cell', ''), q.get('key', '')))
                 if u.path in exteriorserve.GET:
                     return self.send(exteriorserve.GET[u.path](q))
+                if u.path in layoutserve.GET:
+                    return self.send(layoutserve.GET[u.path](q))
                 if u.path in reliefserve.GET:
                     return self.send(reliefserve.GET[u.path](q))
                 if u.path in worlddressserve.GET:
@@ -2492,6 +2496,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(survey_start())
                 if u.path in exteriorserve.POST:
                     return self.send(exteriorserve.POST[u.path](body))
+                if u.path in layoutserve.POST:
+                    return self.send(layoutserve.POST[u.path](body))
                 if u.path in reliefserve.POST:
                     return self.send(reliefserve.POST[u.path](body))
                 if u.path in worlddressserve.POST:

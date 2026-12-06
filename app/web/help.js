@@ -15,6 +15,9 @@ const GUIDES = [
   ['coding-agents', 'Making a mod with a coding agent', 'person'],
 ];
 const TIPS = [
+  'New town › Street › Draw it: draw your own streets on the map and the houses line up along them, along the game’s roads too.',
+  'The Land card keeps the ground under buildings and roads, so a town never sinks: untick Keep to shape under them anyway.',
+  'Shaping land round Whiterun or another walled city? Do it from Tamriel: the city’s own worldspace only shows inside its walls.',
   'Character › Dialogue library: every line in the game, by who says it, with its voice to hear or export.',
   'Right-click anything: everything that applies to it is there, with a search box.',
   'F4 shows every thing’s collision: what the player actually bumps into.',
@@ -41,7 +44,7 @@ function mdHtml(md){
   let list = null, para = [], code = null;
   const flush = () => {
     if (para.length){ out.push('<p>' + inline(para.join(' ')) + '</p>'); para = []; }
-    if (list){ out.push(`<${list.tag}>` + list.items.map(i => '<li>' + inline(i) + '</li>').join('') + `</${list.tag}>`); list = null; }
+    if (list){ out.push(`<${list.tag}${list.start > 1 ? ` start="${list.start}"` : ''}>` + list.items.map(i => '<li>' + inline(i) + '</li>').join('') + `</${list.tag}>`); list = null; }
   };
   for (const raw of md.split(/\r?\n/)){
     const ln = raw.trimEnd();
@@ -57,7 +60,7 @@ function mdHtml(md){
     if ((m = ln.match(/^(\s*)([-*]|\d+\.) (.*)/))){
       if (para.length) flush();
       const tag = /\d/.test(m[2]) ? 'ol' : 'ul';
-      if (!list || list.tag !== tag){ flush(); list = {tag, items: []}; }
+      if (!list || list.tag !== tag){ flush(); list = {tag, items: [], start: tag === 'ol' ? parseInt(m[2], 10) : 1}; }   // (a numbered list goes on from its own first number)
       list.items.push(m[3]);
       continue;
     }

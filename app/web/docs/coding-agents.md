@@ -108,8 +108,13 @@ Everything else is the same as for any agent: it works in your unsaved edits, an
   ground's height at any point outside, and level ground for a yard or a house (it warns when a road moves). A house
   or dungeon of its own gets its outside too: the game's own building for it, put where it chooses, its door leading in.
   Roads between places: the game's own road pieces along a line, the ground bedded under them, boardwalks over
-  shallow water. Whole towns, temples and forts: a game place laid out again where you want it (copy_layout), turned,
-  with the ground shaped as the game's there and your own repainted pieces swapped in for the game's.
+  shallow water, paths cut into a slope at an even grade (benches, ramps, switchbacks). Whole towns, temples and
+  forts: a game place laid out again where you want it (copy_layout), turned, with the ground shaped as the game's
+  there and your own repainted pieces swapped in for the game's. Land shapes keep the ground under buildings and
+  roads, as the Land card does.
+- **Whole worlds**: a worldspace of your own from a height map (a greyscale picture; north up), its ground painted by
+  bands of height like the game's regions; a navmesh for the whole world as a background job; distant land (LOD)
+  after you save.
 - **Records**: find, read, copy and change any record Skyforge edits in plain fields (weapons, armour, characters,
   races, spells, packages…).
 - **Quests**: the quest flow (talk, give, pick up, kill, read, use; journal entries, objectives, dialogue trees with
@@ -141,6 +146,17 @@ assets, in Skyforge's sister editor for New Vegas). What made that work:
 5. **Keep your own reports.** What you see wrong in the game, in your words, in a file the agent reads before the next
    session; an item is done when you've seen it fixed in the game, not when a check passes.
 6. **Save points.** Quest steps that name things placed since the last Save need a Save first: the agent asks.
+
+What a whole world built by an agent in Skyforge added:
+
+7. **Say where things meet.** Tell the agent where a town meets its road (the road's end, the bridge, the shore). A
+   town placed by the shape of the land alone can end up on the mountainside above its road.
+8. **Look from eye level, not only from above.** Plan pictures show the layout; flat or broken ground, cliffs and
+   steps only show when you stand in it. Ask for views from the ground, and fly round it yourself.
+9. **Whole buildings or none.** A door or a flight of steps standing alone means its building didn't come in. Ask
+   the agent to check each building came in whole, and look for lone doors when you walk through.
+10. **The game is the last check.** Skyforge's checks and pictures catch a lot, but the agent can't see the game:
+   walk it yourself, and put what you saw in your reports file.
 
 ## What it can't do
 

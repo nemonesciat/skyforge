@@ -188,6 +188,8 @@ import navjob  # noqa: E402
 navjob.bind(sys.modules[__name__])         # (navmesh for a whole world of one's own: a background job, kept as it goes)
 import shelfserve  # noqa: E402
 shelfserve.bind(sys.modules[__name__])     # (shelfserve.py: the shelf, View › Shelf)
+import modelserve  # noqa: E402
+modelserve.bind(sys.modules[__name__])     # (modelserve.py: Tools › Model Maker)
 import navserve  # noqa: E402
 navserve.bind(sys.modules[__name__])
 from navserve import (  # noqa: E402,F401
@@ -1909,6 +1911,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(gameplay.GET[u.path](q))
                 if u.path in shelfserve.GET:
                     return self.send(shelfserve.GET[u.path](q))
+                if u.path in modelserve.GET:
+                    return self.send(modelserve.GET[u.path](q))
                 if u.path in patchserve.GET:
                     return self.send(patchserve.GET[u.path](q))
                 if u.path in checkmod.GET:
@@ -2426,6 +2430,14 @@ class Handler(BaseHTTPRequestHandler):
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
                     keep_recovery()
+                    return self.send(got)
+                if u.path in modelserve.POST:        # (Model Maker: a preview changes nothing; Make is one Undo)
+                    try:
+                        got = modelserve.POST[u.path](body)
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
+                    if u.path != '/api/modelmaker/preview':
+                        keep_recovery()
                     return self.send(got)
                 if u.path == '/api/view/refresh':     # (View › Refresh: meshes read again; nothing changes)
                     return self.send(view_refresh())

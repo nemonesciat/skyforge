@@ -61,6 +61,8 @@ from view_tests import *           # noqa: E402,F401,F403  (CK parity: the View 
 from navkeys_tests import *        # noqa: E402,F401,F403  (CK parity: the NavMesh menu and keys)
 from ckreports_tests import *      # noqa: E402,F401,F403  (CK parity: Character and Gameplay reports)
 from treelod_tests import *        # noqa: E402,F401,F403  (distant trees)
+from nifmake_tests import *         # noqa: E402,F401,F403  (meshes written from code: SE statics with convex collision)
+from modelmaker_tests import *      # noqa: E402,F401,F403  (Model Maker: huts, lily pads, posts, platforms made in Skyforge)
 from road_tests import *           # noqa: E402,F401,F403  (roads along a line: the game's road pieces, bedded)
 from slope_tests import *          # noqa: E402,F401,F403  (sloped paths, ramps and switchbacks)
 from objlod_tests import *         # noqa: E402,F401,F403  (far-off objects)

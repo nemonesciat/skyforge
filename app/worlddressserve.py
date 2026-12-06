@@ -8,6 +8,7 @@ POST /api/world/dress {world, bands: [{region, from, to, fade, density, wade, pa
     is) and ends as one Undo.
 GET /api/world/dress?world=  the job: {state: none | running | done | error, done, total, what, result}."""
 import math
+import re
 import threading
 import time
 
@@ -60,6 +61,18 @@ def _base(want):
     return GD.key(f)
 
 
+def members(name):
+    """A palette's name -> the base keys it stands for: one record, or a family given as a range of editor IDs
+    (MyMod_Cypress01-12: MyMod_Cypress01 to MyMod_Cypress12, numbered as the first is)."""
+    m = re.match(r'^(.*?)(\d+)-(\d+)$', str(name).strip())
+    if m and ':' not in name and not str(name).startswith('+R'):
+        stem, a, z = m.group(1), m.group(2), int(m.group(3))
+        if int(a) > z or z - int(a) > 200:
+            raise ValueError('%s: a family is a range like MyMod_Cypress01-12.' % name)
+        return [_base('%s%0*d' % (stem, len(a), n)) for n in range(int(a), z + 1)]
+    return [_base(name)]
+
+
 def _things_of(shapes):
     import landlearn
 
@@ -93,27 +106,61 @@ def _bands(body):
     out = []
     for b in bands:
         reg = reliefserve._region(b['region'])
-        pal, comps = {}, {}
+        pal, comps, hangs, spans, floats = {}, {}, {}, [], []
         of = _things_of(shapes)
-        for k, w in (b.get('palette') or {}).items():
-            worlddress.palette_entry(w)                 # (said before anything is read: a weight, or {weight, scale, family})
-            if isinstance(w, dict) and w.get('with'):
-                # (placed with another, one each, not by share: a giant tree's roots at its foot)
-                ck = _base(k)
-                t = of(ck)
-                if not t or not (t.get('shape') or {}).get('foot'):
-                    raise ValueError('%s has no model Skyforge can seat on the ground.' % k)
-                _w, sc, _f = worlddress.palette_entry(w)
-                for target in (w['with'] if isinstance(w['with'], list) else [w['with']]):
-                    comps.setdefault(_base(target), []).append((ck, t['shape'], sc))
-                continue
-            pal[_base(k)] = w
         mode = b.get('palette_mode') or 'replace'
-        region, models = worlddress.with_palette(reg, got['models'], pal, mode, of)
+
+        def shape(k):
+            t = of(k)
+            if not t or not (t.get('shape') or {}).get('foot'):
+                raise ValueError('%s has no model Skyforge can read.' % k)
+            return t['shape']
+
+        def targets(v):
+            return [m for x in (v if isinstance(v, list) else [v]) for m in members(x)]
+
+        def choices(k):
+            return [(m, shape(m)) for m in members(k)]
+        entries = b.get('palette') or {}
+        for k, w in entries.items():
+            worlddress.palette_entry(w)                 # (said before anything is read: a weight, or {weight, scale, family})
+        wall = sum(worlddress.palette_entry(w)[0] for w in entries.values()
+                   if not (isinstance(w, dict) and (w.get('with') or w.get('hang') or w.get('span')))) or 1.0
+        everything = sum(t['per_cell'] for t in (reg.get('things') or {}).values()) or 1.0
+        for k, w in entries.items():
+            wt, sc, _f = worlddress.palette_entry(w)
+            kind = worlddress.placing(w)
+            if kind == 'with':
+                # (placed with another, one each, not by share: a giant tree's roots at its foot)
+                cs = choices(k)
+                for target in targets(w['with']):
+                    comps.setdefault(target, []).append((cs, sc))
+            elif kind == 'hang':
+                # (hung in another's crown, a few each: Spanish moss under the branches)
+                cs = choices(k)
+                for target in targets(w['hang']):
+                    hangs.setdefault(target, []).append((cs, sc, worlddress.count_range(w.get('count'))))
+            elif kind == 'span':
+                # (strung from a tree to the next: lianas)
+                spans.append((choices(k), sc, set(targets(w['span'])), float(w.get('chance', 0.3))))
+            elif kind == 'water':
+                # (on the water's face: lily pads; a share of the region's things a cell (palette_mode all), else so
+                # many a cell of water)
+                rate = everything * wt / wall if mode == 'all' else wt
+                ms = members(k)
+                for m in ms:
+                    floats.append((m, shape(m), sc, rate / len(ms), worlddress.depth_range(w.get('depth'))))
+            else:
+                # (a family, MyMod_Cypress01-12: one choice, its share split evenly among its members)
+                ms = members(k)
+                for m in ms:
+                    pal[m] = wt / len(ms) if not isinstance(w, dict) else                         dict({x: v for x, v in w.items() if x != 'share'}, weight=wt / len(ms))
+        region, models = worlddress.with_palette(reg, got['models'], pal, mode, of, wall=wall)
         GD = S.GD
         out.append({'name': b.get('name') or reg.get('name') or b['region'], 'region': region, 'models': models,
                     'from': float(b.get('from', -1e9)), 'to': float(b.get('to', 1e9)), 'fade': float(b.get('fade', 500)),
                     'density': float(b.get('density', 1.0)), 'wade': float(b.get('wade') or 0), 'companions': comps,
+                    'hangs': hangs, 'spans': spans, 'floats': floats,
                     'have': lambda k: k.startswith('+R') or GD.from_key(k) in GD.forms})
     return out
 
@@ -303,7 +350,18 @@ def water_check(q):
         cx, cy = int(math.floor(x / cs)), int(math.floor(y / cs))
         h = land.get('#%s|%d,%d' % (world, cx, cy))
         return worlddress.cell_ground(h, cx, cy, x, y) if h else r.at(x, y)
-    got = worlddress.check(things, ground, pl.get('water'), bands)
+    of, los = _things_of({}), {}
+
+    def lo_of(base):
+        if base not in los:
+            try:
+                with S._lock:
+                    t = of(base)
+                los[base] = ((t or {}).get('shape') or {}).get('lo', 0.0)
+            except Exception:
+                los[base] = 0.0
+        return los[base]
+    got = worlddress.check(things, ground, pl.get('water'), bands, lo_of)
     deep = sorted(got['too_deep'], key=lambda t: -t[1])
     pos = {k: p for k, _b, p, _s in things}
     return {'world': world, 'checked': got['checked'], 'in_water': got['in_water'], 'too_deep': len(deep),

@@ -1,6 +1,6 @@
 [b]Skyforge 1.0[/b]
 
-The first full release. Thank you to everyone who tried the 38 test builds and said what went wrong.
+The first full release. Thank you to everyone who tried the test builds and said what went wrong.
 
 [b]What it does[/b]
 [list]
@@ -22,4 +22,5 @@ The first full release. Thank you to everyone who tried the 38 test builds and s
 [*]Deleting one of the game's cells (it breaks what's placed in it and the doors leading there).
 [*]Upload to Bethesda.net, and the CK's debug views.
 [*]The generators work and are safe; they'll get better in updates.
+[*]Coding agents make small mods well, bigger ones in parts; ask for a new building outside when a new interior needs a door out.
 [/list]

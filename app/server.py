@@ -366,14 +366,22 @@ def _hard_exit(code):
 
 
 def start_pref_set(body):
-    """Preferences › At start: 'last' (what was loaded last time, the default) or 'game' (the game and DLC only)."""
-    v = body.get('start')
-    if v not in ('last', 'game'):
-        raise ValueError('At start is "last" or "game".')
+    """Preferences › At start: 'last' (what was loaded last time, the default) or 'game' (the game and DLC only); and
+    Backups kept: how many earlier copies of each plugin Save keeps (home.prune_backups)."""
     s = _settings()
-    s['start'] = v
+    out = {}
+    if 'backups_keep' in body:
+        n = int(body['backups_keep'])
+        if not 1 <= n <= 500:
+            raise ValueError('Backups kept is a number from 1 to 500.')
+        s['backups_keep'] = out['backups_keep'] = n
+    if 'start' in body:
+        v = body.get('start')
+        if v not in ('last', 'game'):
+            raise ValueError('At start is "last" or "game".')
+        s['start'] = out['start'] = v
     home.write_json(home.SETTINGS, s)
-    return {'start': v}
+    return out
 
 
 def settings_reset(body=None):
@@ -810,7 +818,7 @@ def state():
     d = gamedata.find_data_dir()
     return {'version': VERSION, 'python': '%d.%d.%d' % sys.version_info[:3],
             'no_game': None if d else {'looked': gamedata.looked_in()},
-            'home': home.HOME, 'home_moved': home.MOVED_FROM, 'start': _settings().get('start') or 'last',
+            'home': home.HOME, 'home_moved': home.MOVED_FROM, 'start': _settings().get('start') or 'last', 'backups_keep': home.backups_keep(),
             'edition': hostos.EDITION_NAME.get(hostos.edition(d), 'Steam') if d else None,
             'licensed': any(os.path.exists(os.path.join(os.path.dirname(os.path.dirname(WEB)), n)) for n in ('LICENSE', 'LICENSE.txt')),
             'data': d, 'editable': list(schema.SHOW), 'marker_kinds': markers.KINDS,

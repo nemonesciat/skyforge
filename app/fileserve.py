@@ -79,6 +79,7 @@ def file_restore(body):
         S.GD.plugins[S.GD.names.index(low)].close()
     if os.path.isfile(path):
         shutil.copy2(path, keep)
+        home.prune_backups(S.ACTIVE)
     shutil.copy2(want, path + '.skyforge-new')
     home.replace(path + '.skyforge-new', path)
     S.STATE['loading'] = True

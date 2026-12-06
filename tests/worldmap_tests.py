@@ -170,10 +170,10 @@ def test_own_world_map_markers_and_lod():
                 assert nifwrite.write(nifwrite.read(b)) == b
                 shapes = [x for x in nifwrite.read(b).blocks if x.type == 'BSSubIndexTriShape']
                 assert shapes and all(sum(sg[2] for sg in x.f['segments']) == x.f['ntris'] for x in shapes)
-            # all of it is Skyforge's: Get ready to share takes it, a second run backs it up
+            # all of it is Skyforge's: Get ready to share takes it, a second run writes it again (no copies kept)
             assert len(lodserve.made_for(data, edid)) == got['written']
             again = lodserve.run(server, {'world': wk2})
-            assert again['backup'] and again['written'] == got['written']
+            assert not again['backup'] and again['written'] == got['written']
         finally:
             for x in g2.plugins:
                 x.close()

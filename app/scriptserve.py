@@ -43,7 +43,7 @@ def vmad_get(key):
         if e['_type'] not in S.SCRIPTABLE:
             out.update(editable=False, why='%s records don\'t take scripts here.' % e['_type'])
     elif key.startswith('+'):
-        e = S.ED.new.get(key)
+        e = S.new_entry(key)
         if e is None:
             raise KeyError(key)
         got = e.get('vmad') or {'version': 5, 'objfmt': 2, 'scripts': []}
@@ -86,7 +86,7 @@ def vmad_set(body):
             if not (f in S.GD.forms or (f & 0xFFFFFF) < 0x800):
                 raise ValueError('%s isn\'t loaded.' % k)
     if key.startswith('+'):
-        S.ED.apply(label, {key: dict(S.ED.new[key], vmad=v)})
+        S.ED.apply(label, {key: dict(S.new_entry(key), vmad=v)})
     else:
         S.ED.apply(label, {key: dict(S._ref_state(key), vmad=v)})
     return {'edits': S.ED.summary(), 'vmad': S.vmad_get(key)['vmad']}

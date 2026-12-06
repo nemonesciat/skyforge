@@ -1,7 +1,8 @@
 """A worldspace of one's own from a height map, and the checklist a new world needs before it's handed over.
 
 POST /api/world/heightmap {file, px_per_cell, crop?, turn?, sea?, vscale?, sea_z?, name, edid?, like?, ltex?, preview?,
-    curve?, detail?, seed?}
+    curve?, detail?, seed?, paint?, swap?}: paint [{region, from, to, fade, drop: [words], swap: {edid: edid}}] paints the ground as those
+    regions of the game do, by bands of height over the sea; swap {editor ID: editor ID} replaces a texture.
     preview: only says how big it would be (cells, heights), nothing made. Otherwise the relief file is made (relief.make,
     outside the lock: a ~100 x 120 cell world takes seconds with numpy, much longer without) and the world added as one
     Undo, its ground drawn from the file.
@@ -55,6 +56,49 @@ def _detail(detail):
     return out
 
 
+def _region(name):
+    import landserve
+    got = landserve.learnt()
+    if not got:
+        raise ValueError('Skyforge hasn\'t learnt the game\'s land yet (World > Land..., about 3 minutes once): start it '
+                         '(POST /api/landgen/learn), then make the world again.')
+    want = str(name).lower()
+    reg = next((r for k, r in got['regions'].items() if want in (str(r.get('label') or r.get('name') or '').lower(),
+                                                                  k.lower())), None)
+    if reg is None:
+        raise ValueError('No region "%s"; the regions: %s.' % (name, ', '.join(
+            str(r.get('label') or r.get('name')) for r in got['regions'].values())))
+    return reg
+
+
+def _ltex(edid):
+    if ':' in str(edid):
+        return str(edid)
+    low = str(edid).lower()
+    f = next((f for f, (_i, r) in S.GD.forms.items() if r.tag == 'LTEX' and (S.GD.edid(f) or '').lower() == low), None)
+    if f is None:
+        raise ValueError('There is no landscape texture %s.' % edid)
+    return S.GD.key(f)
+
+
+def _paint_layers(paint):
+    """paint [{region, from, to, fade, drop: [words]}] as relief.paint takes them: the regions' learnt textures, the
+    textures whose editor IDs hold a drop word left out (snow, ice: Skyrim's marsh is a frozen one)."""
+    out = []
+    for p in paint or []:
+        reg = _region(p['region'])
+        words = [str(w).lower() for w in (p.get('drop') or [])]
+        drop = set()
+        for got in reg.get('tex', {}).values():
+            for k in got:
+                e = (S.GD.edid(S.GD.from_key(k)) or '').lower()
+                if any(w in e for w in words):
+                    drop.add(k)
+        out.append({'region': reg, 'from': p.get('from', -1e9), 'to': p.get('to', 1e9), 'fade': p.get('fade', 500),
+                    'drop_keys': drop, 'swap_keys': {_ltex(a): _ltex(b) for a, b in (p.get('swap') or {}).items()}})
+    return out
+
+
 def heightmap_world(body):
     src = str(body.get('file') or '')
     if not src or not os.path.isfile(src):
@@ -82,6 +126,15 @@ def heightmap_world(body):
                        vscale=float(body.get('vscale') or 1), sea_z=float(body.get('sea_z') or 0),
                        made={'name': name}, curve=body.get('curve') or None, detail=_detail(body.get('detail')),
                        seed=int(body.get('seed') or 0))
+    painted = None
+    if body.get('paint'):
+        with S._lock:
+            layers = _paint_layers(body['paint'])
+            swap = {_ltex(a): _ltex(b) for a, b in (body.get('swap') or {}).items()}
+        try:
+            painted = relief.paint(rid, layers, seed=int(body.get('seed') or 0), swap=swap)
+        except ImportError:
+            painted = {'note': 'Painting a whole world needs numpy (not in this Python): the world has one texture.'}
     took = time.time() - t0
     rel = relief.load(rid)
     lo, hi = min(rel.h), max(rel.h)
@@ -99,7 +152,8 @@ def heightmap_world(body):
                    if max(rel.cell(x, y)) > head['water'])
     return {'key': key, 'cells': [cols, rows], 'bounds': rel.bounds, 'land_cells': land, 'lowest': round(lo),
             'highest': round(hi), 'water': head['water'], 'seconds': round(took, 1), 'relief': rid,
-            'middle_cell': '%s|0,0' % key, 'edits': S.ED.summary()}
+            'middle_cell': '%s|0,0' % key, 'textures': painted and dict(painted, names=[
+                S.GD.edid(S.GD.from_key(k)) for k in painted.get('keys', [])]), 'edits': S.ED.summary()}
 
 
 def checklist(q):
@@ -120,6 +174,10 @@ def checklist(q):
                 landish.append((x, y))
         navs = {k for k in S.ED.nav if k.startswith('~' + world + '|')}
         nav_cells = {k.split('#')[0][1:] for k in navs}
+        import navjob
+        jid = navjob.pointer(world)
+        if jid:                                 # (the world navmesh job's cells)
+            nav_cells |= {'%s|%d,%d' % (world, x, y) for x, y in navjob.store(jid).done()}
         no_nav = [c for c in landish if '%s|%d,%d' % (world, c[0], c[1]) not in nav_cells]
         things = [e for e in S.ED.new.values() if str(e.get('cell', '')).startswith(world + '|')]
         markers = []
@@ -133,6 +191,7 @@ def checklist(q):
         for e in things:
             per_cell[e['cell']] = per_cell.get(e['cell'], 0) + 1
         busy = sorted(per_cell.items(), key=lambda kv: -kv[1])[:5]
+        has_map = S.worldmapserve.has_map(S, world)
     items = [
         {'item': 'ground', 'ok': True, 'what': '%d cells, %d of them land%s' % (len(cells), len(landish),
                                                                                ' (from a height map)' if rel else '')},
@@ -141,11 +200,16 @@ def checklist(q):
          'how': 'build_house / build_dungeon + build_outside, the town maker (skyforge_api_routes "town"), region '
                 'scatter ("scatter"), lay_road when there'},
         {'item': 'navmesh', 'ok': not no_nav, 'what': '%d of %d land cells without one' % (len(no_nav), len(landish)),
-         'how': 'generate_navmesh {place: a cell, around: true} (3 x 3 cells a call)', 'cells': [list(c) for c in no_nav[:20]]},
+         'how': 'navmesh_world {world, action: "start"} (the whole world in the background, kept as it goes; status, '
+                'stop, start again carries on), or generate_navmesh {place: a cell, around: true} (3 x 3 cells a call)',
+         'cells': [list(c) for c in no_nav[:20]]},
         {'item': 'map markers', 'ok': len(markers) > 0, 'what': '%d placed' % len(markers),
-         'how': 'place_map_marker when there; until then the game\'s MapMarker (Skyrim.esm:000010) with place_objects'},
-        {'item': 'distant land (LOD)', 'ok': None, 'what': 'not checked here', 'how': 'World > Generate LOD for this world '
-         '(own worlds: coming), after the ground and big things are final'},
+         'how': 'place_map_marker {name, x, y, type}'},
+        {'item': 'world map', 'ok': has_map, 'what': 'its map area and camera are %s' % ('set' if has_map else 'not set'),
+         'how': 'skyforge_api POST /api/world/mapfit {id: world} (World properties › Map and LOD › Fit to the land)'},
+        {'item': 'distant land (LOD)', 'ok': None, 'what': 'not checked here', 'how': 'skyforge_api POST /api/lod/generate '
+         '{world} (World > Generate LOD), after the ground and big things are final, and again after Save for the '
+         'distant trees (they need form IDs); the game\'s map is drawn from it'},
         {'item': 'border', 'ok': None, 'what': 'not checked here', 'how': 'skyforge_api_routes "border": a border region '
          'round the land so the player can\'t walk off the edge'},
         {'item': 'a way in', 'ok': None, 'what': 'a door, ship or road from Skyrim into this world',

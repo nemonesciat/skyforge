@@ -127,7 +127,7 @@ from placeserve import (  # noqa: E402,F401
     _label, cell_props, cell_props_set, world_props, world_props_set, _edid_ok, _prim_kind, room_set, STYLES, styles, edid_from, place_info, _ref_state,
     new_place, _base_of, rename_place, delete_place, link_doors, DOOR_DATA, _DOOR_LOCK, _FRONT, _door_data,
     _door_partner_arrival, door_front, door_suggest, door_pair, unlink_door, GROUND_LTEX, ground_ltex, new_world,
-    own_world, own_world_info, own_world_cells, world_cells, move_to_cell, duplicate_place)
+    own_world, own_world_info, own_world_cells, world_cells, move_to_cell, duplicate_place, new_entry)
 import groundserve  # noqa: E402
 groundserve.bind(sys.modules[__name__])
 from groundserve import (  # noqa: E402,F401
@@ -179,6 +179,10 @@ import exteriorserve  # noqa: E402
 exteriorserve.bind(sys.modules[__name__])  # (a new interior's outside: the game's own building round its door)
 import reliefserve  # noqa: E402
 reliefserve.bind(sys.modules[__name__])    # (a worldspace from a height map; a new world's checklist)
+import worlddressserve  # noqa: E402
+worlddressserve.bind(sys.modules[__name__])    # (World › Dress the whole world…: worlddress.py)
+import navjob  # noqa: E402
+navjob.bind(sys.modules[__name__])         # (navmesh for a whole world of one's own: a background job, kept as it goes)
 import shelfserve  # noqa: E402
 shelfserve.bind(sys.modules[__name__])     # (shelfserve.py: the shelf, View › Shelf)
 import navserve  # noqa: E402
@@ -203,10 +207,14 @@ import townserve  # noqa: E402
 townserve.bind(sys.modules[__name__])      # (townserve.py: New town and Populate, on landserve's routes)
 import houseserve  # noqa: E402
 houseserve.bind(sys.modules[__name__])     # (houseserve.py: New house, on landserve's routes)
+import roadserve  # noqa: E402
+roadserve.bind(sys.modules[__name__])      # (roadserve.py: World › Road along a line, POST /api/road)
 import flowserve  # noqa: E402
 flowserve.bind(sys.modules[__name__])      # (flowserve.py: the quest flow; its routes below)
 import changeserve  # noqa: E402
 changeserve.bind(sys.modules[__name__])    # (changeserve.py: Changes over time; its routes below)
+import worldmapserve  # noqa: E402
+worldmapserve.bind(sys.modules[__name__])  # (worldmapserve.py: own worlds' world map data and map markers)
 import textserve  # noqa: E402
 textserve.bind(sys.modules[__name__])      # (textserve.py: Find Text and the Dialogue library; its routes below)
 import merchants  # noqa: E402  (right-click a person › Merchant…: bound before main)
@@ -823,6 +831,18 @@ def edit(body):
     for c in body['changes']:
         key = c['key']
         cur = ED.get(key)
+        if key.startswith('+D'):            # (a thing of a dressed world: the change is kept over its file; deleted = removed)
+            try:
+                cur = cur or _ref_state(key)
+            except KeyError:
+                continue
+            st = dict(cur, p=c.get('p', cur['p']), s=c.get('s', cur['s']))
+            if c.get('removed', cur.get('removed')):
+                st['removed'] = True
+            else:
+                st.pop('removed', None)
+            changes[key] = st
+            continue
         if key.startswith('+'):
             if cur is None:
                 continue
@@ -1340,7 +1360,7 @@ def save(body):
     if not name:
         raise espwrite.CantSave('Name the new plugin to save into.')
     light_new = not ACTIVE and not body.get('name') and NEW_LIGHT
-    if not name.lower().endswith(('.esp', '.esl')):
+    if not name.lower().endswith(('.esp', '.esl', '.esm')):
         name += '.esp'
     if os.path.basename(name) != name or any(ch in name for ch in '<>:"/\\|?*'):
         raise espwrite.CantSave('"%s" isn\'t a file name the game can load.' % name)
@@ -1497,7 +1517,7 @@ def _check_new_name(name, data_dir):
     name = (name or '').strip()
     if not name:
         raise espwrite.CantSave('Name the new plugin.')
-    if not name.lower().endswith(('.esp', '.esl')):
+    if not name.lower().endswith(('.esp', '.esl', '.esm')):
         name += '.esp'
     if os.path.basename(name) != name or any(ch in name for ch in '<>:"/\\|?*'):
         raise espwrite.CantSave('"%s" isn\'t a file name the game can load.' % name)
@@ -2043,6 +2063,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(exteriorserve.GET[u.path](q))
                 if u.path in reliefserve.GET:
                     return self.send(reliefserve.GET[u.path](q))
+                if u.path in worlddressserve.GET:
+                    return self.send(worlddressserve.GET[u.path](q))
+                if u.path in navjob.GET:
+                    return self.send(navjob.GET[u.path](q))
                 if u.path == '/api/furnish/kinds':
                     at = [float(v) for v in q['at'].split(',')] if q.get('at') else None
                     return self.send(furnish_kinds(q.get('cell', ''), at))
@@ -2301,6 +2325,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(shelfserve.thumb_put(body))
                 except ValueError as e:
                     return self.send({'error': str(e)}, code=400)
+            if u.path in navjob.POST:               # (World navmesh: takes the lock itself; stopping waits for the job)
+                try:
+                    return self.send(navjob.POST[u.path](body))
+                except ValueError as e:
+                    return self.send({'error': str(e)}, code=400)
             if u.path in landserve.FREE:            # (land generation: worked out outside the lock, laid on inside it)
                 try:
                     return self.send(landserve.FREE[u.path](body))
@@ -2328,7 +2357,9 @@ class Handler(BaseHTTPRequestHandler):
                 changing.update(patchserve.POST)
                 changing.update(flowserve.POST)
                 changing.update(changeserve.POST)
+                changing.update(worldmapserve.POST)
                 changing.update(checkserve.POST)
+                changing.update(roadserve.POST)
                 if u.path in faceserve.POST:         # (the Face window: one Undo each)
                     try:
                         got = faceserve.POST[u.path](body)
@@ -2410,6 +2441,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(exteriorserve.POST[u.path](body))
                 if u.path in reliefserve.POST:
                     return self.send(reliefserve.POST[u.path](body))
+                if u.path in worlddressserve.POST:
+                    return self.send(worlddressserve.POST[u.path](body))
                 if u.path == '/api/dress':
                     try:
                         with _lock:

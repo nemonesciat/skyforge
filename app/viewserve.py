@@ -308,6 +308,17 @@ def cell(key):
                     _enable_parent(t, None, e)
                     _own_radius(t, None, e)
                     things.append(t)
+        if '|' in key:                      # (a cell of a dressed world of one's own: its file's things, hand changes over)
+            import worlddress
+            wk, xy = key.split('|', 1)
+            pl = S.ED.places.get(wk) or {}
+            if pl.get('dress') and ',' in xy:
+                x, y = (int(v) for v in xy.split(','))
+                for k, e in worlddress.cell_things(S.ED, wk, pl, x, y):
+                    t = S.new_thing(k, e, key)
+                    if t:
+                        _enable_parent(t, None, e)
+                        things.append(t)
         return dict(info, things=things + _moved_in(key))
     fid = S.GD.from_key(key)
     things = []

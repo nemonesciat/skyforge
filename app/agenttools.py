@@ -226,10 +226,11 @@ def _http(method, route, query=None, body=None, timeout=900):
 # steps, 5 Dec 2026, with furnish_room right there)
 ROUTE_TOOLS = {'/api/furnish': 'furnish_room', '/api/house': 'build_house', '/api/house/plan': 'build_house',
                '/api/dungeon': 'build_dungeon', '/api/dungeon/plan': 'build_dungeon', '/api/doors/pair': 'door_outside', '/api/exterior': 'build_outside', '/api/world/heightmap': 'new_world_from_heightmap',
+               '/api/navmesh/world': 'navmesh_world', '/api/navmesh/world/stop': 'navmesh_world',
                '/api/doors/link': 'link_doors', '/api/place': 'place_objects', '/api/edit': 'move_objects',
                '/api/newplace': 'new_interior', '/api/navmesh/generate': 'generate_navmesh', '/api/record/edit': 'edit_record',
                '/api/flow': 'set_quest_flow', '/api/voice': 'voice_line', '/api/model/import': 'import_model',
-               '/api/refprops': 'set_thing_properties', '/api/vmad': 'set_attached_scripts'}
+               '/api/refprops': 'set_thing_properties', '/api/vmad': 'set_attached_scripts', '/api/mapmarker': 'place_map_marker'}
 
 
 def _route_fields(agent, route):
@@ -422,11 +423,89 @@ def _tex_norm(p):
     return p[i:] if i >= 0 else 'textures\\' + p
 
 
-def retexture(data, mapping):
+def _mesh_textures(n):
+    """The first (colour) texture of each texture set in a parsed mesh."""
+    return [n.block(i)['textures'][0] for i, t in enumerate(n.types)
+            if t == 'BSShaderTextureSet' and n.block(i) and n.block(i)['textures']]
+
+
+SLSF1_OWN_EMIT = 1 << 22              # (BSLightingShaderProperty flags 1: the shape gives off its emissive colour)
+GLOW_SHADER = 2                         # (shader type Glow: the emissive colour is shaped by the glow map, slot 3)
+
+
+def _lighting_at(n, i):
+    """Where a BSLightingShaderProperty's fields lie: (offset of its shader type or None, of flags 1, of its texture set
+    reference, of its emissive colour). Skyrim LE and SE keep the shader type first; Fallout 4's layout isn't read."""
+    import nif
+    if n.bsver >= 130:
+        raise ValueError('Only Skyrim meshes (LE or SE) are retextured with a glow.')
+    r = nif.Reader(n.data, n.offsets[i])
+    st = r.p
+    r.u32()                                     # shader type
+    r.i32()                                     # name
+    r.many('i', r.u32())                        # extra data
+    r.i32()                                     # controller
+    flags = r.p
+    r.u32(); r.u32(); r.many('f', 4)            # flags 1, 2, UV offset, scale
+    ts = r.p
+    r.i32()
+    return st, flags, ts, r.p
+
+
+def _effect_at(n, i):
+    """Where a BSEffectShaderProperty's fields lie (Skyrim LE and SE): (offset of its source texture's length, of its
+    colour (r, g, b, a and strength, 5 floats) counted from the end of that texture's name)."""
+    import nif
+    r = nif.Reader(n.data, n.offsets[i])
+    r.i32()                                     # name
+    r.many('i', r.u32())                        # extra data
+    r.i32()                                     # controller
+    r.u32(); r.u32(); r.many('f', 4)            # flags 1, 2, UV offset, scale
+    return r.p, 4 + 16                          # (then clamp and three bytes, the four falloff numbers, the colour)
+
+
+def retexture(data, mapping, glow=None, fx_colour=None):
     """A mesh's bytes with texture paths in its texture sets changed (mapping {old path: new path}, either with or
-    without 'textures\\'); every other byte kept. Returns (bytes, how many paths changed)."""
+    without 'textures\\'; any slot: colour, normal map (_n), glow...), and in its effect shaders (the source picture of
+    a glow, mist or sparkle); every other byte kept. glow {base colour texture
+    path (as the mesh has it): (glow map path, (r, g, b) 0-1, strength)}: the shapes drawn with that picture give off
+    light where the glow map is bright (shader type Glow, Own Emit and Glow Map flags, emissive colour and strength;
+    the glow map in the texture set's third slot), as the game's glowing mushrooms and Dwemer lights do. fx_colour
+    {effect source texture (as the mesh has it): ((r, g, b) 0-1, strength)}: those effects drawn in that colour
+    (Blackreach's mushrooms' cyan sparkle, a mist's grey). Returns (bytes, how many paths changed)."""
     import nif
     n = nif.Nif(data)
+    glow = {_tex_norm(k): v for k, v in (glow or {}).items()}
+    lit = {}                    # texture set block -> its shader blocks, for the glow
+    if glow:
+        for i, t in enumerate(n.types):
+            if t == 'BSLightingShaderProperty':
+                ts = struct.unpack_from('<i', data, _lighting_at(n, i)[2])[0]
+                lit.setdefault(ts, []).append(i)
+    out0 = bytearray(data)
+    glowed = set()
+    for ts, shaders in lit.items():
+        b = n.block(ts) if 0 <= ts < len(n.types) and n.types[ts] == 'BSShaderTextureSet' else None
+        base = _tex_norm(b['textures'][0]) if b and b['textures'] else None
+        if base not in glow:
+            continue
+        _gpath, rgb, strength = glow[base]
+        for i in shaders:
+            st, fl, _t, em = _lighting_at(n, i)
+            kind = struct.unpack_from('<I', data, st)[0]
+            if kind not in (0, GLOW_SHADER):
+                raise ValueError('%s is drawn with shader type %d, which keeps fields of its own: a glow is given only '
+                                 'to plain shapes (type 0).' % (b['textures'][0], kind))
+            f1, f2 = struct.unpack_from('<II', data, fl)
+            struct.pack_into('<I', out0, st, GLOW_SHADER)
+            struct.pack_into('<II', out0, fl, f1 | SLSF1_OWN_EMIT, f2 | nif.SLSF2_GLOW_MAP)
+            struct.pack_into('<4f', out0, em, float(rgb[0]), float(rgb[1]), float(rgb[2]), float(strength))
+        glowed.add(ts)
+    missing = set(glow) - {_tex_norm(n.block(ts)['textures'][0]) for ts in glowed}
+    if missing:
+        raise ValueError('No shape of the mesh is drawn with %s (its textures: %s).' % (
+            ', '.join(sorted(missing)), ', '.join(_tex_norm(x) for x in _mesh_textures(n))))
+    data = bytes(out0)
     r = nif.Reader(data, data.find(b'\n') + 1)
     r.u32(); r.u8(); r.u32(); count = r.u32(); bsver = r.u32()
     r.short()
@@ -441,7 +520,31 @@ def retexture(data, mapping):
     sizes_at = r.p
     want = {_tex_norm(k): v for k, v in mapping.items()}
     out, changed = bytearray(data), 0
+    fx = {_tex_norm(k): v for k, v in (fx_colour or {}).items()}
+    fx_seen = set()
     for i in reversed(range(len(n.types))):
+        if n.types[i] == 'BSEffectShaderProperty':
+            if n.bsver >= 130:
+                continue
+            at, colour_after = _effect_at(n, i)
+            m = struct.unpack_from('<I', data, at)[0]
+            src = data[at + 4:at + 4 + m].decode('cp1252', 'replace')
+            key = _tex_norm(src) if src.strip() else None
+            new = want.get(key) if key else None
+            tail = bytearray(data[at + 4 + m:n.offsets[i] + n.sizes[i]])
+            if key in fx:
+                rgb, strength = fx[key]
+                struct.pack_into('<3f', tail, colour_after, float(rgb[0]), float(rgb[1]), float(rgb[2]))
+                struct.pack_into('<f', tail, colour_after + 16, float(strength))
+                fx_seen.add(key)
+            if new is None and key not in fx:
+                continue
+            name = (new if new is not None else src).encode('cp1252')
+            changed += new is not None
+            body = data[n.offsets[i]:at] + struct.pack('<I', len(name)) + name + bytes(tail)
+            out[n.offsets[i]:n.offsets[i] + n.sizes[i]] = body
+            struct.pack_into('<I', out, sizes_at + 4 * i, len(body))
+            continue
         if n.types[i] != 'BSShaderTextureSet':
             continue
         o, size = n.offsets[i], n.sizes[i]
@@ -458,10 +561,71 @@ def retexture(data, mapping):
                 changed += 1
                 s = got
             new.append(s)
+        if i in glowed:
+            new += [''] * (3 - len(new))
+            new[2] = glow[_tex_norm(paths[0])][0]
+            changed += 1
+            k = len(new)
         body = struct.pack('<i', k) + b''.join(struct.pack('<I', len(s.encode('cp1252'))) + s.encode('cp1252') for s in new)
         out[o:o + size] = body
         struct.pack_into('<I', out, sizes_at + 4 * i, len(body))
+    if set(fx) - fx_seen:
+        raise ValueError('No effect of the mesh is drawn with %s.' % ', '.join(sorted(set(fx) - fx_seen)))
     return bytes(out), changed
+
+
+def stretch_mesh(data, scale):
+    """A mesh's bytes made bigger or smaller: every shape's vertices, bounding spheres and bounds box, and where the
+    shapes sit, scaled by scale (one number, or [x, y, z]: [1, 1, 1.6] makes reeds taller, not wider); every other
+    byte kept. Skyrim SE shapes (BSTriShape) only. Refused for a mesh with collision (the game's Havok shapes would
+    stay the old size), skinned or face-moved shapes, and for an uneven stretch of a turned shape or node (its own
+    up isn't the world's)."""
+    import nif
+    s = [float(x) for x in (scale if isinstance(scale, (list, tuple)) else (scale, scale, scale))]
+    if len(s) != 3 or not all(0.05 <= x <= 20 for x in s):
+        raise ValueError('stretch is one number or [x, y, z], each 0.05 to 20.')
+    n = nif.Nif(data)
+    if n.bsver >= 130 or n.bsver < 83:
+        raise ValueError('Only Skyrim SE meshes are stretched.')
+    if any(t.startswith('bhk') for t in n.types):
+        raise ValueError('The mesh has collision, which would stay its old size: scale the placed thing instead.')
+    even = max(s) - min(s) < 1e-6
+    out = bytearray(data)
+    for i, t in enumerate(n.types):
+        if t == 'BSBound':
+            r = nif.Reader(data, n.offsets[i])
+            r.i32()
+            c = struct.unpack_from('<6f', data, r.p)
+            struct.pack_into('<6f', out, r.p, *[c[k] * s[k % 3] for k in range(6)])
+            continue
+        b = n.block(i)
+        if not b or 't' not in b:
+            continue
+        if t in ('NiTriShape', 'NiTriStrips', 'BSDynamicTriShape') or (t.endswith('TriShape') and b.get('skin', -1) >= 0):
+            raise ValueError('%s is a %s (old, skinned or face-moved shapes are not stretched).' % (b.get('name') or t, t))
+        if not even and any(abs(b['R'][a][c] - (a == c)) > 1e-4 for a in range(3) for c in range(3)):
+            raise ValueError('%s is turned: only an even stretch (one number) keeps it whole.' % (b.get('name') or t))
+        r = nif.Reader(data, n.offsets[i])
+        r.i32(); r.many('i', r.u32()); r.i32(); r.u32()     # name, extra data, controller, flags
+        if i:                                               # (the root stays where the game puts it)
+            struct.pack_into('<3f', out, r.p, *[b['t'][k] * s[k] for k in range(3)])
+        r.many('f', 13); r.i32()                            # translation, rotation, scale, collision
+        if not t.endswith('TriShape'):
+            continue
+        sph = r.p
+        cx, cy, cz, rad = r.many('f', 4)
+        struct.pack_into('<4f', out, sph, cx * s[0], cy * s[1], cz * s[2], rad * max(s))
+        r.i32(); r.i32(); r.i32()                           # skin, shader, alpha
+        desc = r.u64()
+        r.u16(); nv = r.u16(); size = r.u32()               # triangles, vertices, data size
+        if not size or not (desc >> 44) & nif.VF_VERTEX:
+            continue
+        stride = (desc & 0xF) * 4
+        for k in range(nv):
+            p = r.p + k * stride
+            x, y, z = struct.unpack_from('<3f', data, p)
+            struct.pack_into('<3f', out, p, x * s[0], y * s[1], z * s[2])
+    return bytes(out)
 
 
 def _plugin_folder(srv):
@@ -498,7 +662,54 @@ def x_import_texture(agent, file, name=None):
             'use': 'Give this path to a texture set (TXST) or to retexture in import_model.'}
 
 
-def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_map=None, name=None):
+def png_bytes(w, h, rgba):
+    """An RGBA picture (rows from the top) as PNG bytes (8 bits a channel, rows unfiltered)."""
+    raw = bytearray()
+    row = w * 4
+    for y in range(h):
+        raw.append(0)
+        raw += rgba[y * row:(y + 1) * row]
+
+    def chunk(tag, d):
+        return struct.pack('>I', len(d)) + tag + d + struct.pack('>I', zlib.crc32(tag + d) & 0xFFFFFFFF)
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) +
+            chunk(b'IDAT', zlib.compress(bytes(raw), 6)) + chunk(b'IEND', b''))
+
+
+def x_game_texture(agent, path, size=1024):
+    """(see TOOLS)"""
+    import dds
+    import home
+    srv = agent.srv
+    rel = _tex_norm(path)
+    if not rel.endswith('.dds'):
+        rel += '.dds'
+    with srv._lock:
+        try:
+            data = srv.GD.read_file(rel)
+        except (FileNotFoundError, OSError, KeyError):
+            raise ValueError('The game has no %s.' % rel)
+    size = max(16, min(4096, int(size or 1024)))
+    h0, w0 = struct.unpack_from('<II', data, 12) if data[:4] == b'DDS ' and len(data) >= 20 else (0, 0)
+    got = dds.decode(data, min(size, max(w0, h0)) if w0 else size)
+    if not got:
+        raise ValueError('%s is a kind of texture Skyforge can\'t read.' % rel)
+    w, h, px = got
+    folder = os.path.join(home.HOME, 'pictures', 'textures')
+    os.makedirs(folder, exist_ok=True)
+    out = os.path.join(folder, os.path.splitext(os.path.basename(rel))[0] + '.png')
+    with open(out, 'wb') as f:
+        f.write(png_bytes(w, h, px))
+    small = dds.decode(data, 256) or got
+    return {'file': out, 'texture': rel, 'width': w, 'height': h, 'game_size': [w0, h0],
+            'see_through': any(a < 255 for a in px[3::4]),
+            'use': 'Repaint it (keep its size and layout: the mesh\'s corners point into it), then import_model '
+                   'retexture_map {"%s": "<your .png>"}.' % rel,
+            '_image': base64.b64encode(png_bytes(*small)).decode('ascii')}
+
+
+def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_map=None, name=None, glow_map=None,
+                   glow_colour=None, glow_strength=None, fx_colour=None, stretch=None):
     """(see TOOLS)"""
     srv = agent.srv
     import assets
@@ -519,18 +730,34 @@ def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_ma
         nm = os.path.basename(gm)
     extra, new_tex, changed = [], {}, 0
     folder = None
-    if retexture_map:
+    if retexture_map or glow_map or fx_colour:
         with srv._lock:
             folder = _plugin_folder(srv)
-        mapping = {}
-        for old, src in retexture_map.items():
+
+        def stage(src):
             b = to_dds(_read(src, 'texture'), os.path.basename(src))
             rel = 'textures\\%s\\%s.dds' % (folder, assets.safe_stem(os.path.basename(src)))
+            if rel in new_tex and new_tex[rel] != b:
+                raise ValueError('Two different pictures are both named %s: name them apart.' % os.path.basename(src))
             new_tex[rel] = b
-            mapping[old] = rel
-        data, changed = retexture(data, mapping)
-        if not changed:
+            return rel
+        mapping = {old: stage(src) for old, src in (retexture_map or {}).items()}
+        rgb = [float(x) for x in (glow_colour or (1.0, 1.0, 1.0))][:3]
+        if len(rgb) != 3 or not all(0 <= x <= 1 for x in rgb):
+            raise ValueError('glow_colour is [red, green, blue], each 0 to 1.')
+        glow = {old: (stage(src), rgb, float(glow_strength if glow_strength is not None else 1.0))
+                for old, src in (glow_map or {}).items()}
+        fx = {}
+        for old, v in (fx_colour or {}).items():
+            v = [float(x) for x in (v or [])]
+            if len(v) not in (3, 4) or not all(0 <= x <= 1 for x in v[:3]):
+                raise ValueError('fx_colour is {effect texture: [red, green, blue] each 0 to 1, optionally a strength}.')
+            fx[old] = (v[:3], v[3] if len(v) == 4 else 1.0)
+        data, changed = retexture(data, mapping, glow, fx)
+        if not changed and not fx:
             raise ValueError('None of those textures is in the mesh. Its textures: %s' % assets.textures_named(data))
+    if stretch is not None:
+        data = stretch_mesh(data, stretch)
     for t in textures or []:
         extra.append({'name': os.path.basename(t), 'data': base64.b64encode(to_dds(_read(t, 'texture'), t)).decode('ascii')})
     nm = (name or os.path.splitext(nm)[0]) + '.nif'
@@ -1172,13 +1399,14 @@ def x_check_placed(agent, place=None, x=None, y=None, radius=None):
 
 
 def x_new_world_from_heightmap(agent, file, name, px_per_cell=32, crop=None, turn=0, sea=0, vscale=1, sea_z=0,
-                               edid=None, like=None, ltex=None, preview=False, curve=None, detail=None, seed=0):
+                               edid=None, like=None, ltex=None, preview=False, curve=None, detail=None, seed=0,
+                               paint=None, swap=None):
     """A whole landmass as a worldspace of the plugin's own, from a greyscale height picture."""
     import reliefserve
     got = reliefserve.heightmap_world({'file': file, 'name': name, 'px_per_cell': px_per_cell, 'crop': crop,
                                        'turn': turn, 'sea': sea, 'vscale': vscale, 'sea_z': sea_z, 'edid': edid,
                                        'like': like, 'ltex': ltex, 'preview': preview, 'curve': curve,
-                                       'detail': detail, 'seed': seed})
+                                       'detail': detail, 'seed': seed, 'paint': paint, 'swap': swap})
     got.pop('edits', None)
     if got.get('key'):
         agent.cell = got['middle_cell']
@@ -1187,9 +1415,45 @@ def x_new_world_from_heightmap(agent, file, name, px_per_cell=32, crop=None, tur
     return got
 
 
+def x_navmesh_world(agent, world, action='status', rect=None, workers=1, wait=0):
+    """Navmesh for a whole world of the plugin's own, as a background job (navjob.py)."""
+    import navjob
+    if action == 'start':
+        got = navjob.start({'world': world, 'rect': rect, 'workers': workers})
+    elif action == 'stop':
+        got = navjob.stop_job({'world': world})
+    elif action == 'status':
+        got = navjob.status({'world': world})
+    else:
+        raise ValueError('action: start, status or stop.')
+    if wait and got.get('state') in ('running', 'stopping'):
+        got = navjob.wait(min(float(wait), 600.0))
+        if got.get('world') != world:
+            got = navjob.status({'world': world})
+    got = {k: v for k, v in got.items() if k not in ('started',)}
+    if got.get('state') == 'running':
+        got['next'] = 'navmesh_world {world, action: "status"} now and then (it keeps going on its own; "stop" stops it).'
+    return got
+
+
 def x_world_checklist(agent, world):
     import reliefserve
     return reliefserve.checklist({'world': world})
+
+
+def x_dress_world(agent, world, bands, keep_out=None, seed=0, preview=False, sample=None):
+    """A whole height map world dressed with trees, plants and rocks by bands of height (worlddressserve): the preview
+    at once, the dressing as a job waited for here (minutes for a large world)."""
+    import worlddressserve
+    body = {'world': world, 'bands': bands, 'keep_out': keep_out, 'seed': seed, 'preview': preview, 'sample': sample}
+    got = worlddressserve.dress_world(body)
+    if preview:
+        return got
+    got = worlddressserve.wait()
+    got.pop('edits', None)
+    got['next'] = ('plan_picture {place: a cell of the world, radius: 6000} to look; check_placed for floating '
+                   'things; generate_navmesh after, so people walk round the trees.')
+    return got
 
 
 def x_flatten_ground(agent, x, y, r, level=None, edge=0.4, world=None):
@@ -1271,6 +1535,64 @@ def x_flatten_ground(agent, x, y, r, level=None, edge=0.4, world=None):
     return out
 
 
+def x_place_map_marker(agent, name, x, y, z=None, type=None, visible=False, travel=False, world=None):
+    """A map marker outside (worldmapserve.map_marker): on the ground at x, y unless z is given."""
+    srv = agent.srv
+    if z is None:
+        got = x_ground_at(agent, [[x, y]], world)
+        world = got['world']
+        pt = got['points'][0]
+        z = pt['ground'] if pt['ground'] is not None else 0.0
+        if pt.get('water') is not None and pt['water'] > z:
+            z = pt['water']
+    with srv._lock:
+        world = _world_of(agent, world)
+        got = srv.worldmapserve.map_marker({'world': world, 'p': [float(x), float(y), float(z)], 'name': name,
+                                            'type': type, 'visible': visible, 'travel': travel})
+        srv.keep_recovery()
+    agent.shown = [got['key']]
+    got = dict(got)
+    got.pop('edits', None)
+    return got
+
+
+def x_lay_road(agent, points, world=None, kind='road', look='auto', follow=True, max_grade=None, wade=None, width=None,
+               clear=True, preview=False):
+    """The game's road pieces along a line, bedded in the ground (roadserve.lay): one Undo."""
+    import roadserve
+    srv = agent.srv
+    with srv._lock:
+        world = _world_of(agent, world)
+        body = {'world': world, 'points': points, 'kind': kind, 'look': look, 'follow': follow, 'clear': clear,
+                'preview': bool(preview), 'max_grade': max_grade, 'wade': wade, 'width': width}
+        got = roadserve.lay({k: v for k, v in body.items() if v is not None})
+        if not preview:
+            srv.keep_recovery()
+    plan = got.pop('plan', None)
+    keys = got.pop('keys', None) or []
+    got.pop('edits', None)
+    if preview:
+        got['plan'] = (plan or [])[:30]
+        if plan and len(plan) > 30:
+            got['plan_more'] = len(plan) - 30
+    else:
+        agent.shown = keys[:60]
+        got['placed'] = len(keys)
+        got['first_keys'] = keys[:6]
+    notes = []
+    if got.get('in_the_way_count'):
+        notes.append('in_the_way stands on the road (rocks, walls, buildings): move it, or undo_last_change and give '
+                     'points that go round it.')
+    if got.get('crosses_road_pieces'):
+        notes.append('It crosses road pieces already there: a crossing is fine; a road laid over itself is not.')
+    if got.get('wet'):
+        notes.append('Boardwalks cross the water at wet (x0, y0, x1, y1, deepest).')
+    if not preview:
+        notes.append('Look at it with plan_picture; people walk it once the cells have a navmesh (generate_navmesh).')
+    got['note'] = ' '.join(notes)
+    return got
+
+
 def x_check_plugin(agent):
     out = {'health': _http('GET', '/api/health').get('findings')}
     try:
@@ -1323,11 +1645,23 @@ TOOLS = [
     ('import_model', 'Import a model', WRITE,
      'A model of your own for the plugin: nif = a .nif on this PC (Skyrim SE), textures = the .dds/.png files it uses '
      '(found by file name); or game_model = a mesh the game has (meshes\\...) copied, with retexture_map {texture path in '
-     'the mesh: a .png or .dds on this PC} giving it pictures of your own (a .png becomes the game\'s .dds). Drawn at '
-     'once; Save copies it into the plugin\'s folder. Returns the model path for a record\'s MODL. A weapon has a '
+     'the mesh: a .png or .dds on this PC} giving it pictures of your own (a .png becomes the game\'s .dds; any of its '
+     'textures: the colour picture, its normal map (_n), ...; game_texture gives you the game\'s own to repaint). '
+     'glow_map {colour texture path in the mesh: a .png or .dds}: the shapes drawn with that picture glow where the '
+     'glow map is bright (black = no glow), in glow_colour [r, g, b] 0-1 (default white) at glow_strength (default 1), '
+     'as the game\'s glowing mushrooms do. An effect\'s picture (a mist, a sparkle) is retextured the same way, and '
+     'fx_colour {effect texture in the mesh: [r, g, b] 0-1, strength optional} draws it in that colour. stretch (one number, or [x, y, z]: [1, 1, 1.6] = taller, not wider) scales the mesh (no collision). Drawn at once; Save copies it into the plugin\'s folder. Returns the model '
+     'path for a record\'s MODL. A weapon has a '
      'second, first-person model: its WNAM static\'s MODL (often a separate _1st mesh): import that too and give the '
      'weapon a copied static (new_record) with it, or the player sees the old look in first person.',
-     {'nif': S, 'game_model': S, 'textures': {'type': 'array', 'items': S}, 'retexture_map': O, 'name': S}, []),
+     {'nif': S, 'game_model': S, 'textures': {'type': 'array', 'items': S}, 'retexture_map': O, 'name': S,
+      'glow_map': O, 'glow_colour': {'type': 'array', 'items': N}, 'glow_strength': N, 'fx_colour': O, 'stretch': {}}, []),
+    ('game_texture', 'A game texture as a picture', READ,
+     'One of the game\'s textures (a path as get_record or import_model\'s error lists them, textures\\...) written '
+     'as a .png on this PC (file), to repaint and give back through import_model\'s retexture_map or import_texture: '
+     'a retexture that starts from the game\'s own picture keeps its shading and fits the mesh. size: at most this '
+     'wide (default 1024; the game\'s own picture when smaller). Also shown to you as an image.',
+     {'path': S, 'size': I}, ['path']),
     ('import_texture', 'Import a texture', WRITE,
      'A .png (made the game\'s .dds, with mipmaps) or .dds on this PC kept as textures\\<plugin>\\<name>.dds for the '
      'plugin (texture sets, retextures). Save copies it beside the plugin.', {'file': S, 'name': S}, ['file']),
@@ -1437,23 +1771,80 @@ TOOLS = [
      'in game units) presses or lifts bands of height, e.g. a swamp [[0, 30], [600, 110], [3000, 260], [7000, 800], '
      '[13000, 3000]]: wide flats just above the water, hills kept; detail [{region: "Marsh", upto: 1024, from: -200, '
      'to: 300, fade: 900}, ...] adds a game region\'s own small-scale roughness to a band of height (the picture keeps '
-     'the large shapes). Measure the result against the region before building. One Undo. Returns the world key and '
+     'the large shapes). paint [{region: "Marsh", from: -2000, to: 500, fade: 500, drop: ["snow", "ice"]}, ...] paints the '
+     'ground as those regions of the game do, by height bands (drop leaves out textures whose editor IDs hold a word; a '
+     'band\'s own swap {"LSnow01": "LRocks01"} changes one in that band only: snowy mountains made rock); '
+     'swap {"LFrozenMarshGrass01": "LReachGrass01"} replaces one everywhere. Measure the result against the region '
+     'before building. One Undo. Returns the world key and '
      'its middle cell. Before building on it, look '
      'at it with plan_picture (a large radius) and check it lies as the picture does: north up, coasts where they '
      'should be (a picture whose land is turned from the game\'s needs turn; measure it on land the game also has).',
      {'file': S, 'name': S, 'px_per_cell': N, 'crop': {'type': 'array', 'items': N}, 'turn': N, 'sea': N,
       'vscale': N, 'sea_z': N, 'edid': S, 'like': S, 'ltex': S, 'preview': B,
       'curve': {'type': 'array', 'items': {'type': 'array', 'items': N}}, 'detail': {'type': 'array', 'items': O},
-      'seed': I}, ['file', 'name']),
+      'seed': I, 'paint': {'type': 'array', 'items': O}, 'swap': O}, ['file', 'name']),
+    ('navmesh_world', 'Navmesh a whole world', WRITE,
+     'Navmesh for every land cell of a worldspace of the plugin\'s own, as a job that runs in the background (2-7 s a '
+     'cell; a 100 x 120 cell world takes hours): action "start" (rect [x0, y0, x1, y1] in cells for part of it; workers '
+     '1-3 processes, default 1), "status" (cells done of the total, the cell it is on, seconds left), "stop". Each cell is '
+     'kept as soon as it is made and joined to the cells round it; start again carries on, making again only cells whose '
+     'ground or things changed. Cells all under water get none; a cell whose navmesh the edits hold (generate_navmesh, '
+     'edited by hand) keeps that one. The first start is one Undo step for the whole job. wait: seconds to wait for it to '
+     'end before answering (at most 600).',
+     {'world': S, 'action': {'type': 'string', 'enum': ['start', 'status', 'stop']}, 'rect': {'type': 'array', 'items': I},
+      'workers': I, 'wait': N}, ['world']),
     ('world_checklist', 'What a world still needs', READ,
      'For a worldspace of the plugin\'s own: what it still lacks before it\'s ready to play (things placed, navmesh by '
      'cell, map markers, distant land, border, a way in, checks), each with the tool or route that makes it. Run it after '
      'each part of building a world, and before ask_user_to_save.', {'world': S}, ['world']),
+    ('dress_world', 'Dress a whole world', WRITE,
+     'Trees, plants and rocks over every cell of a world made from a height map, as regions of the game have theirs '
+     '(Skyrim\'s hold 25-45 things a cell), by bands of height over the sea: bands [{region: "Marsh", from: -500, to: '
+     '600, fade: 400, density: 1 (the game\'s), wade: 0 (how deep in water things may stand), palette: {"BMD_TreeHist01": '
+     '2, "BMD_PlantReed01": 5} (base keys or editor IDs; replaces that family of the region\'s things, weights are '
+     'shares; a value may be {weight, scale: [lo, hi], family: tree | rock | plant}: giants at [2.5, 3.2]; or {with: '
+     '"BMD_SwampGiant01", scale}: one placed at the foot of each of those, not by share), '
+     'palette_mode: "replace" | "all" (the whole palette instead of all the region\'s things, weights = shares of '
+     'everything placed) | "add" (weights = things a cell)}, ...]. Each band scatters as its region does '
+     '(slope preferences, spacing, groves, scale; seated by the model\'s foot), off road textures, off what the plugin '
+     'already placed (buildings, road pieces: their footprints) and out of keep_out [[x0, y0, x1, y1], ...] (game units: '
+     'where towns will go). preview: true works out a sample (sample pieces of 4 x 4 cells, 12) and says what the whole '
+     'world would get by band and kind, how long it takes and how big the file and plugin grow; nothing made. Without '
+     'preview it waits for the whole world (minutes) and is one Undo. The things live in a file of their own, not the '
+     'edits; each can still be moved or deleted like any placed thing. Dressing again replaces the earlier dressing. '
+     'The result says how many stand in water (within what their band wades) and too_deep (should be 0); GET '
+     '/api/world/dress/check?world= checks again after hand changes.',
+     {'world': S, 'bands': {'type': 'array', 'items': O}, 'keep_out': {'type': 'array', 'items': {'type': 'array', 'items': N}},
+      'seed': I, 'preview': B, 'sample': I}, ['world', 'bands']),
     ('flatten_ground', 'Level the ground', WRITE,
      'Level the ground outside round a point (x, y) for a yard, a house\'s footing or a terrace: inside the radius r '
      'it becomes level (default: the height at the point), the outer edge share (0.4) blends into the ground round '
      'it. Things standing on the ground there move with it; road pieces moved are warned about. One Undo.',
      {'x': N, 'y': N, 'r': N, 'level': N, 'edge': N, 'world': S}, ['x', 'y', 'r']),
+    ('place_map_marker', 'Place a map marker', WRITE,
+     "A map marker outside, as the game's own (MapMarker, persistent): name (what the map shows), type (a name such as "
+     'City, Town, Settlement, Cave, Camp, Fort, Nordic ruin, Dwemer ruin, Shipwreck, Grove, Landmark, Farm, Mine, '
+     'Shrine, Docks, or its number), at x, y (z: the ground there, or the water over it, unless given). visible: on the '
+     'map from the start; travel: fast travel from the start; neither = found by the player coming near, as most of '
+     "the game's. world: the worldspace (default the open outdoor place's). One Undo. A world of your own also wants "
+     'its world map fitted (skyforge_api POST /api/world/mapfit {id: world}) and its distant land (POST '
+     "/api/lod/generate {world}), or the game's map shows it black.",
+     {'name': S, 'x': N, 'y': N, 'z': N, 'type': S, 'visible': B, 'travel': B, 'world': S}, ['name', 'x', 'y']),
+    ('lay_road', 'Lay a road', WRITE,
+     'A road outside along a line of points: the game\'s own road pieces (RoadStraight01, long ones where it runs '
+     'straight, an end piece at each end) turned and pitched along it as the game lays them, the ground bedded under '
+     'them (cut and fill eased back), plants under the stone taken up, things on moved ground moved with it, level '
+     'boardwalks over water no deeper than wade (deeper is gone round). points: [x, y] pairs, or keys of placed things '
+     'or outdoor cells (two places: a road between them). follow (true): find a way over the ground between the points, '
+     'round steep slopes, deep water and buildings, a province apart if need be (a road over ~30 cells is refused with the '
+     'way found, in stretches to lay one by one); false: exactly along them. kind path: a painted dirt path with '
+     'stones along it instead. look: auto (as the game\'s roads near it), stone, snow, reach, rift, or the start of a '
+     'road set of a plugin\'s own (BMD_RoadMud: its BMD_RoadMudStraight01, StraightLong01/02, Straight01End, Chunk*, '
+     'and BMD_WalkwayFull03). max_grade: rise '
+     'over run (0.2). preview: true changes nothing and returns the plan. Works in the game\'s worlds and the plugin\'s '
+     'own. One Undo. Then plan_picture to look, and generate_navmesh for the cells so people walk it.',
+     {'points': {'type': 'array', 'items': {'anyOf': [{'type': 'array', 'items': N}, S]}}, 'world': S, 'kind': S,
+      'look': S, 'follow': B, 'max_grade': N, 'wade': N, 'width': N, 'clear': B, 'preview': B}, ['points']),
     ('check_plugin', 'Check the plugin', READ,
      'Skyforge\'s checks over the plugin and the load order (missing masters, ITMs, deleted references, light plugin '
      'limits, Check my mod\'s warnings). Run it before asking the user to save.', {}, []),
@@ -1466,8 +1857,9 @@ TOOLS = [
      {'why': S}, []),
 ]
 
-NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture', 'import_sound', 'voice_line',
+NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture', 'game_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
-          'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist'}
+          'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',
+          'place_map_marker', 'lay_road', 'dress_world', 'navmesh_world'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

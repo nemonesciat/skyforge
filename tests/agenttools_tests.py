@@ -314,6 +314,26 @@ def test_agent_sees_a_plan_and_checks_what_floats():
     assert f['gap'] > 250 and abs(f['fix_z'] - (z + 300 - f['gap'])) < 1, f
 
 
+def test_agent_place_map_marker():
+    """place_map_marker: a named, typed map marker on the ground of a world of the agent's own (z found there), one
+    Undo; a type the game hasn't got is refused in words."""
+    import edits
+    server, g, out, call, sid = _agent_setup()
+    try:
+        server.ED = edits.Edits()
+        wk = server.new_world({'name': 'Marker Land', 'size': 4, 'height': 300, 'water': -200})['key']
+        err, got = call('place_map_marker', name='Lookout', x=1000, y=1500, type='Landmark', travel=True, world=wk)
+        assert not err, got
+        e = server.ED.new[got['key']]
+        assert e['base'] == 'Skyrim.esm:000010' and e['cell'] == wk + '|0,0' and abs(e['p'][2] - 300) < 1, e
+        assert e['props']['marker'] == {'name': 'Lookout', 'type': 11, 'flags': 2} and e['props']['persistent'], e
+        assert e['props']['loctypes'] == ['Skyrim.esm:10F63C']
+        err, text = call('place_map_marker', name='Nowhere', x=0, y=0, type='Spaceport', world=wk)
+        assert err and 'No map marker type' in text, text
+    finally:
+        server.ED = edits.Edits()
+
+
 def test_agent_makes_a_world_from_a_height_map():
     """new_world_from_heightmap (Black Marsh from a Tamriel heightmap, 6 Dec 2026): a 16-bit picture becomes a
     worldspace of its own size (not size x size), its heights in a file of their own (the edits hold only its id), the
@@ -456,3 +476,257 @@ def test_height_map_mounds_only_raise():
     up = [v - 100 for v in h]
     assert min(up) >= -1e-3 and max(up) > 30
     assert sum(1 for v in up if v < 0.5) > len(up) * 0.2              # (smooth patches left)
+
+
+def test_height_map_world_painted():
+    """A height map world's ground painted as the game's regions paint theirs, by bands of height (Black Marsh: Marsh
+    by the water, the Reach on the rolling land); a dropped texture never shows (Skyrim's marsh is frozen: its snow left
+    out), a swapped one shows as its replacement; drawn cells and the saved LAND carry those textures."""
+    import math
+    import espwrite
+    import pngio
+    import relief
+    import tes4
+    server, g, out, call, sid = _agent_setup()
+    keep = relief.folder
+    relief.folder = lambda: os.path.join(out, 'worlds')
+    try:
+        def ltex(e):
+            return next(g.key(f) for f, (_i, r) in g.forms.items() if r.tag == 'LTEX' and g.edid(f) == e)
+        mud, snow, frozen, grass, rock = (ltex('LRiverMud01'), ltex('LSnow01'), ltex('LFrozenMarshGrass01'),
+                                          ltex('LReachGrass01'), ltex('LRocks01'))
+        low = {'tex': {str(b): {mud: 30, snow: 30, frozen: 40} for b in range(180)}}
+        high = {'tex': {str(b): {rock: 100} for b in range(180)}}
+        w, h = 96, 64
+        vals = [int(30000 + 9000 * max(0.0, 1 - math.hypot(x - 70, y - 32) / 30.0)) for y in range(h) for x in range(w)]
+        pic = os.path.join(out, 'p.png')
+        with open(pic, 'wb') as f:
+            f.write(pngio.write_gray16(w, h, vals))
+        relief.make('pt', pic, 32, sea=29000, vscale=1.0, sea_z=0)
+        got = relief.paint('pt', [{'region': low, 'to': 2000, 'fade': 300, 'drop_keys': {snow}},
+                                  {'region': high, 'from': 2000, 'fade': 300}], seed=1, swap={frozen: grass})
+        assert snow not in got['keys'] and frozen not in got['keys'], got
+        assert {mud, grass, rock} <= set(got['keys']), got
+        # (a band's own swap: the high band's rock made snow there only; the low band keeps no snow)
+        alt = relief.paint('pt', [{'region': low, 'to': 2000, 'fade': 300, 'drop_keys': {snow}},
+                                  {'region': high, 'from': 2000, 'fade': 300, 'swap_keys': {rock: snow}}], seed=1,
+                           swap={frozen: grass})
+        assert snow in alt['keys'] and rock not in alt['keys'], alt
+        relief.paint('pt', [{'region': low, 'to': 2000, 'fade': 300, 'drop_keys': {snow}},
+                            {'region': high, 'from': 2000, 'fade': 300}], seed=1, swap={frozen: grass})
+        server.ED.apply('w', {'+C000900': {'kind': 'world', 'edid': 'PaintTest', 'name': 'Paint', 'size': 3,
+                                           'height': 0.0, 'water': 0.0, 'like': None, 'ltex': mud, 'relief': 'pt'}})
+        pl = server.ED.places['+C000900']
+        cells = server.own_world_cells('+C000900', relief.cells(pl))
+        shown = set()
+        for c in cells:
+            for q in c['land']['q']:
+                shown.add(q['bkey'])
+                shown |= {l['key'] for l in q['layers']}
+        assert snow not in shown and frozen not in shown and rock in shown and (mud in shown or grass in shown), shown
+        espwrite.Writer(g, server.ED, 'PaintTest.esp', out).write()
+        p = tes4.PluginFile(os.path.join(out, 'PaintTest.esp'))
+        try:
+            used = set()
+            for r, _grp in p.walk():
+                if r.tag == 'LAND':
+                    for tag, data in tes4.iter_subrecords(p.data(r)):
+                        if tag in ('BTXT', 'ATXT'):
+                            used.add(struct.unpack_from('<I', data)[0] & 0xFFFFFF)
+        finally:
+            p.close()
+        assert (g.from_key(rock) & 0xFFFFFF) in used and (g.from_key(snow) & 0xFFFFFF) not in used, used
+    finally:
+        relief.folder = keep
+
+
+def test_agent_lays_a_road():
+    """lay_road: a preview changes nothing and names its pieces; laid, it is one Undo marked as the agent's, its pieces
+    the game's road pieces in the cells they stand in; plan_picture then shows them as the plugin's."""
+    import base64
+    import mcpserver
+    server, g, out, call, sid = _agent_setup()
+    pts = [[2000, -49000], [9000, -47500]]
+    err, pre = call('lay_road', points=pts, world='Tamriel', preview=True)
+    assert not err and pre['preview'] and pre['plan'] and not server.ED.undo, pre
+    assert all(p['edid'].startswith('RoadStraight') for p in pre['plan']), pre['plan']
+    err, got = call('lay_road', points=pts, world='Tamriel')
+    assert not err and got['placed'] == len(pre['plan']) + pre.get('plan_more', 0), got
+    assert len(server.ED.undo) == 1 and 'tester' in server.ED.undo[0][0], server.ED.undo[0][0]
+    first = server.ED.get(got['first_keys'][0])
+    assert first['base'] == pre['plan'][0]['base'] and not first['cell'].startswith('+')
+    err, bad = call('lay_road', points=[[2000, -49000]], world='Tamriel')
+    assert err and 'two points' in bad, bad
+    res = mcpserver.handle(server, {'jsonrpc': '2.0', 'id': 9, 'method': 'tools/call', 'params': {
+        'name': 'plan_picture', 'arguments': {'place': first['cell'], 'x': 5500, 'y': -49000, 'radius': 4000,
+                                              'size': 240}}}, sid)['result']
+    assert not res['isError'], res
+    png = base64.b64decode(res['content'][1]['data'])
+    assert png[:8] == b'\x89PNG\r\n\x1a\n'
+    import json
+    told = json.loads(res['content'][0]['text'])
+    os.remove(told['file'])
+
+
+def test_agent_retexture_with_a_glow_and_the_games_own_picture():
+    """For Black Marsh's Hist (6 Dec 2026): a game mesh retextured with a glow map glows where the map is bright, as the
+    game's glowing mushrooms do (shader type Glow, Glow Map flag, the glow map in the texture set's third slot, the
+    emissive colour and strength); every block but those two kinds is kept byte for byte, and the view reads the glow.
+    A texture the mesh doesn't draw with is refused by name. game_texture gives the game's own picture as a .png
+    (shown to the agent too) to repaint and give back."""
+    import agenttools
+    import home
+    import nif
+    server, g, out, call, sid = _agent_setup()
+    home_was = home.HOME
+    home.HOME = out
+    try:
+        mesh = r'meshes\landscape\trees\wrtempletree02.nif'
+        bark = r'textures\architecture\whiterun\WRTreeAliveBark01.dds'
+        data = g.read_file(mesh)
+        new, n = agenttools.retexture(data, {}, {bark: (r'textures\AgentMod\SapGlow.dds', (1.0, 0.7, 0.2), 3.0)})
+        assert n == 1
+        a, b = nif.Nif(data), nif.Nif(new)
+        assert a.types == b.types
+        for k, t in enumerate(a.types):
+            if t not in ('BSShaderTextureSet', 'BSLightingShaderProperty'):
+                assert a.data[a.offsets[k]:a.offsets[k] + a.sizes[k]] == b.data[b.offsets[k]:b.offsets[k] + b.sizes[k]], t
+        glowing = [b.block(k) for k, t in enumerate(b.types) if t == 'BSLightingShaderProperty'
+                   and b.block(b.block(k)['texset'])['textures'][0].lower() == bark.lower()]
+        assert glowing and all(s['shader_type'] == agenttools.GLOW_SHADER and s['shader_flags2'] & nif.SLSF2_GLOW_MAP
+                               and s['shader_flags'] & agenttools.SLSF1_OWN_EMIT for s in glowing)
+        assert all(abs(s['emissive'][1] - 0.7) < 1e-6 and s['emissive_mult'] == 3.0 for s in glowing)
+        assert b.block(glowing[0]['texset'])['textures'][2] == r'textures\AgentMod\SapGlow.dds'
+        others = [b.block(k) for k, t in enumerate(b.types) if t == 'BSLightingShaderProperty' and b.block(k) not in glowing]
+        assert others and all(s['shader_type'] == 0 and not s['shader_flags2'] & nif.SLSF2_GLOW_MAP for s in others)
+        assert any(s.get('glow', '').lower() == r'textures\agentmod\sapglow.dds' for s in nif.mesh_from_nif(new))
+        try:
+            agenttools.retexture(data, {}, {r'textures\nothing\here.dds': ('x.dds', (1, 1, 1), 1)})
+            assert False, 'a texture the mesh lacks was taken'
+        except ValueError as e:
+            assert 'here.dds' in str(e) and 'wrtreealivebark01' in str(e).lower(), e
+        # the game's own picture, out as a .png, back in with a glow through the tool
+        err, got = call('game_texture', path=bark, size=256)
+        assert not err, got
+        assert got['file'].startswith(out) and os.path.isfile(got['file']) and got['width'] <= 256
+        w, h, px = agenttools.png_rgba(open(got['file'], 'rb').read())
+        assert (w, h) == (got['width'], got['height']) and max(px[0::4]) > 40      # (a picture, not black)
+        glow_png = os.path.join(out, 'SapGlow.png')
+        with open(glow_png, 'wb') as fh:
+            fh.write(_png(4, 4, bytes([255, 180, 60, 255] * 16)))
+        err, got = call('import_model', game_model=mesh, retexture_map={bark: got['file']}, glow_map={bark: glow_png},
+                        glow_colour=[1, 0.7, 0.2], glow_strength=3, name='HistTree')
+        assert not err, got
+        assert got['retextured'] == 2
+        err, got = call('import_model', game_model=mesh, glow_map={bark: glow_png}, glow_colour=[2, 0, 0], name='Bad')
+        assert err and 'glow_colour' in got
+    finally:
+        home.HOME = home_was
+
+
+def test_a_data_master_is_written_as_one():
+    """Black Marsh keeps its assets' base records in a data master of their own, as Tamriel Rebuilt keeps Tamriel_Data
+    (the owner, 6 Dec 2026): a new .esm is written with the master flag (light too when asked, its forms from FE 800),
+    an .esp stays a plain plugin, and Save takes an .esm name. Its copies read back with their new models."""
+    import espwrite
+    import gamedata
+    import inspect
+    import tes4
+    server, g, out, call, sid = _agent_setup()
+    src = next(g.key(f) for f, (i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f) == 'WRTempleTree02Roots')
+    err, got = call('new_record', **{'from': src, 'edid': 'BMD_TestRoots', 'set': {'MODL': r'BlackMarsh\Test\Roots.nif'}})
+    assert not err, got
+    espwrite.Writer(g, server.ED, 'TestData.esm', out, light=True).write()
+    espwrite.Writer(g, server.ED, 'TestPlain.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'TestData.esm'),
+                                                                     os.path.join(out, 'TestPlain.esp')])
+    data, plain = g2.plugins[-2], g2.plugins[-1]
+    assert data.header['flags'] & tes4.MASTER and data.header['flags'] & tes4.LIGHT, hex(data.header['flags'])
+    assert not plain.header['flags'] & (tes4.MASTER | tes4.LIGHT), hex(plain.header['flags'])
+    n = len(g2.plugins) - 2
+    mine = [f for f, (i, r) in g2.forms.items() if i == n]
+    assert len(mine) == 1 and (mine[0] & 0xFFFFFF) >= 0x800
+    assert tes4.zstr(g2.fields(mine[0])['MODL']) == r'BlackMarsh\Test\Roots.nif'
+    assert "'.esm'" in inspect.getsource(server.save) and "'.esm'" in inspect.getsource(server._check_new_name)
+
+
+def test_agent_retexture_reaches_effects():
+    """For the Hist's grove (6 Dec 2026): a mesh's effects (Blackreach's giant mushroom keeps its cyan sparkle in an
+    effect shader, a mist its cloud picture) are retextured with the rest and can be given a colour: the effect's
+    picture and colour change, its block grows by the longer name, everything else is kept byte for byte, the view
+    still reads it, and an effect the mesh doesn't have is refused by name."""
+    import agenttools
+    import nif
+    server, g, out, call, sid = _agent_setup()
+    mesh = r'meshes\clutter\blackreach\blackreachgiantmushroom01.nif'
+    fx = r'textures\dungeons\azurasstar\AzuraCrystal01.dds'
+    data = g.read_file(mesh)
+    new, n = agenttools.retexture(data, {fx: r'textures\AgentMod\AmberSpores01.dds'}, None, {fx: ((1.0, 0.6, 0.15), 2.5)})
+    assert n >= 1
+    a, b = nif.Nif(data), nif.Nif(new)
+    assert a.types == b.types
+    for k, t in enumerate(a.types):
+        if t != 'BSEffectShaderProperty':
+            assert a.data[a.offsets[k]:a.offsets[k] + a.sizes[k]] == b.data[b.offsets[k]:b.offsets[k] + b.sizes[k]], t
+    eff = [k for k, t in enumerate(b.types) if t == 'BSEffectShaderProperty' and b.block(k)['file']]
+    assert eff and all(b.block(k)['file'] == r'textures\AgentMod\AmberSpores01.dds' for k in eff)
+    for k in eff:
+        at, after = agenttools._effect_at(b, k)
+        m = struct.unpack_from('<I', new, at)[0]
+        r, gg, bb = struct.unpack_from('<3f', new, at + 4 + m + after)
+        assert (round(r, 3), round(gg, 3), round(bb, 3)) == (1.0, 0.6, 0.15)
+        assert abs(struct.unpack_from('<f', new, at + 4 + m + after + 16)[0] - 2.5) < 1e-6
+        assert b.sizes[k] == a.sizes[k] + len(r'textures\AgentMod\AmberSpores01.dds') - len(a.block(k)['file'])
+    assert any(s.get('alpha') == 'fx' and 'amberspores01' in s['tex'].lower() for s in nif.mesh_from_nif(new))
+    try:
+        agenttools.retexture(data, {}, None, {r'textures\effects\nothere.dds': ((1, 1, 1), 1)})
+        assert False, 'an effect the mesh lacks was taken'
+    except ValueError as e:
+        assert 'nothere.dds' in str(e)
+    err, got = call('import_model', game_model=mesh, fx_colour={fx: [1, 0.6, 0.15, 2.5]}, name='AmberMushroom')
+    assert not err, got
+
+
+def test_agent_stretch_makes_reeds_taller():
+    """For Black Marsh's reeds (6 Dec 2026): import_model stretch scales a game mesh: [1, 1, 1.6] makes the beach grass
+    1.6 times as tall and no wider (every vertex, the bounding sphere), every byte but the positions kept; a mesh with
+    collision (a rock: its Havok shape would stay the old size) and a bad stretch are refused."""
+    import agenttools
+    import nif
+    server, g, out, call, sid = _agent_setup()
+    mesh = r'meshes\landscape\grass\beachgrassobj01.nif'
+    data = g.read_file(mesh)
+    new = agenttools.stretch_mesh(data, [1, 1, 1.6])
+    assert len(new) == len(data)
+    a, b = nif.Nif(data), nif.Nif(new)
+    assert a.types == b.types
+    shapes = [k for k, t in enumerate(a.types) if t == 'BSTriShape']
+    assert shapes
+    for k in shapes:
+        va, vb = a.block(k)['verts'], b.block(k)['verts']
+        assert len(va) == len(vb) and len(va) > 9
+        for j in range(0, len(va), 3):
+            assert abs(vb[j] - va[j]) < 1e-4 and abs(vb[j + 1] - va[j + 1]) < 1e-4
+            assert abs(vb[j + 2] - 1.6 * va[j + 2]) < 1e-3
+        assert a.block(k)['uv'] == b.block(k)['uv']
+    za = max(a.block(shapes[0])['verts'][2::3])
+    zb = max(nif.mesh_from_nif(new)[0]['p'][2::3])
+    assert abs(zb - 1.6 * za) < 1e-2, (za, zb)
+    for k, t in enumerate(a.types):
+        if t not in ('BSTriShape', 'BSBound') and k:
+            assert a.data[a.offsets[k]:a.offsets[k] + a.sizes[k]] == b.data[b.offsets[k]:b.offsets[k] + b.sizes[k]], t
+    for bad, why in ((r'meshes\landscape\rocks\rockl01.nif', 'collision'),):
+        try:
+            agenttools.stretch_mesh(g.read_file(bad), 2)
+            assert False, bad
+        except ValueError as e:
+            assert why in str(e)
+    try:
+        agenttools.stretch_mesh(data, [1, 0])
+        assert False
+    except ValueError as e:
+        assert 'stretch' in str(e)
+    err, got = call('import_model', game_model=mesh, stretch=[1, 1, 1.6], name='TallReeds')
+    assert not err, got
+    err, got = call('import_model', game_model=r'meshes\landscape\rocks\rockl01.nif', stretch=2, name='BigRock')
+    assert err and 'collision' in str(got)

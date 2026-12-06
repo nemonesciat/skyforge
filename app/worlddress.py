@@ -537,7 +537,8 @@ def dress(r, water, bands, snap, keep_out=(), seed=0, progress=None, tiles=None,
                 bc['things'] += 1
                 bc['families'][it['family']] = bc['families'].get(it['family'], 0) + 1
                 counts['bases'][it['base']] = counts['bases'].get(it['base'], 0) + 1
-                for ck, cshape, crange in (b.get('companions') or {}).get(it['base'], ()):
+                for choices, crange in (b.get('companions') or {}).get(it['base'], ()):
+                    ck, cshape = rng.choice(choices)
                     got_c = _companion(G, it['p'], ck, cshape, crange, rng, landgen)
                     if got_c is None:
                         counts['companions_missed'] += 1
@@ -546,16 +547,18 @@ def dress(r, water, bands, snap, keep_out=(), seed=0, progress=None, tiles=None,
                 hangs = (b.get('hangs') or {}).get(it['base'])
                 if hangs:
                     tshape = _shape_of(b, it['base'])
-                    for ck, cshape, crange, (nlo, nhi) in hangs:
+                    for choices, crange, (nlo, nhi) in hangs:
                         for _k in range(rng.randint(nlo, nhi)):
+                            ck, cshape = rng.choice(choices)
                             got_h = hang(grid_ground, G, it['p'], it['s'], tshape, cshape, crange, rng)
-                            hxy = None if got_h is None else                                 (int(math.floor(got_h[0][0] / 4096.0)), int(math.floor(got_h[0][1] / 4096.0)))
+                            hxy = None if got_h is None else \
+                                (int(math.floor(got_h[0][0] / 4096.0)), int(math.floor(got_h[0][1] / 4096.0)))
                             if hxy and r.x0 <= hxy[0] < r.x0 + r.cols and r.y0 <= hxy[1] < r.y0 + r.rows:
                                 _put(out, hxy, (ck, got_h[0], got_h[1], bn), bc, 'hang', counts)
                 if b.get('spans'):
                     trees.append((it['base'], it['p'], it['s'], xy))
-            for ck, cshape, crange, targets, chance in b.get('spans') or ():
-                for q, s, xy in strings(trees, targets, ck, cshape, crange, chance, rng, lambda k: _shape_of(b, k),
+            for choices, crange, targets, chance in b.get('spans') or ():
+                for ck, q, s, xy in strings(trees, targets, choices, crange, chance, rng, lambda k: _shape_of(b, k),
                                          lambda x, y: grid_ground(G, x, y)):
                     _put(out, xy, (ck, q, s, bn), bc, 'span', counts)
             for ck, cshape, crange, rate, dr in b.get('floats') or ():
@@ -620,17 +623,19 @@ def hung(z, shape, s, g):
     return z + min(shape['lo'], 0.0) * s > g + ON_GROUND + 16
 
 
-def strings(trees, targets, key, shape, rng_scale, chance, rng, shape_of, ground=None):
+def strings(trees, targets, choices, rng_scale, chance, rng, shape_of, ground=None):
     """Things strung from one tree to the next (lianas: drawn from the origin along +x, the model's reach long): from a
     share `chance` of the trees of `targets`, to the nearest other such tree it can span, turned to face it and
-    scaled to reach it, at a height both trunks have. [(p, s, cell)]."""
+    scaled to reach it, at a height both trunks have; each one of `choices` [(key, shape)] at random.
+    [(key, p, s, cell)]."""
     lo, hi = rng_scale or (0.6, 1.5)
-    L = shape['r'] or 1.0
     mine = [t for t in trees if t[0] in targets]
     out, used = [], set()
     for n, (ba, pa, sa, xy) in enumerate(mine):
         if rng.random() >= chance:
             continue
+        key, shape = rng.choice(choices)
+        L = shape['r'] or 1.0
         best = None
         for m, (bb, pb, sb, _xy) in enumerate(mine):
             if m == n or (min(n, m), max(n, m)) in used:
@@ -654,7 +659,7 @@ def strings(trees, targets, key, shape, rng_scale, chance, rng, shape_of, ground
                                                        ground((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2))):
             continue
         rz = -math.atan2(pb[1] - pa[1], pb[0] - pa[0])    # (the model's +x turned to the other tree: R = Rz(-rz))
-        out.append(([round(pa[0], 2), round(pa[1], 2), round(z, 2), 0.0, 0.0, round(rz % (2 * math.pi), 4)],
+        out.append((key, [round(pa[0], 2), round(pa[1], 2), round(z, 2), 0.0, 0.0, round(rz % (2 * math.pi), 4)],
                     round(d / L, 3), xy))
     return out
 

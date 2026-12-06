@@ -368,3 +368,29 @@ def test_agent_retexture_with_a_glow_and_the_games_own_picture():
         assert err and 'glow_colour' in got
     finally:
         home.HOME = home_was
+
+
+def test_a_data_master_is_written_as_one():
+    """Black Marsh keeps its assets' base records in a data master of their own, as Tamriel Rebuilt keeps Tamriel_Data
+    (the owner, 6 Dec 2026): a new .esm is written with the master flag (light too when asked, its forms from FE 800),
+    an .esp stays a plain plugin, and Save takes an .esm name. Its copies read back with their new models."""
+    import espwrite
+    import gamedata
+    import inspect
+    import tes4
+    server, g, out, call, sid = _agent_setup()
+    src = next(g.key(f) for f, (i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f) == 'WRTempleTree02Roots')
+    err, got = call('new_record', **{'from': src, 'edid': 'BMD_TestRoots', 'set': {'MODL': r'BlackMarsh\Test\Roots.nif'}})
+    assert not err, got
+    espwrite.Writer(g, server.ED, 'TestData.esm', out, light=True).write()
+    espwrite.Writer(g, server.ED, 'TestPlain.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'TestData.esm'),
+                                                                     os.path.join(out, 'TestPlain.esp')])
+    data, plain = g2.plugins[-2], g2.plugins[-1]
+    assert data.header['flags'] & tes4.MASTER and data.header['flags'] & tes4.LIGHT, hex(data.header['flags'])
+    assert not plain.header['flags'] & (tes4.MASTER | tes4.LIGHT), hex(plain.header['flags'])
+    n = len(g2.plugins) - 2
+    mine = [f for f, (i, r) in g2.forms.items() if i == n]
+    assert len(mine) == 1 and (mine[0] & 0xFFFFFF) >= 0x800
+    assert tes4.zstr(g2.fields(mine[0])['MODL']) == r'BlackMarsh\Test\Roots.nif'
+    assert "'.esm'" in inspect.getsource(server.save) and "'.esm'" in inspect.getsource(server._check_new_name)

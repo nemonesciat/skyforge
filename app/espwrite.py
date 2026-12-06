@@ -108,12 +108,15 @@ def _silent_wav(path):
 
 
 class Writer:
-    def __init__(self, gd, edits, name, data_dir, light=None, author='', description=''):
+    def __init__(self, gd, edits, name, data_dir, light=None, author='', description='', master=None):
         self.gd, self.edits, self.name, self.data_dir = gd, edits, name, data_dir
         self.path = os.path.join(data_dir, name)
         self.ai = gd.names.index(name.lower()) if name.lower() in gd.names else None
         self.exists = os.path.isfile(self.path)
         self.light = name.lower().endswith('.esl') if light is None else light
+        # (a master: an .esm, or asked for. Black Marsh's assets go in a data master of their own, as Tamriel
+        # Rebuilt's in Tamriel_Data (the owner, 6 Dec 2026); a light one too when it stays under 4,096 records)
+        self.master = name.lower().endswith('.esm') if master is None else master
         self.author, self.description = author, description
         self.warnings = []
         self.rename_cells = {}      # {global CELL: editor ID} given to cells copied in (Play here names one for coc)
@@ -123,6 +126,9 @@ class Writer:
         # (File › Merge another plugin in: the plugins merged at this Save (load-order indexes), every form they have
         # a record for, and their own forms' new form IDs here: mergein.py)
         self.merging, self.merged_forms, self.merged_own, self.merge_map = [], set(), {}, {}
+
+    def _new_flags(self):
+        return (tes4.LIGHT if self.light else 0) | (tes4.MASTER if self.master else 0)
 
     # ---------- which files this plugin needs ----------
 
@@ -996,7 +1002,7 @@ class Writer:
             old_head = None
             self.masters = [os.path.basename(gd.plugins[o].path) for o in sorted(need)]
             next_id = LIGHT_FIRST
-            flags = tes4.LIGHT if self.light else 0
+            flags = self._new_flags()
             self.tree = plugintree.Plugin.empty(b'', flags)
         self.master_index = {m.lower(): n for n, m in enumerate(self.masters)}
         self.byform = self.tree.by_form()
@@ -1154,7 +1160,7 @@ class Writer:
             self.loc.close()
         self._cell_tables()
         self._topic_counts()
-        self.tree.header.flags = flags if self.exists else (tes4.LIGHT if self.light else 0)
+        self.tree.header.flags = flags if self.exists else self._new_flags()
         self.tree.header.raw = self._header_data(self.tree.count(), next_id, old_head)
         return made
 

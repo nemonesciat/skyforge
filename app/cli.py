@@ -100,7 +100,7 @@ class Job:
     @staticmethod
     def _plugin_name(name):
         name = name.strip()
-        if not name.lower().endswith(('.esp', '.esl')):
+        if not name.lower().endswith(('.esp', '.esl', '.esm')):
             name += '.esp'
         if os.path.basename(name) != name or any(ch in name for ch in '<>:"/\\|?*'):
             raise Refused('"%s" isn\'t a file name the game can load.' % name)

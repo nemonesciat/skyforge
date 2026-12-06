@@ -39,6 +39,8 @@ import navmesh
 S = None            # (server.py)
 MAGIC = b'SFNM'
 PIECE_MOST = navgame.PIECE_MOST
+SIG_VERSION = 2         # (part of every cell's signature: raised when generation changes, so made cells are made again;
+                        # 2: open ground simplified toward the game's density, 6 Dec 2026)
 
 
 def bind(server):
@@ -313,7 +315,8 @@ def worker_main():
             return
         try:
             t0 = time.time()
-            nm, stats = navgen.generate(req['tris'], req['doors'], area=req['area'], water=req['water'], seams=req['seams'])
+            nm, stats = navgen.generate(req['tris'], req['doors'], area=req['area'], water=req['water'], seams=req['seams'],
+                                        ground=req.get('ground'))
             stats['seconds'] = round(time.time() - t0, 2)
             _send(out, (nm, stats))
         except Exception as e:            # (a cell that fails says why; the job goes on with the next)
@@ -380,7 +383,7 @@ def signature(w, x, y):
                            [round(v, 4) for v in p[3:6]], round(t.get('s') or 1.0, 4), t.get('state') or '',
                            bool(t.get('door'))])
     things.sort()
-    body = json.dumps([[round(v) for v in mid['land']['h']], mid.get('water'), things], separators=(',', ':'))
+    body = json.dumps([SIG_VERSION, [round(v) for v in mid['land']['h']], mid.get('water'), things], separators=(',', ':'))
     return hashlib.sha1(body.encode('utf-8')).hexdigest()[:20]
 
 
@@ -566,7 +569,7 @@ def _run(w, jid, rect, workers, stop, limit):
                 req = item['req']
                 t1 = time.time()
                 nm, stats = navgen.generate(req['tris'], req['doors'], area=req['area'], water=req['water'],
-                                            seams=req['seams'])
+                                            seams=req['seams'], ground=req.get('ground'))
                 stats['seconds'] = round(time.time() - t1, 2)
                 finish(item, (nm, stats), None)
             if not flying:
@@ -627,11 +630,11 @@ def _prepare(w, jid, st, x, y, busy):
         sig = signature(w, x, y)
         if c.get('sig') == sig and c.get('s') in ('done', 'none', 'big'):
             return None
-        tris, doors, water, area = S._nav_input_out(w, x, y)
+        tris, doors, water, area, ground = S._nav_input_out(w, x, y, ground=True)
         seams = S._nav_seams(key, set(busy))
     return {'x': x, 'y': y, 'sig': sig, 'doors': doors,
             'req': {'tris': tris, 'doors': [(a, b, z, 0) for a, b, z, _k in doors], 'area': area, 'water': water,
-                    'seams': seams}}
+                    'seams': seams, 'ground': ground}}
 
 
 def _unmake(st, x, y):

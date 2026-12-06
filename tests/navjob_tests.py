@@ -115,6 +115,23 @@ def test_navmesh_whole_world_job():
         assert len(made) == land and all(store.cell(*xy)['sig'] == sig_first[xy] for xy in first)
         links, oneway, apart = _joins(store, made)
         assert links > 0 and oneway == 0 and not apart, (links, oneway, apart)
+        # (open ground simplified toward the game's density: few triangles, each within the tolerance of the land)
+        import navgame
+        import navgen
+        rel = relief.load(server.ED.places[wk]['relief'])
+        worst = 0.0
+        for x, y in made:
+            nm = store.get(x, y)['nvnm']
+            hh = rel.cell(x, y)
+            v = nm['verts']
+            for t in nm['tris']:
+                a, b, c = (v[k] for k in t[:3])
+                if any(abs(p[2] - navgame.ground_at(hh, x * 4096.0, y * 4096.0, p[0], p[1])) > navgen.SIMPLIFY_ON for p in (a, b, c)):
+                    continue
+                px, py = (a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3
+                worst = max(worst, abs((a[2] + b[2] + c[2]) / 3 - navgame.ground_at(hh, x * 4096.0, y * 4096.0, px, py)))
+        assert worst <= navgen.SIMPLIFY_TOL + 1, worst
+        assert sum(store.cell(*xy)['tris'] for xy in made) / len(made) < 1500
         secs = [store.cell(*xy)['sec'] for xy in made]
         print('    world navmesh: %d cells, %.2f s a cell (%.2f-%.2f), %d triangles a cell, store %d bytes a cell' % (
             len(made), sum(secs) / len(secs), min(secs), max(secs),

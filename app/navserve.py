@@ -102,9 +102,10 @@ def _nav_where(cell_key):
     return S.GD.key(S.GD.ext_cells[fid]), x, y
 
 
-def _nav_input_out(world, cx, cy):
+def _nav_input_out(world, cx, cy, ground=False):
     """Outside: (world triangles of the cell's ground and of the solid things standing in it or reaching into it,
-    doors that lead somewhere, the water's height or None, the cell's square (x0, y0, size))."""
+    doors that lead somewhere, the water's height or None, the cell's square (x0, y0, size)); with ground, its 33 x 33
+    land heights after them (navgen simplifies open ground against them)."""
     size = S.GD.CELL_SIZE
     x0, y0 = cx * size, cy * size
     got = S.world_cells(world, [(x, y) for y in (cy - 1, cy, cy + 1) for x in (cx - 1, cx, cx + 1)])
@@ -138,6 +139,8 @@ def _nav_input_out(world, cx, cy):
     water = mid.get('water')
     if water is not None and water < -1e6:
         water = None
+    if ground:
+        return tris, doors, water, (x0, y0, size), list(h)
     return tris, doors, water, (x0, y0, size)
 
 
@@ -314,8 +317,8 @@ def _nav_one(key, batch=()):
     t0 = time.time()
     where = S._nav_where(key)
     if where:
-        tris, doors, water, area = S._nav_input_out(*where)
-        nm, stats = navgen.generate(tris, [(x, y, z, 0) for x, y, z, _k in doors], area=area, water=water,
+        tris, doors, water, area, ground = S._nav_input_out(*where, ground=True)
+        nm, stats = navgen.generate(tris, [(x, y, z, 0) for x, y, z, _k in doors], area=area, water=water, ground=ground,
                                     seams=S._nav_seams(key, set(batch)))
     else:
         tris, doors = S._nav_input(key)

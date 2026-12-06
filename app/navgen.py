@@ -187,13 +187,15 @@ def _regions(walk):
     return out
 
 
-def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=True):
+def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=True, ground=None, simplify=True):
     """tris: [(a, b, c)] world triangles of the cell's solid things; doors: [(x, y, z, door ref form ID as the plugin
     writes it)]. Outside, area = (x0, y0, size) the cell's square: a coarser grid (CS_OUT) laid exactly on it, so the
     next cell's navmesh has the same points along the shared edge; every walkable patch of MIN_REGION_OUT points or
     more kept. seams {side (0 west, 1 east, 2 south, 3 north): [(lo, zlo, hi, zhi)]}: a neighbour's border edges
     along that side (a navmesh not made now): this cell's border there takes the neighbour's points, so the two join
     one to one (_seam). Ground under water is kept, its triangles flagged as water (the game's lie on the river bed).
+    ground: outside, the cell's 33 x 33 land heights: open ground is then simplified toward the game's density
+    (_simplify).
     Open edges at the foot of a wall get cover. Returns (navmesh dict for navmesh.encode, stats) or (None, stats)."""
     stats = {'triangles_in': len(tris)}
     if not tris:
@@ -381,6 +383,11 @@ def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=Tr
     if len(tris_out) > MOST_TRIS:
         return None, dict(stats, why='Too many triangles to walk (%d): is the place one level of floors?' % len(tris_out))
 
+    if area and ground is not None and simplify:
+        n0 = len(tris_out)
+        verts, tris_out = _simplify(verts, tris_out, area, ground, water, seams or {})
+        stats['triangles_before_simplify'] = n0
+
     # edges: the triangle across each one
     at = {}
     for t, tri in enumerate(tris_out):
@@ -423,6 +430,331 @@ def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=Tr
     stats.update(triangles=len(out_tris), vertices=len(verts), doors=len(door_list), doors_wanted=len(doors),
                  water=sum(1 for t in out_tris if t[6] & FLAG_WATER), cover=len(nm['cover']))
     return nm, stats
+
+
+# ---------- outside: open ground simplified toward the game's density (6 Dec 2026) ----------
+# Measured on Tamriel's open ground (Whiterun tundra, the Rift's forest, Hjaalmarch's marsh; 6 x 6 cells each): the
+# game's navmeshes have 360-590 triangles a cell (median), their largest triangles' longest edge ~1,000 (at most
+# ~1,550), and stand a median 12 off the land (p90 63-98). The grid above gave ~8,500 a cell on rolling ground (every
+# square that isn't a plane two triangles): a whole Black Marsh plugin of ~1 GB.
+SIMPLIFY_TOL = 32.0     # how far the simplified navmesh may stand off the land (under CLIMB: a step a person takes)
+SIMPLIFY_ON = 8.0       # a point this near the land stands on it; only those are taken out (rocks, things kept)
+MAX_EDGE_OUT = 1280.0   # the longest edge a simplified triangle may have
+SIMPLIFY_WATER = True   # the bed under water simplified too (among water triangles only; the water's edge kept)
+_COS_SLOPE = math.cos(math.radians(MAX_SLOPE))
+
+
+def _simplify(verts, tris, area, ground, water, seamed=None):
+    """Open ground's triangles merged by edge collapses (a point standing on the land moved onto a neighbour), each
+    only where the surface left stays within SIMPLIFY_TOL of the land (at the land's own points inside it and along its
+    edges), no triangle turns over, grows steeper than MAX_SLOPE or longer than MAX_EDGE_OUT, and water stays water.
+    Never moved: points on the cell's edge (the neighbour has the same: joins still match one to one), on the outline
+    of the walkable area (holes, drops, walls: the area walked is the same), of water triangles, or off the land (on
+    rocks and things). A collapse replaces a point's ring of triangles inside that same ring, so no floor is added and
+    head room is as it was. Returns (verts, tris), compacted."""
+    x0, y0, size = area
+    step = size / 32.0
+    h = ground
+    wet_z = None if water is None else water - WATER_DEPTH
+
+    def gz(x, y):
+        fx = min(32.0, max(0.0, (x - x0) / step))
+        fy = min(32.0, max(0.0, (y - y0) / step))
+        i, j = min(31, int(fx)), min(31, int(fy))
+        u, v = fx - i, fy - j
+        h00, h10, h01, h11 = h[j * 33 + i], h[j * 33 + i + 1], h[(j + 1) * 33 + i], h[(j + 1) * 33 + i + 1]
+        if u >= v:                                  # (the land's own two triangles a square, as _nav_input_out lays them)
+            return h00 + (h10 - h00) * u + (h11 - h10) * v
+        return h00 + (h11 - h01) * u + (h01 - h00) * v
+
+    V = [list(p) for p in verts]
+    T = [list(t) for t in tris]
+    alive = [True] * len(T)
+    vt = [set() for _ in V]
+    for n, t in enumerate(T):
+        for a in t:
+            vt[a].add(n)
+    count = {}
+    for t in T:
+        for k in range(3):
+            a, b = t[k], t[(k + 1) % 3]
+            e = (a, b) if a < b else (b, a)
+            count[e] = count.get(e, 0) + 1
+    fixed = [False] * len(V)
+    for (a, b), c in count.items():
+        if c != 2:
+            fixed[a] = fixed[b] = True
+    for n, (x, y, z) in enumerate(V):
+        if (abs(x - x0) < 0.5 or abs(x - x0 - size) < 0.5 or abs(y - y0) < 0.5 or abs(y - y0 - size) < 0.5 or
+                abs(z - gz(x, y)) > SIMPLIFY_ON):
+            fixed[n] = True
+
+    def wet(t):
+        return wet_z is not None and max(V[a][2] for a in t) < wet_z
+    # (water's edge kept where it is: points of both wet and dry triangles; the bed under the water simplifies among
+    # its own triangles, staying water, unless SIMPLIFY_WATER is off)
+    wetv, dryv = set(), set()
+    for t in T:
+        (wetv if wet(t) else dryv).update(t)
+    for a in (wetv if not SIMPLIFY_WATER else wetv & dryv):
+        fixed[a] = True
+
+    def area2(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+
+    def tri_ok(a, b, c):
+        """The quick checks: wound as the game's (not turned over), edges, slope. The plane's normal, or None."""
+        if area2(a, b, c) <= 1.0:
+            return None
+        for p, q in ((a, b), (b, c), (c, a)):
+            if (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 > MAX_EDGE_OUT * MAX_EDGE_OUT:
+                return None
+        ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+        vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+        nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+        if nz <= _COS_SLOPE * math.sqrt(nx * nx + ny * ny + nz * nz):
+            return None
+        return nx, ny, nz
+
+    memo = {}
+
+    def tri_error(a, b, c, extra, tol):
+        """The most the plane of a, b, c stands off the land over it (None: over tol, or not allowed)."""
+        nx, ny, nz = tri_ok(a, b, c)
+
+        def plane(x, y):
+            return a[2] - (nx * (x - a[0]) + ny * (y - a[1])) / nz
+        worst = 0.0
+        # (the land's points inside the triangle)
+        i0, i1 = max(0, math.ceil((min(a[0], b[0], c[0]) - x0) / step)), min(32, math.floor((max(a[0], b[0], c[0]) - x0) / step))
+        j0, j1 = max(0, math.ceil((min(a[1], b[1], c[1]) - y0) / step)), min(32, math.floor((max(a[1], b[1], c[1]) - y0) / step))
+        for j in range(j0, j1 + 1):
+            py = y0 + j * step
+            for i in range(i0, i1 + 1):
+                px = x0 + i * step
+                p = (px, py)
+                if area2(a, b, p) >= -0.5 and area2(b, c, p) >= -0.5 and area2(c, a, p) >= -0.5:
+                    d = abs(plane(px, py) - h[j * 33 + i])
+                    if d > worst:
+                        if d > tol:
+                            return None
+                        worst = d
+        # (and along its edges, where they cross the land's squares)
+        for p, q in ((a, b), (b, c), (c, a)):
+            n = int(math.hypot(q[0] - p[0], q[1] - p[1]) / step)
+            for k in range(1, n + 1):
+                f = k / (n + 1)
+                x, y = p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f
+                d = abs(p[2] + (q[2] - p[2]) * f - gz(x, y))
+                if d > worst:
+                    if d > tol:
+                        return None
+                    worst = d
+        for x, y, z in extra:
+            if area2(a, b, (x, y)) >= -0.5 and area2(b, c, (x, y)) >= -0.5 and area2(c, a, (x, y)) >= -0.5:
+                d = abs(plane(x, y) - z)
+                if d > worst:
+                    if d > tol:
+                        return None
+                    worst = d
+        return worst
+
+    def collapse_cost(u, v, tol):
+        tu, tv = vt[u], vt[v]
+        shared = tu & tv
+        if len(shared) != 2:
+            return None
+        new = []
+        for n in tu - shared:
+            t = [v if a == u else a for a in T[n]]
+            if tri_ok(V[t[0]], V[t[1]], V[t[2]]) is None or wet(t) != wet(T[n]):
+                return None
+            new.append(t)
+        opp = set()
+        for n in shared:
+            opp.update(T[n])
+        opp -= {u, v}
+        nu = set(a for n in tu for a in T[n])
+        nu.discard(u)
+        nv = set(a for n in tv for a in T[n])
+        nv.discard(v)
+        if (nu & nv) != opp:                        # (the link condition: the mesh stays one sheet)
+            return None
+        worst = 0.0
+        for t in new:
+            key = (t[0], t[1], t[2], u)
+            e = memo.get(key, -1)
+            if e == -1 or (e is None and memo.get(key + ('tol',), 0) < tol):
+                e = tri_error(V[t[0]], V[t[1]], V[t[2]], (V[u],), tol)
+                memo[key] = e
+                memo[key + ('tol',)] = tol
+            if e is None or e > tol:
+                return None
+            worst = max(worst, e)
+        return worst
+
+    def border_remove(u, axis, line):
+        """A point on the cell's edge taken out: its ring of triangles filled again without it (ear clipping: the ring
+        is a simple polygon, the point lying on the edge between its two neighbours along it), so it always goes and
+        the floor covered stays the same. False only when its triangles don't make one fan (stacked floors)."""
+        nxt, has_in = {}, set()
+        for n in vt[u]:
+            t = T[n]
+            k = t.index(u)
+            p, q = t[(k + 1) % 3], t[(k + 2) % 3]
+            if p in nxt:
+                return False
+            nxt[p] = q
+            has_in.add(q)
+        start = [p for p in nxt if p not in has_in]
+        if len(start) != 1:
+            return False
+        ring = [start[0]]
+        while ring[-1] in nxt and len(ring) <= len(nxt):
+            ring.append(nxt[ring[-1]])
+        if len(ring) != len(nxt) + 1:
+            return False
+        # (only a point between two others on the same edge: the ring then closes along the edge, the floor the same)
+        if abs(V[ring[0]][axis] - line) >= 0.5 or abs(V[ring[-1]][axis] - line) >= 0.5:
+            return False
+        poly = list(ring)
+        out = []
+        guard = 0
+        while len(poly) > 3 and guard < 400:
+            guard += 1
+            cut = False
+            for k in range(len(poly)):
+                a, b, c = poly[k - 1], poly[k], poly[(k + 1) % len(poly)]
+                if area2(V[a], V[b], V[c]) <= 1e-6:
+                    continue
+                if any(m not in (a, b, c) and area2(V[a], V[b], V[m]) >= 0 and area2(V[b], V[c], V[m]) >= 0 and
+                       area2(V[c], V[a], V[m]) >= 0 for m in poly):
+                    continue
+                out.append([a, b, c])
+                poly.pop(k)
+                cut = True
+                break
+            if not cut:
+                return False
+        if len(poly) == 3:
+            if area2(V[poly[0]], V[poly[1]], V[poly[2]]) <= 1e-6:
+                return False
+            out.append(list(poly))
+        for n in list(vt[u]):
+            alive[n] = False
+            for x in T[n]:
+                vt[x].discard(n)
+        for t in out:
+            T.append(t)
+            alive.append(True)
+            for x in t:
+                vt[x].add(len(T) - 1)
+        vt[u] = set()
+        fixed[u] = True
+        return True
+
+    def apply(u, v):
+        tu = vt[u]
+        for n in list(tu):
+            t = T[n]
+            if v in t:
+                alive[n] = False
+                for a in t:
+                    if a != u:
+                        vt[a].discard(n)
+            else:
+                T[n] = [v if a == u else a for a in t]
+                vt[v].add(n)
+        vt[u] = set()
+        fixed[u] = True
+
+    # the cell's edge first: along each side not laid on a neighbour's points (seamed), points dropped by a rule that
+    # reads only the land along the line and the points on it, which the cell on the other side has the same: so both
+    # drop the same ones, also when they are made at once, and their edges still join one to one
+    line_of = {0: (0, x0), 1: (0, x0 + size), 2: (1, y0), 3: (1, y0 + size)}
+    seamed = seamed or {}
+    for side, (axis, line) in line_of.items():
+        o = 1 - axis
+        on = sorted((V[n][o], n) for n in range(len(V)) if vt[n] and abs(V[n][axis] - line) < 0.5)
+        if len(on) < 3:
+            continue
+        if side in seamed:
+            # (laid on a neighbour made before: this cell's own points inside one of its edges go (_seam keeps them in
+            # the corner squares), so every piece of this side is one of the neighbour's)
+            for t, u in on[1:-1]:
+                for lo, zl, hi, zh in seamed[side]:
+                    if lo + 0.5 < t < hi - 0.5 and abs(zl + (zh - zl) * (t - lo) / max(hi - lo, 1e-6) - V[u][2]) < SEAM_Z:
+                        border_remove(u, axis, line)
+                        break
+            continue
+
+        def land_on(t):                             # (the land along the line at t)
+            return gz(line, t) if axis == 0 else gz(t, line)
+
+        def under(n):
+            return wet_z is not None and V[n][2] < wet_z
+
+        def free(n, before, after):
+            """Only from the line (the cell over the edge decides the same): on the land, and on the same side of the
+            water as the points either side of it."""
+            return abs(V[n][2] - land_on(V[n][o])) <= SIMPLIFY_ON and under(n) == under(before) == under(after)
+
+        def joined(a, b):                           # (consecutive points along the line, an edge between them)
+            e = (a, b) if a < b else (b, a)
+            return count.get(e) == 1
+
+        def straight(a, b, inner):
+            ta, tb = V[a][o], V[b][o]
+            if tb - ta > MAX_EDGE_OUT:
+                return False
+            lerp = lambda t: V[a][2] + (V[b][2] - V[a][2]) * (t - ta) / (tb - ta)
+            for n in inner:
+                if abs(lerp(V[n][o]) - V[n][2]) > SIMPLIFY_TOL:
+                    return False
+            base = y0 if axis == 0 else x0
+            k = math.floor((ta - base) / step) + 1
+            while base + k * step < tb:
+                t = base + k * step
+                if abs(lerp(t) - land_on(t)) > SIMPLIFY_TOL:
+                    return False
+                k += 1
+            return True
+        pts = [n for _t, n in on]
+        plan = []
+        k = 0
+        while k < len(pts) - 1:
+            if not joined(pts[k], pts[k + 1]):
+                k += 1
+                continue
+            best, m = k + 1, k + 2
+            while (m < len(pts) and joined(pts[m - 1], pts[m]) and free(pts[m - 1], pts[m - 2], pts[m]) and
+                   straight(pts[k], pts[m], pts[k + 1:m])):
+                best = m
+                m += 1
+            plan.append((k, best))
+            k = best
+        for k, best in plan:
+            for u in pts[k + 1:best]:
+                border_remove(u, axis, line)        # (kept only on stacked floors: the other side may join it in part)
+
+    for tol in (SIMPLIFY_TOL, SIMPLIFY_TOL):
+        changed = 0
+        for u in range(len(V)):
+            if fixed[u] or not vt[u]:
+                continue
+            best = None
+            for v in set(a for n in vt[u] for a in T[n]) - {u}:
+                c = collapse_cost(u, v, tol)
+                if c is not None and (best is None or c < best[0]):
+                    best = (c, v)
+            if best:
+                apply(u, best[1])
+                changed += 1
+        if not changed and tol == SIMPLIFY_TOL:
+            break
+    used = sorted(set(a for n, t in enumerate(T) if alive[n] for a in t))
+    at = {a: k for k, a in enumerate(used)}
+    return [tuple(V[a]) for a in used], [[at[a] for a in t] for n, t in enumerate(T) if alive[n]]
 
 
 def _onward(seams, grid):

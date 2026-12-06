@@ -3282,7 +3282,15 @@ def test_navmesh_replace_game():
                 ot = od['tris'][otri]
                 assert any(ot[6] & (1 << kk) and od['links'][ot[3 + kk]][1:] == [rf, ti] for kk in range(3)), (hex(of), otri)
                 out_links += 1
-    assert out_links > 20, out_links
+    # (its edges toward the game's navmeshes round it joined: by length, as simplified ground has fewer, longer pieces)
+    joined_len = open_len = 0.0
+    for side in range(4):
+        for lo, hi, *_x in navgame.border(d, 5 * 4096.0, -12 * 4096.0, 4096.0, side, lambda t, k: True):
+            joined_len += hi - lo
+        for lo, hi, *_x in navgame.border(d, 5 * 4096.0, -12 * 4096.0, 4096.0, side):
+            open_len += hi - lo
+    print('    Riverwood 5,-12: %d links out, edge %.0f joined, %.0f open' % (out_links, joined_len - open_len, open_len))
+    assert out_links >= 8 and joined_len - open_len >= 0.6 * joined_len, (out_links, joined_len, open_len)
     near = [f for (x, y) in ((4, -12), (6, -12), (5, -13), (5, -11))
             for f, i, r in navgame.cell_navmeshes(g2, g2.grid(0x3C)[(x, y)])]
     overridden = [f for f in near if g2.cell_refs[g2.ref_cell[f]][f][0] == me]

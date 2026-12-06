@@ -650,10 +650,14 @@ def lay_dry(line, prof, i0, i1, K, rng, ends):
             break
         i = a + max(1, int(round((LONG_STRIDE if L > 1024 else STRIDE) / SAMPLE)))
     if K['end'] and out:
+        # (each end on the straight it ends: the first and the last laid, taken before an end piece joins the list; the
+        # far end on out[-1] once the near end's piece was appended stood on that, turned back and its height carried
+        # the whole road's length: off by ~2,900 on Black Marsh's 13-cell stretches, 6 Dec 2026)
+        first, last = out[0], out[-1]
         for at_start in (True, False):
             if not ends[0 if at_start else 1]:
                 continue
-            p0 = out[0] if at_start else out[-1]
+            p0 = first if at_start else last
             hx, hy = p0['h']
             if at_start:
                 hx, hy = -hx, -hy                   # (its +Y, the dirt end, out of the road)

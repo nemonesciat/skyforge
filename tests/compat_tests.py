@@ -489,3 +489,54 @@ def test_page_settings_saved_at_once_from_many_threads():
         assert not [f for f in os.listdir(d) if f.endswith('.tmp')], 'temp files left behind'
     finally:
         home.SETTINGS = was
+
+
+def test_reading_during_a_save_waits_quietly():
+    """Save lets go of the active file before it replaces it, then loads again (a tester's and the owner's logs, 5 Dec
+    2026, were full of "mmap closed or invalid"): a request that reads it meanwhile is answered "still loading" (503,
+    the page asks again) with one log line, not a stack; the lists made after a load stop quietly at a closed file
+    instead of crashing their thread; a Save that fails leaves Skyforge not busy."""
+    import io
+    import json
+    import threading
+    import urllib.error
+    import urllib.request
+    import contextlib
+    import gamedata
+    import server
+    g = gamedata.GameData(plugins=['Skyrim.esm'])
+    was = server.GD, dict(server.STATE)
+    server.GD = g
+    httpd = server.Server(('127.0.0.1', 0), server.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        g.plugins[0].close()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                urllib.request.urlopen('http://127.0.0.1:%d/api/record?key=Skyrim.esm:01A26F' % httpd.server_address[1], timeout=30)
+                raise AssertionError('a closed file was read')
+            except urllib.error.HTTPError as e:
+                assert e.code == 503 and 'Still loading' in json.loads(e.read().decode())['error']
+        assert 'Traceback' not in out.getvalue(), out.getvalue()[-800:]
+        # (the lists after a load: a step at a closed file stops the rest, quietly)
+        ran = []
+        steps_were = server._edid_taken, server.object_tree
+        server._edid_taken = lambda q: (_ for _ in ()).throw(ValueError('mmap closed or invalid'))
+        server.object_tree = lambda: ran.append('tree')
+        try:
+            server._after_load_steps(g)
+        finally:
+            server._edid_taken, server.object_tree = steps_were
+        assert ran == [] and server.STATE.get('after') == ''
+        g.plugins[0].reopen()
+        server.STATE.update(saving=True, loading=True)
+        server._save_failed()
+        assert not server.STATE['saving'] and not server.STATE['loading']
+    finally:
+        httpd.shutdown()
+        if not g.plugins[0].mm.closed:
+            g.plugins[0].close()
+        server.GD = was[0]
+        server.STATE.clear()
+        server.STATE.update(was[1])

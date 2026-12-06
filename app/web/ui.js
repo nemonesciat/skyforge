@@ -121,7 +121,10 @@ function stepper(inp, o){
   return box;
 }
 
-// ---------- toasts: short notes that go away by themselves (errors stay until clicked) ----------
+// ---------- toasts: short notes that go away by themselves ----------
+// (errors used to stay until clicked; a stale one then looked like a live problem: "Not saved: Skyrim has it open" after
+// the game had closed and the plugin saved, "There are unsaved changes" after the pack was made: the owner, 5 Dec
+// 2026. Now an error stays 12 s, longer while the mouse is on it; a click still closes any toast at once.)
 function toast(text, kind, ms){
   let box = document.getElementById('toasts');
   if (!box){ box = document.createElement('div'); box.id = 'toasts'; document.body.appendChild(box); }
@@ -132,7 +135,10 @@ function toast(text, kind, ms){
   const go = () => { t.classList.add('out'); setTimeout(() => t.remove(), 250); };
   t.onclick = go;
   box.appendChild(t);
-  if (kind !== 'err' || ms) setTimeout(go, ms || 3800);
+  const wait = ms || (kind === 'err' ? 12000 : 3800);
+  let timer = setTimeout(go, wait);
+  t.addEventListener('mouseenter', () => clearTimeout(timer));
+  t.addEventListener('mouseleave', () => { timer = setTimeout(go, 4000); });
   return t;
 }
 function fail(e){ toast(e && e.message ? e.message : String(e), 'err'); }

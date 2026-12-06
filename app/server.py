@@ -621,16 +621,39 @@ def load(names, active=None):
     # (the editor IDs and type counts gathered now, not on the first Duplicate: a few seconds over a million forms;
     # each step said in the status bar, with a bar, so a few quiet seconds after loading aren't taken for a hang)
     if GD is not None:
-        steps = [('editor IDs', lambda: _edid_taken('')), ('the Object Window', object_tree),
-                 ('who says what', _said_index), ('doors', lambda: (globals().__setitem__('DOOR_DATA', None), _door_data())),
-                 ('records by kind', _types), ('perks', perk_entry_points)]
-        try:
-            for n, (what, fn) in enumerate(steps):
-                STATE.update(after='Getting lists ready: %s (%d of %d)' % (what, n + 1, len(steps)), done=n, total=len(steps))
+        _after_load_steps(GD)
+
+
+def _closed_file(e):
+    """An error from reading a plugin file Save had just closed (it closes the active file to replace it, then loads
+    again): not a fault, the page asks again once the load is done."""
+    text = str(e)
+    return 'mmap closed' in text or 'closed file' in text
+
+
+def _after_load_steps(gd):
+    """The lists made once a load (editor IDs, the Object Window, who says what, doors, records by kind, perks), each
+    said in the status bar. They stop quietly when the game data changes under them: a Save soon after loading closes
+    the active file and loads again (that load makes them anew); before, the step reading the file crashed the thread
+    ("mmap closed or invalid" in the log, a tester and the owner, 5 Dec 2026)."""
+    steps = [('editor IDs', lambda: _edid_taken('')), ('the Object Window', object_tree),
+             ('who says what', _said_index), ('doors', lambda: (globals().__setitem__('DOOR_DATA', None), _door_data())),
+             ('records by kind', _types), ('perks', perk_entry_points)]
+    try:
+        for n, (what, fn) in enumerate(steps):
+            if GD is not gd or STATE.get('saving'):
+                return
+            STATE.update(after='Getting lists ready: %s (%d of %d)' % (what, n + 1, len(steps)), done=n, total=len(steps))
+            try:
                 fn()
-        finally:
-            STATE.update(after='', done=0, total=0)
-        usage.start(GD)                     # (Use info: who points at what, gathered in a thread of its own)
+            except Exception as e:
+                if _closed_file(e) or GD is not gd:
+                    return
+                raise
+    finally:
+        STATE.update(after='', done=0, total=0)
+    if GD is gd:
+        usage.start(gd)                     # (Use info: who points at what, gathered in a thread of its own)
 
 
 def _stop_helpers():
@@ -1277,6 +1300,14 @@ def wip_drop(body):
     return {'list': wip_list()}
 
 
+def _save_failed():
+    """A Save that didn't happen (the file held, a check refused it): the file is open again, Skyforge isn't busy any
+    more, and the lists made after a load (which stopped when the file was let go) are made again in the background."""
+    STATE.update(saving=False, loading=False)
+    if GD is not None:
+        threading.Thread(target=_after_load_steps, args=(GD,), daemon=True).start()
+
+
 def save(body):
     """Write the edits into the active file (a new one named in body when there's none), then load the game again
     with it. The page's edits start empty after.
@@ -1305,6 +1336,9 @@ def save(body):
     w = espwrite.Writer(GD, ED, name, data_dir, light=bool(body.get('light')) or light_new or low.endswith('.esl'),
                         author=body.get('author') or 'Skyforge')
     w.build()
+    # (busy from before the file is let go: requests in the meantime are told to wait, not read a closed file, and the
+    # lists made after a load stop rather than crash)
+    STATE.update(saving=True, loading=True)
     if low in GD.names:                 # (Windows won't replace a file that's open: let go of it first)
         GD.plugins[GD.names.index(low)].close()
     if new_mod:
@@ -1316,7 +1350,9 @@ def save(body):
         # or invalid", "Still loading the game: try again") until Skyforge was restarted: a tester, 5 Dec 2026)
         if low in GD.names:
             GD.plugins[GD.names.index(low)].reopen()
+        _save_failed()
         raise
+    STATE['saving'] = False
     got['meshes'], mesh_warn = madeforms.write_meshes(ED.records, data_dir)
     got['imported'] = assets.write_files(ED.meta.get('$assets'), data_dir, mesh_warn)   # (models and textures imported)
     got['flow'] = waterflow.write_files(ED.meta.get('$flow'), data_dir, name, mesh_warn)   # (water flow maps painted)
@@ -1471,6 +1507,7 @@ def save_as(body):
     w.strings_name, w.strings_dir = new, new_dir     # (a localized file's strings go out under the new name)
     w.build()
     low = ACTIVE.lower()
+    STATE.update(saving=True, loading=True)         # (busy before the file is let go: see save)
     GD.plugins[GD.names.index(low)].close()
     if new_mod:
         mo2.new_mod_folder(LOADOUT, new)
@@ -1482,10 +1519,12 @@ def save_as(body):
         if os.path.exists(keep):
             home.replace(keep, old_path)
         GD.plugins[GD.names.index(low)].reopen()      # (not saved: the old file, open again)
+        _save_failed()
         raise
     finally:
         if os.path.exists(keep):
             home.replace(keep, old_path)              # (the old one exactly as it was)
+    STATE['saving'] = False
     # (into a folder of its own, through MO2: the scripts it names that sat beside the old one go along)
     try:
         got['scripts_copied'] = scripts.carry(release.summary(new_dir, new)['scripts'], os.path.dirname(old_path), new_dir)
@@ -2052,6 +2091,9 @@ class Handler(BaseHTTPRequestHandler):
                 # found" in a line, not a stack of KeyError tracebacks in the log)
                 print('GET %s: %s is gone' % (u.path, e.args[0]), flush=True)
                 return self.send({'error': 'Not found: %s (taken away since)' % e.args[0], 'gone': True}, code=404)
+            if _closed_file(e):         # (read while Save had the file let go: the page asks again; one line, no stack)
+                print('GET %s: waited for the reload after Save' % u.path, flush=True)
+                return self.send({'error': 'Still loading the game: try again in a moment.'}, code=503)
             traceback.print_exc()
             code, msg = _error_answer(e)
             return self.send({'error': msg}, code=code)
@@ -2387,6 +2429,9 @@ class Handler(BaseHTTPRequestHandler):
         except GONE:
             return              # (the page dropped the request: no answer, nothing to log)
         except Exception as e:
+            if _closed_file(e):         # (read while Save had the file let go: the page asks again; one line, no stack)
+                print('POST %s: waited for the reload after Save' % u.path, flush=True)
+                return self.send({'error': 'Still loading the game: try again in a moment.'}, code=503)
             traceback.print_exc()
             code, msg = _error_answer(e)
             return self.send({'error': msg}, code=code)

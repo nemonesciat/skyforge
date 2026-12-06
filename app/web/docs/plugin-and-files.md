@@ -32,7 +32,10 @@ files (Skyrim.esm, the DLC, Creation Club).
 - **Check my mod** (F7) looks over your plugin for what would go wrong in the game: missing masters, records left
   identical to the master, links to nothing, names. A row goes to the record.
 - **Health check** looks over every loaded plugin: missing or late masters, too many plugins, light plugin ranges,
-  deleted navmeshes and references.
+  deleted navmeshes and references, and records pointing at the wrong thing: placed things whose base is gone or
+  isn't something that can be placed, and ground painted with something that isn't a ground texture. Those last
+  happen when a master (your own data file, say) is rebuilt and numbers its records differently: put the old master
+  back, or its records back at their numbers.
 - **Plugin details…**: the author and description the game and mod managers show.
 - **Get ready to share…** packs the plugin with its scripts, voices, models and textures into a zip laid out like Data
   (optionally with an archive), with a readme and text for your Nexus page, in Skyforge's own releases folder.

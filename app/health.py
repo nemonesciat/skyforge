@@ -15,6 +15,16 @@ import tes4
 DELETED = 0x20
 REF_TYPES = ('REFR', 'ACHR', 'PGRE', 'PMIS', 'PARW', 'PBAR', 'PBEA', 'PCON', 'PFLA', 'PHZD')
 FULL_SLOTS, LIGHT_SLOTS = 254, 4096
+# (what each kind of placed thing may have as its base: measured over the game and its DLC, 6 Dec 2026, plus kinds mods
+# place legitimately (static collections, grass, leveled people and items))
+BASES = {
+    'REFR': {'ACTI', 'STAT', 'DOOR', 'MSTT', 'SOUN', 'ASPC', 'ALCH', 'CONT', 'LIGH', 'TREE', 'MISC', 'FURN', 'WEAP',
+             'ARMO', 'BOOK', 'INGR', 'SLGM', 'FLOR', 'IDLM', 'TXST', 'KEYM', 'AMMO', 'SCRL', 'APPA', 'TACT', 'SPEL',
+             'SCOL', 'GRAS', 'MOVS', 'ADDN', 'ARTO', 'LVLI', 'HAZD', 'BPTD'},
+    'ACHR': {'NPC_', 'LVLN'},
+    'PGRE': {'PROJ'}, 'PMIS': {'PROJ'}, 'PARW': {'PROJ'}, 'PBAR': {'PROJ'}, 'PBEA': {'PROJ'}, 'PCON': {'PROJ'},
+    'PFLA': {'PROJ'}, 'PHZD': {'HAZD'},
+}
 
 
 def _finding(level, title, detail, plugin='', keys=(), count=None):
@@ -73,6 +83,7 @@ def check(gd, progress=None):
         own_index = len(h.get('masters', []))
         light_low = 0x001 if h.get('version', 0) >= 1.71 else 0x800
         out_of_range, itm, udr, navm = [], [], [], []
+        gone_base, odd_base, odd_ground = [], {}, {}
         for rec, _path in p.walk():
             own = (rec.formid >> 24) >= own_index
             if own and p.light and not (light_low <= (rec.formid & 0xFFFFFF) <= 0xFFF):
@@ -83,6 +94,11 @@ def check(gd, progress=None):
                 elif rec.tag == 'NAVM':
                     navm.append(rec)
                 continue
+            # (what it points at is what it should be: a master rebuilt under the plugin renumbers its records, and then a
+            # placed thing's base or the ground's texture is something else, or nothing: the game draws it wrong or
+            # crashes. A mod's data master rebuilt mid-list did exactly that to a 12,000-cell world, 6 Dec 2026)
+            if rec.tag in BASES or rec.tag == 'LAND':
+                _points(gd, i, p, rec, gone_base, odd_base, odd_ground)
             if not own:
                 # an override: identical to the master that made the form? (xEdit compares with the master's own)
                 mi = (rec.formid >> 24)
@@ -96,6 +112,21 @@ def check(gd, progress=None):
                         itm.append(rec)
         key = lambda r: '%s:%06X' % (gd.plugins[i].path.replace('\\', '/').rsplit('/', 1)[-1], r.formid & 0xFFFFFF) \
             if (r.formid >> 24) >= own_index else '%s:%06X' % (h['masters'][r.formid >> 24], r.formid & 0xFFFFFF)
+        if gone_base:
+            out.append(_finding('fix', 'Placed things with no base', '%s places %d things whose base record isn\'t in any '
+                                'loaded file: they won\'t appear, and the game can crash. A master may be missing, or was '
+                                'rebuilt and numbers its records differently now.' % (n, len(gone_base)), n,
+                                [key(r) for r in gone_base], len(gone_base)))
+        for (kind, tag), recs in sorted(odd_base.items(), key=lambda kv: -len(kv[1])):
+            out.append(_finding('fix', 'Placed things pointing at the wrong kind', '%s has %d placed %s whose base is a %s, '
+                                'which can\'t be placed so: a master rebuilt under the plugin numbers its records '
+                                'differently now (put the old master back, or the base records back at their numbers).'
+                                % (n, len(recs), kind, tag), n, [key(r) for r in recs], len(recs)))
+        for tag, recs in sorted(odd_ground.items(), key=lambda kv: -len(kv[1])):
+            out.append(_finding('fix', 'Ground painted with something that isn\'t a ground texture', '%s has %d cells whose '
+                                'ground points at a %s, not a landscape texture (LTEX): the ground draws wrong. A master '
+                                'was likely rebuilt and renumbered.' % (n, len(recs), tag or 'missing record'), n,
+                                [key(r) for r in recs], len(recs)))
         if out_of_range:
             out.append(_finding('fix', 'Light plugin out of range', '%s is light, but %d of its own records have form IDs '
                                 'outside %03X–FFF (header %.2f): the game will mix them up. Compact its form IDs, or '
@@ -119,6 +150,39 @@ def check(gd, progress=None):
     rank = {'fix': 0, 'look': 1, 'info': 2}
     out.sort(key=lambda f: rank[f['level']])
     return out
+
+
+def _points(gd, i, p, rec, gone_base, odd_base, odd_ground):
+    """Check what a placed thing's base, or a LAND's textures, point at (see check())."""
+    try:
+        data = p.data(rec)
+    except Exception:
+        return
+    if rec.tag == 'LAND':
+        bad, found = None, False
+        for t, sd in tes4.iter_subrecords(data):
+            if t in ('BTXT', 'ATXT') and len(sd) >= 4:
+                local = struct.unpack_from('<I', sd)[0]
+                if not local:
+                    continue                    # (0: the default ground texture)
+                g = gd.to_global(i, local)
+                tag = gd.forms[g][1].tag if g in gd.forms else None
+                if tag != 'LTEX':
+                    bad, found = tag, True
+                    break
+        if found:
+            odd_ground.setdefault(bad, []).append(rec)
+        return
+    for t, sd in tes4.iter_subrecords(data):
+        if t == 'NAME' and len(sd) >= 4:
+            g = gd.to_global(i, struct.unpack_from('<I', sd)[0])
+            if g not in gd.forms:
+                gone_base.append(rec)
+            else:
+                tag = gd.forms[g][1].tag
+                if tag not in BASES[rec.tag]:
+                    odd_base.setdefault((rec.tag, tag), []).append(rec)
+            return
 
 
 def _same(gd, i, ra, j, rb):

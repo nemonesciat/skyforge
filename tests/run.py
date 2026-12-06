@@ -78,6 +78,7 @@ from bmfix_tests import *          # noqa: E402,F401,F403  (what building a heig
 from routes_tests import *         # noqa: E402,F401,F403  (every address the page asks for has a server route: 1.0.7 shipped half of Open a place)
 from agentdoc_tests import *       # noqa: E402,F401,F403  (the agent tools page lists every tool as the code has it)
 from backups_tests import *        # noqa: E402,F401,F403  (only the newest few plugin backups kept; no distant-land copies)
+from worldpic_tests import *       # noqa: E402,F401,F403  (World › New world from a picture)
 
 GD = None
 
@@ -2053,6 +2054,78 @@ def test_health_check():
     g3 = gamedata.GameData(g.data_dir, [path] + [p.path for p in g.plugins])
     assert any(f['title'] == 'Master loads after' for f in health.check(g3))
     for p in g3.plugins:
+        p.close()
+
+
+def test_health_finds_a_renumbered_master():
+    """A plugin whose master was rebuilt under it (its records renumbered, 6 Dec 2026): a placed thing whose base is now
+    a landscape texture, one whose base is gone, and a cell's ground painted with a static are each named; the same
+    plugin before the damage has none of them."""
+    import struct
+    import tempfile
+    import edits
+    import espwrite
+    import health
+    import home
+    import plugintree
+    import server
+    g = game()
+    server.GD, server.ED = g, edits.Edits()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    room = next(c['id'] for c in server.cells(None) if c['edid'] == 'WhiterunBreezehome')
+    things = [t for t in server.cell(room)['things'] if not t['key'].startswith('+') and t.get('type') == 'STAT'][:2]
+    server.edit({'changes': [{'key': t['key'], 'p': [t['p'][0] + 1] + t['p'][1:]} for t in things]})
+    tam = next(f for f, (_i, r) in g.forms.items() if r.tag == 'WRLD' and g.edid(f) == 'Tamriel')
+    c = next(c for c in server.world_cells(g.key(tam), [(4, -3)]) if c.get('land'))
+    h = list(c['land']['h'])
+    h[0] += 8
+    server.land_edit({'cells': [{'cell': c['cell'], 'land': {'h': h, 'c': c['land'].get('c'), 'q': c['land']['q'],
+                                                            'hide': c['land'].get('hide', 0)}}], 'moves': []})
+    espwrite.Writer(g, server.ED, 'Renumbered.esp', out).write()
+    path = os.path.join(out, 'Renumbered.esp')
+    titles = lambda gg: {f['title']: f for f in health.check(gg) if (f.get('plugin') or '').lower() == 'renumbered.esp'}
+    g1 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [path])
+    clean = titles(g1)
+    for t in ('Placed things with no base', 'Placed things pointing at the wrong kind',
+              "Ground painted with something that isn't a ground texture"):
+        assert t not in clean, clean.get(t)
+    for p in g1.plugins:
+        p.close()
+    # (the damage: base and texture numbers pointing elsewhere, as a renumbered master leaves them)
+    ltex = next(f for f, (_i, r) in g.forms.items() if r.tag == 'LTEX' and (f >> 24) == 0)
+    stat = next(f for f, (_i, r) in g.forms.items() if r.tag == 'STAT' and (f >> 24) == 0)
+    tree = plugintree.Plugin.read(path)
+    refs = [r for r, _h, _p in tree.records() if r.tag == 'REFR']
+    lands = [r for r, _h, _p in tree.records() if r.tag == 'LAND']
+    assert len(refs) >= 2 and lands, (len(refs), len(lands))
+
+    def repoint(rec, tags, value):
+        data = bytearray(rec.data())
+        pos = 0
+        while pos + 6 <= len(data):
+            t, size = bytes(data[pos:pos + 4]).decode('ascii', 'replace'), struct.unpack_from('<H', data, pos + 4)[0]
+            if t in tags:
+                struct.pack_into('<I', data, pos + 6, value)
+                if t == 'NAME' or t == 'BTXT':
+                    break
+            pos += 6 + size
+        rec.set_data(bytes(data), rec.flags)
+    repoint(refs[0], ('NAME',), ltex & 0xFFFFFF)            # (master 0, Skyrim.esm: a landscape texture)
+    repoint(refs[1], ('NAME',), 0x00FFFFF0)                  # (nothing there)
+    repoint(lands[0], ('BTXT',), stat & 0xFFFFFF)            # (the ground's texture: a static)
+    with open(path + '.tmp', 'wb') as f:
+        for ch in tree.chunks():
+            f.write(ch)
+    os.replace(path + '.tmp', path)
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [path])
+    found = titles(g2)
+    assert found.get('Placed things with no base', {}).get('count') == 1, sorted(found)
+    assert found['Placed things pointing at the wrong kind']['count'] == 1 and 'LTEX' in \
+        found['Placed things pointing at the wrong kind']['detail']
+    ground = found["Ground painted with something that isn't a ground texture"]
+    assert ground['count'] == 1 and 'STAT' in ground['detail'] and ground['level'] == 'fix'
+    for p in g2.plugins:
         p.close()
 
 

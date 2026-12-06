@@ -1455,7 +1455,9 @@ TOOLS = [
      'boardwalks over water no deeper than wade (deeper is gone round). points: [x, y] pairs, or keys of placed things '
      'or outdoor cells (two places: a road between them). follow (true): find a way over the ground between the points, '
      'round steep slopes, deep water and buildings; false: exactly along them. kind path: a painted dirt path with '
-     'stones along it instead. look: auto (as the game\'s roads near it), stone, snow, reach, rift. max_grade: rise '
+     'stones along it instead. look: auto (as the game\'s roads near it), stone, snow, reach, rift, or the start of a '
+     'road set of a plugin\'s own (BMD_RoadMud: its BMD_RoadMudStraight01, StraightLong01/02, Straight01End, Chunk*, '
+     'and BMD_WalkwayFull03). max_grade: rise '
      'over run (0.2). preview: true changes nothing and returns the plan. Works in the game\'s worlds and the plugin\'s '
      'own. One Undo. Then plan_picture to look, and generate_navmesh for the cells so people walk it.',
      {'points': {'type': 'array', 'items': {'anyOf': [{'type': 'array', 'items': N}, S]}}, 'world': S, 'kind': S,

@@ -1081,7 +1081,7 @@ def plan(body):
 
 def lay(body):
     """POST /api/road {world, points: [[x, y] | place key, ...], kind: road | path, look: auto | stone | snow | reach |
-    rift, follow (find a way over the ground between the points: true), max_grade (0.2), wade (160: water this deep is
+    rift | a road set's editor-ID start (BMD_RoadMud), kit {straight, long, end, walk, chunks: record keys}, follow (find a way over the ground between the points: true), max_grade (0.2), wade (160: water this deep is
     crossed on boardwalks), width (a path's, 320), clear (plants and trees under the road taken up: true), chunks (a
     path's stones: true), seed, preview}: the game's road pieces laid along the line and the ground bedded under them,
     one Undo. preview: true changes nothing and returns the plan."""

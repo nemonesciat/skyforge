@@ -149,6 +149,10 @@ def test_road_in_an_own_world_with_water():
         assert 'deep' in str(e), e
     round_ = roadserve.lay({'world': w, 'points': [[-6000, 2000], [6000, 2000]], 'preview': True})
     assert not round_['wet'] and min(p[1] for p in round_['line']) < -4000, round_['line']     # (round the south end)
+    # (a path given point by point keeps its line, a hairpin too: it has no pieces to turn)
+    pin = roadserve.lay({'world': w, 'points': [[-4000, -7000], [-1000, -7000], [-700, -6800], [-1000, -6600],
+                                                [-4000, -6600]], 'kind': 'path', 'follow': False, 'preview': True})
+    assert max(p[0] for p in pin['line']) > -1100, pin['line']
     path = roadserve.lay({'world': w, 'points': [[-6000, -6500], [6000, -6500]], 'kind': 'path', 'follow': False})
     assert path['pieces'] == 0 and path['chunks'] >= 5 and path['cells'] >= 1, path
     tex = roadserve.PATH_TEX['']
@@ -182,6 +186,26 @@ def test_road_with_a_plugins_own_road_set():
     k = roadserve.lay({'world': w, 'points': [[-6000, 2000], [6000, 2000]], 'follow': False, 'preview': True,
                        'kit': {'straight': made['RoadStraight01'], 'long': []}})
     assert {p['base'] for p in k['plan'] if p['kind'] == 'road'} == {made['RoadStraight01']}, k['plan']
+
+
+def test_road_ends_stand_on_their_own_straights():
+    """Each end piece lies on the straight it ends, turned out of the road and at that straight's height: the far one
+    too (it stood on the near end's piece, turned back, its height carried the road's whole length: ~2,900 off on a
+    13-cell road up a hill in Black Marsh, 6 Dec 2026)."""
+    import random
+    import roadserve as R
+    line, _L = R.resample([(0.0, 0.0), (20000.0, 0.0)])
+    prof = [(0.1 * x, 0.1 * x, 0.0, None) for x, _y in line]          # (a steady climb east, 2,000 over the road)
+    K = {'straight': 'S', 'long': [], 'end': 'E', 'walk': None, 'chunks': []}
+    out = R.lay_dry(line, prof, 0, len(line) - 1, K, random.Random(1), (True, True))
+    ends = [p for p in out if p['kind'] == 'end']
+    assert len(ends) == 2
+    near = min(ends, key=lambda p: p['p'][0])
+    far = max(ends, key=lambda p: p['p'][0])
+    assert near['h'][0] < -0.99 and far['h'][0] > 0.99, (near['h'], far['h'])     # (each turned out of the road)
+    for e in (near, far):
+        want = 0.1 * e['p'][0] + R.SUNK
+        assert abs(e['p'][2] - want) < 40, (e['p'], want)
 
 
 class _Province:

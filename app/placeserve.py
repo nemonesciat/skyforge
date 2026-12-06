@@ -484,7 +484,20 @@ def world_cells(world, xys, things=True):
     if world.startswith('+C'):
         return S.own_world_cells(world, xys, things)
     got = outside.cells(S.GD, S.GD.from_key(world), xys, S.cell_things if things else (lambda c: []))
+    wfid = None
     for c in got:
+        # (water given to a cell since Save: the Land card's rivers and lakes, Cell properties; drawn before Save)
+        ci = S.ED.cellinfo.get('@' + c['cell']) if c['cell'] else None
+        props = (ci or {}).get('props') or {}
+        if 'water' in props or 'has_water' in props:
+            now = cellprops.current(S.GD, S.ED, c['cell'])
+            if not now.get('has_water'):
+                c['water'] = None
+            elif now.get('water') is not None:
+                c['water'] = round(now['water'], 2)
+            else:
+                wfid = wfid or S.GD.from_key(world)
+                c['water'] = outside.world_water(S.GD, wfid)[1]
         e = S.ED.land.get('#' + c['cell']) if c['cell'] else None
         if e:
             # (an edit from before hidden quarters were kept: the cell's own)

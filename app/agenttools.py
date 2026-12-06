@@ -225,7 +225,7 @@ def _http(method, route, query=None, body=None, timeout=900):
 # (a route that has a tool of its own: the tool knows the arguments; run 5 went round /api/room and /api/furnish for 20
 # steps, 5 Dec 2026, with furnish_room right there)
 ROUTE_TOOLS = {'/api/furnish': 'furnish_room', '/api/house': 'build_house', '/api/house/plan': 'build_house',
-               '/api/dungeon': 'build_dungeon', '/api/dungeon/plan': 'build_dungeon', '/api/doors/pair': 'door_outside', '/api/exterior': 'build_outside', '/api/world/heightmap': 'new_world_from_heightmap',
+               '/api/dungeon': 'build_dungeon', '/api/dungeon/plan': 'build_dungeon', '/api/doors/pair': 'door_outside', '/api/exterior': 'build_outside', '/api/layout': 'copy_layout', '/api/world/heightmap': 'new_world_from_heightmap',
                '/api/navmesh/world': 'navmesh_world', '/api/navmesh/world/stop': 'navmesh_world',
                '/api/doors/link': 'link_doors', '/api/place': 'place_objects', '/api/edit': 'move_objects',
                '/api/newplace': 'new_interior', '/api/navmesh/generate': 'generate_navmesh', '/api/record/edit': 'edit_record',
@@ -1345,6 +1345,31 @@ def x_build_outside(agent, interior, place, x, y, facing=180, door=None, like=No
     return got
 
 
+def x_copy_layout(agent, x, y, world=None, place=None, from_place=None, from_world=None, from_x=None, from_y=None,
+                  r=None, turn=0, swap=None, swap_only=False, keep_types=None, skip=None, ground='copy', level=None,
+                  clear=True, preview=False, near=None, match_water=True):
+    """A game place's layout (a town, a temple, a fort) copied to x, y: pieces swapped for twins, the ground shaped as
+    the game's there, load doors locked. One Undo (layoutserve)."""
+    import layoutserve
+    srv = agent.srv
+    body = {'from': from_place, 'from_world': from_world, 'from_x': from_x, 'from_y': from_y, 'r': r, 'swap': swap,
+            'swap_only': swap_only, 'keep_types': keep_types, 'skip': skip}
+    body = {k: v for k, v in body.items() if v is not None}
+    if preview:
+        with srv._lock:
+            got = layoutserve._summary(layoutserve._plan(body))
+        return got
+    body.update(x=x, y=y, turn=turn, ground=ground, clear=clear, world=world, place=place, near=near,
+                match_water=match_water)
+    if level is not None:
+        body['level'] = level
+    got = layoutserve.copy(body)
+    got.pop('edits', None)
+    agent.shown = list(got.get('keys') or [])[:60]
+    got['keys'] = len(got.get('keys') or [])
+    return got
+
+
 def x_plan_picture(agent, place=None, x=None, y=None, radius=None, size=480, below=None):
     """A plan of a place from above as a picture (an agent that can see images looks at what it built; the file is
     kept for the user too)."""
@@ -1565,6 +1590,41 @@ def x_flatten_ground(agent, x, y, r, level=None, edge=0.4, world=None):
     return out
 
 
+def _slope(agent, fn, body, preview):
+    srv = agent.srv
+    with srv._lock:
+        body['world'] = _world_of(agent, body.get('world'))
+        got = fn({k: v for k, v in body.items() if v is not None})
+        if not preview:
+            srv.keep_recovery()
+    plan = got.pop('plan', None)
+    keys = got.pop('keys', None) or []
+    got.pop('edits', None)
+    got.pop('changed_cells', None)
+    if preview:
+        got['rock'] = (plan or [])[:20]
+    else:
+        agent.shown = keys[:60]
+        got['rock_placed'] = len(keys)
+    return got
+
+
+def x_shape_path(agent, points, world=None, width=None, grade=None, from_z=None, to_z=None, walls=True, wall=None,
+                 preview=False):
+    """The ground cut and banked into a bench along a line (slopeserve.shape): one Undo."""
+    import slopeserve
+    return _slope(agent, slopeserve.shape, {'world': world, 'points': points, 'width': width, 'grade': grade,
+                                            'from_z': from_z, 'to_z': to_z, 'walls': walls, 'wall': wall,
+                                            'preview': bool(preview)}, preview)
+
+
+def x_ramp_ground(agent, start, end, world=None, width=None, walls=False, preview=False):
+    """The Ground card's Ramp: an even slope between two points (slopeserve.ramp): one Undo."""
+    import slopeserve
+    return _slope(agent, slopeserve.ramp, {'world': world, 'from': start, 'to': end, 'width': width, 'walls': walls,
+                                           'preview': bool(preview)}, preview)
+
+
 def x_place_map_marker(agent, name, x, y, z=None, type=None, visible=False, travel=False, world=None):
     """A map marker outside (worldmapserve.map_marker): on the ground at x, y unless z is given."""
     srv = agent.srv
@@ -1587,14 +1647,15 @@ def x_place_map_marker(agent, name, x, y, z=None, type=None, visible=False, trav
 
 
 def x_lay_road(agent, points, world=None, kind='road', look='auto', follow=True, max_grade=None, wade=None, width=None,
-               clear=True, preview=False):
+               clear=True, preview=False, switchbacks=True, turn_radius=None, walls=None, wall=None):
     """The game's road pieces along a line, bedded in the ground (roadserve.lay): one Undo."""
     import roadserve
     srv = agent.srv
     with srv._lock:
         world = _world_of(agent, world)
         body = {'world': world, 'points': points, 'kind': kind, 'look': look, 'follow': follow, 'clear': clear,
-                'preview': bool(preview), 'max_grade': max_grade, 'wade': wade, 'width': width}
+                'preview': bool(preview), 'max_grade': max_grade, 'wade': wade, 'width': width,
+                'switchbacks': switchbacks, 'turn_radius': turn_radius, 'walls': walls, 'wall': wall}
         got = roadserve.lay({k: v for k, v in body.items() if v is not None})
         if not preview:
             srv.keep_recovery()
@@ -1794,6 +1855,20 @@ TOOLS = [
      'built and how wide it is.',
      {'interior': S, 'place': S, 'x': N, 'y': N, 'facing': N, 'door': S, 'like': S, 'flatten': B, 'clear': B},
      ['interior', 'place', 'x', 'y']),
+    ('copy_layout', 'Copy a game place\'s layout', WRITE,
+     'A whole game place laid out again in your world, the way Bethesda placed it: a town, a temple, a fort (from_place: '
+     'a location\'s editor ID such as MorthalLocation, RagnvaldLocation; or from_x, from_y, r in from_world, default '
+     'Tamriel). Its placed pieces go with their middle at x, y (world: the world to build in, or place: an outdoor cell), '
+     'turned `turn` degrees clockwise; swap {game model path or editor ID: your record (editor ID or key)} puts your '
+     'own twin of a piece in its place (a repainted kit); swap_only leaves out pieces without a twin (keep_types: kinds '
+     'kept anyway, e.g. ["CONT", "FURN", "LIGH"]). ground: copy (the ground made the shape the game\'s is there, the '
+     'middle at `level`, default the ground there or just above the water), flatten, or keep. Trees, rocks and plants '
+     'inside are taken away (clear). People, markers, snow and landscape are left out; load doors come locked '
+     '(Requires key) until you build what\'s behind them. near: look this far round x, y for the spot where it stands '
+     'on the most dry, even ground (a town by a lake). preview: what would come, nothing changed. One Undo.',
+     {'x': N, 'y': N, 'world': S, 'place': S, 'from_place': S, 'from_world': S, 'from_x': N, 'from_y': N, 'r': N,
+      'turn': N, 'swap': O, 'swap_only': B, 'keep_types': {'type': 'array', 'items': S}, 'skip': {'type': 'array', 'items': S},
+      'ground': S, 'level': N, 'clear': B, 'preview': B, 'near': N, 'match_water': B}, ['x', 'y']),
     ('plan_picture', 'Picture from above', READ,
      'A plan of a place seen from above as a picture (north up): outside the ground shaded by height with water blue; '
      'things as their outlines by kind (buildings, trees, rocks, roads, furniture, containers, doors with a tick the way '
@@ -1886,10 +1961,31 @@ TOOLS = [
      'stones along it instead. look: auto (as the game\'s roads near it), stone, snow, reach, rift, or the start of a '
      'road set of a plugin\'s own (BMD_RoadMud: its BMD_RoadMudStraight01, StraightLong01/02, Straight01End, Chunk*, '
      'and BMD_WalkwayFull03). max_grade: rise '
-     'over run (0.2). preview: true changes nothing and returns the plan. Works in the game\'s worlds and the plugin\'s '
+     'over run (0.2). A way steeper than max_grade even when gone round zigzags up in switchbacks (switchbacks: true): '
+     'legs at the grade joined by level landings turn_radius round (640), cut into the slope, the game\'s cliff rocks '
+     'on faces steeper than ~35 degrees (walls: true for them along the whole road, false for none; wall: a rock '
+     'piece). preview: true changes nothing and returns the plan. Works in the game\'s worlds and the plugin\'s '
      'own. One Undo. Then plan_picture to look, and generate_navmesh for the cells so people walk it.',
      {'points': {'type': 'array', 'items': {'anyOf': [{'type': 'array', 'items': N}, S]}}, 'world': S, 'kind': S,
-      'look': S, 'follow': B, 'max_grade': N, 'wade': N, 'width': N, 'clear': B, 'preview': B}, ['points']),
+      'look': S, 'follow': B, 'max_grade': N, 'wade': N, 'width': N, 'clear': B, 'preview': B, 'switchbacks': B,
+      'turn_radius': N, 'walls': B, 'wall': S}, ['points']),
+    ('shape_path', 'Shape a sloped path', WRITE,
+     'Cut and bank the ground outside into a bench along a line of points: level across, at an even grade from the '
+     'first point\'s height to the last\'s (or at grade, rise over run from the first point: + up, - down; or from_z / '
+     'to_z), cut into the uphill side, banked up on the downhill side, the rims eased back into the ground. Where a '
+     'face comes out steeper than the game leaves bare ground (~35 degrees) and 160 or more high, the game\'s cliff '
+     'rocks go on it as on its road banks (the RockCliff pieces placed nearby, else RockCliff03 / 06; wall: a rock '
+     'piece\'s key or editor ID; walls: false for none). Things on moved ground move with it; road pieces on it are '
+     'warned about. width: 972 (a road piece\'s). For a road up a mountainside: shape_path, then lay_road along it '
+     'with follow: false. preview: true changes nothing. One Undo.',
+     {'points': {'type': 'array', 'items': {'type': 'array', 'items': N}}, 'world': S, 'width': N, 'grade': N,
+      'from_z': N, 'to_z': N, 'walls': B, 'wall': S, 'preview': B}, ['points']),
+    ('ramp_ground', 'Make a ramp', WRITE,
+     'The Ground card\'s Ramp: an even slope between start and end ([x, y], or [x, y, z] to set its height there; '
+     'else the ground\'s), width wide (512), eased into the ground either side. Things on moved ground move with it. '
+     'walls: true puts the game\'s cliff rocks on faces steeper than ~35 degrees. preview: true changes nothing. One Undo.',
+     {'start': {'type': 'array', 'items': N}, 'end': {'type': 'array', 'items': N}, 'world': S, 'width': N,
+      'walls': B, 'preview': B}, ['start', 'end']),
     ('check_plugin', 'Check the plugin', READ,
      'Skyforge\'s checks over the plugin and the load order (missing masters, ITMs, deleted references, light plugin '
      'limits, Check my mod\'s warnings). Run it before asking the user to save.', {}, []),
@@ -1905,6 +2001,6 @@ TOOLS = [
 NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'make_model', 'import_texture', 'game_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
-          'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',
-          'place_map_marker', 'lay_road', 'dress_world', 'navmesh_world'}
+          'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'copy_layout', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',
+          'place_map_marker', 'lay_road', 'dress_world', 'navmesh_world', 'shape_path', 'ramp_ground'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

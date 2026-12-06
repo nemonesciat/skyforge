@@ -641,20 +641,10 @@ def merge(parts):
 
 
 def cache_name(gd, skip_plugin=None):
-    """A name for the load order's survey: the plugins with their sizes and times (one changed: learn again)."""
-    import hashlib
-    h = hashlib.sha1()
-    for p in gd.plugins:
-        name = os.path.basename(p.path)
-        if skip_plugin and name.lower() == skip_plugin.lower():
-            continue
-        try:
-            st = os.stat(p.path)
-            h.update(('%s|%d|%d;' % (name.lower(), st.st_size, int(st.st_mtime))).encode('utf-8'))
-        except OSError:
-            h.update(name.lower().encode('utf-8'))
-    h.update(b'v%d' % VERSION)
-    return 'survey-%s.json' % h.hexdigest()[:16]
+    """A name for what was learnt: the plugins it can come from (gamedata.learnt_from) with their sizes and
+    times; one of those changed: learn again. Other plugins (a mod's data master) don't count."""
+    import gamedata
+    return gamedata.learn_cache_name(gd, 'survey', VERSION, skip_plugin)
 
 
 def cached(gd, folder, skip_plugin=None):

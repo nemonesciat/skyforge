@@ -156,10 +156,22 @@ def _helpers():
     return S._obnd, shape, _have, type_of, edid_of, plan_of
 
 
-def _rect(at, size):
+def _rect(at, size, streets=None):
+    if streets:
+        # (drawn streets: the cells they cross and one more round them, for the buildings standing back from them)
+        xs = [p[0] for line in streets for p in line]
+        ys = [p[1] for line in streets for p in line]
+        x0, y0, x1, y1 = int(min(xs) // 4096) - 1, int(min(ys) // 4096) - 1, int(max(xs) // 4096) + 1, int(max(ys) // 4096) + 1
+        if x1 - x0 >= MAX_CELLS or y1 - y0 >= MAX_CELLS:
+            raise ValueError('That street is too long for one town: keep it within %d cells (about %d metres).'
+                             % (MAX_CELLS - 2, (MAX_CELLS - 2) * 4096 * 0.0142875))
+        return x0, y0, x1, y1
     r = RADIUS.get(size, 2)
     cx, cy = int(at[0] // 4096), int(at[1] // 4096)
     return cx - r, cy - r, cx + r, cy + r
+
+
+MAX_CELLS = 12      # (a drawn town's area at most this many cells across, the land card's limit)
 
 
 def _obstacles(area):
@@ -190,6 +202,18 @@ def _opts(body):
     opts = {k: body[k] for k in ('kit', 'size', 'density', 'clutter', 'fences', 'look', 'inn', 'smith', 'roads', 'seed')
             if k in body}
     opts['kit'] = kit
+    streets = body.get('streets')
+    if streets:
+        streets = [[[float(p[0]), float(p[1])] for p in line] for line in streets if line and len(line) >= 2]
+        if not streets:
+            raise ValueError('Draw the street with at least two points.')
+        opts['streets'] = streets
+        first = town.Road([tuple(p) for p in streets[0]], 1.0)
+        body = dict(body, at=list(first.at(first.length / 2)[:2]))
+    if body.get('sides') in ('both', 'left', 'right'):
+        opts['sides'] = body['sides']
+    if isinstance(body.get('edits'), dict):
+        opts['edits'] = {k: body['edits'][k] for k in ('drop', 'side', 'other') if k in body['edits']}
     opts['at'] = [float(body['at'][0]), float(body['at'][1])]
     opts['seed'] = int(opts.get('seed', 0))
     if opts.get('look') in (None, 'auto'):
@@ -200,7 +224,7 @@ def _opts(body):
 def _work(learnt_, world, opts):
     with S._lock:
         stamp = landserve._stamp()
-        area = landserve._area(world, _rect(opts['at'], opts.get('size', 'village')), None)
+        area = landserve._area(world, _rect(opts['at'], opts.get('size', 'village'), opts.get('streets')), None)
         area['obstacles'] = _obstacles(area)
     if not area['cells']:
         raise ValueError("There's no ground here to build on.")
@@ -213,7 +237,7 @@ def plan(body):
     things' positions and what they are, the report."""
     learnt_, world, opts = _opts(body)
     _stamp, area, got = _work(learnt_, world, opts)
-    return {'buildings': [{k: b[k] for k in ('role', 'box', 'door', 'front', 'edid', 'p')} for b in got['buildings']],
+    return {'buildings': [{k: b[k] for k in ('role', 'box', 'door', 'front', 'edid', 'p', 'n', 'side', 'road')} for b in got['buildings']],
             'roads': got['roads'], 'items': [{'p': it['p'][:2], 'what': it['what']} for it in got['items']],
             'report': got['report'], 'opts': opts,
             'rect': [area['x0'], area['y0'], area['x1'], area['y1']]}
@@ -311,7 +335,7 @@ def make(body):
     inside = body.get('inside', 'furnished')
     with S._lock:
         if landserve._stamp() != stamp:             # (something changed while it was worked out: again, as it is now)
-            area = landserve._area(world, _rect(opts['at'], opts.get('size', 'village')), None)
+            area = landserve._area(world, _rect(opts['at'], opts.get('size', 'village'), opts.get('streets')), None)
             area['obstacles'] = _obstacles(area)
             got = town.plan(learnt_, area, opts, *_helpers())
         n0 = len(ED.undo)

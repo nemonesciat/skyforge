@@ -1,0 +1,12 @@
+[b]Skyforge 1.0.5[/b]
+
+[b]Fixed[/b]
+[list]
+[*]Shadows (View > Show > Shadows, key 5) no longer flicker between shadow and light, and no longer shimmer as the camera moves.
+[*]Opening a plugin's saved changes no longer shows an error when a dialogue topic's branch is in a plugin that isn't loaded: it says so instead.
+[/list]
+
+[b]New[/b]
+[list]
+[*]Coding agents: copy a game place's layout (a town, temple or fort) to a new spot, the ground shaped to match.
+[/list]

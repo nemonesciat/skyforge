@@ -127,7 +127,7 @@ function skyApply(){
     const fog = W.scene.fog || (typeof VT !== 'undefined' && VT._fog);
     if (fog && fc){
       fog.color.copy(fc);
-      const f = w.fog, near0 = CELL * 3, far0 = CELL * (LAND_R + 1);
+      const f = w.fog, near0 = outFogNear(), far0 = outReach();     // (far land: outside.js)
       if (f){
         const fn = f.day[0] + (f.night[0] - f.day[0]) * night, ff = f.day[1] + (f.night[1] - f.day[1]) * night;
         fog.far = ff > 100 ? Math.min(far0, ff) : far0;
@@ -138,7 +138,7 @@ function skyApply(){
     for (const m of W.glowMats || []) m.emissiveIntensity = 0.35 + 0.5 * night;
   } else if (out){
     const fog = W.scene.fog || (typeof VT !== 'undefined' && VT._fog);
-    if (fog){ fog.color.set(SKY_OUT_BG); fog.near = CELL * 3; fog.far = CELL * (LAND_R + 1); }
+    if (fog){ fog.color.set(SKY_OUT_BG); fog.near = outFogNear(); fog.far = outReach(); }
     W.scene.background = new T.Color(SKY_OUT_BG);
     for (const m of W.glowMats || []) m.emissiveIntensity = W.glowLevel || 0.35;
   }

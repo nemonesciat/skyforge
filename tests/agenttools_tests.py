@@ -284,6 +284,133 @@ def test_agent_builds_the_outside_with_its_door():
     assert err and 'like' in text, text
 
 
+def test_agent_copies_a_game_place_layout():
+    """copy_layout (towns session, 6 Dec 2026, Black Marsh's villages: the game's own places are the best plans for a
+    repainted kit): a game location's pieces laid down elsewhere turned as asked, a twin swapped in for a piece by its
+    model, the ground made the shape the game's is there, load doors locked, roads never cleared, one Undo."""
+    import math
+    import layoutserve
+    server, g, out, call, sid = _agent_setup()
+    ED = server.ED
+    err, seen = call('copy_layout', x=0, y=0, from_place='RagnvaldLocation', preview=True)
+    assert not err and seen['pieces'] >= 40 and seen['from'] == 'RagnvaldLocation', seen
+    plan = layoutserve._plan({'from': 'RagnvaldLocation'})
+    mid = plan['middle']
+    one = max([p for p in plan['pieces'] if p['type'] == 'STAT'], key=lambda p: math.hypot(p['ref']['pos'][0] - mid[0], p['ref']['pos'][1] - mid[1]))
+    twin = g.key(next(f for f, (_i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f) == 'RockCliff07'))
+    x, y = 22000.0, -60000.0          # (open ground south of Riverwood)
+    steps = len(ED.undo)
+    err, got = call('copy_layout', x=x, y=y, world='Tamriel', from_place='RagnvaldLocation', turn=90,
+                    swap={one['model']: 'RockCliff07'})
+    assert not err, got
+    assert len(ED.undo) == steps + 1, [u[0] for u in ED.undo[-3:]]
+    assert got['keys'] == seen['pieces'] and got['ground_cells'] > 0, got
+    mine = {k: ED.new[k] for k in list(ED.new)[-got['keys']:]}
+    assert sum(1 for st in mine.values() if st['base'] == twin) >= 1
+    # (turned 90 clockwise: a piece east of the middle now stands south of the new middle)
+    ox, oy = one['ref']['pos'][0] - mid[0], one['ref']['pos'][1] - mid[1]
+    want = (x + oy, y - ox)
+    assert any(math.hypot(st['p'][0] - want[0], st['p'][1] - want[1]) < 1 for st in mine.values()), want
+    # (heights as the game's over its ground: a piece's height over the middle kept)
+    dz = got['level'] - layoutserve._Ground(g.key(plan['world'])).at(*mid)
+    assert any(abs(st['p'][2] - (one['ref']['pos'][2] + dz)) < 1 for st in mine.values())
+    # (the new ground has the game's shape: its height at a piece equals the game's there, moved by dz)
+    here = layoutserve._Ground(g.key(next(f for f, (_i, r) in g.forms.items() if r.tag == 'WRLD' and
+                                         g.edid(f) == 'Tamriel')))
+    gp = layoutserve._Ground(g.key(plan['world'])).at(one['ref']['pos'][0], one['ref']['pos'][1])
+    assert abs(here.at(*want) - (gp + dz)) < 60, (here.at(*want), gp + dz)   # (steep steps eased: _ease_steps)
+    assert all(mine[k].get('props', {}).get('lock', {}).get('level') == 255 for k in got.get('doors') or [])
+    # (only under and round the pieces: ground beyond the fade from every piece, round the town, is untouched)
+    dist = layoutserve._distance_to([(p, st['p'][0], st['p'][1], st['p'][2], st['p'][3:6]) for p, st in
+                                     zip(plan['pieces'], [mine[k] for k in list(mine)])], 300.0, 99999.0)
+    free = None
+    for i in range(-80, 81, 4):
+        for j in range(-80, 81, 4):
+            px, py = x + i * 100, y + j * 100
+            if dist(px, py) > layoutserve.FADE_MAX + 100 and math.hypot(i * 100, j * 100) < got['radius'] + 3000:
+                free = (px, py)
+                break
+        if free:
+            break
+    assert free, 'no open ground inside the copy to check'
+    tam_key = g.key(next(f for f, (_i, r) in g.forms.items() if r.tag == 'WRLD' and g.edid(f) == 'Tamriel'))
+    with_copy = layoutserve._Ground(tam_key).at(*free)
+    err, back = call('undo_last_change')
+    assert abs(layoutserve._Ground(tam_key).at(*free) - with_copy) < 0.01, (free, with_copy)
+    assert not err and not any(k in ED.new for k in mine)
+    err, text = call('copy_layout', x=0, y=0, from_place='NoSuchPlaceAnywhere', preview=True)
+    assert err and 'location' in text, text
+    # (near: asked for a spot in a lake, the town goes to the dry shore close by rather than raising the lake bed)
+
+    class Lake:
+        def at(self, px, py):
+            return -500.0 if px > 1000 else 80.0 + 0.001 * px
+
+        def water(self, px, py):
+            return 0.0
+    # (Morthal: every load door comes with its building (a house across a cell border sits in a cell of its own
+    # location; it came as a lone door in Black Marsh), and the houses round the town's own cells come too)
+    import exteriorserve
+    mo = layoutserve._plan({'from': 'MorthalLocation'})
+    built = [p for p in mo['pieces'] if p['type'] in ('STAT', 'SCOL') and p['model'].startswith('architecture')]
+    doors = [p for p in mo['pieces'] if p['door']]
+    assert doors
+    for d in doors:
+        assert any(exteriorserve._dist_to_box(exteriorserve._obnd(b['ref']['base']), b['ref']['pos'], b['ref']['scale'] or 1.0,
+                                              b['ref']['rot'][2], d['ref']['pos'][0], d['ref']['pos'][1])
+                   <= layoutserve.DOOR_NEAR for b in built), d['ref']['pos']
+    # (a snowy building with no twin comes as its plain self, same model: Morthal's smithy had left its steps alone)
+    assert any('smith01' in p['model'] and 'snow' not in (g.edid(g.from_key(p['base'])) or '').lower()
+               for p in mo['pieces']), [p['model'] for p in mo['pieces'] if 'smith' in p['model']]
+    # (ground lifted out of the water takes the dry land's texture, not its lake bed: Thorn's read as ice patches)
+    import landgen
+    old = [-100.0 if kk < 16 else 200.0 for rr in range(33) for kk in range(33)]
+    lifted = [{'land': {'h': [50.0 if kk < 16 else 200.0 for rr in range(33) for kk in range(33)],
+                        'q': [{'base': 'x', 'bkey': 'Skyrim.esm:0A0001', 'layers': [
+                            {'key': 'Skyrim.esm:0A0002', 'tex': 'y', 'a': [1.0 if (i % 17) + 16 * (q % 2) >= 16 else 0.0
+                                                                          for i in range(289)]}]} for q in range(4)]}}]
+    assert layoutserve._repaint_raised(lifted, [(old, 0.0)]) > 0
+    fr = landgen.quarter_fractions(lifted[0]['land']['q'][0])
+    assert fr.get('Skyrim.esm:0A0002', [0] * 289)[0] > 0.9, fr     # (a lifted point: the dry ground's texture now)
+    # (a place by water lays its water on the world's: Dawnstar copied onto itself with a height asked far off still puts
+    # its ship where the game has it; a level by the land alone had sunk it under Black Marsh's water)
+    da = layoutserve._plan({'from': 'DawnstarLocation'})
+    ship = next(p for p in da['pieces'] if 'ship' in (g.edid(p['ref']['base']) or '').lower())
+    n_before = len(ED.undo)
+    err, got2 = call('copy_layout', x=da['middle'][0], y=da['middle'][1], world='Tamriel', from_place='DawnstarLocation',
+                     level=5000, clear=False, ground='keep')
+    assert not err, got2
+    st = next(ED.new[k] for k in list(ED.new)[-got2['keys']:] if ED.new[k]['base'] == g.key(ship['ref']['base']))
+    assert abs(st['p'][2] - ship['ref']['pos'][2]) < 1, (st['p'][2], ship['ref']['pos'][2])
+    call('undo_last_change')
+    assert len(ED.undo) == n_before
+    # (Dawnstar copied far inland: its boats stay out, its street pieces lie on the ground as it now is)
+    err, got3 = call('copy_layout', x=22000, y=-60000, world='Tamriel', from_place='DawnstarLocation', match_water=False)
+    assert not err, got3
+    assert got3['dropped'].get('boat far from water', 0) >= 1, got3['dropped']
+    new3 = [ED.new[k] for k in list(ED.new)[-got3['keys']:]]
+    assert not any('ship' in (g.edid(g.from_key(st['base'])) or '').lower() for st in new3 if ':' in st['base'])
+    tam3 = layoutserve._Ground(g.key(next(f for f, (_i, r) in g.forms.items() if r.tag == 'WRLD' and g.edid(f) == 'Tamriel')))
+    chunks = [st for st in new3 if 'roadchunk' in (g.edid(g.from_key(st['base'])) or '').lower()]
+    for st in chunks:
+        assert abs(st['p'][2] - tam3.at(st['p'][0], st['p'][1])) < 120, st['p']
+    call('undo_last_change')
+    assert len(ED.undo) == n_before
+    # (no step over what the game's ground keeps: a 3,000 cliff across two changed cells is eased, they still meet)
+    cliff = [{'land': {'h': [3000.0 if kk >= 20 else 0.0 for rr in range(33) for kk in range(33)]}},
+             {'land': {'h': [3000.0] * (33 * 33)}}]
+    layoutserve._ease_steps(cliff, [(0, 0), (1, 0)], Lake())
+    h0, h1 = cliff[0]['land']['h'], cliff[1]['land']['h']
+    for h in (h0, h1):
+        for rr in range(33):
+            for kk in range(32):
+                assert abs(h[rr * 33 + kk + 1] - h[rr * 33 + kk]) <= layoutserve.STEP_MAX + 1, (rr, kk)
+    assert all(abs(h0[rr * 33 + 32] - h1[rr * 33]) < 1e-6 for rr in range(33))
+    offs = [(dx, dy) for dx in (-800, 0, 800) for dy in (-800, 0, 800)]
+    bx, by = layoutserve._driest(Lake(), offs, 2500.0, 0.0, 4000.0, 24)
+    assert bx + 800 <= 1000 and bx > -1500, (bx, by)
+
+
 def test_agent_sees_a_plan_and_checks_what_floats():
     """plan_picture (agents couldn't see what they built: a barrow's way in faced a hill until the owner's screenshot,
     4 Dec 2026): a PNG comes back as an image beside its description, the plugin's things counted; check_placed finds a
@@ -566,6 +693,18 @@ def test_agent_lays_a_road():
     import json
     told = json.loads(res['content'][0]['text'])
     os.remove(told['file'])
+
+
+def test_agent_shapes_a_bench_and_a_ramp():
+    """shape_path and ramp_ground: previews change nothing; done, each is one Undo marked as the agent's; a grade
+    past 0.6 is refused in words."""
+    server, g, out, call, sid = _agent_setup()
+    err, pre = call('shape_path', points=[[2000, -49000], [5000, -48500]], world='Tamriel', grade=0.05, preview=True)
+    assert not err and pre['preview'] and not server.ED.undo and abs(pre['grade'] - 0.05) < 1e-6, pre
+    err, got = call('ramp_ground', start=[2000, -49000], end=[3500, -49000], world='Tamriel', width=384)
+    assert not err and got['cells'] >= 1 and len(server.ED.undo) == 1 and 'tester' in server.ED.undo[0][0], got
+    err, bad = call('shape_path', points=[[2000, -49000], [2500, -49000]], world='Tamriel', grade=0.9, preview=True)
+    assert err and 'grade' in bad, bad
 
 
 def test_agent_retexture_with_a_glow_and_the_games_own_picture():

@@ -302,3 +302,136 @@ def test_height_map_world_lod_painted():
     finally:
         relief._TEX.pop('lodpaint', None)
         kept.back()
+
+
+def test_own_world_drawn_billboards_and_made_object_lod():
+    """A saved world of one's own with trees the game has no billboard for (a Reach tree), one it has (an aspen), a
+    bush (too small: none), a big cliff with no far-off model and a small rock: Generate LOD draws the Reach tree's
+    billboard from its model into the world's own atlas under Tamriel's (kept whole, its .lst entries moved to suit),
+    its .btt names the drawn type; the cliff gets far-off models made from its own mesh (a few triangles, laid back
+    byte for byte), the small rock none."""
+    import edits
+    import espwrite
+    import gamedata
+    import home
+    import lodserve
+    import nifwrite
+    import objlod
+    import server
+    import treebill
+    import treelod
+    g = _game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    data = os.path.join(out, 'Data')
+    os.makedirs(data)
+    kept = _Kept((server, 'GD'), (server, 'ED'), (server, 'ACTIVE'), (server, 'NEW_NAME'), (server, 'LOADOUT'),
+                 (server, 'plugin_path'), (server, 'RECOVERY'), (home, 'HOME'), (home, 'BACKUPS'), (lodserve, '_slots'))
+    try:
+        home.HOME, home.BACKUPS = out, os.path.join(out, 'backups')
+        server.RECOVERY = os.path.join(out, 'recovery.json')
+        server.GD, server.ED, server.ACTIVE, server.NEW_NAME, server.LOADOUT = g, edits.Edits(), None, 'OwnTrees.esp', None
+        server.plugin_path = lambda name, lo='current': os.path.join(data, name) if os.path.isfile(os.path.join(data, name)) else None
+        wk = server.new_world({'name': 'Own Trees Land', 'size': 8, 'height': 0, 'water': -500})['key']
+        edid = server.ED.places[wk]['edid']
+        by = lambda e: next(f for f in g.forms if g.edid(f) == e)
+        types = treelod.game_index(g, 'Tamriel')[0]
+        reach, aspen, bush = by('TreeReachTree01'), by('TreeAspen01'), by('TreeReachBush01')
+        assert reach not in types and aspen in types
+        models = objlod.lod_models(g)
+        cliff, small = by('RockCliff07PineForest03'), by('RockS01Wet')
+        assert cliff not in models and small not in models
+        server.place({'cell': wk + '|0,0', 'items': [{'base': g.key(b), 'p': [x, 1000, 0, 0, 0, 0]} for b, x in
+                                                     ((reach, 500), (aspen, 1500), (bush, 2500), (cliff, 3000), (small, 3500))]})
+        espwrite.Writer(g, server.ED, 'OwnTrees.esp', data).write()
+        g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(data, 'OwnTrees.esp')])
+        try:
+            w2 = next(w for w in g2.worlds() if g2.edid(w) == edid)
+            server.GD, server.ED, server.ACTIVE, server.NEW_NAME = g2, edits.Edits(), 'OwnTrees.esp', None
+            lodserve._slots = lambda srv: {'owntrees.esp': ('full', 3)}
+            s = lodserve.run(server, {'world': g2.key(w2), 'check': True})
+            assert s['trees'] == 2 and s['objects'] == 1, s
+            assert any('drawn from their own model' in n for n in s['notes']) and any('bush' in n for n in s['notes'])
+            got = lodserve.run(server, {'world': g2.key(w2)})
+            assert got['tree_info'] == {'drawn': 1, 'failed': []}, got
+            rd = lambda rel: open(os.path.join(data, rel), 'rb').read()
+            tam = treelod.read_lst(bytes(g.read_file(treelod.lst_path('Tamriel'))))
+            lst = treelod.read_lst(rd(treelod.lst_path(edid)))
+            assert len(lst) == len(tam) + 1
+            at = rd(lodserve.tree_atlas_path(edid))
+            H, W = struct.unpack_from('<2I', at, 12)
+            assert (W, H) == (1024, 2048), (W, H)
+            # (Tamriel's own pictures where they were, their v halved; the Reach tree's below them)
+            assert lst[0][3:5] == (tam[0][3], tam[0][4] / 2) and lst[-1][4] >= 0.5 and lst[-1][0] == len(tam)
+            i, w, h = lst[-1][:3]
+            top = struct.unpack_from('<6h', dict(_fields(g.plugins[g.forms[reach][0]], g.forms[reach][1]))['OBND'])[5]
+            assert abs(h - top) < 0.15 * top and w > 100, (w, h, top)
+            levels = __import__('dds')._levels_plain(at)
+            pw, ph, px = levels[0]
+            u0, v0, u1, v1 = lst[-1][3:7]
+            shown = sum(1 for y in range(int(v0 * ph), int(v1 * ph)) for x in range(int(u0 * pw), int(u1 * pw))
+                        if px[(y * pw + x) * 4 + 3] >= treebill.CUT)
+            assert shown > 0.1 * (u1 - u0) * pw * (v1 - v0) * ph, shown
+            groups = treelod.read_btt(rd(treelod.btt_path(edid, 0, 0)))
+            assert sorted(ti for ti, _t in groups) == sorted([types[aspen], len(tam)]), groups
+            # the cliff's far-off models, made: a handful of triangles, the small rock none
+            for lv, tile in ((4, (0, 0)), (8, (-4, -4))):
+                b = rd(objlod.bto_path(edid, lv, *tile))
+                assert nifwrite.write(nifwrite.read(b)) == b
+                shapes = [x for x in nifwrite.read(b).blocks if x.type == 'BSSubIndexTriShape']
+                n = sum(x.f['ntris'] for x in shapes)
+                assert 4 <= n <= 1500, (lv, n)
+        finally:
+            for x in g2.plugins:
+                x.close()
+    finally:
+        kept.back()
+
+
+def test_auto_parts_coarser_by_level():
+    """A far-off model made from a cliff's own mesh: fewer triangles at each farther level, every point within the
+    model's bounds, its textures the model's (and their normal map)."""
+    import objlod
+    g = _game()
+    data = bytes(g.read_file('meshes\\landscape\\rocks\\rockcliff07.nif'))
+    n = {}
+    for lv in (4, 8, 16):
+        ps = objlod.auto_parts(data, lv)
+        assert ps and all(pt['n'] == len(pt['vdata']) // 28 and max(pt['tris']) < pt['n'] for pt in ps)
+        n[lv] = sum(len(pt['tris']) // 3 for pt in ps)
+        assert all(pt['textures'][0].lower().startswith('textures\\') and pt['textures'][1].endswith('_n.dds') for pt in ps)
+    assert n[4] > n[8] > n[16] > 0 and n[4] < 2000, n
+
+
+def test_tree_slots_from_mo2_profiles():
+    """Skyforge reading Data (or extra folders) while the plugin is on only in an MO2 profile: its distant trees are
+    numbered as that profile loads it (official files and the profile's others first); two profiles that number it
+    differently leave it unnumbered (off), as before."""
+    import loadorder
+    import lodserve
+    import mo2
+
+    def row(name, master=False, light=False, on=True):
+        return {'name': name, 'on': on, 'master': master, 'light': light}
+    profiles = {'A': [row('Skyrim.esm', True), row('cc1.esm', True), row('cc2.esl', True, True), row('Data.esm', True, True),
+                      row('Mine.esp')],
+                'B': [row('Skyrim.esm', True), row('Mine.esp', on=False)],
+                'C': [row('Skyrim.esm', True), row('cc1.esm', True), row('Other.esp'), row('Mine.esp')]}
+    kept = _Kept((mo2, 'choices'), (mo2, 'open_loadout'), (loadorder, 'read'))
+
+    class Srv:
+        LOADOUT = None
+        ACTIVE = 'Mine.esp'
+
+        class GD:
+            data_dir = 'unused'
+    try:
+        use = ['A', 'B']
+        mo2.choices = lambda: [{'folder': 'x', 'profile': p, 'title': 'MO2 › ' + p} for p in use]
+        mo2.open_loadout = lambda folder, profile: profile
+        loadorder.read = lambda data_dir=None, active=None, lo=None: {'plugins': profiles[lo] if lo else [row('Skyrim.esm', True)]}
+        got = lodserve._slots(Srv)
+        assert got['mine.esp'] == ('full', 2) and got['data.esm'] == ('light', 1) and got[''] == 'MO2 › A', got
+        use = ['A', 'C']                    # (slot 2 in A, 3 in C: the game's numbering isn't known)
+        assert 'mine.esp' not in lodserve._slots(Srv)
+    finally:
+        kept.back()

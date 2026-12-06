@@ -217,7 +217,7 @@ def _ring_mean(G, pts):
     return sum(vals) / len(vals)
 
 
-def apply_shape(G, s, keep, water, rng, road_mask, wet_mask, region):
+def apply_shape(G, s, keep, water, rng, road_mask, wet_mask, region, cell_water=None):
     """One drawn shape onto the grid. keep[n]: how much point n may change (0 on the rectangle's edge). Returns what
     it came out at: {kind, asked, made}."""
     kind = s['kind']
@@ -296,8 +296,6 @@ def apply_shape(G, s, keep, water, rng, road_mask, wet_mask, region):
         made = sum(centre) / len(centre) if centre else 0.0
         return {'kind': kind, 'asked': D, 'made': round(made, 1)}
     if kind in ('river', 'lake'):
-        if water is None:
-            raise ValueError('This world has no water: a %s needs a water level (the worldspace\'s Water).' % kind)
         depth = float(s.get('depth') or (180 if kind == 'river' else 400))
         bank = 0.36                                 # (the banks rise one in three away from the water)
         if kind == 'river':
@@ -312,29 +310,89 @@ def apply_shape(G, s, keep, water, rng, road_mask, wet_mask, region):
             dist = lambda px, py: -_poly_signed(px, py, poly, plens)
             xs, ys = [p[0] for p in poly], [p[1] for p in poly]
             half = max(256.0, min(max(xs) - min(xs), max(ys) - min(ys)) / 2)
-        reach = 3000.0
-        beds = []
+        # (water where it's drawn: testers, 6 Dec 2026, a river and a lake by Whiterun dug pits thousands deep with
+        # cliff walls: the bed went under the WORLD's water, Tamriel's sea level, far below the plains, and Depth
+        # changed nothing up there. Above the sea, as the game's own highland rivers and lakes, the water lies just
+        # under the ground where it's drawn: a lake at the lowest point of its shore, a river stepping down cell by
+        # cell along its course (each cell holds one water height, XCLW), never uphill; each cell it crosses gets that
+        # height (s['_cell_water'], set by landserve in the same Undo). Near the sea, as before.)
+        CELL = 4096.0
+        if kind == 'river':
+            samples = [(_point_on(pts, lens, a)[:2]) for a in [k * 256.0 for k in range(int(lens[-1] // 256) + 1)] + [lens[-1]]]
+        else:
+            per = sum(math.hypot(poly[(k + 1) % len(poly)][0] - poly[k][0], poly[(k + 1) % len(poly)][1] - poly[k][1]) for k in range(len(poly)))
+            samples = []
+            for k in range(len(poly)):
+                (ax, ay), (bx, by) = poly[k], poly[(k + 1) % len(poly)]
+                m = max(1, int(math.hypot(bx - ax, by - ay) // 256))
+                samples += [(ax + (bx - ax) * t / m, ay + (by - ay) * t / m) for t in range(m)]
+        ground = [G.at(x, y) for x, y in samples]
+        highland = cell_water is not None and (water is None or min(ground) > water + 200)
+        if not highland and water is None:
+            raise ValueError('This world has no water: a %s needs a water level (the worldspace\'s Water).' % kind)
+        levels = {}                                 # (cell -> its water height)
+        if highland and kind == 'lake':
+            lv = min(ground) - 24.0
+            levels = {'lake': lv}
+        elif highland:
+            if ground[0] < ground[-1]:              # (it runs downhill: from its higher end)
+                samples, ground = samples[::-1], ground[::-1]
+            run, low = [], float('inf')
+            for g in ground:
+                low = min(low, g - 24.0)
+                run.append(low)
+            for (x, y), lv in zip(samples, run):
+                c = (int(x // CELL), int(y // CELL))
+                levels[c] = min(levels.get(c, lv), lv)
+            order = []
+            for x, y in samples:
+                c = (int(x // CELL), int(y // CELL))
+                if c not in order:
+                    order.append(c)
+            for a, b in zip(order, order[1:]):     # (never uphill from one cell to the next)
+                levels[b] = min(levels[b], levels[a])
+
+        def level_at(px, py):
+            if not highland:
+                return water
+            if kind == 'lake':
+                return levels['lake']
+            c = (int(px // CELL), int(py // CELL))
+            if c in levels:
+                return levels[c]
+            _d, along = _line_dist(px, py, pts, lens)
+            x, y = _point_on(pts, lens, along)[:2]
+            return levels.get((int(x // CELL), int(y // CELL)), min(levels.values()))
+        reach = 3000.0 if not highland else min(3000.0, max(512.0, depth * 3))
+        beds, wet_cells = [], set()
         for n in _near(G, min(xs) - reach - half, min(ys) - reach - half, max(xs) + reach + half, max(ys) + reach + half):
             px, py = G.xy(n)
             d = dist(px, py)
             if d > reach:
                 continue
+            lv = level_at(px, py)
             if d <= 0:
                 # (the bed: deepest in the middle)
                 f = min(1.0, -d / (half if kind == 'lake' else half)) if half else 1.0
-                want = water - 20 - (depth - 20) * math.sqrt(max(0.0, f))
+                want = lv - 20 - (depth - 20) * math.sqrt(max(0.0, f))
                 if G.h[n] > want:           # (only ever deeper: ground already under the water stays)
                     G.h[n] -= (G.h[n] - want) * keep[n]
                     if f > 0.8:
-                        beds.append(water - G.h[n])
+                        beds.append(lv - G.h[n])
                 wet_mask[n] = 1
+                wet_cells.add((int(px // CELL), int(py // CELL)))
             else:
                 # (the banks: brought down to the water's slope near it, less and less towards the reach's end)
-                want = water + 30 + d * bank
+                want = lv + 30 + d * bank
                 if G.h[n] > want:
                     G.h[n] -= (G.h[n] - want) * keep[n] * (1 - smooth((d - reach * 0.4) / (reach * 0.6)))
         made = max(beds) if beds else 0.0
-        return {'kind': kind, 'asked': depth, 'made': round(made, 1), 'water': water, 'carved': len(beds)}
+        if highland:
+            s['_cell_water'] = {c: round(level_at((c[0] + 0.5) * CELL, (c[1] + 0.5) * CELL) if kind == 'river' and c not in levels
+                                         else (levels['lake'] if kind == 'lake' else levels[c]), 1) for c in wet_cells}
+        shown = (levels['lake'] if kind == 'lake' else min(levels.values())) if highland else water
+        return {'kind': kind, 'asked': depth, 'made': round(made, 1), 'water': round(shown, 1), 'carved': len(beds),
+                'own_water': highland}
     if kind == 'road':
         lens = _lens(pts)
         W = max(128.0, float(s.get('width') or 320))
@@ -513,6 +571,52 @@ def _soft_floor(v, floor, k):
     return v if d >= k else floor + k * math.exp((d - k) / k)
 
 
+BUILT_FEATHER = 384.0       # (built ground kept, the new land blended in over this outside it)
+
+
+def _keep_built(G, E, cells):
+    """The ground under and round what's built (houses, walls, streets, roads, ruins: things the area marks 'built'
+    with their radius 'r') is kept as it was, the new land blended into it over BUILT_FEATHER: buildings don't follow
+    the ground, so reshaping under them sank or buried a town (a tester's Fit over Whiterun, 6 Dec 2026). Returns how
+    many points were kept wholly."""
+    keep = {}
+    for (cx, cy), c in cells.items():
+        if c.get('city'):
+            # (a walled city's own cell: kept whole, blended into the land round it)
+            reach = BUILT_FEATHER
+            i0, i1 = int((cx * 4096 - reach) // PT) - G.X0, int(((cx + 1) * 4096 + reach) // PT) - G.X0
+            j0, j1 = int((cy * 4096 - reach) // PT) - G.Y0, int(((cy + 1) * 4096 + reach) // PT) - G.Y0
+            for j in range(max(0, j0), min(G.ny - 1, j1) + 1):
+                for i in range(max(0, i0), min(G.nx - 1, i1) + 1):
+                    px, py = (G.X0 + i) * PT, (G.Y0 + j) * PT
+                    d = math.hypot(max(cx * 4096 - px, 0, px - (cx + 1) * 4096), max(cy * 4096 - py, 0, py - (cy + 1) * 4096))
+                    w = 1.0 if d <= 0 else 1.0 - smooth(d / BUILT_FEATHER)
+                    n = j * G.nx + i
+                    if w > keep.get(n, 0.0):
+                        keep[n] = w
+    for c in cells.values():
+        for t in (c.get('things') or []) + (c.get('kept') or []):
+            if not t.get('built'):
+                continue
+            x, y, r = t['p'][0], t['p'][1], float(t.get('r') or 128.0)
+            reach = r + BUILT_FEATHER
+            i0, i1 = int(math.floor((x - reach) / PT)) - G.X0, int(math.ceil((x + reach) / PT)) - G.X0
+            j0, j1 = int(math.floor((y - reach) / PT)) - G.Y0, int(math.ceil((y + reach) / PT)) - G.Y0
+            for j in range(max(0, j0), min(G.ny - 1, j1) + 1):
+                for i in range(max(0, i0), min(G.nx - 1, i1) + 1):
+                    d = math.hypot((G.X0 + i) * PT - x, (G.Y0 + j) * PT - y) - r
+                    w = 1.0 if d <= 0 else 1.0 - smooth(d / BUILT_FEATHER)
+                    if w > 0:
+                        n = j * G.nx + i
+                        if w > keep.get(n, 0.0):
+                            keep[n] = w
+    whole = 0
+    for n, w in keep.items():
+        G.h[n] = E.h[n] * w + G.h[n] * (1 - w)
+        whole += w >= 1.0
+    return whole
+
+
 def make(req, area):
     """req: {mode, seed, rough, level, things, ground, textures, scatter, shapes}. area: {x0, y0, x1, y1, cells:
     {(x, y): {cell, land, water, things}}, region (learnt, or None), models, have(key), tex_of(key), road_tex}.
@@ -571,17 +675,32 @@ def make(req, area):
             big = _blur(E, 16)
             octs = [n for n, L in enumerate(LL.OCTAVES) if L <= 4096]
             field = noise_grid(E, nz, octs)
+            # (centred, as New ground's is: a region's noise with sharp floors (Tundra's) averages well under nothing,
+            # and the whole area sank by it, about 150 there: testers, 6 Dec 2026)
+            mean = sum(field) / N
+            field = [v - mean for v in field]
+            fitted = [big[n] + rough * field[n] + (E.h[n] - big[n]) * 0.25 for n in range(N)]
+            # (and kept at the ground's own height: smoothing the big shape lowers a hill and raises a valley, so the
+            # area round Whiterun's hill sank and Riverwood's valley rose by 88; the change is levelled out over the
+            # area, keep-weighted, so Fit changes the roughness, not the height)
+            wsum = sum(keep) or 1.0
+            shift = sum(keep[n] * (fitted[n] - E.h[n]) for n in range(N)) / wsum
             for n in range(N):
                 w = keep[n]
-                fitted = big[n] + rough * field[n] + (E.h[n] - big[n]) * 0.25
-                G.h[n] = E.h[n] * (1 - w) + fitted * w
+                G.h[n] = E.h[n] * (1 - w) + (fitted[n] - shift) * w
     road_mask = [0.0] * N
     wet_mask = [0] * N
     water = area.get('water')
+    # (each cell's own water, for rivers and lakes above the sea; not for worlds of one's own, whose cells keep the
+    # world's water)
+    cell_water = None if any('|' in str(c.get('cell')) for c in area['cells'].values()) else \
+        {xy: c.get('water') for xy, c in area['cells'].items()}
     report['shapes'] = []
     for s in req.get('shapes') or []:
-        report['shapes'].append(apply_shape(G, s, shape_keep, water, rng, road_mask, wet_mask, region))
+        report['shapes'].append(apply_shape(G, s, shape_keep, water, rng, road_mask, wet_mask, region, cell_water))
     settle(G, req.get('shapes') or [], shape_keep)
+    if req.get('keep_built', True):
+        report['kept_built'] = _keep_built(G, E, cells)
     _limit_steps(G, E)
     # (onto the 8-unit steps of the ground round it, so the saved ground is exactly this)
     rho = _residue(E)
@@ -610,7 +729,11 @@ def make(req, area):
             continue
         L = c['land']
         bi, bj = (x - x0) * 32, (y - y0) * 32
-        h = [G.h[(bj + r) * E.nx + bi + k] for r in range(SIDE) for k in range(SIDE)]
+        # (a point the make didn't change keeps this cell's own height: neighbouring cells needn't agree on their
+        # shared edge in the game (a walled city's ground beside the parent's it borrows: up to 1,056 apart round
+        # Whiterun), and the grid holds one height a point, so the city's edge had taken Tamriel's)
+        h = [G.h[n] if abs(G.h[n] - E.h[n]) > 0.01 else L['h'][r * SIDE + k]
+             for r in range(SIDE) for k in range(SIDE) for n in ((bj + r) * E.nx + bi + k,)]
         cw = c.get('water')
         qs = []
         for q in range(4):
@@ -696,7 +819,13 @@ def make(req, area):
     report['floating'], report['buried'] = fl, bu
     for it in items:
         it.pop('shape', None)
-    return {'cells': out_cells, 'moves': moves, 'items': items, 'report': report}
+    # (the water heights rivers and lakes above the sea give the cells they cross: the lowest where two meet)
+    water_at = {}
+    for s in req.get('shapes') or []:
+        for c, lv in (s.get('_cell_water') or {}).items():
+            if c in out_cells and (c not in water_at or lv < water_at[c]):
+                water_at[c] = lv
+    return {'cells': out_cells, 'moves': moves, 'items': items, 'report': report, 'water': water_at}
 
 
 FOOT_NEAR = 300.0            # (a mesh covers the ground where it rises out of it and comes this near it)

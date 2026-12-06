@@ -712,7 +712,7 @@ def texture_file(path, gd=None, plain=False):
     data = assets.staged(path) or (gd or S.GD).read_file(path)
     info = dds.info(data)
     if not plain and info and info['format'] in ('DXT1', 'DXT3', 'DXT5') and data[84:88] != b'DX10':
-        return data
+        return dds.trim(data, 1024)         # (a mod's 4096 / 8192 texture: its 1024 level, as the view needs no more)
     got = dds.decode(data, 512)
     if not got:
         raise FileNotFoundError(path)
@@ -778,3 +778,49 @@ def grass_of(keys):
                 got.append(seen[g])
         out[k] = got
     return out
+
+
+def texture_report(paths):
+    """For the texture report (right-click a thing › Texture report; a tester's black rocks on Linux, 6 Dec 2026: the
+    cause was in files only they had): per texture, where it comes from (a loose file's path, so an MO2 mod by its
+    folder, or the archive), its format, size and levels as stored, what Skyforge sends the page, and the average colour
+    of that picture as decoded here (black here = a decoding fault; black only on their screen = the graphics side)."""
+    import bsa
+    gd = S.GD
+    out = []
+    for path in paths[:24]:
+        row = {'path': path}
+        try:
+            rel = bsa.norm(path)
+            if rel.endswith('.dds') and not rel.startswith('textures\\'):
+                rel = 'textures\\' + rel
+            p = (gd.overlay.path(rel) if getattr(gd, 'overlay', None) else None) or gd.loose_path(rel)
+            if p and os.path.isfile(p):
+                row['from'] = 'loose file ' + p
+            else:
+                a = next((a for a in reversed(gd.archives()) if rel in a.files), None)
+                row['from'] = ('archive ' + os.path.basename(a.path)) if a else 'NOT FOUND'
+            if row['from'] == 'NOT FOUND':
+                out.append(row)
+                continue
+            data = gd.read_file(rel)
+            i = dds.info(data) or {}
+            row['stored'] = {'format': i.get('format'), 'w': i.get('w'), 'h': i.get('h'), 'mips': i.get('mips'),
+                             'bytes': len(data), 'dx10': data[84:88] == b'DX10' if len(data) > 88 else False}
+            try:
+                sent = texture_file(rel, gd)
+                j = dds.info(sent) or {}
+                row['sent'] = {'format': j.get('format'), 'w': j.get('w'), 'h': j.get('h'), 'mips': j.get('mips'), 'bytes': len(sent)}
+                got = dds.decode(sent, 64)
+                if got:
+                    w, h, px = got
+                    n = w * h
+                    row['average'] = [round(sum(px[k::4]) / n) for k in range(4)]
+                else:
+                    row['average'] = 'Skyforge can\'t decode this format'
+            except Exception as e:
+                row['sent'] = 'not sent: %s: %s' % (type(e).__name__, e)
+        except Exception as e:
+            row['error'] = '%s: %s' % (type(e).__name__, e)
+        out.append(row)
+    return {'textures': out}

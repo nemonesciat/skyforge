@@ -403,6 +403,7 @@ html.light .dlg-back,html.light .modal{background:#3a302044}
 #lgen .lg-at{flex:1;min-width:0;color:var(--text);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px}
 #lgen .lg-learn{flex:1;color:var(--text);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #lgen .lg-note{color:var(--muted);font-size:11.5px;padding-left:70px;margin-top:-4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lgen .lg-note.lg-warn{color:var(--gold);padding-left:0;margin-top:0;white-space:normal}
 #lgen #lg-map{width:276px;height:276px;align-self:center;border:1px solid var(--line);border-radius:5px;flex:none}
 #lgen .lg-shapes{display:flex;flex-direction:column;gap:3px;max-height:132px;overflow:auto;border:1px solid var(--line);border-radius:5px;padding:3px 4px}
 #lgen .lg-shape{display:flex;align-items:center;gap:5px;font-size:12px}
@@ -1182,6 +1183,10 @@ table.ver td.win{font-weight:600}
 .dun-bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
 .dun-st{margin-top:6px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:16px}
 .dun-row .furn-seg{flex:1;min-width:0}
+.tw-pop{position:absolute;z-index:2;display:flex;flex-direction:column;gap:2px;padding:6px;min-width:190px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+.tw-pop[hidden]{display:none}
+.tw-pop b{font-size:12px;padding:2px 4px 4px;color:var(--muted);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tw-pop button{text-align:left}
 .dun-row .furn-seg button{flex:1 0 auto;min-width:0;padding:4px 4px}   /* (sized to their words: "Medium" was cut at 46px) */
 
 /* Unsaved work on the start card (app.js unsavedWorkHtml): one row a kept copy, its buttons on the right */
@@ -1297,6 +1302,9 @@ table.ver td.win{font-weight:600}
 /* the Object Window's columns (app.js okDraw): headers sort, numbers right */
 #obj-list .ok-t th{cursor:pointer;user-select:none;white-space:nowrap;overflow:hidden;text-overflow:clip}
 #obj-list .ok-t th.on{color:var(--accent)}
+#obj-list .ok-t th{position:relative}
+#obj-list .ok-t th .col-grip{position:absolute;top:0;right:0;width:6px;height:100%;cursor:col-resize}
+#obj-list .ok-t th .col-grip:hover{background:var(--accent);opacity:.5}
 #obj-list .ok-t td.num{text-align:right;font-variant-numeric:tabular-nums;padding-right:6px}
 .wun-clear{align-self:flex-start;margin-top:2px;font-size:11.5px}
 .rp-row.rp-drop{outline:2px dashed var(--gold);outline-offset:2px;border-radius:6px}

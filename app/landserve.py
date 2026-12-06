@@ -7,6 +7,7 @@ the cells' ground, the things standing on it moved up or down with it, the new t
 it is worked out again inside the lock."""
 import copy
 import json
+import math
 import os
 import re
 import struct
@@ -133,6 +134,7 @@ def area_view(q):
     W, H = (x1 - x0 + 1) * n + 1, (y1 - y0 + 1) * n + 1
     hs = [None] * (W * H)
     have, things, waters = [], 0, []
+    roads, built = [], []           # (the game's road pieces and buildings, for maps that draw on the land: New town)
     for c in got:
         if not c.get('land') or not c.get('cell'):
             continue
@@ -140,6 +142,14 @@ def area_view(q):
         if c.get('water') is not None:
             waters.append(c['water'])
         things += sum(1 for t in c.get('things') or [] if t.get('state') != 'removed')
+        for t in c.get('things') or []:
+            if t.get('state') == 'removed' or t.get('marker'):
+                continue
+            m = landlearn._norm(t.get('model'))
+            if m.startswith('landscape\\roads\\'):
+                roads.append([round(t['p'][0]), round(t['p'][1])])
+            elif m.startswith('architecture\\') and t.get('type') == 'STAT':
+                built.append([round(t['p'][0]), round(t['p'][1])])
         h = c['land']['h']
         for r in range(0, 33, 4):
             for k in range(0, 33, 4):
@@ -148,7 +158,61 @@ def area_view(q):
     known = [v for v in hs if v is not None]
     return {'w': W, 'h': H, 'heights': hs, 'cells': have, 'things': things, 'water': min(waters) if waters else None,
             'mean': round(sum(known) / len(known), 1) if known else 0.0, 'own': world.startswith('+C'),
-            'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1}
+            'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'roads': roads, 'built': built[:4000], 'parent': _parent_name(world)}
+
+
+def _parent_name(world):
+    """The world whose ground this one shows (a walled city's: Whiterun's is Tamriel), by name, or None."""
+    if world.startswith('+C'):
+        return None
+    try:
+        w = S.GD.from_key(world)
+        p = S.GD.parent_world(w, 1)
+        return (S.GD.name(p) or S.GD.edid(p)) if p is not None else None
+    except (KeyError, ValueError):
+        return None
+
+
+BUILT = ('architecture\\', 'dungeons\\', 'landscape\\roads\\')    # (models whose ground the Land card keeps)
+
+
+def _child_built(world, cells):
+    """What's built in the walled cities that show this world's ground (Whiterun's city stands on Tamriel's ground in
+    the cells it borrows): their pieces go in each cell's 'kept' list, so reshaping Tamriel there keeps the ground
+    under the city too. Only the ground is kept; these things aren't moved or cleared."""
+    if world.startswith('+C'):
+        return
+    GD = S.GD
+    try:
+        wfid = GD.from_key(world)
+    except (KeyError, ValueError):
+        return
+    kids = [w for w in GD.worlds() if w != wfid and GD.parent_world(w, 1) == wfid]
+    for w in kids:
+        grid = GD.grid(w)
+        for xy, c in cells.items():
+            cc = grid.get(xy)
+            if cc is None or cc in GD.land:
+                continue
+            for t in S.cell_things(cc):
+                model = landlearn._norm(t.get('model'))
+                if t.get('marker') or t.get('fx') or not model.startswith(BUILT):
+                    continue
+                ob = S._obnd(t.get('bkey')) if t.get('bkey') else None
+                r = min(3000.0, 0.5 * math.hypot(ob[3] - ob[0], ob[4] - ob[1]) * (t.get('s') or 1.0)) if ob else 128.0
+                c.setdefault('kept', []).append({'p': list(t['p']), 'r': round(r, 1), 'built': True})
+
+
+def _city_cell(world, ck):
+    """A walled city's own cell: in a world that borrows its parent's ground (Whiterun's, Tamriel's), a cell with
+    ground of its own is the city inside the walls; the Land card keeps it whole."""
+    if not ck or world.startswith('+C') or '|' in str(ck):
+        return False
+    try:
+        GD = S.GD
+        return GD.parent_world(GD.from_key(world), 1) is not None and GD.from_key(ck) in GD.land
+    except (KeyError, ValueError):
+        return False
 
 
 def _area(world, rect, like):
@@ -166,13 +230,22 @@ def _area(world, rect, like):
             if t.get('marker'):
                 continue
             model = landlearn._norm(t.get('model'))
+            # (what's built: its ground is kept when the Land card reshapes round it; a tester's Fit over Whiterun
+            # moved the city's ground -900..+990 round its houses, walls and streets, 6 Dec 2026)
+            built = model.startswith(BUILT) and not t.get('fx') and t.get('state') != 'removed'
+            r = 0.0
+            if built:
+                ob = S._obnd(t.get('bkey')) if t.get('bkey') else None
+                r = min(3000.0, 0.5 * math.hypot(ob[3] - ob[0], ob[4] - ob[1]) * (t.get('s') or 1.0)) if ob else 128.0
             things.append({'key': t['key'], 'p': list(t['p']), 's': t.get('s') or 1.0, 'state': t.get('state'),
                            'fx': t.get('fx'), 'actor': t.get('actor'), 'grows': landlearn.grows(t.get('type'), model),
-                           'model': model, 'road': model.startswith('landscape\\roads\\'), 'base': t.get('bkey')})
+                           'model': model, 'road': model.startswith('landscape\\roads\\'), 'base': t.get('bkey'),
+                           'built': built, 'r': round(r, 1)})
         cells[(c['x'], c['y'])] = {'cell': c['cell'], 'land': copy.deepcopy(c['land']), 'water': c.get('water'),
-                                   'things': things}
+                                   'things': things, 'city': _city_cell(world, c['cell'])}
         if c.get('water') is not None:
             waters.append(c['water'])
+    _child_built(world, cells)
     got = learnt()
     region = got['regions'].get(like) if got and like else None
     tex_cache = {}
@@ -338,6 +411,29 @@ def make(body):
             changes['#' + area['cells'][xy]['cell']] = L
         for m in got['moves']:
             changes[m['key']] = dict(S._ref_state(m['key']), p=m['p'])
+        # (a river or lake above the sea: the cells it crosses get its water height, as the game's highland rivers)
+        wfid = None if world.startswith('+C') else S.GD.from_key(world)
+        for xy, lv in (got.get('water') or {}).items():
+            ck = area['cells'][xy]['cell']
+            if '|' in str(ck):
+                continue
+            keys = [ck]
+            # (a walled city's cell that shows its parent's ground (Whiterun's outside its walls shows Tamriel's): Save
+            # changes the parent's ground there too, so the parent's cell gets the water as well, or Tamriel would
+            # show the river as a dry trench)
+            if wfid is not None and S.GD.from_key(ck) not in S.GD.land:
+                pc = S.GD.land_cell(wfid, xy[0], xy[1])
+                if pc is not None and S.GD.key(pc) != ck:
+                    keys.append(S.GD.key(pc))
+            for k in keys:
+                ci = dict(changes.get('@' + k) or S.ED.cellinfo.get('@' + k) or {})
+                props = dict(ci.get('props') or {})
+                props['water'] = lv
+                props['has_water'] = True
+                ci['props'] = props
+                changes['@' + k] = ci
+        if got.get('water'):
+            got['report']['water_cells'] = len(got['water'])
         made = _new_things(world, got['items'])
         changes.update(made)
         added = len(made)

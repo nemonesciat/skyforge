@@ -3,7 +3,8 @@
 Open an outside cell, then the **Ground** card (toolbar, or **World › Ground brush**).
 
 - **Raise / Lower** (Ctrl: the other way), **Smooth**, **Flatten** (to where the stroke began).
-- **Ramp**: click where it starts, click where it ends.
+- **Ramp**: click where it starts, click where it ends: an even slope between, as wide as the brush. (Agents:
+  `ramp_ground`, or POST /api/ground/ramp.)
 - **Paint** with Skyrim's landscape textures (the eyedropper beside the texture, or Shift+click, takes the one under the brush; right-click › Take the texture here too). **Tint** colours the
   ground.
 - **Scatter** places records along the stroke. **What grows here** fills the list with the trees, plants and rocks
@@ -40,6 +41,37 @@ or delete any that sit in the way.
 **Import height map** puts one back: Skyforge's own go back where they came from; another tool's cover the cells
 round you between the heights you give.
 
+## Your first land, step by step
+
+The **Land** card makes ground that looks like a part of Skyrim (the Reach, the pine forest, the tundra…): hills
+as rough as the game's, the right textures on the right slopes, the trees and rocks that grow there. It doesn't
+sculpt by hand: for that, use the **Ground** card's brushes (the section above).
+
+1. **Go outside.** Open an outdoor place: one of the game's worlds or a worldspace of your own
+   (World › New worldspace). The card works on the cells round the camera.
+2. **Open the card:** World › Land (Shift+T).
+3. **Let it learn, once.** The first time, the **Like** row says *Learning… 43%*: Skyforge measures the game's own land
+   region by region. It takes a few minutes, runs in the background, and only happens once for your load order. Keep
+   working meanwhile.
+4. **Pick a region** in **Like**: the look you want (Reach, Pine forest, Tundra, Snow, Rift, Coast…).
+5. **Pick the area.** **Area** sets how many cells a side (start small: 3 x 3 or 5 x 5); the two buttons beside it
+   centre it on the camera or let you click a spot on the world map. The little map on the card shows that area from
+   above.
+6. **Choose what to do** with the three buttons at the top. **Fit** is the safest start: the ground keeps its shape and
+   gets the region's roughness, textures and things. **New ground** makes fresh ground in the region's style round
+   **Level** (worldspaces of your own only). **Shapes** does nothing but what you draw on the map.
+7. **Draw shapes if you want them** on the card's map: pick **Hill**, **Mountain**, **Plateau** or **Lake**, then click
+   its middle (drag for its size); pick **Valley**, **River** or **Road**, then click along it and double-click to end.
+   A shape's × takes it away.
+8. **Tune it:** **Roughness** (1 is the region as the game has it; less is smoother), **Things** (how thick the trees
+   and rocks grow; 0 for none), **Seed** (the dice button gives another version of the same idea). **Make** ticks say
+   what changes: the **Ground**'s heights, its **Textures**, and the **Things** that grow on it.
+9. **Preview** lays it on the view to look at. Fly round it. Nothing is changed yet.
+10. **Make** when you like it. It's one Undo (Ctrl+Z) if you don't. Then **Save**.
+
+Tips: start with **Fit** on a small area to see what a region does; things already standing there ride up or down with
+the ground, so nothing floats or is buried; bigger areas take longer (the card says how long before it starts).
+
 ## Land like a region of Skyrim's
 
 **World › Land** (Shift+T, or right-click › Tools) opens the **Land** card.
@@ -54,10 +86,19 @@ round you between the heights you give.
   **Shapes** does only what you draw.
 - Draw on the card's map: **Hill**, **Mountain**, **Plateau**, **Lake** (click, or drag out the size), **Valley**,
   **River**, **Road** (click along it, double-click to end). Heights come out as you ask: a 1,000 hill stands
-  1,000 over the ground round its foot. Rivers and lakes lie under the world's water.
+  1,000 over the ground round its foot. Low down, rivers and lakes lie under the world's water; up in the hills (well
+  above the sea) a lake sits at its shore's lowest point and a river steps down cell by cell, each cell given its own
+  water, which shows as soon as you press **Make**.
+- **Keep: Ground under buildings and roads** (on by default): houses, walls, streets, roads and ruins keep the ground
+  they stand on and the new land is blended in round them; buildings don't move with the ground, so without it a town
+  sinks or is buried. A shape drawn right on a town shows less than asked ("hill 400 → 46"): untick Keep to shape
+  under the buildings anyway.
+- **Walled cities** (Whiterun, Solitude, Windhelm, Markarth, Riften) have worldspaces of their own that only show
+  inside their walls; outside them the game shows **Tamriel**. Shape the land round a city from Tamriel: the card
+  says when you're in a city's worldspace.
 - **Preview** shows it in the view first; **Make** is one Undo. The card says how many things there are before
-  and after, and that none float or are buried. Things already there stay where they stand, going up or down with
-  the ground under them.
+  and after, and that none float or are buried. Small things already there (plants, rocks, clutter) go up or down
+  with the ground under them.
 - **Shapes** with **Things** ticked also scatters the region's things on the ground the shapes changed.
 - **Land past the map's edge**: the game keeps the player inside a border ("You cannot go that way"). When land you
   make lies beyond it, the card says how many cells are out of bounds and offers **Let the player go there**: a
@@ -85,6 +126,31 @@ round you between the heights you give.
   deeper water is gone round. Things in the way that aren't plants (rocks, walls, houses) are named, not moved.
 - Roads work in Skyrim's own worlds and in worldspaces of your own. People walk them once the cells have a navmesh
   (NavMesh › Generate navmesh).
+- **Switchbacks**: a way steeper than **Steepest %** even when gone round zigzags up the hill as it is: each leg
+  runs across the hillside where it rises at about that slope (as a road is set out on a real hill), turning back at
+  level turns ~640 round (the game turns its roads on level stone pads, RoadCurve90R01, and lays them nearly flat)
+  when it strays too far to one side; on gentle ground it heads straight on. Each leg is cut into the hill and banked
+  below. A hill too steep for that (the road would fall far under it) is refused in words. Off: the road goes
+  straight up, cut and filled to the slope.
+- **Rock on steep faces**: where a cut or bank comes out steeper than ~35 degrees and 160 or more high, the game's
+  cliff rocks go on it as on its own road banks: the RockCliff pieces placed near (in their look: snow, pine forest,
+  the Reach), else RockCliff03 and 06, upright, their face down the slope, sunk well into it, one row for each
+  ~0.7 of a rock's height. The game has no retaining walls by its roads: past 35 degrees its banks are under rock,
+  cliff and mountain pieces (88% at 35-40 degrees, 93-98% steeper), and so are these. Along switchbacks always;
+  along a whole road with walls (agents: `walls: true`).
+
+## A sloped path (Road along a line › Kind: Bench)
+
+**Bench (ground only)** in the same card shapes the ground and lays nothing: a bench along your points, level
+across, as wide as **Bench width** (972, a road piece's), at an even slope from the first point's height to the
+last's, cut into the uphill side and banked up on the downhill side, its rims eased back into the ground as wide as
+need be to keep the faces gentle. Faces still steeper than the game leaves bare get its cliff rocks (above). Things
+standing on ground that moved go with it; road pieces on it are named, since they now go up and down. One Undo.
+
+Agents use `shape_path` (or POST /api/ground/path): `grade` sets the slope from the first point (rise over run, +
+up, - down) instead of ending at the last point's height; `from_z` / `to_z` set the heights; `walls: false` for no
+rock, `wall` to name the rock piece. A road up a mountainside: shape the bench, then `lay_road` along it with
+`follow: false`.
 
 ## Scatter like a region
 

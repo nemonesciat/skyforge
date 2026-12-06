@@ -1,0 +1,15 @@
+[b]Skyforge 1.0.6[/b]
+
+[b]New[/b]
+[list]
+[*]New town > Street > Draw it: draw your own streets on a map of the land and the buildings line up along them, on both sides or one. Draw along one of Skyrim's own roads and the town is built beside it, the road left as it is. After Preview, click a building to take it out, move it across the street or swap it.
+[*]Land card: Keep > Ground under buildings and roads (on by default).
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]The Land card sank Whiterun: Fit and shapes reshaped the ground under the city's houses, walls and streets. The ground under and round what's built is now kept, a walled city's own cells whole, and its edges no longer take the neighbouring ground's height.
+[*]Rivers and lakes show their water in the view straight after Make; water made from Whiterun's own worldspace also goes to Tamriel (where the game shows it); the Land card says when you're in a city's worldspace.
+[*]New town: no loose stairs, graves or rocks from the game's yards, no hard cuts in the ground between buildings.
+[*]Play switches on the active plugin's own masters too.
+[/list]

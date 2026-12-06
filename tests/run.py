@@ -50,6 +50,7 @@ from coed_tests import *          # noqa: E402,F401,F403  (list entries keep the
 from fields_tests import *        # noqa: E402,F401,F403  (the new record fields lay back byte for byte)
 from mesh_reply_tests import *     # noqa: E402,F401,F403  (mesh replies always valid JSON: no NaN in them)
 from decal_tests import *          # noqa: E402,F401,F403  (decals drawn, the Decal brush, saved as the game's)
+from split_tests import *          # noqa: E402,F401,F403  (Split plugin: Core + modules for a FOMOD installer)
 from quietpc import quiet_pc       # noqa: E402  (what's running on this PC faked: MO2, Skyrim, Steam)
 from flow_tests import *           # noqa: E402,F401,F403  (the quest flow: steps to the CK's records, shipped scripts)
 from changes_tests import *        # noqa: E402,F401,F403  (Changes over time)
@@ -62,6 +63,7 @@ from treelod_tests import *        # noqa: E402,F401,F403  (distant trees)
 from nifmake_tests import *         # noqa: E402,F401,F403  (meshes written from code: SE statics with convex collision)
 from modelmaker_tests import *      # noqa: E402,F401,F403  (Model Maker: huts, lily pads, posts, platforms made in Skyforge)
 from road_tests import *           # noqa: E402,F401,F403  (roads along a line: the game's road pieces, bedded)
+from slope_tests import *          # noqa: E402,F401,F403  (sloped paths, ramps and switchbacks)
 from objlod_tests import *         # noqa: E402,F401,F403  (far-off objects)
 from picking_tests import *        # noqa: E402,F401,F403  (enable children for the Render Window)
 from palette_tests import *        # noqa: E402,F401,F403  (Object Palette files)
@@ -71,6 +73,8 @@ from findreplace_tests import *    # noqa: E402,F401,F403  (Find Text's Replace 
 from agentfix_tests import *       # noqa: E402,F401,F403  (what an agent ran into making a whole mod)
 from worldmap_tests import *       # noqa: E402,F401,F403  (own worlds: world map, map markers, LOD after Save)
 from navjob_tests import *         # noqa: E402,F401,F403  (navmesh for a whole world as a background job)
+from bmfix_tests import *          # noqa: E402,F401,F403  (what building Black Marsh turned up: learnt land keys, files held, recovery, far land)
+from routes_tests import *         # noqa: E402,F401,F403  (every address the page asks for has a server route: 1.0.7 shipped half of Open a place)
 
 GD = None
 

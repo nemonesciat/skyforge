@@ -17,8 +17,9 @@
 - **View › Camera › Mouse** switches to Creation Kit or Blender style controls.
 - **File › Preferences**: camera speed, look speed, **up and down the other way**, and how far round you the ground
   is drawn outside (3 to 6 cells, the Creation Kit's grids to load: more is further but slower).
-- The **Cell View**'s columns sort on a click (again: the other way). It marks the open cell's row; with Preferences ›
-  **Cell View follows the Render Window** it also shows that cell's world and scrolls to it as you fly about outside.
+- The **Cell View**'s columns sort on a click (again: the other way). It shows the world you're in (Interiors when you
+  go indoors) and marks the open cell's row; with Preferences › **Cell View follows the Render Window** it also
+  scrolls to that row as you fly about outside.
 - **F11**: full view, side panels hidden.
 - **T**: the **Top view**, straight down with north up, on what's selected (inside with nothing selected: the whole
   place); **Alt+T** the **Isometric view** from the south-west. View › Camera has both.

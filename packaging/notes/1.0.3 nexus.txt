@@ -1,0 +1,19 @@
+[b]Skyforge 1.0.3[/b]
+
+[b]Fixed[/b]
+[list]
+[*]Take out of the plugin works on topics, cells and worlds (with what they hold) and on single placed things in an opened cell.
+[*]Landing goes by the mesh, not its box: tilted things no longer float.
+[*]Swaying plants no longer vanish in the Render Window.
+[*]Alt+drag (circle round the selection) is on the F1 key sheet.
+[/list]
+
+[b]New[/b]
+[list]
+[*]A worldspace from a height map: a whole land from a greyscale picture, shaped and painted by height as the game's regions are.
+[*]Dress a whole world with trees, plants and rocks by height band.
+[*]Roads along a line (Shift+U), with the game's road pieces or your own.
+[*]Your own worlds get distant land, a world map and map markers.
+[*]Navmesh a whole world of your own in the background.
+[*]Coding agents: more tools for building whole lands.
+[/list]

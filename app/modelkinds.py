@@ -466,34 +466,46 @@ def post(p, tex):
 def platform(p, tex):
     """A deck of planks on beams and posts, standing `height` over the ground or water (a jetty, a hut's porch, a
     walkway's piece): planks across its width with gaps, each a little uneven; posts at the corners and along its
-    length, sunk `sunk` under the foot. Collision: the deck as one board, the posts."""
+    length, sunk `sunk` under the foot. With a rise it slopes, `rise` higher at its +x end than its -x end: a ramp up to
+    a raised deck or a hut's door. Collision: the deck as one board (sloped with it), the posts."""
     seed = int(p['seed'])
-    L, Wd, h = p['length'], p['width'], p['height']
+    L, Wd, h0, rise = p['length'], p['width'], p['height'], p.get('rise', 0.0)
     pw, gap, th = p['plank_width'], p['gap'], 5.0
     shapes = []
     n = max(1, int(L // (pw + gap)))
     span = n * (pw + gap) - gap
+    at = lambda x: h0 + rise * (x + span / 2.0) / span          # (the deck's top at x)
     x = -span / 2.0
     for k in range(n):
         dz = (rand(seed, 1, k) - 0.5) * 1.6
         dl = (rand(seed, 2, k) - 0.5) * 10.0
         y0, y1 = -Wd / 2.0 - 4.0 + dl, Wd / 2.0 + 4.0 + dl * 0.5
+        h = at(x + pw / 2.0)
         shapes.append(nifmake.box(x, y0, h - th + dz, x + pw, y1, h + dz, tex['planks'], uv_size=128.0, normal=tex.get('planks_n')))
         x += pw + gap
     # (two beams under the planks, along its length)
     for yb in (-Wd / 2.0 + 10.0, Wd / 2.0 - 10.0):
-        shapes.append(tube([(-span / 2.0 - 6.0, yb, h - th - 6.0), (span / 2.0 + 6.0, yb + 1.0, h - th - 6.5)], 6.0, tex['wood'],
+        shapes.append(tube([(-span / 2.0 - 6.0, yb, at(-span / 2.0 - 6.0) - th - 6.0),
+                            (span / 2.0 + 6.0, yb + 1.0, at(span / 2.0 + 6.0) - th - 6.5)], 6.0, tex['wood'],
                            sides=7, uv_along=96.0, normal=tex.get('wood_n')))
     # (posts: at the corners and every `post_every` along)
     m = max(1, int(math.ceil(span / max(p['post_every'], 64.0))))
-    solids = [nifmake.box_solid(-span / 2.0, -Wd / 2.0 - 4.0, h - th - 1.0, span / 2.0, Wd / 2.0 + 4.0, h + 1.0, 'wood')]
+    a, b = -span / 2.0, span / 2.0
+    y0, y1 = -Wd / 2.0 - 4.0, Wd / 2.0 + 4.0
+    if rise:
+        solids = [{'points': [(x, y, at(x) + dz) for x in (a, b) for y in (y0, y1) for dz in (-th - 1.0, 1.0)], 'material': 'wood'}]
+    else:
+        solids = [nifmake.box_solid(a, y0, h0 - th - 1.0, b, y1, h0 + 1.0, 'wood')]
     for k in range(m + 1):
         px = -span / 2.0 + span * k / m
+        top = at(px) - th - 2.0
+        if top < 8.0:
+            continue                                            # (no post where the deck lies on the ground)
         for yb in (-Wd / 2.0 + 10.0, Wd / 2.0 - 10.0):
             tilt = (rand(seed, 3, k, int(yb)) - 0.5) * 6.0
-            shapes.append(tube([(px + tilt, yb + tilt * 0.5, -p['sunk']), (px, yb, h - th - 2.0)], 6.5, tex['wood'], sides=7,
+            shapes.append(tube([(px + tilt, yb + tilt * 0.5, -p['sunk']), (px, yb, top)], 6.5, tex['wood'], sides=7,
                                uv_along=96.0, normal=tex.get('wood_n')))
-            solids.append(nifmake.box_solid(px - 6.5, yb - 6.5, -min(p['sunk'], 20.0), px + 6.5, yb + 6.5, h - th - 2.0, 'wood'))
+            solids.append(nifmake.box_solid(px - 6.5, yb - 6.5, -min(p['sunk'], 20.0), px + 6.5, yb + 6.5, top, 'wood'))
     return _join_by_look(shapes), solids
 
 
@@ -546,6 +558,7 @@ KINDS = {
         'params': [_p('length', 'Length', 64, 1024, 384, 8, 'units'),
                    _p('width', 'Width', 48, 512, 160, 8, 'units'),
                    _p('height', 'Height', 0, 300, 60, 5, 'units'),
+                   _p('rise', 'Rise (a ramp)', -300, 300, 0, 5, 'units', 'how much higher its +x end is: a ramp up to a deck or a door'),
                    _p('plank_width', 'Plank width', 10, 40, 22, 1, 'units'),
                    _p('gap', 'Gaps', 0, 8, 2, 0.5, 'units'),
                    _p('post_every', 'Posts every', 64, 512, 192, 8, 'units'),

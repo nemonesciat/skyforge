@@ -156,6 +156,21 @@ def test_modelmaker_parts_dirt_and_sculpting():
             raise AssertionError('took %r' % bad)
         except modelkinds.KindError:
             pass
+    # a hut on stilts: a deck 120 up, the hut on it, a ramp (a platform with a rise) from the ground to the deck's edge,
+    # its deck's collision sloped with it, no posts where it lies on the ground
+    stilts = {'parts': [{'kind': 'platform', 'params': {'length': 512, 'width': 512, 'height': 120}},
+                        dict(hut, at=[0, 0, 120]),
+                        {'kind': 'platform', 'params': {'length': 320, 'width': 112, 'height': 0, 'rise': 120},
+                         'at': [0, -412, 0], 'rz': 90}]}
+    sh, so, _r, boxes = modelkinds.compose(stilts)
+    assert nifmake.check(nifmake.build('x', sh, so), sh, so) == []
+    ramp = boxes[2]
+    assert ramp[1] < -500 and -270 < ramp[4] < -240 and 110 < ramp[5] < 125, ramp        # (along -y, up to the deck)
+    flat = modelkinds.make('platform', {'length': 320, 'width': 112, 'height': 0})[1]
+    up = modelkinds.make('platform', {'length': 320, 'width': 112, 'height': 0, 'rise': 120})[1]
+    deck = nifmake.solid_points(up[0])
+    assert max(z for x, y, z in deck if x > 0) > 110 and max(z for x, y, z in deck if x < 0) < 10
+    assert len(flat) == 1 and len(up) == 5 and modelkinds.settle('platform', {})[0]['rise'] == 0
 
 
 def test_modelmaker_make_into_plugin():

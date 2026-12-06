@@ -213,6 +213,8 @@ def job_plugins(paths, skip=None):
 
 # What a learner (survey, dungeon, land and town learners) starts from: places. A plugin that adds none of these and
 # changes no other file's forms only adds base records nothing in the learnt places points at.
+HOLD_MAX = 64 << 20         # (a plugin up to this size is read into memory, not kept open: GameData._open)
+HOLD_TOTAL = 512 << 20
 PLACED_TAGS = {'WRLD', 'CELL', 'LAND', 'REGN'} | REF_TYPES
 
 
@@ -346,7 +348,7 @@ class GameData:
             strings.steam_language(self.data_dir) or 'english'
         tes4.set_language(self._said)       # (plugins' own text read and written in its code page)
         self._strings = {}      # plugin index -> strings.Strings, for localized plugins
-        self.plugins = [tes4.PluginFile(n if os.path.isabs(n) else os.path.join(self.data_dir, n)) for n in names]
+        self.plugins = self._open(names)
         # (by file name: a plugin loaded from elsewhere, like an opened mod's copy, is still known by its name)
         self.names = [os.path.basename(n).lower() for n in names]
         self.forms = {}         # global form ID -> (plugin index, Record)
@@ -378,6 +380,36 @@ class GameData:
         self._archives = None
         self.overlay = None         # the open mod's own files, looked for first (library.Overlay)
         self.view = None            # an MO2 loadout: loose files and archives come through it (loadout.py)
+
+    def _open(self, names):
+        """The plugins opened: the game's own mapped, as always (never written by anything, and big); any other read
+        whole into memory and let go, up to HOLD_MAX a file and HOLD_TOTAL in all, so a tool rebuilding a mod's file
+        (a data master, a patch) can while Skyforge runs. Bigger ones stay mapped; changed_on_disk() tells of either."""
+        official = {n.lower() for n in OFFICIAL}
+        try:
+            official |= {n.lower() for n in official_plugins(self.data_dir)}
+        except OSError:
+            pass
+        out, held = [], 0
+        for n in names:
+            path = n if os.path.isabs(n) else os.path.join(self.data_dir, n)
+            hold = False
+            if os.path.basename(n).lower() not in official:
+                try:
+                    size = os.path.getsize(path)
+                except OSError:
+                    size = None         # (opened through MO2's virtual Data: mapped as before)
+                hold = size is not None and size <= HOLD_MAX and held + size <= HOLD_TOTAL
+                held += size if hold else 0
+            out.append(tes4.PluginFile(path, held=hold))
+        return out
+
+    def changed_on_disk(self, but=None):
+        """The loaded plugins whose files changed on disk since they were read (rebuilt by another tool), but the one
+        named (the active file, which Save writes): file names as spelt on disk."""
+        but = (but or '').lower()
+        return [os.path.basename(p.path) for n, p in zip(self.names, self.plugins)
+                if n != but and not p.mm.closed and p.changed_on_disk()]
 
     def to_global(self, i, formid):
         """A form ID as plugin i wrote it, re-based on the load order (its high byte names the owning file)."""

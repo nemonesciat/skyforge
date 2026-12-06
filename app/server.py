@@ -808,6 +808,9 @@ def state():
             'active': ACTIVE, 'new_name': None if ACTIVE else NEW_NAME, 'new_light': NEW_LIGHT, 'forms': len(GD.forms) if GD else 0, 'edits': ED.summary(),
             'recovery': recovery_found() if GD and not STATE['loading'] else None,
             'recoveries': recoveries() if GD and not STATE['loading'] else [],
+            # (loaded plugins another tool rebuilt since they were read, the active file apart: the page offers to load
+            # them again. Most aren't kept open (GameData._open), so the rebuild could happen)
+            'changed_files': GD.changed_on_disk(ACTIVE) if GD and not STATE['loading'] else [],
             'mo2': LOADOUT.title if LOADOUT and LOADOUT.kind == 'mo2' else None,     # (through MO2 a plugin is saved as a mod, not into Data)
             'folders': _folders_state(),     # (with extra folders: where a new plugin goes)
             'play': dict(playtest.STATE), **STATE}

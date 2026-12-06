@@ -111,13 +111,39 @@ class Record:
         return '<%s %08X @%d>' % (self.tag, self.formid, self.offset)
 
 
-class PluginFile:
-    """Memory-mapped plugin. walk() yields records with the groups they sit in."""
+class _Held(bytes):
+    """A plugin read whole into memory: read like the mmap (slices, struct, len), the file not kept open."""
+    closed = False
 
-    def __init__(self, path):
+    def close(self):
+        pass
+
+
+class _Gone:
+    """A held plugin after close(): reading it fails as a closed mmap does."""
+    closed = True
+
+    def __len__(self):
+        raise ValueError('plugin closed')
+
+    def __getitem__(self, k):
+        raise ValueError('plugin closed')
+
+    def close(self):
+        pass
+
+
+class PluginFile:
+    """Memory-mapped plugin. walk() yields records with the groups they sit in.
+
+    held: read whole into memory and the file let go at once, instead of mapped and kept open while Skyforge runs (a
+    running Skyforge kept a mod's data master open, so the tool rebuilding it couldn't: 6 Dec 2026). stamp = (size,
+    mtime_ns) as it was opened, to tell when the file changed on disk since."""
+
+    def __init__(self, path, held=False):
         self.path = path
-        self._f = open(path, 'rb')
-        self.mm = mmap.mmap(self._f.fileno(), 0, access=mmap.ACCESS_READ)
+        self.held = held
+        self._open()
         self.header = {'author': '', 'description': '', 'masters': [], 'version': 0.0,
                        'records': 0, 'next_id': 0, 'flags': 0}
         if self.mm[0:4] != b'TES4':
@@ -140,17 +166,42 @@ class PluginFile:
         self.light = bool(flags & LIGHT) or name.endswith('.esl')
         self.master = bool(flags & MASTER) or name.endswith(('.esm', '.esl'))
 
+    def _open(self):
+        f = open(self.path, 'rb')
+        try:
+            st = os.fstat(f.fileno())
+            self.stamp = (st.st_size, st.st_mtime_ns)
+            if self.held:
+                self.mm, self._f = _Held(f.read()), None
+                f.close()
+                return
+            self.mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+        except BaseException:
+            f.close()
+            raise
+        self._f = f
+
+    def changed_on_disk(self):
+        """The file on disk isn't the one read (written since, or gone)."""
+        try:
+            st = os.stat(self.path)
+        except OSError:
+            return True
+        return (st.st_size, st.st_mtime_ns) != self.stamp
+
     def close(self):
         self.mm.close()
-        self._f.close()
+        if self._f is not None:
+            self._f.close()
+        if self.held:
+            self.mm = _Gone()
 
     def reopen(self):
         """Open the same file again after close() (Save closes the active file to replace it; when the replace fails
         the file is as it was, and every record's offsets still hold)."""
         if not self.mm.closed:
             return
-        self._f = open(self.path, 'rb')
-        self.mm = mmap.mmap(self._f.fileno(), 0, access=mmap.ACCESS_READ)
+        self._open()
 
     def walk(self, start=None, end=None, groups=()):
         """Yield (record, groups) for every record; groups is a tuple of (type, label, offset), outermost first.

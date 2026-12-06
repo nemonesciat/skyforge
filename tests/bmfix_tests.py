@@ -179,3 +179,50 @@ def test_recovery_offer_only_an_earlier_runs_copy():
     finally:
         (home.HOME, home.BACKUPS, server.RECOVERY, server.GD, server.ED, server.ACTIVE, server.NEW_NAME,
          server._recovery_waiting[0]) = keep
+
+
+def test_mod_files_not_held_open():
+    """A running Skyforge doesn't keep a mod's plugins open (6 Dec 2026: a data master couldn't be rebuilt while a
+    test copy had it loaded): any plugin but the game's own is read into memory and let go, so another tool can write
+    over it or replace it; its records still read as before; the state names it as changed on disk (the active file
+    apart: Save writes that), and the page offers to load it again. The game's own files stay mapped."""
+    import home
+    import server
+    data = gamedata.find_data_dir()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    dm = _made(os.path.join(out, 'BM_Data.esm'), ['Skyrim.esm'], [_stat(0x01000800, 'BMDRock01')])
+    act = _made(os.path.join(out, 'BM_Active.esp'), ['Skyrim.esm', 'BM_Data.esm'], [_stat(0x02000800, 'BMMine')])
+    g = gamedata.GameData(data, ['Skyrim.esm', dm, act])
+    keep = (server.GD, server.ACTIVE)
+    try:
+        assert [p.held for p in g.plugins] == [False, True, True]
+        rock = g.from_key('BM_Data.esm:000800')
+        assert g.edid(rock) == 'BMDRock01' and g.changed_on_disk() == []
+        # (rebuilt as a tool does: a new file put in its place; then written over where it is)
+        _made(dm + '.new', ['Skyrim.esm'], [_stat(0x01000800, 'BMDRock01'), _stat(0x01000801, 'BMDRock02')])
+        home.replace(dm + '.new', dm)
+        with open(act, 'r+b') as f:
+            f.seek(0, 2)
+            f.write(b'')
+        os.utime(act, (os.path.getmtime(act) + 60,) * 2)
+        assert g.edid(rock) == 'BMDRock01'          # (what was read stays as it was until loaded again)
+        assert g.changed_on_disk() == ['BM_Data.esm', 'BM_Active.esp']
+        assert g.changed_on_disk('BM_Active.esp') == ['BM_Data.esm']
+        server.GD, server.ACTIVE = g, 'BM_Active.esp'
+        assert server.state()['changed_files'] == ['BM_Data.esm']
+        # (Save lets go of the active file and opens it again when it couldn't write: a held one too)
+        p = g.plugins[2]
+        p.close()
+        assert p.mm.closed and g.changed_on_disk() == ['BM_Data.esm']
+        try:
+            len(p.mm)
+            assert False, 'a closed plugin still read'
+        except ValueError:
+            pass
+        p.reopen()
+        assert not p.mm.closed and g.edid(g.from_key('BM_Active.esp:000800')) == 'BMMine' and not p.changed_on_disk()
+    finally:
+        server.GD, server.ACTIVE = keep
+        for p in g.plugins:
+            p.close()
+    assert os.path.getsize(dm) > 0

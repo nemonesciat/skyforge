@@ -36,6 +36,12 @@ WATER_CLEAR = 40.0
 STREET_SKIP = re.compile(r'water|cliff|lever|sawmill|lumbermill|resource|gravestone|tent|bedroll|dock|mooring|'
                          r'banner|civilwar|confiscated|ingot|fx|lod|marker|soldier|pickaxe|shovel|axe|road', re.I)
 FENCE = re.compile(r'fence', re.I)
+# (yard and street pieces shaped round the game's own ground there, or that belong to a place of their own: steps and
+# stairs climbing a slope, platforms and retaining walls, graves of a graveyard, rocks and cliffs. Laid on new ground
+# they stood alone on a hill or lay scattered over a field: a tester's town, 6 Dec 2026)
+LOOSE = re.compile(r'stair|step|platform|foundation|retain|ramp|grave|tomb|coffin|burial|rock(?!ing)|cliff|'
+                   r'boulder|ruin|scaffold|bridge|dock', re.I)
+SLOPE = 128.0               # (levelled ground: never steeper between neighbours (128 apart) than the land or 45 degrees)
 WALL_PIECE = re.compile(r'^stonewall0\d', re.I)
 
 
@@ -414,6 +420,12 @@ class Town:
         if not hs or max(abs(h - zg) for h in hs) > STEEP:
             why['steep'] = why.get('steep', 0) + 1
             return None
+        # (another building's level pad near this one: the two levels must be joinable by a slope no steeper than
+        # SLOPE a step, else the ground between them is a cut)
+        for n, d in self._points_near(b, PAD + FEATHER):
+            if n in self.settled and abs(G.h[n] - zg) > max(0.0, d - PAD) * SLOPE / 128.0 + 16.0:
+                why['steep'] = why.get('steep', 0) + 1
+                return None
         return b, zg
 
     def _in_area(self, x, y, margin):
@@ -483,7 +495,38 @@ class Town:
                                        'interiors': m['interiors'], 'edid': m['edid'], 'road': ri, 's': s, 'side': side,
                                        'yards': len(m['yards'])})
                 break
+        self.ease()
         self.report['asked'] = n
+
+    def ease(self, passes=60):
+        """No cut in the ground: where pads and their feathered edges meet (two pads' feathers switching from one to
+        the other, a pad's edge against steep land), a changed point is eased so it's never steeper to a neighbour
+        than the land was there or SLOPE. Pads (settled) and the land's own points stay as they are."""
+        G, E = self.G, self.E
+        nx, N = G.nx, len(G.h)
+        moved = [n for n in range(N) if n not in self.settled and abs(G.h[n] - E.h[n]) > 0.01]
+        if not moved:
+            return
+        for _ in range(passes):
+            changed = False
+            for n in moved:
+                j, i = divmod(n, nx)
+                lo, hi = -1e18, 1e18
+                for m in (n - 1 if i > 0 else -1, n + 1 if i < nx - 1 else -1, n - nx, n + nx):
+                    if m < 0 or m >= N:
+                        continue
+                    lim = max(abs(E.h[n] - E.h[m]), SLOPE)
+                    lo, hi = max(lo, G.h[m] - lim), min(hi, G.h[m] + lim)
+                h = G.h[n]
+                if lo > hi:
+                    want = (lo + hi) / 2
+                else:
+                    want = min(max(h, lo), hi)
+                if abs(want - h) > 0.01:
+                    G.h[n] = want
+                    changed = True
+            if not changed:
+                break
 
     # ----- things -----
 
@@ -516,6 +559,8 @@ class Town:
                     continue
                 e = self.edid_of(base)
                 if FENCE.search(e) and fences == 'none':
+                    continue
+                if LOOSE.search(e) and not FENCE.search(e):
                     continue
                 t = self.type_of(base)
                 if t in ('NPC_', 'DOOR', 'LVLN', ''):
@@ -558,7 +603,7 @@ class Town:
         for base, T in sorted(things.items(), key=lambda kv: -kv[1]['n']):
             e = T.get('edid') or ''
             if not self.have(base) or STREET_SKIP.search(e) or T.get('type') in ('NPC_', 'DOOR', 'LIGH') or \
-                    abs(T.get('gz') or 0.0) > 30 or 'ivy' in e.lower():
+                    abs(T.get('gz') or 0.0) > 30 or 'ivy' in e.lower() or (LOOSE.search(e) and not FENCE.search(e)):
                 continue
             if FENCE.search(e) and fences == 'none':
                 continue

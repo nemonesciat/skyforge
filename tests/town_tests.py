@@ -120,6 +120,45 @@ def test_town_plan():
     assert [b['p'] for b in other['buildings']] != [b['p'] for b in got['buildings']]
 
 
+def test_town_no_loose_pieces_or_cuts():
+    """A tester's town (6 Dec 2026): steps standing alone on a slope, graves scattered over a field, a hard cut in the
+    ground. No yard piece that was shaped round the game's own ground there (architecture off the building: steps,
+    platforms, retaining walls; graves, rocks, cliffs) is laid, and the levelled ground is never steeper between two
+    neighbouring points than the land was or 45 degrees, over several seeds and sizes."""
+    import landserve
+    import town
+    import townserve
+    server, _out = _server()
+    W = _tamriel()
+    helpers = townserve._helpers()
+    edid_of = helpers[4]
+    shape_of = helpers[1]
+    worst, loose = 0.0, []
+    for size, seed in (('village', 3), ('village', 7), ('town', 2), ('hamlet', 5)):
+        learnt, world, opts = townserve._opts({'world': W, 'at': AT, 'kit': 'farmhouse', 'size': size, 'seed': seed})
+        area = landserve._area(world, townserve._rect(opts['at'], size), None)
+        area['obstacles'] = townserve._obstacles(area)
+        got = town.plan(learnt, area, opts, *helpers)
+        for it in got['items']:
+            e = edid_of(it['base']) or ''
+            if it.get('on') != 'b' and town.LOOSE.search(e):
+                loose.append(e)
+        for (x, y), L in got['cells'].items():
+            old = area['cells'][(x, y)]['land']['h']
+            h = L['h']
+            for r in range(33):
+                for k in range(33):
+                    for r2, k2 in ((r, k + 1), (r + 1, k)):
+                        if r2 > 32 or k2 > 32:
+                            continue
+                        a, b = r * 33 + k, r2 * 33 + k2
+                        if h[a] == old[a] and h[b] == old[b]:
+                            continue
+                        over = abs(h[a] - h[b]) - max(abs(old[a] - old[b]), 128.0)
+                        worst = max(worst, over)
+    assert not loose and worst <= 1.0, (sorted(set(loose)), 'steepest cut %.0f units over the land or 45 degrees' % worst)
+
+
 def test_town_make_and_populate():
     """Make through the server is one Undo: the ground, the buildings and their doors, each door linked both ways to
     an interior with the look and walls of the game's one behind that building; Populate gives each house and the inn

@@ -579,7 +579,9 @@ def _ground(gd, p):
     def looks(cx, cy):
         if not inside(cx, cy):
             return None
-        return p['edited'].get((cx, cy)) or {'h': heights(cx, cy), 'c': None, 'q': q}
+        # (a height map world's painted ground (relief.paint's texture file), as drawn cells and Save compose it)
+        return p['edited'].get((cx, cy)) or {'h': heights(cx, cy), 'c': None,
+                                             'q': relief.quarters(pl, cx, cy, lambda _k: None) or q}
 
     def water(cx, cy):
         # (as game_ground: a cell's distant water only where some of its ground lies under it. The Writer gives every

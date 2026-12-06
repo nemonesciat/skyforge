@@ -456,3 +456,58 @@ def test_height_map_mounds_only_raise():
     up = [v - 100 for v in h]
     assert min(up) >= -1e-3 and max(up) > 30
     assert sum(1 for v in up if v < 0.5) > len(up) * 0.2              # (smooth patches left)
+
+
+def test_height_map_world_painted():
+    """A height map world's ground painted as the game's regions paint theirs, by bands of height (Black Marsh: Marsh
+    by the water, the Reach on the rolling land); a dropped texture never shows (Skyrim's marsh is frozen: its snow left
+    out), a swapped one shows as its replacement; drawn cells and the saved LAND carry those textures."""
+    import math
+    import espwrite
+    import pngio
+    import relief
+    import tes4
+    server, g, out, call, sid = _agent_setup()
+    keep = relief.folder
+    relief.folder = lambda: os.path.join(out, 'worlds')
+    try:
+        def ltex(e):
+            return next(g.key(f) for f, (_i, r) in g.forms.items() if r.tag == 'LTEX' and g.edid(f) == e)
+        mud, snow, frozen, grass, rock = (ltex('LRiverMud01'), ltex('LSnow01'), ltex('LFrozenMarshGrass01'),
+                                          ltex('LReachGrass01'), ltex('LRocks01'))
+        low = {'tex': {str(b): {mud: 30, snow: 30, frozen: 40} for b in range(180)}}
+        high = {'tex': {str(b): {rock: 100} for b in range(180)}}
+        w, h = 96, 64
+        vals = [int(30000 + 9000 * max(0.0, 1 - math.hypot(x - 70, y - 32) / 30.0)) for y in range(h) for x in range(w)]
+        pic = os.path.join(out, 'p.png')
+        with open(pic, 'wb') as f:
+            f.write(pngio.write_gray16(w, h, vals))
+        relief.make('pt', pic, 32, sea=29000, vscale=1.0, sea_z=0)
+        got = relief.paint('pt', [{'region': low, 'to': 2000, 'fade': 300, 'drop_keys': {snow}},
+                                  {'region': high, 'from': 2000, 'fade': 300}], seed=1, swap={frozen: grass})
+        assert snow not in got['keys'] and frozen not in got['keys'], got
+        assert {mud, grass, rock} <= set(got['keys']), got
+        server.ED.apply('w', {'+C000900': {'kind': 'world', 'edid': 'PaintTest', 'name': 'Paint', 'size': 3,
+                                           'height': 0.0, 'water': 0.0, 'like': None, 'ltex': mud, 'relief': 'pt'}})
+        pl = server.ED.places['+C000900']
+        cells = server.own_world_cells('+C000900', relief.cells(pl))
+        shown = set()
+        for c in cells:
+            for q in c['land']['q']:
+                shown.add(q['bkey'])
+                shown |= {l['key'] for l in q['layers']}
+        assert snow not in shown and frozen not in shown and rock in shown and (mud in shown or grass in shown), shown
+        espwrite.Writer(g, server.ED, 'PaintTest.esp', out).write()
+        p = tes4.PluginFile(os.path.join(out, 'PaintTest.esp'))
+        try:
+            used = set()
+            for r, _grp in p.walk():
+                if r.tag == 'LAND':
+                    for tag, data in tes4.iter_subrecords(p.data(r)):
+                        if tag in ('BTXT', 'ATXT'):
+                            used.add(struct.unpack_from('<I', data)[0] & 0xFFFFFF)
+        finally:
+            p.close()
+        assert (g.from_key(rock) & 0xFFFFFF) in used and (g.from_key(snow) & 0xFFFFFF) not in used, used
+    finally:
+        relief.folder = keep

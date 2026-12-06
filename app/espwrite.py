@@ -903,9 +903,10 @@ class Writer:
                     e = self.edits.land.get('#%s|%d,%d' % (key, x + dx, y + dy))
                     return e['h'] if e and e.get('h') else relief.base_heights(pl, x + dx, y + dy)
                 beyond = self._edge_reader(next_door)
-                base = dict(flat, h=relief.base_heights(pl, x, y)) if pl.get('relief') else flat
+                painted = relief.quarters(pl, x, y, lambda _k: None) if pl.get('relief') else None
+                base = dict(flat, h=relief.base_heights(pl, x, y), q=painted or flat['q']) if pl.get('relief') else flat
                 ground = fidmap.encode(land.encode(edited, [], self._tex_link, beyond)) if edited else \
-                    fidmap.encode(land.encode(base, [], lambda _k: ltex, beyond))
+                    fidmap.encode(land.encode(base, [], self._tex_link if painted else (lambda _k: ltex), beyond))
                 temp.kids.append(plugintree.Rec.packed('LAND', 0, lfid, ground))
                 self.world_cell_kids[ck] = ckids
 

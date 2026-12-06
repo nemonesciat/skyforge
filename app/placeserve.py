@@ -430,6 +430,13 @@ def own_world_cells(key, xys):
     info = S.own_world_info(key)
     x0, y0, x1, y1 = info['bounds']
     tex = land.texture_of_fid(S.GD, S.GD.from_key(pl['ltex']), {}) if pl.get('ltex') else land.DEFAULT_TEXTURE
+    seen = {}
+
+    def tex_of(k):                          # (a height map world's painted textures: their pictures)
+        try:
+            return land.texture_of_fid(S.GD, S.GD.from_key(k), seen)
+        except (KeyError, ValueError):
+            return land.DEFAULT_TEXTURE
     out = []
     for x, y in xys:
         if not (x0 <= x <= x1 and y0 <= y <= y1):
@@ -438,7 +445,8 @@ def own_world_cells(key, xys):
         ck = '%s|%d,%d' % (key, x, y)
         things = [t for t in (S.new_thing(k, e, ck) for k, e in S.ED.new.items() if e['cell'] == ck) if t]
         ground = S.ED.land.get('#' + ck) or {'h': relief.base_heights(pl, x, y), 'c': None,
-                                           'q': [{'base': tex, 'bkey': pl.get('ltex'), 'layers': []} for _ in range(4)]}
+                                           'q': relief.quarters(pl, x, y, tex_of) or
+                                           [{'base': tex, 'bkey': pl.get('ltex'), 'layers': []} for _ in range(4)]}
         out.append({'x': x, 'y': y, 'cell': ck, 'land_cell': ck, 'name': 'cell %d, %d' % (x, y), 'land': ground,
                     'water': pl['water'], 'things': things})
     return out

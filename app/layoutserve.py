@@ -31,6 +31,7 @@ CLEAR_TYPES = ('TREE', 'FLOR', 'GRAS')
 CLEAR_WORDS = ('tree', 'rock', 'bush', 'shrub', 'plant', 'fern', 'grass', 'stump', 'log', 'boulder', 'flower', 'reed',
                'snag', 'cliff', 'mush')
 REQUIRES_KEY = 255
+FADE_MAX = 3000.0           # (the farthest a town's ground fades back into the land round it)
 CLEAR_PAD = 250.0           # (trees and rocks this close to a piece's outline go: a crown through a roof)
 KEEP_WORDS = ('road', 'walkway', 'path', 'bridge', 'dock', 'causeway', 'mapmarker', 'marker')
 
@@ -388,7 +389,8 @@ def copy(body):
         moves = []
         if ground_mode in ('copy', 'flatten'):
             outer = radius + edge
-            under = None if body.get('shape') == 'all' else _distance_to(placed, float(body.get('pad', 300)), edge)
+            under = None if body.get('shape') == 'all' else _distance_to(placed, float(body.get('pad', 300)), FADE_MAX)
+            outer = radius + FADE_MAX if under is not None else outer
             land = []
             for ax in range(int(math.floor((x - outer) / size)), int(math.floor((x + outer) / size)) + 1):
                 for ay in range(int(math.floor((y - outer) / size)), int(math.floor((y + outer) / size)) + 1):
@@ -414,9 +416,13 @@ def copy(body):
                                     want = level
                                 if under is not None:       # (only under and round the pieces)
                                     du = under(px, py)
-                                    if du >= edge:
+                                    if du >= FADE_MAX:
                                         continue
-                                    t = 1 - du / edge
+                                    # (faded over at least 1.5 x the height it closes: no step steeper than ~34 deg)
+                                    span = max(edge, 1.5 * abs(want - old[rr * 33 + kk]))
+                                    if du >= span:
+                                        continue
+                                    t = 1 - du / span
                                 else:
                                     t = 1.0 if d <= radius else 1 - (d - radius) / edge
                                 t = t * t * (3 - 2 * t)

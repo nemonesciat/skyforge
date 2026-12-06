@@ -320,14 +320,14 @@ def test_agent_copies_a_game_place_layout():
     gp = layoutserve._Ground(g.key(plan['world'])).at(one['ref']['pos'][0], one['ref']['pos'][1])
     assert abs(here.at(*want) - (gp + dz)) < 12, (here.at(*want), gp + dz)
     assert all(mine[k].get('props', {}).get('lock', {}).get('level') == 255 for k in got.get('doors') or [])
-    # (only under and round the pieces: ground well away from every piece, inside the town's circle, is untouched)
+    # (only under and round the pieces: ground beyond the fade from every piece, round the town, is untouched)
     dist = layoutserve._distance_to([(p, st['p'][0], st['p'][1], st['p'][2], st['p'][3:6]) for p, st in
                                      zip(plan['pieces'], [mine[k] for k in list(mine)])], 300.0, 99999.0)
     free = None
-    for i in range(-40, 41, 4):
-        for j in range(-40, 41, 4):
+    for i in range(-80, 81, 4):
+        for j in range(-80, 81, 4):
             px, py = x + i * 100, y + j * 100
-            if dist(px, py) > 900 and math.hypot(i * 100, j * 100) < got['radius']:
+            if dist(px, py) > layoutserve.FADE_MAX + 100 and math.hypot(i * 100, j * 100) < got['radius'] + 3000:
                 free = (px, py)
                 break
         if free:

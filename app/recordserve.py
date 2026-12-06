@@ -48,7 +48,7 @@ def cells(world=None):
 
 
 def worlds():
-    out = [{'id': k, 'edid': pl['edid'], 'name': pl.get('name', ''), 'cells': pl['size'] ** 2, 'own': True}
+    out = [{'id': k, 'edid': pl['edid'], 'name': pl.get('name', ''), 'cells': len(__import__('relief').cells(pl)), 'own': True}
            for k, pl in S.ED.places.items() if pl['kind'] == 'world']
     for w in S.GD.worlds():
         n = len(S.GD.grid(w))

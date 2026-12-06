@@ -225,7 +225,7 @@ def _http(method, route, query=None, body=None, timeout=900):
 # (a route that has a tool of its own: the tool knows the arguments; run 5 went round /api/room and /api/furnish for 20
 # steps, 5 Dec 2026, with furnish_room right there)
 ROUTE_TOOLS = {'/api/furnish': 'furnish_room', '/api/house': 'build_house', '/api/house/plan': 'build_house',
-               '/api/dungeon': 'build_dungeon', '/api/dungeon/plan': 'build_dungeon', '/api/doors/pair': 'door_outside', '/api/exterior': 'build_outside',
+               '/api/dungeon': 'build_dungeon', '/api/dungeon/plan': 'build_dungeon', '/api/doors/pair': 'door_outside', '/api/exterior': 'build_outside', '/api/world/heightmap': 'new_world_from_heightmap',
                '/api/doors/link': 'link_doors', '/api/place': 'place_objects', '/api/edit': 'move_objects',
                '/api/newplace': 'new_interior', '/api/navmesh/generate': 'generate_navmesh', '/api/record/edit': 'edit_record',
                '/api/flow': 'set_quest_flow', '/api/voice': 'voice_line', '/api/model/import': 'import_model',
@@ -1171,6 +1171,26 @@ def x_check_placed(agent, place=None, x=None, y=None, radius=None):
     return out
 
 
+def x_new_world_from_heightmap(agent, file, name, px_per_cell=32, crop=None, turn=0, sea=0, vscale=1, sea_z=0,
+                               edid=None, like=None, ltex=None, preview=False):
+    """A whole landmass as a worldspace of the plugin's own, from a greyscale height picture."""
+    import reliefserve
+    got = reliefserve.heightmap_world({'file': file, 'name': name, 'px_per_cell': px_per_cell, 'crop': crop,
+                                       'turn': turn, 'sea': sea, 'vscale': vscale, 'sea_z': sea_z, 'edid': edid,
+                                       'like': like, 'ltex': ltex, 'preview': preview})
+    got.pop('edits', None)
+    if got.get('key'):
+        agent.cell = got['middle_cell']
+        got['next'] = ('plan_picture {place: "%s", radius: 20000} to see it; world_checklist {world: "%s"} for what '
+                       'it still needs.' % (got['middle_cell'], got['key']))
+    return got
+
+
+def x_world_checklist(agent, world):
+    import reliefserve
+    return reliefserve.checklist({'world': world})
+
+
 def x_flatten_ground(agent, x, y, r, level=None, edge=0.4, world=None):
     """The ground made level round a point outside (a yard, a house's footing, a terrace), the rim blended back into
     the ground round it; things standing on the ground there go up and down with it. One Undo."""
@@ -1406,6 +1426,19 @@ TOOLS = [
      'Outside: things the plugin placed or moved that float over the ground or are buried in it (by their bounds), with '
      'the z that sets each down. place: an outdoor cell key; x, y, radius (default 1.5 cells round the cell).',
      {'place': S, 'x': N, 'y': N, 'radius': N}, []),
+    ('new_world_from_heightmap', 'New world from a height map', WRITE,
+     'A whole landmass as a worldspace of the plugin\'s own, from a greyscale height picture on this PC (16-bit PNG '
+     'best): crop [left, top, right, bottom] in its pixels, px_per_cell = its pixels a game cell (Skyrim\'s own land has '
+     '32 height points a cell), turn = degrees clockwise, sea = the picture\'s value at sea level, vscale = game units '
+     'per picture unit, sea_z = the sea\'s game height. At most 128 x 128 cells. preview: true says how many cells it '
+     'would make, making nothing. The heights are kept in a file of their own (not in the edits), so even a big world '
+     'keeps Undo and recovery small. One Undo. Returns the world key and its middle cell.',
+     {'file': S, 'name': S, 'px_per_cell': N, 'crop': {'type': 'array', 'items': N}, 'turn': N, 'sea': N,
+      'vscale': N, 'sea_z': N, 'edid': S, 'like': S, 'ltex': S, 'preview': B}, ['file', 'name']),
+    ('world_checklist', 'What a world still needs', READ,
+     'For a worldspace of the plugin\'s own: what it still lacks before it\'s ready to play (things placed, navmesh by '
+     'cell, map markers, distant land, border, a way in, checks), each with the tool or route that makes it. Run it after '
+     'each part of building a world, and before ask_user_to_save.', {'world': S}, ['world']),
     ('flatten_ground', 'Level the ground', WRITE,
      'Level the ground outside round a point (x, y) for a yard, a house\'s footing or a terrace: inside the radius r '
      'it becomes level (default: the height at the point), the outer edge share (0.4) blends into the ground round '
@@ -1426,5 +1459,5 @@ TOOLS = [
 NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'import_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_plugin', 'ask_user_to_save',
-          'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'plan_picture', 'check_placed'}
+          'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

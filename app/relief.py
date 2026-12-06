@@ -1,0 +1,279 @@
+"""Worldspaces of one's own made from a height map (a whole landmass: Black Marsh from a Tamriel heightmap, 6 Dec 2026).
+
+A world's ground lives in a file of its own beside the work (home/worlds/<id>.relief), not in the edits: a world of
+~100 x 120 cells holds ~12 million heights, and FOLab's Waikiki taught that one huge file saved on every change costs
+seconds an edit and fills the drive with backups. The edits keep only the file's id (on the place, kind 'world', key
+'relief'), so Undo, recovery and work in progress stay small; a cell brushed by hand goes into the edits as before and
+wins over the file. A file is never changed once made: a new import makes a new one.
+
+The file: b'SFRL', a uint32 header length, the header (JSON: cols, rows (cells), x0, y0 (the south-west cell), water
+(the sea's height, or null), made (where from)), then float32 heights of the (rows*32+1) x (cols*32+1) points, the
+south row first, west to east: the points cells share are one point, so neighbours meet by construction. Heights are
+on the 8-unit steps VHGT holds, and neighbours within 1,016 of each other (VHGT's largest step).
+
+Standard library throughout; numpy and Pillow, when there, only make reading a very large picture fast."""
+import array
+import json
+import math
+import os
+import struct
+import time
+
+import home
+
+MAGIC = b'SFRL'
+SIDE = 33
+STEP = 32                       # (points a cell, edge to edge)
+MAX_CELLS = 128                 # (the engine misbehaves past about 64 cells from a world's middle)
+MAX_STEP = 1016.0               # (VHGT: 127 steps of 8 between neighbours)
+_CACHE = {}
+
+
+def folder():
+    return os.path.join(home.HOME, 'worlds')
+
+
+def path_of(rid):
+    if not rid or any(ch in str(rid) for ch in '\\/:.'):
+        raise ValueError('Not a height map world: %r' % rid)
+    return os.path.join(folder(), '%s.relief' % rid)
+
+
+class Relief:
+    def __init__(self, head, heights):
+        self.head = head
+        self.cols, self.rows = int(head['cols']), int(head['rows'])
+        self.x0, self.y0 = int(head['x0']), int(head['y0'])
+        self.water = head.get('water')
+        self.h = heights
+        self.width = self.cols * STEP + 1
+
+    @property
+    def bounds(self):
+        return [self.x0, self.y0, self.x0 + self.cols - 1, self.y0 + self.rows - 1]
+
+    def cell(self, x, y):
+        """The 33 x 33 heights of cell (x, y) (rows from the south, as land.decode gives), or None outside."""
+        i, j = x - self.x0, y - self.y0
+        if not (0 <= i < self.cols and 0 <= j < self.rows):
+            return None
+        out = []
+        w = self.width
+        for r in range(SIDE):
+            at = (j * STEP + r) * w + i * STEP
+            out.extend(self.h[at:at + SIDE])
+        return [float(v) for v in out]
+
+    def at(self, wx, wy, cell_size=4096.0):
+        """The ground's height at a point of the world (between points: as the game, two triangles a square)."""
+        px, py = (wx / cell_size - self.x0) * STEP, (wy / cell_size - self.y0) * STEP
+        if not (0 <= px <= self.cols * STEP and 0 <= py <= self.rows * STEP):
+            return None
+        c, r = min(int(px), self.cols * STEP - 1), min(int(py), self.rows * STEP - 1)
+        fx, fy = px - c, py - r
+        w = self.width
+        h00, h10 = self.h[r * w + c], self.h[r * w + c + 1]
+        h01, h11 = self.h[(r + 1) * w + c], self.h[(r + 1) * w + c + 1]
+        if fx + fy <= 1:
+            return h00 + (h10 - h00) * fx + (h01 - h00) * fy
+        return h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fy)
+
+
+def write(rid, head, heights):
+    """Write a relief file (heights: an array('f') or a sequence, south row first)."""
+    os.makedirs(folder(), exist_ok=True)
+    head = dict(head)
+    want = (int(head['rows']) * STEP + 1) * (int(head['cols']) * STEP + 1)
+    a = heights if isinstance(heights, array.array) and heights.typecode == 'f' else array.array('f', heights)
+    if len(a) != want:
+        raise ValueError('A height map world needs %d heights, not %d.' % (want, len(a)))
+    hb = json.dumps(head).encode('utf-8')
+    tmp = path_of(rid) + '.part'
+    with open(tmp, 'wb') as f:
+        f.write(MAGIC + struct.pack('<I', len(hb)) + hb)
+        if struct.pack('=f', 1.0) != struct.pack('<f', 1.0):
+            a = array.array('f', a)
+            a.byteswap()
+        a.tofile(f)
+    home.replace(tmp, path_of(rid))
+    _CACHE.pop(rid, None)
+    return path_of(rid)
+
+
+def load(rid):
+    got = _CACHE.get(rid)
+    if got is not None:
+        return got
+    p = path_of(rid)
+    if not os.path.exists(p):
+        raise ValueError('The height map of this world is missing (%s).' % p)
+    with open(p, 'rb') as f:
+        if f.read(4) != MAGIC:
+            raise ValueError('%s is not a height map world.' % p)
+        n = struct.unpack('<I', f.read(4))[0]
+        head = json.loads(f.read(n).decode('utf-8'))
+        a = array.array('f')
+        count = (int(head['rows']) * STEP + 1) * (int(head['cols']) * STEP + 1)
+        a.fromfile(f, count)
+        if struct.pack('=f', 1.0) != struct.pack('<f', 1.0):
+            a.byteswap()
+    got = Relief(head, a)
+    _CACHE[rid] = got
+    return got
+
+
+# ---------- a place's bounds and ground, whether it has a height map or not ----------
+
+def bounds(pl):
+    """[x0, y0, x1, y1] of a world of one's own (cells): a height map's, else size x size round the middle."""
+    if pl.get('relief'):
+        return load(pl['relief']).bounds
+    n = int(pl['size'])
+    x0 = -(n // 2)
+    return [x0, x0, x0 + n - 1, x0 + n - 1]
+
+
+def cells(pl):
+    x0, y0, x1, y1 = bounds(pl)
+    return [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+
+
+def inside(pl, x, y):
+    x0, y0, x1, y1 = bounds(pl)
+    return x0 <= x <= x1 and y0 <= y <= y1
+
+
+def base_heights(pl, x, y):
+    """A cell's heights before any hand edit: from the height map, else level at the world's height."""
+    if pl.get('relief'):
+        got = load(pl['relief']).cell(x, y)
+        if got is not None:
+            return got
+    return [float(pl.get('height', 0.0))] * (SIDE * SIDE)
+
+
+# ---------- making one from a picture ----------
+
+def _read_picture(src):
+    """(width, height, get(x, y) -> value 0..65535 as a float, numpy array or None)."""
+    try:
+        import numpy as np
+        from PIL import Image
+        Image.MAX_IMAGE_PIXELS = None
+        im = Image.open(src)
+        a = np.asarray(im)
+        if a.ndim == 3:
+            a = a[..., 0]
+        if a.dtype == np.uint8:
+            a = a.astype(np.float32) * 257.0
+        return a.shape[1], a.shape[0], None, a.astype(np.float32)
+    except ImportError:
+        pass
+    import pngio
+    with open(src, 'rb') as f:
+        w, h, vals, _text = pngio.read(f.read())
+    return w, h, (lambda x, y: vals[y * w + x] * 65535.0), None
+
+
+def make(rid, src, px_per_cell, crop=None, turn=0.0, sea=0.0, vscale=1.0, sea_z=0.0, floor=-6000.0, made=None,
+         progress=None):
+    """A relief file from a greyscale height picture (16-bit PNG best). crop: (left, top, right, bottom) in the picture's
+    pixels (default all); px_per_cell: the picture's pixels a game cell; turn: degrees to turn the land clockwise (the
+    picture's north to the game's); sea: the picture value at sea level; vscale: game units per picture unit; sea_z: the
+    game height of the sea; floor: the lowest sea floor. Returns the header."""
+    W, H, get, A = _read_picture(src)
+    l, t, r, b = crop or (0, 0, W, H)
+    k = float(px_per_cell)
+    if k <= 0:
+        raise ValueError('px_per_cell must be over 0.')
+    cols, rows = int(round((r - l) / k)), int(round((b - t) / k))
+    if not (1 <= cols <= MAX_CELLS and 1 <= rows <= MAX_CELLS):
+        raise ValueError('That makes a world %d x %d cells; the most is %d each way (the game misbehaves past about 64 '
+                         'cells from a world\'s middle). Crop less, or use more pixels a cell.' % (cols, rows, MAX_CELLS))
+    cx, cy = (l + r) / 2.0, (t + b) / 2.0
+    a = math.radians(float(turn))
+    ca, sa = math.cos(a), math.sin(a)
+    n = k / STEP                                        # (picture pixels between two points)
+    wpts, hpts = cols * STEP + 1, rows * STEP + 1
+    out = array.array('f', bytes(4 * wpts * hpts))
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if np is not None and A is not None:
+        jj, ii = np.mgrid[0:hpts, 0:wpts].astype(np.float32)
+        dx, dy = (ii - (wpts - 1) / 2.0) * n, ((hpts - 1) / 2.0 - jj) * n       # (east, north of the middle)
+        # (turned clockwise: the game's point (dx, dy) comes from the picture turned back)
+        sx = cx + dx * ca + dy * sa
+        sy = cy - (-dx * sa + dy * ca)
+        x0f, y0f = np.clip(np.floor(sx), 0, W - 2).astype(np.int64), np.clip(np.floor(sy), 0, H - 2).astype(np.int64)
+        fx, fy = np.clip(sx - x0f, 0, 1), np.clip(sy - y0f, 0, 1)
+        v = (A[y0f, x0f] * (1 - fx) * (1 - fy) + A[y0f, x0f + 1] * fx * (1 - fy) +
+             A[y0f + 1, x0f] * (1 - fx) * fy + A[y0f + 1, x0f + 1] * fx * fy)
+        z = np.maximum(sea_z + (v - sea) * vscale, floor)
+        out = array.array('f', z.astype(np.float32).ravel().tobytes())
+    else:
+        for j in range(hpts):
+            for i in range(wpts):
+                dx, dy = (i - (wpts - 1) / 2.0) * n, ((hpts - 1) / 2.0 - j) * n
+                sx, sy = cx + dx * ca + dy * sa, cy - (-dx * sa + dy * ca)
+                x0_, y0_ = min(max(int(sx), 0), W - 2), min(max(int(sy), 0), H - 2)
+                fx, fy = min(max(sx - x0_, 0), 1), min(max(sy - y0_, 0), 1)
+                v = (get(x0_, y0_) * (1 - fx) * (1 - fy) + get(x0_ + 1, y0_) * fx * (1 - fy) +
+                     get(x0_, y0_ + 1) * (1 - fx) * fy + get(x0_ + 1, y0_ + 1) * fx * fy)
+                out[j * wpts + i] = max(sea_z + (v - sea) * vscale, floor)
+            if progress and j % 64 == 0:
+                progress(j / hpts)
+    settle(out, wpts, hpts)
+    head = {'cols': cols, 'rows': rows, 'x0': -(cols // 2), 'y0': -(rows // 2), 'water': sea_z,
+            'made': dict(made or {}, src=os.path.basename(src), crop=[l, t, r, b], px_per_cell=k, turn=turn, sea=sea,
+                         vscale=vscale, sea_z=sea_z, when=time.strftime('%Y-%m-%d %H:%M'))}
+    write(rid, head, out)
+    return head
+
+
+def settle(h, w, n):
+    """Heights onto 8-unit steps, neighbours along rows and columns within MAX_STEP (VHGT stores whole steps between
+    neighbours, at most 127 of 8): what the game can hold exactly, so cells written from it meet."""
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if np is not None:
+        a = np.frombuffer(h, dtype=np.float32).reshape(n, w).copy()
+        a = np.round(a / 8.0) * 8.0
+        for _round in range(4):
+            before = a.copy()
+            for i in range(1, w):
+                a[:, i] = np.clip(a[:, i], a[:, i - 1] - MAX_STEP, a[:, i - 1] + MAX_STEP)
+            for j in range(1, n):
+                a[j] = np.clip(a[j], a[j - 1] - MAX_STEP, a[j - 1] + MAX_STEP)
+            if np.array_equal(a, before):
+                break
+        h[:] = array.array('f', a.astype(np.float32).ravel().tobytes())
+        return
+    for i in range(len(h)):
+        h[i] = round(h[i] / 8.0) * 8.0
+    for _round in range(4):
+        changed = False
+        for j in range(n):
+            row = j * w
+            for i in range(1, w):
+                d = h[row + i] - h[row + i - 1]
+                if d > MAX_STEP:
+                    h[row + i] = h[row + i - 1] + MAX_STEP
+                    changed = True
+                elif d < -MAX_STEP:
+                    h[row + i] = h[row + i - 1] - MAX_STEP
+                    changed = True
+        for j in range(1, n):
+            for i in range(w):
+                d = h[j * w + i] - h[(j - 1) * w + i]
+                if d > MAX_STEP:
+                    h[j * w + i] = h[(j - 1) * w + i] + MAX_STEP
+                    changed = True
+                elif d < -MAX_STEP:
+                    h[j * w + i] = h[(j - 1) * w + i] - MAX_STEP
+                    changed = True
+        if not changed:
+            break

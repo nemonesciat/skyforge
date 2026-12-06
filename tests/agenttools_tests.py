@@ -312,3 +312,75 @@ def test_agent_sees_a_plan_and_checks_what_floats():
     assert not err and chk['floating'], chk
     f = chk['floating'][0]
     assert f['gap'] > 250 and abs(f['fix_z'] - (z + 300 - f['gap'])) < 1, f
+
+
+def test_agent_makes_a_world_from_a_height_map():
+    """new_world_from_heightmap (Black Marsh from a Tamriel heightmap, 6 Dec 2026): a 16-bit picture becomes a
+    worldspace of its own size (not size x size), its heights in a file of their own (the edits hold only its id), the
+    cells meeting along every edge; Save writes every cell's LAND with exactly those heights and NAM0/NAM9 round them;
+    preview makes nothing; world_checklist lists what the world still needs; one Undo."""
+    import math
+    import espwrite
+    import land
+    import pngio
+    import relief
+    import tes4
+    server, g, out, call, sid = _agent_setup()
+    keep = relief.folder
+    relief.folder = lambda: os.path.join(out, 'worlds')
+    try:
+        w, h = 96, 64                                   # (3 x 2 cells at 32 pixels a cell)
+        vals = []
+        for y in range(h):
+            for x in range(w):
+                d = math.hypot(x - 60, y - 30)
+                vals.append(26000 if x < 12 else int(30000 + 8000 * math.exp(-(d / 18.0) ** 2)))
+        pic = os.path.join(out, 'hm.png')
+        with open(pic, 'wb') as f:
+            f.write(pngio.write_gray16(w, h, vals))
+        steps = len(server.ED.undo)
+        err, pre = call('new_world_from_heightmap', file=pic, name='Test Marsh', px_per_cell=32, preview=True)
+        assert not err and pre['cells'] == [3, 2] and len(server.ED.undo) == steps, pre
+        err, got = call('new_world_from_heightmap', file=pic, name='Test Marsh', px_per_cell=32, sea=30000,
+                        vscale=0.5, sea_z=0)
+        assert not err, got
+        assert len(server.ED.undo) == steps + 1 and got['cells'] == [3, 2] and got['bounds'] == [-1, -1, 1, 0], got
+        assert -2100 <= got['lowest'] <= -1900 and 3900 <= got['highest'] <= 4100, got
+        key = got['key']
+        pl = server.ED.places[key]
+        assert pl['relief'] and not server.ED.land                    # (heights in their own file)
+        rel = relief.load(pl['relief'])
+        cells = {(c['x'], c['y']): c['land']['h'] for c in server.own_world_cells(key, relief.cells(pl))}
+        assert len(cells) == 6 and all(hh == rel.cell(x, y) for (x, y), hh in cells.items())
+        for (x, y), hh in cells.items():
+            if (x + 1, y) in cells:
+                assert [hh[r * 33 + 32] for r in range(33)] == [cells[(x + 1, y)][r * 33] for r in range(33)]
+            if (x, y + 1) in cells:
+                assert hh[32 * 33:] == cells[(x, y + 1)][:33]
+            assert all(v % 8 == 0 for v in hh)
+        err, chk = call('world_checklist', world=key)
+        nav = next(i for i in chk['items'] if i['item'] == 'navmesh')
+        assert not err and nav['ok'] is False and len(nav['cells']) == 6, chk
+        espwrite.Writer(g, server.ED, 'ReliefTest.esp', out).write()
+        p = tes4.PluginFile(os.path.join(out, 'ReliefTest.esp'))
+        try:
+            lands, cell_at, nam = {}, None, None
+            for r, _grp in p.walk():
+                if r.tag == 'WRLD':
+                    f = p.fields(r)
+                    nam = (struct.unpack('<2f', f['NAM0']), struct.unpack('<2f', f['NAM9']))
+                elif r.tag == 'CELL':
+                    xclc = p.fields(r).get('XCLC')
+                    cell_at = struct.unpack_from('<ii', xclc) if xclc else None
+                elif r.tag == 'LAND' and cell_at is not None:
+                    lands[cell_at] = land.heights_of(p.fields(r)['VHGT'])
+        finally:
+            p.close()
+        assert nam == ((-4096.0, -4096.0), (8192.0, 4096.0)), nam
+        assert sorted(lands) == sorted(cells), sorted(lands)
+        for xy, hh in cells.items():
+            assert [round(v) for v in lands[xy]] == [round(v) for v in hh], xy
+        err, back = call('undo_last_change')
+        assert key not in server.ED.places
+    finally:
+        relief.folder = keep

@@ -78,6 +78,7 @@ from bmfix_tests import *          # noqa: E402,F401,F403  (what building a heig
 from routes_tests import *         # noqa: E402,F401,F403  (every address the page asks for has a server route: 1.0.7 shipped half of Open a place)
 from agentdoc_tests import *       # noqa: E402,F401,F403  (the agent tools page lists every tool as the code has it)
 from backups_tests import *        # noqa: E402,F401,F403  (only the newest few plugin backups kept; no distant-land copies)
+from worldpic_tests import *       # noqa: E402,F401,F403  (World › New world from a picture)
 
 GD = None
 

@@ -9,6 +9,7 @@ POST /api/world/heightmap {file, px_per_cell, crop?, turn?, sea?, vscale?, sea_z
 GET /api/world/checklist?world=  what a new world still lacks, each with the tool or menu entry that makes it (FOLab's
     Waikiki: a blank map, barren far hills, water over beaches and no border were found by the owner, in the game).
 """
+import math
 import os
 import time
 
@@ -219,5 +220,158 @@ def checklist(q):
     return {'world': world, 'items': items}
 
 
-GET = {'/api/world/checklist': checklist}
-POST = {'/api/world/heightmap': heightmap_world}
+# ---------- World › New world from a picture… (the page's own way to it; the owner, 6 Dec 2026) ----------
+# The picture is sent from the page and kept in Skyforge's pictures\heightmaps folder; Make runs as a job (a bar says
+# which step): the ground made and painted by the regions' bands, the towns' map markers, the world map fitted (one
+# Undo together), then the plants and trees grown in the background (World › Dress the whole world's job).
+import re
+import threading
+
+_PIC_JOB = {}
+_PIC_LOCK = threading.Lock()
+
+
+def _pictures():
+    import home
+    d = os.path.join(home.HOME, 'pictures', 'heightmaps')
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def picture_upload(body):
+    """POST /api/world/picture {name, data: base64 PNG}: kept as pictures\\heightmaps\\<name>; {path, name, w, h, lo, hi}
+    (lo, hi: the picture's lowest and highest values, 0..1)."""
+    import base64
+    raw = base64.b64decode(body.get('data') or '')
+    if not raw.startswith(b'\x89PNG\r\n\x1a\n'):
+        raise ValueError('That isn\'t a PNG picture: save the height map as a PNG (16-bit greyscale is best).')
+    stem = re.sub(r'[^\w\- ]+', '', os.path.splitext(os.path.basename(str(body.get('name') or 'height map')))[0]).strip() or 'height map'
+    path = os.path.join(_pictures(), stem + '.png')
+    import home
+    tmp = path + '.part'
+    with open(tmp, 'wb') as f:
+        f.write(raw)
+    home.replace(tmp, path)
+    W, H, get, A = relief._read_picture(path)
+    if A is not None:
+        lo, hi = float(A.min()), float(A.max())
+    else:
+        vals = [get(x, y) for y in range(0, H, max(1, H // 256)) for x in range(0, W, max(1, W // 256))]
+        lo, hi = min(vals), max(vals)
+    return {'path': path, 'name': os.path.basename(path), 'w': W, 'h': H, 'lo': round(lo / 65535.0, 5),
+            'hi': round(hi / 65535.0, 5)}
+
+
+def picture_to_world(head, px, py):
+    """A point of the picture (pixels, the top row first) as a point of the world made from it (game units)."""
+    made = head['made']
+    l, t, r, b = made['crop']
+    k = float(made['px_per_cell'])
+    cx, cy = (l + r) / 2.0, (t + b) / 2.0
+    a = math.radians(float(made.get('turn') or 0))
+    ca, sa = math.cos(a), math.sin(a)
+    u, v = px - cx, -(py - cy)
+    dx, dy = u * ca + v * sa, -u * sa + v * ca                  # (pixels east and north of the middle, turned back)
+    return (head['x0'] * 4096.0 + dx * 4096.0 / k + head['cols'] * 2048.0,
+            head['y0'] * 4096.0 + dy * 4096.0 / k + head['rows'] * 2048.0)
+
+
+def from_picture(body):
+    """POST /api/world/frompicture {path, name, cells (across), turn, sea (0..1 of the picture's values), top (the
+    highest point's height over the sea, game units), depth (the sea floor below the sea), bands [{region, from, to}],
+    grow (plants and trees by the bands), towns [{name, type, at: [px, py]}]}: starts the job; GET says how far."""
+    path = str(body.get('path') or '')
+    if not os.path.isfile(path):
+        raise ValueError('Choose the picture first.')
+    with _PIC_LOCK:
+        if _PIC_JOB.get('state') == 'running':
+            raise ValueError('A world is being made from a picture already: wait for it.')
+        _PIC_JOB.clear()
+        _PIC_JOB.update(state='running', step='Reading the picture', started=time.time())
+    threading.Thread(target=_from_picture_run, args=(dict(body),), daemon=True).start()
+    return dict(_PIC_JOB)
+
+
+def _step(what):
+    with _PIC_LOCK:
+        _PIC_JOB['step'] = what
+
+
+def _from_picture_run(body):
+    try:
+        _PIC_JOB['result'] = _from_picture(body)
+        _PIC_JOB['state'] = 'done'
+    except Exception as e:              # (said in the window, not lost)
+        import traceback
+        traceback.print_exc()
+        _PIC_JOB.update(state='error', error=str(e) if isinstance(e, (ValueError, KeyError)) else 'Making the world '
+                        'stopped: %s' % e)
+
+
+def _from_picture(body):
+    path = body['path']
+    W, H, _get, _A = relief._read_picture(path)
+    cells = max(1, int(body.get('cells') or 32))
+    turn = float(body.get('turn') or 0)                          # (a small turn: the land turned inside a world the picture's shape)
+    k = W / float(cells)
+    lo, hi = float(body.get('lo', 0)), float(body.get('hi', 1))
+    sea = float(body.get('sea', 0.2)) * 65535.0
+    top = max(100.0, float(body.get('top') or 20000))
+    vscale = top / max(1.0, hi * 65535.0 - sea)
+    bands = [b for b in body.get('bands') or [] if b.get('region')]
+    req = {'file': path, 'px_per_cell': k, 'turn': turn, 'sea': sea, 'vscale': vscale, 'sea_z': 0,
+           'depth': float(body.get('depth') or 3000), 'name': (body.get('name') or 'New Land').strip(),
+           'seed': int(body.get('seed') or 0)}
+    if bands:
+        req['paint'] = [{'region': b['region'], 'from': b.get('from', -1e9), 'to': b.get('to', 1e9),
+                         'fade': b.get('fade', 400)} for b in bands]
+    _step('Making the ground' + (' and painting it' if bands else ''))
+    with S._lock:
+        n0 = len(S.ED.undo)
+    got = heightmap_world(req)
+    key = got['key']
+    head = relief.load(got['relief']).head
+    rel = relief.load(got['relief'])
+    placed = []
+    towns = [t for t in body.get('towns') or [] if str(t.get('name') or '').strip() and t.get('at')]
+    if towns:
+        _step('Placing the towns\' map markers')
+        for t in towns:
+            x, y = picture_to_world(head, float(t['at'][0]), float(t['at'][1]))
+            z = rel.at(x, y)
+            if z is None:
+                continue
+            z = max(z, got['water'])                             # (a pin in the sea stands on the water)
+            with S._lock:
+                r = S.worldmapserve.map_marker({'world': key, 'p': [x, y, z + 64.0], 'name': t['name'].strip(),
+                                                'type': t.get('type') or 'Town'})
+            placed.append({'name': t['name'].strip(), 'key': r['key'], 'p': [round(x), round(y), round(z)]})
+    _step('Fitting the world map')
+    with S._lock:
+        S.worldmapserve.map_fit({'id': key})
+        S.ED.merge_last(len(S.ED.undo) - n0, 'New world from a picture: ' + req['name'])
+        S.keep_recovery()
+    growing = None
+    if body.get('grow') and bands:
+        _step('Starting to grow plants and trees')
+        try:
+            import worlddressserve
+            growing = worlddressserve.dress_world({'world': key, 'bands': [
+                {'region': b['region'], 'from': b.get('from'), 'to': b.get('to')} for b in bands]})
+        except ValueError as e:
+            growing = {'error': str(e)}
+    return dict(got, towns=placed, growing=growing, world=key)
+
+
+def from_picture_job(q=None):
+    """GET /api/world/frompicture: {state: running | done | error | none, step, result, error, seconds}."""
+    with _PIC_LOCK:
+        out = dict(_PIC_JOB) if _PIC_JOB else {'state': 'none'}
+    if out.get('started'):
+        out['seconds'] = round(time.time() - out['started'], 1)
+    return out
+
+
+GET = {'/api/world/checklist': checklist, '/api/world/frompicture': from_picture_job}
+POST = {'/api/world/heightmap': heightmap_world, '/api/world/picture': picture_upload,
+        '/api/world/frompicture': from_picture}

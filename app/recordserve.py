@@ -58,6 +58,65 @@ def worlds():
     return out
 
 
+_MARKERS = {}       # ({(id(GD), world fid): [markers]}: a mod's world's map markers, read once a load)
+
+
+def places_find(q):
+    """GET /api/places/find?q=: worlds and the map markers of mods' own worlds (and unsaved ones) whose names match, for
+    Open a place (Ctrl+K): an outdoor world of one's own has no named cells, so typing its name or a town's found
+    nothing (the owner, 6 Dec 2026, Black Marsh). [{kind 'world'|'marker', name, edid, world, p}]."""
+    import outside
+    text = str((q or {}).get('q') or '').strip().lower()
+    if len(text) < 2:
+        return []
+    gd = S.GD
+    official = {n.lower() for n in gamedata.OFFICIAL}
+    out = []
+    xy = re.match(r'^\s*(-?\d+)\s*[, ]\s*(-?\d+)\s*$', text)
+    with S._lock:
+        for w in gd.worlds():
+            grid = gd.grid(w)
+            if not grid:
+                continue
+            key, edid, name = gd.key(w), gd.edid(w) or '', gd.name(w) or ''
+            if xy and (int(xy.group(1)), int(xy.group(2))) in grid:      # ('4, -2': that cell in every world that has it)
+                cx, cy = int(xy.group(1)), int(xy.group(2))
+                out.append({'kind': 'cell', 'name': '%s %d, %d' % (name or edid, cx, cy), 'edid': edid, 'world': key,
+                            'p': [(cx + 0.5) * gd.CELL_SIZE, (cy + 0.5) * gd.CELL_SIZE], 'n': len(grid)})
+            if text in (edid + ' ' + name).lower():
+                xs = [x for x, _y in grid]
+                ys = [y for _x, y in grid]
+                out.append({'kind': 'world', 'name': name or edid, 'edid': edid, 'world': key,
+                            'p': [(sum(xs) / len(xs) + 0.5) * gd.CELL_SIZE, (sum(ys) / len(ys) + 0.5) * gd.CELL_SIZE]})
+            if key.split(':')[0].lower() in official or key.lower().startswith('cc'):
+                continue
+            if (id(gd), w) not in _MARKERS:
+                if len(_MARKERS) > 64:
+                    _MARKERS.clear()
+                _MARKERS[(id(gd), w)] = outside.markers(gd, w)
+            for m in _MARKERS[(id(gd), w)]:
+                if text in m['name'].lower():
+                    out.append({'kind': 'marker', 'name': m['name'], 'edid': edid, 'world': key, 'p': m['p']})
+        for k, st in S.ED.new.items():          # (markers placed since Save)
+            mk = ((st or {}).get('props') or {}).get('marker') if isinstance(st, dict) else None
+            if mk and text in str(mk.get('name') or '').lower():
+                cell = st.get('cell') or ''
+                try:
+                    w = gd.ext_cells.get(gd.from_key(cell)) if ':' in cell else None
+                except (KeyError, ValueError):
+                    w = None
+                wk = gd.key(w) if w is not None else cell.split('|')[0]
+                out.append({'kind': 'marker', 'name': mk['name'], 'edid': gd.edid(w) if w is not None else '', 'world': wk,
+                            'p': [st['p'][0], st['p'][1], st['p'][2], st['p'][5] if len(st['p']) > 5 else 0]})
+    active = str(getattr(S, 'ACTIVE', '') or '').lower()
+    mine = lambda h: 0 if h['world'].split(':')[0].lower() == active else 1 if h['world'].split(':')[0].lower() not in         official else 2                     # (the plugin's own worlds first, then other mods', then the game's)
+    out.sort(key=lambda h: (mine(h), h['kind'] == 'marker', -h.get('n', 0), not h['name'].lower().startswith(text),
+                            h['name'].lower()))
+    for h in out:
+        h.pop('n', None)
+    return out[:40]
+
+
 _counted = {}       # (the load order's records by type, counted once a load: {id(GD): {type: n}})
 
 

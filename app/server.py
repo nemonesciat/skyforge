@@ -1982,6 +1982,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send({'error': str(e) or 'Not loaded.'}, code=400)
                 if u.path == '/api/worlds':
                     return self.send(worlds())
+                if u.path == '/api/places/find':
+                    return self.send(recordserve.places_find(q))
                 if u.path == '/api/cells':
                     return self.send(cells(q.get('world')))
                 if u.path == '/api/cell':

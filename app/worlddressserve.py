@@ -8,6 +8,7 @@ POST /api/world/dress {world, bands: [{region, from, to, fade, density, wade, pa
     is) and ends as one Undo.
 GET /api/world/dress?world=  the job: {state: none | running | done | error, done, total, what, result}."""
 import math
+import re
 import threading
 import time
 
@@ -60,6 +61,18 @@ def _base(want):
     return GD.key(f)
 
 
+def members(name):
+    """A palette's name -> the base keys it stands for: one record, or a family given as a range of editor IDs
+    (BMD_SwampCypress01-12: BMD_SwampCypress01 to BMD_SwampCypress12, numbered as the first is)."""
+    m = re.match(r'^(.*?)(\d+)-(\d+)$', str(name).strip())
+    if m and ':' not in name and not str(name).startswith('+R'):
+        stem, a, z = m.group(1), m.group(2), int(m.group(3))
+        if int(a) > z or z - int(a) > 200:
+            raise ValueError('%s: a family is a range like BMD_SwampCypress01-12.' % name)
+        return [_base('%s%0*d' % (stem, len(a), n)) for n in range(int(a), z + 1)]
+    return [_base(name)]
+
+
 def _things_of(shapes):
     import landlearn
 
@@ -104,7 +117,10 @@ def _bands(body):
             return t['shape']
 
         def targets(v):
-            return [_base(x) for x in (v if isinstance(v, list) else [v])]
+            return [m for x in (v if isinstance(v, list) else [v]) for m in members(x)]
+
+        def choices(k):
+            return [(m, shape(m)) for m in members(k)]
         entries = b.get('palette') or {}
         for k, w in entries.items():
             worlddress.palette_entry(w)                 # (said before anything is read: a weight, or {weight, scale, family})
@@ -116,26 +132,29 @@ def _bands(body):
             kind = worlddress.placing(w)
             if kind == 'with':
                 # (placed with another, one each, not by share: a giant tree's roots at its foot)
-                ck = _base(k)
+                cs = choices(k)
                 for target in targets(w['with']):
-                    comps.setdefault(target, []).append((ck, shape(ck), sc))
+                    comps.setdefault(target, []).append((cs, sc))
             elif kind == 'hang':
                 # (hung in another's crown, a few each: Spanish moss under the branches)
-                ck = _base(k)
+                cs = choices(k)
                 for target in targets(w['hang']):
-                    hangs.setdefault(target, []).append((ck, shape(ck), sc, worlddress.count_range(w.get('count'))))
+                    hangs.setdefault(target, []).append((cs, sc, worlddress.count_range(w.get('count'))))
             elif kind == 'span':
                 # (strung from a tree to the next: lianas)
-                ck = _base(k)
-                spans.append((ck, shape(ck), sc, set(targets(w['span'])), float(w.get('chance', 0.3))))
+                spans.append((choices(k), sc, set(targets(w['span'])), float(w.get('chance', 0.3))))
             elif kind == 'water':
                 # (on the water's face: lily pads; a share of the region's things a cell (palette_mode all), else so
                 # many a cell of water)
-                ck = _base(k)
                 rate = everything * wt / wall if mode == 'all' else wt
-                floats.append((ck, shape(ck), sc, rate, worlddress.depth_range(w.get('depth'))))
+                ms = members(k)
+                for m in ms:
+                    floats.append((m, shape(m), sc, rate / len(ms), worlddress.depth_range(w.get('depth'))))
             else:
-                pal[_base(k)] = w
+                # (a family, BMD_SwampCypress01-12: one choice, its share split evenly among its members)
+                ms = members(k)
+                for m in ms:
+                    pal[m] = wt / len(ms) if not isinstance(w, dict) else                         dict({x: v for x, v in w.items() if x != 'share'}, weight=wt / len(ms))
         region, models = worlddress.with_palette(reg, got['models'], pal, mode, of, wall=wall)
         GD = S.GD
         out.append({'name': b.get('name') or reg.get('name') or b['region'], 'region': region, 'models': models,

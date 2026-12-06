@@ -258,7 +258,7 @@ def test_dress_jungle():
         others = [k for k in have if reg['things'][k]['family'] != 'tree'][:3]
         moss_k, vine_k, pad_k = others
         pal = {moss_k: {'hang': tree_k, 'count': [1, 2], 'scale': [0.4, 0.5]},
-               vine_k: {'span': tree_k, 'chance': 0.6, 'scale': [0.5, 20]},
+               vine_k: {'span': tree_k, 'chance': 1.0, 'scale': [0.5, 20]},
                pad_k: {'place': 'water', 'weight': 3, 'depth': [20, 300], 'scale': [0.5, 0.7]}}
         bands = [{'region': like, 'to': 150, 'fade': 100, 'wade': 120, 'density': 2, 'palette': pal},
                  {'region': like, 'from': 150, 'fade': 100}]
@@ -312,6 +312,46 @@ def test_dress_jungle():
             pf.close()
         assert n == got['things'], (n, got['things'])
         print('    jungle: %d things, %d tall trees; %d hung, %d strung, %d on the water' % (got['things'], len(trees), len(hung), len(vines), len(pads)))
+
+
+def test_dress_families():
+    """A family named by a range of editor IDs (BMD_SwampCypress01-12) is one choice: its share split evenly among its
+    members, each placed; given to hang, with or span, each one placed is one of them at random; a target range
+    names every member. A bad range is said."""
+    import re
+    import worlddressserve
+    with _Home() as H:
+        g = H.server.GD
+        like = next(iter(_learnt()['regions']))
+        edids = {}
+        for f, (_i, r) in g.forms.items():
+            if r.tag == 'TREE':
+                e = g.edid(f) or ''
+                m = re.match(r'^(.*?)(\d\d)$', e)
+                if m:
+                    edids.setdefault(m.group(1), set()).add(int(m.group(2)))
+        stem = next(s for s, ns in sorted(edids.items()) if {1, 2, 3} <= ns)
+        fam = '%s01-03' % stem
+        keys = worlddressserve.members(fam)
+        assert len(keys) == 3 and len(set(keys)) == 3, keys
+        rock = next(k for k, t in _learnt()['regions'][like]['things'].items() if t['family'] == 'rock'
+                    and g.from_key(k) in g.forms)
+        bands = worlddressserve._bands({'bands': [{'region': like, 'palette': {
+            fam: {'share': 6, 'scale': [0.9, 1.1]},
+            '%s01-02' % stem: {'hang': fam, 'count': [1, 1]},
+            rock: {'with': fam}}}]})
+        b = bands[0]
+        mine = {k: t for k, t in b['region']['things'].items() if t.get('palette')}
+        assert set(mine) == set(keys), mine.keys()
+        assert len({round(t['per_cell'], 6) for t in mine.values()}) == 1, [t['per_cell'] for t in mine.values()]
+        assert set(b['hangs']) == set(keys) and set(b['companions']) == set(keys)
+        assert [k for k, _s in b['hangs'][keys[0]][0][0]] == keys[:2]
+        for bad in ('%s03-01' % stem, '%s01-999' % stem):
+            try:
+                worlddressserve.members(bad)
+                assert False, bad
+            except ValueError:
+                pass
 
 
 def test_dress_water_rule():

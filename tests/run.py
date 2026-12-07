@@ -49,6 +49,7 @@ from dunstyle_tests import *      # noqa: E402,F401,F403  (dungeon styles of one
 from model_tests import *         # noqa: E402,F401,F403  (a record's Model: choose a mesh, import a .nif with textures)
 from coed_tests import *          # noqa: E402,F401,F403  (list entries keep their owner and health data when edited)
 from fields_tests import *        # noqa: E402,F401,F403  (the new record fields lay back byte for byte)
+from blocks_tests import *          # noqa: E402,F401,F403  (Blocks: scripts without typing, three layers)
 from mesh_reply_tests import *     # noqa: E402,F401,F403  (mesh replies always valid JSON: no NaN in them)
 from decal_tests import *          # noqa: E402,F401,F403  (decals drawn, the Decal brush, saved as the game's)
 from split_tests import *          # noqa: E402,F401,F403  (Split plugin: Core + modules for a FOMOD installer)

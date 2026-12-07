@@ -88,6 +88,7 @@ const MENU_TIPS = {
   'Cell View': 'Every interior and the cells of each worldspace; the open cell\'s things below.',
   'Record': 'The selected thing or record, every field it has, editable.',
   'Scripts': 'The Papyrus scripts: read, write and compile them.',
+  'Blocks': 'Scripts made of blocks, no programming needed: every thing in this plugin with blocks. Right-click a placed thing › Blocks to make some.',
   'Changes': 'Every unsaved change, each with a way back; and what the plugin holds.',
   'Groups': 'Things grouped with Ctrl+G: name them, select them, take pieces out.',
   'Health': 'Problems in the loaded plugins: missing masters, too many plugins, deleted navmeshes.',

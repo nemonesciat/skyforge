@@ -221,6 +221,7 @@ async function scriptsCard(key){
   // (Auto-fill, as the CK's: offered while an object property isn't set)
   const unset = v.scripts.some((s, si) => declared[si].some(d => d.type === 1 && !s.props.some(p => p.name.toLowerCase() === d.name.toLowerCase())));
   card.innerHTML = `<h5>${icon('file')}Scripts${v.scripts.length ? ' <em>' + v.scripts.length + '</em>' : ''}` +
+    (typeof blocksOpen === 'function' ? `<button class="sca-blocks" title="Blocks: make what it does from blocks, no programming">Blocks</button>` : '') +
     (edit && unset ? `<button class="sca-fill" title="Auto-fill: each property not set gets the record whose editor ID is its name, as the Creation Kit's Auto-Fill All (one Undo)">Auto-fill</button>` : '') +
     `</h5><div class="cb">` +
     v.scripts.map((s, si) => {
@@ -238,6 +239,8 @@ async function scriptsCard(key){
       `<div class="empty-note">${esc(got.why || '')}</div>`) + '</div>';
   for (const a of card.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
   for (const a of card.querySelectorAll('[data-open]')) a.onclick = () => { scriptsOpen(); scOpen(a.dataset.open); };
+  const bkb = card.querySelector('.sca-blocks');
+  if (bkb) bkb.onclick = () => blocksOpen(key);
   if (!edit) return;
   const fill = card.querySelector('.sca-fill');
   if (fill) fill.onclick = async () => {
@@ -292,10 +295,13 @@ async function scriptsCard(key){
   let t;
   inp.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
     const d = await get('/api/scripts?q=' + encodeURIComponent(inp.value.trim()));
-    dl.innerHTML = d.scripts.slice(0, 40).map(s => `<option value="${esc(s.name)}">`).join('');
+    const re = typeof bkReusables === 'function' ? await bkReusables() : [];
+    dl.innerHTML = re.filter(r => ('blocks: ' + r.name).toLowerCase().includes(inp.value.trim().toLowerCase())).map(r => `<option value="Blocks: ${esc(r.name)}">`).join('') +
+      d.scripts.slice(0, 40).map(s => `<option value="${esc(s.name)}">`).join('');
   }, 200); };
   const add = async () => {
     const name = inp.value.trim();
+    if (/^Blocks: /.test(name) && typeof bkAttach === 'function') return bkAttach(key, name.slice(8));
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return fail('A script name is letters, digits and _ only.');
     if (v.scripts.some(s => s.name.toLowerCase() === name.toLowerCase())) return fail(name + ' is on it already.');
     const have = await get('/api/script?name=' + encodeURIComponent(name)).catch(() => null);

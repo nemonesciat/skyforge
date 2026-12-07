@@ -53,6 +53,8 @@ def summary(data_dir, name):
                 d = vmad.decode(b, lambda v: v, lambda v: '', rec.tag)
                 if d:
                     scripts.update(s['name'] for s in d['scripts'])
+                    for a in (d.get('quest') or {}).get('aliases') or []:      # (Blocks and the quest flow use aliases)
+                        scripts.update(s['name'] for s in a.get('scripts') or [])
                     for k in ('quest', 'info', 'scene'):
                         part = d.get(k) or {}
                         if part.get('file'):
@@ -234,8 +236,19 @@ def _pack(data_dir, name, version, out_dir, archive, voices, game_dir, work, scr
     open(os.path.join(folder, 'nexus.txt'), 'w', encoding='utf-8').write(nexus(info, version))
     every = [a for _s, a in got] + packed
     return {'zip': zpath, 'folder': folder, 'files': [a for _s, a in got], 'archived': packed, 'archive': bsa_info,
-            'missing_scripts': [s for s in info['scripts'] if not any(a.endswith('/%s.pex' % s) for a in every)],
+            'missing_scripts': [s for s in info['scripts'] if not any(a.endswith('/%s.pex' % s) for a in every)
+                                and s.lower() not in _game_scripts()],
             'missing_sounds': missing_sounds(info, every), 'fuz': fuzzed, 'voice_note': voice_note}
+
+
+def _game_scripts():
+    """The game's own script names (lower case, from Scripts.zip): they ship with every copy of the game, so a plugin
+    using one (Blocks puts the game's ready-made scripts on things) has nothing missing."""
+    try:
+        import scripts
+        return set(scripts._zip_names(scripts.where()))
+    except Exception:
+        return set()
 
 
 def missing_sounds(info, packed):

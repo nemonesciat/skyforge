@@ -44,6 +44,9 @@ function hurry(id){
 }
 
 // ---------- textures (the same file is fetched once) ----------
+// (which way a normal map's green points in three's frame: the game's maps are drawn for its UVs as the meshes carry
+// them, uploaded unflipped here; checked against a carved wall lit from one side)
+const NM_Y = 1, NM_MOST = 512;
 // (read with fetch so it can be asked at low priority: three's DDSLoader.load can't be told, its parse is used)
 function ddsTexture(buf){
   const d = new T.DDSLoader().parse(buf, true);
@@ -56,9 +59,12 @@ function ddsTexture(buf){
   tex.needsUpdate = true;
   return tex;
 }
-function texture(path, urgent){
-  if (W.tex[path]){ if (urgent) hurry('t:' + path); return W.tex[path]; }
-  W.tex[path] = asset('t:' + path, priority => fetch('/api/file?path=' + encodeURIComponent(path) + (W.plainTex ? '&plain=1' : '') + (W.fresh ? '&r=' + W.fresh : ''), {priority})
+// (most: at most so many across: a normal map at 512, a quarter of the memory of the diffuse's 1024; Nightcaller
+// Temple's 3,569 things grew the page by 167 MB with them at full size)
+function texture(path, urgent, most){
+  const key = most ? path + '|' + most : path;
+  if (W.tex[key]){ if (urgent) hurry('t:' + key); return W.tex[key]; }
+  W.tex[key] = asset('t:' + key, priority => fetch('/api/file?path=' + encodeURIComponent(path) + (most ? '&max=' + most : '') + (W.plainTex ? '&plain=1' : '') + (W.fresh ? '&r=' + W.fresh : ''), {priority})
     .then(r => r.ok ? r.arrayBuffer() : null).then(buf => {
       const tex = buf && ddsTexture(buf);
       if (!tex) return null;
@@ -68,14 +74,17 @@ function texture(path, urgent){
       tex.wrapS = tex.wrapT = T.RepeatWrapping;
       return tex;
     }).catch(() => null), urgent, true);
-  return W.tex[path];
+  return W.tex[key];
 }
 
 // (tint: [r, g, b] the texture is multiplied by, as the game's hair shader does with a person's hair colour)
 // (urgent: for something just placed: its pictures go before the rest)
 // (decal: drawn in front of the surface it lies on, as the game's decal shapes; at: the alpha test's threshold, 0..1)
-function material(tex, alpha, double, shaded, glow, tint, urgent, decal, at){
-  const k = tex + '|' + alpha + '|' + double + (shaded ? (shaded === 'a' ? '|ca' : '|c') : '') + (glow ? '|g' + glow : '') + (tint ? '|t' + tint.join(',') : '') + (decal ? '|d' : '') + (at ? '|at' + at : '');
+// (nrm: its normal map (the texture set's x_n.dds): drawn lit per pixel with it, so carving and cracks take the light
+// as in the game; without it they looked painted on (the owner, 7 Dec 2026). W.bump false: never, as before)
+function material(tex, alpha, double, shaded, glow, tint, urgent, decal, at, nrm){
+  if (nrm && (!tex || W.bump === false)) nrm = null;
+  const k = tex + '|' + alpha + '|' + double + (shaded ? (shaded === 'a' ? '|ca' : '|c') : '') + (glow ? '|g' + glow : '') + (tint ? '|t' + tint.join(',') : '') + (decal ? '|d' : '') + (at ? '|at' + at : '') + (nrm ? '|n' + nrm : '');
   if (!tex && alpha === 'skin') return W.mats[k] = W.mats[k] || new T.MeshLambertMaterial({color: 0xc8a888});
   // (a shape drawn by the game's water shader (nif.py: Whiterun's canals and pools): see-through water, as the cells' own)
   if (alpha === 'water') return W.mats[k] = W.mats[k] || new T.MeshLambertMaterial({color: 0x335a6c, transparent: true,
@@ -96,7 +105,16 @@ function material(tex, alpha, double, shaded, glow, tint, urgent, decal, at){
     return W.mats[k] = m;
   }
   // plain sand colour until the texture arrives (and for the few shapes that have none)
-  const m = new T.MeshLambertMaterial({color: 0xb8a888, side: double || alpha === 'blend' ? T.DoubleSide : T.FrontSide});
+  // (with a normal map: Phong, lit per pixel, a faint sheen; three's Lambert (r128) lights only the corners and takes
+  // no normal map. The map's green points down the picture, as the game's (DirectX) maps do: NM_Y)
+  const side = double || alpha === 'blend' ? T.DoubleSide : T.FrontSide;
+  const m = nrm ? new T.MeshPhongMaterial({color: 0xb8a888, side, specular: 0x0c0c0c, shininess: 18})
+                : new T.MeshLambertMaterial({color: 0xb8a888, side});
+  if (nrm){
+    if (urgent) texture(nrm, true, NM_MOST);
+    m.normalScale = new T.Vector2(1, NM_Y);
+    texture(nrm, false, NM_MOST).then(t => { if (t){ m.normalMap = t; m.needsUpdate = true; } });
+  }
   if (shaded) m.vertexColors = true;          // (the shade baked into a model's corners: the game multiplies by it)
   if (shaded === 'a') m.vertexAlphas = true;  // (each corner's alpha: an overlay of dirt or moss fades out where it ends)
   if (alpha === 'test') m.alphaTest = at || 0.5;
@@ -118,9 +136,9 @@ function material(tex, alpha, double, shaded, glow, tint, urgent, decal, at){
 function askMesh(path, tries, urgent, pose){
   // (&f: the mesh reply's form; raised when what the server sends changes, so the browser's 10-minute copies of the
   // old one aren't used: 2 = no NaN / Infinity, 1 Dec 2026, when a NaN in a mesh hid Whiterun's guard house;
-  // 4 = overlays' corner alphas, decals and alpha thresholds, 6 Dec 2026)
+  // 4 = overlays' corner alphas, decals and alpha thresholds, 6 Dec 2026; 5 = normal maps (nm), 7 Dec 2026)
   // (pose: a placed character's key @ its saved ragdoll pose's version: its skinned shapes bent to that pose)
-  return asset('m:' + path + (pose ? '@' + pose : ''), priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&f=4' + (W.fresh ? '&r=' + W.fresh : '') + '&path=' + encodeURIComponent(path) + (pose ? '&pose=' + encodeURIComponent(pose) : ''), priority), urgent).catch(e => {
+  return asset('m:' + path + (pose ? '@' + pose : ''), priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&f=5' + (W.fresh ? '&r=' + W.fresh : '') + '&path=' + encodeURIComponent(path) + (pose ? '&pose=' + encodeURIComponent(pose) : ''), priority), urgent).catch(e => {
     if (tries <= 1) throw e;
     return new Promise(r => setTimeout(r, 400)).then(() => askMesh(path, tries - 1, urgent, pose));
   });
@@ -154,7 +172,7 @@ function model(path, tex, hair, urgent, pose){
       g.setIndex(s.i);
       g.computeVertexNormals();
       g.computeBoundingBox();
-      parts.push([g, material(s.tex, s.alpha, s.double, shaded, s.glow, s.hair ? hair || s.hair : null, urgent, s.decal, s.at), s.alpha === 'blend' || s.alpha === 'fx' || s.alpha === 'fx:mix' || s.alpha === 'water']);
+      parts.push([g, material(s.tex, s.alpha, s.double, shaded, s.glow, s.hair ? hair || s.hair : null, urgent, s.decal, s.at, s.nm), s.alpha === 'blend' || s.alpha === 'fx' || s.alpha === 'fx:mix' || s.alpha === 'water']);
     }
     return parts;
   }).catch(() => { delete W.models[key]; return []; });
@@ -641,7 +659,20 @@ function assignLights(){
   });
   // with the game's light on, the room is lit mostly by its own lights
   // (outside, the sun lights everything)
-  if (W.outdoors){ W.hemi.intensity = 0.62; W.sun.intensity = 0.85; W.lamp.intensity = 0; return; }
+  // (white: skyview.js lays the weather's colours over them after, when the sky is shown)
+  if (W.outdoors){ W.hemi.color.set(0xffffff); W.hemi.groundColor.set(0x3a3428); W.sun.color.set(0xffffff);
+    W.hemi.intensity = 0.62; W.sun.intensity = 0.85; W.lamp.intensity = 0; return; }
+  // an interior with the game's lights: its own ambient and directional light (cellprops.js cpLook: its lighting, its
+  // template's parts laid in), a faint lamp at the eye only so nothing is wholly black to edit
+  const C = on && W.cellLook;
+  if (C){
+    W.hemi.color.copy(C.sky); W.hemi.groundColor.copy(C.ground); W.hemi.intensity = C.amb;
+    W.sun.color.copy(C.sun); W.sun.intensity = C.sunI; W.sun.position.copy(C.dir);
+    W.lamp.intensity = 0.06;
+    return;
+  }
+  // the flat editor light (View › The game's lights off), or an interior without lighting of its own
+  W.hemi.color.set(0xffffff); W.hemi.groundColor.set(0x3a3428); W.sun.color.set(0xffffff); W.sun.position.set(0.4, -0.6, 1);
   W.hemi.intensity = on ? 0.35 : 0.85; W.sun.intensity = on ? 0.15 : 0.45; W.lamp.intensity = on ? 0.15 : 0.6;
 }
 function setGameLight(on){ W.gameLight = on; assignLights(); }

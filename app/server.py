@@ -1996,7 +1996,8 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in ('/api/mesh', '/api/file', '/api/collision', '/api/model/shapes', '/api/model/graph'):
                 gd = GD
                 try:
-                    got, kind = asset_answer(u.path, q['path'], gd, q.get('pose'), q.get('plain') == '1')
+                    got, kind = asset_answer(u.path, q['path'], gd, q.get('pose'), q.get('plain') == '1',
+                                             int(q['max']) if q.get('max', '').isdigit() else None)
                 except FileNotFoundError:
                     return self.send({'error': 'not found'}, code=404)
                 if GD is not gd:

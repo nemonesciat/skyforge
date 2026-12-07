@@ -18,6 +18,12 @@ const GUIDES = [
   ['agent-tools', 'Agent tools: everything an agent can do', 'list'],
 ];
 const TIPS = [
+  'Tools › Model Maker… makes a new model in Skyforge: a hut, a jetty, a market stall, shaped with sliders and sculpted, with its collision and a record ready to place.',
+  'Tools › Vary… turns one tree or plant into a family of variants, so a forest isn’t one tree copied.',
+  'Right-click a table or shelf › Dress it: a whole set of things the game itself put on that piece, settled by Havok.',
+  'Shift+B is the Decal brush: blood, scorch marks and painted symbols onto walls and floors; Ctrl+drag rubs them out.',
+  'Something drawn black or wrong? Right-click it › Texture report, and Copy it into your bug report.',
+  'Building a room by hand? The shelf’s Build tab: Floor paints the floor and its walls follow, Wall and Doorway draw inside, Stairs and ▲ go up a storey, Roof tops it off.',
   'Gameplay › Blocks: scripts without typing. When this is used, do that: Skyforge makes it a link, the game’s own script or its own blocks.',
   'Pieces of your own can build dungeons: twin each to a game piece in a style file (Help › Making a dungeon style of your own).',
   'Ctrl+K finds more than names: type a grid cell like 0, -2, a town, a map marker or a worldspace and go straight there.',

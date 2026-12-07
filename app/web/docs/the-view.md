@@ -13,7 +13,7 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
 - A panel docks left or right, shares a dock as a tab, folds, floats, pops out into a window of its own, or closes:
   its title bar's **⋯** has all of it; drag its title to move it. **Layout › Left dock / Right dock** fold a dock away,
   **Reset layout** puts every panel back where it starts.
-- **Shelf** (I): pictures of what suits the open place along the bottom of the view; click one to place it. Its **Build** tab has a kit's floors, walls, corners, doorways and stairs.
+- **Shelf** (I): pictures of what suits the open place along the bottom of the view; click one to place it. Its **Build** tab has a kit's floors, walls, corners, doorways and stairs, and brushes to build rooms with them: Floor, Wall, Doorway, Stairs, storeys, Roof (see Placing and changing things).
   **Minimap** (Alt+M): a small map that follows the camera; click to go there.
 
 ## What's drawn (View › Show)
@@ -22,11 +22,15 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
   markers, patrol and travel, dragon, COC, map and door markers, critter spawns, sounds, trigger and collision boxes,
   water currents, activators, black planes. **Select all / Deselect all** switch them all.
 - **Room bounds** (rooms, portals, occlusion planes), **The game's lights** (the place's own lighting instead of an even
-  work light), **Deleted references** (what your plugin took out, to select and put back), **Effects** (smoke, mist,
+  work light: inside, the cell's ambient and directional light, with the parts its lighting template gives, and the
+  12 placed lights nearest the camera with their colour, radius and fade; off, the flat editor light for editing),
+  **Deleted references** (what your plugin took out, to select and put back), **Effects** (smoke, mist,
   fire), **Navmesh** (N).
 - **Draw calls** (in the status bar: how many shapes the game draws where you look), **Collision geometry** (F4: what
   the game collides with, pink fixed, orange movable), **Light radius** (rings), **Wireframe**, **Shadows** (5: the
   sun's, outdoors).
+- Every model is drawn with its normal map (the `_n.dds` beside its texture), so carving, cracks and stone edges take
+  the light as in the game rather than looking painted on.
 - **Placed things**, **Land**, **Water**, **Trees**, **Grass** (grown from the ground's textures as the game does),
   **Fog** each on or off; **Current cell only** draws only the cell under the camera outside.
 - **Ghost** (Ctrl+Shift+H) makes the selection see-through and lets clicks pass through it; **Show hidden things**
@@ -39,7 +43,9 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
 - **Top view** (T), **Front view**, **Left view**, **Isometric view** (Alt+T) look at the selection, or the whole place;
   **Cycle camera view** (Alt+Shift+T) steps through them. **Orthographic** (0) flattens the view.
 - **Drop the camera** (Alt+Z) brings it down to just above what's under it; **Load the selection's cell** (Ctrl+L)
-  opens the selected thing's cell and centres on it; **Back to the start of this place** (Home).
+  opens the selected thing's cell and centres on it; **Back to the start of this place** (Home). **Close place**
+  empties the view and shows the start card (nothing is unloaded or undone; open a place again from Cell View or
+  Ctrl+K). **Render Window** switches the 3D view off altogether, for a slow or troubled graphics card.
 - **Free camera** (C): the mouse looks round with no button held, W A S D Q E fly, the wheel sets the speed; **Free
   camera through walls** (V while flying) or stop at walls and slide along them.
 - **Mouse**: **Skyforge** (right-drag looks, a drag moves the selection), **Creation Kit** (drag slides on the ground,
@@ -65,6 +71,12 @@ Creation Kit mouse's right-drag) to turn in the toolbar's angle steps; with angl
 - **Scene graph…**: the selected thing's model block by block (nodes, shapes, shaders and textures, collision).
 - **Object Palette** (Shift+O): lists of things to place with some variety (turn, tilt, size, sink, lean with the
   slope); Ctrl+Alt+click in the view places one.
+- **Texture report** (right-click a thing): for each of its parts, the texture it uses, where that comes from (a mod
+  or an archive), its format and size, what Skyforge sends and what your graphics card made of it. **Copy** it to send
+  with a report of something drawn wrong.
+- **Decode textures in Skyforge** (View menu): when textures draw solid black (some graphics drivers, often on Linux,
+  refuse large or oddly sized compressed textures), Skyforge turns every texture into a plain picture before the
+  graphics card sees it. Places open more slowly; remembered.
 - **Refresh** (Alt+F5) reads meshes and textures again, for files changed on disk while Skyforge runs. **Full view**
   (F11) folds the docks away.
 

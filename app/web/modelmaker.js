@@ -490,7 +490,7 @@ async function modmMake(){
 }
 
 async function modmSaveKind(){
-  const label = (prompt('Name these parts as a kind of your own (to start from again, in any plugin):', MODM.name || '') || '').trim();
+  const label = ((await askText('Keep as a kind of your own', 'Name', MODM.name || '', 'These parts, to start from again in any plugin')) || '').trim();
   if (!label) return;
   const d = await post('/api/modelmaker/kind/save', {label, recipe: MODM.recipe});
   if (d.error) return fail(d.error);

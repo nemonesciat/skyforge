@@ -68,6 +68,10 @@ def _record(name):
         return k if k.startswith('+R') else gd.key(gd.from_key(k))
     fid = _by_edid(k, lambda t: t not in ('REFR', 'ACHR', 'PGRE', 'PHZD'))
     if fid is None:
+        # (a record made since Save, by its editor ID: a style file naming the people just made for it)
+        for rk, e in S.ED.records.items():
+            if rk.startswith('%+R') and isinstance(e, dict) and e.get('EDID') == k and not e.get('_deleted'):
+                return rk[1:]
         raise ValueError('There is no record with the editor ID %s in the files loaded.' % k)
     return gd.key(fid)
 

@@ -23,6 +23,15 @@ home folder dungeon-styles\\:
                                      furniture, containers, doors: swapped or left out (the rest of the game's stays).
                                      A detail that closed a joint in the game (a rock over the seam) is kept unless
                                      swapped or dropped here, so the joint can't open
+   "dress": [{"base": "MyMod_Totem01", "where": "wall", "every": 120000}, ...],
+                                     decor scattered over the floor a person walks (New dungeon, and Restyle for one
+                                     made before): base one name or a list to pick from; where wall (backed against
+                                     one, facing out), corner, open (clear all round), floor (anywhere), ceiling (hung
+                                     from what's overhead, down by "hang"), water (standing in it); every: one per so
+                                     many square units of such floor (default 160000, about one a 4 x 4 m room); apart:
+                                     none of the rule's own nearer (default 192); scale [low, high]; sink: down into
+                                     the floor; most: at most so many in the place; with: things put along
+                                     with each, [{"base": a light, "x": 0, "y": 0, "z": 48}] in its own frame
    "kinds": ["chamber", "passage", ...],
                                      only sections of these kinds (entrance, boss, treasure, burial, trap, flooded,
                                      shaft, passage, dead end, chamber); default all
@@ -47,7 +56,8 @@ import dunshell
 FOLDER = 'skyforge\\dungeonstyles'
 PREFIX = 'own:'
 DETAILS = ('drop', 'keep', 'need')
-ARCH = ('s', 'd')               # (a section part's role: structure, other architecture)
+ARCH = ('s', 'd')
+WHERE = ('wall', 'corner', 'open', 'floor', 'ceiling', 'water')               # (a section part's role: structure, other architecture)
 
 
 class StyleError(ValueError):
@@ -77,6 +87,12 @@ def checked(spec, name='style'):
     c = spec.get('contents') or {}
     if not isinstance(c, dict) or not isinstance(c.get('swap', {}), dict) or not isinstance(c.get('drop', []), list):
         raise StyleError('%s: "contents" is {"swap": {game: own}, "drop": [game, ...]}.' % name)
+    d = spec.get('dress') or []
+    if not isinstance(d, list) or not all(isinstance(r, dict) and r.get('base') for r in d):
+        raise StyleError('%s: "dress" is a list of {"base": ..., "where": ..., "every": ...}.' % name)
+    for r in d:
+        if r.get('where', 'floor') not in WHERE:
+            raise StyleError('%s: a dress rule\'s "where" is one of %s.' % (name, ', '.join(WHERE)))
     out = dict(spec)
     out.setdefault('label', os.path.splitext(name)[0])
     out.setdefault('details', 'drop')
@@ -127,6 +143,12 @@ def resolve(spec, key_of):
         if gk and ok:
             swap[gk] = ok
     drop = {x for x in (k(g) for g in (c.get('drop') or ())) if x}
+    dress = []
+    for r in spec.get('dress') or ():
+        bs = [x for x in (k(b) for b in (r['base'] if isinstance(r['base'], list) else [r['base']])) if x]
+        w = [dict(x, base=k(x['base'])) for x in r.get('with') or () if x.get('base')]
+        if bs:
+            dress.append(dict(r, base=bs, **{'with': [x for x in w if x['base']]}))
     outside = []
     for o in spec.get('outside') or ():
         d = o.get('door') or {}
@@ -135,7 +157,7 @@ def resolve(spec, key_of):
         if db and all(p['base'] for p in ps):
             outside.append({'name': o.get('name') or 'entrance', 'door': dict(d, base=db),
                             'pieces': [p for p in ps if p['base']]})
-    return dict(spec, twins=twins, swap=swap, drop=drop, missing=missing, outside=outside)
+    return dict(spec, twins=twins, swap=swap, drop=drop, missing=missing, outside=outside, dress=dress)
 
 
 def entrance(R, name=None):
@@ -210,10 +232,11 @@ def coverage(base, twins, top=15):
 
 def swap(got, R):
     """A layout's items with the style's pieces put in: architecture swapped for its twin (or dropped / kept, as
-    'details' says), contents swapped or dropped. Counts of what was done go in got['own']."""
+    'details' says), contents swapped or dropped. Counts of what was done go in got['own'], the architecture left out
+    in got['left_out']."""
     tw, sw, drop = R['twins'], R.get('swap') or {}, R.get('drop') or set()
     keep_details = R.get('details') == 'keep'
-    items, n = [], collections.Counter()
+    items, n, left = [], collections.Counter(), []
     for it in got['items']:
         b = it['base']
         if it['what'] == 'piece':
@@ -225,12 +248,14 @@ def swap(got, R):
                 n['swapped'] += 1
             elif b in drop:
                 n['dropped'] += 1
+                left.append(it)
                 continue
             elif keep_details or it.get('seam'):
                 # (what closed a joint in the game, a rock over the seam: kept, or the joint could open)
                 n['kept'] += 1
             else:
                 n['dropped'] += 1
+                left.append(it)
                 continue
         elif b in drop:
             n['dropped'] += 1
@@ -239,7 +264,8 @@ def swap(got, R):
             it = dict(it, base=sw[b])
             n['swapped'] += 1
         items.append(it)
-    return dict(got, items=items, own=dict(n))
+    # (the architecture left out, kept aside: New dungeon puts back what leaving out opened to the void)
+    return dict(got, items=items, own=dict(n), left_out=left)
 
 
 # ---------- the twin check ----------
@@ -406,3 +432,82 @@ def tris_of(shapes, model):
     if not model:
         return []
     return [t[:3] for t in shapes.get(model)]
+
+
+# ---------- decor scattered by a style's "dress" rules over the floor a person walks ----------
+def spot_kinds(shell, walked, water=None):
+    """Each walked spot (x, y, z) with what's round it: {p, walls: [(dx, dy) to each side blocked], kind: 'wall' |
+    'corner' | 'open' | 'floor', water: standing in water, over: height of what's overhead or None}."""
+    S = dunshell.SPACE
+    out = []
+    for x, y, z in walked:
+        walls = [(dx, dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                 if shell.blocked(x, y, x + dx * S, y + dy * S, z + 60)]
+        clear = not walls and not any(shell.blocked(x, y, x + dx * 2.5 * S, y + dy * 2.5 * S, z + 60)
+                                      for dx, dy in ((0.7, 0.7), (-0.7, 0.7), (0.7, -0.7), (-0.7, -0.7), (1, 0),
+                                                     (-1, 0), (0, 1), (0, -1)))
+        perp = any(a[0] * b[0] + a[1] * b[1] == 0 for i, a in enumerate(walls) for b in walls[i + 1:])
+        kind = 'corner' if perp else 'wall' if walls else 'open' if clear else 'floor'
+        hs = [h for h in shell.column(x, y) if h > z + 90]
+        out.append({'p': (x, y, z), 'walls': walls, 'kind': kind, 'over': hs[0] if hs else None,
+                    'water': water is not None and z < water - 8})
+    return out
+
+
+def dress(spots, rules, rng, taken=()):
+    """Things placed by the rules over the spots (spot_kinds): [{base, p: [x, y, z, 0, 0, rz], s, rule}]. Against a
+    wall a thing backs onto it, facing out (its front +y, as the game's furniture); elsewhere turned at random.
+    taken: points already holding something, kept clear of by 64."""
+    placed = []
+    near = [tuple(t[:3]) for t in taken]
+    area = (dunshell.SPACE ** 2)
+    for i, r in enumerate(rules):
+        where = r.get('where', 'floor')
+        if where == 'ceiling':
+            pool = [s for s in spots if s['over'] is not None and s['kind'] in ('open', 'floor')]
+        elif where == 'water':
+            pool = [s for s in spots if s['water']]
+        elif where == 'floor':
+            pool = [s for s in spots if not s['water']]
+        else:
+            pool = [s for s in spots if s['kind'] == where and not s['water']]
+        want = int(len(pool) * area / float(r.get('every') or 160000) + rng.random())
+        if r.get('most') is not None:
+            want = min(want, int(r['most']))
+        apart, mine = float(r.get('apart') or 192), []
+        rng.shuffle(pool)
+        lo, hi = (r.get('scale') or (1.0, 1.0))[:2]
+        for s in pool:
+            if len(mine) >= want:
+                break
+            x, y, z = s['p']
+            if any((x - a) ** 2 + (y - b) ** 2 < apart * apart for a, b, _c in mine):
+                continue
+            if any((x - a) ** 2 + (y - b) ** 2 < 64 * 64 and abs(z - c) < 200 for a, b, c in near):
+                continue
+            if s['walls'] and where in ('wall', 'corner'):
+                wx = sum(w[0] for w in s['walls'])
+                wy = sum(w[1] for w in s['walls'])
+                rz = math.atan2(-wx, -wy)
+                # (backed up to the wall: as near it as a step allows)
+                x, y = x + wx * 0.35 * dunshell.SPACE, y + wy * 0.35 * dunshell.SPACE
+            else:
+                rz = rng.uniform(-math.pi, math.pi)
+            if where == 'ceiling':
+                z = s['over'] - float(r.get('hang') or 0)
+            else:
+                z = z - float(r.get('sink') or 0)
+            b = rng.choice(r['base'])
+            sc = round(rng.uniform(lo, hi), 3)
+            placed.append({'base': b, 'p': [round(x, 1), round(y, 1), round(z, 1), 0.0, 0.0, round(rz, 4)],
+                           's': sc, 'rule': i})
+            for w in r.get('with') or ():
+                ox, oy = float(w.get('x', 0)) * sc, float(w.get('y', 0)) * sc
+                # (turned with the thing: rz clockwise seen from above)
+                wx = x + ox * math.cos(rz) + oy * math.sin(rz)
+                wy = y - ox * math.sin(rz) + oy * math.cos(rz)
+                placed.append({'base': w['base'], 'p': [round(wx, 1), round(wy, 1), round(z + float(w.get('z', 0)) * sc, 1),
+                                                        0.0, 0.0, round(rz, 4)], 's': 1.0, 'rule': i})
+            mine.append((x, y, z))
+            near.append((x, y, z))
+    return placed

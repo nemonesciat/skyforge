@@ -191,3 +191,105 @@ def test_style_entrance_for_build_outside():
     import populate
     assert "'from': own['from'] if own else style" in inspect.getsource(dungeonserve.dungeon_make)
     assert "pl['dungeon'].get('from') or" in inspect.getsource(populate._dungeon)
+
+
+def _box_room(w=800.0, d=600.0, h=400.0, hole=None):
+    """A closed room's faces facing in (floor, ceiling, four walls), its floor at 0; hole: (x0, x1, z0, z1) cut out
+    of the north wall."""
+    def quad(a, b, c, e):
+        return [(a, b, c), (a, c, e)]
+    x0, x1, y0, y1 = -w / 2, w / 2, -d / 2, d / 2
+    t = quad((x0, y0, 0), (x1, y0, 0), (x1, y1, 0), (x0, y1, 0))          # floor, up
+    t += quad((x0, y0, h), (x0, y1, h), (x1, y1, h), (x1, y0, h))         # ceiling, down
+    t += quad((x0, y0, 0), (x0, y0, h), (x1, y0, h), (x1, y0, 0))         # south wall, facing north
+    t += quad((x1, y0, 0), (x1, y0, h), (x1, y1, h), (x1, y1, 0))         # east wall, facing west
+    t += quad((x0, y1, 0), (x0, y1, h), (x0, y0, h), (x0, y0, 0))         # west wall, facing east
+    if hole:
+        a, b, z0, z1 = hole
+        t += quad((x1, y1, 0), (x1, y1, h), (b, y1, h), (b, y1, 0))
+        t += quad((a, y1, 0), (a, y1, h), (x0, y1, h), (x0, y1, 0))
+        t += quad((b, y1, 0), (b, y1, z0), (a, y1, z0), (a, y1, 0))
+        t += quad((b, y1, z1), (b, y1, h), (a, y1, h), (a, y1, z1))
+    else:
+        t += quad((x1, y1, 0), (x1, y1, h), (x0, y1, h), (x0, y1, 0))     # north wall, facing south
+    return t
+
+
+def test_holes_found_where_a_room_shows_the_void():
+    """A closed box room has no holes; a window cut in its wall at eye height does, placed at the wall; a wall turned
+    round (its back to the room) shows as a back face."""
+    import dunshell
+    sh = dunshell.Shell()
+    sh.add(_box_room(), (0, 0, 0), (0, 0, 0))
+    got, walked = dunshell.holes(sh, [(0, 0, 0)])
+    assert walked > 50 and got == [], got
+    sh = dunshell.Shell()
+    sh.add(_box_room(hole=(-100, 100, 40, 260)), (0, 0, 0), (0, 0, 0))
+    got, _w = dunshell.holes(sh, [(0, 0, 0)])
+    assert got and all(h['why'] == 'open' for h in got), got
+    assert any(abs(h['at'][1] - 300) < 140 and abs(h['at'][0]) < 260 for h in got), got
+    flipped = [(c, b, a) for a, b, c in _box_room()]
+    sh = dunshell.Shell()
+    sh.add(flipped, (0, 0, 0), (0, 0, 0))
+    got, _w = dunshell.holes(sh, [(0, 0, 0)])
+    assert got and all(h['why'] == 'back face' for h in got), got[:3]
+
+
+def test_dress_rules_put_decor_by_walls_corners_and_overhead():
+    """A style's dress rules over a box room: wall things backed onto a wall facing in, corner things in corners, hung
+    things at the ceiling less their hang, a 'with' light over each; the rules read from a style file."""
+    import math
+    import random
+    import dunshell
+    sh = dunshell.Shell()
+    sh.add(_box_room(1600, 1200, 400), (0, 0, 0), (0, 0, 0))
+    spots = dunstyle.spot_kinds(sh, dunshell.spots(sh, [(0, 0, 0)]))
+    kinds = {s['kind'] for s in spots}
+    assert {'wall', 'corner', 'open'} <= kinds, kinds
+    spec = dunstyle.checked({'from': 'nordic', 'twins': {'A': 'B'}, 'dress': [
+        {'base': 'Totem', 'where': 'wall', 'every': 40000, 'apart': 200},
+        {'base': ['Shroom1', 'Shroom2'], 'where': 'corner', 'every': 1000, 'most': 4,
+         'with': [{'base': 'Glow', 'z': 48}]},
+        {'base': 'Moss', 'where': 'ceiling', 'every': 60000, 'hang': 20}]})
+    R = dunstyle.resolve(spec, lambda n: n)
+    got = dunstyle.dress(spots, R['dress'], random.Random(3))
+    by = {}
+    for it in got:
+        by.setdefault(it['base'], []).append(it)
+    walls = by['Totem']
+    assert len(walls) >= 3
+    for it in walls:
+        x, y, _z, _a, _b, rz = it['p']
+        fx, fy = math.sin(rz), math.cos(rz)
+        # (near a wall, facing away from it: into the room)
+        near_x, near_y = 800 - abs(x) < 80, 600 - abs(y) < 80
+        assert near_x or near_y, it
+        if near_x and not near_y:
+            assert fx * x < 0, it
+        if near_y and not near_x:
+            assert fy * y < 0, it
+    shrooms = by.get('Shroom1', []) + by.get('Shroom2', [])
+    assert 1 <= len(shrooms) <= 4 and all(800 - abs(i['p'][0]) < 100 and 600 - abs(i['p'][1]) < 100 for i in shrooms)
+    assert len(by['Glow']) == len(shrooms)
+    for s_ in shrooms:
+        assert any(abs(g['p'][2] - s_['p'][2] - 48 * s_['s']) < 0.5 and abs(g['p'][0] - s_['p'][0]) < 0.5 for g in by['Glow'])
+    assert by['Moss'] and all(abs(i['p'][2] - 380) < 1 for i in by['Moss']), by['Moss'][:2]
+    try:
+        dunstyle.checked({'from': 'nordic', 'twins': {'A': 'B'}, 'dress': [{'base': 'X', 'where': 'roof'}]})
+        raise AssertionError('took a where that is not one')
+    except dunstyle.StyleError as e:
+        assert 'where' in str(e)
+
+
+def test_swap_keeps_what_it_left_out():
+    """The architecture a style leaves out (dropped by name, or a detail with no twin) is kept aside in left_out, so
+    New dungeon can put it back where leaving it out shows the void; contents dropped are not architecture."""
+    R = {'twins': {'G:1': 'O:1'}, 'swap': {}, 'drop': {'G:rubble', 'G:urn'}, 'details': 'drop'}
+    got = {'items': [{'what': 'piece', 'base': 'G:1', 'p': [0, 0, 0, 0, 0, 0]},
+                     {'what': 'piece', 'base': 'G:rubble', 'p': [10, 0, 0, 0, 0, 0]},
+                     {'what': 'piece', 'base': 'G:roots', 'p': [20, 0, 0, 0, 0, 0]},
+                     {'what': 'piece', 'base': 'G:rock', 'p': [30, 0, 0, 0, 0, 0], 'seam': True},
+                     {'what': 'thing', 'base': 'G:urn', 'p': [40, 0, 0, 0, 0, 0]}]}
+    out = dunstyle.swap(got, R)
+    assert [i['base'] for i in out['items']] == ['O:1', 'G:rock']
+    assert [i['base'] for i in out['left_out']] == ['G:rubble', 'G:roots']

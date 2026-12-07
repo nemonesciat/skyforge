@@ -73,7 +73,8 @@ class Shell:
     def __init__(self):
         self.grid = {}
 
-    def add(self, tris, pos, rot, scale=1.0):
+    def add(self, tris, pos, rot, scale=1.0, sided=True):
+        """sided: its faces are walls a back face of which shows the void (holes); not a door's or a lamp's."""
         R = _rot(*rot)
         s = scale or 1.0
         a, b, c = R[0][0] * s, R[0][1] * s, R[0][2] * s
@@ -89,7 +90,7 @@ class Shell:
             zl = zl if zl < Z2 else Z2
             zh = Z0 if Z0 > Z1 else Z1
             zh = zh if zh > Z2 else Z2
-            t = ((X0, Y0, Z0), (X1, Y1, Z1), (X2, Y2, Z2), zl, zh)
+            t = ((X0, Y0, Z0), (X1, Y1, Z1), (X2, Y2, Z2), zl, zh, sided)
             xl = X0 if X0 < X1 else X1
             xl = xl if xl < X2 else X2
             xh = X0 if X0 > X1 else X1
@@ -122,7 +123,7 @@ class Shell:
     def column(self, x, y):
         """Heights where the upright line through (x, y) meets a face, low to high."""
         out = []
-        for a, b, c, _lo, _hi in self.grid.get((int(math.floor(x / GRID)), int(math.floor(y / GRID))), ()):
+        for a, b, c, _lo, _hi, _s in self.grid.get((int(math.floor(x / GRID)), int(math.floor(y / GRID))), ()):
             d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
             if abs(d) < 1e-9:
                 continue
@@ -236,3 +237,130 @@ def check(shell, start, limit=60000, radius=None):
             seen[k] = g
             todo.append((nx, ny, g))
     return {'spots': sum(1 for v in seen.values() if v is not None), 'edges': edges, 'open': open_, 'leaks': leaks}
+
+
+# ---------- where a made place shows the void: rays from where a person stands ----------
+LOOK = 2400.0       # (a look that meets nothing this far is out into the void)
+EYES = (64.0, 150.0)
+OUTSIDE = 1500.0    # (a spot with nothing over it this high is out of the place: the walk goes no further)
+
+
+def ray(shell, o, d, far=LOOK):
+    """(distance, back) to the nearest face along o + t d (d of length 1), back when it was met from behind (a face
+    the game draws one-sided shows the void behind it from there); None when nothing within far."""
+    ox, oy, oz = o
+    dx, dy, dz = d
+    best, back, seen = None, False, set()
+    x, y = int(math.floor(ox / GRID)), int(math.floor(oy / GRID))
+    sx, sy = (1 if dx > 0 else -1), (1 if dy > 0 else -1)
+    tdx = GRID / abs(dx) if abs(dx) > 1e-9 else 1e18
+    tdy = GRID / abs(dy) if abs(dy) > 1e-9 else 1e18
+    tx = (((x + (sx > 0)) * GRID - ox) / dx) if abs(dx) > 1e-9 else 1e18
+    ty = (((y + (sy > 0)) * GRID - oy) / dy) if abs(dy) > 1e-9 else 1e18
+    t0 = 0.0
+    while t0 <= far:
+        t1 = min(tx, ty, far)
+        zl, zh = oz + dz * t0, oz + dz * t1
+        if zl > zh:
+            zl, zh = zh, zl
+        for t in shell.grid.get((x, y), ()):
+            if t[3] > zh + 1 or t[4] < zl - 1 or id(t) in seen:
+                continue
+            seen.add(id(t))
+            h = _ray_tri(o, d, t)
+            if h is not None and (best is None or h[0] < best):
+                best, back = h[0], h[1] and t[5]
+        if best is not None and best <= t1:
+            return best, back
+        if tx < ty:
+            t0, tx, x = tx, tx + tdx, x + sx
+        else:
+            t0, ty, y = ty, ty + tdy, y + sy
+    return (best, back) if best is not None and best <= far else None
+
+
+def _ray_tri(o, d, t):
+    a, b, c = t[0], t[1], t[2]
+    e1 = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    e2 = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
+    px, py, pz = d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]
+    det = e1[0] * px + e1[1] * py + e1[2] * pz
+    if abs(det) < 1e-9:
+        return None
+    inv = 1.0 / det
+    sx, sy, sz = o[0] - a[0], o[1] - a[1], o[2] - a[2]
+    u = (sx * px + sy * py + sz * pz) * inv
+    if u < 0 or u > 1:
+        return None
+    qx, qy, qz = sy * e1[2] - sz * e1[1], sz * e1[0] - sx * e1[2], sx * e1[1] - sy * e1[0]
+    v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv
+    if v < 0 or u + v > 1:
+        return None
+    s = (e2[0] * qx + e2[1] * qy + e2[2] * qz) * inv
+    if s <= 0.5:
+        return None
+    # (the face's front is the side its corners go round anticlockwise: det > 0 is met from the front)
+    return s, det < 0
+
+
+def spots(shell, starts, limit=60000):
+    """Where a person can stand, walked from each start (as check walks): [(x, y, z)]."""
+    key = lambda x, y: (int(round(x / SPACE)), int(round(y / SPACE)))
+    seen, todo = {}, []
+    for sx, sy, sz in starts:
+        f = shell.floor_at(sx, sy, sz + 20)
+        if f is not None and key(sx, sy) not in seen:
+            seen[key(sx, sy)] = (sx, sy, f)
+            todo.append((sx, sy, f))
+    while todo and len(seen) < limit:
+        x, y, z = todo.pop()
+        hs = [h for h in shell.column(x, y) if h > z + 90]
+        if not hs or hs[0] > z + OUTSIDE:
+            continue                    # (nothing overhead: out of the place; stood on, not walked on from)
+        for dx, dy in ((SPACE, 0), (-SPACE, 0), (0, SPACE), (0, -SPACE)):
+            nx, ny = x + dx, y + dy
+            k = key(nx, ny)
+            if k in seen or shell.blocked(x, y, nx, ny, z + 60) or shell.blocked(x, y, nx, ny, z + 120):
+                continue
+            g = shell.floor_at(nx, ny, z)
+            if g is None or g < z - DROP:
+                seen[k] = None
+                continue
+            seen[k] = (nx, ny, g)
+            todo.append((nx, ny, g))
+    return [p for p in seen.values() if p]
+
+
+def holes(shell, starts, every=192.0, turns=16, ups=(-35, 0, 30, 60, 89), back_faces=True, limit=60000):
+    """Where a made place shows the void to someone walking it: from spots every `every` apart over the floor walked
+    from the starts, at eye heights, looks all round and up; one that meets nothing within LOOK, or meets a face
+    from behind, sees out. Each such look is placed where it went out: as far along it as its neighbours met
+    something. ([{at: [x, y, z], from: [x, y, z], why: 'open' | 'back face'}], one per GRID cube of where it went
+    out; how many spots were walked)."""
+    walked = spots(shell, starts, limit)
+    pick = {}
+    for p in walked:
+        pick.setdefault((int(p[0] // every), int(p[1] // every), int(p[2] // 256)), p)
+    dirs = []
+    for e in ups:
+        ce, se = math.cos(math.radians(e)), math.sin(math.radians(e))
+        n = 1 if e >= 89 else turns
+        dirs.append([(ce * math.cos(2 * math.pi * k / n), ce * math.sin(2 * math.pi * k / n), se) for k in range(n)])
+    out = {}
+    for p in pick.values():
+        for eye in EYES:
+            o = (p[0], p[1], p[2] + eye)
+            for ring in dirs:
+                got = [ray(shell, o, d) for d in ring]
+                for k, d in enumerate(ring):
+                    h = got[k]
+                    why = 'open' if h is None else ('back face' if back_faces and h[1] else None)
+                    if why is None:
+                        continue
+                    near = [g[0] for g in (got[k - 1], got[(k + 1) % len(ring)]) if g and not g[1]]
+                    t = h[0] if h else (min(near) if near else 600.0)
+                    at = (o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t)
+                    c = tuple(int(math.floor(v / GRID)) for v in at)
+                    if c not in out:
+                        out[c] = {'at': [round(v) for v in at], 'from': [round(v) for v in o], 'why': why}
+    return list(out.values()), len(walked)

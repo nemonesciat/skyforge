@@ -2,6 +2,7 @@
 
 Part of the server (server.py binds it at start: `S` is server.py as it runs, and every name of the
 server's own here is read through it, as a bare name in server.py was)."""
+import collections
 import json
 import os
 import subprocess
@@ -211,7 +212,8 @@ def dungeon_job():
 
 
 def dungeon_make(body):
-    """The previewed layout (job id) into a new interior: the place (its look from the style's commonest cell),
+    """The previewed layout (job id) into a new interior (or into: an interior there already, emptied first: its
+    doors from outside are linked again by the caller, link_doors): the place (its look from the style's commonest cell),
     everything placed, the water height, the rooms kept with the place (so Furnish this room knows them), and with
     contents 'furnish' each room furnished as the kind of place its game cell is. All one Undo. {key, entrance,
     rooms, counts, furnished}."""
@@ -229,12 +231,24 @@ def dungeon_make(body):
             pass
     label = data['styles'][style].get('label', 'Dungeon')
     name = (body.get('name') or '').strip() or label
-    key = S.ED.new_place_key()
     rooms_kept = [{k: r[k] for k in ('id', 'kind', 'label', 'kinds', 'rects', 'bounds', 'z', 'mid', 'from', 'cell', 'floor', 'passage')}
                   for r in got['rooms']]
-    changes = {key: {'kind': 'interior', 'edid': S.edid_from(body.get('edid') or name), 'name': name, 'like': like,
-                     'dungeon': {'style': style, 'opts': job['opts'], 'from': own['from'] if own else style},
-                     'rooms': rooms_kept}}
+    into = body.get('into')
+    if into:
+        # (made again inside an interior that is there: everything in it taken out, the cell itself (its name, what
+        # leads to it, its map marker outside) kept)
+        c0 = S.cell(into)
+        if c0.get('exterior'):
+            raise ValueError('A dungeon is made into an interior, not the world outside.')
+        key = into
+        emptied = [{'key': t['key'], 'removed': True} for t in c0['things'] if not t.get('removed')]
+        changes = {}
+        name = c0.get('name') or name
+    else:
+        key = S.ED.new_place_key()
+        changes = {key: {'kind': 'interior', 'edid': S.edid_from(body.get('edid') or name), 'name': name, 'like': like,
+                         'dungeon': {'style': style, 'opts': job['opts'], 'from': own['from'] if own else style},
+                         'rooms': rooms_kept}}
     n = 0
     for it in got['items']:
         if S._base_fid(it['base']) not in S.GD.forms:
@@ -252,6 +266,8 @@ def dungeon_make(body):
     n += 1
     title = 'New dungeon: %s (%d rooms)' % (name, got['rooms_n'])
     n0 = len(S.ED.undo)
+    if into and emptied:
+        S.edit({'label': title, 'changes': emptied})
     S.ED.apply(title, changes)
     if got['water'] is not None:
         S.cell_props_set({'id': key, 'props': {'has_water': True, 'water': got['water']}})
@@ -271,10 +287,20 @@ def dungeon_make(body):
                 furnished.append(r['id'])
             except (ValueError, KeyError):
                 pass
+    put_back, holes_left = _put_back(key, got.get('left_out') or ()) if own else (0, None)
+    dressed = {}
+    if own and own.get('dress') and str(style).startswith(dunstyle.PREFIX):
+        # (the style's own decor over the floor as built: its "dress" rules)
+        try:
+            dressed = dungeon_restyle({'cell': key, 'style': style, 'swap': False,
+                                       'seed': job['opts'].get('seed', 1)})['dressed']
+        except ValueError:
+            pass
     S.ED.merge_last(len(S.ED.undo) - n0, title)
     S._DUN['job'] = dict(job, state='used')
     return {'key': key, 'entrance': got['entrance'], 'look': got.get('look', 0.0), 'rooms': rooms_kept, 'counts': got['counts'], 'placed': n,
-            'furnished': len(furnished), 'edits': S.ED.summary()}
+            'furnished': len(furnished), 'dressed': dressed, 'put_back': put_back, 'holes': holes_left,
+            'edits': S.ED.summary()}
 
 
 # ---------- dungeon styles of one's own (dunstyle.py: a mod's pieces as twins of the game's) ----------
@@ -388,3 +414,154 @@ def _known_cell(k):
         return S.GD.from_key(k) in S.GD.interiors
     except (KeyError, ValueError):
         return False
+
+
+LOOSE = ('MISC', 'ALCH', 'BOOK', 'WEAP', 'ARMO', 'INGR', 'AMMO', 'KEYM', 'SLGM', 'SCRL', 'LIGH', 'FLOR')
+# (what walls a place in: its statics. Doors open, and clutter, furniture, plants and lights are walked round, not
+# walls: with them in, a closed door left whole rooms unwalked and undressed)
+HOLE_KINDS = ('STAT', 'SCOL')
+
+
+def _cell_shell(cell):
+    """An interior's things as one dunshell.Shell, with the spots from which its floor is walked (beside each thing):
+    (shell, placed things, starts, the cell)."""
+    c = S.cell(cell)
+    if c.get('exterior'):
+        raise ValueError('That is outside: this works in interiors.')
+    gd = S.GD
+    if S._DUN['shapes'] is None or S._DUN['shapes'].gd is not gd:
+        S._DUN['shapes'] = dunshell.Shapes(gd)
+    shapes = S._DUN['shapes']
+    import house as _house
+    sh, placed, at = dunshell.Shell(), [], []
+    for t in c['things']:
+        if t.get('removed') or t.get('disabled'):
+            continue
+        if t['type'] == 'DOOR' or t.get('bkey') == _house.COC_BASE:
+            at.append(t['p'][:3])
+        if t['type'] not in HOLE_KINDS:
+            continue
+        m = t.get('model') or ''
+        if m.lower().startswith('meshes\\'):
+            m = m[7:]
+        if not m:
+            continue
+        p = t['p']
+        sh.add(shapes.get(m), p[:3], p[3:6], t.get('s') or 1.0, sided=t['type'] in ('STAT', 'SCOL'))
+        placed.append(t)
+    # (walked from its doors and where coc puts the player: from beside any thing would start some on its roofs)
+    starts = [s for s in (dunshell.start_near(sh, d[0], d[1], d[2] + 8, 320) for d in at) if s]
+    if not starts:
+        raise ValueError('No floor to stand on beside a door.')
+    return sh, placed, starts, c
+
+
+PUT_BACK_NEAR = 640.0
+
+
+def _put_back(cell, left_out, rounds=3):
+    """A dungeon of one's own style with the game's architecture its style left out (Nordic rubble, a root tangle
+    that walled a cave): where the place now shows the void, what was left out near it goes back. Round by round
+    until no hole has anything left out near it. (how many put back, holes still found)."""
+    import math
+    left = [it for it in left_out if S._base_fid(it['base']) in S.GD.forms]
+    n = 0
+    holes = None
+    for _r in range(rounds):
+        try:
+            sh, _placed, starts, _c = _cell_shell(cell)
+        except ValueError:
+            return n, None
+        holes, _w = dunshell.holes(sh, starts, back_faces=False)
+        if not holes or not left:
+            break
+        back = [it for it in left if any(math.dist(it['p'][:3], h['at']) < PUT_BACK_NEAR for h in holes)]
+        if not back:
+            break
+        S.ED.apply('Put back', {S.ED.new_key(): {'base': it['base'], 'cell': cell, 'p': [float(v) for v in it['p']],
+                                                 's': float(it.get('s', 1.0))} for it in back})
+        n += len(back)
+        left = [it for it in left if it not in back]
+    return n, len(holes) if holes is not None else None
+
+
+def dungeon_holes(cell, back=True):
+    """Where an interior shows the void to someone walking it (any interior; a made dungeon's twins as they are, which
+    New dungeon's own check walked as the game's pieces): its floor walked; from spots over it, looks all round and up
+    at eye height; one that meets nothing (LOOK) or meets a wall from behind (back: drawn one-sided, the void behind
+    it shows) went out. {cell, holes: [{at, from, why, near: [{key, base, model}]}], things, starts, walked (spots
+    stood on)}."""
+    import math
+    sh, placed, starts, _c = _cell_shell(cell)
+    got, walked = dunshell.holes(sh, starts, back_faces=back)
+    for h in got:
+        a = h['at']
+        near = sorted(placed, key=lambda t: math.dist(t['p'][:3], a))[:3]
+        h['near'] = [{'key': t['key'], 'base': t.get('base'), 'model': t.get('model')} for t in near]
+    return {'cell': cell, 'holes': got, 'things': len(placed), 'starts': len(starts), 'walked': walked}
+
+
+def dungeon_restyle(body):
+    """A dungeon style's contents laid over an interior already made ({cell, style: 'own:...', seed?, swap?, dress?}):
+    the game things its "contents" swap put as its own, those it drops taken out, then its "dress" rules' decor
+    scattered over the floor a person walks. One Undo. {swapped, dropped, dressed: {base: n}, edits}."""
+    import random
+    cell, style = body['cell'], body['style']
+    R = _own(style)
+    c = S.cell(cell)
+    changes, n_sw, n_dr = {}, 0, 0
+    if body.get('swap', True):
+        sw, drop = R.get('swap') or {}, R.get('drop') or set()
+        for t in c['things']:
+            b = t.get('bkey')
+            if t.get('removed') or not b:
+                continue
+            if b in drop:
+                changes[t['key']] = {'key': t['key'], 'removed': True}
+                n_dr += 1
+            elif b in sw:
+                changes[t['key']] = {'key': t['key'], 'base': sw[b]}
+                n_sw += 1
+        # (what lay on something taken out goes with it: a plate on a dropped table would hang in the air)
+        import math
+        import furnishserve
+        gone = [t for t in c['things'] if changes.get(t['key'], {}).get('removed')]
+        for t in c['things']:
+            if t['key'] in changes or t.get('removed') or t['type'] not in LOOSE:
+                continue
+            for g in gone:
+                ob = furnishserve._obnd(g['bkey'])
+                if not ob:
+                    continue
+                gp, sc = g['p'], g.get('s') or 1.0
+                dx, dy = t['p'][0] - gp[0], t['p'][1] - gp[1]
+                rz = gp[5]
+                lx = (dx * math.cos(rz) - dy * math.sin(rz)) / sc
+                ly = (dx * math.sin(rz) + dy * math.cos(rz)) / sc
+                lz = (t['p'][2] - gp[2]) / sc
+                if ob[0] - 8 <= lx <= ob[3] + 8 and ob[1] - 8 <= ly <= ob[4] + 8 and ob[2] + 4 <= lz <= ob[5] + 48:
+                    changes[t['key']] = {'key': t['key'], 'removed': True}
+                    n_dr += 1
+                    break
+    title = 'Restyle %s: %s' % (c.get('name') or cell, R.get('label') or style)
+    n0 = len(S.ED.undo)
+    if changes:
+        S.edit({'label': title, 'changes': list(changes.values())})
+    dressed = collections.Counter()
+    if body.get('dress', True) and R.get('dress'):
+        sh, placed, starts, c2 = _cell_shell(cell)
+        walked = dunshell.spots(sh, starts)
+        water = c2.get('water') if c2.get('has_water') else None
+        spots = dunstyle.spot_kinds(sh, walked, water)
+        got = dunstyle.dress(spots, R['dress'], random.Random(body.get('seed', 1)), [t['p'] for t in placed])
+        add = {}
+        for it in got:
+            if S._base_fid(it['base']) not in S.GD.forms:
+                continue
+            add[S.ED.new_key()] = {'base': it['base'], 'cell': cell, 'p': it['p'], 's': it['s']}
+            dressed[S.GD.describe(S._base_fid(it['base']))[1] or it['base']] += 1
+        if add:
+            S.ED.apply(title, add)
+    if len(S.ED.undo) - n0 > 1:
+        S.ED.merge_last(len(S.ED.undo) - n0, title)
+    return {'swapped': n_sw, 'dropped': n_dr, 'dressed': dict(dressed), 'edits': S.ED.summary()}

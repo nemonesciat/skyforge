@@ -55,8 +55,45 @@ under `dungeon-styles\`. Its file name is its id.
   is twinned, or swapped or dropped by name in **contents**). Some game rooms are built partly from another kit's
   walls (a cave's, a fort's): with `drop` those walls go and leave holes, so `need` is the safe choice once your
   contents list names the rubble and vines. A rock that closed a joint in the game is kept unless you swap or drop it, so the joint can't open.
-- **contents**: lights, furniture, containers, doors and details swapped for yours or dropped. The rest of the game's
-  stays (people, loot), as New dungeon's Contents says.
+- **contents**: lights, furniture, containers, doors, people and details swapped for yours or dropped. People are
+  swapped by their placed record: `"LvlDraugrMelee1H": "MyMod_LvlCultist"` puts your leveled actor where the game had
+  a draugr. What lay on something dropped (a plate on a table, loot on a shelf) goes with it. The rest of the game's
+  stays, as New dungeon's Contents says.
+- **dress**: decor of your own scattered over the floor a person walks, rule by rule:
+
+  ```json
+  "dress": [
+    {"base": ["MyMod_Moss01", "MyMod_Moss02"], "where": "wall", "every": 45000, "apart": 150, "scale": [0.8, 1.3]},
+    {"base": "MyMod_GlowShrooms01", "where": "corner", "every": 120000,
+     "with": [{"base": "MyMod_GlowLight01", "z": 60}]},
+    {"base": "MyMod_HangingVines01", "where": "ceiling", "every": 90000, "hang": 0},
+    {"base": "critterSpawnFirefly24x7", "where": "open", "every": 450000, "most": 6},
+    {"base": "MyMod_LvlCultist", "where": "open", "every": 420000, "apart": 1400, "most": 5}
+  ]
+  ```
+
+  **where**: `wall` (backed onto one, facing into the room), `corner`, `open` (clear all round), `floor` (anywhere
+  dry), `ceiling` (hung from what's overhead, `hang` lower), `water` (standing in the dungeon's water). **every**: one
+  per so many square units of such floor (160000, about one a 4 x 4 m room, if left out). **apart**: none of the
+  rule's own nearer. **most**: at most so many in the whole place. **with**: things that come along with each, in its
+  own frame (a light over a glowing mushroom). Anything placeable goes: statics, lights, critter spawners, leveled
+  actors.
+
+## Holes into the void
+
+New dungeon walks every joint with the game's own pieces before it swaps yours in. Your style can still open a hole
+the game's rooms didn't have: a cave stretch walled partly by rubble or a root tangle your style drops. So a dungeon
+of your own style is walked again once it's built, with your pieces: where it shows the void (a look from where a
+person stands that meets nothing, or meets a wall from behind), the game pieces your style left out near it go back.
+The result says how many went back (`put_back`) and how many looks still went out (`holes`).
+
+**Find holes** works on any interior, built by hand or not: the agents' `find_holes`, or `GET
+/api/dungeon/holes?cell=<key>` (each hole: where the look went out, where it was seen from, the things nearest it).
+
+To make a dungeon again in the same cell (its name, its marker outside and the door that leads to it kept), New
+dungeon takes `into`: the interior's key. Everything in it is taken out first; link its door to the one outside
+again. `POST /api/dungeon/restyle {cell, style}` lays a style's contents and dress over a dungeon made before you
+wrote them.
 - **kinds**: only sections of these kinds (entrance, boss, treasure, burial, trap, flooded, shaft, passage, dead end,
   chamber). Leave it out for all.
 - **skip**: section ids never to use (a layout's rooms name theirs).

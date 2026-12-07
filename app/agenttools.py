@@ -225,7 +225,7 @@ def _http(method, route, query=None, body=None, timeout=900):
 # (a route that has a tool of its own: the tool knows the arguments; run 5 went round /api/room and /api/furnish for 20
 # steps, 5 Dec 2026, with furnish_room right there)
 ROUTE_TOOLS = {'/api/furnish': 'furnish_room', '/api/house': 'build_house', '/api/house/plan': 'build_house',
-               '/api/dungeon': 'build_dungeon', '/api/dungeon/plan': 'build_dungeon', '/api/doors/pair': 'door_outside', '/api/exterior': 'build_outside', '/api/layout': 'copy_layout', '/api/world/heightmap': 'new_world_from_heightmap',
+               '/api/dungeon': 'build_dungeon', '/api/dungeon/plan': 'build_dungeon', '/api/dungeon/holes': 'find_holes', '/api/doors/pair': 'door_outside', '/api/exterior': 'build_outside', '/api/layout': 'copy_layout', '/api/world/heightmap': 'new_world_from_heightmap',
                '/api/navmesh/world': 'navmesh_world', '/api/navmesh/world/stop': 'navmesh_world',
                '/api/doors/link': 'link_doors', '/api/place': 'place_objects', '/api/edit': 'move_objects',
                '/api/newplace': 'new_interior', '/api/navmesh/generate': 'generate_navmesh', '/api/record/edit': 'edit_record',
@@ -1109,7 +1109,20 @@ def x_build_house(agent, name, kit=None, size='medium', kind='home', seed=0, fur
     return got
 
 
-def x_build_dungeon(agent, name, style=None, size='medium', seed=0, contents='furnish', options=None, edid=None):
+def x_find_holes(agent, place=None):
+    cell = place or agent.cell
+    if not cell:
+        raise ValueError("Name the place (an interior's key): open_place or find_places gives it.")
+    got = _http('GET', '/api/dungeon/holes', query={'cell': cell})
+    hs = got.get('holes') or []
+    # (a few to look at, not hundreds of looks: the first 40, and how many in all)
+    got['holes'] = hs[:40]
+    got['found'] = len(hs)
+    return got
+
+
+def x_build_dungeon(agent, name, style=None, size='medium', seed=0, contents='furnish', options=None, edid=None,
+                    into=None):
     st = _http('GET', '/api/dungeon')
     if st.get('state') != 'ready':
         _http('POST', '/api/dungeon/learn', body={})
@@ -1126,7 +1139,7 @@ def x_build_dungeon(agent, name, style=None, size='medium', seed=0, contents='fu
     plan = _wait('/api/dungeon/plan', lambda s: s.get('state') == 'ready' and (want is None or s.get('id') == want),
                  'Laying out the dungeon', limit=900)
     got = _http('POST', '/api/dungeon', body={'job': plan.get('id'), 'name': name, 'contents': contents,
-                                              'edid': edid or ''})
+                                              'edid': edid or '', 'into': into or None})
     agent.cell = got.get('key') or agent.cell
     got.pop('edits', None)
     got['styles'] = kits
@@ -1919,9 +1932,18 @@ TOOLS = [
      'tomb / nordic, Imperial fort, a cave, or a style of your own (own:<file>: your pieces twinned to the game\'s, '
      'check_dungeon_style first); size small | medium | large; contents furnish | empty; options: sprawl, '
      'complexity, climb, loot, danger, water). The first time Skyforge learns the game\'s dungeons (a minute or two), '
-     'and furnishing learns the game\'s rooms (several minutes, once). Returns the place, its rooms, entrance point '
-     'and door ({key, base}).',
-     {'name': S, 'style': S, 'size': S, 'seed': I, 'contents': S, 'options': O, 'edid': S}, ['name']),
+     'and furnishing learns the game\'s rooms (several minutes, once). into: an interior there already, made again '
+     'inside it (everything in it taken out; link_doors its door to the one outside again). A style of your own also '
+     'puts back the game pieces it left out wherever leaving them out showed the void (put_back; holes: still found) '
+     'and scatters its "dress" decor (dressed). Returns the place, its rooms, entrance point and door ({key, base}).',
+     {'name': S, 'style': S, 'size': S, 'seed': I, 'contents': S, 'options': O, 'edid': S, 'into': S}, ['name']),
+    ('find_holes', 'Find holes into the void', READ,
+     'Where an interior shows the void to someone walking it: its floor walked from its doors; from spots over it, '
+     'looks all round and up at eye height; a look that meets nothing, or meets a wall from behind (drawn one-sided, '
+     'the void behind it shows), went out. Each: at (where it went out), from (where it was seen), why (open | back '
+     'face), near (the things nearest it). place: an interior\'s key (default the place open). A minute or two for a '
+     'big dungeon.',
+     {'place': S}, []),
     ('check_dungeon_style', 'Check a dungeon style of your own', READ,
      'A dungeon style of your own (a style file twinning your pieces to a game style\'s: Help > Making a dungeon '
      'style of your own) checked: each twin against its game piece (footprint, floor height, the openings in each '
@@ -2106,7 +2128,7 @@ TOOLS = [
 
 NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'vary_model', 'make_model', 'import_texture', 'game_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
-          'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_dungeon_style', 'check_plugin', 'ask_user_to_save',
+          'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_dungeon_style', 'find_holes', 'check_plugin', 'ask_user_to_save',
           'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'copy_layout', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',
           'place_map_marker', 'lay_road', 'dress_world', 'navmesh_world', 'shape_path', 'ramp_ground'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

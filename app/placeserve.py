@@ -240,11 +240,25 @@ def delete_place(body):
     return {'edits': S.ED.summary()}
 
 
+def door_arrival(key):
+    """Where one arrives through a door: a step (100) in front of it, facing away from it."""
+    st = S._ref_state(key)
+    base = st.get('base') or S.GD.key(S._base_of(key))
+    p = st['p']
+    h = p[5] + door_front(base)
+    return [p[0] + 100 * math.sin(h), p[1] + 100 * math.cos(h), p[2], 0.0, 0.0, round(h % (2 * math.pi), 4)]
+
+
 def link_doors(body):
-    """Two doors leading to each other: a's link goes to b and arrives where b says, and back."""
+    """Two doors leading to each other: a's link goes to b and arrives where b says, and back. a and b: {key,
+    arrive} or a key alone (arriving a step in front of it)."""
     a, b = body['a'], body['b']
+    a = {'key': a} if isinstance(a, str) else a
+    b = {'key': b} if isinstance(b, str) else b
     if a['key'] == b['key']:
         raise ValueError('Pick a second door: a door can\'t lead to itself.')
+    a = dict(a, arrive=a.get('arrive') or door_arrival(a['key']))
+    b = dict(b, arrive=b.get('arrive') or door_arrival(b['key']))
     sa, sb = S._ref_state(a['key']), S._ref_state(b['key'])
     changes = {a['key']: dict(sa, tel={'door': b['key'], 'p': [float(x) for x in b['arrive']]}),
                b['key']: dict(sb, tel={'door': a['key'], 'p': [float(x) for x in a['arrive']]})}

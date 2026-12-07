@@ -110,7 +110,7 @@ dungeonserve.bind(sys.modules[__name__])
 from dungeonserve import (  # noqa: E402,F401
     _DUN, _dun_files, _dun_data, dungeon_status, dungeon_learn, PROVERS, _dun_prover, DUN_OPTS, dungeon_plan,
     dungeon_job, dungeon_make, dungeon_room_at, _known_cell, _own_files, _own, _own_data, _own_kits,
-    dungeon_style_check)
+    dungeon_style_check, dungeon_holes, dungeon_restyle)
 import fileserve  # noqa: E402
 fileserve.bind(sys.modules[__name__])
 from fileserve import (  # noqa: E402,F401
@@ -2215,6 +2215,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(dungeon_status())
                 if u.path == '/api/dungeon/plan':
                     return self.send(dungeon_job())
+                if u.path == '/api/dungeon/holes':
+                    try:
+                        with _lock:
+                            return self.send(dungeon_holes(q['cell'], q.get('back', '1') not in ('0', 'false')))
+                    except (ValueError, KeyError) as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/dungeon/style_check':
                     try:
                         with _lock:
@@ -2692,6 +2698,14 @@ class Handler(BaseHTTPRequestHandler):
                         with _lock:
                             return self.send(dungeon_plan(body))
                     except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
+                if u.path == '/api/dungeon/restyle':
+                    try:
+                        with _lock:
+                            got = dungeon_restyle(body)
+                        keep_recovery()
+                        return self.send(got)
+                    except (ValueError, KeyError) as e:
                         return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/dungeon':
                     try:

@@ -80,3 +80,66 @@ def test_split_plugin():
     finally:
         for p in g3.plugins:
             p.close()
+
+
+def test_save_a_part_as_its_own_plugin():
+    """A tester's idea (6 Dec 2026): a part of the plugin saved as a plugin of its own, for a FOMOD option that stands
+    alone. The new room alone: the part holds the room and its two things, and the new record they use (needed, said
+    so), but not the thing outside in Whiterun nor the sword's change; its masters are the original's only (no Core);
+    loaded without the original, the things stand on their bases; preview writes nothing; the original is untouched."""
+    import hashlib
+    import espwrite
+    import gamedata
+    import splitplugin
+    import tes4
+    from group2_tests import _server, _key
+    server, g, out = _server()
+    bucket, sword = _key(g, 'MISC', 'Bucket01'), _key(g, 'WEAP', 'IronSword')
+    server.record_edit({'key': sword, 'set': {'FULL': 'Part Sword'}})
+    newrec = server.record_new({'from': bucket})['key']
+    room = server.new_place({'name': 'Part Room', 'like': _key(g, 'CELL', 'WhiterunBreezehome')})
+    room_key = room.get('key') or next(k for k in server.ED.places)
+    server.place({'cell': room_key, 'items': [{'base': newrec, 'p': [10, 20, 30, 0, 0, 0], 's': 1.0},
+                                              {'base': bucket, 'p': [50, 0, 0, 0, 0, 1.0], 's': 1.0}]})
+    outside = g.key(next(c for c, w in g.ext_cells.items() if g.edid(w) == 'WhiterunWorld' and g.cell_grid(c) == (5, -2)))
+    server.place({'cell': outside, 'items': [{'base': newrec, 'p': [5 * 4096 + 100, -2 * 4096 + 100, 0, 0, 0, 0.5], 's': 1.0}]})
+    espwrite.Writer(g, server.ED, 'PartMe.esp', out).write()
+    path = os.path.join(out, 'PartMe.esp')
+    before = hashlib.sha1(open(path, 'rb').read()).hexdigest()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [path])
+    ai = len(g2.plugins) - 1
+    own = [(f, rec) for f, (i, rec) in g2.forms.items() if i == ai]
+    cell_room = next(f for f, rec in own if rec.tag == 'CELL' and g2.edid(f).lower().startswith('part'))
+    local_room = g2.forms[cell_room][1].formid
+    room_refs = {r['ref'] & 0xFFFFFF: g2.edid(r['base']) for r in g2.refs(cell_room) if g2.forms.get(r['ref'], (None,))[0] == ai}
+    for p in g2.plugins:
+        p.close()
+    assert len(room_refs) == 2, room_refs
+    dest = os.path.join(out, 'parts')
+    pre = splitplugin.part(path, [local_room], dest, 'PartMe - Room.esp', preview=True)
+    assert not os.path.exists(dest), 'preview writes nothing'
+    assert [n['tag'] for n in pre['needed']] == ['MISC'], pre['needed']        # (the new record the room uses)
+    got = splitplugin.part(path, [local_room], dest, 'PartMe - Room.esp')
+    assert got['records'] == pre['records'] and hashlib.sha1(open(path, 'rb').read()).hexdigest() == before
+    p = tes4.PluginFile(got['path'])
+    try:
+        o = tes4.PluginFile(path)
+        try:
+            assert p.header['masters'] == o.header['masters'], (p.header['masters'], o.header['masters'])
+        finally:
+            o.close()
+        assert not any('partme' in m.lower() for m in p.header['masters']), 'stands alone: no Core'
+        tags = sorted(r.tag for r, _g in p.walk())
+        assert 'WEAP' not in tags and tags.count('MISC') == 1, tags          # (no sword; the needed record)
+    finally:
+        p.close()
+    g3 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [got['path']])
+    try:
+        c3 = next(f for f, (i, rec) in g3.forms.items() if rec.tag == 'CELL' and (g3.edid(f) or '').lower().startswith('part'))
+        seen = {r['ref'] & 0xFFFFFF: g3.edid(r['base']) for r in g3.refs(c3) if r['base'] in g3.forms}
+        assert seen == room_refs, (seen, room_refs)
+        # (the thing outside in Whiterun isn't in the part)
+        assert not any(g3.forms[r['ref']][0] == len(g3.plugins) - 1 for r in g3.refs(g3.from_key(outside)) if r['ref'] in g3.forms)
+    finally:
+        for x in g3.plugins:
+            x.close()

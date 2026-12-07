@@ -210,3 +210,81 @@ def split(path, picks, out_dir, names=None):
         out.append({'name': name, 'records': n, 'module': target or 'Core', 'path': dest})
     return {'files': out, 'core': core_name if has_core else None,
             'moved': [{'formid': '%08X' % f, 'tag': tag, 'edid': ed, 'from': m} for f, tag, ed, m in moved]}
+
+
+def _uses(recs, own):
+    """{form ID: the plugin's own forms it points at}."""
+    uses = {}
+    for r, _g, _p in recs:
+        got = []
+
+        def note(v, got=got):
+            if v and v != 0xFFFFFFFF and v >> 24 == own:
+                got.append(v)
+            return v
+        try:
+            esl._fields(r, note)
+        except esl.CantCompact as e:
+            raise CantSplit('%s %08X has %s, which Skyforge can\'t re-point safely yet: nothing was written.'
+                            % (r.tag, r.formid, e))
+        uses[r.formid] = set(got) - {r.formid}
+    return uses
+
+
+def part(path, fids, out_dir, name, preview=False):
+    """A part of the plugin at path saved as a plugin of its own (a FOMOD option that stands alone): the forms in
+    fids with everything they hold (a cell's things, a world's cells, a topic's responses), the cells and worlds they
+    sit in, and every record of the plugin's own any of those point at, again and again until nothing more is needed.
+    Its masters are the original's; no Core. Returns {name, records, picked, needed: [{formid, tag, edid}], path}."""
+    tree = plugintree.Plugin.read(path)
+    _v, flags, masters, _h = esl._header(tree)
+    if flags & tes4.LOCALIZED:
+        raise CantSplit('%s is localized (its text is in strings files): turn that off first (File › Plugin details '
+                        'or the Translate window), then save a part of it.' % os.path.basename(path))
+    own = len(masters)
+    recs = tree.records()
+    by = {r.formid: (r, p) for r, _g, p in recs}
+    picked = set(fids)
+    missing = [f for f in picked if f not in by]
+    if missing:
+        raise CantSplit('%08X isn\'t in %s.' % (missing[0], os.path.basename(path)))
+    holds = {r.formid for r, _g, p in recs if r.formid in picked or any(f in picked for f in _parents(p))}
+    uses = _uses(recs, own)
+    keep = set(holds)
+    while True:
+        more = set()
+        for f in keep:
+            more.update(u for u in uses.get(f, ()) if u in by)
+            _r, p = by[f]
+            more.update(x for x in _parents(p) if x in by)      # (the cell over a thing, the world over a cell)
+        more -= keep
+        if not more:
+            break
+        keep |= more
+    needed = sorted(keep - holds)
+    where = {f: 'part' for f in keep}
+    stem = os.path.splitext(name)[0]
+    tes4.name_bytes(name)
+    out = {'name': name, 'records': len(keep), 'picked': len(holds),
+           'needed': [{'formid': '%08X' % f, 'tag': by[f][0].tag, 'edid': _edid(by[f][0])} for f in needed]}
+    if preview:
+        return out
+    t = _file_for(tree, (flags, masters, own), where, 'part', None)
+    os.makedirs(out_dir, exist_ok=True)
+    dest = os.path.join(out_dir, stem + os.path.splitext(name)[1])
+    tmp = dest + '.skyforge-tmp'
+    with open(tmp, 'wb') as fh:
+        for chunk in t.chunks():
+            fh.write(chunk)
+    import espwrite
+    import home
+    import types
+    try:
+        espwrite.Writer._check_written(types.SimpleNamespace(tree=t, name=name), tmp)
+    except espwrite.CantSave as e:
+        os.remove(tmp)
+        raise CantSplit('%s didn\'t read back as written (%s): nothing was written.' % (name, e))
+    home.replace(tmp, dest)
+    out['records'] = sum(1 for _ in t.records())
+    out['path'] = dest
+    return out

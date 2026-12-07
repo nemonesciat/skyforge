@@ -1901,6 +1901,13 @@ class Handler(BaseHTTPRequestHandler):
                 if GD is not gd:
                     return self.send({'error': 'Still loading the game.'}, code=503)
                 return self.send(got)
+            if u.path == '/api/plugin/split/layout':   # (Split and Save a part: every row, with areas; unlocked too)
+                import fileserve as _fs
+                gd = GD
+                got = _fs.split_layout(q)
+                if GD is not gd:
+                    return self.send({'error': 'Still loading the game.'}, code=503)
+                return self.send(got)
             if u.path == '/api/plugin/cell':         # (one cell's own things in the saved plugin: the same, unlocked)
                 gd = GD
                 got = plugin_cell(q['cell'])
@@ -2527,9 +2534,11 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(clean_fix(body))
                     except clean.CantClean as e:
                         return self.send({'error': str(e)}, code=400)
-                if u.path in ('/api/plugin/split', '/api/plugin/split/show'):
+                if u.path in ('/api/plugin/split', '/api/plugin/split/show', '/api/plugin/part'):
                     try:
                         import fileserve as _fs
+                        if u.path == '/api/plugin/part':
+                            return self.send(_fs.plugin_part(body))
                         return self.send(_fs.plugin_split(body) if u.path.endswith('split') else _fs.split_show(body))
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)

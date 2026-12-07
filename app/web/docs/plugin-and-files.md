@@ -53,6 +53,16 @@ files (Skyrim.esm, the DLC, Creation Club).
   together, as a bashed patch, into this plugin or a new one.
 - **Merge another plugin in…** makes another plugin's records and placed things this plugin's own at the next Save
   (new form IDs, links re-pointed). The other file is never changed.
+- **Split plugin…** writes the saved plugin as `<name> - Core.esm` and module plugins, for a FOMOD installer where
+  people choose modules to install together. **Suggest** makes a module for each hold your plugin changes (Whiterun,
+  Solitude…) and puts each place in its hold's; an interior goes with the place its door opens into. Each group is one
+  row (open it with ▸ to change single places); **+ Module** adds one, a click renames it. What more than one module
+  needs goes to Core, and you're told.
+- **Save a part as its own plugin…** saves some of your plugin as a plugin that stands alone, for a FOMOD option people
+  pick one of: tick the places, topics and records, and only what they need comes along (a new chair a house uses, the
+  worldspace a cell sits in). No Core: it needs only your plugin's own masters. Two parts that need the same record
+  each carry their own copy, so for options installed together use Split. Both write to Skyforge's releases folder;
+  your plugin is never changed.
 - **Localization**: **Localize…** moves the plugin's texts into STRINGS files beside it, as the game's own plugins
   keep them; **Delocalize…** puts them back inside. **Export translation…** writes the texts to a file a translator
   fills in; **Import translation…** reads it back.

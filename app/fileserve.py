@@ -332,7 +332,7 @@ def plugin_cell(cell_key, limit=600):
     return {'rows': rows[:limit], 'more': max(0, len(rows) - limit), 'n': len(rows)}
 
 
-def plugin_contents():
+def plugin_contents(every=False):
     """What the active plugin holds as saved (the Changes panel's "In the plugin"), read from the file through GD,
     not from the edits: its worldspaces, its cells with what each holds (things placed, changed, removed, ground,
     navmesh), then its records kind by kind, new ones and changes to other files'. {name, saved, total, groups:
@@ -341,8 +341,9 @@ def plugin_contents():
     if not S.ACTIVE or S.ACTIVE.lower() not in S.GD.names:
         return {'name': name, 'saved': False, 'total': 0, 'groups': []}
     ai = S.GD.names.index(S.ACTIVE.lower())
-    if S._contents[0] is S.GD and S._contents[1] == ai:
+    if not every and S._contents[0] is S.GD and S._contents[1] == ai:
         return S._contents[2]
+    lim = None if every else S._CONTENT_ROWS          # (every row: Split and Save a part need them all)
     p = S.GD.plugins[ai]
     cells, kinds, total = {}, {}, 0
     for rec, path in p.walk():
@@ -412,7 +413,7 @@ def plugin_contents():
             # (a world's persistent cell isn't a place to stand in: its record is shown instead)
             rows.append({'key': ck, 'label': label, 'sub': ' · '.join(bits) or 'cell changed',
                          'go': {'kind': 'record' if c in persistent else 'place', 'key': ck}})
-        shown = rows[:S._CONTENT_ROWS]
+        shown = rows[:lim]
         sums = {k: sum(w.get(k, 0) for w in cells.values()) for k in ('placed', 'changed', 'removed')}
         groups.append({'group': 'Cells', 'n': len(rows), 'more': len(rows) - len(shown), 'rows': shown,
                        'sub': ' · '.join('%d %s' % (v, k) for k, v in sums.items() if v)})
@@ -421,11 +422,12 @@ def plugin_contents():
         recs = kinds[tag]
         rows = [{'key': S.GD.key(f), 'label': label_of(f, r), 'sub': ('deleted · ' if r.flags & 0x20 else '') +
                  ('new' if nw else 'changes ' + owner(f)), 'go': {'kind': 'record', 'key': S.GD.key(f)}}
-                for f, nw, r in recs[:S._CONTENT_ROWS]]
+                for f, nw, r in recs[:lim]]
         groups.append({'group': S._KIND_NAMES.get(tag, tag), 'type': tag, 'n': len(recs), 'more': len(recs) - len(rows),
                        'sub': S._new_changed(recs), 'rows': rows})
     got = {'name': name, 'saved': True, 'total': total, 'groups': groups}
-    S._contents[:] = [S.GD, ai, got]
+    if not every:
+        S._contents[:] = [S.GD, ai, got]
     return got
 
 
@@ -587,6 +589,135 @@ def plugin_split(body):
         f.pop('path', None)
     if body.get('show') and os.name == 'nt':
         subprocess.Popen(['explorer', os.path.normpath(folder)])
+    return got
+
+
+def _hold_of(loc, depth=8):
+    """The hold a location is in, by name ('Whiterun' for Whiterun Hold), following its parents; or None."""
+    GD = S.GD
+    kw = _hold_of.kw if getattr(_hold_of, 'gd', None) is GD else None
+    if kw is None:
+        kw = next((f for f, (_i, r) in GD.forms.items() if r.tag == 'KYWD' and GD.edid(f) == 'LocTypeHold'), 0)
+        _hold_of.gd, _hold_of.kw = GD, kw
+    while loc and depth > 0 and loc in GD.forms:
+        f = GD.fields(loc)
+        ks = f.get('KWDA') or b''
+        i = GD.forms[loc][0]
+        if kw and any(GD.to_global(i, struct.unpack_from('<I', ks, n)[0]) == kw for n in range(0, len(ks) - 3, 4)):
+            name = GD.name(loc) or GD.edid(loc) or ''
+            return re.sub(r'\s*Hold$', '', name).strip() or name
+        p = f.get('PNAM')
+        loc = GD.to_global(i, struct.unpack_from('<I', p)[0]) if p and len(p) >= 4 else None
+        depth -= 1
+    return None
+
+
+def _cell_loc(c):
+    GD = S.GD
+    f = GD.fields(c)
+    x = f.get('XLCN')
+    return GD.to_global(GD.forms[c][0], struct.unpack_from('<I', x)[0]) if x and len(x) >= 4 else None
+
+
+def _door_out(c, depth=4):
+    """The outside cell an interior's load door opens into (through other interiors if need be), or None."""
+    GD = S.GD
+    seen = set()
+    while c is not None and depth > 0 and c not in seen:
+        seen.add(c)
+        nxt = None
+        for r in GD.refs(c):
+            if not r.get('leads'):
+                continue
+            try:
+                i, f = GD.ref_fields(GD.cell_refs[GD.ref_cell[r['ref']]][r['ref']])
+                v = struct.unpack_from('<I6f', f['XTEL'])
+            except Exception:
+                continue
+            other = GD.to_global(i, v[0])
+            oc = GD.ref_cell.get(other)
+            if oc is None:
+                continue
+            world = next((w for w, pc in GD.world_persistent.items() if pc == oc), None)
+            if world is not None:                       # (a door in a world's persistent cell: the grid cell at it)
+                oc = GD.grid(world).get((int(v[1] // 4096), int(v[2] // 4096)))
+            if oc in GD.ext_cells:
+                return oc
+            if oc is not None and nxt is None:
+                nxt = oc
+        c = nxt
+        depth -= 1
+    return None
+
+
+def split_layout(q=None):
+    """GET /api/plugin/split/layout: every cell, world, topic and record of the saved active plugin (plugin_contents,
+    every row), each cell with the area it's in (its hold, from its location; else its world) and an interior with
+    the outside cell its door opens into ('follows'), so Split and Save a part can sort them for you."""
+    c = plugin_contents(every=True)
+    GD = S.GD
+    for g in c.get('groups') or []:
+        if g['group'] != 'Cells':
+            continue
+        for row in g['rows']:
+            try:
+                f = GD.from_key(row['key'])
+            except (KeyError, ValueError):
+                continue
+            if f not in GD.forms:
+                continue
+            ext = f in GD.ext_cells
+            row['interior'] = not ext and f not in set(GD.world_persistent.values())
+            out = _door_out(f) if row['interior'] else None
+            if out is not None:
+                row['follows'] = GD.key(out)
+            at = out if out is not None else f
+            area = _hold_of(_cell_loc(at)) or _hold_of(_cell_loc(f))
+            if not area and at in GD.ext_cells:
+                w = GD.ext_cells[at]
+                area = GD.name(w) or GD.edid(w)
+            row['area'] = area or ('Interiors' if row['interior'] else 'Other')
+    return c
+
+
+def _local_fid(key):
+    """A key as the active plugin writes its form ID (its own forms after its masters)."""
+    i = S.GD.names.index(S.ACTIVE.lower())
+    masters = [m.lower() for m in (S.GD.plugins[i].header.get('masters') or [])]
+    name, obj = key.rsplit(':', 1)
+    name = name.lower()
+    top = len(masters) if name == S.ACTIVE.lower() else masters.index(name) if name in masters else None
+    if top is None:
+        raise ValueError('%s isn\'t in %s or its masters.' % (key, S.ACTIVE))
+    return (top << 24) | int(obj, 16)
+
+
+def plugin_part(body):
+    """POST /api/plugin/part {keys: [cells, worlds, topics, records], name, preview}: those (with what each holds) and
+    every record of the plugin's own they need, saved as a plugin of their own: the original's masters only, no Core
+    (a tester's idea, 6 Dec 2026: a FOMOD option that stands alone). In releases/<stem>/parts/; the plugin itself
+    untouched. preview: only what would go in. {name, records, picked, needed: [{edid, tag}], folder}."""
+    import time
+    import splitplugin
+    if S.ED:
+        raise ValueError('There are unsaved changes: Save first (the saved file is what a part is taken from).')
+    if not S.ACTIVE or S.ACTIVE.lower() not in S.GD.names:
+        raise ValueError('The active plugin isn\'t saved yet: there is nothing to take a part from.')
+    keys = [k for k in body.get('keys') or [] if k]
+    if not keys:
+        raise ValueError('Tick what the part should hold first.')
+    stem = os.path.splitext(S.ACTIVE)[0]
+    name = (body.get('name') or '').strip() or '%s - Part' % stem
+    if not name.lower().endswith(('.esp', '.esl')):
+        name += '.esp'
+    path = S.plugin_path(S.ACTIVE)
+    folder = os.path.join(home.HOME, 'releases', stem, 'parts')
+    try:
+        got = splitplugin.part(path, [_local_fid(k) for k in keys], folder, name, preview=bool(body.get('preview')))
+    except splitplugin.CantSplit as e:
+        raise ValueError(str(e))
+    got['folder'] = folder
+    got.pop('path', None)
     return got
 
 

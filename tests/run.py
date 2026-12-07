@@ -83,6 +83,7 @@ from backups_tests import *        # noqa: E402,F401,F403  (only the newest few 
 from worldpic_tests import *       # noqa: E402,F401,F403  (World › New world from a picture)
 from mo2order_tests import *       # noqa: E402,F401,F403  (File › Load order saved into an MO2 profile)
 from packages_tests import *       # noqa: E402,F401,F403  (numpy fetched on first use)
+from mo2folder_tests import *      # noqa: E402,F401,F403  (an MO2 folder given as a data folder; Wine paths)
 
 GD = None
 

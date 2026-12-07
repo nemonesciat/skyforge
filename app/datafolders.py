@@ -193,11 +193,28 @@ def check(path, data_dir, others=()):
         if k.startswith(ok + os.sep) or ok.startswith(k + os.sep):
             out['why'] = 'That folder is inside %s, or holds it, which is in the list: one of the two is enough.' % o
             return out
+    inst = mo2.instance_of(p)
+    if inst is not None:
+        # (an MO2 folder: each mod a folder of its own, which only MO2's profile puts together; offered as that profile
+        # instead of the first mod inside it, a Linux tester, 7 Dec 2026)
+        profiles = inst.profiles()
+        if not inst.is_skyrim:
+            out['why'] = 'That\'s Mod Organizer 2\'s folder for %s, not Skyrim Special Edition.' % (inst.game_name or 'another game')
+            return out
+        if not profiles:
+            out['why'] = 'That\'s Mod Organizer 2\'s folder, but it has no profiles (profiles\\<name>\\modlist.txt).'
+            return out
+        prof = inst.selected if inst.selected in profiles else profiles[0]
+        out['mo2'] = {'folder': inst.folder, 'profile': prof, 'profiles': profiles}
+        out['why'] = ('That\'s Mod Organizer 2\'s %s: each mod is a folder of its own, put together by an MO2 profile. '
+                      'Load its profile instead: every mod that\'s on, in MO2\'s order.' %
+                      ('mods folder' if os.path.normcase(p) == os.path.normcase(inst.mods_dir) else 'folder'))
+        return out
     kind = looks_like_data(p)
     if kind:
         out.update(ok=True, empty=kind == 'empty')
         return out
-    inner = [f for f in inner_data(p) if not (data_dir and _key(f) == _key(data_dir))]
+    inner =[f for f in inner_data(p) if not (data_dir and _key(f) == _key(data_dir))]
     out['why'] = ('That folder isn\'t laid out as Data: there are no plugins, archives or folders such as meshes or '
                   'textures at its top.')
     if inner:

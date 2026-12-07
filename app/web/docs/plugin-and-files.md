@@ -8,7 +8,8 @@ files (Skyrim.esm, the DLC, Creation Club).
 - **File › Data…** (Ctrl+O): tick the plugins to load and pick the **active file**, the one your changes go into.
   **Load from** chooses Skyrim's Data folder or a Mod Organizer 2 profile (its mods laid over Data, without MO2
   running). **Data folders…** adds folders of your own read as if they were in Data (another mod's files, a work
-  folder), a later folder winning.
+  folder), a later folder winning. Give it Mod Organizer 2's folder (or its mods folder) and it offers to load that
+  MO2 profile instead: each mod in MO2 is a folder of its own, and only the profile puts them together.
 - **New plugin…**: a new, empty plugin (regular .esp or light .esl) with what's loaded as its masters. It's written
   only when you save.
 - **Save** (Ctrl+S) writes the active file into Data (or its mod folder through MO2). The previous copy goes to

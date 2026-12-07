@@ -73,8 +73,8 @@ def unavailable():
     prefix of its own with Windows paths in its files, which Skyforge doesn't follow."""
     if hostos.windows():
         return ''
-    return ('Mod Organizer 2 isn\'t read on Linux: Skyforge works on the game\'s Data folder (mods installed into '
-            'Data are seen as they are).')
+    return ('On Linux Skyforge doesn\'t look for Mod Organizer 2 by itself: give its folder (the one with '
+            'ModOrganizer.ini, or its mods folder) on the Data folders tab, and its profiles are offered here.')
 
 
 def mo2_running():
@@ -122,6 +122,29 @@ def read_ini(path):
     return out
 
 
+def native(path, near=''):
+    """A path from MO2's own files as this system spells it. On Windows: as it is. Elsewhere MO2 runs under Wine or
+    Proton and writes Windows paths: Z:\\home\\me\\… is /home/me/…; another drive is the Wine prefix's own
+    (<prefix>/dosdevices/c: and so on, the prefix found above `near`, the instance folder); an unknown drive is left as
+    it is."""
+    if hostos.windows() or not re.match(r'^[A-Za-z]:[\\/]', path or ''):
+        return path
+    letter, rest = path[0].lower(), path[3:].replace('\\', '/')
+    if letter == 'z':
+        return '/' + rest
+    d = os.path.abspath(near or '.')
+    while True:
+        dev = os.path.join(d, 'dosdevices', letter + ':')
+        if os.path.exists(dev):
+            return os.path.join(dev, rest)
+        if letter == 'c' and os.path.isdir(os.path.join(d, 'drive_c')):
+            return os.path.join(d, 'drive_c', rest)
+        up = os.path.dirname(d)
+        if up == d:
+            return path
+        d = up
+
+
 class Instance:
     """An MO2 instance: a folder with ModOrganizer.ini (beside the program when portable, else
     %LOCALAPPDATA%\\ModOrganizer\\<name>)."""
@@ -134,7 +157,7 @@ class Instance:
         ini = read_ini(self.ini_path)
         g, s = ini.get('General', {}), ini.get('Settings', {})
         self.game_name = g.get('gameName', '')
-        self.game_path = os.path.normpath(g['gamePath']) if g.get('gamePath') else ''
+        self.game_path = os.path.normpath(native(g['gamePath'], self.folder)) if g.get('gamePath') else ''
         self.selected = g.get('selected_profile', '')
         self.base = self._folder(s.get('base_directory'), self.folder, self.folder)
         self.mods_dir = self._folder(s.get('mod_directory'), os.path.join(self.base, 'mods'), self.base)
@@ -145,7 +168,7 @@ class Instance:
 
     @staticmethod
     def _folder(value, default, base):
-        return os.path.normpath(value.replace('%BASE_DIR%', base)) if value else os.path.normpath(default)
+        return os.path.normpath(native(value.replace('%BASE_DIR%', base), base)) if value else os.path.normpath(default)
 
     @property
     def data_dir(self):
@@ -160,7 +183,7 @@ class Instance:
 def find_instances(extra=()):
     """[Instance] for Skyrim SE: the usual places, the folders MO2's link handler knows, and the ones given."""
     folders, seen, out = [], set(), []
-    if not hostos.windows() and not extra:          # (unavailable(): nothing looked for on Linux)
+    if not hostos.windows() and not extra:          # (on Linux only the folders the user gave: remembered())
         return []
     root = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'ModOrganizer')
     if hostos.windows() and os.path.isdir(root):
@@ -182,10 +205,38 @@ def find_instances(extra=()):
     return out
 
 
+def remembered():
+    """MO2 folders the user pointed Skyforge at (File › Data folders: an instance folder or its mods folder), kept in
+    the settings: where it doesn't look by itself (Linux, an instance somewhere of one's own)."""
+    try:
+        import json
+        with open(home.SETTINGS, encoding='utf-8') as f:
+            got = json.load(f).get('mo2_folders') or []
+        return [x for x in got if isinstance(x, str)]
+    except (OSError, ValueError):
+        return []
+
+
+def instance_of(path):
+    """The MO2 instance a folder is (it holds ModOrganizer.ini) or whose mods folder it is, as an Instance, else None.
+    (A Linux tester, 7 Dec 2026, gave Data folders his MO2 mods folder: each mod a folder of its own, so Skyforge
+    offered only the first mod in it.)"""
+    p = os.path.normpath(path)
+    for d in (p, os.path.dirname(p)):
+        if os.path.isfile(os.path.join(d, 'ModOrganizer.ini')):
+            try:
+                inst = Instance(d)
+            except (OSError, ValueError):
+                return None
+            if d == p or os.path.normcase(p) == os.path.normcase(inst.mods_dir):
+                return inst
+    return None
+
+
 def choices():
     """What the Data dialog offers: [{folder, instance, profile, title, selected}] for every Skyrim profile found."""
     out = []
-    for inst in find_instances():
+    for inst in find_instances(remembered()):
         for p in inst.profiles():
             out.append({'folder': inst.folder, 'instance': inst.name, 'profile': p, 'title': '%s › %s' % (inst.name, p),
                         'selected': p == inst.selected, 'data': inst.data_dir})

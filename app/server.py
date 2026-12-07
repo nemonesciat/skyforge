@@ -455,6 +455,11 @@ def set_source(choice, folders=None):
         if choice:
             mo2.open_loadout(choice['folder'], choice['profile'])        # (refused here if it can't be read)
             s['mo2'] = {'folder': choice['folder'], 'profile': choice['profile']}
+            # (an instance given by hand, from the Data folders tab: offered under Load from from now on)
+            known = s.get('mo2_folders') if isinstance(s.get('mo2_folders'), list) else []
+            if os.path.normcase(os.path.abspath(choice['folder'])) not in {os.path.normcase(os.path.abspath(x)) for x in known
+                                                                            if isinstance(x, str)}:
+                s['mo2_folders'] = known + [os.path.abspath(choice['folder'])]
         else:
             s.pop('mo2', None)
         if kept['list'] or kept['write']:
@@ -1784,6 +1789,11 @@ def play(body):
     # (Play's "Start with" (play_with_choices): an MO2 profile's mods laid over the game by usvfs, MO2 not needed,
     # whatever Skyforge has loaded for editing; or the game as installed)
     through = _play_mo2()
+    if through is None and LOADOUT and LOADOUT.kind == 'mo2' and not hostos.windows():
+        # (Linux, an MO2 profile loaded from its folder: Skyforge can't lay MO2's mods over the game there, and the
+        # game as installed would start without them, the plugin's masters among them)
+        raise playtest.CantPlay('Play here through a Mod Organizer 2 profile works on Windows only: start the game '
+                                'from MO2 to play with its mods.')
     if through is None and LOADOUT and LOADOUT.kind == 'folders':
         # (the game sees only Data: the folders are laid into it for this one game, read afresh so a plugin saved
         # into one since File › Data loaded comes too; taken away when the game closes)

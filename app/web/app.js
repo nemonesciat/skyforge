@@ -1608,6 +1608,25 @@ async function dfoAdd(path, at){
 function dfoTook(r, at){
   if (r.error) return dfoSay(esc(r.error), true);
   if (r.cancelled) return dfoSay('');
+  if (!r.ok && r.mo2){
+    // (an MO2 folder: its profile is what puts the mods together; loading it is the Load from choice, remembered)
+    const m = r.mo2;
+    const pick = m.profiles.length > 1
+      ? ` <select class="dfo-prof">${m.profiles.map(p => `<option${p === m.profile ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select>` : '';
+    dfoSay(icon('warn') + ' ' + esc(r.why) + pick + ` <button class="dfo-mo2">Load ${m.profiles.length > 1 ? 'that profile' : esc(m.profile)}</button>`, true);
+    const box = $('data-p-folders'), btn = box.querySelector('.dfo-mo2');
+    btn.onclick = async () => {
+      const sel = box.querySelector('.dfo-prof');
+      btn.disabled = true;
+      const r2 = await post('/api/source', {mo2: {folder: m.folder, profile: sel ? sel.value : m.profile}});
+      btn.disabled = false;
+      if (r2.error) return dfoSay(icon('warn') + ' ' + esc(r2.error), true);
+      box.querySelector('.dfo-paste input').value = '';
+      sourceChanged(r2);
+      dfoSay(`Loading from MO2: ${esc(m.folder.split(/[\\/]/).filter(Boolean).pop())} › ${esc(sel ? sel.value : m.profile)}. Tick plugins on the Plugins tab, then OK.`);
+    };
+    return;
+  }
   if (!r.ok){
     dfoSay(icon('warn') + ' ' + esc(r.why) + (r.inside ? ` <button class="dfo-use">Use that one</button>` : ''), true);
     const use = $('data-p-folders').querySelector('.dfo-use');

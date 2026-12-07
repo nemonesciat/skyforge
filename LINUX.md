@@ -61,9 +61,11 @@ example `Meshes/Clutter/Bucket01.NIF`). When it writes into a folder that alread
   `steam://` link through `xdg-open`). If SKSE is installed and matches the game's version, its loader is run through
   the game's Proton instead. To check whether the game is running, Skyforge looks for `SkyrimSE.exe` in `/proc`.
   When the game closes, everything is put back, just as on Windows.
-- **Mod Organizer 2** is not read on Linux. MO2 is a Windows program: on Linux it runs inside a Wine prefix of its
-  own, and its files are full of Windows paths. File > Data says so, and Skyforge works on the game's Data folder.
-  Mods installed straight into Data are seen like any other files.
+- **Mod Organizer 2** isn't looked for on Linux (it runs inside a Wine prefix of its own). Give File > Data > Data
+  folders its folder (the one with `ModOrganizer.ini`, or its `mods` folder): Skyforge says it's MO2's and offers
+  **Load that profile**, which reads every mod that's on in MO2's order, its Windows paths (`Z:\...`, `C:\...`)
+  turned into the prefix's own. It's remembered under **Load from** after that. Play here through MO2 isn't
+  available on Linux: start the game from MO2 to play with its mods.
 - **Windows programs.** The Creation Kit's Papyrus compiler (compiling scripts and quest/dialogue fragments) and
   LipGenerator (lip files for voiced lines) are Windows programs. Skyforge runs them through the Proton the game
   uses (named in `compatdata/489830/config_info`, otherwise the newest Proton installed). Without Proton it uses Wine

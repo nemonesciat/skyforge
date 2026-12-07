@@ -28,6 +28,12 @@ you scatter lands on the room's own floor pieces (cave, dungeon and house meshes
 the game's interiors built of the same pieces: rock piles and dirt mounds in a cave, rubble in a Nordic ruin, scrap in
 a Dwemer one, hay in a house. Patterns, Not on each other, Erase and presets work as outside. Each stroke is one Undo.
 
+## Scatter: Same level
+
+Scatter puts things on the highest surface under the brush, a porch or a balcony too. Tick **Same level** to keep to
+the height where you click: click the ground and a balcony above it stays empty; click the balcony and only the balcony
+fills. Outside, the height counts from the ground under each spot, so it follows a slope.
+
 ## Ground the game hides
 
 The walled cities switch their ground off where street and floor meshes stand in for it (in Whiterun's middle

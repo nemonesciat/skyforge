@@ -21,7 +21,7 @@ const gbSizeStep = () => GB.tool === 'scatter' ? 8 : 64;              // (the sl
 const gbKeyStep = () => GB.tool === 'scatter' && GB.size < 128 ? 8 : 64;  // ([ and ]: fine only when small)
 function gbSave(){ localStorage.setItem('skyforge-ground', JSON.stringify({tool: GB.back ? GB.back.tool : GB.tool, size: GB.size, strength: GB.strength, follow: GB.follow,
   tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step, like: GB.back ? GB.back.like : GB.like, rdens: GB.rdens, rarea: GB.rarea,
-  meshes: GB.meshes, apart: GB.apart, pattern: GB.pattern, erase: GB.erase, sets: gbSets(), set: GB.set || 0})); }
+  meshes: GB.meshes, apart: GB.apart, level: GB.level, pattern: GB.pattern, erase: GB.erase, sets: gbSets(), set: GB.set || 0})); }
 // Scatter presets (a tester, 3 Dec 2026: "save a group of 3 records as Preset 1 and another of 5 as Preset 2" to switch
 // between while scattering): GB.sets holds each preset's list, GB.scatter is the one in use (kept in its slot)
 function gbSets(){
@@ -113,6 +113,7 @@ function gbDraw(){
       `<label class="gb-row"><span>Pattern</span><select data-gb="pattern">${GB_PATTERNS.map(([k, l, t]) => `<option value="${k}" title="${esc(t)}"${(GB.pattern || 'default') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` +
       `<label class="gb-row"><span>How thick</span><input type="range" min="1" max="10" value="${GB.density}" data-gb="density"><b class="gb-v">${GB.density}</b></label>` +
       (inside ? '' : `<label class="gb-row" title="On: what you scatter stands on whatever is highest there: the ground, or rocks, cliffs, ground and cave meshes (steep faces skipped). Off: the landscape only"><span>On meshes</span><input type="checkbox" data-gb="meshes" ${GB.meshes !== false ? 'checked' : ''}></label>`) +
+      `<label class="gb-row" title="On: only at the height where you click: click the ground and a balcony or roof above stays empty; click the balcony and only the balcony fills. Steps up to ${GB_LEVEL_UP} and down to ${GB_LEVEL_DOWN} count as the same level"><span>Same level</span><input type="checkbox" data-gb="level" ${GB.level ? 'checked' : ''}></label>` +
       `<label class="gb-row" title="On: nothing you scatter lands on another of what's in the list, placed before or in this stroke: the brush fills the gaps instead"><span>Not on each other</span><input type="checkbox" data-gb="apart" ${GB.apart ? 'checked' : ''}></label>` +
       `<div class="gb-row"><span>Preset</span><div class="gb-areas gb-sets">${gbSets().map((l, n) =>
         `<button class="${n === GB.set ? 'on' : ''}" data-set="${n}" title="Preset ${n + 1}: ${esc(l.map(e => e.edid).join(', ') || 'empty')} · right-click: remove it">${n + 1}</button>`).join('')}` +
@@ -157,6 +158,7 @@ function gbDraw(){
   on('rdens', e => { GB.rdens = +e.target.value; e.target.nextElementSibling.textContent = GB.rdens; gbSave(); });
   on('meshes', e => { GB.meshes = e.target.checked; gbSave(); });
   on('apart', e => { GB.apart = e.target.checked; gbSave(); });
+  on('level', e => { GB.level = e.target.checked; gbSave(); });
   on('pattern', e => { GB.pattern = e.target.value; gbSave(); });
   for (const b of box.querySelectorAll('[data-se]')) b.onclick = () => { GB.erase = b.dataset.se === '1'; gbSave(); gbDraw(); };
   const like = box.querySelector('[data-gb="like"]');
@@ -271,6 +273,24 @@ const GB_REACH_IN = 150;
 function gbTopZ(x, y, near){
   const from = new T.Vector3(x, y, near === undefined ? 100000 : near + (gbInside() ? GB_REACH_IN : GB_REACH));
   const hits = new T.Raycaster(from, new T.Vector3(0, 0, -1), 0, 8000).intersectObjects(GB.surfaces || gbSurfaces(), true);
+  for (const h of hits){
+    if (!h.face || !gbSolid(h.object)) continue;
+    const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+    if (Math.abs(n.z) < GB_STEEP) continue;
+    return h.point.z;
+  }
+  return null;
+}
+// Same level (a tester, 7 Dec 2026: "so if there is a building with a higher balcony, the scatter won't fill the
+// balcony"): the surface clicked is a height over the ground under it; each spot takes the first surface found within
+// GB_LEVEL_UP above and GB_LEVEL_DOWN below that same height over its own ground (so it follows a slope), else nothing.
+// Inside, where there's no ground, the clicked height itself.
+const GB_LEVEL_UP = 64, GB_LEVEL_DOWN = 128;
+function gbLevelZ(x, y, at){
+  const g0 = gbInside() ? null : gbHeight(at.x, at.y), g = gbInside() ? null : gbHeight(x, y);
+  const base = g0 === null || g === null ? at.z : g + (at.z - g0);
+  const from = new T.Vector3(x, y, base + GB_LEVEL_UP);
+  const hits = new T.Raycaster(from, new T.Vector3(0, 0, -1), 0, GB_LEVEL_UP + GB_LEVEL_DOWN).intersectObjects(GB.surfaces || gbSurfaces(), true);
   for (const h of hits){
     if (!h.face || !gbSolid(h.object)) continue;
     const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
@@ -612,7 +632,7 @@ function gbScatter(at){
       const pick = gbScatterPick(), sc = Math.round(spot.sc * 100) / 100;
       const r = apart ? gbFoot(pick.key) * sc : 0;
       if (apart && !spot.grid && near.concat(s.items).some(o => Math.hypot(o.p[0] - x, o.p[1] - y) < r + (o.r || 0))) continue;
-      const z = gbOnMeshes() ? gbTopZ(x, y, at.z) : gbHeight(x, y);
+      const z = gbOnMeshes() ? (GB.level ? gbLevelZ(x, y, at) : gbTopZ(x, y, at.z)) : gbHeight(x, y);
       if (z === null) continue;
       s.items.push({base: pick.key, p: [x, y, z - 4, 0, 0, Math.random() * Math.PI * 2].map(v => Math.round(v * 100) / 100), s: sc});
       if (apart) Object.defineProperty(s.items[s.items.length - 1], 'r', {value: r, enumerable: false});

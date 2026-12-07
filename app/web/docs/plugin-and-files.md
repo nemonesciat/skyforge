@@ -79,7 +79,12 @@ files (Skyrim.esm, the DLC, Creation Club).
 ## The rest of the File menu
 
 - **Load order** (Ctrl+Shift+L): the game's plugins.txt, with masters checked as you go and a Sort by masters. The
-  old file is backed up before Save. Through Mod Organizer 2, MO2 keeps the load order: change it there.
+  old file is backed up before Save. Through a Mod Organizer 2 profile it's that profile's own lists (plugins.txt and
+  loadorder.txt, in MO2's format), backed up the same way; close MO2 and the game first. MO2 shows the new order the
+  next time it opens. Put back returns the last copy.
+- **Load mine after …**: when Save or Play says a plugin loading after yours changes the same ground (the last one to
+  change a cell's ground wins in the game), the message's button moves your plugin to just after it, if its masters
+  allow, and shows the change before writing it.
 - **Skyrim settings…**: Skyrim.ini and SkyrimPrefs.ini in plain words (see its own guide).
 - **Preferences…**: text size, theme, mouse, camera, auto-save, what the view draws.
 - **Quit Skyforge** (Ctrl+Q) closes Skyforge itself, asking first about unsaved changes (the tray icon's Quit does

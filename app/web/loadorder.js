@@ -47,8 +47,8 @@ async function loadOrder(again){
   let data;
   try { data = await busy('Reading the load order', () => get('/api/loadorder')); } catch (e){ return fail(e); }
   if (data.error) return fail(data.error);
-  if (data.mo2) return dialog({title: 'Load order', body: `<p>You're working through Mod Organizer 2 (${esc(data.mo2)}), which keeps the load order: change it in MO2's right-hand list.</p>` +
-    `<p class="note">File › Data's "Load from" can switch back to Skyrim's Data folder, whose load order this page edits.</p>`});
+  // (through an MO2 profile: that profile's own lists, which MO2 hands the game; the owner, 6 Dec 2026)
+  const where = data.mo2 ? 'MO2 profile ' + data.mo2 : 'plugins.txt';
   const start = JSON.stringify(data.plugins.map(r => [r.name, r.on]));
   let rows = again || data.plugins.map(r => ({...r})), q = '', sel = -1;    // (again: back from "Save with problems?")
   const past = [];                                     // (this dialog's own undo: Ctrl+Z)
@@ -87,7 +87,7 @@ async function loadOrder(again){
       (bad ? `<span class="lo-bad">${icon('warn')} ${bad} with a problem</span>` : '') +
       pr.over.map(t => `<span class="lo-bad">${icon('warn')} ${esc(t)}</span>`).join('') +
       (data.busy ? `<span class="lo-bad">${icon('warn')} ${esc(data.busy)}</span>` : '') +
-      `<span class="grow"></span><span class="note">${changed() ? 'Changed: Save writes plugins.txt' : 'Backups in backups\\loadorder'}</span>`;
+      `<span class="grow"></span><span class="note">${changed() ? 'Changed: Save writes ' + esc(where) + "'s list" : 'Backups in backups\\loadorder'}</span>`;
   };
   const move = (i, to) => {
     if (rows[i].official) return;
@@ -179,9 +179,9 @@ async function loadOrder(again){
   const buttons = [['Cancel', null]];
   if (data.backups) buttons.push(['Put back the previous list', 'putback']);
   buttons.push(['Save', 'save', true]);
-  const got = await dialog({title: 'Load order', body: box, width: 640, buttons});
+  const got = await dialog({title: data.mo2 ? 'Load order · ' + data.mo2 + ' (MO2)' : 'Load order', body: box, width: 640, buttons});
   if (got === 'putback'){
-    if (!await ask('Put back the previous load order', 'plugins.txt goes back to the copy kept before the last change (the one now in use is kept too).', 'Put it back')) return;
+    if (!await ask('Put back the previous load order', (data.mo2 ? 'The MO2 profile ' + data.mo2 + '\'s lists go' : 'plugins.txt goes') + ' back to the copy kept before the last change (the one now in use is kept too).', 'Put it back')) return;
     const r = await post('/api/loadorder/putback', {});
     if (r.error) return fail(r.error);
     return toast('Load order put back (' + r.restored.replace(/ plugins\.txt$/, '') + ')', 'ok', 6000);
@@ -193,7 +193,8 @@ async function loadOrder(again){
     return loadOrder(rows);
   const r = await post('/api/loadorder', {plugins: rows.map(x => ({name: x.name, on: x.on}))});
   if (r.error) return fail(r.error);
-  toast(`Load order saved: ${r.written} plugins in plugins.txt (the old one is in backups\\loadorder)`, 'ok', 7000);
+  toast(data.mo2 ? `Load order saved into the MO2 profile ${r.profile}: ${r.written} plugins (the old lists are in backups\\loadorder). MO2 shows it the next time it opens` :
+    `Load order saved: ${r.written} plugins in plugins.txt (the old one is in backups\\loadorder)`, 'ok', 8000);
 }
 {
   const file = MENUS.find(m => m[0] === 'File')[1];
@@ -212,4 +213,57 @@ async function loadOrder(again){
   };
   const keys = KEY_SHEET.find(g => g[0] === 'Everything else');
   if (keys) keys[1].splice(keys[1].length - 1, 0, ['Ctrl+Shift+L', 'Load order']);
+}
+
+// ---------- "Load mine after …": the fix the ground warning offers (the owner, 6 Dec 2026, through a tester whose ground
+// lost to a later mod). Your plugin moves to just after the last plugin that overrides it, in plugins.txt or the MO2
+// profile's lists, shown first; refused when the masters wouldn't allow it, or when moving can't help (a master loads
+// before every regular plugin wherever it's listed). ----------
+async function loadMineAfter(names){
+  let data;
+  try { data = await get('/api/loadorder'); } catch (e){ return fail(e); }
+  if (data.error) return fail(data.error);
+  const rows = data.plugins.map(r => ({...r}));
+  const me = rows.findIndex(r => r.active);
+  if (me < 0) return fail('Your plugin isn’t in the load order yet: switch it on first (File › Load order)');
+  const low = new Set(names.map(n => n.toLowerCase()));
+  const after = rows.map((r, i) => [r, i]).filter(([r]) => low.has(r.name.toLowerCase()));
+  if (!after.length) return fail('Those plugins aren’t in the load order any more');
+  const mine = rows[me];
+  const reg = after.filter(([r]) => mine.master && !r.master);
+  if (reg.length) return dialog({title: 'Moving it wouldn’t help', body: `<p>${esc(mine.name)} is a master (ESM or ESL), so the game loads it before every regular plugin wherever it's listed: ${esc(reg.map(([r]) => r.name).join(', '))} will still win.</p><p class="note">To win over ${reg.length === 1 ? 'it' : 'them'}, your changes would have to be in a regular .esp loaded after ${reg.length === 1 ? 'it' : 'them'}.</p>`, buttons: [['Close', true, true]]});
+  const [lastRow, last] = after[after.length - 1];
+  if (last < me) return toast(mine.name + ' already loads after ' + lastRow.name, 'info');
+  const before = loProblems(rows).plugins.size;
+  const moved = rows.slice();
+  moved.splice(me, 1);
+  moved.splice(last, 0, mine);                       // (just after it: everything between moves up one)
+  const pr = loProblems(moved);
+  if (pr.plugins.size > before){
+    const why = [...pr.plugins.entries()].slice(0, 3).map(([n, t]) => n + ': ' + t.join(', ')).join('; ');
+    return dialog({title: 'Can’t move it there', body: `<p>${esc(mine.name)} can't load after ${esc(lastRow.name)}: ${esc(why)}.</p>`, buttons: [['Close', true, true]]});
+  }
+  const where = data.mo2 ? 'the MO2 profile ' + data.mo2 + '’s lists' : 'the game’s plugins.txt';
+  const ok = await ask('Load mine after ' + lastRow.name,
+    `${mine.name} moves from number ${me + 1} to ${last + 1}, just after ${lastRow.name}, so its ground wins over ${names.length === 1 ? 'that plugin' : names.join(', ')}. ` +
+    `${where[0].toUpperCase() + where.slice(1)} ${data.mo2 ? 'are' : 'is'} saved; the old list goes to backups (File › Load order › Put back).` +
+    (data.busy ? ' ' + data.busy : ''), 'Move it');
+  if (!ok) return;
+  const r = await post('/api/loadorder', {plugins: moved.map(x => ({name: x.name, on: x.on}))});
+  if (r.error) return fail(r.error);
+  toast(`${mine.name} now loads after ${lastRow.name}` + (data.mo2 ? ' in ' + data.mo2 + ': MO2 shows it the next time it opens' : '') +
+    '. Play again to see your ground', 'ok', 9000);
+}
+
+// (the warning as a toast, with the fix on it)
+function overrideToast(r){
+  const t = toast((r.warnings || []).join(' '), 'warn', 20000);
+  if (r.overridden && r.overridden.length){
+    const b = document.createElement('button');
+    b.className = 'toast-act';
+    b.textContent = 'Load mine after ' + (r.overridden.length === 1 ? r.overridden[0] : 'them');
+    b.onclick = e => { e.stopPropagation(); t.click(); loadMineAfter(r.overridden); };
+    t.appendChild(b);
+  }
+  return t;
 }

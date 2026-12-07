@@ -1381,3 +1381,4 @@ table.ver td.win{font-weight:600}
 .wp-town .wp-tname{flex:1;min-width:0}
 .wp-town select{width:112px}
 .wp-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.toast .toast-act{margin-left:10px;flex:0 0 auto;padding:3px 10px;font-weight:600;white-space:nowrap}

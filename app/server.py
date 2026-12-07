@@ -1412,9 +1412,10 @@ def save(body):
         return save_as(body)
     global NEW_NAME
     try:
-        over = overridden_said(ground_overridden(unsaved=True))     # (before: the edits are gone after Save)
+        over_list = ground_overridden(unsaved=True)     # (before: the edits are gone after Save)
+        over = overridden_said(over_list)
     except Exception:
-        over = []
+        over_list, over = [], []
     name = ACTIVE or (body.get('name') or '').strip() or NEW_NAME
     if not name:
         raise espwrite.CantSave('Name the new plugin to save into.')
@@ -1457,6 +1458,7 @@ def save(body):
         got['warnings'] = list(got.get('warnings') or []) + mesh_warn
     if over:
         got['warnings'] = list(got.get('warnings') or []) + over
+        got['overridden'] = [o['plugin'] for o in over_list]       # (the page offers "Load mine after …")
     if new_mod:
         got['mo2'] = {'mod': os.path.basename(new_mod), 'profile': LOADOUT.title, 'lists_backup': mo2.list_mod(LOADOUT, new_mod, name)}
     NEW_NAME = None
@@ -1779,10 +1781,12 @@ def play(body):
             got = playtest.start(GD, data_dir, ACTIVE, body.get('mode', 'here'), cell, p, give, body.get('options'),
                                  ED if ED else None, lay=lay)
     try:
-        over = overridden_said(ground_overridden(unsaved=False), playing=True)   # (unsaved ground loads last: it wins)
+        over_list = ground_overridden(unsaved=False)         # (unsaved ground loads last: it wins)
+        over = overridden_said(over_list, playing=True)
     except Exception:
-        over = []
-    return dict(got, play=dict(playtest.STATE), warnings=list(got.get('warnings') or []) + over)
+        over_list, over = [], []
+    return dict(got, play=dict(playtest.STATE), warnings=list(got.get('warnings') or []) + over,
+                overridden=[o['plugin'] for o in over_list])
 
 
 _KIND_NAMES = dict({t: lab for _g, kinds in OBJECT_TREE for lab, t in kinds},
@@ -1866,8 +1870,14 @@ class Handler(BaseHTTPRequestHandler):
                 lo = LOADOUT if LOADOUT and LOADOUT.kind == 'folders' else current_loadout()
                 return self.send(loadorder.read(gamedata.find_data_dir(), ACTIVE, lo))
             if u.path == '/api/loadorder' and source_choice():
-                # (through MO2 the load order is the profile's, kept by MO2: changed there, not in the game's plugins.txt)
-                return self.send({'mo2': (LOADOUT or current_loadout()).title if (LOADOUT or current_loadout()) else 'MO2'})
+                # (through MO2 the load order is the profile's: read and written there (loadorder.write_mo2), not the
+                # game's plugins.txt, which MO2 writes over when it starts the game)
+                lo = LOADOUT if LOADOUT and LOADOUT.kind == 'mo2' else current_loadout()
+                if lo is None or getattr(lo, 'kind', '') != 'mo2':
+                    return self.send({'error': 'The MO2 profile chosen in File › Data can\'t be read.'}, code=400)
+                got = loadorder.read(gamedata.find_data_dir(), ACTIVE, lo)
+                got.update(mo2=lo.title, busy=loadorder.mo2_busy(lo), path=lo.folder, backups=len(loadorder.mo2_backups(lo)))
+                return self.send(got)
             if u.path == '/api/loadorder':          # (the game's plugins.txt: loadorder.py; no loaded game needed)
                 return self.send(loadorder.read(gamedata.find_data_dir(), ACTIVE))
             # scripts (scripts.py): files in Data, not the loaded game; no lock, so a compile doesn't hold up the page
@@ -2360,10 +2370,14 @@ class Handler(BaseHTTPRequestHandler):
                 lo = current_loadout()          # (the new choice, read once now: not what's loaded)
                 return self.send({'files': data_files(gamedata.find_data_dir(), lo), 'source': source_summary(lo)})
             if u.path in ('/api/loadorder', '/api/loadorder/putback'):
-                if source_choice() and 'folders' not in source_choice():     # (extra folders: the game's plugins.txt)
-                    return self.send({'error': 'You\'re working through Mod Organizer 2, which keeps the load order: '
-                                      'change it there.'}, code=400)
                 try:
+                    if source_choice() and 'folders' not in source_choice():     # (an MO2 profile's own lists)
+                        lo = LOADOUT if LOADOUT and LOADOUT.kind == 'mo2' else current_loadout()
+                        if lo is None or getattr(lo, 'kind', '') != 'mo2':
+                            raise ValueError('The MO2 profile chosen in File › Data can\'t be read.')
+                        if u.path == '/api/loadorder/putback':
+                            return self.send(loadorder.put_back_mo2(lo))
+                        return self.send(loadorder.write_mo2(lo, body.get('plugins', []), gamedata.find_data_dir()))
                     if u.path == '/api/loadorder/putback':
                         return self.send(loadorder.put_back())
                     return self.send(loadorder.write(body.get('plugins', []), gamedata.find_data_dir()))

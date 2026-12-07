@@ -79,6 +79,7 @@ from routes_tests import *         # noqa: E402,F401,F403  (every address the pa
 from agentdoc_tests import *       # noqa: E402,F401,F403  (the agent tools page lists every tool as the code has it)
 from backups_tests import *        # noqa: E402,F401,F403  (only the newest few plugin backups kept; no distant-land copies)
 from worldpic_tests import *       # noqa: E402,F401,F403  (World › New world from a picture)
+from mo2order_tests import *       # noqa: E402,F401,F403  (File › Load order saved into an MO2 profile)
 
 GD = None
 

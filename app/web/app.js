@@ -1054,7 +1054,7 @@ async function save(){
     toast('Saved ' + r.active + ': ' + r.changed + ' changed, ' + r.new + ' new' + (r.facegen ? ', ' + r.facegen + (r.facegen === 1 ? ' face' : ' faces') + ' made' : '') +
       (r.backup ? '. The previous copy is in backups' : '') +
       (r.mo2 ? `. In MO2 it's the mod "${r.mo2.mod}", switched on in ${r.mo2.profile}` : ''), 'ok', r.mo2 ? 9000 : 4000);
-    if (r.warnings && r.warnings.length) toast(r.warnings.join(' '), 'warn', 9000);
+    if (r.warnings && r.warnings.length){ if (r.overridden && r.overridden.length && typeof overrideToast === 'function') overrideToast(r); else toast(r.warnings.join(' '), 'warn', 9000); }
     S.reopenAfterLoad = S.openCell;
   });
 }

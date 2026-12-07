@@ -220,7 +220,8 @@ def dungeon_make(body):
     rooms_kept = [{k: r[k] for k in ('id', 'kind', 'label', 'kinds', 'rects', 'bounds', 'z', 'mid', 'from', 'cell', 'floor', 'passage')}
                   for r in got['rooms']]
     changes = {key: {'kind': 'interior', 'edid': S.edid_from(body.get('edid') or name), 'name': name, 'like': like,
-                     'dungeon': {'style': style, 'opts': job['opts']}, 'rooms': rooms_kept}}
+                     'dungeon': {'style': style, 'opts': job['opts'], 'from': own['from'] if own else style},
+                     'rooms': rooms_kept}}
     n = 0
     for it in got['items']:
         if S._base_fid(it['base']) not in S.GD.forms:

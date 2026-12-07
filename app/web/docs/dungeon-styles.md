@@ -62,7 +62,30 @@ under `dungeon-styles\`. Its file name is its id.
 - **skip**: section ids never to use (a layout's rooms name theirs).
 - **like**: a cell whose lighting and sound the new place copies; left out, the game style's own.
 
-## How many pieces at the least
+## Its own way in: the outside
+
+Without more, **Build the outside** (and the agents' `build_outside`) rebuilds the outside of the game cell your
+dungeon's entrance came from: for a Nordic twin style, a Nordic barrow front. Give your style its own entrances and it
+uses those instead:
+
+```json
+"outside": [
+  {"name": "ruined",
+   "door": {"base": "MyMod_DoorSlab01", "x": 0, "y": 120, "z": 480, "rz": 0},
+   "pieces": [{"base": "MyMod_Front01", "x": 0, "y": 0, "z": 480},
+              {"base": "MyMod_Terrace01", "x": 0, "y": 0, "z": 320},
+              {"base": "MyMod_Stair01", "x": 0, "y": 0, "z": 320}]},
+  {"name": "kept", "door": {"base": "MyMod_DoorSlab01", "x": 0, "y": 120, "z": 480}, "pieces": [...]}
+]
+```
+
+Each entrance is laid out in its own frame: its front facing **south** (-y), z 0 the ground at its foot, turns `rz` in
+degrees. The door is a load door (a DOOR record); it is linked to the dungeon's own way in. Build the outside puts the
+whole entrance where you say, turned to face where you say, levels the ground under it, clears trees and rocks there,
+and links the door, as one Undo. Pick one by name with **entrance** (default: the first); **like** still copies a game
+interior's outside instead.
+
+
 
 A section is used only when every structure piece in it has a twin, and a dungeon needs enough sections to close up
 (every opening ending in a room, a passage or a cap). The game's styles are built from many pieces: Nordic tombs from

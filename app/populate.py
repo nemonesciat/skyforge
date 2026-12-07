@@ -113,7 +113,7 @@ def _place_kind(key):
     if pl and pl.get('town'):
         return pl['town']['role'], pl['town']
     if pl and pl.get('rooms') and pl.get('dungeon'):
-        return 'dungeon', pl['dungeon'].get('style')
+        return 'dungeon', pl['dungeon'].get('from') or pl['dungeon'].get('style')
     sv = S.survey_data()
     kind = None
     if sv:
@@ -488,7 +488,7 @@ def _like_town(L, info):
 def _dungeon(cast, cell, L):
     import dunlearn
     pl = S.ED.places[cell]
-    style = pl['dungeon'].get('style')
+    style = pl['dungeon'].get('from') or pl['dungeon'].get('style')     # (a style of one's own: the game's it twins)
     E = (L.get('enemies') or {}).get(style)
     if not E:
         raise ValueError("Skyforge hasn't seen who lives in the game's %s dungeons." % dunlearn.LABELS.get(style, style))

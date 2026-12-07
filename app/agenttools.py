@@ -1399,14 +1399,15 @@ def x_door_outside(agent, door, place, x, y, rz=None, base=None):
     return out
 
 
-def x_build_outside(agent, interior, place, x, y, facing=180, door=None, like=None, flatten=True, clear=True):
+def x_build_outside(agent, interior, place, x, y, facing=180, door=None, like=None, flatten=True, clear=True,
+                    entrance=None):
     """The outside of a new interior: the game's own building round the door of the house (or tomb, fort, cave) the
     interior was built from, put at (x, y) with its door facing `facing`, the ground levelled under it and its door
     leading in. Five local-model runs put such doors alone in fields or inside other houses (5 Dec 2026)."""
     import exteriorserve
     srv = agent.srv
     got = exteriorserve.place({'interior': interior, 'place': place, 'x': x, 'y': y, 'facing': facing,
-                               'door': door, 'from': like, 'flatten': flatten, 'clear': clear})
+                               'door': door, 'from': like, 'flatten': flatten, 'clear': clear, 'entrance': entrance})
     got.pop('edits', None)
     agent.shown = [got['door']] + list(got.get('pieces') or [])
     agent.cell = place
@@ -1948,9 +1949,10 @@ TOOLS = [
      'x, y in an outdoor cell (place: a key from find_places), its door facing `facing` degrees (0 north, 90 east, 180 '
      'south), the ground levelled under it (flatten), trees, rocks and plants inside it taken away (clear), and its door '
      'leading into the interior\'s door (door: its key; found when the interior has one free door). Use this, not '
-     'door_outside, for a house or dungeon of your own. One Undo. GET /api/exterior?interior= says first what would be '
-     'built and how wide it is.',
-     {'interior': S, 'place': S, 'x': N, 'y': N, 'facing': N, 'door': S, 'like': S, 'flatten': B, 'clear': B},
+     'door_outside, for a house or dungeon of your own. A dungeon built with a dungeon style of your own whose style '
+     'file names its own entrances gets one of those instead (entrance: its name, default the first). One Undo. '
+     'GET /api/exterior?interior= says first what would be built and how wide it is.',
+     {'interior': S, 'place': S, 'x': N, 'y': N, 'facing': N, 'door': S, 'like': S, 'flatten': B, 'clear': B, 'entrance': S},
      ['interior', 'place', 'x', 'y']),
     ('copy_layout', 'Copy a game place\'s layout', WRITE,
      'A whole game place laid out again in your world, the way Bethesda placed it: a town, a temple, a fort (from_place: '

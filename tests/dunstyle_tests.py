@@ -139,3 +139,55 @@ def test_style_files_found_and_bad_ones_explained():
             return known[n]
         R = dunstyle.resolve(spec, key_of)
         assert R['twins'] == {'Skyrim.esm:013F81': 'MyMod_Data.esm:000801'} and R['missing'] == ['NorGone']
+
+
+def test_style_entrance_for_build_outside():
+    """A style file's own entrances ("outside") are looked up like its twins and laid out as build_outside lays the
+    game's: each piece relative to the door, the door facing south, its height over the ground (sill), the middle and
+    reach of the whole; `entrance` picks one by name and a wrong name lists them; a dungeon of a game style (or none
+    named) gets the game's outside as before; the place remembers the game style its own one twins, for Populate."""
+    import math
+    import types
+    import exteriorserve
+    spec = dunstyle.checked({'from': 'nordic', 'label': 'MyMod ruin', 'twins': {'G:1': 'M:1'}, 'outside': [
+        {'name': 'ruined', 'door': {'base': 'MyMod_Door', 'x': 0, 'y': 120, 'z': 480},
+         'pieces': [{'base': 'MyMod_Front', 'x': 0, 'y': 0, 'z': 480}, {'base': 'MyMod_Tier', 'x': 0, 'y': -1024, 'z': 0}]},
+        {'name': 'kept', 'door': {'base': 'MyMod_Door', 'x': 0, 'y': 120, 'z': 480},
+         'pieces': [{'base': 'MyMod_FrontKept', 'x': 0, 'y': 0, 'z': 480, 'rz': 90}]}]})
+    R = dunstyle.resolve(spec, lambda n: n if n.startswith(('G:', 'M:')) else '+' + n)
+    assert [o['name'] for o in R['outside']] == ['ruined', 'kept'] and R['outside'][0]['door']['base'] == '+MyMod_Door'
+    E = dunstyle.entrance(R)
+    assert E['name'] == 'ruined' and dunstyle.entrance(R, 'KEPT')['name'] == 'kept'
+    try:
+        dunstyle.entrance(R, 'whole')
+        raise AssertionError('a wrong entrance name was taken')
+    except ValueError as e:
+        assert 'ruined, kept' in str(e)
+    pieces, drz, sill = dunstyle.entrance_frame(E)
+    assert sill == 480 and drz == 0
+    assert pieces[0][:4] == ('+MyMod_Front', 0.0, -120.0, 0.0) and pieces[1][:4] == ('+MyMod_Tier', 0.0, -1144.0, -480.0)
+    turned = dunstyle.entrance_frame(dunstyle.entrance(R, 'kept'))[0][0]
+    assert abs(turned[4][2] - math.pi / 2) < 1e-9
+    S = types.SimpleNamespace(ED=types.SimpleNamespace(places={
+        '+C1': {'dungeon': {'style': 'own:mymod_ruin', 'from': 'nordic'}, 'rooms': [1]},
+        '+C2': {'dungeon': {'style': 'nordic'}, 'rooms': [1]}}), _own=lambda st: R)
+    old = exteriorserve.S
+    exteriorserve.S = S
+    try:
+        o = exteriorserve.own_outside('+C1')
+        assert o['door'][0] == '+MyMod_Door' and o['sill'] == 480 and o['front'] == math.pi
+        assert o['building'] == 'ruined' and len(o['pieces']) == 2 and o['radius'] == 572 and o['centre'] == (0.0, -572.0)
+        assert exteriorserve.own_outside('+C1', 'kept')['building'] == 'kept'
+        assert exteriorserve.own_outside('+C2') is None                    # (a game style: the game's outside)
+        try:
+            exteriorserve.own_outside('+C2', 'kept')
+            raise AssertionError('an entrance name was taken for a game-style dungeon')
+        except ValueError as e:
+            assert "wasn't made with a style" in str(e)
+    finally:
+        exteriorserve.S = old
+    import inspect
+    import dungeonserve
+    import populate
+    assert "'from': own['from'] if own else style" in inspect.getsource(dungeonserve.dungeon_make)
+    assert "pl['dungeon'].get('from') or" in inspect.getsource(populate._dungeon)

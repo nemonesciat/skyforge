@@ -27,7 +27,12 @@ home folder dungeon-styles\\:
                                      only sections of these kinds (entrance, boss, treasure, burial, trap, flooded,
                                      shaft, passage, dead end, chamber); default all
    "skip": ["Skyrim.esm:0151F3#0"],  sections never used (their ids, as a layout's rooms name them in 'from')
-   "like": "NordicCell..."}          a cell whose lighting and sound the new place copies (default: the game style's)
+   "like": "NordicCell...",          a cell whose lighting and sound the new place copies (default: the game style's)
+   "outside": [{"name": "ruined",    the style's own entrances for build_outside (default: the game's outside of the
+                "door": {"base": "MyMod_DoorSlab01", "x": 0, "y": 120, "z": 480, "rz": 0},  cell the entrance came from):
+                "pieces": [{"base": "MyMod_Front01", "x": 0, "y": 0, "z": 480, "rz": 0}, ...]}]}
+                                     each in its own frame: front facing south (-y), z 0 the ground at its foot; the
+                                     door is a load door, linked to the dungeon's own way in
 
 What it needs at the least: twins of every structure piece of enough sections to close a layout. coverage() says
 how many sections a set of twins makes whole, and which game pieces would make the most more whole next.
@@ -122,7 +127,44 @@ def resolve(spec, key_of):
         if gk and ok:
             swap[gk] = ok
     drop = {x for x in (k(g) for g in (c.get('drop') or ())) if x}
-    return dict(spec, twins=twins, swap=swap, drop=drop, missing=missing)
+    outside = []
+    for o in spec.get('outside') or ():
+        d = o.get('door') or {}
+        db = k(d.get('base')) if d.get('base') else None
+        ps = [dict(p, base=k(p['base'])) for p in o.get('pieces') or () if p.get('base')]
+        if db and all(p['base'] for p in ps):
+            outside.append({'name': o.get('name') or 'entrance', 'door': dict(d, base=db),
+                            'pieces': [p for p in ps if p['base']]})
+    return dict(spec, twins=twins, swap=swap, drop=drop, missing=missing, outside=outside)
+
+
+def entrance(R, name=None):
+    """One of the style's own entrances (by name, any case; default the first), or None when it has none: {name,
+    door: {base, x, y, z, rz}, pieces: [{base, x, y, z, rz, scale}]} in its own frame (front south, z 0 the ground at
+    its foot). ValueError naming those it has when `name` isn't one."""
+    outs = R.get('outside') or []
+    if not outs:
+        return None
+    if not name:
+        return outs[0]
+    for o in outs:
+        if o['name'].lower() == str(name).lower():
+            return o
+    raise ValueError('%s has no entrance "%s": it has %s.' % (R.get('label'), name, ', '.join(o['name'] for o in outs)))
+
+
+def entrance_frame(E):
+    """An entrance as build_outside lays a building out: each piece relative to the door (x, y, dz, rotation in
+    radians, scale), the door's own turn, its height over the ground (sill)."""
+    d = E['door']
+    drz = math.radians(float(d.get('rz', 0)))
+    pieces = []
+    for p in E['pieces']:
+        dx, dy = float(p.get('x', 0)) - float(d.get('x', 0)), float(p.get('y', 0)) - float(d.get('y', 0))
+        lx, ly = dx * math.cos(drz) - dy * math.sin(drz), dx * math.sin(drz) + dy * math.cos(drz)
+        pieces.append((p['base'], lx, ly, float(p.get('z', 0)) - float(d.get('z', 0)),
+                       [0.0, 0.0, math.radians(float(p.get('rz', 0)))], float(p.get('scale', 1.0))))
+    return pieces, drz, float(d.get('z', 0))
 
 
 def _usable(sec, R):

@@ -8,8 +8,12 @@ house's outside too, standing round the door its front door leads to. This takes
 stands against and everything built onto it), turns them to face where asked, levels the ground under them, stands them
 there with the door's foot where the game had it over the ground, and links the door to the interior's. One Undo.
 
-GET /api/exterior?interior=&from=  what would be built (building, pieces, size), nothing changed
-POST /api/exterior {interior, door?, place | world, x, y, facing, flatten?, clear?, from?}
+GET /api/exterior?interior=&from=&entrance=  what would be built (building, pieces, size), nothing changed
+POST /api/exterior {interior, door?, place | world, x, y, facing, flatten?, clear?, from?, entrance?}
+
+A dungeon New dungeon made with a dungeon style of one's own gets that style's own entrance when its style file names
+some ("outside": dunstyle.py), `entrance` picking one by name (default the first); `from` still copies a game
+interior's outside instead.
 """
 import math
 import ntpath
@@ -300,10 +304,11 @@ def outside_of(src):
 
 
 def info(q):
-    """GET /api/exterior?interior=&from=: what place_exterior would build, nothing changed."""
+    """GET /api/exterior?interior=&from=&entrance=: what place_exterior would build, nothing changed."""
     q = q or {}
     with S._lock:
-        o = outside_of(source_of(q.get('interior'), q.get('from')))
+        o = None if q.get('from') else own_outside(q.get('interior'), q.get('entrance'))
+        o = o or outside_of(source_of(q.get('interior'), q.get('from')))
     return {'from': o['source_edid'], 'building': o['building'], 'game_world': o['world'], 'pieces': len(o['pieces']) + 1,
             'across': 2 * o['radius'], 'door_over_ground': o['sill'],
             'pieces_list': sorted({p[0] for p in o['pieces']})[:30]}
@@ -356,6 +361,39 @@ def _interior_door(interior, door):
                      'finds it): it has %d doors not yet leading anywhere.' % (interior, len(found)))
 
 
+def own_outside(interior, name=None):
+    """The outside of a dungeon New dungeon made with a style of one's own whose file names its own entrances
+    (dunstyle: "outside"), laid out as outside_of gives the game's: or None (no such dungeon, or no entrance named in
+    its style: the game's outside is copied as always)."""
+    import dunstyle
+    pl = S.ED.places.get(interior) if interior else None
+    st = ((pl or {}).get('dungeon') or {}).get('style') or ''
+    if not st.startswith(dunstyle.PREFIX):
+        if name:
+            raise ValueError('entrance names one of a dungeon style\'s own entrances: %s wasn\'t made with a style '
+                             'of your own.' % interior)
+        return None
+    R = S._own(st)
+    E = dunstyle.entrance(R, name)
+    if E is None:
+        return None
+    pieces, drz, sill = dunstyle.entrance_frame(E)
+    pts = [(0.0, 0.0)]
+    for bkey, lx, ly, _dz, rot, sc in pieces:
+        box = _obnd(S.GD.from_key(bkey)) if not str(bkey).startswith('+') else None
+        if box:
+            pts += _corners(box, (lx, ly, 0.0), sc, rot[2])
+        else:
+            pts.append((lx, ly))
+    cx = (min(p[0] for p in pts) + max(p[0] for p in pts)) / 2
+    cy = (min(p[1] for p in pts) + max(p[1] for p in pts)) / 2
+    radius = max(math.hypot(p[0] - cx, p[1] - cy) for p in pts)
+    dk = E['door']['base']
+    return {'source': st, 'source_edid': '%s, %s' % (R.get('label'), E['name']), 'building': E['name'],
+            'world': None, 'door': (dk, (0.0, 0.0, 0.0), [0.0, 0.0, drz], 1.0), 'pieces': pieces,
+            'sill': round(sill, 1), 'centre': (cx, cy), 'radius': round(radius), 'front': math.pi}   # (the door faces south)
+
+
 CLEAR_WORDS = ('tree', 'rock', 'bush', 'shrub', 'plant', 'fern', 'grass', 'stump', 'log', 'boulder', 'flower')
 
 
@@ -367,7 +405,8 @@ def place(body):
     x, y = float(body['x']), float(body['y'])
     facing = math.radians(float(body.get('facing', 180)))
     with S._lock:
-        o = outside_of(source_of(interior, body.get('from')))
+        o = None if body.get('from') else own_outside(interior, body.get('entrance'))
+        o = o or outside_of(source_of(interior, body.get('from')))
         idoor = _interior_door(interior, body.get('door'))
         world, cell_at = _place_world(body)
         dbase, _dp, drot, ds = o['door']

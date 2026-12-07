@@ -458,7 +458,9 @@ def catalogue(_q=None):
     return {'events': [{'name': n, 'label': e[1], 'hosts': list(e[4]), 'who': bool(e[3]), 'trigger': e[5]}
                        for n, e in blocks.EVENTS.items()],
             'checks': [{'name': n, 'label': c[1], 'fields': c[2]} for n, c in blocks.CHECKS.items()],
-            'ops': [{'name': n, 'label': o[1], 'fields': o[2]} for n, o in blocks.OPS.items()] +
+            'ops': [dict({'name': n, 'label': o[1], 'fields': o[2]},
+                         **({'link_fields': [['delay', 'float'], ['only', 'bool']]} if n == 'use' else {}))
+                    for n, o in blocks.OPS.items()] +
                    [{'name': 'gold', 'label': 'gold', 'fields': [['n', 'int'], ['who', 'thing']]}],
             'who': [[k, blocks.WHO_LABEL[k]] for k in blocks.WHO], 'often': list(blocks.OFTEN), 'cmp': blocks.CMP,
             'types': types, 'templates': [[t[0], t[1]] for t in TEMPLATES]}
@@ -571,18 +573,31 @@ def reusable_attach(body):
     return blocks_set({'key': key, 'stack': st, 'alone': True, 'label': 'Reusable %s' % name})
 
 
+ELSEWHERE = None     # (tests: {'folder', 'extra_imports', 'out_dir'}: the Papyrus engine's files go there, not into Data)
+
+
 def _papyrus_entry(key, host, stack):
-    """The stack as an ordinary script, saved into the plugin's Source\\Scripts and compiled into Scripts (its old
-    copies to backups/scripts first); refused with the compiler's errors, nothing changed."""
-    imp = scripts.ready()
-    name = blocks.script_name(S.ACTIVE or 'Plugin', _edid(key) or key.split(':')[-1].replace('#', 'A'))
-    text, props = blocks.papyrus(stack, host, name, lambda k: _edid(k) or '')
-    scripts.save(name, text)
-    r = scripts.compile(name)
+    """The stack as an ordinary script, saved into Source\\Scripts and compiled into Scripts as the CK does (old copies
+    to backups/scripts first); refused with the compiler's errors, the plugin unchanged."""
+    where = ELSEWHERE or {}
+    imp = list(where.get('extra_imports') or ())
+    folder = where.get('folder')
+    try:
+        scripts.ready(extra_imports=([folder] if folder else []) + imp)     # (before writing anything)
+    except scripts.ScriptError as e:
+        raise ValueError(str(e))
+    st = blocks.expand(stack) if not stack.get('reusable') else stack
+    rname = (stack.get('reusable') or {}).get('name')
+    name = blocks.script_name(S.ACTIVE or 'Plugin', rname or _edid(key) or key.split(':')[-1].replace('#', 'A'))
+    text, props = blocks.papyrus(st, host, name, lambda k: _edid(k) or '')
+    try:
+        scripts.save(name, text, folder=folder)
+        r = scripts.compile(name, extra_imports=([folder] if folder else []) + imp, out_dir=where.get('out_dir'))
+    except scripts.ScriptError as e:
+        raise ValueError(str(e))
     if not r.get('ok'):
-        raise ValueError('The Papyrus engine couldn\'t compile it: %s' % '; '.join(
-            '%s (line %s)' % (e.get('text'), e.get('line')) for e in (r.get('errors') or [])[:3]) or r.get('log', '')[-300:])
-    del imp
+        raise ValueError('The Papyrus engine couldn\'t compile it: %s' % ('; '.join(
+            '%s (line %s)' % (e.get('text'), e.get('line')) for e in (r.get('errors') or [])[:3]) or r.get('log', '')[-300:]))
     return blocks.papyrus_vmad(stack, host, name, props)
 
 
@@ -620,21 +635,37 @@ def blocks_list(_q=None):
     for k, st in list(S.ED.refs.items()) + list(S.ED.new.items()):
         if isinstance(st, dict) and st.get('vmad') and not st.get('removed'):
             add(k)
+    def aliases(qk, v):
+        for a in ((v or {}).get('quest') or {}).get('aliases') or []:
+            o = a.get('alias')
+            if isinstance(o, list) and len(o) > 2 and any(_ours(s) for s in a.get('scripts') or []):
+                add('%s#%d' % (qk, int(o[2])))
     for k, e in S.ED.records.items():
         if isinstance(e, dict) and e.get('VMAD') and k.startswith('%'):
-            add(k[1:])
+            if e.get('_type') == 'QUST' or S._rec_type(k[1:]) == 'QUST':
+                aliases(k[1:], e['VMAD'])
+            else:
+                add(k[1:])
     if S.ACTIVE and S.ACTIVE.lower() in S.GD.names:
         ai = S.GD.names.index(S.ACTIVE.lower())
         p = S.GD.plugins[ai]
         for f, (i, rec) in list(S.GD.forms.items()):
-            if i != ai or rec.tag not in ('REFR', 'ACHR') and rec.tag not in S.SCRIPTABLE:
+            if i != ai or rec.tag not in ('REFR', 'ACHR', 'QUST') and rec.tag not in S.SCRIPTABLE:
                 continue
             try:
                 if b'VMAD' not in p.data(rec):
                     continue
             except Exception:
                 continue
-            add(S.GD.key(f))
+            k = S.GD.key(f)
+            if rec.tag == 'QUST':
+                if '%' + k not in S.ED.records:
+                    try:
+                        aliases(k, S._quest_shape(k)[0])
+                    except Exception:
+                        pass
+                continue
+            add(k)
     return {'things': out}
 
 

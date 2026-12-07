@@ -231,6 +231,7 @@ def test_blocks_on_a_quest_alias():
     assert shape['quest']['fragments'] == before['quest']['fragments']
     assert len(shape['quest']['aliases']) in (len(before['quest']['aliases']), len(before['quest']['aliases']) + 1)
     assert got['stack']['events'][0]['do'] == st['events'][0]['do']
+    assert '%s#%d' % (q, aid) in [t['key'] for t in blockserve.blocks_list()['things']], 'listed in Gameplay › Blocks'
 
 
 def test_blocks_reusable():
@@ -271,3 +272,43 @@ def test_blocks_reusable():
     assert 'ObjectReference Property Gate' in text or 'ObjectReference Property Thing' in text, text[:400]
     v = blocks.papyrus_vmad(changed, 'ref', 'SF_T_GateSwitch', props)
     assert any(p['type'] == 1 and p['value'][0] == gate for p in v['props'])
+
+
+def test_blocks_papyrus_engine():
+    """Engine Papyrus: the stack is written as an ordinary script (SF_<plugin>_<editor ID>), compiled with the CK's
+    compiler (here into temp folders), and put on the thing with its properties filled and the stack in
+    SkyforgeBlocks; it reads back as the same blocks, engine Papyrus. A stack that can't compile changes nothing."""
+    import shutil
+    import zipfile
+    import blockserve
+    import hostos
+    server, g, out = _server()
+    src = os.path.join(out, 'src')
+    with zipfile.ZipFile(hostos.ci_join(g.data_dir, 'Scripts.zip')) as z:
+        for n in z.namelist():
+            if n.lower().endswith(('.psc', '.flg')):
+                z.extract(n, os.path.join(out, 'game'))
+    game_src = next(os.path.join(r, '') for r, _d, fs in os.walk(os.path.join(out, 'game')) if 'TESV_Papyrus_Flags.flg' in fs)
+    os.makedirs(src)
+    blockserve.ELSEWHERE = {'folder': src, 'extra_imports': [game_src], 'out_dir': os.path.join(out, 'pex')}
+    try:
+        server.ACTIVE = 'BlocksTest.esp'
+        lever, gate = _lever_and_gate(g)
+        q = g.key(_by_edid(g, 'MQ101', 'QUST'))
+        st = {'v': 1, 'events': [{'when': 'used', 'who': {'k': 'player'}, 'often': {'k': 'once'}, 'do': [
+            {'op': 'use', 'thing': {'t': 'ref', 'k': gate}}, {'op': 'stage', 'quest': q, 'stage': 10}]}]}
+        got = blockserve.blocks_set({'key': lever, 'stack': st, 'engine': 'papyrus'})
+        assert got['layer'] == 'blocks' and got['engine'] == 'papyrus', got
+        name = [s for s in server.vmad_get(lever)['vmad']['scripts'] if s['name'].startswith('SF_BlocksTest_')][0]
+        props = {p['name']: p['value'] for p in name['props']}
+        assert props['MQ101'][0] == q and 'SkyforgeBlocks' in props, props
+        assert os.path.isfile(os.path.join(out, 'pex', name['name'] + '.pex'))
+        assert got['stack'] == st
+        n = len(server.ED.undo)
+        bad = {'v': 1, 'events': [{'when': 'used', 'who': {'k': 'player'}, 'do': [{'op': 'stage', 'quest': '', 'stage': 1}]}]}
+        got2 = blockserve.blocks_set({'key': lever, 'stack': bad, 'engine': 'papyrus'})
+        assert got2['engine'] == 'skyforge' and got2['problems'], 'unfinished: kept as Skyforge blocks until whole'
+        assert len(server.ED.undo) == n + 1
+    finally:
+        blockserve.ELSEWHERE = None
+        shutil.rmtree(os.path.join(out, 'game'), ignore_errors=True)

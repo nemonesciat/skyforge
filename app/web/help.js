@@ -12,6 +12,7 @@ const GUIDES = [
   ['playing-it', 'Trying it in the game', 'play'],
   ['skyrim-settings', 'Skyrim\'s settings', 'gear'],
   ['scripts', 'Scripts', 'file'],
+  ['blocks', 'Blocks: scripts without typing', 'list'],
   ['scripting', 'Scripting and automation', 'keyboard'],
   ['coding-agents', 'Making a mod with a coding agent', 'person'],
   ['agent-tools', 'Agent tools: everything an agent can do', 'list'],

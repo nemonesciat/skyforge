@@ -1,0 +1,26 @@
+[b]Skyforge 1.0.13[/b]
+
+[b]Fixed[/b]
+[list]
+[*]After saving a plugin that was already the active file, the Render Window and Record panel now redraw. They kept showing the things placed as unsaved ("+000801"), so Play here refused a new interior ("Save first to play in a new worldspace") and Save said there was nothing to save.
+[*]Play here on a place made and saved this session goes to the saved place.
+[*]Merged meshes' collision is now built the way all of the game's own meshes have it (the compressed collision mesh points at the model's root). Check models warns about meshes that don't.
+[*]A lone * in the Object Window's filter, with no kind chosen, now lists everything (it found nothing).
+[*]Two copies of Skyforge started on the same folder no longer write over each other's unsaved work: the second one refuses and says so.
+[/list]
+
+[b]New[/b]
+[list]
+[*]Crash reports: every game started from Skyforge is watched. When it crashes, Skyforge says so, and with Crash Logger SSE installed it reads the log: the mesh being loaded, the plugins most involved, and which of your records use that mesh. World > Play history...
+[*]World > Find what crashes...: plays your unsaved changes a part at a time (placed things by kind, ground, navmesh) and narrows down which part crashes the game. It starts the game several times: you're asked first.
+[*]Scatter > Same level: only the level you clicked is filled (a balcony, an upper floor), not the ground under it or a roof over it.
+[*]Hold Ctrl while turning (the handles, R, or the Creation Kit mouse's right-drag) to turn in the toolbar's angle steps; with angle snapping on, Ctrl turns freely.
+[*]Object Window > From: any file, the game (with DLC and Creation Club), mods, or one plugin. From alone lists everything that file made.
+[*]File > Data: Tick shown / Untick shown, for whatever the filter shows (the game's files and the active file stay ticked).
+[*]Changes > In the plugin: select several rows (Ctrl+click, Shift+click, drag over a block); the things among them are selected in the view, and Take out removes them all at once.
+[*]View > Close place: empties the Render Window (nothing is unloaded). View > Render Window still switches the 3D view off altogether.
+[*]Unsaved work and work in progress keep their last Undo steps when reopened.
+[*]Mesh maker: furniture spots (sit, sleep, lean) and light points.
+[*]New dungeon: holes into the void are found and closed, and a dungeon style can carry its own decor rules.
+[*]Linux: skyforge.sh writes skyforge.log beside the settings, like the Windows version.
+[/list]

@@ -1,0 +1,9 @@
+[b]Skyforge 1.0.12[/b]
+
+[b]New[/b]
+[list]
+[*]File > Data > Data folders recognises a Mod Organizer 2 folder (the one with ModOrganizer.ini, or its mods folder) and offers "Load that profile": every mod that's on, in MO2's order. The folder is remembered, and its profiles are offered under Load from. Before, it offered only the first mod inside the folder.
+[*]On Linux: MO2 run under Wine or Proton is read the same way, its Windows paths (Z:\..., C:\...) turned into the prefix's own. Play from Skyforge with an MO2 profile still needs Windows: on Linux it now says so instead of starting the game without your mods.
+[*]File > New plugin: Light .esp (ESP-FE), an .esp with the light flag: it takes no full plugin slot, its own records up to about 4,000, and it stays where the load order puts it. A light .esp saved again keeps the light plugin's limit checked.
+[*]The mesh maker can write a tree's or bush's root as most of the game's own trees have it (BSLeafAnimNode).
+[/list]

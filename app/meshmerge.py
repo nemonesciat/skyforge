@@ -398,7 +398,10 @@ def merge(pieces, read_file, name='Merged'):
             data = bytearray(n.data[n.offsets[k]:n.offsets[k] + n.sizes[k]])
             for off, kind in _refs_of(n.types[k], data):
                 if kind == 'target':
-                    struct.pack_into('<i', data, off, holder)
+                    # (the collision object's target is the node it hangs on; a compressed mesh's is the model's ROOT,
+                    # as all 8,187 of the game's are, its 498 side-node collisions too. Both had pointed at the side
+                    # node, and merged moss boulders built so made Skyrim close while loading a cell, 7 Dec 2026)
+                    struct.pack_into('<i', data, off, root if n.types[k] == 'bhkCompressedMeshShape' else holder)
                 else:
                     v = struct.unpack_from('<i', data, off)[0]
                     struct.pack_into('<i', data, off, new.get(v, -1))

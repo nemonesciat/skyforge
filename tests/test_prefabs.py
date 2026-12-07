@@ -177,6 +177,10 @@ def test_merged_mesh_written_and_read_back():
     n = nif.Nif(data)
     assert n.bsver == 100 and n.types[0] == 'BSFadeNode' and 'bhkCollisionObject' in n.types
     assert sum(len(s['p']) // 3 for s in nif.mesh_from_nif(data)) == want
+    # (each compressed collision mesh targets the root, as all 8,187 of the game's do; pointed at the merge's side
+    # nodes, merged meshes made Skyrim close while loading a cell, 7 Dec 2026)
+    import checkserve
+    assert checkserve.collision_unlike_game(data) == [], checkserve.collision_unlike_game(data)
     # (a barrel's first corner lands where that barrel stood, turned as it was)
     bar = nif.mesh_from_nif(g.read_file(g.model_path('STAT', g.describe(g.from_key(b))[3])))[0]['p'][:3]
     p = server.ED.refs.get(keys[1]) or {'p': [80, 0, 0, 0, 0, 0.5]}

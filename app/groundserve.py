@@ -3,6 +3,7 @@
 Part of the server (server.py binds it at start: `S` is server.py as it runs, and every name of the
 server's own here is read through it, as a bare name in server.py was)."""
 import json
+import os
 
 import assets
 import land
@@ -297,3 +298,74 @@ def scatter_inside(cell_key, limit=8):
         _t, edid, _n, _m = gd.describe(b)
         items.append({'key': gd.key(b), 'edid': edid or gd.key(b), 'w': max(1, round(10 * score[b] / top))})
     return {'items': items, 'kind': _kind_inside(now), 'similar': len(weights)}
+
+
+# ---------- ground your plugin changes that a later plugin changes too (the owner, 6 Dec 2026: a tester's reshaped
+# ground round Whiterun didn't show in the game; the last plugin to change a cell's ground wins, and Skyforge hadn't said
+# that another one loads after his) ----------
+def ground_overridden(unsaved=True, limit=6):
+    """[{plugin, cells: [labels], n}]: plugins loading after the active one that change the ground of cells this
+    plugin changes (its saved ground, and with unsaved the edits not saved yet, written to the cell and, for a walled
+    city's cell showing its parent's ground, to the parent's cell as Save does). Empty when the plugin isn't loaded yet
+    (a new one is written last: nothing comes after it)."""
+    GD, ED = S.GD, S.ED
+    if not S.ACTIVE or S.ACTIVE.lower() not in GD.names:
+        return []
+    ai = GD.names.index(S.ACTIVE.lower())
+    land_fid = {}                       # (cell -> its LAND's form ID, the winner's)
+    for c, (i, rec) in GD.land.items():
+        land_fid[c] = GD.to_global(i, rec.formid)
+    mine = set()
+    for c, lf in land_fid.items():
+        files = [i for i, _r in GD.versions.get(lf, [GD.land[c]])]
+        if ai in files:
+            mine.add(c)
+    if unsaved:
+        for k in ED.land:
+            if not k.startswith('#') or k[1:].startswith('+C'):
+                continue
+            try:
+                c = GD.from_key(k[1:])
+            except (KeyError, ValueError):
+                continue
+            mine.add(c)
+            if c not in GD.land and c in GD.ext_cells:      # (a city cell on its parent's ground: that's changed too)
+                xy = GD.cell_grid(c)
+                pc = GD.land_cell(GD.ext_cells[c], *xy) if xy else None
+                if pc is not None:
+                    mine.add(pc)
+    by = {}
+    for c in mine:
+        if c not in land_fid:
+            continue
+        files = [i for i, _r in GD.versions.get(land_fid[c], [GD.land[c]])]
+        if GD.land[c][0] not in files:
+            files.append(GD.land[c][0])
+        for i in sorted(set(f for f in files if f > ai)):
+            by.setdefault(i, []).append(c)
+    out = []
+    for i, cs in sorted(by.items(), key=lambda kv: -len(kv[1])):
+        labels = []
+        for c in cs[:limit]:
+            key = GD.key(c)
+            lab = S._cell_label(key) if hasattr(S, '_cell_label') else None
+            if not lab or lab == key:
+                xy = GD.cell_grid(c)
+                w = GD.ext_cells.get(c)
+                lab = '%s %d, %d' % (GD.edid(w) or 'cell', xy[0], xy[1]) if xy else key
+            labels.append(lab)
+        out.append({'plugin': os.path.basename(GD.plugins[i].path), 'cells': labels, 'n': len(cs)})
+    return out
+
+
+def overridden_said(over, playing=False):
+    """The warning in words, one sentence a plugin."""
+    out = []
+    for o in over:
+        more = o['n'] - len(o['cells'])
+        out.append('Ground you changed in %d cell%s (%s%s) is changed again by %s, which loads after yours: in the game '
+                   'its ground wins there%s.' % (o['n'], '' if o['n'] == 1 else 's', ', '.join(o['cells']),
+                                                 ' and %d more' % more if more > 0 else '', o['plugin'],
+                                                 ' (move your plugin below it in the load order to see yours)'
+                                                 if playing else ''))
+    return out

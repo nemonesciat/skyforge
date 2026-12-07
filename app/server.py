@@ -132,7 +132,8 @@ from placeserve import (  # noqa: E402,F401
 import groundserve  # noqa: E402
 groundserve.bind(sys.modules[__name__])
 from groundserve import (  # noqa: E402,F401
-    HM_PX, _hm_area, heightmap_export, heightmap_import, own_world_png, _landtex, land_textures, land_edit, scatter_feet, scatter_inside)
+    HM_PX, _hm_area, heightmap_export, heightmap_import, own_world_png, _landtex, land_textures, land_edit, scatter_feet, scatter_inside,
+    ground_overridden, overridden_said)
 import recordserve  # noqa: E402
 recordserve.bind(sys.modules[__name__])
 import varyserve  # noqa: E402  (Tools › Vary: families of variants)
@@ -1410,6 +1411,10 @@ def save(body):
     if body.get('as'):
         return save_as(body)
     global NEW_NAME
+    try:
+        over = overridden_said(ground_overridden(unsaved=True))     # (before: the edits are gone after Save)
+    except Exception:
+        over = []
     name = ACTIVE or (body.get('name') or '').strip() or NEW_NAME
     if not name:
         raise espwrite.CantSave('Name the new plugin to save into.')
@@ -1450,6 +1455,8 @@ def save(body):
     got['flow'] = waterflow.write_files(ED.meta.get('$flow'), data_dir, name, mesh_warn)   # (water flow maps painted)
     if mesh_warn:
         got['warnings'] = list(got.get('warnings') or []) + mesh_warn
+    if over:
+        got['warnings'] = list(got.get('warnings') or []) + over
     if new_mod:
         got['mo2'] = {'mod': os.path.basename(new_mod), 'profile': LOADOUT.title, 'lists_backup': mo2.list_mod(LOADOUT, new_mod, name)}
     NEW_NAME = None
@@ -1771,7 +1778,11 @@ def play(body):
         else:
             got = playtest.start(GD, data_dir, ACTIVE, body.get('mode', 'here'), cell, p, give, body.get('options'),
                                  ED if ED else None, lay=lay)
-    return dict(got, play=dict(playtest.STATE))
+    try:
+        over = overridden_said(ground_overridden(unsaved=False), playing=True)   # (unsaved ground loads last: it wins)
+    except Exception:
+        over = []
+    return dict(got, play=dict(playtest.STATE), warnings=list(got.get('warnings') or []) + over)
 
 
 _KIND_NAMES = dict({t: lab for _g, kinds in OBJECT_TREE for lab, t in kinds},

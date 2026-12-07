@@ -713,3 +713,47 @@ def test_cells_meet_on_their_shared_edge():
         a[r * 33 + 32] = b[r * 33] = 164.0          # (20.5 steps)
     ra, rb = land.heights_of(land.encode_heights(a)), land.heights_of(land.encode_heights(b))
     assert all(ra[r * 33 + 32] == rb[r * 33] for r in range(33)), [(ra[r * 33 + 32], rb[r * 33]) for r in range(3)]
+
+
+def test_ground_overridden_by_a_later_plugin():
+    """A tester's ground round Whiterun didn't show in the game (6 Dec 2026): another plugin loading after his changed
+    the same cells' ground, and the last one wins. Two plugins reshape the same cells: with the other loading after,
+    Skyforge names it and the cells (at Save with the unsaved edits too, at Play the saved ones); loading before it,
+    nothing is said."""
+    import edits
+    import espwrite
+    import gamedata
+    import groundserve
+    import landserve
+    with _Home() as H:
+        server = H.server
+        g = server.GD
+        tam = g.key(next(w for w in g.worlds() if g.edid(w) == 'Tamriel'))
+        rect = {'x0': 4, 'y0': -13, 'x1': 6, 'y1': -11}
+        made = {}
+        for name, height in (('Mine.esp', 300), ('Other.esp', 600)):
+            server.ED = edits.Edits()
+            landserve.make(dict(rect, world=tam, mode='shapes', keep_built=False,
+                                shapes=[{'kind': 'hill', 'at': [5.5 * 4096, -11.5 * 4096], 'r': 1500, 'height': height}]))
+            espwrite.Writer(g, server.ED, name, H.out).write()
+            made[name] = os.path.join(H.out, name)
+        base = [x.path for x in g.plugins]
+        was_gd, was_active = server.GD, server.ACTIVE
+        try:
+            for order, expect in ((['Mine.esp', 'Other.esp'], True), (['Other.esp', 'Mine.esp'], False)):
+                g2 = gamedata.GameData(g.data_dir, base + [made[n] for n in order])
+                try:
+                    server.GD, server.ACTIVE, server.ED = g2, 'Mine.esp', edits.Edits()
+                    groundserve.S = server
+                    over = groundserve.ground_overridden(unsaved=False)
+                    if expect:
+                        assert over and over[0]['plugin'] == 'Other.esp' and over[0]['n'] >= 1, over
+                        said = groundserve.overridden_said(over, playing=True)
+                        assert 'Other.esp' in said[0] and 'loads after yours' in said[0], said
+                    else:
+                        assert not over, over
+                finally:
+                    for x in g2.plugins:
+                        x.close()
+        finally:
+            server.GD, server.ACTIVE = was_gd, was_active

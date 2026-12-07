@@ -6072,6 +6072,58 @@ def test_new_dungeon_small_styles():
     print('    medium layouts, rooms: %s' % '; '.join('%s %s' % (data['styles'][s]['label'], v) for s, v in sizes.items()))
 
 
+def test_new_dungeon_seeds_give_new_layouts():
+    """Once only joints already proven may join (the walks for new ones spent), seeds used to fall on the same few
+    layouts (12 and 31 gave one dungeon): plan(made=) remembers what each seed gave, and a build another seed gave is
+    taken only when nothing else closes up; the same seed still gives its own layout back."""
+    import json
+    import dungeon
+    import dunlearn
+    import home
+    g = game()
+    folder = os.path.join(home.HOME, 'cache')
+    data = dunlearn.cached(g, folder)
+    if data is None:
+        data = dunlearn.learn(g)
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, dunlearn.cache_name(g)), 'w', encoding='utf-8') as fh:
+            json.dump(data, fh, separators=(',', ':'))
+    st = dungeon._style(data['styles']['nordic'])
+    idx = {s['id']: i for i, s in enumerate(st.sections)}
+    proven = set()
+    for seed in range(100, 106):                 # (a small set of proven joints: what six free layouts used)
+        got = dungeon.plan(data, 'nordic', 'medium', seed, seconds=3)
+        for j in got['joints']:
+            a, b = idx[got['placed'][j['a']]['from']], idx[got['placed'][j['b']]['from']]
+            proven.add(dungeon.pair_key(st, a, j['socket'], b, j['bsocket']))
+
+    def judge(st, A, pk, B, k):
+        return dungeon.pair_key(st, A.si, pk, B.si, k) in proven
+
+    def run(made):
+        prints = []
+        for seed in range(12):
+            try:
+                got = dungeon.plan(data, 'nordic', 'medium', seed, judge=judge, proven=lambda key: key in proven,
+                                   seconds=3, made=made)
+            except ValueError:                   # (none closes up from so few joints: that seed has no layout)
+                prints.append(None)
+                continue
+            prints.append(got['print'])
+        return prints
+    old = run(None)
+    made = {}
+    new = run(made)
+    seed = next(i for i, p in enumerate(new) if p)
+    old, got_new = [p for p in old if p], [p for p in new if p]
+    assert len(got_new) >= 6 and len(set(got_new)) > len(set(old)), (len(set(old)), len(set(got_new)), len(got_new))
+    again = dungeon.plan(data, 'nordic', 'medium', seed, judge=judge, proven=lambda key: key in proven, seconds=3,
+                         made=made)
+    assert again['print'] == new[seed], 'the same seed gives its own layout'
+    print('    %d seeds over %d proven joints: %d layouts before, %d now' % (len(got_new), len(proven), len(set(old)),
+                                                                        len(set(got_new))))
+
+
 def test_dress_it():
     """Dress it (the owner, 6 Dec 2026, after MWWS's Dress this): a placed table dressed with one of the game's own
     dressings of the same model, whole: every item where it lay on the game's table, turned with this one, above its

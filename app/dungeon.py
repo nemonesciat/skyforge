@@ -25,6 +25,7 @@ import math
 import os
 import random
 import time
+import zlib
 
 import dunlearn
 
@@ -32,6 +33,7 @@ SIZES = {'small': 4, 'medium': 8, 'large': 14, 'huge': 22}
 OVERLAP = -40.0             # (two sections' pieces may touch, or meet by up to this much, never more)
 GRID = 512.0
 PROVEN = 3.0                # (a pair of sections already walked and sealed is this much likelier to be picked)
+EXTRA_WALKS = 20            # (more pairs walked each time a build turns out one another seed gave: up to 3 times)
 NEW_WALKS = 40              # (pairs walked for gaps at most while one layout is made; then only proven ones join)
 CLIP = 1200.0               # (the leak walk round a joint sees faces this far from it: its spots and a vault overhead)
 REPEAT = 3                  # (in a style of few cells: a room section used this often, or the one just placed, is
@@ -367,6 +369,17 @@ class Build:
                         return True
         return False
 
+    def print(self):
+        """The layout's fingerprint: which sections, joined by which openings (where they stand follows from that)."""
+        st, keys = self.st, []
+        for P in self.placed:
+            if P:
+                for k, (j, jk) in P.joined.items():
+                    if self.placed[j]:
+                        keys.append(pair_key(st, P.si, k, self.placed[j].si, jk))
+        sections = sorted(st.sections[P.si]['id'] for P in self.placed if P)
+        return '%08x' % (zlib.crc32(json.dumps([sections, sorted(keys)]).encode()) & 0xFFFFFFFF)
+
     def has_boss(self):
         return any(P and 'boss' in self.st.sections[P.si]['kinds'] for P in self.placed)
 
@@ -423,13 +436,16 @@ class Build:
 
 
 def plan(data, style, size='medium', seed=0, sprawl=0.5, complexity=0.5, climb=0.3, loot=1.0, danger=1.0,
-         water=0.0, contents='game', avoid=(), seconds=12.0, judge=None, proven=None):
+         water=0.0, contents='game', avoid=(), seconds=12.0, judge=None, proven=None, made=None):
+    """made: {layout fingerprint: seed} of layouts given before (in this style); a build another seed gave already is
+    taken only when nothing else closes up (once only proven joints were left, seeds 12 and 31 gave one dungeon)."""
     S = style_data(data, style)
     if not S:
         raise ValueError('Skyforge has not learnt that style of dungeon.')
     st = _style(S)
     st.avoid = set(avoid)
     st.spent = 0.0
+    st.extra = 0                                        # (more joints walked once a build turned out a repeat)
     st.judge = None
     st.proven = proven
     if judge:
@@ -455,15 +471,23 @@ def plan(data, style, size='medium', seed=0, sprawl=0.5, complexity=0.5, climb=0
             # (near the size asked (within a quarter) first, then with Danger 1 and up one with its boss chamber,
             # then the closest: a style whose bosses seldom fit gave 2 rooms with a boss over 10 without)
             want_boss = opts['danger'] >= 1
-            score = lambda b: (abs(b.rooms() - target) > target * 0.25, want_boss and not b.has_boss(),
+            seen = made is not None and made.get(B.print()) not in (None, seed)
+            if seen:
+                st.extra = min(st.extra + EXTRA_WALKS, 3 * EXTRA_WALKS)
+            score = lambda b: (made is not None and made.get(b.print()) not in (None, seed),
+                               abs(b.rooms() - target) > target * 0.25, want_boss and not b.has_boss(),
                                abs(b.rooms() - target))
             if best is None or score(B) < score(best):
                 best = B
-            if B.rooms() >= target * 0.75 and (not want_boss or B.has_boss()):
+            if not seen and B.rooms() >= target * 0.75 and (not want_boss or B.has_boss()):
                 break
     if best is None:
         raise ValueError('No layout closed up from that style\'s pieces: try another seed or fewer rooms.')
-    return _result(best, st, opts, float(water), contents, seed)
+    got = _result(best, st, opts, float(water), contents, seed)
+    got['print'] = best.print()
+    if made is not None:
+        made.setdefault(got['print'], seed)
+    return got
 
 
 _STYLE = {}
@@ -743,7 +767,7 @@ def sealed(gd, data, style, verdict_path, progress=None, shapes=None, prove_path
     def judge(st, A, pk, Bp, k):
         key = pair_key(st, A.si, pk, Bp.si, k)
         if key not in verdict:
-            if walked[0] >= NEW_WALKS:
+            if walked[0] >= NEW_WALKS + getattr(st, 'extra', 0):
                 return False                    # (enough waiting for this layout: only what's proven from here on)
             if progress:
                 n = min(st.rooms_now, st.target)

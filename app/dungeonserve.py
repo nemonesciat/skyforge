@@ -172,9 +172,22 @@ def dungeon_plan(body):
     def progress(done, total, what):
         job.update(done=done, total=total, what=what)
 
+    made_path = verdicts.replace('dunjoint-', 'dunmade-')
+
     def run():
         try:
-            got = dungeon.sealed(gd, data, style, verdicts, progress, shapes, prove_path=proven, **opts)
+            # (layouts given before, by style: another seed never gives one of them again while others close up)
+            try:
+                with open(made_path, encoding='utf-8') as f:
+                    made_all = json.load(f)
+            except (OSError, ValueError):
+                made_all = {}
+            made = made_all.setdefault(style, {})
+            got = dungeon.sealed(gd, data, style, verdicts, progress, shapes, prove_path=proven, made=made, **opts)
+            try:
+                home.write_json(made_path, made_all)
+            except OSError:
+                pass
             job['got'] = dunstyle.swap(got, own) if own is not None else got
             job['state'] = 'ready'
         except Exception as e:          # (no layout closed up; a file closed under it by Save)

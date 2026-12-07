@@ -402,6 +402,23 @@ def test_auto_parts_coarser_by_level():
     assert n[4] > n[8] > n[16] > 0 and n[4] < 2000, n
 
 
+def test_no_far_model_for_wiry_things():
+    """Vines, ropes and poles (solid surface small for their size) get no made far-off model, which from afar would be
+    lines in the sky; a rock of the same size still gets one. Shapes made here: a long thin rod and a block."""
+    import objlod
+
+    def box(x0, y0, z0, x1, y1, z1):
+        p = [x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1]
+        i = [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0]
+        return {'p': [float(v) for v in p], 'i': i, 'tex': 'textures\\x.dds'}
+    rod = [box(0, 0, 0, 800, 10, 10)]                              # (a liana's vine: 800 long, 10 thick)
+    rock = [box(0, 0, 0, 800, 600, 500)]
+    assert objlod.wiry(rod, 800.0) and not objlod.wiry(rock, 800.0)
+    # (a game cliff still gets its far model)
+    g = _game()
+    assert objlod.auto_parts(bytes(g.read_file('meshes\\landscape\\rocks\\rockcliff07.nif')), 4)
+
+
 def test_tree_slots_from_mo2_profiles():
     """Skyforge reading Data (or extra folders) while the plugin is on only in an MO2 profile: its distant trees are
     numbered as that profile loads it (official files and the profile's others first); two profiles that number it

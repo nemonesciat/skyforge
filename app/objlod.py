@@ -161,6 +161,29 @@ def auto_path(level, model):
     return '%s%d:%s' % (AUTO, level, model)
 
 
+WIRY = 0.25                 # (solid surface / longest side squared under this: vines 0.12-0.17, ropes, poles; a boulder ~1-2)
+
+
+def wiry(solid, side):
+    """Whether a model's solid shapes are thin things strung out (a liana between two trees, a rope, a pole): their
+    surface is small for their size. Drawn coarse from afar they'd only be lines in the sky, so they get no made far-off
+    model (as the game's own vines and ropes have none)."""
+    if side <= 0:
+        return True
+    area = 0.0
+    for s in solid:
+        p, idx = s['p'], s['i']
+        for t in range(0, len(idx) - 2, 3):
+            a, b, c = idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3
+            if max(a, b, c) + 2 >= len(p):
+                continue
+            e1 = (p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2])
+            e2 = (p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2])
+            area += 0.5 * math.sqrt((e1[1] * e2[2] - e1[2] * e2[1]) ** 2 + (e1[2] * e2[0] - e1[0] * e2[2]) ** 2 +
+                                    (e1[0] * e2[1] - e1[1] * e2[0]) ** 2)
+    return area / (side * side) < WIRY
+
+
 def auto_parts(data, level):
     """A model's far-off parts for a level, made from its own solid shapes (cut-outs and effects left out, as the
     game's tiles have none): [part] as parts() gives them, or []."""
@@ -174,6 +197,8 @@ def auto_parts(data, level):
         return []
     lo = [min(min(s['p'][a::3]) for s in solid) for a in range(3)]
     hi = [max(max(s['p'][a::3]) for s in solid) for a in range(3)]
+    if wiry(solid, max(hi[a] - lo[a] for a in range(3))):
+        return []
     g = max(hi[a] - lo[a] for a in range(3)) / float(AUTO_GRID.get(level, 3)) or 1.0
     out = []
     for s in solid:

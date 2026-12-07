@@ -179,7 +179,7 @@ function grbUpdate(){
       const a0 = Math.atan2(G.m0.clientY - c.y, G.m0.clientX - c.x), a1 = Math.atan2(m.clientY - c.y, m.clientX - c.x);
       ang = (a1 - a0) * (dir().dot(a) < 0 ? -1 : 1);
     }
-    if (num === null && SNAPS.angle){ const s = SNAPS.astep * Math.PI / 180; ang = Math.round(ang / s) * s; }
+    if (num === null && turnSnapNow()){ const s = turnSnapStep() * Math.PI / 180; ang = Math.round(ang / s) * s; }
     t.position.copy(G.p0);
     t.quaternion.copy(new T.Quaternion().setFromAxisAngle(a, ang)).multiply(G.q0);
   }
@@ -622,4 +622,26 @@ function setMineOnly(on){
     if ((e.key || '').toLowerCase() === 'p'){ e.preventDefault(); setMineOnly(!W.mineOnly); toast(W.mineOnly ? "Selecting only your plugin's things" : 'Selecting everything'); }
   });
   if (HP.mineOnly) setTimeout(() => setMineOnly(true), 0);
+})();
+
+// ---------- hold Ctrl while turning: the turn step on (or off, when it's on) for as long as Ctrl is held ----------
+// (a tester, 7 Dec 2026: "snappy by angle while holding a modifier key"; Blender's Ctrl does the same)
+const TURN_CTRL = {on: false};
+function turnSnapStep(){ return SNAPS.astep > 0 ? SNAPS.astep : 15; }
+function turnSnapNow(){ return !!SNAPS.angle !== TURN_CTRL.on; }
+function turnSnapApply(){
+  if (!W.gizmo) return;
+  W.gizmo.setRotationSnap(turnSnapNow() ? turnSnapStep() * Math.PI / 180 : null);
+}
+(() => {
+  const set = on => {
+    if (TURN_CTRL.on === on) return;
+    TURN_CTRL.on = on; turnSnapApply();
+    if (GRB.on) grbUpdate();
+  };
+  addEventListener('keydown', e => { if (e.key === 'Control') set(true); }, true);
+  addEventListener('keyup', e => { if (e.key === 'Control') set(false); }, true);
+  addEventListener('blur', () => set(false));
+  const sheet = typeof KEY_SHEET !== 'undefined' && KEY_SHEET.find(g => g[0] === 'Selecting and moving');
+  if (sheet) sheet[1].push(['Hold Ctrl while turning', 'Turn in steps (the turn step; off if steps are on)']);
 })();

@@ -53,7 +53,8 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
 **Turn to the surface** (T while moving) lets its up follow the slope. **Snap to vertices** (hold V) and **Snap to
 edges** (hold E) put its nearest corner on another mesh's; **Snap the origin, not a corner** (O) uses its origin.
 **Line up with pieces** joins walls, floors and halls to their neighbours' edges. Grid and angle snapping are on the
-toolbar; every kind of snapping can be switched off.
+toolbar; every kind of snapping can be switched off. Hold **Ctrl** while turning (the handles, R, or the
+Creation Kit mouse's right-drag) to turn in the toolbar's angle steps; with angle snapping on, Ctrl turns freely.
 
 ## Picking and looking closer
 

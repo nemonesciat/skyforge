@@ -48,6 +48,7 @@ From a copy of the source code, run `python3 app/server.py` instead.
 | Proton prefix | `<library>/steamapps/compatdata/489830/pfx` (beside the game first, then in every library) |
 | Skyrim.ini, SkyrimPrefs.ini, Saves | `pfx/drive_c/users/steamuser/Documents/My Games/Skyrim Special Edition` (older prefixes: `My Documents`) |
 | plugins.txt | `pfx/drive_c/users/steamuser/AppData/Local/Skyrim Special Edition` (older prefixes: `Local Settings/Application Data`) |
+| skyforge.log (and the last run's skyforge.previous.log) | beside the settings: Skyforge's own folder, or `SKYFORGE_HOME` (`~/.local/share/skyforge` when the folder can't be written); `./skyforge.sh --no-log` leaves it out |
 
 Linux file names are case-sensitive, but the game ignores case. When Skyforge opens a loose file by the name a record
 gives it (such as `meshes\clutter\bucket01.nif`), it finds the file however its letters are cased on disk (for

@@ -5,6 +5,7 @@
 #   ./skyforge.sh                     start Skyforge
 #   ./skyforge.sh --install-desktop   add Skyforge to your applications menu (~/.local/share/applications)
 #   ./skyforge.sh --no-browser        start the server only (open the address it prints yourself)
+#   ./skyforge.sh --no-log            don't write skyforge.log (it's written beside the settings otherwise)
 #
 # Environment: SKYFORGE_PYTHON (which Python), SKYFORGE_HOME (settings, backups, logs), SKYFORGE_DATA (the game's
 # Data folder, when it isn't found by itself).
@@ -49,4 +50,19 @@ if [ -z "$SKYFORGE_HOME" ] && [ ! -w "$HERE" ]; then
   export SKYFORGE_HOME
 fi
 
+# skyforge.log beside its settings, as the Windows launcher keeps it (the last run's as skyforge.previous.log); the
+# output still shows in the terminal when there is one (a tester, 7 Dec 2026: "win version creates log, not in linux").
+LOGDIR="${SKYFORGE_HOME:-$HERE}"
+LOG="$LOGDIR/skyforge.log"
+if [ "$1" != "--no-log" ] && touch "$LOG" 2>/dev/null; then
+  [ -s "$LOG" ] && cp -f "$LOG" "$LOGDIR/skyforge.previous.log" 2>/dev/null
+  echo "Skyforge started $(date)" > "$LOG"
+  export PYTHONUNBUFFERED=1
+  if [ -t 1 ]; then
+    "$PY" "$HERE/app/server.py" "$@" 2>&1 | tee -a "$LOG"
+    exit 0
+  fi
+  exec "$PY" "$HERE/app/server.py" "$@" >> "$LOG" 2>&1
+fi
+[ "$1" = "--no-log" ] && shift
 exec "$PY" "$HERE/app/server.py" "$@"

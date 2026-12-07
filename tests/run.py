@@ -62,6 +62,7 @@ from navkeys_tests import *        # noqa: E402,F401,F403  (CK parity: the NavMe
 from ckreports_tests import *      # noqa: E402,F401,F403  (CK parity: Character and Gameplay reports)
 from editbase_tests import *       # noqa: E402,F401,F403  (an edit swapping placed things' bases, many as one Undo)
 from treeroot_tests import *       # noqa: E402,F401,F403  (the mesh maker writes a tree root)
+from furniturespots_tests import *  # noqa: E402,F401,F403  (the mesh maker writes furniture spots and light points)
 from treelod_tests import *        # noqa: E402,F401,F403  (distant trees)
 from nifmake_tests import *         # noqa: E402,F401,F403  (meshes written from code: SE statics with convex collision)
 from modelmaker_tests import *      # noqa: E402,F401,F403  (Model Maker: huts, lily pads, posts, platforms made in Skyforge)

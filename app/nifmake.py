@@ -359,7 +359,15 @@ def _rigid_body(shape):
 
 # ---------- the file ----------
 
-def build(name, shapes, solids=(), root='BSFadeNode'):
+def _marker(m):
+    """One furniture spot: (x, y, z) where the actor's root goes, heading (radians; 0 = facing +y), the animation
+    (1 sit, 2 sleep, 3 lean) and the sides it can be got into from (bits: 1 front, 2 behind, 4 right, 8 left, 16 up),
+    as the game's BSFurnitureMarkerNode lays each out: 20 bytes."""
+    x, y, z = m['p']
+    return struct.pack('<4fHH', x, y, z, m.get('heading', 0.0), m.get('anim', 1), m.get('entry', 1))
+
+
+def build(name, shapes, solids=(), root='BSFadeNode', markers=(), nodes=()):
     """The bytes of a static.
 
     shapes: [{'p': flat corners, 'uv': flat texture coordinates, 'i': flat triangles (anticlockwise seen from the front),
@@ -370,6 +378,11 @@ def build(name, shapes, solids=(), root='BSFadeNode'):
               'glow': glow map path (it glows), 'glow_mult': how bright}]
     solids: [{'box': (x0, y0, z0, x1, y1, z1)} or {'points': [(x, y, z)...]} (the convex hull round them),
              'material': one of MATERIALS (default 'wood')]; box_solid, prism_solid, ring_solids, cone_solid make them.
+    markers: furniture spots, for a FURN record's mesh: [{'p': (x, y, z), 'heading': radians, 'anim': 1 sit / 2 sleep
+             / 3 lean, 'entry': sides bits}] (a 'FRN' BSFurnitureMarkerNode on the root, as every game chair and bed
+             has; markers_of reads a game mesh's to copy). The record's own FNPR lists the same spots.
+    nodes: empty named points, [{'name': 'AttachLight', 'p': (x, y, z)}]: where a light record's light sits (the
+           game's lanterns and candles carry an 'AttachLight' node; without one the light is at the model's origin).
     Game units; z up; the model's origin is where it is placed."""
     if not shapes:
         raise MakeError('a model needs a shape')
@@ -393,6 +406,10 @@ def build(name, shapes, solids=(), root='BSFadeNode'):
     extras, collision = [], -1
     if solids:
         extras.append(add('BSXFlags', struct.pack('<iI', text('BSX'), BSX_COLLISION)))
+    if markers:
+        extras.append(add('BSFurnitureMarkerNode', struct.pack('<iI', text('FRN'), len(markers))
+                          + b''.join(_marker(m) for m in markers)))
+    if solids:
         parts = [add('bhkConvexVerticesShape', _convex(s)) for s in solids]
         top = parts[0]
         if len(parts) > 1:
@@ -415,6 +432,11 @@ def build(name, shapes, solids=(), root='BSFadeNode'):
             thr = ALPHA_CUT if cut is True else max(0, min(255, int(cut)))
             alpha = add('NiAlphaProperty', struct.pack('<iIi', -1, 0, -1) + struct.pack('<HB', ALPHA_TEST, thr))
         blocks[me][1] = _tri_shape(text(s.get('name') or '%s:%d' % (name, k)), s, shader, alpha)
+    for nd in nodes:
+        x, y, z = nd.get('p', (0.0, 0.0, 0.0))
+        children.append(add('NiNode', struct.pack('<iIi', text(nd['name']), 0, -1)
+                            + struct.pack('<I3f9ff', 14, x, y, z, *I3[0], *I3[1], *I3[2], 1.0)
+                            + struct.pack('<iII', -1, 0, 0)))
     blocks[0][1] = (struct.pack('<iI%dii' % len(extras), root_name, len(extras), *extras, -1)
                     + struct.pack('<I3f9ff', NODE_FLAGS, 0, 0, 0, *I3[0], *I3[1], *I3[2], 1.0)
                     + struct.pack('<i', collision) + struct.pack('<I%di' % len(children), len(children), *children)
@@ -434,11 +456,16 @@ def build(name, shapes, solids=(), root='BSFadeNode'):
     return head + b''.join(d for _k, d in blocks) + struct.pack('<Ii', 1, 0)        # (one root: block 0)
 
 
-def save(path, name, shapes, solids=(), root='BSFadeNode'):
+def save(path, name, shapes, solids=(), root='BSFadeNode', markers=(), nodes=()):
     """Builds, checks and writes the file; returns what check found ([] = all well). Nothing is written if the build
     fails or the check finds anything."""
     import os
-    data = build(name, shapes, solids, root)
+    data = build(name, shapes, solids, root, markers, nodes)
+    back = markers_of(data)
+    if len(back) != len(markers) or any(
+            max(abs(a - b) for a, b in zip(r['p'] + (r['heading'],), tuple(m['p']) + (m.get('heading', 0.0),))) > 1e-3
+            or (r['anim'], r['entry']) != (m.get('anim', 1), m.get('entry', 1)) for r, m in zip(back, markers)):
+        return ['the furniture spots did not read back as given']
     wrong = check(data, shapes, solids)
     if not wrong:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -448,6 +475,20 @@ def save(path, name, shapes, solids=(), root='BSFadeNode'):
 
 
 # ---------- reading it back ----------
+
+def markers_of(data):
+    """A mesh's furniture spots, as build takes them ([] when it has none): copy a game chair's or bed's to a new
+    model of the same shape, so the record copied from it sits and sleeps the same."""
+    import nifwrite
+    out = []
+    for b in nifwrite.read(data).blocks:
+        if b.type == 'BSFurnitureMarkerNode':
+            raw = b.f['raw']
+            for k in range(struct.unpack_from('<I', raw, 4)[0]):
+                x, y, z, h, a, e = struct.unpack_from('<4fHH', raw, 8 + 20 * k)
+                out.append({'p': (x, y, z), 'heading': h, 'anim': a, 'entry': e})
+    return out
+
 
 def _hull_block(data, n, i):
     o = n.offsets[i]

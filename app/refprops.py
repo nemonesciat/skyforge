@@ -288,10 +288,15 @@ def encode(name, v, old, fid, text):
         struct.pack_into('<4f', b, 0, *[float(v.get(x) or 0) for x in ('fov', 'fade', 'cap', 'bias')])
         return [('XLIG', bytes(b))]
     if name == 'marker':
+        # (a part not given keeps the reference's own: flags alone leave its name and type as they were)
         tn = bytearray(first('TNAM') or bytes(2))
-        tn[0] = int(v.get('type', 0)) & 0xFF
-        out = [('XMRK', b''), ('FNAM', bytes([int(v.get('flags', 0)) & 0xFF]))]
-        if v.get('name'):
+        if 'type' in v:
+            tn[0] = int(v['type'] or 0) & 0xFF
+        fl = int(v['flags'] or 0) & 0xFF if 'flags' in v else (first('FNAM') or b'\0')[0]
+        out = [('XMRK', b''), ('FNAM', bytes([fl]))]
+        if 'name' not in v:
+            out += [('FULL', b) for b in old.get('FULL', [])[:1]]
+        elif v['name']:
             out.append(('FULL', text(v['name'])))
         return out + [('TNAM', bytes(tn))]
     if name == 'edid':

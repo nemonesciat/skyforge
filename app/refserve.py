@@ -239,10 +239,16 @@ def _check_prop(name, v, keys):
     if name == 'light':
         return {x: num(v.get(x)) or 0.0 for x in ('fov', 'fade', 'cap', 'bias')}
     if name == 'marker':
-        t = int(v.get('type', 0))
-        if not 0 <= t < 256:
-            raise ValueError('No such map marker type.')
-        return {'name': str(v.get('name') or ''), 'flags': int(v.get('flags', 0)) & 7, 'type': t}
+        out = {}                                # (what isn't given stays as it is: flags alone keep the name)
+        if 'type' in v:
+            out['type'] = int(v['type'] or 0)
+            if not 0 <= out['type'] < 256:
+                raise ValueError('No such map marker type.')
+        if 'flags' in v:
+            out['flags'] = int(v['flags'] or 0) & 7
+        if 'name' in v:
+            out['name'] = str(v['name'] or '')
+        return out
     raise ValueError(name)
 
 
@@ -279,7 +285,15 @@ def ref_props_set(body):
     for k in keys:
         st = S._ref_state(k)
         props = dict(st.get('props') or {})
+        was = props.get('marker') if 'marker' in props else None
         props.update(sets)
+        if isinstance(sets.get('marker'), dict):        # (map marker parts not given: this one's own, kept)
+            if was is None:
+                was = S._props_of(k).get('marker')
+            m = {'name': '', 'flags': 0, 'type': 0}
+            m.update(was or {})
+            m.update(sets['marker'])
+            props['marker'] = m
         if one is not None:
             cur = props['rflags'] if props.get('rflags') is not None else S._props_of(k).get('rflags', 0)
             props['rflags'] = (cur | (1 << bit)) if one.get('on') else (cur & ~(1 << bit))

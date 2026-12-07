@@ -1236,6 +1236,8 @@ def test_ref_props_round_trip():
             raise AssertionError('took %r' % bad)
         except ValueError:
             pass
+    server.ref_props_set({'key': door, 'set': {'marker': {'flags': 3}}})   # (flags alone: name and type kept)
+    assert server.ref_props(door)['props']['marker'] == want_game['marker'], server.ref_props(door)['props']['marker']
     assert server.ref_props(door)['props']['owner'] == want_game['owner']
     assert server.card(door)['lock']['level'] == 'Expert' and server.card(new1)['owner']['key'] == npc
     espwrite.Writer(g, server.ED, 'Props.esp', out).write()

@@ -154,6 +154,29 @@ def install_wheels(site):
         with zipfile.ZipFile(whl) as z:
             z.extractall(site)
         log('  bundled %s (%.1f MB wheel)' % (want, os.path.getsize(whl) / 1e6))
+    trim_site(site)
+
+
+# What a bundled package carries only for its own developers: test suites, type stubs, C headers, the Fortran wrapper
+# maker, PyInstaller hooks. numpy made 1.0.10's download twice 1.0.9's (12 -> 25 MB, 37 -> 78 MB installed); these were
+# 8 MB of its 41 (OpenBLAS, 20 MB, is what numpy computes with and stays).
+TRIM_DIRS = {'tests', 'include', 'f2py', '_pyinstaller', '__pycache__'}
+TRIM_FILES = re.compile(r'.*\.(pyi|h|c|pxd|lib|whl)$|py\.typed$', re.I)
+
+
+def trim_site(site):
+    gone = 0
+    for root, dirs, files in os.walk(site):
+        for d in [d for d in dirs if d in TRIM_DIRS]:
+            for r2, _d2, f2 in os.walk(os.path.join(root, d)):
+                gone += sum(os.path.getsize(os.path.join(r2, f)) for f in f2)
+            shutil.rmtree(os.path.join(root, d))
+            dirs.remove(d)
+        for f in files:
+            if TRIM_FILES.match(f):
+                gone += os.path.getsize(os.path.join(root, f))
+                os.remove(os.path.join(root, f))
+    log('  left out of bundled packages: %.1f MB of tests, stubs and headers' % (gone / 1e6))
 
 
 def build_python(py_dir):
@@ -184,7 +207,8 @@ def check_python(py_dir):
     env['PATH'] = os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'System32')
     mods = sorted(os.path.splitext(f)[0] for f in os.listdir(os.path.join(STAGE, 'app')) if f.endswith('.py'))
     code = ('import sys, ssl, ctypes, sqlite3, zipfile, lzma, bz2, json, http.server, webbrowser, mmap, wave\n'
-            'import numpy; numpy.zeros(4).sum()\n'
+            'import numpy; numpy.zeros(4).sum(); numpy.random.default_rng(1).random(4); numpy.interp(1, [0, 2], [0, 4])\n'
+            'numpy.linalg.norm(numpy.ones(3)); numpy.fft.rfft(numpy.ones(8)); numpy.mgrid[0:2, 0:2]\n'
             'for m in %r: __import__(m)\n'
             'print("ok", sys.version.split()[0], sys.prefix, "numpy", numpy.__version__)\n') % mods
     r = subprocess.run([os.path.join(py_dir, 'python.exe'), '-c', code], env=env, capture_output=True, text=True,

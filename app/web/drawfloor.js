@@ -13,7 +13,7 @@
 // not guessed), and a stroke with the walls it brings is one Undo.
 const DF = {on: false, mode: 'floor', it: null, itUp: null, stroke: null, ghosts: null, k: 0, z0: null, fit: null,
             fits: {}, turn: 0, above: null, auto: localStorage.getItem('skyforge-df-auto') !== '0'};
-const DF_MODES = [['floor', 'Floor', 'brush', 'Drag in the view to paint floor squares of the piece, edge to edge; Ctrl+drag rubs them out'],
+const DF_MODES = [['floor', 'Floor', 'brush', 'Drag in the view to paint floor squares of the piece, edge to edge; Shift+drag fills a rectangle; Ctrl+drag rubs them out'],
   ['wall', 'Wall', 'cube', 'Drag along the floor\'s edges to draw walls, inside a room too; Ctrl+drag rubs walls out'],
   ['door', 'Doorway', 'door', 'Click an edge: its wall becomes the kit\'s doorway, a doorway a wall again'],
   ['stair', 'Stairs', 'order', 'Click a square to put the kit\'s stairs there, up to the next storey (R turns them first); the floor above opens over them']];
@@ -26,13 +26,30 @@ function dfFirstFloor(){
   const B = SHF.build, g = B && (B.groups || []).find(x => x.name === 'Floors');
   return g && g.items.find(dfStep) || null;
 }
+// (a floor of the kit the shelf shows: one picked from another kit is let go)
+function dfInKit(it){
+  const B = SHF.build, g = B && (B.groups || []).find(x => x.name === 'Floors');
+  return !!(it && g && g.items.some(x => x.key === it.key || (x.variants || []).some(v => v.key === it.key)));
+}
+// the floor to start with: the one whose rooms in the game give the fullest set to build with (shelfserve.best_floor)
+async function dfStartFloor(){
+  const B = SHF.build, step = dfStep(dfFirstFloor());
+  if (!B || !B.kit || !step) return dfFirstFloor();
+  const r = await busy('Finding the floor the game builds rooms with', () => get('/api/shelf/bestfloor?kit=' + encodeURIComponent(B.kit) + '&step=' + step[0]));
+  if (r && r.item){ toast('Floor: ' + (r.item.name || r.item.base) + ', the floor the game builds this kit\'s rooms with (click another in the shelf to use it)', 'ok', 4000); return r.item; }
+  return dfFirstFloor();
+}
 function dfToggle(on, mode){
   if (mode) DF.mode = mode;
   DF.on = on === undefined ? !DF.on : !!on;
   if (DF.on){
     if (!S.openCell){ DF.on = false; return toast('Open a place first'); }
-    if (!DF.it) DF.it = dfFirstFloor();
-    if (!DF.it){ DF.on = false; return toast('Pick a floor piece in the shelf\'s Build tab first'); }
+    if (DF.it && !dfInKit(DF.it)){ DF.it = null; DF.itUp = null; DF.fit = null; DF.wall = DF.corner = DF.door = DF.stair = null; }
+    if (!DF.it){
+      if (!dfFirstFloor()){ DF.on = false; return toast('This kit has no floor pieces to draw with: pick another kit in the shelf'); }
+      DF.on = false;
+      return dfStartFloor().then(it => { DF.it = it; DF.fit = null; dfToggle(true, mode); }).catch(fail);
+    }
     if (typeof stopPlacing === 'function' && W.placing) stopPlacing();
     dfFitGet().then(() => { dfLevelShow(); dfHint(); }).catch(fail);
   }
@@ -44,7 +61,7 @@ function dfHint(){
   const h = $('hint'); if (!h) return;
   if (DF.on){
     const m = DF_MODES.find(x => x[0] === DF.mode), lvl = DF.k ? ' · storey ' + (DF.k + 1) : '';
-    h.textContent = m[1] + lvl + ': ' + {floor: 'drag to paint · Ctrl+drag rubs out', wall: 'drag along edges · Ctrl+drag rubs out',
+    h.textContent = m[1] + lvl + ': ' + {floor: 'drag to paint · Shift+drag a rectangle · Ctrl+drag rubs out', wall: 'drag along edges · Ctrl+drag rubs out',
       door: 'click a wall', stair: 'click a square · R turns'}[DF.mode] + ' · PgUp/PgDn storey · Esc stops';
     h.title = m[3];
     h.classList.add('on');
@@ -304,9 +321,26 @@ function dfAt(e){
   if (!at) return;
   if (st.mode === 'wall'){ dfGhostEdge(dfNearEdge(at.x, at.y, st)); return; }
   const [i, j] = dfCell(at.x, at.y);
-  // (fast drags: every square on the way from the last one)
-  const [li, lj] = st.last || [i, j], n = Math.max(Math.abs(i - li), Math.abs(j - lj), 1);
-  for (let s = 1; s <= n; s++) dfGhostSquare(Math.round(li + (i - li) * s / n), Math.round(lj + (j - lj) * s / n));
+  // (Shift: the rectangle from the square pressed on to the one under the mouse, drawn again as it changes)
+  if (st.rect){
+    if (st.last && st.last[0] === i && st.last[1] === j) return;
+    st.last = [i, j];
+    st.cells.clear();
+    DF.ghosts.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+    DF.ghosts.clear();
+    const [a, b] = st.from || (st.from = [i, j]);
+    for (let x = Math.min(a, i); x <= Math.max(a, i); x++) for (let y = Math.min(b, j); y <= Math.max(b, j); y++) dfGhostSquare(x, y);
+    return;
+  }
+  // (fast drags: every square on the way from the last one, side by side: a step across and then along, never a
+  // diagonal jump, which would leave squares touching only at their corners)
+  let [ci, cj] = st.last || [i, j];
+  dfGhostSquare(ci, cj);
+  while (ci !== i || cj !== j){
+    const di = i - ci, dj = j - cj;
+    if (Math.abs(di) >= Math.abs(dj)) ci += Math.sign(di); else cj += Math.sign(dj);
+    dfGhostSquare(ci, cj);
+  }
   st.last = [i, j];
 }
 // squares of storey k over stairs from the storey below: left open
@@ -333,6 +367,7 @@ function dfStart(e){
     z = Math.round(h.point.z); DF.z0 = z; DF.k = 0;
   } else z = T_.z0 + DF.k * dfStorey();
   DF.stroke = {mode: DF.mode, step, o: T_.grid.o, z, k: DF.k, cells: new Set(), edges: new Set(), erase: e.ctrlKey || e.metaKey,
+               rect: e.shiftKey && DF.mode === 'floor',
                last: null, gaps: DF.mode === 'floor' ? dfGaps(DF.k, T_) : null};
   dfGhostsAway();
   DF.ghosts = new T.Group(); W.scene.add(DF.ghosts);
@@ -454,6 +489,40 @@ function dfStairAt(e, grid, i, j, top){
   const rz = DF.turn * Math.PI / 2, [cx, cy] = dfMid(grid, i, j), v = dfL2W(e.v[0], e.v[1], rz);
   return {base: dfChosen().stair, p: [cx - v[0], cy - v[1], top + e.v[2], 0, 0, rz].map(x => Math.round(x * 100) / 100), s: 1};
 }
+// what the brush would touch, under the mouse before pressing: the square (Floor), the edge (Wall, Doorway), the
+// stairs' box (Stairs); drawn once a frame at most
+let dfHoverAt = null;
+function dfHover(e){
+  if (dfHoverAt){ dfHoverAt = e; return; }
+  dfHoverAt = e;
+  requestAnimationFrame(() => {
+    const ev = dfHoverAt; dfHoverAt = null;
+    if (!DF.on || DF.stroke) return;
+    if (DF.mode === 'stair') return dfStairGhost(ev);
+    dfGhostsAway();
+    const T_ = dfTiles(), step = dfStep(DF.it);
+    if (!step) return;
+    let z = T_.z0 == null ? null : T_.z0 + DF.k * dfStorey();
+    if (z == null){ if (DF.mode !== 'floor') return; const h = hitThing(ev); if (!h) return; z = Math.round(h.point.z); }
+    const r = ray(ev), at = new T.Vector3();
+    if (!r.ray.intersectPlane(new T.Plane(new T.Vector3(0, 0, 1), -z), at)) return;
+    const g = {o: T_.grid.o, step};
+    DF.ghosts = new T.Group(); W.scene.add(DF.ghosts);
+    const mat = new T.MeshBasicMaterial({color: ev.ctrlKey ? 0xd05040 : 0xd8b060, transparent: true, opacity: 0.22, depthWrite: false, side: T.DoubleSide});
+    let m;
+    if (DF.mode === 'floor'){
+      const [i, j] = dfCell(at.x, at.y, g), [x, y] = dfMid(g, i, j);
+      m = new T.Mesh(new T.PlaneGeometry(step[0] - 4, step[1] - 4), mat);
+      m.position.set(x, y, z + 2);
+    } else {
+      const ek = dfNearEdge(at.x, at.y, g), [a, b] = ek.slice(1).split(',').map(Number), vert = ek[0] === 'v';
+      m = new T.Mesh(new T.BoxGeometry(vert ? 12 : step[0] - 8, vert ? step[1] - 8 : 12, 120), mat);
+      m.position.set(g.o[0] + (vert ? a : a + 0.5) * step[0], g.o[1] + (vert ? b + 0.5 : b) * step[1], z + 60);
+    }
+    m.renderOrder = 999;
+    DF.ghosts.add(m);
+  });
+}
 // the stairs' footprint following the mouse while Stairs is on
 function dfStairGhost(e){
   dfGhostsAway();
@@ -476,7 +545,8 @@ function dfStairGhost(e){
 
 // ---------- Walls and Roof (buttons) ----------
 async function dfWalls(){
-  if (!DF.it) DF.it = dfFirstFloor();
+  if (DF.it && !dfInKit(DF.it)){ DF.it = null; DF.fit = null; }
+  if (!DF.it){ DF.it = await dfStartFloor(); DF.fit = null; }
   if (!DF.it || !S.openCell) return toast('Draw a floor first (the shelf\'s Build tab › Floor)');
   const F = await busy('Measuring how the game builds round this floor', () => dfFitGet());
   if (!F) return toast('Still learning what stands where: try again in a moment');
@@ -489,7 +559,8 @@ async function dfWalls(){
   toast(o.items.length + ' wall and corner pieces put round the floor (one Undo)', 'ok');
 }
 async function dfRoof(){
-  if (!DF.it) DF.it = dfFirstFloor();
+  if (DF.it && !dfInKit(DF.it)){ DF.it = null; DF.fit = null; }
+  if (!DF.it){ DF.it = await dfStartFloor(); DF.fit = null; }
   if (!DF.it || !S.openCell) return toast('Draw a floor first (the shelf\'s Build tab › Floor)');
   const F = await busy('Measuring how the game builds round this floor', () => dfFitGet());
   if (!F) return toast('Still learning what stands where: try again in a moment');
@@ -519,6 +590,16 @@ async function dfRoof(){
   toast(items.length + ' roof pieces over storey ' + (top + 1) + ' (one Undo)', 'ok');
 }
 
+// the shelf on its Build tab with the Floor brush on
+async function dfOpen(){
+  if (!S.openCell) return toast('Open an interior first');
+  if (typeof OUT !== 'undefined' && OUT.world) return toast('The building brushes build rooms: open an interior');
+  if (!SHF.open) shelfToggle(true);
+  if (SHF.mode !== 'build'){ SHF.mode = 'build'; shfKeep(); shfDraw(); }
+  for (let i = 0; i < 60 && !(SHF.build && SHF.build.groups); i++){ await new Promise(r => setTimeout(r, 250)); shfDraw(); }
+  if (!(SHF.build && SHF.build.groups)) return toast("Still sorting the kit's pieces: try again in a moment");
+  if (!DF.on) dfToggle(true, 'floor');
+}
 // ---------- the bar in the shelf's Build tab ----------
 function dfBar(el){
   let bar = el.querySelector('.df-bar');
@@ -550,7 +631,7 @@ function dfBar(el){
     if (DF.mode === 'door' || DF.mode === 'stair') dfClick(e).catch(fail);
     else dfStart(e);
   }, true);
-  addEventListener('pointermove', e => { if (DF.on && DF.mode === 'stair' && W.ren && e.target === W.ren.domElement) dfStairGhost(e); }, true);
+  addEventListener('pointermove', e => { if (DF.on && !DF.stroke && W.ren && e.target === W.ren.domElement) dfHover(e); }, true);
   addEventListener('keydown', e => {
     if (!DF.on || typing(e)) return;
     if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); dfToggle(false); }
@@ -606,6 +687,22 @@ function dfBar(el){
     '#shelf .df-bar .df-lvl{flex:none;font-size:12px;color:var(--text);min-width:58px;text-align:center}' +
     '#shelf .df-bar .df-auto{flex:none;display:inline-flex;gap:4px;align-items:center;font-size:12px;color:var(--muted);margin-right:4px;cursor:pointer}';
   document.head.appendChild(st);
+  // (reached three ways: Tools › Building brushes, Alt+B, right-click › Tools; the shelf opens on Build, Floor on)
+  addEventListener('keydown', e => {
+    if (typing(e) || document.querySelector('.dlg-back')) return;
+    if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && (e.key || '').toLowerCase() === 'b'){ e.preventDefault(); e.stopPropagation(); dfOpen(); }
+  }, true);
+  const tools = (MENUS.find(m => m[0] === 'World') || [])[1];
+  if (tools) tools.push({label: 'Building brushes', key: 'Alt+B', run: dfOpen});
+  const _ve = viewEntries;
+  viewEntries = (key, point) => {
+    const E = _ve(key, point);
+    if (S.openCell && !(typeof OUT !== 'undefined' && OUT.world)) E.push({label: 'Building brushes', icon: 'brush', group: 'Tools', key: 'Alt+B', run: dfOpen});
+    return E;
+  };
+  const ks = KEY_SHEET.find(g => g[0] === 'Editing');
+  if (ks) ks[1].push(['Alt+B', "Building brushes: floor, walls, doorways, stairs and roof, in the shelf's Build tab"],
+    ['PgUp / PgDn', 'While a building brush is on: the storey above or below']);
   // (another place: back to the ground floor; a place closed stops the brush)
   let place = null;
   setInterval(() => {

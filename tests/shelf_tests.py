@@ -215,6 +215,11 @@ def test_kit_fit_builds_like_the_game():
     assert len(f['pieces'][f['corner']]['open']) == 2
     for slot in ('wall', 'corner', 'doorway', 'roof'):
         assert not name(f[slot]).startswith(('WRDun', 'WRTemp')), (slot, name(f[slot]))
+    # (the floor a builder starts on: a house's, not Dragonsreach's stone (the kit's most placed) nor the loft (upstairs))
+    best = shelfserve.best_floor(r'architecture\whiterun\wrinteriors', 256)['floor']
+    assert name(best) in ('WRIntFloorMid01', 'WRIntFloorMid02'), name(best)      # (both are the houses' floors)
+    bf = shelfserve.kit_fit(r'architecture\whiterun\wrinteriors', 256, best)
+    assert name(bf['wall']) == 'WRIntWallStr01' and name(bf['stair']) == 'WRIntLadder01' and name(bf['upper']) == 'WRIntLoftMid01'
     # (without a floor named: the walls and corners of the whole kit, as before)
     g = shelfserve.kit_fit(r'architecture\whiterun\wrinteriors', 256)
     assert g['wall'] and g['corner']

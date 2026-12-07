@@ -702,7 +702,52 @@ def kit_fit(kit, step, floor=''):
     return got
 
 
-GET = {'/api/shelf': lambda q: here(q['cell']) if q.get('mode', 'here') == 'here'
+_BEST = {}
+
+
+def best_floor(kit, step=256):
+    """The floor to start drawing a kit with: of its most used floors `step` across, the one whose rooms in the game give
+    the fullest set to build with (a wall, a corner, a doorway, stairs, a storey above, a roof), so a new room starts as
+    a house would and not as the cellar or the temple sharing the kit's folder (Whiterun's most used floor is
+    Dragonsreach's stone, whose 'walls' are dungeon alcoves)."""
+    step = int(step)
+    ck = (id(S.GD), kit, step)
+    if ck in _BEST:
+        return _BEST[ck]
+    ix = index()
+    if ix is None:
+        return waiting()
+    uses = ix['uses']
+    floors = []
+    for f in kits().get(kit, []):
+        btype, edid, _n, model = S.GD.describe(f)
+        b = _box(f)
+        if _role(edid, model) == 'Floors' and b and abs(abs(b[3] - b[0]) - step) <= 8 and abs(abs(b[4] - b[1]) - step) <= 8:
+            floors.append(f)
+    fits = {}
+    for f in sorted(floors, key=lambda f: -uses.get(f, 0))[:6]:
+        fit = kit_fit(kit, step, S.GD.key(f))
+        if fit.get('building'):
+            return fit
+        fits[S.GD.key(f)] = fit
+    # (a floor the game lays as another floor's upstairs (Whiterun's loft) isn't one to start a ground floor with)
+    uppers = {fit.get('upper') for k, fit in fits.items() if fit.get('upper') and fit.get('upper') != k}
+    best, score = None, -1
+    for k, fit in fits.items():
+        p = fit['pieces']
+        s = sum(min(p[fit[x]]['n'], 40) * p[fit[x]]['share'] for x in ('wall', 'corner', 'doorway') if fit.get(x))
+        s += 20 * bool(fit.get('stair')) + 20 * bool(fit.get('upper')) + 10 * bool(fit.get('roof'))
+        if k in uppers:
+            s -= 1000
+        if s > score:
+            best, score = k, s
+    got = {'floor': best, 'item': item(S.GD.from_key(best)) if best else None}
+    _BEST[ck] = got
+    return got
+
+
+GET = {'/api/shelf/bestfloor': lambda q: best_floor(q['kit'], q.get('step') or 256),
+       '/api/shelf': lambda q: here(q['cell']) if q.get('mode', 'here') == 'here'
        else build(q.get('cell', ''), q.get('kit', ''), q.get('q', '')) if q.get('mode') == 'build'
        else everything(q.get('type') or 'STAT', q.get('q', '')),
        '/api/shelf/fit': lambda q: kit_fit(q['kit'], q.get('step') or 256, q.get('floor', ''))}

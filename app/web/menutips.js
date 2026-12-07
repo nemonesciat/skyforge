@@ -297,6 +297,7 @@ const MENU_TIPS = {
   'Decode textures in Skyforge': 'Skyforge turns every texture into a plain picture before your graphics card sees it. Slower to open a place; use it when textures draw solid black (some graphics drivers, often on Linux, refuse a mod’s large or oddly sized compressed textures).',
   'Render Window': 'Turns the 3D view off or on. Off, nothing is drawn (your graphics card rests) and the panels share the space; the place stays open, so turning it on shows it where it was.',
   'Texture report': 'Says, for each part of the selected thing, which texture it uses, where that comes from (a mod or an archive), its format and size, what Skyforge sends, and what your graphics made of it: copy it to send with a report of something drawn wrong.',
+  'Building brushes': 'Builds rooms from a kit’s pieces: the shelf opens on its Build tab with the Floor brush on. Paint floor and its walls follow; Wall, Doorway and Stairs; storeys up and down; Roof. Every piece placed as the game’s own rooms have it, one Undo a stroke.',
   'Decal brush': 'Paints the game’s decals (blood, scorch marks, glow, painted symbols, shadowmarks) onto walls, floors and the ground under the mouse, square to the surface. One Undo a stroke.',
   'Dress it': 'Dresses the selected table, shelf, counter or dresser with a whole set of things the game put on the same model in one of its own places: food and tankards, books, wares. One Undo.',
   'Dress again': 'Takes off what Dress it laid on this piece and lays another of the game’s dressings of it, in one Undo.',

@@ -36,13 +36,17 @@
   **Everything** is one kind at a time, the most placed first, with a search. Click a picture to have it in hand, or
   drag it into the view; **+3** shows the other records that share its look. Drag the shelf's top edge to make it
   taller.
-- **Building a room by hand**: the Build tab's bar has brushes, below. Every piece is turned and placed as the game's
-  own rooms built with that floor have it, and each stroke, with the walls it brings, is one Undo. It works for kits
-  whose walls stand on their floor tiles' edges (Whiterun, Riften and Windhelm houses); kits built of whole tiles
-  (Nordic tombs) or without such walls (caves) say so, and their pieces are placed by hand. Esc stops a brush.
-- **Floor**: drag in the view and squares of the floor piece (the kit's first, or one clicked in the shelf) go down
-  edge to edge; Ctrl+drag rubs them out. With **Auto walls** ticked the walls and corners follow the outline as you
-  paint or rub out: painting past a wall takes it away, the room grows through it.
+- **Building a room by hand** (**Alt+B**, Tools › Building brushes, right-click › Tools): the shelf opens on its Build
+  tab with the Floor brush on. Every piece is turned and placed as the game's own rooms built with that floor have it,
+  and each stroke, with the walls it brings, is one Undo. A see-through square or edge under the mouse shows where the
+  brush will land. It works for kits whose walls stand on their floor tiles' edges (Whiterun, Riften and Windhelm
+  houses); kits built of whole tiles (Nordic tombs) or without such walls (caves) say so, and their pieces are placed
+  by hand. Esc stops a brush.
+- **Floor**: drag in the view and squares of the floor piece go down edge to edge, side by side along the way you
+  drag; **Shift+drag** fills a rectangle; Ctrl+drag rubs them out. It starts on the floor the game builds the kit's
+  rooms with (a Whiterun house's, not Dragonsreach's stone); click another floor in the shelf to paint with it. With
+  **Auto walls** ticked the walls and corners follow the outline as you paint or rub out: painting past a wall takes
+  it away, the room grows through it.
 - **Wall**: drag along the floor's edges to draw walls, inside a room too (those stay when the outline changes);
   Ctrl+drag rubs walls out. **Doorway**: click a wall and it becomes the kit's doorway; click again for the wall.
 - **Stairs**: click a square to put the kit's stairs there (R turns them first; a see-through box shows where they go).

@@ -1214,6 +1214,18 @@ def record_new(body):
         body['set']['EDID'] = want
     for k, v in (body.get('set') or {}).items():        # (changes made with it, in the same Undo)
         e[k] = v
+    # (a model given with it: the bounds from the mesh, as an edit of the Model field does. Black Marsh, 6 Dec 2026:
+    # records made this way kept their source's bounds, a bamboo grove carried a bush's 114 high and got no far version)
+    bf = schema.BOUNDS_FROM.get(e['_type'], 'MODL')
+    v = (body.get('set') or {}).get(bf)
+    spec = next((sp for sp in schema.SHOW.get(e['_type'], []) if sp[0] == bf), None)
+    if spec and spec[2] == 'model' and isinstance(v, str) and v:
+        try:
+            data = S.model_bytes('meshes' + chr(92) + v)
+        except (FileNotFoundError, OSError):
+            data = None
+        if data:
+            e[bf] = body['set'][bf] = {'path': v, 'obnd': assets.bounds(data)}
     if body.get('set'):                                  # (checked as an edit is: a value the field can't hold refused now)
         src = S.GD.from_key(S._new_rec(frm)['_from']) if frm.startswith('+R') else S.GD.from_key(frm)
         e = _laid(e['_type'], src, e, body['set'])

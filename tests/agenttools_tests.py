@@ -859,6 +859,32 @@ def test_a_data_master_is_written_as_one():
     assert "'.esm'" in inspect.getsource(server.save) and "'.esm'" in inspect.getsource(server._check_new_name)
 
 
+def test_new_record_with_a_model_takes_its_bounds():
+    """A record made with a model (new_record's set MODL) gets its bounds from that mesh, as the Model field's edit does:
+    a bush copied as a tall tree had kept the bush's 114 high and was left out of the distant trees (Black Marsh's
+    bamboo, 6 Dec 2026). Saved and read back; a model not there yet keeps the path and the old bounds."""
+    import struct
+    import assets
+    import espwrite
+    import gamedata
+    server, g, out, call, sid = _agent_setup()
+    bush = next(g.key(f) for f, (i, r) in g.forms.items() if r.tag == 'TREE' and g.edid(f) == 'TreeReachBush01')
+    tall = r'landscape\trees\treepineforest01.nif'
+    err, got = call('new_record', **{'from': bush, 'edid': 'MyMod_TallTree', 'set': {'MODL': tall}})
+    assert not err, got
+    err, got2 = call('new_record', **{'from': bush, 'edid': 'MyMod_NotYet', 'set': {'MODL': r'MyMod\NotYet.nif'}})
+    assert not err, got2
+    want = assets.bounds(server.model_bytes('meshes' + chr(92) + tall))
+    espwrite.Writer(g, server.ED, 'TestBounds.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'TestBounds.esp')])
+    n = len(g2.plugins) - 1
+    mine = {g2.edid(f): f for f, (i, r) in g2.forms.items() if i == n}
+    ob = struct.unpack('<6h', g2.fields(mine['MyMod_TallTree'])['OBND'][:12])
+    assert list(ob) == list(want) and ob[5] > 1000, (ob, want)
+    old = struct.unpack('<6h', g2.fields(g2.from_key(bush))['OBND'][:12])
+    assert struct.unpack('<6h', g2.fields(mine['MyMod_NotYet'])['OBND'][:12]) == old
+
+
 def test_agent_retexture_reaches_effects():
     """For the Hist's grove (6 Dec 2026): a mesh's effects (Blackreach's giant mushroom keeps its cyan sparkle in an
     effect shader, a mist its cloud picture) are retextured with the rest and can be given a colour: the effect's

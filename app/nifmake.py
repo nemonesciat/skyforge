@@ -359,7 +359,7 @@ def _rigid_body(shape):
 
 # ---------- the file ----------
 
-def build(name, shapes, solids=()):
+def build(name, shapes, solids=(), root='BSFadeNode'):
     """The bytes of a static.
 
     shapes: [{'p': flat corners, 'uv': flat texture coordinates, 'i': flat triangles (anticlockwise seen from the front),
@@ -387,7 +387,9 @@ def build(name, shapes, solids=()):
         return len(blocks) - 1
 
     root_name = text(name)
-    add('BSFadeNode')
+    if root not in ('BSFadeNode', 'BSLeafAnimNode'):
+        raise MakeError("a model's root is BSFadeNode (a static) or BSLeafAnimNode (a tree record's mesh)")
+    add(root)                       # (a TREE record's mesh needs BSLeafAnimNode: the game's tree code crashes on a static's)
     extras, collision = [], -1
     if solids:
         extras.append(add('BSXFlags', struct.pack('<iI', text('BSX'), BSX_COLLISION)))
@@ -432,11 +434,11 @@ def build(name, shapes, solids=()):
     return head + b''.join(d for _k, d in blocks) + struct.pack('<Ii', 1, 0)        # (one root: block 0)
 
 
-def save(path, name, shapes, solids=()):
+def save(path, name, shapes, solids=(), root='BSFadeNode'):
     """Builds, checks and writes the file; returns what check found ([] = all well). Nothing is written if the build
     fails or the check finds anything."""
     import os
-    data = build(name, shapes, solids)
+    data = build(name, shapes, solids, root)
     wrong = check(data, shapes, solids)
     if not wrong:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)

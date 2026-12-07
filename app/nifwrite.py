@@ -366,6 +366,7 @@ LAYOUTS = {
     'BSMultiBoundAABB': (lambda r, s: {'box': list(r.take('6f'))}, lambda w, f: w.put('6f', *f['box'])),
     'BSDistantObjectLargeRefExtraData': (largeref_r, largeref_w),
     'NiNode': (node_r, node_w), 'BSFadeNode': (node_r, node_w), 'BSFaceGenNiNode': (node_r, node_w),
+    'BSLeafAnimNode': (node_r, node_w),     # (a tree's or bush's root: a plain node's layout; the game's trees need it)
     'BSTriShape': (lambda r, s: shape_r(r, s, False), lambda w, f: shape_w(w, f, False)),
     'BSDynamicTriShape': (lambda r, s: shape_r(r, s, True), lambda w, f: shape_w(w, f, True)),
     'NiSkinInstance': (lambda r, s: skin_r(r, s, False), lambda w, f: skin_w(w, f, False)),
@@ -386,7 +387,7 @@ REFS = {'NiNode': (('extra', 'controller', 'collision'), ('children', 'effects')
         'BSLightingShaderProperty': (('controller', 'texset'), ('extra',)),
         'BSShaderTextureSet': ((), ()), 'NiAlphaProperty': (('controller',), ('extra',))}
 REFS['NiNode'] = (('controller', 'collision'), ('extra', 'children', 'effects'))
-for _t in ('BSFadeNode', 'BSFaceGenNiNode'):
+for _t in ('BSFadeNode', 'BSFaceGenNiNode', 'BSLeafAnimNode'):
     REFS[_t] = REFS['NiNode']
 REFS['BSDynamicTriShape'] = REFS['BSSubIndexTriShape'] = REFS['BSTriShape']
 REFS['BSMultiBoundNode'] = (('controller', 'collision', 'multibound'), ('extra', 'children', 'effects'))

@@ -80,3 +80,47 @@ def test_view_refresh_forgets_meshes():
     assert server._meshes
     got = server.view_refresh()
     assert got['meshes'] >= 1 and not server._meshes
+
+
+def test_normal_maps_and_cell_lighting():
+    """The owner, 7 Dec 2026: dungeon walls' cracks and edges 'look painted on'. Each mesh shape comes with its normal
+    map (the texture set's second slot), sent at 512 across; the page draws it lit per pixel. An interior's lighting
+    is its own with its lighting template's parts laid in where the inherit bits say (Nightcaller Temple takes its
+    ambient from one), as the game lights it."""
+    import os
+    import struct
+    import cellprops
+    import dds
+    server, g = _server()
+    p = r'meshes\Dungeons\Nordic\Temple\BgHalls\NorTmpHallBgColumn03.nif'
+    server._meshes.pop(p, None)
+    shapes = server.mesh(p, g)['shapes']
+    nm = [s['nm'] for s in shapes if s.get('nm')]
+    assert nm and all(n.lower().endswith('_n.dds') and n.lower().startswith('textures\\') for n in nm), nm
+    small = server.texture_file(nm[0], g, False, 512)
+    assert dds.info(small) and max(struct.unpack_from('<II', small, 12)) <= 512
+    full = server.texture_file(nm[0], g)
+    assert max(struct.unpack_from('<II', full, 12)) >= max(struct.unpack_from('<II', small, 12))
+    # (effects and water carry none)
+    assert all(not s.get('nm') for s in shapes if s['alpha'] in ('fx', 'water'))
+    # (an interior with a lighting template: the inherited parts are the template's, the rest its own)
+    key = g.key(_fid(g, 'CELL', 'NightcallerTemple01'))
+    d = server.cell_props(key)
+    own, look = d['props']['light'], d['look']
+    tpl = cellprops.template_light(g, d['props']['template'])
+    assert d['props']['template'] and tpl and look['from_template']
+    for name, bit in cellprops._BIT.items():
+        if name in look and name in tpl and own.get('inherit', 0) & bit:
+            assert look[name] == tpl[name], name
+        elif name in own and not own.get('inherit', 0) & bit:
+            assert look[name] == own[name], name
+    assert all(look[k].startswith('#') for k in ('amb_zp', 'amb_zn', 'directional'))
+    # (outside: no interior lighting)
+    tam = g.key(_fid(g, 'WRLD', 'Tamriel'))
+    assert cellprops.look(g, {'interior': False, 'light': None, 'template': None}) is None and tam
+    # (the page: lit materials with the normal map, the cell's look on the lights, the flat light kept as the toggle)
+    web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'web')
+    world = open(os.path.join(web, 'world.js'), encoding='utf-8').read()
+    assert 'm.normalMap = t' in world and 'MeshPhongMaterial' in world and 's.nm)' in world and '&max=' in world
+    assert 'W.cellLook' in world and 'W.gameLight' in world
+    assert 'd.look' in open(os.path.join(web, 'cellprops.js'), encoding='utf-8').read()

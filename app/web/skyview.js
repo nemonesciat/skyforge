@@ -102,7 +102,7 @@ function skyApply(){
     else { W.hemi.color.set(0xffffff); W.sun.color.set(0xffffff); }
   }
   SKYV.tinted = tinted;
-  if (!w) W.sun.position.set(0.4, -0.6, 1);
+  if (!w) { if (W.cellLook && W.gameLight && !W.outdoors) W.sun.position.copy(W.cellLook.dir); else W.sun.position.set(0.4, -0.6, 1); }
   if (SKYV.dome) SKYV.dome.visible = false;
   if (w){
     const t = SKYV.data.times, h = SKYV.hour, C = w.colours;

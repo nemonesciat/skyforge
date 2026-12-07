@@ -275,8 +275,62 @@ def current(gd, ed, key):
     return decode(fields, to_key)
 
 
+# which inherit bit gives each lighting part (the directional ambient colours, specular and fresnel go with ambient)
+_BIT = {'ambient': 0x1, 'amb_xp': 0x1, 'amb_xn': 0x1, 'amb_yp': 0x1, 'amb_yn': 0x1, 'amb_zp': 0x1, 'amb_zn': 0x1,
+        'specular': 0x1, 'fresnel': 0x1, 'directional': 0x2, 'fog_near_colour': 0x4, 'fog_far_colour': 0x4,
+        'fog_near': 0x8, 'fog_far': 0x10, 'turn_xy': 0x20, 'turn_z': 0x20, 'fade': 0x40, 'clip': 0x80,
+        'fog_power': 0x100, 'fog_max': 0x200, 'fade_begin': 0x400, 'fade_end': 0x400}
+
+
+def template_light(gd, key):
+    """A lighting template's (LGTM) parts by the XCLL names: its DATA has the XCLL's layout up to the inherit word
+    (92 of the game's 97 templates have all 92 bytes, the rest 64 or 72); its directional ambient colours are in
+    DALC (6 colours, specular, fresnel; their place in DATA is zeros in some, ThalmorInterior). None if unreadable."""
+    try:
+        f = gd.fields(gd.from_key(key))
+    except (KeyError, ValueError, AttributeError, TypeError):
+        return None
+    x = f.get('DATA')
+    if not x:
+        return None
+    L = {}
+    for name, o, kind in LIGHT:
+        if name == 'inherit' or o + 4 > len(x):
+            continue
+        L[name] = _colour(x, o) if kind == 'c' else _f32(x, o) if kind == 'f' else struct.unpack_from('<i', x, o)[0]
+    dalc = f.get('DALC') or b''
+    for k, name in enumerate(('amb_xp', 'amb_xn', 'amb_yp', 'amb_yn', 'amb_zp', 'amb_zn', 'specular')):
+        if 4 * k + 4 <= len(dalc):
+            L[name] = _colour(dalc, 4 * k)
+    if len(dalc) >= 32:
+        L['fresnel'] = _f32(dalc, 28)
+    return L
+
+
+def look(gd, p):
+    """The lighting an interior is drawn with in the game: its own XCLL, and from its lighting template (LTMP) every
+    part the inherit bits say comes from there, or all of it when the cell has no XCLL (591 of the game's interiors
+    take some of it from a template, most their ambient and directional colours). None outside or with neither."""
+    if not p.get('interior'):
+        return None
+    own = p.get('light')
+    tpl = template_light(gd, p['template']) if p.get('template') and not str(p['template']).startswith('+R') else None
+    if not own and not tpl:
+        return None
+    L = dict(own or {})
+    inherit = L.get('inherit', 0) if own else 0xFFFFFFFF
+    if tpl:
+        for name, v in tpl.items():
+            if inherit & _BIT.get(name, 0) or name not in L:
+                L[name] = v
+    L.pop('inherit', None)
+    L['from_template'] = bool(tpl) and bool(inherit & 0x7FF)
+    return L
+
+
 def view(gd, ed, key, name_of):
-    """What the Cell properties card shows: {id, edid, name, interior, props, names: {key: label}, types, inherit}."""
+    """What the Cell properties card shows: {id, edid, name, interior, props, names: {key: label}, types, inherit,
+    look (the lighting the game draws it with, its template's parts laid in: look())}."""
     if '|' in key:
         raise ValueError('A cell of a worldspace of your own has no properties of its own yet.')
     p = current(gd, ed, key)
@@ -290,7 +344,8 @@ def view(gd, ed, key, name_of):
     ks = [p[n] for n in FORMS.values() if p.get(n)] + [k for k in p['regions'] if k]
     return {'id': key, 'edid': edid, 'name': name, 'interior': p['interior'], 'own': key.startswith('+C'),
             'props': p, 'names': {k: name_of(k) for k in ks}, 'types': FORM_TYPES,
-            'inherit': [[bit, lab] for bit, lab in INHERIT], 'changed': sorted(stored(ed, key))}
+            'inherit': [[bit, lab] for bit, lab in INHERIT], 'changed': sorted(stored(ed, key)),
+            'look': look(gd, p)}
 
 
 def set_props(gd, ed, body, edid_ok):

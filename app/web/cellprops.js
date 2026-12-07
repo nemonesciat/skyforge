@@ -189,22 +189,40 @@ function cpWire(b){
     'light.fog_power': 1, 'light.fog_max': 1, 'light.fade_begin': 0, 'light.fade_end': 0, 'light.inherit': 0}, 'Lighting').catch(() => {});
 }
 
-// the open interior's lighting in the Render Window (with the game's lights on): ambient and directional colours
-// tint the view's two lights, the fog near colour and distances fog it. Its own values (a template's aren't read).
-const CP_WHITE = 0xffffff;
+// the open interior's lighting in the Render Window (with the game's lights on), as the game lights it: its directional
+// ambient colours (above, below and the four sides) as the light everywhere, its directional light's colour, fade and
+// turn, and its near fog; every part its lighting template gives taken from there (the server's look: cellprops.py).
+// world.js assignLights lays W.cellLook on the view's lights; off (View › The game's lights) the flat editor light.
+// (CP_AMB, CP_SUN: how much brighter than its bare numbers, standing in for the game's eye adapting to a dark room:
+// a cave's ambient is about a fifth of white and the game shows it brighter than that)
+const CP_AMB = 1.9, CP_SUN = 1.1;
+function cpCellLook(L){
+  const C = hex => new THREE.Color(hex || '#000000');
+  const sides = ['amb_xp', 'amb_xn', 'amb_yp', 'amb_yn'].map(k => C(L[k]));
+  const dal = sides.concat([C(L.amb_zp), C(L.amb_zn)]);
+  const has = dal.some(c => c.r + c.g + c.b > 0.02);
+  const side = new THREE.Color(0, 0, 0);
+  for (const c of sides) side.add(c.clone().multiplyScalar(0.25));
+  // (no directional ambient colours of its own: the plain ambient colour all round)
+  const sky = has ? C(L.amb_zp).lerp(side, 0.5) : C(L.ambient), ground = has ? C(L.amb_zn).lerp(side, 0.5) : C(L.ambient);
+  const a = (L.turn_xy || 0) * Math.PI / 180, e = (L.turn_z || 0) * Math.PI / 180;
+  const dir = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.cos(a) * Math.cos(e), Math.sin(e));
+  if (dir.lengthSq() < 1e-6) dir.set(0.4, -0.6, 1);
+  return {sky, ground, amb: CP_AMB, sun: C(L.directional), sunI: CP_SUN * Math.max(0, Math.min(3, L.fade === undefined ? 1 : L.fade)),
+          dir: dir.normalize(), template: !!L.from_template};
+}
 async function cpLook(){
   if (!W.hemi || !W.sun) return;
   let L = null;
-  if (S.openCell && W.gameLight && !W.outdoors){
+  if (S.openCell && !W.outdoors){
     const d = CP.d && CP.key === S.openCell ? CP.d : await get('/api/cell/props?id=' + encodeURIComponent(S.openCell)).catch(() => null);
-    if (d && d.interior && d.props.light) L = d.props.light;
+    if (d && d.interior) L = d.look || (d.props && d.props.light) || null;
   }
-  const tint = hex => { const c = new THREE.Color(hex), m = Math.max(c.r, c.g, c.b, 0.001); return new THREE.Color(1, 1, 1).lerp(new THREE.Color(c.r / m, c.g / m, c.b / m), 0.6); };
-  W.hemi.color.set(L ? tint(L.ambient) : CP_WHITE);
-  W.sun.color.set(L ? tint(L.directional) : CP_WHITE);
-  if (W.outdoors) return;                                 // (outside.js keeps its own sky fog)
-  W.scene.fog = L && L.fog_far > Math.max(500, L.fog_near || 0) ? new THREE.Fog(new THREE.Color(L.fog_near_colour), Math.max(0, L.fog_near), L.fog_far) : null;
-  W.cpLit = !!L;
+  W.cellLook = L ? cpCellLook(L) : null;
+  if (!W.outdoors)                                        // (outside.js keeps its own sky fog)
+    W.scene.fog = L && W.gameLight && L.fog_far > Math.max(500, L.fog_near || 0) ? new THREE.Fog(new THREE.Color(L.fog_near_colour), Math.max(0, L.fog_near), L.fog_far) : null;
+  W.cpLit = !!(L && W.gameLight);
+  if (typeof assignLights === 'function') assignLights();
 }
 
 {

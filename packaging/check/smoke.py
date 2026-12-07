@@ -39,6 +39,19 @@ def quit(port, p, tag, discard=False):
     return time.time() - t
 
 
+def free_port(base):
+    # (another Skyforge or a development server may hold the usual one)
+    import socket
+    for port in range(base, base + 400, 10):
+        with socket.socket() as so:
+            try:
+                so.bind(('127.0.0.1', port))
+                return port
+            except OSError:
+                pass
+    return base
+
+
 def page_errors(tag):
     txt = open(os.path.join(home, 'out-%s.txt' % tag), encoding='utf-8', errors='replace').read()
     return [ln for ln in txt.splitlines() if ln.startswith('[page]')] + \
@@ -47,7 +60,7 @@ def page_errors(tag):
 
 for n in range(rounds):
     tag = 'r%d' % n
-    port = 8800 + n
+    port = free_port(8800 + n)
     p = start(port, tag)
     b = cdp.Browser('http://127.0.0.1:%d/' % port, w=1600, h=900, port=9340 + n)
     try:
@@ -124,9 +137,18 @@ for n in range(rounds):
     finally:
         b.close()
     if n == 1:
-        # (a second Skyforge on the same folder: takes its own port; its quitting leaves the first one's running file)
-        p2 = start(port + 50, tag + 'b')
-        q2 = quit(port + 50, p2, tag + 'b')
+        # (a second Skyforge on the same folder is refused (one Skyforge a home): it ends by itself, exit 3, and leaves
+        # the first one's running file alone)
+        log = open(os.path.join(home, 'out-%sb.txt' % tag), 'w')
+        p2 = subprocess.Popen([py, os.path.join(root, 'app', 'server.py'), '--no-browser', '--port', str(free_port(port + 50))],
+                              env=dict(os.environ, SKYFORGE_HOME=home), cwd=root, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            code = p2.wait(timeout=30)
+            if code != 3:
+                problems.append('%sb: a second Skyforge on the same folder ended with %s, not 3 (refused)' % (tag, code))
+        except subprocess.TimeoutExpired:
+            p2.kill()
+            problems.append('%sb: a second Skyforge on the same folder kept running' % tag)
         rf = json.load(open(os.path.join(home, 'skyforge_running.json')))
         if rf.get('pid') != p.pid:
             problems.append('second instance took the running file: %s' % rf)

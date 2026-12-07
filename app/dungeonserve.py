@@ -241,7 +241,7 @@ def dungeon_make(body):
         if c0.get('exterior'):
             raise ValueError('A dungeon is made into an interior, not the world outside.')
         key = into
-        emptied = [{'key': t['key'], 'removed': True} for t in c0['things'] if not t.get('removed')]
+        emptied = [{'key': t['key'], 'removed': True} for t in c0['things'] if not _gone(t)]
         changes = {}
         name = c0.get('name') or name
     else:
@@ -434,7 +434,7 @@ def _cell_shell(cell, shapes=None):
     import house as _house
     sh, placed, at = dunshell.Shell(), [], []
     for t in c['things']:
-        if t.get('removed') or t.get('disabled'):
+        if _gone(t) or t.get('disabled'):
             continue
         if t['type'] == 'DOOR' or t.get('bkey') == _house.COC_BASE:
             at.append(t['p'][:3])
@@ -455,12 +455,37 @@ def _cell_shell(cell, shapes=None):
     return sh, placed, starts, c
 
 
-PUT_BACK_NEAR = 640.0
+PUT_BACK_NEAR = 48.0
+
+
+def _gone(t):
+    """A thing of a cell listing taken out (S.cell lists a removed thing with state 'removed', no flag of its own:
+    rebuilt into its cell, a xanmeer's old pieces were walked as floor and dressed until this)."""
+    return t.get('removed') or t.get('state') == 'removed'
+
+
+def _covers(it, at, pad=PUT_BACK_NEAR):
+    """Does a thing (base, p, s) stand where a look went out: the point inside its bounds (OBND, turned with it),
+    pad round? A left-out piece goes back only where it would close the hole, not because it stood near one (a
+    Nordic dragon statue and snowy rubble came back near holes they had nothing to do with)."""
+    import math
+    import furnishserve
+    ob = furnishserve._obnd(it['base'])
+    if not ob:
+        return False
+    p, sc = it['p'], float(it.get('s') or 1.0)
+    dx, dy, dz = at[0] - p[0], at[1] - p[1], at[2] - p[2]
+    rz = p[5] if len(p) > 5 else 0.0
+    lx = (dx * math.cos(rz) - dy * math.sin(rz)) / sc
+    ly = (dx * math.sin(rz) + dy * math.cos(rz)) / sc
+    lz = dz / sc
+    q = pad / sc
+    return ob[0] - q <= lx <= ob[3] + q and ob[1] - q <= ly <= ob[4] + q and ob[2] - q <= lz <= ob[5] + q
 
 
 def _put_back(cell, left_out, rounds=3):
     """A dungeon of one's own style with the game's architecture its style left out (Nordic rubble, a root tangle
-    that walled a cave): where the place now shows the void, what was left out near it goes back. Round by round
+    that walled a cave): where the place now shows the void, what was left out standing there goes back. Round by round
     until no hole has anything left out near it. (how many put back, holes still found)."""
     import math
     left = [it for it in left_out if S._base_fid(it['base']) in S.GD.forms]
@@ -475,7 +500,8 @@ def _put_back(cell, left_out, rounds=3):
         holes, _w = dunshell.holes(sh, starts, back_faces=False)
         if not holes or not left:
             break
-        back = [it for it in left if any(math.dist(it['p'][:3], h['at']) < PUT_BACK_NEAR for h in holes)]
+        back = [it for it in left if any(math.dist(it['p'][:3], h['at']) < 4000 and _covers(it, h['at'])
+                                         for h in holes)]
         if not back:
             break
         S.ED.apply('Put back', {S.ED.new_key(): {'base': it['base'], 'cell': cell, 'p': [float(v) for v in it['p']],
@@ -514,7 +540,7 @@ def dungeon_restyle(body):
         sw, drop = R.get('swap') or {}, R.get('drop') or set()
         for t in c['things']:
             b = t.get('bkey')
-            if t.get('removed') or not b:
+            if _gone(t) or not b:
                 continue
             if b in drop:
                 changes[t['key']] = {'key': t['key'], 'removed': True}
@@ -527,7 +553,7 @@ def dungeon_restyle(body):
         import furnishserve
         gone = [t for t in c['things'] if changes.get(t['key'], {}).get('removed')]
         for t in c['things']:
-            if t['key'] in changes or t.get('removed') or t['type'] not in LOOSE:
+            if t['key'] in changes or _gone(t) or t['type'] not in LOOSE:
                 continue
             for g in gone:
                 ob = furnishserve._obnd(g['bkey'])

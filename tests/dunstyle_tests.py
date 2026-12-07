@@ -293,3 +293,25 @@ def test_swap_keeps_what_it_left_out():
     out = dunstyle.swap(got, R)
     assert [i['base'] for i in out['items']] == ['O:1', 'G:rock']
     assert [i['base'] for i in out['left_out']] == ['G:rubble', 'G:roots']
+
+
+def test_put_back_only_what_stands_in_the_hole():
+    """A dungeon made again in its own cell: what was taken out (a cell listing's state 'removed') is gone to the walk;
+    a left-out piece goes back only where its bounds hold the point a look went out, turned and scaled with it."""
+    import math
+    import dungeonserve
+    import furnishserve
+    assert dungeonserve._gone({'state': 'removed'}) and dungeonserve._gone({'removed': True})
+    assert not dungeonserve._gone({'state': 'moved'}) and not dungeonserve._gone({'state': ''})
+    was = furnishserve._obnd
+    furnishserve._obnd = lambda b: (-100, -20, 0, 100, 20, 300)       # (a wall 200 long, 40 thick, 300 high)
+    try:
+        wall = {'base': 'W', 'p': [1000, 0, 0, 0, 0, 0], 's': 1.0}
+        assert dungeonserve._covers(wall, (1050, 10, 150))
+        assert not dungeonserve._covers(wall, (1050, 400, 150))          # (beside it, not in it)
+        turned = dict(wall, p=[1000, 0, 0, 0, 0, math.pi / 2])             # (turned a quarter: along y now)
+        assert dungeonserve._covers(turned, (1010, 90, 150)) and not dungeonserve._covers(turned, (1090, 10, 150))
+        big = dict(wall, s=2.0)
+        assert dungeonserve._covers(big, (1190, 0, 550)) and not dungeonserve._covers(wall, (1190, 0, 550))
+    finally:
+        furnishserve._obnd = was

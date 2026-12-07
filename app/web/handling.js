@@ -391,6 +391,28 @@ function surfaceBelow(b, except){
   if (n.z < 0) n.negate();
   return {z: hit.point.z, n};
 }
+// The slope under the whole of world box b, not one face under its middle (a tester, 6 Dec 2026: a long log dropped
+// with Lean with the ground stayed level, one end in the hill: the face under its middle was nearly flat). Rays at 3 x 3
+// points across its footprint (0.45 of each half-width out), a plane fitted through what they hit; its normal, or the
+// middle face's when fewer than 3 hit or the points don't spread.
+function slopeUnder(b, except, s0){
+  const c = b.getCenter(new T.Vector3()), hx = (b.max.x - b.min.x) * 0.45, hy = (b.max.y - b.min.y) * 0.45;
+  const targets = visibleGroups(except).concat(W.lands ? [...W.lands] : []), pts = [];
+  for (const fx of [-1, 0, 1]) for (const fy of [-1, 0, 1]){
+    const r = new T.Raycaster(new T.Vector3(c.x + fx * hx, c.y + fy * hy, b.max.z + 2), new T.Vector3(0, 0, -1), 0, 20000);
+    const hit = r.intersectObjects(targets, true)[0];
+    if (hit) pts.push(hit.point);
+  }
+  if (pts.length < 3 || (hx < 8 && hy < 8)) return s0 ? s0.n : UP.clone();
+  // (least squares z = a x + b y + c, about the points' middle)
+  const m = pts.reduce((a, p) => a.add(p), new T.Vector3()).divideScalar(pts.length);
+  let xx = 0, xy = 0, yy = 0, xz = 0, yz = 0;
+  for (const p of pts){ const dx = p.x - m.x, dy = p.y - m.y, dz = p.z - m.z; xx += dx * dx; xy += dx * dy; yy += dy * dy; xz += dx * dz; yz += dy * dz; }
+  const det = xx * yy - xy * xy;
+  if (Math.abs(det) < 1e-6) return s0 ? s0.n : UP.clone();
+  const ga = (xz * yy - yz * xy) / det, gb = (yz * xx - xz * xy) / det;
+  return new T.Vector3(-ga, -gb, 1).normalize();
+}
 // node's world turn made to stand on a face with normal n (its own heading kept), within LEAN_MAX
 function leanTo(node, n){
   const to = n.angleTo(UP) > LEAN_MAX * Math.PI / 180 ? UP : n;
@@ -439,7 +461,7 @@ function landEach(nodes, lean, except){
     x.b0 = x.b.clone();
     if (on){ raiseWorld(x.n, on.dz); x.dz = on.dz; x.done = true; continue; }
     const s0 = surfaceBelow(x.b, except);
-    if (lean && s0) leanTo(x.n, s0.n);
+    if (lean && s0) leanTo(x.n, slopeUnder(x.b, except, s0));
     const b = box(x.n), s = b && surfaceBelow(b, except);
     x.dz = s ? s.z - b.min.z : 0;
     if (s) raiseWorld(x.n, x.dz);
@@ -480,7 +502,7 @@ function landEach(nodes, lean, except){
       g.rotation.set(0, 0, -W.place.yaw);
       g.updateMatrixWorld(true);
       const b = new T.Box3().setFromObject(g); if (b.isEmpty()) return;
-      const s = surfaceBelow(b, []); if (s) leanTo(g, s.n);
+      const s = surfaceBelow(b, []); if (s) leanTo(g, slopeUnder(b, [], s));
     }
   };
   const _at = placeAt;

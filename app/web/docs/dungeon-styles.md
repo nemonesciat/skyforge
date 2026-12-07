@@ -75,7 +75,9 @@ under `dungeon-styles\`. Its file name is its id.
   **where**: `wall` (backed onto one, facing into the room), `corner`, `open` (clear all round), `floor` (anywhere
   dry), `ceiling` (hung from what's overhead, `hang` lower), `water` (standing in the dungeon's water). **every**: one
   per so many square units of such floor (160000, about one a 4 x 4 m room, if left out). **apart**: none of the
-  rule's own nearer. **most**: at most so many in the whole place. **with**: things that come along with each, in its
+  rule's own nearer. **back**: against a wall or in a corner, how far the thing's origin stands from the wall,
+  measured (16 if left out; 0 for a panel or plaque whose back is its origin, so it sits flat on the wall). **most**:
+  at most so many in the whole place. **with**: things that come along with each, in its
   own frame (a light over a glowing mushroom). Anything placeable goes: statics, lights, critter spawners, leveled
   actors.
 
@@ -93,7 +95,9 @@ The result says how many went back (`put_back`) and how many looks still went ou
 To make a dungeon again in the same cell (its name, its marker outside and the door that leads to it kept), New
 dungeon takes `into`: the interior's key. Everything in it is taken out first; link its door to the one outside
 again. `POST /api/dungeon/restyle {cell, style}` lays a style's contents and dress over a dungeon made before you
-wrote them.
+wrote them. `POST /api/dungeon/against_walls {cell, bases: [editor IDs], back: 0}` sets things already placed right
+against the wall behind them (their front is +y): a tablet or banner that stands off the wall moves straight back
+until it touches (`apply: false` only says where each would go).
 - **kinds**: only sections of these kinds (entrance, boss, treasure, burial, trap, flooded, shaft, passage, dead end,
   chamber). Leave it out for all.
 - **skip**: section ids never to use (a layout's rooms name theirs).

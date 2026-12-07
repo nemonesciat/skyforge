@@ -373,10 +373,46 @@ async function searchAll(){
   if (!q){ $('obj-list').innerHTML = '<div class="empty-note">Choose a kind of record, or type above to search every kind</div>'; return; }
   const d = await get('/api/find?limit=300&q=' + encodeURIComponent(q) + '&from=' + encodeURIComponent(objFrom()));
   if (S.kind || ($('obj-filter').value.trim() || (objFrom() ? '*' : '')) !== q) return;         // (a kind was chosen, or more was typed, meanwhile)
-  $('obj-list').innerHTML = d.length ? '<table><colgroup><col style="width:42%"><col><col style="width:86px"></colgroup><tr><th>Editor ID</th><th>Name</th><th>Kind</th></tr>' + d.map(r =>
-    `<tr class="row" draggable="true" data-key="${esc(r.key)}" data-type="${esc(r.type)}"><td title="${esc(r.edid)}">${esc(r.edid)}</td><td title="${esc(r.name)}">${esc(r.name)}</td><td title="${esc(r.type)} · ${esc(r.key)}">${esc(otLabel(r.type).name)}</td></tr>`).join('') + '</table>' +
-    (d.length >= 300 ? '<div class="empty-note">The first 300: type more to narrow it</div>' : '')
-    : '<div class="empty-note">' + (objFrom() ? 'Nothing made by ' + esc({mods: 'mods', game: 'the game'}[objFrom()] || objFrom()) + (q === '*' ? '' : ' matches "' + esc(q) + '"') : 'No editor ID matches "' + esc(q) + '"') + '</div>';
+  S.saData = d; S.saQ = q;
+  saDraw();
+}
+// a search over every kind: Editor ID, Name, Kind, sorted by a header's click and resized by its right edge, as a kind's
+// list is (a tester, 7 Dec 2026: "if I search for an item ... resize column and sort column features don't work")
+function saDraw(){
+  const d = S.saData, q = S.saQ; if (!d) return;
+  if (!d.length){
+    $('obj-list').innerHTML = '<div class="empty-note">' + (objFrom() ? 'Nothing made by ' + esc({mods: 'mods', game: 'the game'}[objFrom()] || objFrom()) + (q === '*' ? '' : ' matches "' + esc(q) + '"') : 'No editor ID matches "' + esc(q) + '"') + '</div>';
+    return;
+  }
+  const srt = S.saSort || {col: 'edid', desc: false}, k = srt.col, dir = srt.desc ? -1 : 1;
+  const val = r => k === 'type' ? otLabel(r.type).name.toLowerCase() : (r[k] || '').toLowerCase();
+  const rows = d.slice();
+  if (k !== 'edid' || srt.desc) rows.sort((a, b) => (val(a) < val(b) ? -dir : val(a) > val(b) ? dir : 0));
+  const cols = [['edid', 'Editor ID', 'The record’s editor ID'], ['name', 'Name', 'Its name in the game'], ['type', 'Kind', 'What kind of record it is']];
+  const OKW = JSON.parse(localStorage.getItem('skyforge-okcols-w') || '{}'), wk = c => c === 'type' ? 'kind' : c;
+  const width = c => OKW[wk(c)] ? OKW[wk(c)] + 'px' : c === 'edid' ? '42%' : c === 'type' ? '86px' : '';
+  const minW = cols.reduce((a, [c]) => a + (OKW[wk(c)] || (c === 'edid' ? 130 : c === 'name' ? 110 : 86)), 0);
+  $('obj-list').innerHTML = `<table class="ok-t" style="min-width:${minW}px"><colgroup>` + cols.map(([c]) => `<col${width(c) ? ` style="width:${width(c)}"` : ''}>`).join('') + '</colgroup><tr>' +
+    cols.map(([c, l, t]) => `<th data-sa="${c}" class="${k === c ? 'on' : ''}" title="${esc(t)}: click to sort, drag its right edge to resize">${l}${k === c ? (srt.desc ? ' ↓' : ' ↑') : ''}<span class="col-grip" title="Drag to resize; double-click for the usual width"></span></th>`).join('') + '</tr>' +
+    rows.map(r => `<tr class="row" draggable="true" data-key="${esc(r.key)}" data-type="${esc(r.type)}" data-name="${esc(r.name || '')}"><td title="${esc(r.edid)}">${esc(r.edid)}</td><td title="${esc(r.name)}">${esc(r.name)}</td><td title="${esc(r.type)} · ${esc(r.key)}">${esc(otLabel(r.type).name)}</td></tr>`).join('') + '</table>' +
+    (d.length >= 300 ? '<div class="empty-note">The first 300: type more to narrow it</div>' : '');
+  const colEls = [...$('obj-list').querySelectorAll('col')];
+  $('obj-list').querySelectorAll('th[data-sa]').forEach((th, n) => {
+    const grip = th.querySelector('.col-grip'), c = wk(th.dataset.sa);
+    grip.onclick = e => e.stopPropagation();
+    grip.ondblclick = e => { e.stopPropagation(); delete OKW[c]; localStorage.setItem('skyforge-okcols-w', JSON.stringify(OKW)); saDraw(); };
+    grip.onpointerdown = e => {
+      e.preventDefault(); e.stopPropagation();
+      const x0 = e.clientX, w0 = th.getBoundingClientRect().width, tbl = th.closest('table'), t0 = tbl.getBoundingClientRect().width;
+      const move = ev => {
+        const w = Math.max(30, Math.round(w0 + ev.clientX - x0));
+        colEls[n].style.width = w + 'px'; tbl.style.minWidth = Math.max(0, t0 + w - w0) + 'px'; OKW[c] = w;
+      };
+      const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); localStorage.setItem('skyforge-okcols-w', JSON.stringify(OKW)); };
+      addEventListener('pointermove', move); addEventListener('pointerup', up);
+    };
+    th.onclick = () => { const col = th.dataset.sa; S.saSort = {col, desc: srt.col === col ? !srt.desc : false}; saDraw(); };
+  });
   for (const tr of $('obj-list').querySelectorAll('tr.row')){
     tr.onclick = () => { mark($('obj-list'), tr); showRecord(tr.dataset.key); };
     tr.ondblclick = () => startPlace(tr.dataset.key);

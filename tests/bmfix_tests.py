@@ -228,6 +228,50 @@ def test_mod_files_not_held_open():
     assert os.path.getsize(dm) > 0
 
 
+def test_mod_archives_not_held_open():
+    """A mod's archives (BSA) aren't kept open either (7 Dec 2026): only their lists of files are kept, each read opens
+    the file for that read alone, so a tool can rebuild an archive while Skyforge runs; a read after it was replaced
+    reads the new list and the new contents, a file it no longer holds reads as missing. The game's own archives stay
+    mapped (a name in the ini's list, Update.bsa, or a game plugin's)."""
+    import bsa
+    import bsawrite
+    import home
+    data = gamedata.find_data_dir()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    dm = _made(os.path.join(out, 'BM_Data.esm'), ['Skyrim.esm'], [_stat(0x01000800, 'BMDRock01')])
+    arch = os.path.join(out, 'BM_Data.bsa')
+    bsawrite.write(arch, {'meshes\\bm\\rock.nif': b'rock one', 'textures\\bm\\rock.dds': b'R' * 5000})
+    bsawrite.write(os.path.join(out, 'Update.bsa'), {'meshes\\bm\\game.nif': b'the game'})
+    g = gamedata.GameData(data, ['Skyrim.esm', dm])
+    g.data_dir, g._archives = out, None     # (archives looked for in the test folder: game's own and a mod's side by side)
+    try:
+        got = {os.path.basename(a.path).lower(): a for a in g.archives()}
+        assert sorted(got) == ['bm_data.bsa', 'update.bsa'], sorted(got)
+        mod, game = got['bm_data.bsa'], got['update.bsa']
+        assert mod.let_go and not game.let_go
+        assert g.find_file('meshes\\bm\\rock.nif').lower() == 'bm_data.bsa'
+        assert g.read_file('meshes\\bm\\rock.nif') == b'rock one' and mod.read('textures\\bm\\rock.dds') == b'R' * 5000
+        # (rebuilt as a tool does: a new archive put in its place, with a file changed, one gone, one added)
+        bsawrite.write(arch + '.new', {'meshes\\bm\\rock.nif': b'rock two, rebuilt', 'meshes\\bm\\new.nif': b'new'})
+        home.replace(arch + '.new', arch)
+        assert mod.changed_on_disk() and not game.changed_on_disk()
+        assert mod.read('meshes\\bm\\rock.nif') == b'rock two, rebuilt' and not mod.changed_on_disk()
+        assert 'meshes\\bm\\new.nif' in mod and 'textures\\bm\\rock.dds' not in mod
+        try:
+            mod.read('textures\\bm\\rock.dds')
+            assert False, 'a file the archive no longer holds still read'
+        except KeyError:
+            pass
+        os.remove(arch)                         # (and it can be taken away too)
+        assert not os.path.exists(arch)
+        assert bsa.Archive(os.path.join(out, 'Update.bsa')).read('meshes\\bm\\game.nif') == b'the game'
+    finally:
+        for a in g._archives or ():
+            a.close()
+        for p in g.plugins:
+            p.close()
+
+
 def test_far_land_for_own_worlds():
     """The Render Window's far land (farland.py, GET /api/farland): a height map world's whole ground, 4 heights a cell
     side, its painted textures' colours, water flat where the ground lies under it, a hand edit laid over; made in the

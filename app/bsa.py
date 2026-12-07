@@ -7,7 +7,9 @@ total length of folder names, total length of file names, file-type flags. Then 
 padding); then, per folder, its name (length byte, text, NUL) and a 16-byte record per file
 (name hash, size, offset into the archive); then every file name, NUL-terminated, in the same order."""
 import mmap
+import os
 import struct
+import threading
 import zlib
 
 import lz4frame
@@ -26,13 +28,34 @@ def norm(path):
 
 
 class Archive:
-    """Memory-mapped archive; files maps 'meshes\\foo\\bar.nif' to (offset, size, compressed)."""
+    """An archive; files maps 'meshes\\foo\\bar.nif' to (offset, size, compressed).
 
-    def __init__(self, path):
+    Mapped and kept open; or, let_go=True, only its list of files kept, each read opening the file for that read
+    alone, so another tool can rebuild the archive while Skyforge runs (Windows refuses to replace a file held open).
+    A let-go archive found changed on disk at a read reads its list again first."""
+
+    def __init__(self, path, let_go=False):
         self.path = path
-        self._f = open(path, 'rb')
-        self.mm = mmap.mmap(self._f.fileno(), 0, access=mmap.ACCESS_READ)
-        mm, unpack = self.mm, struct.unpack_from
+        self.let_go = let_go
+        self._lock = threading.Lock()
+        with open(path, 'rb') as f:
+            self._index(f)
+        if not let_go:
+            self._f = open(path, 'rb')
+            self.mm = mmap.mmap(self._f.fileno(), 0, access=mmap.ACCESS_READ)
+
+    def _index(self, f):
+        """The header and list of files from an open archive (mapped for the reading only)."""
+        st = os.fstat(f.fileno())
+        mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+        try:
+            self._parse(mm)
+        finally:
+            mm.close()
+        self.stamp = (st.st_size, st.st_mtime_ns)
+
+    def _parse(self, mm):
+        path, unpack = self.path, struct.unpack_from
         magic, version, off, self.flags, nfolders, nfiles, _dlen, _flen, self.types = unpack('<4sIIIIIIII', mm, 0)
         if magic != b'BSA\0' or version not in (104, 105):
             raise ValueError('%s: not a Skyrim BSA (%r, version %d)' % (path, magic, version))
@@ -51,27 +74,50 @@ class Archive:
                 _h, size, foff = unpack('<QII', mm, pos)
                 entries.append((folder, size, foff))
                 pos += 16
-        self.files = {}
+        files = {}              # (made whole, then put in place: a read in another thread never sees half a list)
         compressed_default = bool(self.flags & COMPRESSED_DEFAULT)
         for folder, size, foff in entries:
             j = mm.find(b'\0', pos)
             name = mm[pos:j].decode(ENC, 'replace')
             pos = j + 1
             comp = compressed_default != bool(size & SIZE_TOGGLE)
-            self.files[norm(folder + '\\' + name)] = (foff, size & 0x3FFFFFFF, comp)
-        if len(self.files) != nfiles:
-            raise ValueError('%s: read %d files, header says %d' % (path, len(self.files), nfiles))
+            files[norm(folder + '\\' + name)] = (foff, size & 0x3FFFFFFF, comp)
+        if len(files) != nfiles:
+            raise ValueError('%s: read %d files, header says %d' % (path, len(files), nfiles))
+        self.files = files
 
     def close(self):
-        self.mm.close()
-        self._f.close()
+        if not self.let_go:
+            self.mm.close()
+            self._f.close()
+
+    def changed_on_disk(self):
+        """The file's size or time differs from when its list was read (gone counts as changed)."""
+        try:
+            st = os.stat(self.path)
+        except OSError:
+            return True
+        return (st.st_size, st.st_mtime_ns) != self.stamp
 
     def __contains__(self, path):
         return norm(path) in self.files
 
     def read(self, path):
-        off, size, comp = self.files[norm(path)]
-        mm = self.mm
+        if not self.let_go:
+            off, size, comp = self.files[norm(path)]
+            return self._unpack(path, self.mm, off, size, comp)
+        with open(self.path, 'rb') as f:
+            st = os.fstat(f.fileno())
+            if (st.st_size, st.st_mtime_ns) != self.stamp:
+                with self._lock:        # (rebuilt since: its files may lie elsewhere now, or be gone: KeyError)
+                    if (st.st_size, st.st_mtime_ns) != self.stamp:
+                        self._index(f)
+            off, size, comp = self.files[norm(path)]
+            f.seek(off)
+            data = f.read(size)
+        return self._unpack(path, data, 0, size, comp)
+
+    def _unpack(self, path, mm, off, size, comp):
         if self.flags & EMBEDDED_NAMES:
             skip = 1 + mm[off]
             off, size = off + skip, size - skip

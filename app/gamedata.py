@@ -385,11 +385,7 @@ class GameData:
         """The plugins opened: the game's own mapped, as always (never written by anything, and big); any other read
         whole into memory and let go, up to HOLD_MAX a file and HOLD_TOTAL in all, so a tool rebuilding a mod's file
         (a data master, a patch) can while Skyforge runs. Bigger ones stay mapped; changed_on_disk() tells of either."""
-        official = {n.lower() for n in OFFICIAL}
-        try:
-            official |= {n.lower() for n in official_plugins(self.data_dir)}
-        except OSError:
-            pass
+        official = {n.lower() for n in self._official()}
         out, held = [], 0
         for n in names:
             path = n if os.path.isabs(n) else os.path.join(self.data_dir, n)
@@ -403,6 +399,15 @@ class GameData:
                 held += size if hold else 0
             out.append(tes4.PluginFile(path, held=hold))
         return out
+
+    def _official(self):
+        """The game's own plugins: its masters and the Creation Club's (Skyrim.ccc)."""
+        got = list(OFFICIAL)
+        try:
+            got += official_plugins(self.data_dir)
+        except OSError:
+            pass
+        return got
 
     def changed_on_disk(self, but=None):
         """The loaded plugins whose files changed on disk since they were read (rebuilt by another tool), but the one
@@ -697,6 +702,8 @@ class GameData:
             # then each plugin's '<plugin>.bsa' and '<plugin> - Textures.bsa', no other name: '<plugin> - Meshes.bsa'
             # isn't loaded by the game unless an ini names it, so it isn't here either)
             names = archive_names(self.data_dir, self.names)
+            # (the game's own stay mapped, as its plugins; a mod's is let go between reads, so a tool can rebuild it)
+            own = {a.lower() for a in archive_names(self.data_dir, self._official())}
             if self.view:
                 found = []
                 for a in names:
@@ -704,7 +711,7 @@ class GameData:
                 made = []
                 for p in dict.fromkeys(found):
                     try:                    # (one mod's broken archive mustn't stop the rest of a loadout loading)
-                        made.append(bsa.Archive(p))
+                        made.append(bsa.Archive(p, let_go=os.path.basename(p).lower() not in own))
                     except (OSError, ValueError, struct.error) as e:
                         print('archive left out: %s: %s' % (p, e), flush=True)
             else:
@@ -713,7 +720,7 @@ class GameData:
                     p = hostos.ci_path(self.data_dir, a) if not hostos.windows() else os.path.join(self.data_dir, a)
                     if p and os.path.isfile(p):
                         found.append(p)
-                made = [bsa.Archive(p) for p in dict.fromkeys(found)]
+                made = [bsa.Archive(p, let_go=os.path.basename(p).lower() not in own) for p in dict.fromkeys(found)]
             self._archives = made
         return made
 

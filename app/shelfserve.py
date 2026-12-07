@@ -410,5 +410,124 @@ def thumb_put(body):
     return {'ok': True}
 
 
+# ---------- Build: a kit's pieces by what they are (the owner, 7 Dec 2026: "are there no wall or floor options for
+# here? building interiors by hand is too hard") ----------
+# A kit = the folder its meshes are in, below meshes\ (dungeons\<kit>\<family> taken as the kit, architecture\<town>\
+# <part>): the game builds each interior from one or two of them. Pieces are sorted by their names (file name and
+# editor ID: the folder's own words, 'architecture', don't count), first match wins.
+ROLES = [('Stairs', re.compile(r'stair|steps?\d|steps|ramp')),
+         ('Doorways', re.compile(r'door|archway|arch\d|doorway|entr|gate|portcullis')),
+         ('Windows', re.compile(r'window|wndw')),
+         ('Corners', re.compile(r'corner|cor(in|out|ex)?\d|corin|corout|crn|incor|outcor')),
+         ('Ceilings and roofs', re.compile(r'ceil|roof|rafter|top\d|dome')),
+         ('Walls', re.compile(r'wall|side|exit|niche|alcove|panel')),
+         ('Floors', re.compile(r'floor|flr|mid\d|mid$|midx|tile|plat|ground|base')),
+         ('Halls', re.compile(r'hall|straight|str\d|end\d|endcap|jnc|junction|tee|xjoin|turn|bend|curve|tunnel')),
+         ('Pillars and beams', re.compile(r'pillar|column|beam|post|support|brace|strut|pole')),
+         ('Trim and details', re.compile(r'trim|cap|edge|lip|ledge|rail|banister|fence|molding|border'))]
+ROLE_ORDER = ['Floors', 'Walls', 'Corners', 'Doorways', 'Stairs', 'Ceilings and roofs', 'Halls', 'Windows',
+              'Pillars and beams', 'Trim and details', 'Other pieces']     # (shown in building order; matched in ROLES')
+_KITS = {}
+
+
+def _kit_of(model):
+    m = survey._norm(model)
+    parts = m.split('\\')[:-1]
+    if not parts or parts[0] not in ('architecture', 'dungeons'):
+        return None
+    return '\\'.join(parts[:2] if parts[0] == 'dungeons' else parts[:3])
+
+
+def _role(edid, model):
+    words = (survey._norm(model).rsplit('\\', 1)[-1].rsplit('.', 1)[0] + ' ' + (edid or '')).lower()
+    for name, rx in ROLES:
+        if rx.search(words):
+            return name
+    return 'Other pieces'
+
+
+def kits():
+    """{kit: [base fids]} of the load order's building pieces (statics and movable statics with a model in a kit
+    folder, drawable, not markers), made once a load."""
+    key = (id(S.GD), len(S.GD.plugins))
+    if key in _KITS:
+        return _KITS[key]
+    by, _w = S._types()
+    out = {}
+    for t in ('STAT', 'MSTT'):
+        for f in by.get(t, ()):
+            btype, edid, _n, model = S.GD.describe(f)
+            k = _kit_of(model)
+            if not k or 'marker' in edid.lower() or edid.lower().startswith('dummy') or not S.drawable(f):
+                continue
+            out.setdefault(k, []).append(f)
+    out = {k: v for k, v in out.items() if len(v) >= 8}
+    _KITS.clear()
+    _KITS[key] = out
+    return out
+
+
+def _kit_label(k):
+    parts = k.split('\\')[1:]
+    return ' › '.join(p[:1].upper() + p[1:] for p in parts)
+
+
+def build(cell_key='', kit='', q=''):
+    """The Build tab: {kits: [{id, label, n}], kit, groups: [{name, items}]}. With no kit asked, the open place's own
+    (the kit most of its building pieces come from, a new interior's 'like' cell's when it has none yet)."""
+    ix = index()
+    if ix is None:
+        return waiting()
+    K = kits()
+    uses = ix['uses']
+    totals = {k: sum(uses.get(f, 0) for f in v) for k, v in K.items()}
+    if not kit or kit not in K:
+        count = {}
+        try:
+            now = _cell_now(cell_key) if cell_key else []
+        except (KeyError, ValueError):
+            now = []
+        for f, m, _t in now:
+            k = _kit_of(m)
+            if k in K:
+                count[k] = count.get(k, 0) + 1
+        if not count and cell_key.startswith('+C'):
+            like = (S.ED.places.get(cell_key) or {}).get('like')
+            if like:
+                try:
+                    for t in S.cell_things(S.GD.from_key(like)):
+                        k = _kit_of(t.get('model'))
+                        if k in K:
+                            count[k] = count.get(k, 0) + 1
+                except (KeyError, ValueError):
+                    pass
+        kit = max(count, key=count.get) if count else (max(totals, key=totals.get) if totals else '')
+    fids = K.get(kit, [])
+    q = (q or '').strip().lower()
+    if q:
+        fids = [f for f in fids if q in S.GD.edid(f).lower() or q in survey._norm(S.GD.describe(f)[3])]
+    groups = {}
+    for f in fids:
+        btype, edid, _n, model = S.GD.describe(f)
+        groups.setdefault(_role(edid, model), []).append(f)
+    out = []
+    for name in ROLE_ORDER:
+        g = groups.get(name)
+        if not g:
+            continue
+        scores = {f: uses.get(f, 0) for f in g}
+        rows = []
+        for f, var in _fold(g, scores, 200):
+            it = item(f, uses.get(f, 0))
+            if var:
+                it['variants'] = [item(v, uses.get(v, 0)) for v in var[:30]]
+            rows.append(it)
+        out.append({'name': name, 'items': rows})
+    order = sorted(K, key=lambda k: (k.split('\\')[0] != 'dungeons' and k.split('\\')[0] != 'architecture', -totals[k]))
+    return {'kits': [{'id': k, 'label': _kit_label(k), 'n': len(K[k]), 'top': k.split('\\')[0]} for k in order],
+            'kit': kit, 'groups': out}
+
+
 GET = {'/api/shelf': lambda q: here(q['cell']) if q.get('mode', 'here') == 'here'
+       else build(q.get('cell', ''), q.get('kit', ''), q.get('q', '')) if q.get('mode') == 'build'
        else everything(q.get('type') or 'STAT', q.get('q', ''))}

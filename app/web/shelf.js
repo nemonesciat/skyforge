@@ -12,13 +12,13 @@
 const SHF = (() => {
   let s = {};
   try { s = JSON.parse(localStorage.getItem('sf-shelf') || '{}') || {}; } catch (e) {}
-  return {open: !!s.open, mode: ['here', 'all', 'prefabs', 'recent'].includes(s.mode) ? s.mode : 'here',
+  return {open: !!s.open, mode: ['here', 'build', 'all', 'prefabs', 'recent'].includes(s.mode) ? s.mode : 'here',
           group: s.group || '', kind: s.kind || 'STAT', h: Math.max(130, Math.min(560, +s.h || 250)),
-          recent: Array.isArray(s.recent) ? s.recent.slice(0, 40) : [], q: '', here: null, hereCell: null, all: null,
+          recent: Array.isArray(s.recent) ? s.recent.slice(0, 40) : [], q: '', kit: s.kit || '', role: s.role || '', build: null, buildFor: null, here: null, hereCell: null, all: null,
           seq: 0, open_: {}, el: null, hover: false};
 })();
 function shfKeep(){
-  try { localStorage.setItem('sf-shelf', JSON.stringify({open: SHF.open, mode: SHF.mode, group: SHF.group, kind: SHF.kind, h: SHF.h, recent: SHF.recent})); } catch (e) {}
+  try { localStorage.setItem('sf-shelf', JSON.stringify({open: SHF.open, mode: SHF.mode, kit: SHF.kit, role: SHF.role, group: SHF.group, kind: SHF.kind, h: SHF.h, recent: SHF.recent})); } catch (e) {}
 }
 
 (function(){
@@ -29,6 +29,7 @@ function shfKeep(){
 #shelf .shf-grip:hover{background:var(--line2)}
 #shelf .shf-bar{display:flex;align-items:center;gap:6px;padding:0 8px 6px;flex:none;min-width:0;height:30px}
 #shelf .shf-tab{flex:none;white-space:nowrap;background:none;border:1px solid var(--line2);color:var(--muted);border-radius:6px;padding:3px 10px;font:inherit;font-size:12.5px;cursor:pointer}
+#shelf .shf-kit{flex:none;max-width:220px;font:inherit;font-size:12px}
 #shelf .shf-tab.on{color:var(--text);border-color:var(--accent);background:var(--panel2)}
 #shelf .shf-chips{display:flex;gap:2px;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--line2) transparent;white-space:nowrap}
 #shelf .shf-chips button{flex:none;background:none;border:0;color:var(--muted);font:inherit;font-size:12px;padding:3px 7px;border-radius:5px;cursor:pointer}
@@ -186,6 +187,7 @@ function shfBuild(){
   el.innerHTML = `<div class="shf-grip" title="Drag to make the shelf taller or shorter"></div>
     <div class="shf-bar">
       <button class="shf-tab" data-m="here" title="What places like this one hold, by what it's for: learnt from the game's own places">Here</button>
+      <button class="shf-tab" data-m="build" title="Building pieces of one kit, by what they are: floors, walls, corners, ceilings, stairs, doorways. It starts on the kit the open place is built from">Build</button>
       <button class="shf-tab" data-m="all" title="Every kind of thing, the most placed first, with a search">Everything</button>
       <button class="shf-tab" data-m="prefabs" title="Your prefabs, placed whole">Prefabs</button>
       <button class="shf-tab" data-m="recent" title="What you placed from the shelf lately">Recent</button>
@@ -200,7 +202,7 @@ function shfBuild(){
   el.querySelector('.shf-x').onclick = () => shelfToggle(false);
   const q = el.querySelector('.shf-q');
   let qt = 0;
-  q.oninput = () => { SHF.q = q.value; clearTimeout(qt); qt = setTimeout(() => { if (SHF.mode === 'all') shfLoadAll(); else shfDraw(); }, 250); };
+  q.oninput = () => { SHF.q = q.value; clearTimeout(qt); qt = setTimeout(() => { if (SHF.mode === 'all') shfLoadAll(); else if (SHF.mode === 'build') shfLoadBuild(); else shfDraw(); }, 250); };
   q.onkeydown = e => { if (e.key === 'Escape'){ q.value = ''; SHF.q = ''; q.blur(); shfDraw(); } e.stopPropagation(); };
   el.onmouseenter = () => SHF.hover = true;
   el.onmouseleave = () => { SHF.hover = false; shfCard(null); };
@@ -263,13 +265,28 @@ function shfDraw(){
     chips.querySelectorAll('button').forEach(b => b.onclick = () => { SHF.kind = b.dataset.k; SHF.q = ''; shfKeep(); shfLoadAll(); });
     items = A.items || [];
     if (!items.length){ body.innerHTML = shfMsg(SHF.q ? 'Nothing by that name.' : 'None of these in the load order.'); return; }
+  } else if (SHF.mode === 'build'){
+    const want = (SHF.kit || '@' + (S.openCell || '')) + '|' + SHF.q;
+    if (SHF.buildFor !== want || !SHF.build){ shfLoadBuild(); if (!SHF.build){ body.innerHTML = shfMsg('Sorting the pieces…', true); return; } }
+    const B = SHF.build;
+    if (B.building){ body.innerHTML = shfMsg(B.what || 'Learning what stands where…', true); return; }
+    const groups = B.groups || [];
+    const g = groups.find(x => x.name === SHF.role) || groups[0];
+    const opts = top => (B.kits || []).filter(k => k.top === top).map(k => `<option value="${esc(k.id)}"${k.id === B.kit ? ' selected' : ''}>${esc(k.label)} (${k.n})</option>`).join('');
+    chips.innerHTML = `<select class="shf-kit" title="The kit: the folder of pieces made to fit together. It starts on the one the open place is built from">` +
+      `<optgroup label="Dungeons and caves">${opts('dungeons')}</optgroup><optgroup label="Towns and houses">${opts('architecture')}</optgroup></select>` +
+      groups.map(x => `<button class="${x === g ? 'on' : ''}" data-g="${esc(x.name)}" title="${esc(x.name)}: ${x.items.length}">${esc(x.name)}<i>${x.items.length}</i></button>`).join('');
+    chips.querySelector('.shf-kit').onchange = e => { SHF.kit = e.target.value; SHF.role = ''; SHF.build = null; shfKeep(); shfDraw(); };
+    chips.querySelectorAll('button').forEach(b => b.onclick = () => { SHF.role = b.dataset.g; shfKeep(); shfDraw(); });
+    items = g ? g.items : [];
+    if (!items.length){ body.innerHTML = shfMsg(SHF.q ? 'No piece of this kit by that name.' : 'No pieces in this kit.'); return; }
   } else if (SHF.mode === 'prefabs'){
     return shfDrawPrefabs(body);
   } else {
     items = SHF.recent;
     if (!items.length){ body.innerHTML = shfMsg('What you place from the shelf comes here.'); return; }
   }
-  if (SHF.q && SHF.mode !== 'all'){
+  if (SHF.q && SHF.mode !== 'all' && SHF.mode !== 'build'){
     const w = SHF.q.toLowerCase();
     items = items.filter(it => (it.base || '').toLowerCase().includes(w) || (it.name || '').toLowerCase().includes(w));
   }
@@ -377,6 +394,19 @@ async function shfLoadHere(){
   } finally { if (SHF.loadingHere === cell) SHF.loadingHere = null; }
   shfDraw();
 }
+async function shfLoadBuild(){
+  const kit = SHF.kit, cell = S.openCell || '', q = SHF.q, want = (kit || '@' + cell) + '|' + q;
+  if (SHF.buildLoading === want) return;
+  SHF.buildLoading = want;
+  try {
+    const r = await get('/api/shelf?mode=build&cell=' + encodeURIComponent(cell) + '&kit=' + encodeURIComponent(kit) + '&q=' + encodeURIComponent(q));
+    if (((SHF.kit || '@' + (S.openCell || '')) + '|' + SHF.q) !== want) return;
+    SHF.build = r; SHF.buildFor = want;
+    if (r.building) setTimeout(() => { SHF.build = null; shfDraw(); }, 1200);
+  } catch (e) { SHF.build = {groups: [], kits: []}; SHF.buildFor = want; }
+  finally { if (SHF.buildLoading === want) SHF.buildLoading = null; }
+  shfDraw();
+}
 async function shfLoadAll(){
   const kind = SHF.kind, q = SHF.q;
   try {
@@ -398,7 +428,7 @@ addEventListener('resize', () => { if (SHF.open) shfSize(); });
 // (after Save the load order is read again: what's learnt is asked again)
 const _shfAfterLoad = typeof afterLoad === 'function' ? afterLoad : null;
 if (_shfAfterLoad){
-  afterLoad = async (...a) => { const r = await _shfAfterLoad(...a); SHF.here = null; SHF.hereCell = null; SHF.all = null; if (SHF.open) shfDraw(); return r; };
+  afterLoad = async (...a) => { const r = await _shfAfterLoad(...a); SHF.here = null; SHF.hereCell = null; SHF.all = null; SHF.build = null; if (SHF.open) shfDraw(); return r; };
 }
 
 // ---------- three ways in: View › Shelf, I, right-click › View ----------

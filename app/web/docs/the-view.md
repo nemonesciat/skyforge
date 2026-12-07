@@ -13,7 +13,7 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
 - A panel docks left or right, shares a dock as a tab, folds, floats, pops out into a window of its own, or closes:
   its title bar's **⋯** has all of it; drag its title to move it. **Layout › Left dock / Right dock** fold a dock away,
   **Reset layout** puts every panel back where it starts.
-- **Shelf** (I): pictures of what suits the open place along the bottom of the view; click one to place it.
+- **Shelf** (I): pictures of what suits the open place along the bottom of the view; click one to place it. Its **Build** tab has a kit's floors, walls, corners, doorways and stairs.
   **Minimap** (Alt+M): a small map that follows the camera; click to go there.
 
 ## What's drawn (View › Show)

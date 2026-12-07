@@ -677,7 +677,7 @@ async function gbCommit(){
   const label = s.ramp ? 'Ramp' : {raise: 'Raise the ground', lower: 'Lower the ground', smooth: 'Smooth the ground', flatten: 'Flatten the ground',
                  paint: 'Paint the ground', tint: 'Tint the ground', erode: 'Erode the ground', terrace: 'Terrace the ground'}[s.ctrl && GB.tool === 'raise' ? 'lower' : s.ctrl && GB.tool === 'lower' ? 'raise' : GB.tool];
   try {
-    await send('/api/land', {label, cells: cells.map(c => ({cell: c.data.cell, land: c.data.land})), moves});
+    await send('/api/land', {label, cells: cells.map(c => ({cell: c.data.cell, land: c.data.land})), moves, follow: !!(GB.follow && (s.ramp || GB_SHAPING.includes(GB.tool)))});
   } catch (e){
     // (refused: the ground goes back to how the server has it, so the view never shows what wasn't kept)
     for (const c of cells){ c.data.land = s.before.get(c); landRebuild(c); }

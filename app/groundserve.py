@@ -214,7 +214,8 @@ def land_edit(body):
     for m in body.get('moves', []):
         cur = S._ref_state(m['key'])
         changes[m['key']] = dict(cur, p=[float(x) for x in m['p']])
-    _parent_things_follow(changes)
+    if body.get('follow', True):          # (the Ground card's 'Things on the ground move with it', off = they stay)
+        _parent_things_follow(changes)
     S.nav_follow_ground(changes)              # (the cells' navmeshes go up and down with the ground: the same Undo)
     S.ED.apply(body.get('label', 'Ground'), changes)
     return {'edits': S.ED.summary()}

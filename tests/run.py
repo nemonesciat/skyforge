@@ -85,6 +85,7 @@ from mo2order_tests import *       # noqa: E402,F401,F403  (File › Load order 
 from packages_tests import *       # noqa: E402,F401,F403  (numpy fetched on first use)
 from mo2folder_tests import *      # noqa: E402,F401,F403  (an MO2 folder given as a data folder; Wine paths)
 from crashlog_tests import *       # noqa: E402,F401,F403  (Play reports its own crashes: crash logs read into words)
+from findcrash_tests import *      # noqa: E402,F401,F403  (Find what crashes: rounds of Play with fewer kinds)
 
 GD = None
 

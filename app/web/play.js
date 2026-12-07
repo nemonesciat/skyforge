@@ -204,9 +204,11 @@ async function playReport(r){
   const buttons = [];
   if (r.log) buttons.push(['The whole log', 'log']);
   if (r.get_logger) buttons.push(['Get Crash Logger', 'get']);
+  if (run.verdict !== 'closed') buttons.push(['Find what crashes', 'find']);
   buttons.push(['Close', null, true]);
   const go = await dialog({title: run.verdict === 'crash' ? 'Skyrim crashed' : 'Skyrim closed early', body, width: 560, buttons});
   if (go === 'get') window.open(r.get_logger, '_blank');
+  if (go === 'find') return findCrash();
   if (go === 'log'){
     const t = await get('/api/play/log?id=' + run.id).catch(e => ({text: e.message}));
     const box = document.createElement('div');
@@ -240,4 +242,64 @@ async function playHistory(){
     '.prep-t{width:100%;border-collapse:collapse;font-size:12.5px}.prep-t td,.prep-t th{padding:4px 6px;text-align:left;border-bottom:1px solid var(--line)}' +
     '.prep-t tr.bad td{cursor:pointer}.prep-t tr.bad td:nth-child(3){color:var(--warn,#d9a441)}';
   document.head.appendChild(st);
+}
+
+// ---------- Find what crashes (findcrash.py, findcrashserve.py) ----------
+// Rounds of Play here at the view, each from a test copy with only some kinds of the unsaved changes: alive after
+// 90 s = it loads (Skyforge closes it), gone sooner = a crash. Halves until one kind is left, then loads it once more.
+// Asked first, with how many times the game will start; Stop ends it between rounds.
+async function findCrash(){
+  if (!S.openCell){ toast('Open the place where it crashes first: each round starts the game where the view looks'); return; }
+  if (S.state && S.state.play && S.state.play.running){ toast('Skyrim is running: close it first'); return; }
+  const kinds = (S.state && S.state.edits) || {};
+  const body = document.createElement('div');
+  body.className = 'prep';
+  body.innerHTML = `<p>Skyforge starts Skyrim here several times, each time with only some kinds of your unsaved placed things, ground and navmesh in a test copy, until one kind is left that makes it crash.</p>` +
+    `<p>A round that's still running after 90 seconds counts as loading, and Skyforge closes the game. A crash log, when Crash Logger is installed, points the way and saves rounds.</p>` +
+    `<p class="note">About 6 to 12 starts, each 2 to 3 minutes. Don't play meanwhile: leave the game alone. Your plugin and your unsaved changes aren't touched.</p>`;
+  const go = await dialog({title: 'Find what crashes', body, width: 520, buttons: [['Cancel', null], ['Start', true, true]]});
+  if (!go) return;
+  const r = await post('/api/findcrash', {cell: S.openCell, p: playSpot(), options: Object.assign({}, PLAY)});
+  if (r.error) return fail(r.error);
+  findCrashWatch();
+}
+async function findCrashWatch(){
+  const box = document.createElement('div');
+  box.className = 'prep';
+  let open = true, stopBtn = null;
+  const draw = j => {
+    const n = Object.keys(j.kinds || {}).length;
+    const word = {crash: 'crashed', loads: 'loaded'};
+    box.innerHTML = `<p class="prep-h">${esc(j.step || '')}</p>` +
+      `<p class="note">${n} kinds · ${(j.steps || []).length} rounds so far · ${Math.round((j.seconds || 0) / 60)} min</p>` +
+      `<table class="prep-t"><tr><th>#</th><th>Kinds in</th><th>Result</th></tr>` +
+      (j.steps || []).map((s, i) => `<tr class="${s.got === 'crash' ? 'bad' : ''}"><td>${i + 1}</td><td>${esc(s.present.length > 4 ? s.present.length + ' kinds' : (s.present.join(', ') || 'none'))}</td><td>${word[s.got] || s.got} (${s.seconds} s)</td></tr>`).join('') + `</table>`;
+  };
+  const tick = async () => {
+    let j;
+    try { j = await get('/api/findcrash'); } catch (e){ setTimeout(tick, 3000); return; }
+    if (open) draw(j);
+    if (j.state === 'running'){ setTimeout(tick, 2000); return; }
+    if (open) document.querySelectorAll('.dlg-back').forEach(b => { if (b.contains(box)) b.querySelector('.dlg-f button').click(); });
+    findCrashDone(j);
+  };
+  setTimeout(tick, 500);
+  const got = await dialog({title: 'Find what crashes', body: box, width: 560, buttons: [['Stop', 'stop'], ['Hide', null, true]]});
+  open = false;
+  if (got === 'stop'){ await post('/api/findcrash/stop', {}); toast('Stopping after this round; the game is closed'); }
+}
+async function findCrashDone(j){
+  if (j.state === 'stopped') return toast('Find what crashes stopped');
+  if (j.state === 'error') return fail(j.error || 'Find what crashes stopped');
+  const r = j.result || {};
+  const body = document.createElement('div');
+  body.className = 'prep';
+  body.innerHTML = `<p class="prep-h">${esc(r.found ? r.found + ' makes it crash' : 'No single kind found')}</p><p>${esc(r.why || '')}</p>` +
+    (r.together && r.together.length ? `<p>Kinds that crash only together: ${esc(r.together.join(', '))}.</p>` : '') +
+    `<p class="note">${(j.steps || []).length} rounds, ${Math.round((j.seconds || 0) / 60)} minutes. Nothing was changed: take that kind out (Changes panel), or fix its mesh, then Play again.</p>`;
+  await dialog({title: 'Find what crashes', body, width: 520, buttons: [['Close', null, true]]});
+}
+{
+  const world = MENUS.find(m => m[0] === 'World')[1];
+  world.push({label: 'Find what crashes…', run: findCrash});
 }

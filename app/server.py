@@ -236,7 +236,9 @@ faceserve.bind(sys.modules[__name__])      # (faceserve.py: the Face window, scu
 import gameplay  # noqa: E402
 gameplay.bind(sys.modules[__name__])
 import crashserve  # noqa: E402
-crashserve.bind(sys.modules[__name__])     # (crashserve.py: what happened to the games Play started; crash logs read)       # (gameplay.py: the Gameplay menu: skills, magic, arms and armour)
+crashserve.bind(sys.modules[__name__])     # (crashserve.py: what happened to the games Play started; crash logs read)
+import findcrashserve  # noqa: E402
+findcrashserve.bind(sys.modules[__name__])  # (findcrashserve.py: Find what crashes, rounds of Play with fewer kinds)       # (gameplay.py: the Gameplay menu: skills, magic, arms and armour)
 # The Object Window's tree, as the Creation Kit groups records (a subset to start with)
 OBJECT_TREE = [
     ('Actors', [('Actor', 'NPC_'), ('Class', 'CLAS'), ('Faction', 'FACT'), ('Race', 'RACE'), ('Package', 'PACK'),
@@ -1784,7 +1786,7 @@ def play_how():
     return {'how': how, 'say': say}
 
 
-def play(body):
+def play(body, unsaved=None):
     """Play here (at a point of the open cell, maybe giving an item), or Open in game. Edits not saved yet are played
     from a test copy (the play plugin); the active file stays as it was saved."""
     lay = None
@@ -1826,10 +1828,10 @@ def play(body):
             import vfsplay
             starter = playtest.start_vfs if vfsplay.find_usvfs(lo.instance) else playtest.start_mo2
             got = starter(GD, data_dir, lo, exe, ACTIVE, plugin_path(ACTIVE) if ACTIVE else None,
-                          body.get('mode', 'here'), cell, p, give, body.get('options'), ED if ED else None)
+                          body.get('mode', 'here'), cell, p, give, body.get('options'), (unsaved if unsaved is not None else ED) or None)
         else:
             got = playtest.start(GD, data_dir, ACTIVE, body.get('mode', 'here'), cell, p, give, body.get('options'),
-                                 ED if ED else None, lay=lay)
+                                 (unsaved if unsaved is not None else ED) or None, lay=lay)
         # (every run watched: how long it lived, and a crash log written meanwhile, read for the page: crashserve.py)
         plugin_dirs = [os.path.join(data_dir, 'SKSE', 'Plugins')]
         src = through[0] if through is not None else (lay or LOADOUT)
@@ -2233,6 +2235,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(reliefserve.GET[u.path](q))
                 if u.path in crashserve.GET:
                     return self.send(crashserve.GET[u.path](q))
+                if u.path in findcrashserve.GET:
+                    return self.send(findcrashserve.GET[u.path](q))
                 if u.path in packages.GET:
                     return self.send(packages.GET[u.path](q))
                 if u.path in worlddressserve.GET:
@@ -2646,6 +2650,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(layoutserve.POST[u.path](body))
                 if u.path in reliefserve.POST:
                     return self.send(reliefserve.POST[u.path](body))
+                if u.path in findcrashserve.POST:
+                    return self.send(findcrashserve.POST[u.path](body))
                 if u.path in packages.POST:
                     return self.send(packages.POST[u.path](body))
                 if u.path in worlddressserve.POST:

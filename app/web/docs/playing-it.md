@@ -35,3 +35,18 @@ crashed and how to get the logger. A game you closed yourself says nothing.
 
 **World › Play history…** lists the last 30 games started from Skyforge: when, how long each ran and how it ended.
 Click a crashed one for its report.
+
+## Find what crashes
+
+When the game crashes with your unsaved changes in and you can't tell which part does it, **World › Find what
+crashes…** (or the button in the crash window) narrows it down for you, from where the view looks:
+
+- Your unsaved placed things are split into **kinds** by their base record (MossRock01 to MossRock05 are one kind),
+  plus Ground and Navmesh. New records and places always stay in.
+- Skyforge starts the game with everything in (it must crash), then with none (it must load), then with half the
+  kinds, and halves again, until one kind is left. That kind is loaded alone a second time to be sure.
+- A round still running after 90 seconds counts as loading: Skyforge closes the game and goes on. With Crash Logger
+  installed, the mesh a crash names is tried first, which saves rounds.
+- It asks before it starts, takes about 6 to 12 starts of 2 to 3 minutes, and **Stop** ends it between rounds. Leave
+  the game alone while it runs. Nothing is changed: you get the kind's name, then take it out or fix its mesh.
+- If two kinds crash only together, or a crash comes and goes, it says so instead of guessing.

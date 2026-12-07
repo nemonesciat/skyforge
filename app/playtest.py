@@ -84,7 +84,20 @@ def watch_run(data_dir, plugin_dirs, active, how, wait_start=180.0, poll=2.0):
     threading.Thread(target=run, daemon=True).start()
 
 
-TOGGLES ={'god': 'tgm', 'unseen': 'tdetect', 'noclip': 'tcl', 'noai': 'tai', 'map': 'tmm 1'}
+def close_game():
+    """End Skyrim (Find what crashes, after a round that loaded; never anything else): as Task Manager's End task.
+    What Play changed is put back by its own watcher once the game is gone."""
+    if hostos.windows():
+        subprocess.run(['taskkill', '/F', '/IM', EXE], capture_output=True, timeout=20,
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    else:
+        subprocess.run(['pkill', '-f', EXE], capture_output=True, timeout=20)
+    t = time.time()
+    while game_running() and time.time() - t < 20:
+        time.sleep(0.5)
+
+
+TOGGLES = {'god': 'tgm', 'unseen': 'tdetect', 'noclip': 'tcl', 'noai': 'tai', 'map': 'tmm 1'}
 
 
 class CantPlay(ValueError):

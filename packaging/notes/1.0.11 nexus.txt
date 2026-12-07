@@ -1,0 +1,13 @@
+[b]Skyforge 1.0.11[/b]
+
+[b]Changed[/b]
+[list]
+[*]The download is back to about 13 MB (1.0.10 was 25 MB, 80 MB installed). numpy, the maths library that makes World > New world from a picture fast, is no longer in the download: the first time you make a world from a picture, Skyforge asks to fetch it (about 13 MB from pypi.org, once, checked against PyPI's own checksum). You can also make the world without it (slower, one ground texture). If you updated from 1.0.10, you'll be asked once.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Setting only a map marker's flags (shown on the map, fast travel) no longer blanks its name and icon.
+[*]New records made with a model take that model's size (bounds), as changing the Model field already did: they had kept their source's, so some got no far-off version.
+[*]Menu tooltips: a check now stops a build if any page script is broken.
+[/list]

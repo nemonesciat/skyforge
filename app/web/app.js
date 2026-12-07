@@ -326,6 +326,7 @@ function unsavedWorkHtml(){
       `<button class="wun-clear" data-forget="*" title="Take every thrown-away copy off this list (the files stay in Skyforge's backups folder)">${icon('x')}Clear the list</button></div></details>` : '');
 }
 async function afterLoad(){
+  objFromFill();
   const [tree, worlds] = await Promise.all([get('/api/objects'), get('/api/worlds')]);
   drawTree(tree);
   const sel = $('cell-world');
@@ -350,18 +351,32 @@ function drawTree(tree){
   $('obj-kinds').querySelector('.kind-all').onclick = () => showAllKinds();
 }
 let objTimer;
+// (From: which file made the records listed; a tester, 7 Dec 2026: "show all items and only items added by a mod".
+// The loaded plugins that aren't the game's are offered one by one too; kept in localStorage)
+function objFrom(){ const el = $('obj-from'); return el ? el.value : ''; }
+function objFromFill(){
+  const el = $('obj-from'); if (!el) return;
+  const want = localStorage.getItem('skyforge-objfrom') || '';
+  const game = new Set(['skyrim.esm', 'update.esm', 'dawnguard.esm', 'hearthfires.esm', 'dragonborn.esm']);
+  const mods = ((S.state && S.state.loaded) || []).filter(n => !game.has(n.toLowerCase()) && !/^cc[a-z]{6}\d{3}-/i.test(n));
+  el.innerHTML = '<option value="">Any file</option><option value="game">The game</option><option value="mods">Mods</option>' +
+    (mods.length ? '<optgroup label="Made by">' + mods.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('') + '</optgroup>' : '');
+  el.value = [...el.options].some(o => o.value === want) ? want : '';
+  el.classList.toggle('on', !!el.value);
+}
+$('obj-from').onchange = () => { localStorage.setItem('skyforge-objfrom', objFrom()); $('obj-from').classList.toggle('on', !!objFrom()); S.kind ? showKind(S.kind) : searchAll(); };
 $('obj-filter').oninput = () => { clearTimeout(objTimer); objTimer = setTimeout(() => S.kind ? showKind(S.kind) : searchAll(), 220); };
 // No kind chosen: the filter searches every kind (the owner, 2 Dec 2026: "if i search something, i dont want to HAVE to
 // choose a type first"). Each row keeps its own kind, so its right-click offers what that kind has.
 async function searchAll(){
-  const q = $('obj-filter').value.trim();
+  const q = $('obj-filter').value.trim() || (objFrom() ? '*' : '');     // (From chosen alone: everything that file made)
   if (!q){ $('obj-list').innerHTML = '<div class="empty-note">Choose a kind of record, or type above to search every kind</div>'; return; }
-  const d = await get('/api/find?limit=300&q=' + encodeURIComponent(q));
-  if (S.kind || $('obj-filter').value.trim() !== q) return;          // (a kind was chosen, or more was typed, meanwhile)
+  const d = await get('/api/find?limit=300&q=' + encodeURIComponent(q) + '&from=' + encodeURIComponent(objFrom()));
+  if (S.kind || ($('obj-filter').value.trim() || (objFrom() ? '*' : '')) !== q) return;         // (a kind was chosen, or more was typed, meanwhile)
   $('obj-list').innerHTML = d.length ? '<table><colgroup><col style="width:42%"><col><col style="width:86px"></colgroup><tr><th>Editor ID</th><th>Name</th><th>Kind</th></tr>' + d.map(r =>
     `<tr class="row" draggable="true" data-key="${esc(r.key)}" data-type="${esc(r.type)}"><td title="${esc(r.edid)}">${esc(r.edid)}</td><td title="${esc(r.name)}">${esc(r.name)}</td><td title="${esc(r.type)} · ${esc(r.key)}">${esc(otLabel(r.type).name)}</td></tr>`).join('') + '</table>' +
     (d.length >= 300 ? '<div class="empty-note">The first 300: type more to narrow it</div>' : '')
-    : '<div class="empty-note">No editor ID matches "' + esc(q) + '"</div>';
+    : '<div class="empty-note">' + (objFrom() ? 'Nothing made by ' + esc({mods: 'mods', game: 'the game'}[objFrom()] || objFrom()) + (q === '*' ? '' : ' matches "' + esc(q) + '"') : 'No editor ID matches "' + esc(q) + '"') + '</div>';
   for (const tr of $('obj-list').querySelectorAll('tr.row')){
     tr.onclick = () => { mark($('obj-list'), tr); showRecord(tr.dataset.key); };
     tr.ondblclick = () => startPlace(tr.dataset.key);
@@ -386,7 +401,7 @@ async function showKind(type){
   S.kind = type;
   for (const el of $('obj-tree').querySelectorAll('.kind')) el.classList.toggle('on', el.dataset.type === type);
   const q = $('obj-filter').value;
-  const d = await get('/api/records?type=' + type + '&q=' + encodeURIComponent(q));
+  const d = await get('/api/records?type=' + type + '&q=' + encodeURIComponent(q) + '&from=' + encodeURIComponent(objFrom()));
   if (S.kind !== type) return;
   S.okData = d;
   okDraw();
@@ -1746,13 +1761,18 @@ function drawData(){
     const bar = document.createElement('div');
     bar.className = 'data-filter';
     bar.innerHTML = `<input id="data-filter" placeholder="Filter: name, master, light, ticked, active, on…" title="Words in a plugin's name, or: ticked, unticked, master, light, active, on, off, cc">` +
-      '<span id="data-count" class="note"></span>';
+      '<span id="data-count" class="note"></span>' +
+      // (a tester with 350 plugins on in an MO2 profile, 7 Dec 2026: "I have to do 350 deselect")
+      '<button class="btn" id="data-tick-all" title="Tick every file the filter shows (and their masters)">Tick shown</button>' +
+      '<button class="btn" id="data-tick-none" title="Untick every file the filter shows; the game\'s own and the active file stay">Untick shown</button>';
     // (the box and the list share the list's column of the two-column pane: wrapped together where the list stood)
     const col = document.createElement('div');
     col.className = 'data-listcol';
     list.parentNode.insertBefore(col, list);
     col.appendChild(bar); col.appendChild(list);
     $('data-filter').oninput = e => { V.q = e.target.value; drawData(); };
+    $('data-tick-all').onclick = () => { for (const f of S.dataShown || []) if (!f.official && !f.error && !f.tick){ f.tick = true; dataTickMasters(f); } drawData(); };
+    $('data-tick-none').onclick = () => { for (const f of S.dataShown || []) if (!f.official && S.dataActive !== f.name) f.tick = false; drawData(); };
     const st = document.createElement('style');
     st.textContent = '.data-listcol{display:flex;flex-direction:column;min-height:0;min-width:0}.data-listcol>.list{flex:1;min-height:0}.data-filter{display:flex;gap:8px;align-items:center;margin:0 0 6px}.data-filter input{flex:1}#data-list th.sortable{cursor:pointer;user-select:none}#data-list th.sortable:hover{color:var(--text)}#data-list th .dsort{color:var(--accent);margin-left:4px}';
     document.head.appendChild(st);
@@ -1764,6 +1784,7 @@ function drawData(){
   let rows = S.data.map((f, i) => [f, i]).filter(([f]) => keep(f));
   const by = {name: ([f]) => f.name.toLowerCase(), status: ([f]) => dataStatus(f) || '~', tick: ([f]) => f.tick ? 0 : 1};
   if (V.sort && by[V.sort]) rows.sort((a, b) => { const x = by[V.sort](a), y = by[V.sort](b); return (x < y ? -1 : x > y ? 1 : a[1] - b[1]) * V.dir; });
+  S.dataShown = rows.map(([f]) => f);
   const arrow = k => V.sort === k ? `<span class="dsort">${V.dir > 0 ? '▲' : '▼'}</span>` : '';
   list.innerHTML = '<table><colgroup><col style="width:34px"><col><col style="width:110px"></colgroup>' +
     `<tr><th class="sortable" data-s="tick" title="Ticked first (again: the other way; a third time: load order)">${arrow('tick') || '✓'}</th>` +

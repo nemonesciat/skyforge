@@ -2280,9 +2280,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(mesh_find(q.get('q', '')))
                 if u.path == '/api/find':
                     return self.send(find_records(q.get('q', ''), [t for t in q.get('types', '').split(',') if t] or None,
-                                                  int(q.get('limit') or 60)))
+                                                  int(q.get('limit') or 60), q.get('from', '')))
                 if u.path == '/api/records':
-                    return self.send(records(q['type'], q.get('q', '')))
+                    return self.send(records(q['type'], q.get('q', ''), src=q.get('from', '')))
                 if u.path == '/api/record':
                     return self.send(record(q['key']))
                 if u.path == '/api/cell/props':

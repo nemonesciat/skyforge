@@ -246,12 +246,49 @@ def _kind_values(fid, rkey, specs):
     return vals
 
 
-def records(rtype, q='', limit=3000):
+_GAME_FILES = {}
+
+
+def _from_ok(src):
+    """The Object Window's From filter (a tester, 7 Dec 2026: "show all items and only items added by a mod"): '' any,
+    'game' = made by the game, its DLC or Creation Club content, 'mods' = made by any other plugin, else a plugin's
+    name = made by it. A record's maker is the file its form ID comes from (an override of a game record is the
+    game's), and the unsaved new records are the active plugin's."""
+    if not src:
+        return lambda fid: True
+    n = len(S.GD.plugins)
+    key = (id(S.GD), n)
+    if key not in _GAME_FILES:
+        import gamedata
+        d = gamedata.find_data_dir()
+        game = {x.lower() for x in (gamedata.official_plugins(d) if d else gamedata.OFFICIAL)} | {x.lower() for x in gamedata.OFFICIAL}
+        _GAME_FILES.clear()
+        _GAME_FILES[key] = [S.GD.names[i] in game for i in range(n)]
+    game = _GAME_FILES[key]
+    if src == 'game':
+        return lambda fid: game[fid >> 24]
+    if src == 'mods':
+        return lambda fid: not game[fid >> 24]
+    want = src.lower()
+    return lambda fid: S.GD.names[fid >> 24] == want
+
+
+def _new_from_ok(src):
+    """Whether the unsaved new records pass the From filter: they'll be the active plugin's."""
+    if not src or src == 'mods':
+        return True
+    if src == 'game':
+        return False
+    return bool(S.ACTIVE or S.NEW_NAME) and src.lower() == (S.ACTIVE or S.NEW_NAME).lower()
+
+
+def records(rtype, q='', limit=3000, src=''):
     ok = _matcher(q)
+    made = _from_ok(src)
     out = []
     for fid in S._types()[0].get(rtype, ()):
         i, rec = S.GD.forms[fid]
-        if rec.tag != rtype:
+        if rec.tag != rtype or not made(fid):
             continue
         edid = S.GD.edid(fid)
         ch = S.ED.records.get('%' + S.GD.key(fid))
@@ -263,7 +300,7 @@ def records(rtype, q='', limit=3000):
         out.append({'key': S.GD.key(fid), 'edid': edid, 'name': name, 'plugin': S.fname(i), '_f': fid})
     out.sort(key=lambda r: r['edid'].lower())
     mine = [{'key': k[1:], 'edid': e['EDID'], 'name': S._rec_name(S._rfid(k[1:])), 'plugin': 'new'}
-            for k, e in S.ED.records.items() if '_from' in e and e['_type'] == rtype]
+            for k, e in S.ED.records.items() if '_from' in e and e['_type'] == rtype and _new_from_ok(src)]
     mine = [r for r in mine if ok(r['edid'], r['name'] or '')]
     out = sorted(mine, key=lambda r: r['edid'].lower()) + out
     # (the CK's Count, how many are placed, and Users, how many records name it: from the shelf's and Use info's
@@ -292,23 +329,30 @@ def records(rtype, q='', limit=3000):
             'columns': [[p, lab] for p, lab, _f, _o, _s in specs]}
 
 
-def find_records(q, types=None, limit=60):
+def find_records(q, types=None, limit=60, src=''):
     """Records by words in their editor ID or name, of these types (all but placed things when none): the search
-    box of a record field (records.js pickRecord). New records of the edits first, then those starting with the words."""
+    box of a record field (records.js pickRecord). New records of the edits first, then those starting with the words.
+    With * a wildcard over the editor ID, as the Object Window's filter (a lone * = every record; a tester, 7 Dec 2026,
+    got "No editor ID matches" for it with no kind chosen)."""
     q = (q or '').strip().lower()
+    made = _from_ok(src)
     out = []
     if types:
         for t in types:
-            out += [dict(r, type=t) for r in S.records(t, q, limit=limit * 3)['records']]
+            out += [dict(r, type=t) for r in S.records(t, q, limit=limit * 3, src=src)['records']]
     else:
+        rx = re.compile('.*'.join(re.escape(part) for part in q.split('*'))) if '*' in q else None
         for k, e in S.ED.records.items():
-            if '_from' in e and (not q or q in (e.get('EDID') or '').lower()):
+            if '_from' in e and _new_from_ok(src) and (not q or (rx.search((e.get('EDID') or '').lower()) if rx else q in (e.get('EDID') or '').lower())):
                 out.append({'key': k[1:], 'edid': e.get('EDID'), 'name': S._rec_name(S._rfid(k[1:])), 'type': e['_type'], 'plugin': 'new'})
         # (by editor ID only here, best first; names are read for the ones kept)
         qq = q.replace(' ', '')             # (typed as words: "iron sword" finds IronSword)
-        also = [w.replace(' ', '') for w in search_words(q)[1:]]     # (the game's own words for an everyday one)
-        hits = sorted((h for h in S._types()[1] if qq in h[0] or any(w in h[0] for w in also)),
-                      key=lambda h: (qq not in h[0], h[0] != qq, not h[0].startswith(qq), len(h[0])))
+        also = [w.replace(' ', '') for w in search_words(q)[1:]] if not rx else []    # (the game's own words for an everyday one)
+        if rx:
+            hits = sorted((h for h in S._types()[1] if rx.search(h[0]) and made(h[1])), key=lambda h: (len(h[0]), h[0]))
+        else:
+            hits = sorted((h for h in S._types()[1] if (qq in h[0] or any(w in h[0] for w in also)) and made(h[1])),
+                          key=lambda h: (qq not in h[0], h[0] != qq, not h[0].startswith(qq), len(h[0])))
         for e, fid, tag in hits[:limit]:
             out.append({'key': S.GD.key(fid), 'edid': S.GD.edid(fid), 'name': S.GD.name(fid), 'type': tag,
                         'plugin': S.fname(S.GD.forms[fid][0])})

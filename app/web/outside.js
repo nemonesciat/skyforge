@@ -460,6 +460,31 @@ function toggleBorders(){
 
 // (a place of the mod's own undone or deleted while it's open: out of it, to the start card. Left standing in it, the
 // next tool asked the server for a world it no longer had: a tester's "'+C000802 is gone" on Generate navmesh.)
+// View › Close place (a tester, 7 Dec 2026: "the close option for render window"; the CK closes its Render Window's
+// cell): the open place leaves the view and the start card shows; nothing is unloaded or undone, Ctrl+K or Cell View
+// opens a place again
+function closePlace(){
+  if (!S.openCell) return toast('No place is open');
+  leaveOutside();
+  select([]);
+  if (W.group){ W.scene.remove(W.group); W.group = new T.Group(); W.scene.add(W.group); }
+  W.byKey = new Map(); W.cell = {things: []};
+  if (typeof navClear === 'function') navClear();
+  S.openCell = null;
+  S.reopenAfterLoad = null;
+  if ($('st-load')) $('st-load').textContent = '';
+  showWelcome(true);
+}
+(() => {
+  const view = MENUS.find(m => m[0] === 'View');
+  if (view) view[1].push({label: 'Close place', run: closePlace, off: () => !S.openCell});
+  const _entries = viewEntries;
+  viewEntries = function(key, point){
+    const E = _entries(key, point);
+    E.push({label: 'Close place', icon: 'x', group: 'View', run: closePlace});
+    return E;
+  };
+})();
 async function ownPlaceGone(){
   const id = S.openCell;
   if (!id || !id.startsWith('+C')) return false;

@@ -102,6 +102,7 @@ const MENU_TIPS = {
   'Shelf': 'A strip along the bottom of the view with pictures of what suits the open place: click to place.',
   'Full view': 'The Render Window alone, the docks folded away. Again to bring them back.',
   'Back to the start of this place': 'The camera back to where it stood when the place was opened.',
+  'Close place': 'Empties the Render Window and shows the start card. Nothing is unloaded or undone: open a place again from Cell View or Ctrl+K.',
   'Layout': 'Where the docks are and how wide.',
   'Left dock': 'Shows or folds the left dock.',
   'Right dock': 'Shows or folds the right dock.',

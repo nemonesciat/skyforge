@@ -15,7 +15,7 @@ const CH = {fold: new Set(JSON.parse(localStorage.getItem('skyforge-changes-fold
             popen: new Set(),         // (cells opened in In the plugin, to their own things)
             view: localStorage.getItem('skyforge-changes-view') === 'plugin' ? 'plugin' : 'unsaved'};
 for (const b of chBox.querySelectorAll('.chg-sw button')) b.onclick = () => {
-  CH.view = b.dataset.v; localStorage.setItem('skyforge-changes-view', CH.view); chDraw();
+  if (CH.view !== b.dataset.v && CH.sel) CH.sel.clear(); CH.view = b.dataset.v; localStorage.setItem('skyforge-changes-view', CH.view); chDraw();
 };
 // (a group's header folds it, remembered; in the plugin every group starts folded ('*'), its counts saying enough)
 function chFold(h, set, store){
@@ -38,22 +38,26 @@ async function chPlugin(){
     (d.groups.length ? '' : '<div class="empty-note">The plugin holds nothing yet.</div>') +
     d.groups.map(g => `<div class="chg-g${folded(g.group) ? ' folded' : ''}" data-g="${esc(g.group)}">` +
     `<div class="chg-h" title="${esc(g.sub)}">${icon('down')}<b>${esc(g.group)}</b><span class="chg-hs">${esc(g.sub)}</span><em>${g.n.toLocaleString()}</em></div><div class="chg-rows">` +
-    g.rows.map((r, i) => `<div class="chg-r chg-r2" data-i="${i}" title="${esc(r.key)}"><span class="chg-l">${esc(r.label || r.key)}</span>` +
+    g.rows.map((r, i) => `<div class="chg-r chg-r2" data-i="${i}"${r.go && r.go.key ? ` data-k="${esc(r.go.key)}"` : ''} title="${esc(r.key)}"><span class="chg-l">${esc(r.label || r.key)}</span>` +
       `<span class="chg-s">${esc(r.sub || '')}</span></div>`).join('') +
     (g.more ? `<div class="chg-more" title="Find the rest by name in the Object Window or the Cell View">… ${g.more.toLocaleString()} more</div>` : '') +
     `</div></div>`).join('');
   for (const h of chList.querySelectorAll('.chg-h')) h.onclick = () => chFold(h, CH.pfold, 'skyforge-contents-fold');
+  CH.go = new Map(d.groups.flatMap(g => g.rows.filter(r => r.go && r.go.key).map(r => [r.go.key, r.go])));
+  CH.pname = d.name;
   for (const gEl of chList.querySelectorAll('.chg-g')){
     const g = d.groups.find(x => x.group === gEl.dataset.g);
     for (const r of gEl.querySelectorAll('.chg-r')){
       const go = g.rows[+r.dataset.i].go;
-      r.onclick = () => {
+      r.onclick = e => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey || CH.dragged) return;
         if (go.kind === 'record') showRecord(go.key);         // (shown behind: this list stays in front)
         else if (go.kind === 'place' && go.key) openCellView(go.key);
         else if (go.kind === 'world') worldProps(go.key);
       };
       r.oncontextmenu = e => {
         e.preventDefault();
+        if (CH.sel.size > 1 && CH.sel.has(r.dataset.k)) return cmShow(e, chSelEntries());
         const row = g.rows[+r.dataset.i], E = chEntries(row, null);
         // (the CK's File Details › Ignore: any record, a cell or a world with everything in it, a topic with its
         // responses; testers, 6 Dec 2026: topics and cells had no way out of the plugin)
@@ -73,6 +77,7 @@ async function chPlugin(){
       }
     }
   }
+  chPaint();
 }
 // (one cell's own things, under its row: from the saved plugin, as the rest of In the plugin)
 async function chCellThings(row, cell){
@@ -81,19 +86,39 @@ async function chCellThings(row, cell){
   if (!row.isConnected) return;
   const box = document.createElement('div');
   box.className = 'chg-sub';
-  box.innerHTML = (d.rows || []).map((r, i) => `<div class="chg-r chg-r3" data-i="${i}" title="${esc(r.key)}"><span class="chg-l">${esc(r.label)}</span><span class="chg-s">${esc(r.sub)}</span></div>`).join('') +
+  box.innerHTML = (d.rows || []).map((r, i) => `<div class="chg-r chg-r3" data-i="${i}"${r.go && r.go.key ? ` data-k="${esc(r.go.key)}"` : ''} title="${esc(r.key)}"><span class="chg-l">${esc(r.label)}</span><span class="chg-s">${esc(r.sub)}</span></div>`).join('') +
     (d.more ? `<div class="chg-more">… ${d.more.toLocaleString()} more</div>` : '') + (d.rows && d.rows.length ? '' : '<div class="chg-more">Nothing of its own here.</div>');
   row.after(box);
   box.querySelectorAll('.chg-r').forEach(el => {
     const r = d.rows[+el.dataset.i];
-    el.onclick = () => chEntries(r, null)[0].run();          // (Go to it)
+    if (r.go && r.go.key) (CH.go = CH.go || new Map()).set(r.go.key, r.go);
+    el.onclick = e => { if (!(e.ctrlKey || e.metaKey || e.shiftKey || CH.dragged)) chEntries(r, null)[0].run(); };  // (Go to it)
     el.oncontextmenu = e => {
       e.preventDefault();
+      if (CH.sel.size > 1 && CH.sel.has(el.dataset.k)) return cmShow(e, chSelEntries());
       const E = chEntries(r, null);
       E.push({label: 'Take out of the plugin…', icon: 'trash', danger: true, run: () => chTakeOut(r, S.state && S.state.active || 'the plugin')});
       cmShow(e, E);
     };
   });
+  chPaint();
+}
+// several taken out of the plugin at once (the In the plugin view's selection: a tester, 7 Dec 2026, with 133 grass
+// clumps placed in one cell)
+async function chTakeOutMany(keys){
+  const plugin = CH.pname || (S.state && S.state.active) || 'the plugin';
+  if (S.edits && S.edits.dirty) return fail('Save or undo your changes first: the plugin is loaded again afterwards');
+  const go = await ask('Take ' + keys.length + ' out of ' + plugin, `${keys.length} records leave ${plugin}; a cell or world taken out takes everything the plugin has in it too. The file is written again; the old one goes to Skyforge's backups (File › Earlier versions puts it back).`, 'Take them out', 'Cancel');
+  if (!go) return;
+  const r = await post('/api/plugin/takeout', {keys});
+  if (r.error) return fail(r.error);
+  CH.sel.clear();
+  await busy('Loading again without ' + keys.length + ' records', async () => {
+    for (let i = 0; i < 900; i++){ await new Promise(res => setTimeout(res, 700)); const st = await get('/api/state'); if (!st.loading) break; }
+  });
+  toast(keys.length + ' taken out of ' + plugin + ' (the old file is in backups)', 'ok');
+  if (typeof afterLoad === 'function') afterLoad();
+  chDraw();
 }
 // (a row's right-click: a left click keeps Changes in front, as a tester asked; Open the record brings Record forward)
 // Take out of the plugin (CK parity, 3 Dec 2026: File Details › Ignore): the record leaves the saved file, which is
@@ -196,9 +221,19 @@ function chPaint(){
   for (const r of chList.querySelectorAll('.chg-r[data-k]')) r.classList.toggle('sel', CH.sel.has(r.dataset.k));
   // (the bar stays while there are changes, its buttons off below two, so the list never moves as rows are picked)
   let bar = chList.querySelector('.chg-bar');
-  if (CH.view !== 'unsaved' || !chList.querySelector('.chg-r[data-k]')){ if (bar) bar.remove(); return; }
+  if (!chList.querySelector('.chg-r[data-k]')){ if (bar) bar.remove(); return; }
+  if (bar && bar.dataset.v !== CH.view){ bar.remove(); bar = null; }
+  if (!bar && CH.view === 'plugin'){
+    bar = document.createElement('div'); bar.className = 'chg-bar'; bar.dataset.v = 'plugin';
+    bar.innerHTML = '<span></span><button class="btn" data-a="out" title="Take every selected record out of the saved plugin (Delete)">Take out</button>' +
+      '<button class="btn" data-a="none" title="Select none (Esc)">None</button>';
+    bar.querySelector('[data-a=out]').onclick = () => chTakeOutMany([...CH.sel]);
+    bar.querySelector('[data-a=none]').onclick = () => { CH.sel.clear(); chPaint(); };
+    const top = chList.querySelector('.chg-top');
+    top ? top.after(bar) : chList.prepend(bar);
+  }
   if (!bar){
-    bar = document.createElement('div'); bar.className = 'chg-bar';
+    bar = document.createElement('div'); bar.className = 'chg-bar'; bar.dataset.v = 'unsaved';
     bar.innerHTML = '<span></span><button class="btn" data-a="back" title="Take every selected change back: one Undo (Delete)">Take back</button>' +
       '<button class="btn" data-a="none" title="Select none (Esc)">None</button>';
     bar.querySelector('[data-a=back]').onclick = () => chTakeBack([...CH.sel]);
@@ -234,7 +269,9 @@ function chRange(a, b, keep){
 }
 function chSelEntries(){
   const E = [];
-  if (CH.sel.size > 1) E.push({label: 'Take back ' + CH.sel.size + ' changes', icon: 'x', quick: true, run: () => chTakeBack([...CH.sel])},
+  if (CH.sel.size > 1 && CH.view === 'plugin') E.push({label: 'Take ' + CH.sel.size + ' out of the plugin…', icon: 'trash', danger: true, run: () => chTakeOutMany([...CH.sel])},
+    {label: 'Select none', icon: 'x', run: () => { CH.sel.clear(); chPaint(); }});
+  else if (CH.sel.size > 1) E.push({label: 'Take back ' + CH.sel.size + ' changes', icon: 'x', quick: true, run: () => chTakeBack([...CH.sel])},
     {label: 'Select none', icon: 'x', run: () => { CH.sel.clear(); chPaint(); }});
   E.push({label: 'Select all', icon: 'check', run: () => { CH.sel = new Set(chShown().map(r => r.dataset.k)); chPaint(); chSyncView(); }});
   return E;
@@ -254,7 +291,7 @@ async function chTakeBack(keys){
 chList.tabIndex = 0;
 chList.addEventListener('pointerdown', e => {
   const r = e.target.closest('.chg-r[data-k]');
-  if (e.button !== 0 || !r || e.target.closest('[data-drop]') || CH.view !== 'unsaved') return;
+  if (e.button !== 0 || !r || e.target.closest('[data-drop]') || e.target.closest('.chg-tw')) return;
   CH.dragged = false;
   if (e.shiftKey && CH.anchor) chRange(CH.anchor, r, (e.ctrlKey || e.metaKey) ? CH.sel : null);
   else if (e.ctrlKey || e.metaKey){ CH.sel.has(r.dataset.k) ? CH.sel.delete(r.dataset.k) : CH.sel.add(r.dataset.k); CH.anchor = r.dataset.k; }
@@ -277,8 +314,7 @@ addEventListener('pointerup', () => {
   setTimeout(() => { CH.dragged = false; }, 0);       // (after this press's click, which a drag doesn't follow)
 });
 chList.addEventListener('keydown', e => {
-  if (CH.view !== 'unsaved') return;
-  if (e.key === 'Delete' && CH.sel.size){ e.preventDefault(); e.stopPropagation(); chTakeBack([...CH.sel]); }
+  if (e.key === 'Delete' && CH.sel.size){ e.preventDefault(); e.stopPropagation(); CH.view === 'plugin' ? chTakeOutMany([...CH.sel]) : chTakeBack([...CH.sel]); }
   else if (e.key === 'Escape' && CH.sel.size){ e.preventDefault(); e.stopPropagation(); CH.sel.clear(); chPaint(); }
   else if ((e.ctrlKey || e.metaKey) && (e.key || '').toLowerCase() === 'a'){ e.preventDefault(); e.stopPropagation(); CH.sel = new Set(chShown().map(r => r.dataset.k)); chPaint(); chSyncView(); }
 });

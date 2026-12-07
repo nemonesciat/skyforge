@@ -84,6 +84,8 @@ body.dragging-panel{cursor:grabbing} body.dragging-panel #view{pointer-events:no
 .filter{display:flex;align-items:center;gap:6px;padding:7px 8px;border-bottom:1px solid var(--line);color:var(--muted)}
 .filter input,.filter select{flex:1}
 .filter select{flex:0 1 auto;max-width:55%}
+#obj-from{flex:0 0 auto;width:92px;max-width:92px}
+#obj-from.on{border-color:var(--accent);color:var(--accent2)}
 .split2{display:grid;grid-template-columns:minmax(120px,38%) 1fr;min-height:0;flex:1}
 .col{display:flex;flex-direction:column;min-height:0}
 .tree{overflow:auto;border-right:1px solid var(--line);padding:4px 0}

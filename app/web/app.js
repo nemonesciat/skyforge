@@ -722,6 +722,26 @@ async function placeBase(base, p, s){
   if (!S.openCell){ toast('Open a place first: double-click it in the Cell View'); return; }
   const r = await send('/api/place', {label: 'Place', cell: S.openCell, items: [{base, p, s: s || 1}]});
   await refresh(r.keys);
+  if (r.keys && r.keys.length === 1) await placeLineUp(r.keys[0]);
+}
+// (a building piece placed or dropped lines up with the pieces round it as a drag does, in the same Undo step: dropped
+// where the mouse touched, a floor tile landed on the edge of the one beside it, a step up with a gap (a tester's
+// floor, 7 Dec 2026). Kit pieces only (a STAT at least a kit step across): clutter stays where it was put)
+async function placeLineUp(key){
+  const g = W.byKey.get(key);
+  if (!W.snapPieces || !g || g.userData.thing.type !== 'STAT') return;
+  const box = new T.Box3().setFromObject(g), size = box.getSize(new T.Vector3());
+  if (box.isEmpty() || Math.max(size.x, size.y) < KIT_STEP) return;
+  const keepSel = W.sel, keepMode = W.mode;
+  W.sel = [g]; W.mode = 'translate';
+  let o;
+  try { snapPrepare(); o = W.snapBoxes && W.snapBoxes.length ? snapOffset(box) : null; }
+  finally { W.sel = keepSel; W.mode = keepMode; W.snapBoxes = null; W.snapKin = null; }
+  if (!o || (o.x === null && o.y === null && o.z === null)) return;
+  const t = g.userData.thing, p = t.p.slice();
+  p[0] += o.x || 0; p[1] += o.y || 0; p[2] += o.z || 0;
+  await send('/api/edit', {label: 'Place', changes: [{key, p: p.map(v => Math.round(v * 100) / 100)}], merge_into: 'Place'});
+  await refresh([key]);
 }
 // placing from the Object Window: the thing follows the mouse until clicked down (wheel turns it, Esc stops)
 async function startPlace(key){

@@ -473,23 +473,43 @@ def _gone(t):
     return t.get('removed') or t.get('state') == 'removed'
 
 
-def _covers(it, at, pad=PUT_BACK_NEAR):
-    """Does a thing (base, p, s) stand where a look went out: the point inside its bounds (OBND, turned with it),
-    pad round? A left-out piece goes back only where it would close the hole, not because it stood near one (a
-    Nordic dragon statue and snowy rubble came back near holes they had nothing to do with)."""
+def _covers(it, hole, pad=PUT_BACK_NEAR):
+    """Would a thing (base, p, s) close a hole: does the look (from its 'from' through its 'at', on to LOOK) pass
+    through its bounds (OBND, turned and scaled with it), pad round? A left-out piece goes back only where it would
+    block the look, not because it stood near one (a Nordic dragon statue and snowy rubble came back), and a look
+    that met nothing is placed only roughly along its way, so the whole way is tried."""
     import math
     import furnishserve
     ob = furnishserve._obnd(it['base'])
     if not ob:
         return False
+    a, b = hole['from'], hole['at']
+    d = [b[k] - a[k] for k in range(3)]
+    n = math.sqrt(sum(v * v for v in d)) or 1.0
+    d = [v / n for v in d]
     p, sc = it['p'], float(it.get('s') or 1.0)
-    dx, dy, dz = at[0] - p[0], at[1] - p[1], at[2] - p[2]
     rz = p[5] if len(p) > 5 else 0.0
-    lx = (dx * math.cos(rz) - dy * math.sin(rz)) / sc
-    ly = (dx * math.sin(rz) + dy * math.cos(rz)) / sc
-    lz = dz / sc
+    c, s_ = math.cos(rz), math.sin(rz)
+
+    def local(x, y, z):
+        return ((x * c - y * s_) / sc, (x * s_ + y * c) / sc, z / sc)
+    o = local(a[0] - p[0], a[1] - p[1], a[2] - p[2])
+    v = local(d[0], d[1], d[2])
     q = pad / sc
-    return ob[0] - q <= lx <= ob[3] + q and ob[1] - q <= ly <= ob[4] + q and ob[2] - q <= lz <= ob[5] + q
+    lo, hi = 0.0, dunshell.LOOK / sc
+    for k in range(3):                       # (the slabs: the look's stretch inside the box, if any)
+        b0, b1 = ob[k] - q, ob[k + 3] + q
+        if abs(v[k]) < 1e-9:
+            if not b0 <= o[k] <= b1:
+                return False
+            continue
+        t0, t1 = (b0 - o[k]) / v[k], (b1 - o[k]) / v[k]
+        if t0 > t1:
+            t0, t1 = t1, t0
+        lo, hi = max(lo, t0), min(hi, t1)
+        if lo > hi:
+            return False
+    return True
 
 
 def _put_back(cell, left_out, rounds=3):
@@ -509,7 +529,7 @@ def _put_back(cell, left_out, rounds=3):
         holes, _w = dunshell.holes(sh, starts, back_faces=False, water=_water_of(cell))
         if not holes or not left:
             break
-        back = [it for it in left if any(math.dist(it['p'][:3], h['at']) < 4000 and _covers(it, h['at'])
+        back = [it for it in left if any(math.dist(it['p'][:3], h['from']) < dunshell.LOOK + 1000 and _covers(it, h)
                                          for h in holes)]
         if not back:
             break

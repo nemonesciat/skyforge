@@ -309,11 +309,15 @@ def test_put_back_only_what_stands_in_the_hole():
     furnishserve._obnd = lambda b: (-100, -20, 0, 100, 20, 300)       # (a wall 200 long, 40 thick, 300 high)
     try:
         wall = {'base': 'W', 'p': [1000, 0, 0, 0, 0, 0], 's': 1.0}
-        assert dungeonserve._covers(wall, (1050, 10, 150))
-        assert not dungeonserve._covers(wall, (1050, 400, 150))          # (beside it, not in it)
+        look = lambda f, t: {'from': f, 'at': t}
+        assert dungeonserve._covers(wall, look((1050, -500, 150), (1050, -300, 150)))     # (on through the wall)
+        assert not dungeonserve._covers(wall, look((1050, -500, 150), (1250, -500, 150)))  # (alongside it)
+        assert not dungeonserve._covers(wall, look((1050, -500, 150), (1050, -700, 150)))  # (away from it)
         turned = dict(wall, p=[1000, 0, 0, 0, 0, math.pi / 2])             # (turned a quarter: along y now)
-        assert dungeonserve._covers(turned, (1010, 90, 150)) and not dungeonserve._covers(turned, (1090, 10, 150))
+        assert dungeonserve._covers(turned, look((700, 50, 150), (800, 50, 150)))
+        assert not dungeonserve._covers(turned, look((700, 300, 150), (800, 300, 150)))
         big = dict(wall, s=2.0)
-        assert dungeonserve._covers(big, (1190, 0, 550)) and not dungeonserve._covers(wall, (1190, 0, 550))
+        assert dungeonserve._covers(big, look((1000, -500, 550), (1000, -400, 550)))
+        assert not dungeonserve._covers(wall, look((1000, -500, 550), (1000, -400, 550)))
     finally:
         furnishserve._obnd = was

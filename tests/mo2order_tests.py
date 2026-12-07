@@ -88,3 +88,23 @@ def test_load_order_saved_into_an_mo2_profile():
         assert now == game_before, 'the game\'s own plugins.txt untouched'
     finally:
         loadorder.BACKUPS, mo2.mo2_running, playtest.game_running = keep
+
+
+def test_page_scripts_parse():
+    """Every page script parses (6 Dec 2026: an apostrophe inside a single-quoted menu tip stopped menutips.js loading,
+    so every menu tooltip went; the Python tests passed and only the build's smoke run saw it). Checked with node when
+    it's installed; skipped where it isn't."""
+    import shutil
+    import subprocess
+    node = shutil.which('node')
+    if not node:
+        print('    (node not installed: skipped)')
+        return
+    web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'web')
+    bad = []
+    for fn in sorted(os.listdir(web)):
+        if fn.endswith('.js'):
+            r = subprocess.run([node, '--check', os.path.join(web, fn)], capture_output=True, text=True, errors='replace')
+            if r.returncode:
+                bad.append(fn + ': ' + (r.stderr.strip().splitlines() or ['?'])[-1])
+    assert not bad, bad

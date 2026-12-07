@@ -422,16 +422,15 @@ LOOSE = ('MISC', 'ALCH', 'BOOK', 'WEAP', 'ARMO', 'INGR', 'AMMO', 'KEYM', 'SLGM',
 HOLE_KINDS = ('STAT', 'SCOL')
 
 
-def _cell_shell(cell):
-    """An interior's things as one dunshell.Shell, with the spots from which its floor is walked (beside each thing):
-    (shell, placed things, starts, the cell)."""
+def _cell_shell(cell, shapes=None):
+    """An interior's things as one dunshell.Shell, with the spots from which its floor is walked: (shell, placed
+    things, starts, the cell). shapes: a dunshell.Shapes to read the models with; by default one of its own, let go
+    with the shell (kept in _DUN, every model a big dungeon has held in memory for good: 7 GB after four xanmeers)."""
     c = S.cell(cell)
     if c.get('exterior'):
         raise ValueError('That is outside: this works in interiors.')
     gd = S.GD
-    if S._DUN['shapes'] is None or S._DUN['shapes'].gd is not gd:
-        S._DUN['shapes'] = dunshell.Shapes(gd)
-    shapes = S._DUN['shapes']
+    shapes = shapes or dunshell.Shapes(gd)
     import house as _house
     sh, placed, at = dunshell.Shell(), [], []
     for t in c['things']:
@@ -467,9 +466,10 @@ def _put_back(cell, left_out, rounds=3):
     left = [it for it in left_out if S._base_fid(it['base']) in S.GD.forms]
     n = 0
     holes = None
+    shapes = dunshell.Shapes(S.GD)              # (read once for the rounds, let go after)
     for _r in range(rounds):
         try:
-            sh, _placed, starts, _c = _cell_shell(cell)
+            sh, _placed, starts, _c = _cell_shell(cell, shapes)
         except ValueError:
             return n, None
         holes, _w = dunshell.holes(sh, starts, back_faces=False)

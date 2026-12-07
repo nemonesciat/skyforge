@@ -213,6 +213,7 @@ def item(fid, uses=None):
     out['key'] = key
     if b:
         out['size'] = [abs(b[3] - b[0]), abs(b[4] - b[1]), abs(b[5] - b[2])]
+        out['lo'] = [min(b[0], b[3]), min(b[1], b[4]), min(b[2], b[5])]     # (the box's low corner from the origin: Draw floor)
     if uses is not None:
         out['uses'] = uses
     return out

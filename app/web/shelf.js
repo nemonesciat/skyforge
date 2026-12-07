@@ -306,7 +306,7 @@ function shfDraw(){
 function shfTile(it, variant){
   const t = document.createElement('div');
   t.className = 'shf-t' + (variant ? ' var' : '') + (W.placing && W.placing.bkey === it.key ? ' on' : '');
-  t.draggable = true;
+  t.draggable = true; t.dataset.k = it.key;
   t.appendChild(shfImg(it));
   const nm = document.createElement('span'); nm.textContent = it.name || it.base; t.appendChild(nm);
   if (it.variants && it.variants.length){

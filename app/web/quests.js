@@ -189,7 +189,8 @@ RP_KINDS.aliases = (el, f, r, send) => {
     const sum = a.fill === 'conditions' ? FILL_LABEL.conditions : FILL_LABEL[a.fill] + (a.f && a.f.what ? ': ' + (a.f.what[1] || a.f.what[0]) : '');
     return `<div class="qs qa-a${r._asel && r._asel.has(a.id) ? ' qa-sel' : ''}" data-ai="${ai}"><div class="qs-h qa-row" data-act="toggle" title="${open ? 'Fold' : 'Open'}; Ctrl+click or Shift+click selects several (then Ctrl+Shift+R / D / O: Allow reserved / Allow disabled / Optional)">` +
       `<span class="mono">${a.id}</span><b>${esc(a.name || '(no name)')}</b><em>${a.location ? 'location' : 'reference'} · ${esc(sum)}</em>` +
-      `<span class="qa-sp"></span><button class="ib" data-act="rmalias" title="Take the alias out">${icon('x')}</button></div>` +
+      `<span class="qa-sp"></span>${a.location || typeof blocksOpen !== 'function' ? '' : `<button class="ib" data-act="blocks" title="Blocks: what happens when this alias's thing or person dies, is used, is picked up…">${icon('list')}</button>`}` +
+      `<button class="ib" data-act="rmalias" title="Take the alias out">${icon('x')}</button></div>` +
       (open ? `<div class="rp-cl"><label><em>Name</em><input data-af="name" value="${esc(a.name)}"></label></div>` +
         `<div class="rp-flags">${qFlags(ALIAS_FLAGS.filter(([b]) => !a.location || [0x1, 0x2, 0x8, 0x200, 0x20000].includes(b)), a.flags, 'data-af="flag"')}</div>` +
         `<div class="rp-cl"><em>Filled with</em><select data-af="fill">${(a.location ? FILL_LOC : FILL_REF).map(([k, l]) => `<option value="${k}" ${k === a.fill ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` +
@@ -235,6 +236,7 @@ RP_KINDS.aliases = (el, f, r, send) => {
   for (const b of el.querySelectorAll('[data-act]')) b.onclick = e => {
     e.stopPropagation();
     const ai = idx(b), act = b.dataset.act, v = qCopy(rows), a = v[ai];
+    if (act === 'blocks') return blocksOpen(r.key + '#' + a.id);
     if (act === 'toggle'){
       // (Ctrl+click: one more or one fewer selected; Shift+click: a run from the last one; a plain click folds/opens)
       r._asel = r._asel || new Set();

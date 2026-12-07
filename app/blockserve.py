@@ -400,7 +400,50 @@ def _labels(stack):
             out[k] = S._label(k)
         except Exception:
             out[k] = k
+    # (a message box's buttons, '<message>#<n>': what each Choice card says)
+    msgs = set()
+
+    def menus(x):
+        if isinstance(x, dict):
+            if x.get('op') == 'menu' and isinstance(x.get('msg'), str) and x['msg']:
+                msgs.add(x['msg'])
+            for v in x.values():
+                menus(v)
+        elif isinstance(x, list):
+            for v in x:
+                menus(v)
+    menus(stack)
+    for m in msgs:
+        for n, b in enumerate(_buttons(m)):
+            out['%s#%d' % (m, n)] = b
     return out
+
+
+def _menu_problems(stack):
+    """A message box whose choices don't match its message's buttons (the game shows the record's buttons)."""
+    out = []
+    for i, ev in enumerate((stack or {}).get('events') or []):
+        for b in blocks._walk(ev.get('do') or []):
+            if b.get('op') == 'menu' and b.get('msg'):
+                n, have = len(_buttons(b['msg'])), len(b.get('choices') or [])
+                if n == 0:
+                    out.append({'where': 'e%d' % i, 'text': 'That message has no buttons: tick Message box on it and '
+                                'give it buttons, or use a Message block.'})
+                elif n != have:
+                    out.append({'where': 'e%d' % i, 'text': 'The message has %d buttons but the box has %d choices.' % (n, have)})
+    return out
+
+
+def _buttons(msg):
+    """A message record's button texts, in order ([] when it has none or can't be read)."""
+    try:
+        plain = S.record_plain(msg)
+    except Exception:
+        return []
+    for p in plain:
+        if p.get('path') == 'ITXT' and isinstance(p.get('value'), list):
+            return [str((b or {}).get('text') or '') if isinstance(b, dict) else str(b) for b in p['value']]
+    return []
 
 
 def _edid(k):
@@ -432,7 +475,12 @@ def blocks_get(q):
     out = {'key': key, 'host': host, 'why': why, 'label': '', 'stack': None, 'engine': 'skyforge', 'layer': None,
            'game_script': '', 'problems': [], 'code': '', 'compiler': _compiler(), 'labels': {}}
     try:
-        out['label'] = S._label(key.split('#')[0]) + (' · alias %s' % key.split('#')[1] if '#' in key else '')
+        out['label'] = S._label(key.split('#')[0])
+        if '#' in key:
+            qk, aid = key.split('#', 1)
+            als = next((p['value'] for p in S.record_plain(qk) if p.get('kind') == 'aliases'), [])
+            name = next((a.get('name') for a in als if str(a.get('id')) == aid), '')
+            out['label'] += ' · alias %s' % (name or '#' + aid)
     except Exception:
         out['label'] = key
     if host is None:
@@ -440,7 +488,9 @@ def blocks_get(q):
     stack, layer, eng, gs = _read(key)
     out.update(stack=stack, layer=layer, engine=eng, game_script=gs)
     if stack:
-        out['problems'] = blocks.problems(stack, host)
+        out['problems'] = blocks.problems(stack, host) + _menu_problems(stack)
+        if layer == 'link':         # (it is a link already: no advice to make it one)
+            out['problems'] = [p for p in out['problems'] if not (p.get('advice') and 'Activate Parent' in p['text'])]
         out['code'] = _code(stack, host, key)
         out['labels'] = _labels(stack)
     return out

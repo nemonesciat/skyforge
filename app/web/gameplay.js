@@ -430,8 +430,8 @@ function armsOpen(){ gpOpen('arms', 1000, 620); }
   });
   // (a panel opened from its ⋯ or the View menu's Panels: filled when it first shows)
   const _open = openPanel;
-  openPanel = id => {
-    _open(id);
+  openPanel = (id, ...more) => {
+    _open(id, ...more);    // (where it goes the first time: Scripts and Blocks float over the view)
     if (id === 'skills' && !GP.sk.list) gpSkLoad();
     if (id === 'magic' && !GP.mg.rows) gpLoad(MG);
     if (id === 'arms' && !GP.ar.rows) gpLoad(AR);

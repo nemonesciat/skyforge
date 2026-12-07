@@ -312,3 +312,34 @@ def test_blocks_papyrus_engine():
     finally:
         blockserve.ELSEWHERE = None
         shutil.rmtree(os.path.join(out, 'game'), ignore_errors=True)
+
+
+def test_blocks_ready_to_share():
+    """Get ready to share with blocks on a thing (Skyforge's script), a trigger box (the game's own script) and a quest
+    alias (Skyforge's alias script): Skyforge's two scripts go in the zip; the game's own isn't called missing (every copy
+    of the game has it)."""
+    import zipfile
+    import blockserve
+    import espwrite
+    import release
+    server, g, out = _server()
+    lever, gate = _lever_and_gate(g)
+    blockserve.blocks_set({'key': lever, 'stack': {'v': 1, 'events': [{'when': 'used', 'who': {'k': 'player'},
+                                                                       'do': [{'op': 'note', 'text': 'Hi.'}]}]}})
+    trig_base = _by_edid(g, 'defaultSetStageTRIG', 'ACTI')
+    trig = next(g.key(r['ref']) for c in sorted(g.interiors) for r in g.refs(c) if r['base'] == trig_base)
+    q = g.key(_by_edid(g, 'MQ101', 'QUST'))
+    got = blockserve.blocks_set({'key': trig, 'stack': {'v': 1, 'events': [{'when': 'walkin', 'who': {'k': 'player'},
+                                 'often': {'k': 'once'}, 'do': [{'op': 'stage', 'quest': q, 'stage': 20}]}]}})
+    assert got['layer'] == 'game'
+    blockserve.blocks_set({'key': '%s#0' % q, 'stack': {'v': 1, 'events': [{'when': 'hit', 'who': {'k': 'player'},
+                                                                           'do': [{'op': 'note', 'text': 'Ow.'}]}]}})
+    w = espwrite.Writer(g, server.ED, 'BlocksShare.esp', out)
+    w.build()
+    w.finish()
+    info = release.summary(out, 'BlocksShare.esp')
+    assert {'SkyforgeBlocksRef1', 'SkyforgeBlocksAlias1', 'defaultSetStageTrigSCRIPT'} <= set(info['scripts']), info['scripts']
+    packed = release.pack(out, 'BlocksShare.esp', out_dir=os.path.join(out, 'rel'), archive=False)
+    names = zipfile.ZipFile(packed['zip']).namelist()
+    assert 'Scripts/SkyforgeBlocksRef1.pex' in names and 'Scripts/SkyforgeBlocksAlias1.pex' in names, names
+    assert packed['missing_scripts'] == [], packed['missing_scripts']

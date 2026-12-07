@@ -1,0 +1,23 @@
+[b]Skyforge 1.0.10[/b]
+
+[b]New[/b]
+[list]
+[*]World > New world from a picture: choose a height picture, set its size in cells, turn, sea level and highest point; regions by height, plants and trees, and towns pinned where you click. A whole worldspace in minutes.
+[*]File > Save a part as its own plugin: tick places, topics and records; the part takes what it needs and stands alone.
+[*]File > Split plugin, made simple: places grouped by hold, modules as chips, Suggest makes one a hold.
+[*]File > Load order works through a Mod Organizer 2 profile: saves that profile's lists in MO2's own format (close MO2 and the game first; backed up, Put back works).
+[*]Dungeon styles of your own: a style file twins a mod's pieces to the game's, and can name its own entrances for Build the outside.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Ground that didn't show in the game. Save and Play now say when a plugin loading after yours changes the same ground, with a "Load mine after…" button.
+[*]Cracks at cell edges: Save and Play name edges of your ground that don't meet the cell beside them (another mod's reshaped ground), and "Join the edges" closes them.
+[*]Ground shaped in Whiterun's world on cells that use Tamriel's ground: Tamriel's own road, rocks and walls now move with it (they floated in the game).
+[*]The Ground card says when a walled city's cell has ground of its own, which the game shows only inside the walls.
+[*]A walled city's copy of Tamriel's ground is kept the same as Tamriel's (it could grow apart, and inside Whiterun's map the game showed the old ground). Saving once fixes plugins made before.
+[*]Lean with the ground fits the slope under the whole thing: long logs on a bank lean instead of staying level.
+[*]Ground brush: a group (Ctrl+G) rides the ground as one piece, so a house and what's on it stay together.
+[*]New dungeon no longer gives an earlier seed's layout again.
+[*]Health check finds placed things whose base is gone.
+[/list]

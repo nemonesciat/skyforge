@@ -815,3 +815,41 @@ def test_ground_edges_that_dont_meet():
             for x in g2.plugins:
                 x.close()
             server.GD, server.ACTIVE = was_gd, was_active
+
+
+def test_city_ground_moves_the_parent_worlds_things():
+    """A tester shaped ground in Whiterun's world at 7,-4 (a cell on Tamriel's ground); the game draws Tamriel there
+    outside the walls, and Tamriel's own road stayed where it was, floating (6 Dec 2026). Raising the middle of that
+    city cell moves Tamriel's own things standing on that ground by the same amount, in the same Undo; things off the
+    changed part stay."""
+    import groundserve
+    import land
+    import outside
+    with _Home() as H:
+        server = H.server
+        g = server.GD
+        groundserve.S = server
+        wr = next(w for w in g.worlds() if g.edid(w) == 'WhiterunWorld')
+        c = g.grid(wr)[(7, -4)]
+        pc = g.land_cell(wr, 7, -4)
+        assert c not in g.land and pc != c
+        e = land.decode(g, g.land[pc], {})
+        mid = lambda i: 8 <= i // 33 <= 24 and 8 <= i % 33 <= 24
+        h = [x + (150 if mid(i) else 0) for i, x in enumerate(e['h'])]
+        before = {}
+        for rf in g.cell_refs.get(pc, {}):
+            try:
+                before[g.key(rf)] = server._game_state(g.key(rf))['p']
+            except (KeyError, Exception):
+                continue          # (navmeshes, deleted references: nothing placed)
+        groundserve.land_edit({'cells': [{'cell': g.key(c), 'land': {'h': h, 'c': e.get('c'), 'q': e['q'],
+                                                                     'hide': outside.hidden_quarters(g, c)}}]})
+        moved = {k: server.ED.get(k)['p'][2] - p[2] for k, p in before.items() if server.ED.get(k)}
+        assert moved, 'Tamriel\'s own things on that ground moved'
+        core = [k for k, p in before.items() if 10 * 128 <= p[0] - 7 * 4096 <= 22 * 128
+                and 10 * 128 <= p[1] + 4 * 4096 <= 22 * 128 and k in moved]
+        assert core and all(abs(moved[k] - 150) < 1 for k in core), [(k, moved[k]) for k in core][:5]
+        assert all(abs(d) <= 150.5 for d in moved.values())
+        server.ED.do_undo()
+        assert not any(server.ED.get(k) for k in before), 'one Undo takes it all back'
+        print('    Tamriel 7,-4: %d of its %d things moved with the ground' % (len(moved), len(before)))

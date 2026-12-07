@@ -227,4 +227,7 @@ Save and Play check every edge of your ground against the neighbour that wins in
 don't meet; **Join the edges** in that message moves your edge onto theirs, eased a few points inward (one Undo). Load
 the other mod too (File › Data, or your MO2 profile) so Skyforge can see its ground.
 
-Outside a walled city's walls the game shows Tamriel's ground, not the city world's: shape it in Tamriel.
+Outside a walled city's walls the game shows Tamriel's ground and Tamriel's own road, rocks and walls, not the city
+world's. Most of Whiterun's cells use Tamriel's ground: shaping them in the city world changes Tamriel's ground too
+when you Save, and Tamriel's own things standing on it are moved with it in the same Undo (the brush moves the
+city's copies it draws). Shaping it in Tamriel itself works the same way and shows what the game shows there.

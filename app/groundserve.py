@@ -134,6 +134,65 @@ def land_textures():
     return S._landtex
 
 
+def _height_in(h, cx, cy, x, y):
+    """The ground's height at (x, y) from a cell's 33 x 33 heights (rows from the south), the cell at grid cx, cy."""
+    fx = min(32.0, max(0.0, (x - cx * 4096) / 128.0))
+    fy = min(32.0, max(0.0, (y - cy * 4096) / 128.0))
+    c0, r0 = min(31, int(fx)), min(31, int(fy))
+    tx, ty = fx - c0, fy - r0
+    p = lambda r, k: h[r * 33 + k]
+    return (p(r0, c0) * (1 - tx) + p(r0, c0 + 1) * tx) * (1 - ty) + (p(r0 + 1, c0) * (1 - tx) + p(r0 + 1, c0 + 1) * tx) * ty
+
+
+def _parent_things_follow(changes):
+    """A walled city's cell drawn on its parent world's ground (most of Whiterun's on Tamriel's): Save writes the edit
+    to the parent's cell too, and the game draws THAT outside the walls, with the parent world's own copies of the
+    road, rocks and walls standing on it. The brush only moved the city's copies (what it draws), so the parent's
+    things are moved here by the same rule, in the same Undo (a tester, 6 Dec 2026: the road floated in the game over
+    ground that sat flat under it in Skyforge). Not when the parent's cell has an edit of its own: Save keeps that one
+    and the city's never reaches it."""
+    GD, ED = S.GD, S.ED
+    for key, L in list(changes.items()):
+        if not key.startswith('#') or key[1:].startswith('+C') or not isinstance(L, dict) or not L.get('h'):
+            continue
+        try:
+            c = GD.from_key(key[1:])
+        except (KeyError, ValueError):
+            continue
+        if c in GD.land or c not in GD.ext_cells:
+            continue
+        xy = GD.cell_grid(c)
+        pc = GD.land_cell(GD.ext_cells[c], *xy) if xy else None
+        if pc is None or pc == c or '#' + GD.key(pc) in ED.land or '#' + GD.key(pc) in changes:
+            continue
+        was = (ED.land.get(key) or {}).get('h') or land.decode(GD, GD.land[pc], {})['h']
+        now = L['h']
+        pw = GD.ext_cells.get(pc)
+        fids = list(GD.cell_refs.get(pc, {}))
+        if pw is not None:
+            fids += [f for f in GD.persistent_in(pw, *xy) if f not in fids]
+        for rf in fids:
+            rk = GD.key(rf)
+            if rk in changes:
+                continue
+            try:
+                cur = S._ref_state(rk)
+            except Exception:
+                continue
+            if cur.get('removed') or not cur.get('p'):
+                continue
+            x, y, z = cur['p'][:3]
+            if int(x // 4096) != xy[0] or int(y // 4096) != xy[1]:
+                continue
+            a, b = _height_in(was, xy[0], xy[1], x, y), _height_in(now, xy[0], xy[1], x, y)
+            # (only what stands on the ground, as the page's brush: not a bird in the sky or a lantern on a pole)
+            if abs(b - a) < 0.5 or abs(z - a) > 200:
+                continue
+            p = list(cur['p'])
+            p[2] = round(z + b - a, 2)
+            changes[rk] = dict(cur, p=p)
+
+
 def land_edit(body):
     """One stroke of the Ground brush: the cells it touched, as they now are, and the things it moved: one Undo."""
     changes = {}
@@ -155,6 +214,7 @@ def land_edit(body):
     for m in body.get('moves', []):
         cur = S._ref_state(m['key'])
         changes[m['key']] = dict(cur, p=[float(x) for x in m['p']])
+    _parent_things_follow(changes)
     S.nav_follow_ground(changes)              # (the cells' navmeshes go up and down with the ground: the same Undo)
     S.ED.apply(body.get('label', 'Ground'), changes)
     return {'edits': S.ED.summary()}

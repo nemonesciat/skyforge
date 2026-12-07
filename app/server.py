@@ -1524,6 +1524,7 @@ def save(body):
     threading.Thread(target=load, args=(loaded, name), daemon=True).start()
     # (where each new place went: the page opens it again by its lasting key)
     got['places'] = {k: '%s:%06X' % (name, f & 0xFFFFFF) for k, f in w.place_fid.items()}
+    SAVED_PLACES.update(got['places'])
     # (and each thing placed since the last Save: its '+…' key is gone after it, so the page renames what it keeps
     # by key (groups): a tester's "Not found: +0008F8" after saving)
     got['things'] = {k: '%s:%06X' % (name, f & 0xFFFFFF) for k, f in (getattr(w, 'made', None) or {}).items()
@@ -1792,6 +1793,9 @@ def play_how():
     return {'how': how, 'say': say}
 
 
+SAVED_PLACES = {}       # {'+C…' key: its key in the plugin}, from every Save this run
+
+
 def play(body, unsaved=None):
     """Play here (at a point of the open cell, maybe giving an item), or Open in game. Edits not saved yet are played
     from a test copy (the play plugin); the active file stays as it was saved."""
@@ -1812,7 +1816,14 @@ def play(body, unsaved=None):
     cell = p = None
     if body.get('mode') == 'here':
         p = [float(v) for v in body['p']]
+        if body['cell'].startswith('+C') and body['cell'].split('|')[0] not in ED.places and body['cell'] in SAVED_PLACES:
+            # (a page still on a new place's old key after Save had opened it again: a tester, 7 Dec 2026, got "Save
+            # first to play in a new worldspace" for an interior just saved)
+            body = dict(body, cell=SAVED_PLACES[body['cell']])
         if body['cell'].startswith('+C'):
+            if body['cell'].split('|')[0] not in ED.places:
+                raise playtest.CantPlay("That place isn't among your edits any more (Undo or Save took it away): open it "
+                                        "again from Cell View, then Play here.")
             cell = body['cell']
         else:
             opened = GD.from_key(body['cell'])

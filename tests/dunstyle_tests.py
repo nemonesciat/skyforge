@@ -228,6 +228,8 @@ def test_holes_found_where_a_room_shows_the_void():
     got, _w = dunshell.holes(sh, [(0, 0, 0)])
     assert got and all(h['why'] == 'open' for h in got), got
     assert any(abs(h['at'][1] - 300) < 140 and abs(h['at'][0]) < 260 for h in got), got
+    low, _w = dunshell.holes(sh, [(0, 0, 0)], water=300)      # (the window under the place's water: not the void)
+    assert low == [], low
     flipped = [(c, b, a) for a, b, c in _box_room()]
     sh = dunshell.Shell()
     sh.add(flipped, (0, 0, 0), (0, 0, 0))

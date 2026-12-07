@@ -455,6 +455,15 @@ def _cell_shell(cell, shapes=None):
     return sh, placed, starts, c
 
 
+def _water_of(cell):
+    """An interior's water height, or None."""
+    try:
+        p = S.cell_props(cell)['props']
+    except Exception:
+        return None
+    return p.get('water') if p.get('has_water') else None
+
+
 PUT_BACK_NEAR = 48.0
 
 
@@ -497,7 +506,7 @@ def _put_back(cell, left_out, rounds=3):
             sh, _placed, starts, _c = _cell_shell(cell, shapes)
         except ValueError:
             return n, None
-        holes, _w = dunshell.holes(sh, starts, back_faces=False)
+        holes, _w = dunshell.holes(sh, starts, back_faces=False, water=_water_of(cell))
         if not holes or not left:
             break
         back = [it for it in left if any(math.dist(it['p'][:3], h['at']) < 4000 and _covers(it, h['at'])
@@ -519,7 +528,7 @@ def dungeon_holes(cell, back=True):
     stood on)}."""
     import math
     sh, placed, starts, _c = _cell_shell(cell)
-    got, walked = dunshell.holes(sh, starts, back_faces=back)
+    got, walked = dunshell.holes(sh, starts, back_faces=back, water=_water_of(cell))
     for h in got:
         a = h['at']
         near = sorted(placed, key=lambda t: math.dist(t['p'][:3], a))[:3]

@@ -331,12 +331,12 @@ def spots(shell, starts, limit=60000):
     return [p for p in seen.values() if p]
 
 
-def holes(shell, starts, every=192.0, turns=16, ups=(-35, 0, 30, 60, 89), back_faces=True, limit=60000):
+def holes(shell, starts, every=192.0, turns=16, ups=(-35, 0, 30, 60, 89), back_faces=True, limit=60000, water=None):
     """Where a made place shows the void to someone walking it: from spots every `every` apart over the floor walked
     from the starts, at eye heights, looks all round and up; one that meets nothing within LOOK, or meets a face
     from behind, sees out. Each such look is placed where it went out: as far along it as its neighbours met
     something. ([{at: [x, y, z], from: [x, y, z], why: 'open' | 'back face'}], one per GRID cube of where it went
-    out; how many spots were walked)."""
+    out; how many spots were walked). water: the place's water height; a look going out under it isn't counted."""
     walked = spots(shell, starts, limit)
     pick = {}
     for p in walked:
@@ -350,10 +350,14 @@ def holes(shell, starts, every=192.0, turns=16, ups=(-35, 0, 30, 60, 89), back_f
     for p in pick.values():
         for eye in EYES:
             o = (p[0], p[1], p[2] + eye)
+            if water is not None and o[2] < water:
+                continue                    # (eyes under the place's water: murk, not a view of the void)
             for ring in dirs:
                 got = [ray(shell, o, d) for d in ring]
                 for k, d in enumerate(ring):
                     h = got[k]
+                    if water is not None and d[2] < 0 and (h is None or h[0] > (water - o[2]) / d[2]):
+                        continue            # (meets the water first: a flooded floor's channel shows water there)
                     why = 'open' if h is None else ('back face' if back_faces and h[1] else None)
                     if why is None:
                         continue

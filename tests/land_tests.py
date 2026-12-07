@@ -757,3 +757,61 @@ def test_ground_overridden_by_a_later_plugin():
                         x.close()
         finally:
             server.GD, server.ACTIVE = was_gd, was_active
+
+
+def test_ground_edges_that_dont_meet():
+    """A tester's reshaped ground showed cracks once his plugin loaded last (6 Dec 2026): another mod had reshaped the
+    cell beside his, and his edges had been joined to the game's. Mine.esp changes the middle of one cell, Other.esp
+    raises the cell east of it: Skyforge names the open edge, and Join the edges moves Mine's edge onto Other's (eased
+    inward, one Undo), after which nothing is open."""
+    import edits
+    import espwrite
+    import gamedata
+    import groundserve
+    import land
+    import outside
+    with _Home() as H:
+        server = H.server
+        g = server.GD
+        tam = next(w for w in g.worlds() if g.edid(w) == 'Tamriel')
+        a, b = g.grid(tam)[(6, -12)], g.grid(tam)[(7, -12)]
+
+        def entry(c, lift, middle_only):
+            e = land.decode(g, g.land[c], {})
+            h = list(e['h'])
+            for r in range(33):
+                for k in range(33):
+                    if not middle_only or (8 <= r <= 24 and 8 <= k <= 24):
+                        h[r * 33 + k] += lift
+            return {'h': h, 'c': e.get('c'), 'q': e['q'], 'hide': outside.hidden_quarters(g, c)}
+        made = {}
+        for name, c, lift, mid in (('Mine.esp', a, 120, True), ('Other.esp', b, 200, False)):
+            server.ED = edits.Edits()
+            server.ED.apply('ground', {'#' + g.key(c): entry(c, lift, mid)})
+            espwrite.Writer(g, server.ED, name, H.out).write()
+            made[name] = os.path.join(H.out, name)
+        base = [x.path for x in g.plugins]
+        was_gd, was_active = server.GD, server.ACTIVE
+        g2 = gamedata.GameData(g.data_dir, base + [made['Mine.esp'], made['Other.esp']])
+        try:
+            server.GD, server.ACTIVE, server.ED = g2, 'Mine.esp', edits.Edits()
+            groundserve.S = server
+            gaps = groundserve.ground_gaps(unsaved=False)
+            assert len(gaps) == 1, gaps
+            gp = gaps[0]
+            assert gp['plugin'] == 'Other.esp' and gp['side'] == 'e' and 190 <= gp['most'] <= 210, gp
+            assert 'Other.esp' in groundserve.gaps_said(gaps)[0]
+            got = groundserve.ground_join()
+            assert got['joined'] == 1 and got['cells'] == 1, got
+            left = groundserve.ground_gaps(unsaved=True)
+            assert left == [], left
+            h = server.ED.land['#' + g2.key(a)]['h']
+            mine0 = land.decode(g2, g2.land[a], {})['h']
+            assert abs(h[16 * 33 + 32] - mine0[16 * 33 + 32] - 200) < 9          # (the edge onto Other's)
+            assert abs(h[16 * 33 + 16] - mine0[16 * 33 + 16]) < 0.01              # (the middle left alone)
+            server.ED.do_undo()
+            assert len(groundserve.ground_gaps(unsaved=True)) == 1, 'Undo opens it again'
+        finally:
+            for x in g2.plugins:
+                x.close()
+            server.GD, server.ACTIVE = was_gd, was_active

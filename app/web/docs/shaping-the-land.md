@@ -218,3 +218,13 @@ Outside, **World › Generate LOD** makes what the game shows far off, for the w
 
 The files go beside your plugin as loose files. Files Skyforge didn't make are never written over. Distant trees and
 buildings for a world of your own aren't made yet.
+
+## Cracks at cell edges
+
+Skyforge joins your ground's edges to the cells beside it as Skyforge has them loaded. If another mod reshapes a cell
+next to yours and Skyforge didn't load that mod, the edges won't meet in the game and you can see through the crack.
+Save and Play check every edge of your ground against the neighbour that wins in the load order and name the ones that
+don't meet; **Join the edges** in that message moves your edge onto theirs, eased a few points inward (one Undo). Load
+the other mod too (File › Data, or your MO2 profile) so Skyforge can see its ground.
+
+Outside a walled city's walls the game shows Tamriel's ground, not the city world's: shape it in Tamriel.

@@ -28,7 +28,7 @@ async function playStart(body, label){
       (r.laid ? ` Your extra data folders are laid into Data for it (${r.laid.files.toLocaleString()} files${r.laid.copied ? ', ' + r.laid.copied.toLocaleString() + ' copied from another drive' : ''}).` : '') +
       ' Skyforge puts things back when it closes.', 'ok', 10000);
     if (r.console && r.console.length) playConsole(r.console, r.saved);
-    if (r.warnings && r.warnings.length){ if (r.overridden && r.overridden.length && typeof overrideToast === 'function') overrideToast(r); else toast(r.warnings.join(' '), 'warn', 14000); }
+    if (r.warnings && r.warnings.length){ if (((r.overridden && r.overridden.length) || r.gaps) && typeof overrideToast === 'function') overrideToast(r); else toast(r.warnings.join(' '), 'warn', 14000); }
   });
 }
 

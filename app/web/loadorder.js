@@ -265,5 +265,19 @@ function overrideToast(r){
     b.onclick = e => { e.stopPropagation(); t.click(); loadMineAfter(r.overridden); };
     t.appendChild(b);
   }
+  if (r.gaps){                      // (edges of the plugin's ground that don't meet the cell beside them: groundserve.ground_join)
+    const b = document.createElement('button');
+    b.className = 'toast-act';
+    b.textContent = 'Join the edges';
+    b.onclick = async e => {
+      e.stopPropagation(); t.click();
+      const j = await post('/api/land/join', {});
+      if (!j || j.error) return;
+      if (typeof showEdits === 'function') showEdits(j.edits);
+      if (typeof refresh === 'function') refresh();
+      toast(j.joined ? `Joined ${j.joined} edge${j.joined === 1 ? '' : 's'} in ${j.cells} cell${j.cells === 1 ? '' : 's'}: Save to keep it (one Undo)` : 'The edges meet already', 'ok', 8000);
+    };
+    t.appendChild(b);
+  }
   return t;
 }

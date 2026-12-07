@@ -369,3 +369,186 @@ def overridden_said(over, playing=False):
                                                  ' (move your plugin below it in the load order to see yours)'
                                                  if playing else ''))
     return out
+
+
+# ---------- edges that don't meet: the plugin's ground beside a cell whose ground, as the game loads it, isn't level
+# with it (a tester, 6 Dec 2026: ground shaped with only the game loaded showed cracks you could see through once his
+# plugin loaded last, beside cells another mod had reshaped) ----------
+GAP = 4                     # (units apart before an edge counts as open: heights are written on 8-unit steps)
+BLEND = 4                   # (points in from the edge a join eases over)
+SIDE = 33
+
+
+def _vhgt_heights(c, first=False):
+    """A cell's heights as the winning LAND has them (first: as the file that made the LAND has them)."""
+    i, rec = S.GD.land[c]
+    if first:
+        vs = S.GD.versions.get(S.GD.to_global(i, rec.formid))
+        if vs:
+            i, rec = vs[0]
+    import tes4
+    for tag, d in tes4.iter_subrecords(S.GD.plugins[i].data(rec)):
+        if tag == 'VHGT' and len(d) >= 4 + SIDE * SIDE:
+            return land.heights_of(d)
+    return None
+
+
+def _cell_lab(c):
+    GD = S.GD
+    key = GD.key(c)
+    lab = S._cell_label(key) if hasattr(S, '_cell_label') else None
+    if not lab or lab == key:
+        xy = GD.cell_grid(c)
+        w = GD.ext_cells.get(c)
+        lab = '%s %d, %d' % (GD.edid(w) or 'cell', xy[0], xy[1]) if xy else key
+    return lab
+
+
+def _my_ground(unsaved):
+    """{cell: heights} of the cells whose ground the active plugin gives the game (saved, and with unsaved the edits,
+    a walled city's cell on its parent's ground counted on the parent's cell as Save writes it), and {cell: entry}
+    for the unsaved ones."""
+    GD, ED = S.GD, S.ED
+    mine, entries = {}, {}
+    if S.ACTIVE and S.ACTIVE.lower() in GD.names:
+        ai = GD.names.index(S.ACTIVE.lower())
+        for c, (i, rec) in GD.land.items():
+            if i == ai or any(j == ai for j, _r in GD.versions.get(GD.to_global(i, rec.formid), [])):
+                mine[c] = None
+    if unsaved:
+        later = []
+        for k, e in ED.land.items():
+            if not k.startswith('#') or k[1:].startswith('+C') or not e or not e.get('h'):
+                continue
+            try:
+                c = GD.from_key(k[1:])
+            except (KeyError, ValueError):
+                continue
+            if c in GD.land:
+                mine[c], entries[c] = list(e['h']), e
+            elif c in GD.ext_cells:
+                xy = GD.cell_grid(c)
+                pc = GD.land_cell(GD.ext_cells[c], *xy) if xy else None
+                if pc is not None:
+                    later.append((pc, e))
+        for pc, e in later:                 # (the parent's own edit wins over the copy from the city)
+            if pc not in entries:
+                mine[pc], entries[pc] = list(e['h']), dict(e, hide=outside.hidden_quarters(S.GD, pc))
+    return mine, entries
+
+
+def _edge(h, side):
+    """The 33 heights along one side of a cell: 'e' east, 'w' west, 'n' north, 's' south (rows from the south)."""
+    if side == 'e':
+        return [h[r * SIDE + SIDE - 1] for r in range(SIDE)]
+    if side == 'w':
+        return [h[r * SIDE] for r in range(SIDE)]
+    if side == 'n':
+        return h[(SIDE - 1) * SIDE:]
+    return h[:SIDE]
+
+
+_SIDES = (('e', 1, 0, 'w'), ('w', -1, 0, 'e'), ('n', 0, 1, 's'), ('s', 0, -1, 'n'))
+
+
+def ground_gaps(unsaved=True, limit=6):
+    """[{cell, other, side, plugin, most}]: edges of the plugin's ground that don't meet the neighbouring cell's ground
+    as the game will load it (the last plugin to change a cell wins; unsaved edits count as the plugin's). Only
+    neighbours Skyforge has loaded can be checked."""
+    GD = S.GD
+    mine, _e = _my_ground(unsaved)
+    if not mine:
+        return []
+    heights = {}
+
+    def hs(c):
+        if c in mine and mine[c] is not None:
+            return mine[c]
+        if c not in heights:
+            heights[c] = _vhgt_heights(c) if c in GD.land else None
+        return heights[c]
+    out, seen = [], set()
+    for c in mine:
+        xy, w = GD.cell_grid(c), GD.ext_cells.get(c)
+        h = hs(c)
+        if not xy or w is None or h is None:
+            continue
+        grid = GD.grid(w)
+        for side, dx, dy, back in _SIDES:
+            n = grid.get((xy[0] + dx, xy[1] + dy))
+            if n is None or n not in GD.land or (n, c) in seen:
+                continue
+            nh = hs(n)
+            if nh is None:
+                continue
+            # (inner points only: a corner is shared with two more cells, which may disagree among themselves)
+            most = max(abs(a - b) for a, b in list(zip(_edge(h, side), _edge(nh, back)))[1:-1])
+            if most > GAP:
+                # (open in the game's own ground too: 1.5% of the game's cell edges are, mostly at world edges;
+                # not this plugin's doing, and joining there isn't asked for)
+                h0, n0 = _vhgt_heights(c, True), _vhgt_heights(n, True)
+                if h0 and n0 and max(abs(a - b) for a, b in list(zip(_edge(h0, side), _edge(n0, back)))[1:-1]) > GAP:
+                    continue
+                seen.add((c, n))
+                by = ('your unsaved ground' if n in _e else
+                      os.path.basename(GD.plugins[GD.land[n][0]].path))
+                out.append({'cell': GD.key(c), 'other': GD.key(n), 'side': side, 'plugin': by,
+                            'most': round(most), 'label': _cell_lab(c), 'other_label': _cell_lab(n),
+                            'both': n in mine})
+    out.sort(key=lambda g: -g['most'])
+    return out
+
+
+def gaps_said(gaps, limit=4):
+    if not gaps:
+        return []
+    shown = ', '.join('%s by %s (%d apart, %s)' % (g['label'], g['other_label'], g['most'], g['plugin'])
+                      for g in gaps[:limit])
+    more = len(gaps) - limit
+    return ['%d edge%s of your ground %s meet the cell beside %s in the game: %s%s. Cracks show there; Join the edges '
+            'moves your edge onto theirs.' % (len(gaps), '' if len(gaps) == 1 else 's',
+                                              "doesn't" if len(gaps) == 1 else "don't",
+                                              'it' if len(gaps) == 1 else 'them', shown,
+                                              ' and %d more' % more if more > 0 else '')]
+
+
+def ground_join(body=None):
+    """Join the edges: each open edge of the plugin's ground moved onto the neighbour's, eased over BLEND points
+    inward (corners where two joins meet take both). One Undo. Where both cells are the plugin's own, the first
+    joins to the second."""
+    GD = S.GD
+    gaps = ground_gaps(unsaved=True)
+    if not gaps:
+        return {'joined': 0, 'edits': S.ED.summary()}
+    mine, entries = _my_ground(True)
+    work = {}
+    for g in gaps:
+        c, n = GD.from_key(g['cell']), GD.from_key(g['other'])
+        if c not in work:
+            e = entries.get(c)
+            if e is None:
+                e = land.decode(GD, GD.land[c], {})
+                e = {'h': e['h'], 'c': e.get('c'), 'q': e['q'], 'hide': outside.hidden_quarters(GD, c)}
+            work[c] = {'h': list(e['h']), 'c': e.get('c'), 'q': e['q'], 'hide': int(e.get('hide') or 0) & 0xF}
+        nh = (work[n]['h'] if n in work else mine.get(n)) or _vhgt_heights(n)
+        h = work[c]['h']
+        side = g['side']
+        back = dict((s, b) for s, _x, _y, b in _SIDES)[side]
+        target = _edge(nh, back)
+        for k in range(1, SIDE - 1):    # (the two end rows are the next edges: shared with other cells, left alone)
+            for j in range(BLEND):              # (j points in from the edge)
+                if side == 'e':
+                    i, e0 = k * SIDE + SIDE - 1 - j, k * SIDE + SIDE - 1
+                elif side == 'w':
+                    i, e0 = k * SIDE + j, k * SIDE
+                elif side == 'n':
+                    i, e0 = (SIDE - 1 - j) * SIDE + k, (SIDE - 1) * SIDE + k
+                else:
+                    i, e0 = j * SIDE + k, k
+                d = target[k] - h[e0] if j == 0 else d0
+                if j == 0:
+                    d0 = d
+                h[i] = round(h[i] + d * (1 - j / BLEND), 2)
+    changes = {'#' + GD.key(c): v for c, v in work.items()}
+    S.ED.apply('Join the edges (%d)' % len(gaps), changes)
+    return {'joined': len(gaps), 'cells': len(work), 'edits': S.ED.summary()}

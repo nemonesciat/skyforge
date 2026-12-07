@@ -133,7 +133,7 @@ import groundserve  # noqa: E402
 groundserve.bind(sys.modules[__name__])
 from groundserve import (  # noqa: E402,F401
     HM_PX, _hm_area, heightmap_export, heightmap_import, own_world_png, _landtex, land_textures, land_edit, scatter_feet, scatter_inside,
-    ground_overridden, overridden_said)
+    ground_overridden, overridden_said, ground_gaps, gaps_said, ground_join)
 import recordserve  # noqa: E402
 recordserve.bind(sys.modules[__name__])
 import varyserve  # noqa: E402  (Tools › Vary: families of variants)
@@ -1416,6 +1416,10 @@ def save(body):
         over = overridden_said(over_list)
     except Exception:
         over_list, over = [], []
+    try:
+        gaps = ground_gaps(unsaved=True)
+    except Exception:
+        gaps = []
     name = ACTIVE or (body.get('name') or '').strip() or NEW_NAME
     if not name:
         raise espwrite.CantSave('Name the new plugin to save into.')
@@ -1459,6 +1463,9 @@ def save(body):
     if over:
         got['warnings'] = list(got.get('warnings') or []) + over
         got['overridden'] = [o['plugin'] for o in over_list]       # (the page offers "Load mine after …")
+    if gaps:
+        got['warnings'] = list(got.get('warnings') or []) + gaps_said(gaps)
+        got['gaps'] = len(gaps)                                     # (the page offers "Join the edges")
     if new_mod:
         got['mo2'] = {'mod': os.path.basename(new_mod), 'profile': LOADOUT.title, 'lists_backup': mo2.list_mod(LOADOUT, new_mod, name)}
     NEW_NAME = None
@@ -1785,8 +1792,12 @@ def play(body):
         over = overridden_said(over_list, playing=True)
     except Exception:
         over_list, over = [], []
-    return dict(got, play=dict(playtest.STATE), warnings=list(got.get('warnings') or []) + over,
-                overridden=[o['plugin'] for o in over_list])
+    try:
+        gaps = ground_gaps(unsaved=True)
+    except Exception:
+        gaps = []
+    return dict(got, play=dict(playtest.STATE), warnings=list(got.get('warnings') or []) + over + gaps_said(gaps),
+                overridden=[o['plugin'] for o in over_list], gaps=len(gaps))
 
 
 _KIND_NAMES = dict({t: lab for _g, kinds in OBJECT_TREE for lab, t in kinds},
@@ -2454,7 +2465,7 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 changing = {'/api/edit': edit, '/api/place': place, '/api/revert': revert, '/api/recover': recover,
                             '/api/recovery/take': recovery_take, '/api/wip/open': wip_open,
-                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/blank': record_blank, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/script/autofill': script_autofill,'/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/package/fragment': package_fragment_set, '/api/scene/fragment': scene_fragment_set, '/api/refprops': ref_props_set, '/api/navmesh/finalize': navmesh_finalize, '/api/waterflow': waterflow_set, '/api/ragdoll': ragdoll_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
+                            '/api/place/new': new_place, '/api/world/new': new_world, '/api/land': land_edit, '/api/land/join': ground_join, '/api/record/edit': record_edit, '/api/record/revert': record_revert, '/api/record/new': record_new, '/api/record/blank': record_blank, '/api/record/delete': record_delete, '/api/vmad': vmad_set, '/api/script/autofill': script_autofill,'/api/quest/fragment': quest_fragment_set, '/api/info/fragment': info_fragment_set, '/api/perk/fragment': perk_fragment_set, '/api/package/fragment': package_fragment_set, '/api/scene/fragment': scene_fragment_set, '/api/refprops': ref_props_set, '/api/navmesh/finalize': navmesh_finalize, '/api/waterflow': waterflow_set, '/api/ragdoll': ragdoll_set, '/api/dialogue/add': dialogue_add, '/api/plugin/details': plugin_details, '/api/changes/drop': changes_drop, '/api/dialogue/greeting': dialogue_greeting, '/api/dialogue/line': dialogue_line, '/api/heightmap/import': heightmap_import, '/api/place/rename': rename_place, '/api/place/delete': delete_place,
                             '/api/doors/link': link_doors, '/api/doors/unlink': unlink_door,
                             '/api/doors/pair': door_pair, '/api/move/cell': move_to_cell, '/api/place/duplicate': duplicate_place, '/api/voice': voice_set, '/api/sound/import': sound_import, '/api/model/import': model_import,
                             '/api/cell/props': cell_props_set, '/api/world/props': world_props_set, '/api/room': room_set,

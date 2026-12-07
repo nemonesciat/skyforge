@@ -170,6 +170,37 @@ class Edits:
         return {'name': g['name'], 'since': time.strftime('%H:%M', time.localtime(g['since'])),
                 'n': max(0, len(self.undo) - g['start'])}
 
+    def steps_json(self, limit=40, max_keys=50000):
+        """The newest Undo steps, kept with a recovery copy or work in progress so they come back as steps, not one:
+        [[label, {key: state before}]] oldest first, as many of the last `limit` as hold `max_keys` keys between them
+        (the newest first; a step that doesn't fit ends the list). The showcase build, 7 Dec 2026: each session's
+        Group came back merged into one 'Opened…' after a restart."""
+        out, n = [], 0
+        for label, before in reversed(self.undo[-limit:]):
+            if n + len(before) > max_keys:
+                break
+            out.append([label, before])
+            n += len(before)
+        return out[::-1]
+
+    def restore_steps(self, label, steps, drop=()):
+        """After from_json: Undo = one step named label that takes everything back to the saved plugin, with the kept
+        steps on top of it (their keys in `drop`, left out of the edits, left out of them too). Undoing the kept steps
+        goes back through them; undoing the first takes the rest away."""
+        drop = set(drop)
+        kept = []
+        for s in steps or []:
+            if isinstance(s, (list, tuple)) and len(s) == 2 and isinstance(s[1], dict):
+                kept.append((str(s[0]), {k: v for k, v in s[1].items() if k not in drop}))
+        keys = set()
+        for where in (self.refs, self.new, self.places, self.cellinfo, self.land, self.records, self.meta, self.nav,
+                      self.dress):
+            keys.update(where)
+        for _l, before in kept:
+            keys.update(before)
+        self.undo = [(label, {k: None for k in keys})] + kept
+        self.redo = []
+
     def to_json(self):
         return {'refs': self.refs, 'new': self.new, 'places': self.places, 'cellinfo': self.cellinfo, 'land': self.land,
                 'records': self.records, 'meta': self.meta, 'nav': self.nav, 'dress': self.dress,

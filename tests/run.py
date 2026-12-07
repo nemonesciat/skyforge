@@ -2952,7 +2952,8 @@ def test_unsaved_work():
     assert need['new_name'] == 'Mine.esp' and not need['active'], need
     server.NEW_NAME = 'Mine.esp'
     got = server.recovery_take({'id': rs[1]['id'], 'keep': True})
-    assert len(server.ED.new) == 1 and server.ED.undo[-1][0] == 'Recovered edits', got
+    # (the copy's own Undo steps come back on top of 'Recovered edits', which takes the rest away: 7 Dec 2026)
+    assert len(server.ED.new) == 1 and server.ED.undo[0][0] == 'Recovered edits' and server.ED.undo[-1][0] == 'Place', got
     left = [r['id'] for r in got['recoveries']]
     assert 'recovery-20261129-100000.json' not in left and len(left) == 1 and left[0] != 'recovery.json', left
     # (throw it away: into backups as -thrown)
@@ -3084,7 +3085,8 @@ def test_work_in_progress():
     assert server.wip_open({'name': 'Inn chairs'})['load']['new_name'] == 'Mine.esp'
     server.NEW_NAME = 'Mine.esp'
     got = server.wip_open({'name': 'Inn chairs'})
-    assert len(server.ED.new) == 2 and server.ED.undo[-1][0] == 'Opened Inn chairs' and got['lost'] == 0, got
+    assert len(server.ED.new) == 2 and server.ED.undo[0][0] == 'Opened Inn chairs' and got['lost'] == 0, got
+    assert [l for l, _b in server.ED.undo[1:]] and all(l == 'Place' for l, _b in server.ED.undo[1:]), server.ED.undo
     assert os.path.isfile(os.path.join(server.WORK, 'Inn chairs.skyforge')), 'the file stays: it is the user\'s'
     assert server.wip_drop({'name': 'Inn chairs'})['list'] == [] and not os.listdir(server.WORK)
     for bad in ('..\\x', 'a/b', 'con:', ''):

@@ -129,3 +129,45 @@ def test_one_skyforge_per_home():
         assert server.home_in_use() is None
     finally:
         server.RUNNING = keep
+
+
+def test_undo_steps_survive_a_reopen():
+    """Work in progress and recovery copies keep the newest Undo steps: reopened, they come back as steps (a session's
+    Group stays its own step) over one that takes everything back to the saved plugin, ground and records included;
+    a step whose keys couldn't be loaded loses those keys; a step too big for the limit folds into the first."""
+    import edits
+    ed = edits.Edits()
+    ed.apply('Rocks placed', {'+000800': {'base': 'X:000801', 'cell': 'C', 'p': [0] * 6, 's': 1.0},
+                              '+000801': {'base': 'X:000802', 'cell': 'C', 'p': [1] * 6, 's': 1.0}})
+    ed.apply('Rock moved', {'+000800': {'base': 'X:000801', 'cell': 'C', 'p': [9] * 6, 's': 1.0}})
+    ed.apply('Ground raised', {'#Skyrim.esm:000D74': {'h': [5] * 1089}, '%Skyrim.esm:012345': {'EDID': 'Mine'}})
+    ed.apply('Rock removed', {'+000801': None})
+    d = {'edits': ed.to_json(), 'steps': ed.steps_json()}
+    import json
+    d = json.loads(json.dumps(d))                   # (as written to the file and read back)
+    got = edits.Edits.from_json(d['edits'])
+    got.restore_steps('Opened work', d['steps'])
+    assert [l for l, _b in got.undo] == ['Opened work', 'Rocks placed', 'Rock moved', 'Ground raised', 'Rock removed']
+    got.do_undo()                                   # (Rock removed)
+    assert '+000801' in got.new
+    got.do_undo()                                   # (Ground raised)
+    assert '#Skyrim.esm:000D74' not in got.land and '%Skyrim.esm:012345' not in got.records
+    got.do_undo()                                   # (Rock moved)
+    assert got.new['+000800']['p'] == [0] * 6
+    got.do_undo()                                   # (Rocks placed)
+    assert not got.new
+    got.do_undo()                                   # (Opened work: nothing left)
+    assert not got, got.to_json()
+    for _ in range(5):
+        got.do_redo()
+    assert got.new['+000800']['p'] == [9] * 6 and '+000801' not in got.new and got.land
+    # (keys that couldn't be loaded are left out of the steps too)
+    g2 = edits.Edits.from_json(d['edits'])
+    g2.restore_steps('Opened', d['steps'], drop=['+000800'])
+    assert all('+000800' not in b for _l, b in g2.undo[1:])
+    # (the limit: the newest steps that fit; older ones fold into the first)
+    small = ed.steps_json(max_keys=2)
+    assert [l for l, _b in small] == ['Ground raised', 'Rock removed'][-len(small):] and len(small) <= 2
+    big = edits.Edits()
+    big.apply('Huge', {'+%06X' % (0x800 + i): {'base': 'X:000801', 'cell': 'C', 'p': [0] * 6, 's': 1.0} for i in range(10)})
+    assert big.steps_json(max_keys=5) == []

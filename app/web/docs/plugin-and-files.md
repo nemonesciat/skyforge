@@ -25,7 +25,8 @@ files (Skyrim.esm, the DLC, Creation Club).
   back when it starts; **Unsaved work…** lists every copy from earlier sessions, to bring back or throw away (thrown
   ones stay in backups for 14 days).
 - **Work in progress › Save work in progress…** (Ctrl+Alt+S) keeps the unsaved changes under a name, the plugin left
-  as it is; **Open work in progress…** brings them back as one Undo, here or after a restart.
+  as it is; **Open work in progress…** brings them back, here or after a restart, with their last Undo steps (a
+  Group stays one step) on top of one that takes the rest away. Unsaved work brought back after a crash does the same.
 - **Preferences › Auto-save** saves every few minutes while you work (off unless you switch it on).
 
 ## Checking and sharing

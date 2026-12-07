@@ -1066,7 +1066,7 @@ def keep_recovery():
         tmp = RECOVERY + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump({'active': ACTIVE, 'when': time.time(), 'pid': os.getpid(), 'load': _recovery_load(),
-                       'edits': ed.to_json()}, f)
+                       'edits': ed.to_json(), 'steps': ed.steps_json()}, f)
         home.replace(tmp, RECOVERY)
     except OSError as e:
         print('recovery copy not kept: %s' % e, flush=True)
@@ -1135,12 +1135,14 @@ def _bring_back(d, label):
     global ED
     got = edits.Edits.from_json(d['edits'])
     lost = 0
+    gone = []
     for k in list(got.refs):
         try:
             if GD.from_key(k) not in GD.ref_cell:
                 raise KeyError(k)
         except (KeyError, ValueError):
             del got.refs[k]
+            gone.append(k)
             lost += 1
     for k, e in list(got.new.items()):
         try:
@@ -1154,8 +1156,12 @@ def _bring_back(d, label):
                 GD.from_key(e['base'])
         except (KeyError, ValueError):
             del got.new[k]
+            gone.append(k)
             lost += 1
-    got.undo.append((label, {k: None for k in list(got.refs) + list(got.new)}))
+    # (the Undo steps kept with it come back as steps on one that takes everything back: each session's Group
+    # survives a restart. That first step names every key now, ground and records too: it had named only placed
+    # things, so undoing it left records and ground changed)
+    got.restore_steps(label, d.get('steps'), gone)
     ED = got
     return lost
 
@@ -1387,7 +1393,7 @@ def wip_save(body):
         os.makedirs(home.BACKUPS, exist_ok=True)
         shutil.copy2(path, os.path.join(home.BACKUPS, time.strftime('work-%Y%m%d-%H%M%S-') + name + '.skyforge'))
     home.write_json(path, {'kind': 'skyforge work in progress', 'version': 1, 'active': ACTIVE, 'when': time.time(),
-                           'load': _recovery_load(), 'edits': ed.to_json()}, None)
+                           'load': _recovery_load(), 'edits': ed.to_json(), 'steps': ed.steps_json()}, None)
     return {'name': name, 'path': path}
 
 

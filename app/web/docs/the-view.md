@@ -22,11 +22,15 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
   markers, patrol and travel, dragon, COC, map and door markers, critter spawns, sounds, trigger and collision boxes,
   water currents, activators, black planes. **Select all / Deselect all** switch them all.
 - **Room bounds** (rooms, portals, occlusion planes), **The game's lights** (the place's own lighting instead of an even
-  work light), **Deleted references** (what your plugin took out, to select and put back), **Effects** (smoke, mist,
+  work light: inside, the cell's ambient and directional light, with the parts its lighting template gives, and the
+  12 placed lights nearest the camera with their colour, radius and fade; off, the flat editor light for editing),
+  **Deleted references** (what your plugin took out, to select and put back), **Effects** (smoke, mist,
   fire), **Navmesh** (N).
 - **Draw calls** (in the status bar: how many shapes the game draws where you look), **Collision geometry** (F4: what
   the game collides with, pink fixed, orange movable), **Light radius** (rings), **Wireframe**, **Shadows** (5: the
   sun's, outdoors).
+- Every model is drawn with its normal map (the `_n.dds` beside its texture), so carving, cracks and stone edges take
+  the light as in the game rather than looking painted on.
 - **Placed things**, **Land**, **Water**, **Trees**, **Grass** (grown from the ground's textures as the game does),
   **Fog** each on or off; **Current cell only** draws only the cell under the camera outside.
 - **Ghost** (Ctrl+Shift+H) makes the selection see-through and lets clicks pass through it; **Show hidden things**

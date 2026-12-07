@@ -685,7 +685,7 @@ def model_graph(path, gd=None):
     return {'path': path, 'blocks': len(m.types), 'root': walk(0)}
 
 
-def asset_answer(route, path, gd, pose=None, plain=False):
+def asset_answer(route, path, gd, pose=None, plain=False, most=None):
     """/api/mesh or /api/file read from gd without the editing lock (a Place, an Undo, the cell asked again go on
     meanwhile), but one at a time among themselves: several threads reading meshes at once fought over Python's own
     lock and drew Castle Volkihar's hall in 25 s instead of 13. (body, content type); FileNotFoundError."""
@@ -701,19 +701,21 @@ def asset_answer(route, path, gd, pose=None, plain=False):
         path = bsa.norm(path)
         if path.endswith('.dds') and not path.startswith('textures\\'):
             path = 'textures\\' + path         # (some meshes name their textures without the folder)
-        return (S.texture_file(path, gd, plain) if path.endswith('.dds') else gd.read_file(path)), 'application/octet-stream'
+        return (S.texture_file(path, gd, plain, most) if path.endswith('.dds') else gd.read_file(path)), 'application/octet-stream'
 
 
-def texture_file(path, gd=None, plain=False):
+def texture_file(path, gd=None, plain=False, most=None):
     """A texture as the page's DDS loader can read it: DXT1/3/5 as they are; BC7, BC4, BC5 and the rest decoded
     and sent as a plain 32-bit DDS (at most 512 across: the view needs no more). plain: DXT1/3/5 decoded too, for a
     graphics driver without S3TC (WEBGL_compressed_texture_s3tc: software renderers, some Linux and Wine set-ups),
-    where a compressed texture draws black (a tester, 6 Dec 2026: half the textures black, the rest fine)."""
+    where a compressed texture draws black (a tester, 6 Dec 2026: half the textures black, the rest fine). most: at
+    most this many across (64..1024): the view's normal maps come at 512, a quarter of the memory (7 Dec 2026)."""
+    most = max(64, min(1024, int(most))) if most else 1024
     data = assets.staged(path) or (gd or S.GD).read_file(path)
     info = dds.info(data)
     if not plain and info and info['format'] in ('DXT1', 'DXT3', 'DXT5') and data[84:88] != b'DX10':
-        return dds.trim(data, 1024)         # (a mod's 4096 / 8192 texture: its 1024 level, as the view needs no more)
-    got = dds.decode(data, 512)
+        return dds.trim(data, most)         # (a mod's 4096 / 8192 texture: its 1024 level, as the view needs no more)
+    got = dds.decode(data, min(512, most))
     if not got:
         raise FileNotFoundError(path)
     w, h, px = got

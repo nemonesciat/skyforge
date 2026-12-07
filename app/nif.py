@@ -503,14 +503,17 @@ def _det(R):
 
 
 def _looks(nif, b):
-    """(base texture, glow texture, alpha blend, alpha test, double sided, vertex colours used) of a shape."""
-    tex, glow, blend, test, double, vcol, fx = '', '', False, False, False, True, False
+    """(base texture, glow texture, alpha blend, alpha test, double sided, vertex colours used, effect, normal map)
+    of a shape. The normal map is the texture set's second slot (x_n.dds): the carving and cracks the game lights."""
+    tex, glow, blend, test, double, vcol, fx, nrm = '', '', False, False, False, True, False, ''
     sh = nif.block(b.get('shader', -1))
     if sh:
         if sh['type'] == 'BSLightingShaderProperty':
             ts = nif.block(sh['texset'])
             if ts and ts['textures']:
                 tex = ts['textures'][0]
+                if len(ts['textures']) > 1:
+                    nrm = ts['textures'][1]
                 if sh['shader_flags2'] & SLSF2_GLOW_MAP and len(ts['textures']) > 2:
                     glow = ts['textures'][2]
             vcol = bool(sh['shader_flags2'] & SLSF2_VERTEX_COLORS)
@@ -522,7 +525,7 @@ def _looks(nif, b):
     if al:
         blend, test = bool(al['flags'] & 1), bool(al['flags'] & 0x200)
     fix = tex_path
-    return fix(tex), fix(glow), blend, test, double, vcol, fx
+    return fix(tex), fix(glow), blend, test, double, vcol, fx, fix(nrm)
 
 
 def _uv_scroll(nif, sh):
@@ -661,7 +664,7 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None):
         idx = list(d['tris'])
         if _det(nR) < 0:
             idx = [x for k in range(0, len(idx) - 2, 3) for x in (idx[k], idx[k + 2], idx[k + 1])]
-        tex, glow, blend, test, double, vcol, fx = _looks(nif, b)
+        tex, glow, blend, test, double, vcol, fx, nrm = _looks(nif, b)
         got = {'p': pos, 'uv': [round(u, 4) for u in d['uv']], 'i': idx, 'tex': tex,
                'alpha': 'fx' if fx else 'blend' if blend else 'test' if test else '', 'double': double}
         if 0 <= b.get('shader', -1) < len(nif.types) and nif.types[b['shader']] == 'BSWaterShaderProperty':
@@ -670,6 +673,8 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None):
             got.update(tex='', alpha='water', double=True)
         if glow:
             got['glow'] = glow
+        if nrm and tex and got['alpha'] not in ('fx', 'water'):
+            got['nm'] = nrm             # (its normal map: drawn lit per pixel in the view, as the game does)
         if sh and sh.get('shader_type') == HAIR_TINT and sh.get('tint'):
             got['hair'] = [round(x, 3) for x in sh['tint']]     # (hair, brows, beard: the colour baked in; a person's own over it)
         c = d['colors']

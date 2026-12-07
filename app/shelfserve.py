@@ -417,7 +417,7 @@ def thumb_put(body):
 # A kit = the folder its meshes are in, below meshes\ (dungeons\<kit>\<family> taken as the kit, architecture\<town>\
 # <part>): the game builds each interior from one or two of them. Pieces are sorted by their names (file name and
 # editor ID: the folder's own words, 'architecture', don't count), first match wins.
-ROLES = [('Stairs', re.compile(r'stair|steps?\d|steps|ramp')),
+ROLES = [('Stairs', re.compile(r'stair|steps?\d|steps|ramp|ladder')),
          ('Doorways', re.compile(r'door|archway|arch\d|doorway|entr|gate|portcullis')),
          ('Windows', re.compile(r'window|wndw')),
          ('Corners', re.compile(r'corner|cor(in|out|ex)?\d|corin|corout|crn|incor|outcor')),
@@ -548,32 +548,51 @@ def _turn_back(dx, dy, rz):
     return dx * c - dy * s, dx * s + dy * c
 
 
-def kit_fit(kit, step):
-    """{pieces: {key: {v: [lx, ly, dz], n, role}}} for the kit's walls and corners beside floors `step` across."""
+# (what a piece is, by where it stands over the nearest floor tile: its height over the tile's walking surface and how
+# many of that tile's sides have no floor beyond (the room's edge))
+SLOTS = {'wall': (('Walls',), 1, -128, 64), 'corner': (('Corners',), 2, -128, 64), 'doorway': (('Doorways',), 1, -128, 64),
+         'roof': (('Ceilings and roofs',), 1, 128, 640), 'roofcorner': (('Ceilings and roofs', 'Corners'), 2, 128, 640),
+         'ceiling': (('Ceilings and roofs',), 0, 128, 640)}
+
+
+def kit_fit(kit, step, floor=''):
+    """How the game stands the kit's pieces round floors `step` across, measured over its own interiors:
+    {pieces: {key: {v: [lx, ly, dz], open: [[x, y]...], size, n, share, role, slot}}, step, storey, upper (the floor
+    piece of the storeys above), wall, corner, doorway, roof, roofcorner, ceiling, stair (keys), items}. v is the
+    floor tile's middle in the piece's own frame (dz its walking height under the piece's origin), open the tile's
+    sides with no floor beyond, in the piece's frame. A stair is a piece about a storey tall standing on a tile of one
+    storey and reaching the next. With `floor` (the floor piece being drawn with) only the game's rooms built with it
+    are measured: one kit folder holds several families (Whiterun's has houses, Dragonsreach's cellars, shops, the
+    temple) and a house floor should get a house's walls."""
     step = int(step)
-    ck = (id(S.GD), kit, step)
+    ck = (id(S.GD), kit, step, floor)
     if ck in _FIT:
         return _FIT[ck]
     ix = index()
     if ix is None:
         return waiting()
     K = kits().get(kit, [])
-    roles = {}
-    floors = set()
+    roles, floors = {}, set()
     for f in K:
         btype, edid, _n, model = S.GD.describe(f)
         r = _role(edid, model)
         b = _box(f)
-        if r == 'Floors' and b and abs(abs(b[3] - b[0]) - step) <= 8 and abs(abs(b[4] - b[1]) - step) <= 8:
+        if not b:
+            continue
+        if r == 'Floors' and abs(abs(b[3] - b[0]) - step) <= 8 and abs(abs(b[4] - b[1]) - step) <= 8:
             floors.add(f)
-        elif r in ('Walls', 'Corners'):
+        elif r != 'Floors':
             roles[f] = r
     cells = {}
-    for f in roles:
-        for c in list(ix['base_cells'].get(f, ()))[:40]:
+    try:
+        ff = S.GD.from_key(floor) if floor else None
+    except (KeyError, ValueError):
+        ff = None
+    for f in [ff] if ff in floors else [f for f in roles if roles[f] in ('Walls', 'Corners')] or roles:
+        for c in list(ix['base_cells'].get(f, ()))[:40 if ff is None else 80]:
             if c not in S.GD.ext_cells:
                 cells[c] = cells.get(c, 0) + 1
-    seen = {}
+    seen, storeys, uppers, climb = {}, {}, {}, {}
     for c in sorted(cells, key=cells.get, reverse=True)[:80]:
         try:
             refs = S.GD.refs(c)
@@ -588,33 +607,53 @@ def kit_fit(kit, step):
                 wx, wy = _turn_back(cx, cy, -rz)            # (the box's middle, turned with the tile)
                 # (where one walks: a slab's top; a room module (floor and ceiling in one, Nordic tombs) its bottom)
                 walk = max(b[2], b[5]) if abs(b[5] - b[2]) <= 64 else min(b[2], b[5])
-                tiles.append((r['pos'][0] + wx, r['pos'][1] + wy, r['pos'][2] + walk))
+                tiles.append((r['pos'][0] + wx, r['pos'][1] + wy, r['pos'][2] + walk, r['base']))
         if not tiles:
             continue
+        # (storeys: tiles over tiles)
+        for t0 in tiles:
+            for t1 in tiles:
+                dz = t1[2] - t0[2]
+                if abs(t0[0] - t1[0]) < step / 4 and abs(t0[1] - t1[1]) < step / 4 and 128 <= dz <= 1024:
+                    k = round(dz / 8) * 8
+                    storeys[k] = storeys.get(k, 0) + 1
+                    uppers[t1[3]] = uppers.get(t1[3], 0) + 1
+
         def floored(x, y, z):
             return any(abs(t[0] - x) < step / 4 and abs(t[1] - y) < step / 4 and abs(t[2] - z) < 64 for t in tiles)
         for r in refs:
             if r['base'] not in roles or r['pos'] is None:
                 continue
             x, y, z = r['pos']
-            near = min(tiles, key=lambda t: (t[0] - x) ** 2 + (t[1] - y) ** 2 + ((t[2] - z) * 2) ** 2)
+            b = _box(r['base'])
+            # (the tile it belongs to: level with it or below it; nearest across, then in height)
+            under = [t for t in tiles if -128 <= z + min(b[2], b[5]) - t[2] <= 700]
+            if not under:
+                continue
+            near = min(under, key=lambda t: (t[0] - x) ** 2 + (t[1] - y) ** 2 + ((t[2] - z) * 2) ** 2)
             if (near[0] - x) ** 2 + (near[1] - y) ** 2 > (step * 1.2) ** 2:
                 continue
             rz = (r.get('rot') or (0, 0, 0))[2]
             lx, ly = _turn_back(near[0] - x, near[1] - y, rz)
             v = (round(lx / 16) * 16, round(ly / 16) * 16, round((z - near[2]) / 4) * 4)
-            # (the room's edge there: the sides of that tile with no floor beyond, in the piece's own frame)
             open_ = []
             for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                 if not floored(near[0] + dx * step, near[1] + dy * step, near[2]):
                     ox, oy = _turn_back(dx, dy, rz)
                     open_.append((round(ox), round(oy)))
-            want = 1 if roles[r['base']] == 'Walls' else 2
-            if len(open_) != want:
-                continue
-            key = (v, tuple(sorted(open_)))
-            d = seen.setdefault(r['base'], {})
-            d[key] = d.get(key, 0) + 1
+            if len(open_) <= 2:
+                key = (v, tuple(sorted(open_)))
+                d = seen.setdefault(r['base'], {})
+                d[key] = d.get(key, 0) + 1
+            # (a climb: about a storey tall, from this tile's level to a tile above it)
+            h = abs(b[5] - b[2])
+            if roles[r['base']] == 'Stairs' and min(abs(b[3] - b[0]), abs(b[4] - b[1])) >= 48 and 160 <= h <= 1100 and abs(z + min(b[2], b[5]) - near[2]) <= 64 and any(
+                    abs(t[2] - near[2] - h) <= 96 and (t[0] - x) ** 2 + (t[1] - y) ** 2 <= (max(abs(b[3] - b[0]), abs(b[4] - b[1])) / 2 + step) ** 2
+                    for t in tiles):
+                d = climb.setdefault(r['base'], {})
+                d[v] = d.get(v, 0) + 1
+    storey = max(storeys, key=storeys.get) if sum(storeys.values()) >= 4 else None
+    upper = max(uppers, key=uppers.get) if uppers and storey else None
     out = {}
     for f, d in seen.items():
         (v, m), n = max(d.items(), key=lambda kv: kv[1])
@@ -622,26 +661,43 @@ def kit_fit(kit, step):
             continue
         b = _box(f)
         out[S.GD.key(f)] = {'v': list(v), 'open': [list(x) for x in m], 'size': [abs(b[3] - b[0]), abs(b[4] - b[1]), abs(b[5] - b[2])],
-                            'n': sum(d.values()), 'share': round(n / sum(d.values()), 2), 'role': roles[f]}
+                            'n': sum(d.values()), 'share': round(n / sum(d.values()), 2), 'role': roles[f],
+                            'bottom': v[2] + min(b[2], b[5])}     # (its box's foot over the tile: a roof's origin may be on the floor)
 
-    def fits(k, e):
-        if not -128 <= e['v'][2] <= 64 or e['share'] < 0.3:
+    def fits(e, slot):
+        rs, n_open, z0, z1 = SLOTS[slot]
+        if e['role'] not in rs or len(e['open']) != n_open or not z0 <= e['bottom'] <= z1 or e['share'] < 0.3:
             return False
         if max(abs(e['v'][0]), abs(e['v'][1])) > step / 2 + 16:
             return False                # (standing on a square of its own: a kit built of whole tiles, Nordic tombs')
         sx, sy = e['size'][0], e['size'][1]
-        if e['role'] == 'Walls':
-            along = sy if e['open'][0][0] else sx     # (the wall runs across the side it stands on)
+        if n_open == 1:
+            along = sy if e['open'][0][0] else sx     # (it runs across the side it stands on)
             return 0.85 * step <= along <= 1.15 * step
+        if n_open == 0:
+            return 0.85 * step <= min(sx, sy) and max(sx, sy) <= 1.15 * step
         return max(sx, sy) <= 1.15 * step
     best = {}
     for k, e in out.items():
-        if fits(k, e):
-            r = e['role']
-            if r not in best or e['n'] * e['share'] > out[best[r]]['n'] * out[best[r]]['share']:
-                best[r] = k
-    got = {'pieces': out, 'step': step, 'wall': best.get('Walls'), 'corner': best.get('Corners'),
-           'items': {k: item(S.GD.from_key(k)) for k in (best.get('Walls'), best.get('Corners')) if k}}
+        for slot in SLOTS:
+            if fits(e, slot) and (slot not in best or e['n'] * e['share'] > out[best[slot]]['n'] * out[best[slot]]['share']):
+                best[slot] = k
+    for k, slot in [(k, sl) for sl, k in best.items()]:
+        out[k]['slot'] = slot
+    # (the stair: the commonest climb; where its foot tile lies in its frame)
+    stair = None
+    if storey and climb:
+        f = max(climb, key=lambda f: sum(climb[f].values()))
+        if sum(climb[f].values()) >= 2:
+            v, n = max(climb[f].items(), key=lambda kv: kv[1])
+            b = _box(f)
+            stair = S.GD.key(f)
+            out[stair] = {'v': list(v), 'open': [], 'size': [abs(b[3] - b[0]), abs(b[4] - b[1]), abs(b[5] - b[2])],
+                          'box': list(b), 'n': sum(climb[f].values()), 'share': round(n / sum(climb[f].values()), 2),
+                          'role': roles[f], 'slot': 'stair'}
+    got = {'pieces': out, 'step': step, 'storey': storey, 'upper': S.GD.key(upper) if upper else None, 'stair': stair}
+    got.update({slot: best.get(slot) for slot in SLOTS})
+    got['items'] = {k: item(S.GD.from_key(k)) for k in [got[s] for s in list(SLOTS) + ['stair', 'upper']] if k}
     _FIT[ck] = got
     return got
 
@@ -649,4 +705,4 @@ def kit_fit(kit, step):
 GET = {'/api/shelf': lambda q: here(q['cell']) if q.get('mode', 'here') == 'here'
        else build(q.get('cell', ''), q.get('kit', ''), q.get('q', '')) if q.get('mode') == 'build'
        else everything(q.get('type') or 'STAT', q.get('q', '')),
-       '/api/shelf/fit': lambda q: kit_fit(q['kit'], q.get('step') or 256)}
+       '/api/shelf/fit': lambda q: kit_fit(q['kit'], q.get('step') or 256, q.get('floor', ''))}

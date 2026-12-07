@@ -33,15 +33,25 @@
   together: Nordic tombs, caves, Whiterun interiors…) by what they are: floors, walls, corners, doorways, stairs,
   ceilings. It starts on the kit the open place is built from; the picker beside the tabs changes it. A piece put down
   lines up with the pieces beside it (Line up with pieces in the toolbar), so floors and walls join edge to edge.
-  **Draw** paints floor: drag in the view and squares of the floor piece (the kit's first, or one clicked in the
-  shelf) go down edge to edge, one Undo a stroke; Ctrl+drag rubs them out, Esc stops. **Walls** then puts the kit's
-  wall on every open edge of the drawn floor and a corner where two meet, turned as the game's own rooms have them
-  (one Undo; right-click a wall or corner in the shelf › Use for walls / corners to choose your own). Walls works for
-  kits whose walls stand on their floor tiles' edges (Whiterun, Riften and Windhelm houses); kits built of whole
-  tiles (Nordic tombs) or without such walls (caves) say so, and their pieces are placed by hand.
-  **Everything** is one kind at a time, the most placed first, with
-  a search. Click a picture to have it in hand, or drag it into the view; **+3** shows the other records that share
-  its look. Drag the shelf's top edge to make it taller.
+  **Everything** is one kind at a time, the most placed first, with a search. Click a picture to have it in hand, or
+  drag it into the view; **+3** shows the other records that share its look. Drag the shelf's top edge to make it
+  taller.
+- **Building a room by hand**: the Build tab's bar has brushes, below. Every piece is turned and placed as the game's
+  own rooms built with that floor have it, and each stroke, with the walls it brings, is one Undo. It works for kits
+  whose walls stand on their floor tiles' edges (Whiterun, Riften and Windhelm houses); kits built of whole tiles
+  (Nordic tombs) or without such walls (caves) say so, and their pieces are placed by hand. Esc stops a brush.
+- **Floor**: drag in the view and squares of the floor piece (the kit's first, or one clicked in the shelf) go down
+  edge to edge; Ctrl+drag rubs them out. With **Auto walls** ticked the walls and corners follow the outline as you
+  paint or rub out: painting past a wall takes it away, the room grows through it.
+- **Wall**: drag along the floor's edges to draw walls, inside a room too (those stay when the outline changes);
+  Ctrl+drag rubs walls out. **Doorway**: click a wall and it becomes the kit's doorway; click again for the wall.
+- **Stairs**: click a square to put the kit's stairs there (R turns them first; a see-through box shows where they go).
+  The floor above opens over them.
+- **▲ / ▼** (PgUp / PgDn while drawing): the storey you draw on. Upstairs floors are the kit's upstairs floor (in a
+  Whiterun house the loft floor, 248 above), and what stands above the storey you're on is hidden while you draw.
+- **Walls** puts every missing wall and corner round this storey; **Roof** the kit's roof edges, corners and a
+  ceiling over the top storey. Right-click a piece in the shelf › Use for walls / corners / doorways / stairs to use
+  your own.
 - **Right-click** anything for everything that applies to it: doors (go through, link), people (character
   sheet), containers (contents), and more. **Shift+F** shows your favourite right-click entries.
 - **Quick changes** on a placed thing's right-click (Transform and Select): **Turn 90°**, **Turn a random amount** (so

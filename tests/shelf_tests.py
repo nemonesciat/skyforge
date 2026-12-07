@@ -192,3 +192,29 @@ def test_scatter_inside_what_lies_here():
         raise AssertionError('an outside cell must be refused')
     except ValueError:
         pass
+
+
+def test_kit_fit_builds_like_the_game():
+    """The building brushes' measurements (shelfserve.kit_fit), from the game's own rooms built with Whiterun's house
+    floor: a storey 248-256 apart with the loft floor upstairs, the house wall, corner and doorway standing on a tile's
+    open side (its middle at the piece's origin), the ladder Breezehome climbs by as the stairs, the house roof's edge,
+    and nothing from the other families sharing the kit folder (Dragonsreach's cellars, shops, the temple)."""
+    server, shelfserve = _shelf_server()
+    gd = server.GD
+    floor = next(f for f in shelfserve.kits()[r'architecture\whiterun\wrinteriors'] if gd.edid(f) == 'WRIntFloorMid01')
+    f = shelfserve.kit_fit(r'architecture\whiterun\wrinteriors', 256, gd.key(floor))
+    name = lambda k: gd.edid(gd.from_key(k)) if k else None
+    assert 240 <= f['storey'] <= 264, f['storey']
+    assert name(f['upper']) == 'WRIntLoftMid01'
+    assert name(f['wall']) == 'WRIntWallStr01' and name(f['corner']) == 'WRIntWallCor01'
+    assert name(f['doorway']) == 'WRIntWallStrDoor01'
+    assert name(f['stair']) == 'WRIntLadder01' and f['pieces'][f['stair']]['box']
+    assert name(f['roof']) == 'WRIntRoofStr01'
+    w = f['pieces'][f['wall']]
+    assert len(w['open']) == 1 and abs(w['v'][2]) <= 16 and max(abs(w['v'][0]), abs(w['v'][1])) <= 16, w
+    assert len(f['pieces'][f['corner']]['open']) == 2
+    for slot in ('wall', 'corner', 'doorway', 'roof'):
+        assert not name(f[slot]).startswith(('WRDun', 'WRTemp')), (slot, name(f[slot]))
+    # (without a floor named: the walls and corners of the whole kit, as before)
+    g = shelfserve.kit_fit(r'architecture\whiterun\wrinteriors', 256)
+    assert g['wall'] and g['corner']

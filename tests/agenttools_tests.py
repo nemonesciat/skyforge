@@ -859,6 +859,31 @@ def test_a_data_master_is_written_as_one():
     assert "'.esm'" in inspect.getsource(server.save) and "'.esm'" in inspect.getsource(server._check_new_name)
 
 
+def test_light_esp_stays_light():
+    """New plugin › Light .esp (ESP-FE, a tester, 7 Dec 2026): an .esp with the light flag, its own forms from 800, no
+    master flag. Saved again as an existing file (Save passes light only for an .esl name), it keeps the flag and the
+    Writer still holds it to a light plugin's 4,096 records."""
+    import espwrite
+    import gamedata
+    import tes4
+    server, g, out, call, sid = _agent_setup()
+    src = next(g.key(f) for f, (i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f) == 'WRTempleTree02Roots')
+    err, got = call('new_record', **{'from': src, 'edid': 'MyMod_FERoots'})
+    assert not err, got
+    espwrite.Writer(g, server.ED, 'TestFE.esp', out, light=True).write()
+    path = os.path.join(out, 'TestFE.esp')
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [path])
+    fe = g2.plugins[-1]
+    assert fe.header['flags'] & tes4.LIGHT and not fe.header['flags'] & tes4.MASTER, hex(fe.header['flags'])
+    mine = [f for f, (i, r) in g2.forms.items() if i == len(g2.plugins) - 1]
+    assert len(mine) == 1 and 0x800 <= (mine[0] & 0xFFFFFF) <= 0xFFF, [hex(f) for f in mine]
+    w = espwrite.Writer(g, server.ED, 'TestFE.esp', out, light=False)       # (as Save asks for an existing .esp)
+    w.write()
+    assert w.light, 'a light .esp saved again lost the light limit'
+    g3 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [path])
+    assert g3.plugins[-1].header['flags'] & tes4.LIGHT, hex(g3.plugins[-1].header['flags'])
+
+
 def test_new_record_with_a_model_takes_its_bounds():
     """A record made with a model (new_record's set MODL) gets its bounds from that mesh, as the Model field's edit does:
     a bush copied as a tall tree had kept the bush's 114 high and was left out of the distant trees (Black Marsh's

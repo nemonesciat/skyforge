@@ -1066,15 +1066,20 @@ async function askNewPlugin(builds){
   const box = document.createElement('div');
   box.innerHTML = `<label class="fld"><span>Name</span><input class="dlg-in np-name" value="MyMod" spellcheck="false"></label>` +
     `<div class="np-kind"><label><input type="radio" name="np-k" value="esp" checked> <b>Regular</b> <span class="note">(.esp) any size</span></label>` +
-    `<label><input type="radio" name="np-k" value="esl"> <b>Light</b> <span class="note">(.esl) doesn't use up one of the 254 plugin slots; up to about 4,000 new records</span></label></div>` +
+    `<label><input type="radio" name="np-k" value="esl"> <b>Light</b> <span class="note">(.esl) doesn't use up one of the 254 plugin slots; up to about 4,000 new records</span></label>` +
+    // (a tester, 7 Dec 2026: "add .esp tagged as esl (ESP-FE)": light, but an .esp, so it stays where the load order
+    // puts it instead of loading with the masters, as most light mods are shipped)
+    `<label><input type="radio" name="np-k" value="espfe"> <b>Light .esp</b> <span class="note">(ESP-FE) light like an .esl, but loads in the plugin order like an .esp</span></label></div>` +
     `<p class="note">${builds ? esc(builds) + ' ' : ''}Nothing is written until you Save (Ctrl+S): then it goes ${esc(newGoes())}.</p>`;
   // (the name chosen as the box opens, so typing replaces it: a tester typed "Mod" after the "MyMod" already there and
   // got MyModMod.esp, then wondered at meshes\MyModMod\ in an imported model's path, 3 Dec 2026)
   setTimeout(() => { const i = box.querySelector('.np-name'); if (i && i.isConnected){ i.focus(); i.select(); } }, 30);
   const got = await dialog({title: 'New plugin', body: box, width: 520, buttons: [['Cancel', null],
-    ['Make it', b => ({name: b.querySelector('.np-name').value.trim(), light: b.querySelector('[name=np-k]:checked').value === 'esl'}), true]]});
+    ['Make it', b => ({name: b.querySelector('.np-name').value.trim(), kind: b.querySelector('[name=np-k]:checked').value}), true]]});
   if (!got || !got.name) return null;
-  got.name = got.name.replace(/\.es[mpl]$/i, '') + (got.light ? '.esl' : '.esp');
+  got.light = got.kind !== 'esp';
+  got.name = got.name.replace(/\.es[mpl]$/i, '') + (got.kind === 'esl' ? '.esl' : '.esp');
+  delete got.kind;
   return got;
 }
 async function newPlugin(){

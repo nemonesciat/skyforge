@@ -1107,6 +1107,8 @@ class Writer:
             except mergein.CantMerge as e:
                 raise CantSave(str(e))
             flags = self.tree.header.flags
+            if flags & tes4.LIGHT:
+                self.light = True       # (a light .esp, ESP-FE, keeps the light plugin's limit at every Save, not only an .esl)
             if flags & tes4.LOCALIZED:
                 # (its text comes back from its strings files into the tree, and goes out again at the end with its
                 # string IDs kept: localize.Saving)

@@ -1,0 +1,16 @@
+[b]Skyforge 1.0.9[/b]
+
+[b]New[/b]
+[list]
+[*]Tools > Model Maker: new models made in Skyforge from a kind and its sliders: huts, long houses, market stalls, drying racks, counters, plank walkways and ramps, with textures chosen by their pictures. They're real meshes of your own, with collision.
+[*]Tools > Vary: a model reshaped from a seed into a family of variants (trees and plants that lean, twist and grow differently), each with its collision bent to match; find, preview and delete them in one window.
+[*]Help > Agent tools: every tool a coding agent has, what it does and what it takes.
+[/list]
+
+[b]Better[/b]
+[list]
+[*]Backups take far less room: Save keeps the newest 10 copies of each plugin (Preferences > Backups kept), and distant land is no longer backed up (it's made again from the plugin any time).
+[*]A static's distant (LOD) models can be set, as in the Creation Kit's Static window.
+[*]Dress the whole world can hang moss in tree crowns and string lianas between trees.
+[*]Ground edits meet exactly on cell edges.
+[/list]

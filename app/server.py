@@ -234,7 +234,9 @@ import merchants  # noqa: E402  (right-click a person › Merchant…: bound bef
 import faceserve  # noqa: E402
 faceserve.bind(sys.modules[__name__])      # (faceserve.py: the Face window, sculpting, face presets)
 import gameplay  # noqa: E402
-gameplay.bind(sys.modules[__name__])       # (gameplay.py: the Gameplay menu: skills, magic, arms and armour)
+gameplay.bind(sys.modules[__name__])
+import crashserve  # noqa: E402
+crashserve.bind(sys.modules[__name__])     # (crashserve.py: what happened to the games Play started; crash logs read)       # (gameplay.py: the Gameplay menu: skills, magic, arms and armour)
 # The Object Window's tree, as the Creation Kit groups records (a subset to start with)
 OBJECT_TREE = [
     ('Actors', [('Actor', 'NPC_'), ('Class', 'CLAS'), ('Faction', 'FACT'), ('Race', 'RACE'), ('Package', 'PACK'),
@@ -1828,6 +1830,14 @@ def play(body):
         else:
             got = playtest.start(GD, data_dir, ACTIVE, body.get('mode', 'here'), cell, p, give, body.get('options'),
                                  ED if ED else None, lay=lay)
+        # (every run watched: how long it lived, and a crash log written meanwhile, read for the page: crashserve.py)
+        plugin_dirs = [os.path.join(data_dir, 'SKSE', 'Plugins')]
+        src = through[0] if through is not None else (lay or LOADOUT)
+        try:
+            plugin_dirs += [os.path.join(f, 'SKSE', 'Plugins') for _n, f in src.layers()] if src is not None else []
+        except Exception:
+            pass
+        playtest.watch_run(data_dir, plugin_dirs, ACTIVE, got.get('via') or '')
     try:
         over_list = ground_overridden(unsaved=False)         # (unsaved ground loads last: it wins)
         over = overridden_said(over_list, playing=True)
@@ -2221,6 +2231,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(layoutserve.GET[u.path](q))
                 if u.path in reliefserve.GET:
                     return self.send(reliefserve.GET[u.path](q))
+                if u.path in crashserve.GET:
+                    return self.send(crashserve.GET[u.path](q))
                 if u.path in packages.GET:
                     return self.send(packages.GET[u.path](q))
                 if u.path in worlddressserve.GET:

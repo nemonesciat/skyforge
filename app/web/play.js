@@ -171,3 +171,73 @@ async function playOptions(then){
     if (el){ el.classList.toggle('on', !!(p && p.running)); el.textContent = p && p.running ? (p.phase === 'running' ? '▶ Skyrim running' : '▶ Skyrim starting') : ''; }
   };
 })();
+
+// ---------- after the game: what happened (crashserve.py, crashlog.py) ----------
+// Every game Play starts is watched (playtest.watch_run): when it closes, Play's state carries the run. A crash (a
+// crash log written) or a likely one (no logger, closed within a minute or so) opens a window saying why in plain
+// words; a game closed by hand says nothing. World › Play history… lists the last runs. (The owner, 7 Dec 2026, after a
+// night of crashes nobody could name: "I want to know why my mod crashes".)
+const PH = {seen: +(localStorage.getItem('skyforge-play-seen') || 0)};
+setInterval(async () => {
+  const last = S.state && S.state.play && S.state.play.last;
+  if (!last || last.id <= PH.seen) return;
+  PH.seen = last.id; localStorage.setItem('skyforge-play-seen', String(last.id));
+  if (last.verdict === 'closed' || Date.now() - last.ended * 1000 > 15 * 60 * 1000) return;
+  let r;
+  try { r = await get('/api/play/report?id=' + last.id); } catch (e){ return; }
+  playReport(r);
+}, 2000);
+
+function playDur(s){ s = +s || 0; return s < 120 ? s + ' s' : s < 7200 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h'; }
+function playWhen(run){
+  const d = new Date(run.started * 1000);
+  return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+}
+async function playReport(r){
+  const run = r.run || {};
+  const body = document.createElement('div');
+  body.className = 'prep';
+  body.innerHTML = `<p class="prep-h">${esc(r.headline || '')}</p>` +
+    (r.said || []).map(s => `<p>${esc(s)}</p>`).join('') +
+    `<p class="note">${esc(playWhen(run))} · ran ${playDur(run.seconds)}${run.active ? ' · ' + esc(run.active) : ''}${run.how ? ' · started through ' + esc(run.how) : ''}` +
+    `${run.log ? '<br>' + esc(run.log) : ''}</p>`;
+  const buttons = [];
+  if (r.log) buttons.push(['The whole log', 'log']);
+  if (r.get_logger) buttons.push(['Get Crash Logger', 'get']);
+  buttons.push(['Close', null, true]);
+  const go = await dialog({title: run.verdict === 'crash' ? 'Skyrim crashed' : 'Skyrim closed early', body, width: 560, buttons});
+  if (go === 'get') window.open(r.get_logger, '_blank');
+  if (go === 'log'){
+    const t = await get('/api/play/log?id=' + run.id).catch(e => ({text: e.message}));
+    const box = document.createElement('div');
+    box.innerHTML = `<p class="note">${esc(t.path || '')}</p><pre class="prep-log">${esc(t.text || '')}</pre>`;
+    const g2 = await dialog({title: 'Crash log', body: box, width: 860, buttons: [['Copy', 'copy'], ['Close', null, true]]});
+    if (g2 === 'copy') copyText(t.text || '', 'the crash log');
+  }
+}
+async function playHistory(){
+  const h = await get('/api/play/history').catch(e => ({runs: [], error: e.message}));
+  const box = document.createElement('div');
+  const word = {crash: 'Crashed', likely: 'Likely crashed', closed: 'Closed'};
+  box.innerHTML = h.runs.length ? `<table class="prep-t"><tr><th>Started</th><th>Ran</th><th>How it ended</th><th>Plugin</th></tr>` +
+    h.runs.map(x => `<tr data-id="${x.id}" class="${x.verdict === 'closed' ? '' : 'bad'}"><td>${esc(playWhen(x))}</td><td>${playDur(x.seconds)}</td>` +
+      `<td>${esc(word[x.verdict] || x.verdict)}${x.verdict !== 'closed' ? ' ›' : ''}</td><td>${esc(x.active || '')}</td></tr>`).join('') + `</table>` +
+    `<p class="note">The last ${h.runs.length} games started from Skyforge. A crashed one: click it for what happened.</p>`
+    : `<p>No game has been started from Skyforge yet.</p>`;
+  box.onclick = async e => {
+    const tr = e.target.closest('tr[data-id]'); if (!tr || !tr.classList.contains('bad')) return;
+    const r = await get('/api/play/report?id=' + tr.dataset.id).catch(err => ({headline: err.message, run: {}}));
+    playReport(r);
+  };
+  await dialog({title: 'Play history', body: box, width: 600, buttons: [['Close', null, true]]});
+}
+{
+  const world = MENUS.find(m => m[0] === 'World')[1];
+  world.push({label: 'Play history…', run: playHistory});
+  const st = document.createElement('style');
+  st.textContent = '.prep p{margin:0 0 8px}.prep .prep-h{font-weight:600;font-size:14px;word-break:break-word}' +
+    '.prep-log{max-height:60vh;overflow:auto;font-size:11.5px;white-space:pre;background:var(--bg2,#111);padding:8px}' +
+    '.prep-t{width:100%;border-collapse:collapse;font-size:12.5px}.prep-t td,.prep-t th{padding:4px 6px;text-align:left;border-bottom:1px solid var(--line)}' +
+    '.prep-t tr.bad td{cursor:pointer}.prep-t tr.bad td:nth-child(3){color:var(--warn,#d9a441)}';
+  document.head.appendChild(st);
+}

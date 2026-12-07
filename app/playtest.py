@@ -43,7 +43,48 @@ RESTORE = os.path.join(home.HOME, 'play-restore.json')
 COC_MARKER = 'Skyrim.esm:000032'
 EXE = 'SkyrimSE.exe'
 STATE = {'running': False, 'phase': '', 'started': 0.0}
-TOGGLES = {'god': 'tgm', 'unseen': 'tdetect', 'noclip': 'tcl', 'noai': 'tai', 'map': 'tmm 1'}
+HISTORY = os.path.join(home.HOME, 'cache', 'play-history.json')
+
+
+def watch_run(data_dir, plugin_dirs, active, how, wait_start=180.0, poll=2.0):
+    """Every game Play starts, however (Skyforge's own start, MO2's layers, MO2 itself), watched in a thread of its own:
+    when it started and closed, then any crash log written meanwhile (crashlog.py). The result is STATE['last'] (the
+    page shows a crash when it appears) and the newest line of play-history.json (the last 30 runs). A night of Black
+    Marsh crashes (6-7 Dec 2026) was read wrong for hours: "crash after 4 s" was a harness's count, the game had lived
+    12 s, and nothing named the mesh."""
+    def run():
+        import crashlog
+        t = time.time()
+        while time.time() - t < wait_start and not game_running():
+            time.sleep(poll)
+        if not game_running():
+            return
+        t0 = time.time()
+        STATE['last'] = None
+        while game_running():
+            time.sleep(poll)
+        t1 = time.time()
+        time.sleep(3)                               # (the logger finishes its file as the game goes)
+        logs = crashlog.logs_since(t0, data_dir)
+        logger = crashlog.logger_present(plugin_dirs)
+        rec = {'id': int(t0 * 1000), 'started': round(t0, 1), 'ended': round(t1, 1), 'seconds': round(t1 - t0),
+               'verdict': crashlog.run_verdict(t1 - t0, logs, logger), 'log': logs[0] if logs else None,
+               'logger': logger, 'active': active, 'how': how}
+        try:
+            with open(HISTORY, encoding='utf-8') as f:
+                hist = json.load(f)
+        except (OSError, ValueError):
+            hist = []
+        try:
+            os.makedirs(os.path.dirname(HISTORY), exist_ok=True)
+            home.write_json(HISTORY, ([rec] + [h for h in hist if isinstance(h, dict)])[:30])
+        except OSError:
+            pass
+        STATE['last'] = rec                         # (after the history: whoever sees it can find it there too)
+    threading.Thread(target=run, daemon=True).start()
+
+
+TOGGLES ={'god': 'tgm', 'unseen': 'tdetect', 'noclip': 'tcl', 'noai': 'tai', 'map': 'tmm 1'}
 
 
 class CantPlay(ValueError):

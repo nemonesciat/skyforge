@@ -16,3 +16,22 @@
 - **Give it to me**: right-click a record; it lies in front of you when you arrive.
 - Without a profile, when Skyrim closes Skyforge puts back Skyrim.ini and plugins.txt and takes the test copy away.
 - Skyforge never starts the game by itself.
+
+## When the game crashes
+
+Skyforge watches every game it starts. When the game closes it looks for a crash log, and if the game crashed, a
+window says why in plain words:
+
+- **The mesh it crashed on**, when it crashed while loading one: which records use that mesh, from which plugin, and
+  how often they're placed. When it's your own plugin's mesh, it says so: look at that mesh first.
+- **The plugins named near the crash** (the ones whose records were in use when it happened), the game's own files
+  left out.
+- **A crash inside an SKSE plugin** (a .dll): it says so, since then the cause isn't in any plugin's records.
+- **The whole log**, to read or copy.
+
+The crash log comes from **Crash Logger SSE**, an SKSE plugin (github.com/alandtse/CrashLoggerSSE). Without it a
+crashed game leaves no word of why: if Skyrim closes within a minute or so of starting, Skyforge says it most likely
+crashed and how to get the logger. A game you closed yourself says nothing.
+
+**World › Play history…** lists the last 30 games started from Skyforge: when, how long each ran and how it ended.
+Click a crashed one for its report.

@@ -269,6 +269,7 @@ const MENU_TIPS = {
   "Drop to what's below": 'Brings the selection straight down onto what is under it.',
   'Play here': 'Starts Skyrim where the view looks, with your changes, from a test copy. Skyforge asks first.',
   'Play': 'Starts Skyrim with your plugin as it is now (unsaved changes played from a test copy; the plugin in Data stays as saved), the way Play options say.',
+  'Play history…': "The last games started from Skyforge: how long each ran and how it ended. A crashed one says why, read from its crash log.",
   'Play here options…': 'What Play starts with (SKSE, an MO2 profile), which character, and switches like invulnerable.',
   'Generate navmesh': 'Works out where people can walk in the open place and makes its navmesh.',
   'Check navmesh': 'Looks for navmesh problems: islands, broken links, one-way edges; a row flies there.',

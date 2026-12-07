@@ -655,6 +655,7 @@ async function gbCommit(){
   }
   const cells = [...s.cells.keys()];
   if (!cells.length) return;
+  gbCityOwnWarn(cells);
   const moves = [];
   if (GB.follow && (s.ramp || GB_SHAPING.includes(GB.tool))){
     const before = (c, x, y) => {
@@ -952,4 +953,18 @@ async function gbRegionFill(area){
     });
   } catch (e){ /* (send has said why) */ }
   finally { GB.filling = false; gbTrailClear(); }
+}
+
+
+// A walled city's cell with ground of its own (Whiterun's along its wall: 4,-3 5,-3 6,-3 6,-2 6,-1 7,-2 4,-1): the game
+// shows that ground only inside the walls; outside them it draws the parent world's (Tamriel's), which a stroke here
+// doesn't change. Said once a cell a session, on the first stroke (a tester shaped it here and saw nothing in the game).
+const GB_CITY_SAID = new Set();
+function gbCityOwnWarn(cells){
+  const own = cells.filter(c => c.data && c.data.city_own && !GB_CITY_SAID.has(c.data.cell));
+  if (!own.length) return;
+  own.forEach(c => GB_CITY_SAID.add(c.data.cell));
+  const d = own[0].data, parent = d.city_own;
+  toast(`This cell (${d.x}, ${d.y}) has ground of its own in this city's world: the game shows it only inside the walls. ` +
+        `Outside them it draws ${parent}'s ground, which this doesn't change: to change what you see from outside, shape it in ${parent} (Open a place).`, 'warn', 16000);
 }

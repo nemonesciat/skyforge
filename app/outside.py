@@ -78,6 +78,7 @@ def cells(gd, world, xys, things_of):
     """[{x, y, cell, land, water, things}] for grid squares of a worldspace (land['hide']: hidden quarters)."""
     grid = gd.grid(world)
     out = []
+    parent = gd.parent_world(world, 1)      # (a walled city's world on its parent's ground: Whiterun's on Tamriel's)
     for x, y in xys:
         c = grid.get((x, y))
         lc = gd.land_cell(world, x, y)
@@ -86,6 +87,9 @@ def cells(gd, world, xys, things_of):
             ground = dict(ground, hide=hidden_quarters(gd, c))
         out.append({'x': x, 'y': y, 'cell': gd.key(c) if c is not None else None,
                     'land_cell': gd.key(lc) if lc is not None else None,
+                    # (the city's own ground here, not its parent's: the game shows it only inside the walls; outside
+                    # them it draws the parent world's, which an edit here doesn't change)
+                    'city_own': gd.edid(parent) or 'the outside world' if parent is not None and c is not None and lc == c else None,
                     'land': ground, 'water': water_of(gd, world, c),
                     'things': things_of(c) if c is not None else []})
     return out

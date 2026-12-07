@@ -21,7 +21,8 @@ HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'scripts
 QUEST, LINE = 'SkyforgeFlowQuest1', 'SkyforgeFlowLine1'
 STAGES = 'SkyforgeStages1'          # (Changes over time, changeserve.py: a place that changes in stages)
 STAGES_USE = 'SkyforgeStagesUse1'   # (on a thing the player uses to bring a stage)
-NAMES = (QUEST, LINE, STAGES, STAGES_USE)
+BLOCKS = ('SkyforgeBlocksRef1', 'SkyforgeBlocksActor1', 'SkyforgeBlocksAlias1', 'SkyforgeBlocksEffect1')  # (blocks.py)
+NAMES = (QUEST, LINE, STAGES, STAGES_USE) + BLOCKS
 STEPS = 100
 MAX_ACTIONS = 128
 # what an action row does (Kinds); the page's Then list

@@ -224,6 +224,8 @@ import flowserve  # noqa: E402
 flowserve.bind(sys.modules[__name__])      # (flowserve.py: the quest flow; its routes below)
 import changeserve  # noqa: E402
 changeserve.bind(sys.modules[__name__])    # (changeserve.py: Changes over time; its routes below)
+import blockserve  # noqa: E402
+blockserve.bind(sys.modules[__name__])     # (blockserve.py: Blocks, scripts without typing; its routes below)
 import worldmapserve  # noqa: E402
 worldmapserve.bind(sys.modules[__name__])  # (worldmapserve.py: own worlds' world map data and map markers)
 import farland  # noqa: E402
@@ -2102,6 +2104,11 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(changeserve.GET[u.path](q))
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path in blockserve.GET:
+                    try:
+                        return self.send(blockserve.GET[u.path](q))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path in farland.GET:
                     try:
                         return self.send(farland.GET[u.path](q))
@@ -2563,6 +2570,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing.update(patchserve.POST)
                 changing.update(flowserve.POST)
                 changing.update(changeserve.POST)
+                changing.update(blockserve.POST)
                 changing.update(worldmapserve.POST)
                 changing.update(checkserve.POST)
                 changing.update(roadserve.POST)

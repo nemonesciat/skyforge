@@ -1702,7 +1702,10 @@ class Writer:
                 if isinstance(st, dict) and st.get('vmad') and not st.get('removed')]      # (on placed things too)
         for e in list(self.edits.records.values()) + refs:
             v = e.get('VMAD') if isinstance(e, dict) else None
-            for sc in (v or {}).get('scripts', []) if isinstance(v, dict) else []:
+            if not isinstance(v, dict):
+                continue
+            alias_scripts = [sc for a in ((v.get('quest') or {}).get('aliases') or []) for sc in a.get('scripts') or []]
+            for sc in list(v.get('scripts', [])) + alias_scripts:     # (Blocks go on quest aliases too)
                 if sc.get('name') in flowscripts.NAMES:
                     used.add(sc['name'])
         got = []

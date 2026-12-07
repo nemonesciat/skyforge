@@ -848,8 +848,28 @@ def _game_state(key):
     return {'p': list(v), 's': s, 'removed': False}
 
 
+def _edit_base(key, base, was):
+    """A placed thing given another base by an edit ('base': a record key): something that stands in the world, and a
+    person stays a person (an ACHR's base is a character, a REFR's never is)."""
+    try:
+        btype = GD.describe(_base_fid(base))[0]
+    except (KeyError, ValueError, TypeError):
+        raise ValueError('%s: there is no record %s to put there.' % (key, base))
+    if btype not in gamedata.MODEL_TYPES | ACTORS:
+        raise ValueError('%s is a %s: it can\'t stand in the world.' % (base, btype))
+    if was:
+        try:
+            wtype = GD.describe(_base_fid(was))[0]
+        except (KeyError, ValueError, TypeError):
+            wtype = None
+        if wtype and (wtype in ACTORS) != (btype in ACTORS):
+            raise ValueError('%s: a person can only be another person, and a thing another thing.' % key)
+    return base
+
+
 def edit(body):
-    """Moves, turns, rescales and removals from the Render Window: [{key, p?, s?, removed?}], one undo step."""
+    """Moves, turns, rescales, removals and swaps from the Render Window and scripts: [{key, p?, s?, removed?, base?}],
+    one undo step. base: another record in the same spot (as Search and Replace, a thing at a time)."""
     changes = {}
     for c in body['changes']:
         key = c['key']
@@ -870,12 +890,22 @@ def edit(body):
             if cur is None:
                 continue
             changes[key] = None if c.get('removed') else dict(cur, p=c.get('p', cur['p']), s=c.get('s', cur['s']))
+            if c.get('base') and changes[key] is not None:
+                changes[key]['base'] = _edit_base(key, c['base'], cur.get('base'))
         else:
             if GD.from_key(key) not in GD.ref_cell:
                 raise ValueError('%s is not a placed reference' % key)
             cur = cur or _game_state(key)
             changes[key] = dict(cur, p=c.get('p', cur['p']), s=c.get('s', cur['s']),
                                 removed=c.get('removed', cur.get('removed', False)))
+            if c.get('base'):
+                # (another kind in the same spot, as Search and Replace does it: back to its own base = no override)
+                own = useinfo._ref_base(sys.modules[__name__], GD.from_key(key))
+                b = _edit_base(key, c['base'], GD.key(own) if own is not None else None)
+                if own is not None and b == GD.key(own):
+                    changes[key].pop('base', None)
+                else:
+                    changes[key]['base'] = b
     # (nothing there any more, e.g. something placed and then undone, still shown in a card: no empty Undo step,
     # which would also have cleared Redo (the audit's M3))
     if not changes:

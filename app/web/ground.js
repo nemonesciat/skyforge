@@ -671,8 +671,9 @@ async function gbCommit(){
       // (only what stands on the ground: not a bird in the sky or a lantern on a pole far above it)
       if (was === null || now === null || Math.abs(now - was) < 0.5 || Math.abs(t.p[2] - was) > 200) continue;
       const p = t.p.slice(); p[2] = Math.round((p[2] + now - was) * 100) / 100;
-      moves.push({key: t.key, p});
+      moves.push({key: t.key, p, dz: now - was});
     }
+    gbGroupsTogether(moves);
   }
   const label = s.ramp ? 'Ramp' : {raise: 'Raise the ground', lower: 'Lower the ground', smooth: 'Smooth the ground', flatten: 'Flatten the ground',
                  paint: 'Paint the ground', tint: 'Tint the ground', erode: 'Erode the ground', terrace: 'Terrace the ground'}[s.ctrl && GB.tool === 'raise' ? 'lower' : s.ctrl && GB.tool === 'lower' ? 'raise' : GB.tool];
@@ -966,4 +967,29 @@ function gbCityOwnWarn(cells){
   own.forEach(c => GB_CITY_SAID.add(c.data.cell));
   const d = own[0].data, parent = d.city_own;
   toast(`This ground only shows inside the walls. To change it outside, shape it in ${parent} (Open a place).`, 'warn', 12000);
+}
+
+
+// A named or Ctrl+G group rides the ground as one piece (a tester: a house's pieces each moved by the ground under
+// their own spot and the house came apart): every member, on the ground or not (a roof, a sign), moves by the same
+// amount, the average of what its members standing on the ground would have moved.
+function gbGroupsTogether(moves){
+  if (typeof groupsAll !== 'function' || !moves.length) return;
+  const all = groupsAll();
+  if (!all.length) return;
+  const byKey = new Map(moves.map(m => [m.key, m]));
+  const things = new Map();
+  for (const c of OUT.cells.values()) for (const t of ((c.data && c.data.things) || [])) things.set(t.key, t);
+  for (const g of all){
+    const on = g.keys.filter(k => byKey.has(k));
+    if (!on.length) continue;
+    const dz = on.reduce((a, k) => a + byKey.get(k).dz, 0) / on.length;
+    for (const k of g.keys){
+      const t = things.get(k);
+      if (!t || t.state === 'removed') continue;
+      const p = t.p.slice(); p[2] = Math.round((p[2] + dz) * 100) / 100;
+      if (byKey.has(k)) byKey.get(k).p = p;
+      else { const m = {key: k, p, dz}; moves.push(m); byKey.set(k, m); }
+    }
+  }
 }

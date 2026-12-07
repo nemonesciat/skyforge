@@ -15,7 +15,9 @@ Open an outside cell, then the **Ground** card (toolbar, or **World › Ground b
   or scatter plants (trees, flora, statics) instead.
 - **Erosion**: steep ground slumps and hollows deepen, as weather would wear it. **Terrace**: steps of the height
   you set.
-- **[ ]** size the brush. Each stroke is one Undo; things standing on the ground move with it.
+- **[ ]** size the brush. Each stroke is one Undo; things standing on the ground move with it (untick "Things on the
+  ground move with it" to keep them where they are). A group (Ctrl+G) moves as one piece, so a house and what's on it
+  stay together.
 
 ## Inside: scatter on the floors
 

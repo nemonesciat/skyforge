@@ -69,6 +69,9 @@
   outlines on the map and the ground, and Generate objects inside one.
 - **Check models…**: your plugin's records whose mesh or texture isn't there, or whose bounds aren't the mesh's, with
   **Update bounds**.
+  It also warns about a mesh of your own whose collision is built in a way none of the game's meshes are (its
+  compressed collision mesh pointing at a side node instead of the model's root): one such mesh made Skyrim close
+  while loading a cell.
 - **Update lighting and effects**: the view moves as the game does (smoke, foam and waterfalls scroll, lights flicker).
 - **Cell borders**: lines between outside cells.
 

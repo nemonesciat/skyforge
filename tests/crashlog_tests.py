@@ -191,3 +191,31 @@ def test_play_watches_each_run():
         playtest.game_running, playtest.HISTORY, crashlog.log_dirs = keep[0], keep[1], keep[2]
         playtest.STATE.clear()
         playtest.STATE.update(keep[3])
+
+
+def test_collision_pointing_off_the_root():
+    """Check models flags a compressed collision mesh whose target isn't the model's root: none of the game's 8,187 do
+    (measured 7 Dec 2026). A game mesh with collision on a side node (Dragonsreach's balcony) passes as it is; with its
+    second compressed mesh pointed at that side node instead, it's flagged, naming the node."""
+    import struct
+    import bsa
+    import checkserve
+    import gamedata
+    import nifwrite
+    A = bsa.Archive(os.path.join(gamedata.find_data_dir(), 'Skyrim - Meshes0.bsa'))
+    path = r'meshes\architecture\whiterun\wrinteriors\wrcastle\wrintdragonroombalcony.nif'
+    if path not in A.files:
+        print('    (skipped: the game\'s balcony mesh isn\'t in this archive)')
+        return
+    data = A.read(path)
+    assert checkserve.collision_unlike_game(data) == []
+    nf = nifwrite.read(data)
+    side = next(i for i, b in enumerate(nf.blocks) if i > 0 and b.type == 'NiNode' and b.f.get('collision', -1) >= 0)
+    cms = [b for b in nf.blocks if b.type == 'bhkCompressedMeshShape']
+    raw = bytearray(cms[-1].f['raw'])
+    assert struct.unpack_from('<i', raw)[0] == 0
+    struct.pack_into('<i', raw, 0, side)
+    cms[-1].f['raw'] = bytes(raw)
+    got = checkserve.collision_unlike_game(nifwrite.write(nf))
+    name = nf.blocks[side].f.get('name')
+    assert len(got) == 1 and 'not the model\'s root' in got[0] and (name is None or name in got[0]), got

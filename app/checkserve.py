@@ -70,6 +70,35 @@ def _model_obnd(key, fid):
     return list(struct.unpack('<6h', b)) if b and len(b) == 12 else None
 
 
+def collision_unlike_game(data):
+    """Problems with a mesh's Havok collision that none of the game's own meshes has, as sentences.
+
+    Measured 7 Dec 2026 over every mesh in the game's archives (game and DLC): all 8,187 bhkCompressedMeshShape blocks
+    have the model's root as their target, those under a collision hung on a side node too (498 meshes). A mod's moss
+    boulder that made Skyrim close while loading a cell had its compressed mesh pointing at its side node; rebuilt on a
+    game boulder's collision it loaded. That one case proves no cause, so this is a warning, not a verdict."""
+    out = []
+    try:
+        import nifwrite
+        nf = nifwrite.read(data)
+    except Exception:
+        return out
+    for b in nf.blocks:
+        if b.type != 'bhkCompressedMeshShape':
+            continue
+        raw = b.f.get('raw')
+        if not isinstance(raw, (bytes, bytearray)) or len(raw) < 4:
+            continue
+        t = struct.unpack_from('<i', raw)[0]
+        if t > 0:
+            name = nf.blocks[t].f.get('name') if t < len(nf.blocks) and isinstance(nf.blocks[t].f, dict) else None
+            out.append('its collision mesh points at %s, not the model\'s root; none of the game\'s 8,187 do, and one '
+                       'such mesh made Skyrim close while loading a cell: rebuild its collision on the root'
+                       % ('"%s"' % name if name else 'block %d' % t))
+            break
+    return out
+
+
 def models_check(q=None):
     """{rows: [{key, edid, type, model, problems: [text], bounds: [6] when they differ}], checked}."""
     rows, n = [], 0
@@ -104,6 +133,8 @@ def models_check(q=None):
                         missing.append(tp)
         if missing:
             problems.append('texture%s not found: %s' % ('s' if len(missing) > 1 else '', ', '.join(missing[:3]) + (' …' if len(missing) > 3 else '')))
+        if own:
+            problems += collision_unlike_game(data)
         # (bounds only where the plugin made them: measured over 769 of the game's own, 17% are far from their mesh's
         # on purpose: all zero (ore veins), the whole range, effect meshes' big boxes)
         have = _model_obnd(key, fid) if own and 'effects' not in model.lower() else None

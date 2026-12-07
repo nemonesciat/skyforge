@@ -965,6 +965,5 @@ function gbCityOwnWarn(cells){
   if (!own.length) return;
   own.forEach(c => GB_CITY_SAID.add(c.data.cell));
   const d = own[0].data, parent = d.city_own;
-  toast(`This cell (${d.x}, ${d.y}) has ground of its own in this city's world: the game shows it only inside the walls. ` +
-        `Outside them it draws ${parent}'s ground, which this doesn't change: to change what you see from outside, shape it in ${parent} (Open a place).`, 'warn', 16000);
+  toast(`This ground only shows inside the walls. To change it outside, shape it in ${parent} (Open a place).`, 'warn', 12000);
 }

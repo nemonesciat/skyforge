@@ -2816,10 +2816,32 @@ def _running_gone():
         pass
 
 
+def home_in_use():
+    """The running file of another Skyforge on this home that still answers ({url, pid, port}), else None. Two servers
+    on one home write one recovery.json, so a restart of either offers the other's edits or throws its own away (the
+    showcase build, 7 Dec 2026: 32,082 changed and 17,429 new unsaved in one, a few records in the other, which had
+    written the copy last)."""
+    if not _running_other():
+        return None
+    try:
+        with open(RUNNING, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
 def main():
     port = PORT
     if '--port' in sys.argv:
         port = int(sys.argv[sys.argv.index('--port') + 1])
+    other = home_in_use()
+    if other:
+        print('Skyforge is running already on %s (%s, process %s). A second one here would write over its unsaved '
+              'work (one recovery copy a folder): use that one, or start this one with SKYFORGE_HOME set to another '
+              'folder.' % (home.HOME, other.get('url'), other.get('pid')), flush=True)
+        if '--no-browser' not in sys.argv and other.get('url'):
+            open_window(other['url'])
+        sys.exit(3)
     if gamedata.find_data_dir():
         playtest.restore_if_left()      # (a Play here left unfinished last time: Skyrim.ini and plugins.txt put back)
         STATE['loading'] = True

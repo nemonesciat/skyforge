@@ -87,3 +87,45 @@ def test_mo2_wine_paths_on_linux():
     finally:
         hostos.windows = keep
     assert mo2.native(r'Z:\home', '') == r'Z:\home'
+
+
+def test_one_skyforge_per_home():
+    """A second Skyforge started on a home another live one uses refuses at once (exit 3, saying which and how to
+    start one elsewhere), before it loads anything or touches recovery.json; a running file left by a run that's gone
+    doesn't stop it. (Two servers on one home had written one recovery copy over the other's, 7 Dec 2026.)"""
+    import http.server
+    import json
+    import subprocess
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{}')
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(('127.0.0.1', 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    home = tempfile.mkdtemp(prefix='skyforge-test-')
+    app = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'server.py')
+    env = dict(os.environ, SKYFORGE_HOME=home, SKYFORGE_NO_GAME='1')
+    try:
+        with open(os.path.join(home, 'recovery.json'), 'w', encoding='utf-8') as f:
+            json.dump({'pid': 1, 'edits': 'theirs'}, f)
+        with open(os.path.join(home, 'skyforge_running.json'), 'w', encoding='utf-8') as f:
+            json.dump({'url': 'http://127.0.0.1:%d/' % srv.server_port, 'pid': 999999, 'port': srv.server_port}, f)
+        r = subprocess.run([sys.executable, app, '--no-browser', '--port', '0'], env=env, capture_output=True,
+                           text=True, timeout=120, errors='replace')
+        assert r.returncode == 3 and 'running already' in r.stdout and 'SKYFORGE_HOME' in r.stdout, (r.returncode, r.stdout, r.stderr[-500:])
+        assert json.load(open(os.path.join(home, 'recovery.json'), encoding='utf-8'))['edits'] == 'theirs'
+    finally:
+        srv.shutdown()
+    import server
+    keep = server.RUNNING
+    try:
+        server.RUNNING = os.path.join(home, 'skyforge_running.json')     # (names the stopped one now)
+        assert server.home_in_use() is None
+    finally:
+        server.RUNNING = keep

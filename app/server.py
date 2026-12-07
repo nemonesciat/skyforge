@@ -183,6 +183,7 @@ import exteriorserve  # noqa: E402
 exteriorserve.bind(sys.modules[__name__])  # (a new interior's outside: the game's own building round its door)
 import layoutserve  # noqa: E402
 layoutserve.bind(sys.modules[__name__])  # (a game place's layout copied, pieces swapped for twins)
+import packages  # noqa: E402,F401   (numpy fetched on first use goes on sys.path here)
 import reliefserve  # noqa: E402
 reliefserve.bind(sys.modules[__name__])    # (a worldspace from a height map; a new world's checklist)
 import worlddressserve  # noqa: E402
@@ -2210,6 +2211,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(layoutserve.GET[u.path](q))
                 if u.path in reliefserve.GET:
                     return self.send(reliefserve.GET[u.path](q))
+                if u.path in packages.GET:
+                    return self.send(packages.GET[u.path](q))
                 if u.path in worlddressserve.GET:
                     return self.send(worlddressserve.GET[u.path](q))
                 if u.path in navjob.GET:
@@ -2621,6 +2624,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(layoutserve.POST[u.path](body))
                 if u.path in reliefserve.POST:
                     return self.send(reliefserve.POST[u.path](body))
+                if u.path in packages.POST:
+                    return self.send(packages.POST[u.path](body))
                 if u.path in worlddressserve.POST:
                     return self.send(worlddressserve.POST[u.path](body))
                 if u.path == '/api/dress':

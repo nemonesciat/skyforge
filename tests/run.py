@@ -81,6 +81,7 @@ from agentdoc_tests import *       # noqa: E402,F401,F403  (the agent tools page
 from backups_tests import *        # noqa: E402,F401,F403  (only the newest few plugin backups kept; no distant-land copies)
 from worldpic_tests import *       # noqa: E402,F401,F403  (World › New world from a picture)
 from mo2order_tests import *       # noqa: E402,F401,F403  (File › Load order saved into an MO2 profile)
+from packages_tests import *       # noqa: E402,F401,F403  (numpy fetched on first use)
 
 GD = None
 

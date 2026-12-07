@@ -354,7 +354,7 @@ static class Uninstaller
             try { Process.GetProcessById(waitFor).WaitForExit(15000); } catch { }
         bool fromCopy = !string.Equals(Path.GetFullPath(Path.GetDirectoryName(Application.ExecutablePath)).TrimEnd('\\'),
                                        Path.GetFullPath(root).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
-        var gone = new[] { "python", "app", "cache" }.ToList();
+        var gone = new[] { "python", "app", "cache", "packages" }.ToList();
         var files = new[] { "skyforge.log", "skyforge.previous.log", "skyforge_running.json", "README.txt",
                             "LICENSE.txt", "LICENSE.cc-by-nc-4.0.txt" }.ToList();
         if (fromCopy) files.Add(Common.ExeName);

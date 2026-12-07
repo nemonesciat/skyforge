@@ -135,7 +135,7 @@ def heightmap_world(body):
         try:
             painted = relief.paint(rid, layers, seed=int(body.get('seed') or 0), swap=swap)
         except ImportError:
-            painted = {'note': 'Painting a whole world needs numpy (not in this Python): the world has one texture.'}
+            painted = {'note': 'Painting a whole world needs numpy (not fetched yet: World › New world from a picture offers to fetch it): the world has one texture.'}
     took = time.time() - t0
     rel = relief.load(rid)
     lo, hi = min(rel.h), max(rel.h)

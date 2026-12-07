@@ -132,25 +132,31 @@ def collect_dlls(py_dir):
     return added
 
 
-# Packages bundled with Skyforge's Python (the owner, 6 Dec 2026: "bundle numpy"): numpy makes a world from a height
-# picture and paints it in seconds, where plain Python takes tens of minutes for a big one. Everything still works
-# without it (Linux, a source copy): it only speeds things up. The official PyPI wheel (OpenBLAS inside), pinned; kept
-# in packaging/wheels (not in git) and fetched from PyPI by pip when it isn't there.
+# Packages bundled with Skyforge's Python: none now. numpy was (1.0.10, the owner: "bundle numpy") and doubled the
+# download (12 -> 25 MB); the owner then chose "fetch on use": app/packages.py fetches it the first time a world is made
+# from a picture. Its wheel is still kept in packaging/wheels (not in git; fetched by pip when missing) so the build's
+# check installs it the way packages.py does, with the bundled Python.
 WHEELS = os.path.join(HERE, 'wheels')
-BUNDLED = ['numpy==2.1.3']
+BUNDLED = []
+CHECKED = 'numpy==2.1.3'
+
+
+def wheel_file(want):
+    tag = 'cp%d%d' % sys.version_info[:2]
+    name, ver = want.split('==')
+    whl = os.path.join(WHEELS, '%s-%s-%s-%s-win_amd64.whl' % (name, ver, tag, tag))
+    if not os.path.isfile(whl):
+        log('  fetching %s from PyPI' % want)
+        os.makedirs(WHEELS, exist_ok=True)
+        subprocess.run([sys.executable, '-m', 'pip', 'download', want, '--only-binary=:all:', '--platform',
+                        'win_amd64', '--python-version', '%d.%d' % sys.version_info[:2], '--implementation', 'cp',
+                        '--no-deps', '-d', WHEELS], check=True, stdout=subprocess.DEVNULL)
+    return whl
 
 
 def install_wheels(site):
-    tag = 'cp%d%d' % sys.version_info[:2]
     for want in BUNDLED:
-        name, ver = want.split('==')
-        whl = os.path.join(WHEELS, '%s-%s-%s-%s-win_amd64.whl' % (name, ver, tag, tag))
-        if not os.path.isfile(whl):
-            log('  fetching %s from PyPI' % want)
-            os.makedirs(WHEELS, exist_ok=True)
-            subprocess.run([sys.executable, '-m', 'pip', 'download', want, '--only-binary=:all:', '--platform',
-                            'win_amd64', '--python-version', '%d.%d' % sys.version_info[:2], '--implementation', 'cp',
-                            '--no-deps', '-d', WHEELS], check=True, stdout=subprocess.DEVNULL)
+        whl = wheel_file(want)
         with zipfile.ZipFile(whl) as z:
             z.extractall(site)
         log('  bundled %s (%.1f MB wheel)' % (want, os.path.getsize(whl) / 1e6))
@@ -207,10 +213,15 @@ def check_python(py_dir):
     env['PATH'] = os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'System32')
     mods = sorted(os.path.splitext(f)[0] for f in os.listdir(os.path.join(STAGE, 'app')) if f.endswith('.py'))
     code = ('import sys, ssl, ctypes, sqlite3, zipfile, lzma, bz2, json, http.server, webbrowser, mmap, wave\n'
+            'for m in %r: __import__(m)\n'
+            'import packages\n'
+            'assert not packages.have_numpy(), "numpy is in the download: it is fetched on use"\n'
+            'packages.install("numpy", %r, url=%r)\n'
             'import numpy; numpy.zeros(4).sum(); numpy.random.default_rng(1).random(4); numpy.interp(1, [0, 2], [0, 4])\n'
             'numpy.linalg.norm(numpy.ones(3)); numpy.fft.rfft(numpy.ones(8)); numpy.mgrid[0:2, 0:2]\n'
-            'for m in %r: __import__(m)\n'
-            'print("ok", sys.version.split()[0], sys.prefix, "numpy", numpy.__version__)\n') % mods
+            'print("ok", sys.version.split()[0], sys.prefix, "numpy fetched on use", numpy.__version__)\n') % (
+                mods, CHECKED.split('==')[1], 'file:///' + wheel_file(CHECKED).replace(os.sep, '/'))
+    env['SKYFORGE_HOME'] = tempfile.mkdtemp(prefix='sf-pkgcheck-')
     r = subprocess.run([os.path.join(py_dir, 'python.exe'), '-c', code], env=env, capture_output=True, text=True,
                        cwd=os.path.join(STAGE, 'app'))
     if r.returncode != 0 or not r.stdout.startswith('ok'):

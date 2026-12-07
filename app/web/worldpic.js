@@ -216,6 +216,7 @@ async function wpOpen(){
   WPIC.set = V; wpSave(V);
   const body = {path: WPIC.pic.path, lo: WPIC.pic.lo, hi: WPIC.pic.hi, name: V.name, cells: V.cells, turn: V.turn, sea: V.sea,
     top: V.top, depth: V.depth, bands: V.bands.filter(b => b.region), grow: V.grow, towns: V.towns};
+  if (!await wpNumpy()) return;
   const s = await post('/api/world/frompicture', body);
   if (s.error) return fail(s.error);
   const label = document.querySelector('#busy > span');
@@ -236,6 +237,37 @@ async function wpOpen(){
     (res.growing && res.growing.error ? '. Plants and trees: ' + res.growing.error : ''), 'ok', 12000);
   const first = res.towns[0];
   try { await openCellView(res.middle_cell, first ? {at: {p: [first.p[0], first.p[1] - 1200, first.p[2] + 900, 0, 0, 0]}} : {}); } catch (e){}
+}
+
+// numpy isn't in the download (it doubled it): asked for and fetched the first time a world is made (packages.py).
+// false = the user cancelled; true = go on, with numpy or without.
+async function wpNumpy(){
+  let st;
+  try { st = await get('/api/packages'); } catch (e){ return true; }
+  if (st.numpy || !st.can_fetch) return true;
+  const go = await dialog({title: 'Fetch numpy?', width: 440,
+    body: `<p>Skyforge makes and paints a big world in seconds with numpy, a free maths library: about ${st.size} MB from pypi.org, fetched once.</p>` +
+      `<p class="note">Without it a big world can take many minutes, and its ground gets one texture.</p>`,
+    buttons: [['Cancel', null], ['Without it', 'without'], ['Fetch it', 'fetch', true]]});
+  if (!go) return false;
+  if (go === 'without') return true;
+  const s = await post('/api/packages/fetch', {name: 'numpy'});
+  if (s.error){ toast(s.error, 'err'); return false; }
+  const label = document.querySelector('#busy > span');
+  const r = await busy('Fetching numpy', () => new Promise(done => {
+    const tick = async () => {
+      let p;
+      try { p = await get('/api/packages'); } catch (e){ setTimeout(tick, 1000); return; }
+      const j = p.job || {};
+      if (j.state === 'running'){
+        if (label) label.textContent = j.total ? `Fetching numpy: ${(j.done / 1e6).toFixed(1)} of ${(j.total / 1e6).toFixed(1)} MB ${Math.round(100 * j.done / j.total)}%` : 'Fetching numpy…';
+        setTimeout(tick, 400);
+      } else done(p);
+    };
+    tick();
+  }));
+  if (r.numpy){ toast('numpy is ready: worlds from pictures are fast now', 'ok'); return true; }
+  return await ask('numpy wasn\'t fetched', ((r.job || {}).error || 'Something stopped it.') + ' Make the world without it?', 'Make it without', 'Cancel');
 }
 
 {

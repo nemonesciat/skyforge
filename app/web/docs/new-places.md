@@ -12,7 +12,9 @@
   (Marsh by the water, Tundra inland, Mountains on the peaks…), and with **Plants and trees** ticked its trees, plants
   and rocks grow there too, in the background. **Click the picture** to pin a town: give it a name and a kind, and it
   gets a map marker there. **Make** is one Undo and opens the world at your first town. Then World › Generate LOD for
-  its distant land and map, NavMesh › Navmesh the whole world, and a way in from Skyrim (Door to…).
+  its distant land and map, NavMesh › Navmesh the whole world, and a way in from Skyrim (Door to…). The first time,
+  Skyforge offers to fetch **numpy** (a free maths library, from pypi.org, once): with it a big world is made and
+  painted in minutes; **Without it** works too, much slower, with one ground texture.
 - **Rename…** and **Delete** a place of your own; deleting puts back where its doors led.
 - **Furnish this room…** (right-click the floor › Tools, the Tools menu, or Ctrl+Shift+F): fills the room you
   clicked in with what the game puts in that kind of place (an inn, a house, a store…), where the game puts it:

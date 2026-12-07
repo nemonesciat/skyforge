@@ -39,7 +39,9 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
 - **Top view** (T), **Front view**, **Left view**, **Isometric view** (Alt+T) look at the selection, or the whole place;
   **Cycle camera view** (Alt+Shift+T) steps through them. **Orthographic** (0) flattens the view.
 - **Drop the camera** (Alt+Z) brings it down to just above what's under it; **Load the selection's cell** (Ctrl+L)
-  opens the selected thing's cell and centres on it; **Back to the start of this place** (Home).
+  opens the selected thing's cell and centres on it; **Back to the start of this place** (Home). **Close place**
+  empties the view and shows the start card (nothing is unloaded or undone; open a place again from Cell View or
+  Ctrl+K). **Render Window** switches the 3D view off altogether, for a slow or troubled graphics card.
 - **Free camera** (C): the mouse looks round with no button held, W A S D Q E fly, the wheel sets the speed; **Free
   camera through walls** (V while flying) or stop at walls and slide along them.
 - **Mouse**: **Skyforge** (right-drag looks, a drag moves the selection), **Creation Kit** (drag slides on the ground,
@@ -65,6 +67,12 @@ Creation Kit mouse's right-drag) to turn in the toolbar's angle steps; with angl
 - **Scene graph…**: the selected thing's model block by block (nodes, shapes, shaders and textures, collision).
 - **Object Palette** (Shift+O): lists of things to place with some variety (turn, tilt, size, sink, lean with the
   slope); Ctrl+Alt+click in the view places one.
+- **Texture report** (right-click a thing): for each of its parts, the texture it uses, where that comes from (a mod
+  or an archive), its format and size, what Skyforge sends and what your graphics card made of it. **Copy** it to send
+  with a report of something drawn wrong.
+- **Decode textures in Skyforge** (View menu): when textures draw solid black (some graphics drivers, often on Linux,
+  refuse large or oddly sized compressed textures), Skyforge turns every texture into a plain picture before the
+  graphics card sees it. Places open more slowly; remembered.
 - **Refresh** (Alt+F5) reads meshes and textures again, for files changed on disk while Skyforge runs. **Full view**
   (F11) folds the docks away.
 

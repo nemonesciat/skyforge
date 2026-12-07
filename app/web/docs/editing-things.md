@@ -44,6 +44,21 @@
   its look. Drag the shelf's top edge to make it taller.
 - **Right-click** anything for everything that applies to it: doors (go through, link), people (character
   sheet), containers (contents), and more. **Shift+F** shows your favourite right-click entries.
+- **Quick changes** on a placed thing's right-click (Transform and Select): **Turn 90°**, **Turn a random amount** (so
+  repeats don't all face alike), **Stand upright** (no tilt, same facing), **Reset scale**, **Settle each onto what's
+  below**; **Select all like this** / **Hide all like this** (everything here with the same base), **Select it and
+  what's on it** (a table and its plates, to move together), **Place another like it**, **Open its base**, and
+  **Copy base editor ID** / **Copy reference form ID** for the console or a script. **Land each piece on its own** and
+  **Lean with the ground** are switches for landing after a move: each piece onto what's under it, and tilted to the
+  slope.
+- **Dress it** (right-click a table, shelf, counter or dresser, **Alt+D**, or Tools › Dress it): lays a whole set of
+  things the game itself put on the same model in one of its own places (food and tankards, books, wares), then lets
+  Havok settle them so nothing floats or springs when the cell loads. One Undo. **Dress again** takes that set off and
+  lays another of the game's. A piece already holding things is left alone.
+- **Decal brush** (**Shift+B**, Tools menu, right-click › Tools): paints the game's decals (blood, scorch marks, glow,
+  painted symbols, shadowmarks) onto walls, floors and the ground, square to the surface. Tick the decals to use in
+  its panel (one is picked at random for each), set **Size %**, **Spacing** and **Random turn**, then **Paint**: click
+  or drag in the view, one Undo a stroke; **Ctrl+drag** rubs decals out; Esc stops.
 - Snapping to the grid and to angles is on the toolbar; it can be switched off.
 - **Snap to reference** (right-click a thing › **Snap to this one**): the grid is laid out from that thing, turned as
   it is, so new pieces line up with something standing at an angle (pick a grid size on the toolbar). **Turn like it**
@@ -78,6 +93,17 @@
 - **Prefabs** (B, Tools menu): sets of things to place again in one go, your own (**Save as a prefab…**, Shift+B) and
   ones learnt from the game. **Make a static collection** joins the selected statics into one (fewer draw calls in
   the game); **Merge into one mesh** makes them a mesh of your own; **Take apart** (Ctrl+Shift+B) splits either back.
+- **Model Maker…** (Tools menu): a new model made in Skyforge. **Start from** a kind (round hut, lily pads, post,
+  plank platform, long house, market stall, drying rack, counter, hatchery) or a kind of your own; its sliders shape
+  it (a platform's Rise makes a ramp) and each texture slot takes any texture the game or your plugin has, drawn bigger
+  or smaller. It's drawn beside a person for size. **Parts**: several kinds in one model, each moved, turned and
+  scaled (a hut on a platform, posts round it); **Dirt at its foot** shades its foot with dirt and damp. The brushes work on the
+  finished shape: **Push**, **Pull**, **Smooth**, **Noise**, **Droop** (eaves that sag), **Flatten**, **Grab** (a
+  corner, or a soft patch with a radius). **Make it** writes a Skyrim SE mesh with its collision, reads it back to
+  check it, and makes a Static record for it, ready to place (one Undo); Save copies the mesh beside your plugin.
+  **Keep as a kind of your own** names the parts to start from again in any plugin. (Furniture spots for sitting,
+  sleeping or leaning, and a lamp's light point, can so far be added only by a coding agent.) To make a made model look less alike where it's placed many times,
+  **Vary** it.
 - **Vary…** (Tools menu, or right-click a thing): variants of a plant, tree or other model, so a forest isn't one tree
   copied. Choose the record; its variants show as tiles, each beside a person for size, turning together. The
   sliders (Bend, Twist, Sway, Taper, Lean, Lumps) are the most of each change: each tile's seed picks how much and
@@ -128,6 +154,9 @@
   each saying which file set it. Change one and only that slot is yours; a filter at the top finds a slot.
 - **Magic effects' sounds**: one row a moment (sheathe / draw, charge, ready, release, concentration loop, on hit)
   with the sound played then.
+- **Alternate textures** (under a record's Model, the Creation Kit's Model Data): **Alternate texture** gives one
+  shape of the model another texture set, so one mesh can be drawn as several (a banner of each hold, a tinted
+  variant); × takes one out. Only that record looks different: the mesh file is untouched.
 - **Model** (in the Record panel of statics, items, weapons, armour, doors, furniture, lights…): **Choose…** searches
   every mesh the game and Data have, with a picture; **Import…** takes a .nif from anywhere on your PC: choose it
   together with its .dds textures (Ctrl+click them). Skyforge keeps them and draws them at once, and Save copies them

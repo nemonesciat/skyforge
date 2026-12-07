@@ -853,3 +853,52 @@ def test_city_ground_moves_the_parent_worlds_things():
         server.ED.do_undo()
         assert not any(server.ED.get(k) for k in before), 'one Undo takes it all back'
         print('    Tamriel 7,-4: %d of its %d things moved with the ground' % (len(moved), len(before)))
+
+
+def test_city_copy_of_ground_kept_with_its_parent():
+    """A tester's plugin held Whiterun's copy of six cells up to 600 units from Tamriel's (6 Dec 2026): he shaped them
+    in Whiterun's world first (Save gave the city cells ground of their own), then in Tamriel; the second Save left the
+    city's copies as they were, and inside Whiterun's world the game showed the old ground. Now Save keeps a city
+    cell's own copy the same as its parent's: shaped in Whiterun, saved, shaped again in Tamriel, saved, both the same."""
+    import edits
+    import espwrite
+    import gamedata
+    import land
+    import outside
+    with _Home() as H:
+        g = H.server.GD
+        wr = next(w for w in g.worlds() if g.edid(w) == 'WhiterunWorld')
+        tam = next(w for w in g.worlds() if g.edid(w) == 'Tamriel')
+        c, pc = g.grid(wr)[(7, -4)], g.grid(tam)[(7, -4)]
+        assert c not in g.land
+        e = land.decode(g, g.land[pc], {})
+        mid = lambda i: 8 <= i // 33 <= 24 and 8 <= i % 33 <= 24
+        ed = edits.Edits()
+        ed.apply('g', {'#' + g.key(c): {'h': [x + (160 if mid(i) else 0) for i, x in enumerate(e['h'])], 'c': e.get('c'),
+                                        'q': e['q'], 'hide': outside.hidden_quarters(g, c)}})
+        espwrite.Writer(g, ed, 'City.esp', H.out).write()
+        base = [p.path for p in g.plugins]
+        g2 = gamedata.GameData(g.data_dir, base + [os.path.join(H.out, 'City.esp')])
+        out2 = os.path.join(H.out, 'again')
+        os.makedirs(out2, exist_ok=True)
+        import shutil
+        shutil.copy(os.path.join(H.out, 'City.esp'), out2)      # (the Writer reads the plugin it adds to from there)
+        try:
+            assert c in g2.land, 'the city cell got ground of its own'
+            e2 = land.decode(g2, g2.land[pc], {})
+            ed2 = edits.Edits()
+            ed2.apply('g', {'#' + g2.key(pc): {'h': [x - (96 if mid(i) else 0) for i, x in enumerate(e2['h'])],
+                                               'c': e2.get('c'), 'q': e2['q']}})
+            espwrite.Writer(g2, ed2, 'City.esp', out2).write()
+        finally:
+            for p in g2.plugins:
+                p.close()
+        g3 = gamedata.GameData(g.data_dir, base + [os.path.join(out2, 'City.esp')])
+        try:
+            ht = land.decode(g3, g3.land[pc], {})['h']
+            hc = land.decode(g3, g3.land[c], {})['h']
+            assert abs(ht[16 * 33 + 16] - (e['h'][16 * 33 + 16] + 64)) < 9, 'Tamriel: +160 then -96'
+            assert hc == ht, 'Whiterun\'s copy the same as Tamriel\'s'
+        finally:
+            for p in g3.plugins:
+                p.close()

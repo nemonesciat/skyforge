@@ -144,6 +144,29 @@ def _height_in(h, cx, cy, x, y):
     return (p(r0, c0) * (1 - tx) + p(r0, c0 + 1) * tx) * (1 - ty) + (p(r0 + 1, c0) * (1 - tx) + p(r0 + 1, c0 + 1) * tx) * ty
 
 
+def _borrowed(c):
+    """A city cell whose ground is its parent world's in the game: no LAND, or only one the active plugin gave it
+    (espwrite.Writer._borrowed, the same rule)."""
+    GD = S.GD
+    if c not in GD.land:
+        return True
+    i, rec = GD.land[c]
+    vs = GD.versions.get(GD.to_global(i, rec.formid))
+    first = vs[0][0] if vs else i
+    return bool(S.ACTIVE) and os.path.basename(GD.plugins[first].path).lower() == S.ACTIVE.lower()
+
+
+def _parent_land_cell(c):
+    GD = S.GD
+    w = GD.ext_cells.get(c)
+    pw = GD.parent_world(w, 1) if w is not None else None
+    xy = GD.cell_grid(c)
+    if pw is None or pw == w or not xy:
+        return None
+    pc = GD.land_cell(pw, *xy)
+    return pc if pc is not None and pc != c and pc in GD.land else None
+
+
 def _parent_things_follow(changes):
     """A walled city's cell drawn on its parent world's ground (most of Whiterun's on Tamriel's): Save writes the edit
     to the parent's cell too, and the game draws THAT outside the walls, with the parent world's own copies of the
@@ -159,11 +182,11 @@ def _parent_things_follow(changes):
             c = GD.from_key(key[1:])
         except (KeyError, ValueError):
             continue
-        if c in GD.land or c not in GD.ext_cells:
+        if c not in GD.ext_cells or not _borrowed(c):
             continue
         xy = GD.cell_grid(c)
-        pc = GD.land_cell(GD.ext_cells[c], *xy) if xy else None
-        if pc is None or pc == c or '#' + GD.key(pc) in ED.land or '#' + GD.key(pc) in changes:
+        pc = _parent_land_cell(c)
+        if pc is None or '#' + GD.key(pc) in ED.land or '#' + GD.key(pc) in changes:
             continue
         was = (ED.land.get(key) or {}).get('h') or land.decode(GD, GD.land[pc], {})['h']
         now = L['h']

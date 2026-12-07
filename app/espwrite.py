@@ -193,12 +193,27 @@ class Writer:
         # (unless that was edited itself).
         edited = set(c for c, _v in grounds)
         for c, v in list(grounds):
-            if c not in gd.land and c in gd.ext_cells:
-                xy = gd.cell_grid(c)
-                pc = gd.land_cell(gd.ext_cells[c], *xy) if xy else None
+            if c in gd.ext_cells and self._borrowed(c):
+                pc = self._parent_land_cell(c)
                 if pc is not None and pc not in edited:
                     grounds.append((pc, {k: x for k, x in v.items() if k != 'hide'}))   # (Tamriel hides none)
                     edited.add(pc)
+        # ... and the other way: a city cell's ground of this plugin's own (given it at an earlier Save) is kept the same
+        # as its parent's, so an edit made in Tamriel reaches Whiterun's copy and copies that grew apart are brought
+        # back to the parent's, what's seen from outside the walls (a tester, 6 Dec 2026: his plugin held Whiterun's
+        # copy of six cells up to 600 units from Tamriel's; inside Whiterun's world the game showed the old one). A city
+        # cell edited itself, with its parent edited too, keeps its own.
+        by_cell = dict(grounds)
+        for c, pc in self._city_copies():
+            if c in edited:
+                continue
+            src = by_cell.get(pc)
+            if src is None:
+                src = land.decode(gd, gd.land[pc], {})
+            if land.decode(gd, gd.land[c], {})['h'] == src['h']:
+                continue
+            grounds.append((c, {k: x for k, x in src.items() if k != 'hide'}))
+            edited.add(c)
         cells = set(c for c, _v in grounds)
         # generated navmeshes ('~' + cell key): a new NAVM in the cell, listed in an override of the game's NAVI
         navs = sorted((k[1:], v) for k, v in getattr(ed, 'nav', {}).items())
@@ -407,6 +422,42 @@ class Writer:
         return self.local(self.gd.from_key(key))
 
     CITY_LAND = 0x400
+
+    def _borrowed(self, c):
+        """Whether a city cell's ground is its parent world's in the game: it has no LAND, or only the one this plugin
+        gave it (a city cell edited at an earlier Save)."""
+        gd = self.gd
+        if c not in gd.land:
+            return True
+        i, rec = gd.land[c]
+        vs = gd.versions.get(gd.to_global(i, rec.formid))
+        first = vs[0][0] if vs else i
+        return self.ai is not None and first == self.ai
+
+    def _parent_land_cell(self, c):
+        """The parent world's cell whose ground a city cell shows (Tamriel's under Whiterun's), or None."""
+        gd = self.gd
+        w = gd.ext_cells.get(c)
+        pw = gd.parent_world(w, 1) if w is not None else None
+        xy = gd.cell_grid(c)
+        if pw is None or pw == w or not xy:
+            return None
+        pc = gd.land_cell(pw, *xy)
+        return pc if pc is not None and pc != c and pc in gd.land else None
+
+    def _city_copies(self):
+        """[(city cell, parent cell)]: the city cells holding ground this plugin gave them over a parent's ground."""
+        gd = self.gd
+        if self.ai is None:
+            return []
+        out = []
+        for c, (i, _rec) in list(gd.land.items()):
+            if i != self.ai or c not in gd.ext_cells or not self._borrowed(c):
+                continue
+            pc = self._parent_land_cell(c)
+            if pc is not None:
+                out.append((c, pc))
+        return out
 
     def _ground_data(self, cell, entry, original):
         """The LAND's subrecords for the edited ground. In a world that borrows its parent's ground (the walled cities)

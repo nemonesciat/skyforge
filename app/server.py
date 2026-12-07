@@ -665,6 +665,9 @@ def load(names, active=None):
         traceback.print_exc()
         STATE.update(error=str(e))
     finally:
+        # (each load counted: the page redraws after one even when the same files come back, as after a Save of the
+        # active file: its view had stayed on the places and things by their unsaved keys, a tester, 7 Dec 2026)
+        STATE['loads'] = STATE.get('loads', 0) + 1
         STATE['loading'] = False
     # (the editor IDs and type counts gathered now, not on the first Duplicate: a few seconds over a million forms;
     # each step said in the status bar, with a bar, so a few quiet seconds after loading aren't taken for a hang)

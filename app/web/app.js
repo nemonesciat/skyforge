@@ -214,7 +214,7 @@ async function poll(){
     // (the active file's name counts too: File › New plugin changes it with no edit, and the title kept "Skyforge")
     const ek = JSON.stringify(s.edits || null) + '|' + (s.active || '') + '|' + (s.new_name || '');
     if (ek !== S.editsSeen){ S.editsSeen = ek; showEdits(s.edits); }
-    const stamp = s.loaded.join('|') + '#' + s.active;
+    const stamp = s.loaded.join('|') + '#' + s.active + '#' + (s.loads || 0);
     if (!s.loading && s.forms && stamp !== S.stamp && !S.afterLoading){
       // (marked done only when it worked: a busy moment or a reload under it is tried again at the next poll)
       S.afterLoading = true;

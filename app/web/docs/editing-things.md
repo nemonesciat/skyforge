@@ -33,6 +33,12 @@
   together: Nordic tombs, caves, Whiterun interiors…) by what they are: floors, walls, corners, doorways, stairs,
   ceilings. It starts on the kit the open place is built from; the picker beside the tabs changes it. A piece put down
   lines up with the pieces beside it (Line up with pieces in the toolbar), so floors and walls join edge to edge.
+  **Draw** paints floor: drag in the view and squares of the floor piece (the kit's first, or one clicked in the
+  shelf) go down edge to edge, one Undo a stroke; Ctrl+drag rubs them out, Esc stops. **Walls** then puts the kit's
+  wall on every open edge of the drawn floor and a corner where two meet, turned as the game's own rooms have them
+  (one Undo; right-click a wall or corner in the shelf › Use for walls / corners to choose your own). Walls works for
+  kits whose walls stand on their floor tiles' edges (Whiterun, Riften and Windhelm houses); kits built of whole
+  tiles (Nordic tombs) or without such walls (caves) say so, and their pieces are placed by hand.
   **Everything** is one kind at a time, the most placed first, with
   a search. Click a picture to have it in hand, or drag it into the view; **+3** shows the other records that share
   its look. Drag the shelf's top edge to make it taller.

@@ -17,6 +17,7 @@ which cells each base stands in, how often. The pictures are drawn in the page f
 Part of the server (bound like the others: `S` is server.py as it runs)."""
 import base64
 import hashlib
+import math
 import os
 import re
 import struct
@@ -529,6 +530,123 @@ def build(cell_key='', kit='', q=''):
             'kit': kit, 'groups': out}
 
 
+
+# ---------- Walls round a drawn floor: where the game stands each wall and corner of a kit beside its floor ----------
+# For every placement of a kit's wall or corner piece in the game's interiors, the nearest floor tile of the kit that
+# is one square across (the drawn floor's size): where that tile's middle lies in the piece's own frame (turned back by
+# the piece's turn) and how high its top is. A wall has one such tile beside it, a corner one in the room's corner;
+# the commonest answer (to 16 units) is the piece's fit. The page then turns each piece so that tile is its drawn
+# square, which puts it on the edge the game would, facing in (measured, not guessed from the mesh: Skyrim's pieces
+# face every which way).
+_FIT = {}
+
+
+def _turn_back(dx, dy, rz):
+    """A world offset in the frame of a thing turned rz (the game's: local -> world is (lx cos + ly sin,
+    -lx sin + ly cos))."""
+    c, s = math.cos(rz), math.sin(rz)
+    return dx * c - dy * s, dx * s + dy * c
+
+
+def kit_fit(kit, step):
+    """{pieces: {key: {v: [lx, ly, dz], n, role}}} for the kit's walls and corners beside floors `step` across."""
+    step = int(step)
+    ck = (id(S.GD), kit, step)
+    if ck in _FIT:
+        return _FIT[ck]
+    ix = index()
+    if ix is None:
+        return waiting()
+    K = kits().get(kit, [])
+    roles = {}
+    floors = set()
+    for f in K:
+        btype, edid, _n, model = S.GD.describe(f)
+        r = _role(edid, model)
+        b = _box(f)
+        if r == 'Floors' and b and abs(abs(b[3] - b[0]) - step) <= 8 and abs(abs(b[4] - b[1]) - step) <= 8:
+            floors.add(f)
+        elif r in ('Walls', 'Corners'):
+            roles[f] = r
+    cells = {}
+    for f in roles:
+        for c in list(ix['base_cells'].get(f, ()))[:40]:
+            if c not in S.GD.ext_cells:
+                cells[c] = cells.get(c, 0) + 1
+    seen = {}
+    for c in sorted(cells, key=cells.get, reverse=True)[:80]:
+        try:
+            refs = S.GD.refs(c)
+        except (KeyError, ValueError):
+            continue
+        tiles = []
+        for r in refs:
+            if r['base'] in floors and r['pos'] is not None:
+                b = _box(r['base'])
+                rz = (r.get('rot') or (0, 0, 0))[2]
+                cx, cy = (b[0] + b[3]) / 2, (b[1] + b[4]) / 2
+                wx, wy = _turn_back(cx, cy, -rz)            # (the box's middle, turned with the tile)
+                # (where one walks: a slab's top; a room module (floor and ceiling in one, Nordic tombs) its bottom)
+                walk = max(b[2], b[5]) if abs(b[5] - b[2]) <= 64 else min(b[2], b[5])
+                tiles.append((r['pos'][0] + wx, r['pos'][1] + wy, r['pos'][2] + walk))
+        if not tiles:
+            continue
+        def floored(x, y, z):
+            return any(abs(t[0] - x) < step / 4 and abs(t[1] - y) < step / 4 and abs(t[2] - z) < 64 for t in tiles)
+        for r in refs:
+            if r['base'] not in roles or r['pos'] is None:
+                continue
+            x, y, z = r['pos']
+            near = min(tiles, key=lambda t: (t[0] - x) ** 2 + (t[1] - y) ** 2 + ((t[2] - z) * 2) ** 2)
+            if (near[0] - x) ** 2 + (near[1] - y) ** 2 > (step * 1.2) ** 2:
+                continue
+            rz = (r.get('rot') or (0, 0, 0))[2]
+            lx, ly = _turn_back(near[0] - x, near[1] - y, rz)
+            v = (round(lx / 16) * 16, round(ly / 16) * 16, round((z - near[2]) / 4) * 4)
+            # (the room's edge there: the sides of that tile with no floor beyond, in the piece's own frame)
+            open_ = []
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if not floored(near[0] + dx * step, near[1] + dy * step, near[2]):
+                    ox, oy = _turn_back(dx, dy, rz)
+                    open_.append((round(ox), round(oy)))
+            want = 1 if roles[r['base']] == 'Walls' else 2
+            if len(open_) != want:
+                continue
+            key = (v, tuple(sorted(open_)))
+            d = seen.setdefault(r['base'], {})
+            d[key] = d.get(key, 0) + 1
+    out = {}
+    for f, d in seen.items():
+        (v, m), n = max(d.items(), key=lambda kv: kv[1])
+        if n < 2:
+            continue
+        b = _box(f)
+        out[S.GD.key(f)] = {'v': list(v), 'open': [list(x) for x in m], 'size': [abs(b[3] - b[0]), abs(b[4] - b[1]), abs(b[5] - b[2])],
+                            'n': sum(d.values()), 'share': round(n / sum(d.values()), 2), 'role': roles[f]}
+
+    def fits(k, e):
+        if not -128 <= e['v'][2] <= 64 or e['share'] < 0.3:
+            return False
+        if max(abs(e['v'][0]), abs(e['v'][1])) > step / 2 + 16:
+            return False                # (standing on a square of its own: a kit built of whole tiles, Nordic tombs')
+        sx, sy = e['size'][0], e['size'][1]
+        if e['role'] == 'Walls':
+            along = sy if e['open'][0][0] else sx     # (the wall runs across the side it stands on)
+            return 0.85 * step <= along <= 1.15 * step
+        return max(sx, sy) <= 1.15 * step
+    best = {}
+    for k, e in out.items():
+        if fits(k, e):
+            r = e['role']
+            if r not in best or e['n'] * e['share'] > out[best[r]]['n'] * out[best[r]]['share']:
+                best[r] = k
+    got = {'pieces': out, 'step': step, 'wall': best.get('Walls'), 'corner': best.get('Corners'),
+           'items': {k: item(S.GD.from_key(k)) for k in (best.get('Walls'), best.get('Corners')) if k}}
+    _FIT[ck] = got
+    return got
+
+
 GET = {'/api/shelf': lambda q: here(q['cell']) if q.get('mode', 'here') == 'here'
        else build(q.get('cell', ''), q.get('kit', ''), q.get('q', '')) if q.get('mode') == 'build'
-       else everything(q.get('type') or 'STAT', q.get('q', ''))}
+       else everything(q.get('type') or 'STAT', q.get('q', '')),
+       '/api/shelf/fit': lambda q: kit_fit(q['kit'], q.get('step') or 256)}

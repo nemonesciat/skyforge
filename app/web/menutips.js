@@ -37,7 +37,7 @@ const MENU_TIPS = {
   'New music track from a file…': 'A music file as a new music track record, ready for a music type or a place.',
   'Show in folder': 'Opens the folder holding the active file, with the file selected.',
   'Save a part as its own plugin…': 'Some of your plugin saved as a plugin of its own that stands alone: tick the places, topics and records, and only what they need comes along (no Core). For a FOMOD option people pick one of; the plugin itself is left as it is.',
-  'Split plugin…': 'Writes the saved plugin as a Core master and module plugins you name (one per city, say), for a FOMOD installer: Suggest puts each hold's places in a module of its own, interiors with the place their door opens into; what more than one needs goes to Core. The plugin itself is left as it is.',
+  'Split plugin…': "Writes the saved plugin as a Core master and module plugins you name (one per city, say), for a FOMOD installer: Suggest puts each hold's places in a module of its own, interiors with the place their door opens into; what more than one needs goes to Core. The plugin itself is left as it is.",
   'Show backups folder': "Opens Skyforge's backups folder: the earlier copy of a plugin from each Save, and earlier settings, load orders and voices. File › Earlier versions… puts a plugin back.",
   'Show Data folder path': 'Says where the Data folder Skyforge reads and writes is.',
   'Quit Skyforge': 'Closes Skyforge itself (asks about unsaved changes first). The same as the tray icon\'s Quit, and the way on Linux, where there may be no tray.',

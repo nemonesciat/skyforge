@@ -404,3 +404,50 @@ def test_script_sources_read_from_archives():
         home.HOME = keep_home
         scriptserve._ARCH.clear()
         a.close()
+
+
+def test_import_text_tables():
+    """File > Import text (the Creation Kit's hidden Import, which CKPE shows): a table of names, dialogue lines, quest
+    stage log entries or objectives read back by its column names (Skyforge's or the CK's), shown first (plan), then
+    changed as one Undo; rows naming nothing loaded are counted, not guessed."""
+    import textimport
+    server, g, _out = _server()
+    T, N = chr(9), chr(10)
+    sword = _by_edid(g, 'IronSword', 'WEAP')
+    table = 'Form ID' + T + 'Editor ID' + T + 'Type' + T + 'Name' + N + '%08X' % sword + T + 'IronSword' + T + 'WEAP' + T + 'Iron Blade' + N
+    table += 'FFFFFF00' + T + 'NoSuchThing' + T + 'WEAP' + T + 'Nothing' + N
+    p = textimport.plan(table)
+    assert p['kind'] == 'names' and len(p['changes']) == 1 and p['changes'][0]['new'] == 'Iron Blade', p
+    assert len(p['missing']) == 1
+    r = textimport.apply(table)
+    assert r['done'] == 1 and server.ED.summary()['undo'].startswith('Import names'), r
+    assert next(x for x in server.record_plain(g.key(sword)) if x.get('path') == 'FULL')['value'] == 'Iron Blade'
+    # (the CK's own column names for dialogue: FORMID, RESPONSE INDEX, RESPONSE TEXT)
+    info = g.from_key('Skyrim.esm:01362F')
+    t2 = 'FORMID' + T + 'RESPONSE INDEX' + T + 'RESPONSE TEXT' + N + '%08X' % info + T + '1' + T + 'You people are monsters, all of you.' + N
+    p2 = textimport.plan(t2)
+    assert p2['kind'] == 'dialogue' and p2['changes'][0]['what'] == 'line 1', p2
+    textimport.apply(t2)
+    rows = next(x for x in server.record_plain(g.key(info)) if x.get('path') == 'TRDT')['value']
+    assert rows[0]['text'] == 'You people are monsters, all of you.' and len(rows) >= 2 and rows[1]['text'], rows
+    # (a quest's objective and a stage's log entry, as Export text writes them)
+    mq = _by_edid(g, 'MQ101', 'QUST')
+    t3 = 'Form ID' + T + 'Quest' + T + 'Objective' + T + 'Text' + N + '%08X' % mq + T + 'MQ101' + T + '30' + T + 'Find the Keep' + N
+    p3 = textimport.plan(t3)
+    assert p3['kind'] == 'objectives' and p3['changes'][0]['new'] == 'Find the Keep', p3
+    textimport.apply(t3)
+    obs = next(x for x in server.record_plain(g.key(mq)) if x.get('path') == 'QOBJ')['value']
+    assert next(o for o in obs if o['index'] == 30)['text'] == 'Find the Keep'
+    stages = next(x for x in server.record_plain(g.key(mq)) if x.get('path') == 'INDX')['value']
+    st = next(s for s in stages if any(l.get('text') for l in s.get('logs') or []))
+    li = next(i for i, l in enumerate(st['logs']) if l.get('text'))
+    t4 = 'Form ID' + T + 'Quest' + T + 'Stage' + T + 'Entry' + T + 'Log entry' + N + '%08X' % mq + T + 'MQ101' + T + str(st['index']) + T + str(li) + T + 'A new journal line.' + N
+    p4 = textimport.plan(t4)
+    assert p4['kind'] == 'stages' and len(p4['changes']) == 1, p4
+    textimport.apply(t4)
+    stages = next(x for x in server.record_plain(g.key(mq)) if x.get('path') == 'INDX')['value']
+    assert next(s for s in stages if s['index'] == st['index'])['logs'][li]['text'] == 'A new journal line.'
+    # (one Undo takes one import back)
+    server.undo_redo('undo')
+    stages = next(x for x in server.record_plain(g.key(mq)) if x.get('path') == 'INDX')['value']
+    assert next(s for s in stages if s['index'] == st['index'])['logs'][li]['text'] != 'A new journal line.'

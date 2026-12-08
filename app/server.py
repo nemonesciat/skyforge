@@ -226,6 +226,8 @@ import changeserve  # noqa: E402
 changeserve.bind(sys.modules[__name__])    # (changeserve.py: Changes over time; its routes below)
 import blockserve  # noqa: E402
 blockserve.bind(sys.modules[__name__])     # (blockserve.py: Blocks, scripts without typing; its routes below)
+import textimport  # noqa: E402
+textimport.bind(sys.modules[__name__])     # (textimport.py: Export / Import of text as tables, the CK's round trip)
 import worldmapserve  # noqa: E402
 worldmapserve.bind(sys.modules[__name__])  # (worldmapserve.py: own worlds' world map data and map markers)
 import farland  # noqa: E402
@@ -2105,6 +2107,13 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(changeserve.GET[u.path](q))
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path == '/api/text/export':
+                    try:
+                        data, fname = textimport.export(q.get('kind', ''), q.get('scope') == 'all')
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
+                    return self.send(data, 'text/tab-separated-values; charset=utf-8', headers={'X-File-Name': fname,
+                                     'Content-Disposition': 'attachment; filename="%s"' % fname})
                 if u.path in blockserve.GET:
                     try:
                         return self.send(blockserve.GET[u.path](q))
@@ -2572,6 +2581,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing.update(flowserve.POST)
                 changing.update(changeserve.POST)
                 changing.update(blockserve.POST)
+                changing.update(textimport.POST)
                 changing.update(worldmapserve.POST)
                 changing.update(checkserve.POST)
                 changing.update(roadserve.POST)

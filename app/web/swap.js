@@ -3,7 +3,13 @@
 // One placed thing selected: ] or Alt+wheel down gives it the next record like it, [ or Alt+wheel up the one before,
 // in place, drawn at once (shelfserve.similar: the same kind, its model in the same folder, the same editor ID family,
 // else the folder). A run of steps is one Undo; Esc during a run puts the first one back. Edit menu, right-click.
-const SW = {key: null, list: null, at: 0, first: null, run: false, idle: null, busy: false, pending: 0};
+const SW = {key: null, list: null, at: 0, first: null, run: false, idle: null, busy: false, pending: 0,
+            src: localStorage.getItem('skyforge-swap-src') === 'palette' ? 'palette' : 'family'};
+function swSource(src){
+  SW.src = src; SW.list = null;
+  localStorage.setItem('skyforge-swap-src', src);
+  toast(src === 'palette' ? '[ ] and Alt+wheel swap through the Object Palette’s ticked entries' : '[ ] and Alt+wheel swap through the records like it', 'ok', 2500);
+}
 const SW_LABEL = 'Swap through similar';
 
 function swSel(){
@@ -19,8 +25,20 @@ async function swStep(dir){
   SW.busy = true;
   try {
     if (SW.key !== t.key || !SW.list){
-      const r = await get('/api/similar?key=' + encodeURIComponent(t.bkey));
-      SW.key = t.key; SW.list = r.items || []; SW.at = r.at || 0; SW.first = t.bkey; SW.run = false;
+      if (SW.src === 'palette'){
+        // (Starfield's Creation Kit's Change Scroll Source: the Object Palette's ticked entries instead of the family)
+        if (typeof palLoad === 'function' && !(PAL.list || []).length) await palLoad();
+        const p = typeof palCur === 'function' && palCur();
+        const items = p ? p.items.filter(it => it.on !== false && it.key).map(it => ({key: it.key, base: it.edid || it.key})) : [];
+        if (items.length < 2) return toast('Tick two or more entries in the Object Palette (Shift+O) to swap through them, or Edit › Swap through: the family');
+        const here = items.findIndex(x => x.key === t.bkey);
+        // (not one of them: the first step lands on the first entry, or going back, the last)
+        SW.list = items; SW.at = here >= 0 ? here : (dir > 0 ? -1 : 0);
+      } else {
+        const r = await get('/api/similar?key=' + encodeURIComponent(t.bkey));
+        SW.list = r.items || []; SW.at = r.at || 0;
+      }
+      SW.key = t.key; SW.first = t.bkey; SW.run = false;
     } else {
       const i = SW.list.findIndex(x => x.key === t.bkey);
       if (i >= 0) SW.at = i;
@@ -73,7 +91,8 @@ async function swBack(){
   }, {passive: false, capture: true});
   const edit = (MENUS.find(m => m[0] === 'Edit') || [])[1];
   if (edit) edit.push({label: 'Swap with the next like it', key: ']', run: () => swStep(1)},
-    {label: 'Swap with the one before', key: '[', run: () => swStep(-1)});
+    {label: 'Swap with the one before', key: '[', run: () => swStep(-1)},
+    {label: 'Swap through the Object Palette', checked: () => SW.src === 'palette', run: () => swSource(SW.src === 'palette' ? 'family' : 'palette')});
   const _ve = viewEntries;
   viewEntries = (key, point) => {
     const E = _ve(key, point);

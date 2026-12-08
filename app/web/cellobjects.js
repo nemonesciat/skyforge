@@ -2,15 +2,26 @@
 // audit, 2 Dec 2026: its main way of finding things in a cell). A filter, columns that sort by a click on their
 // header, click selects (Ctrl / Shift add), double-click brings the camera to it, right-click is the Render Window's
 // menu for it. Hidden ones show in light blue, deleted ones struck through. Outside: the cell under the camera.
-const CO = {sort: 'base', desc: false, q: '', last: null};
+const CO = {sort: 'base', desc: false, q: '', last: null, vis: localStorage.getItem('skyforge-co-vis') === '1', selOnly: localStorage.getItem('skyforge-co-sel') === '1', selSig: ''};
 const CO_COLS = [['base', 'Editor ID'], ['name', 'Name'], ['type', 'Kind'], ['id', 'Form ID']];
 
 (() => {
   const host = $('p-cellview');
   host.insertAdjacentHTML('beforeend', `<div class="co-head"><b>In this cell</b><em id="co-n"></em>` +
+    `<label class="co-opt" title="Only what the Render Window draws now (not hidden, not markers left out, not deleted), as CKPE's Cell View has it"><input type="checkbox" id="co-vis"> Visible only</label>` +
+    `<label class="co-opt" title="Only what's selected in the Render Window"><input type="checkbox" id="co-sel"> Selected only</label>` +
     `<div class="filter co-filter">${icon('search')}<input id="co-q" placeholder="Filter: editor ID, name, kind" spellcheck="false"></div></div>` +
     `<div class="list co-list" id="co-list"><div class="empty-note">Open a cell: its objects are listed here</div></div>`);
   $('co-q').oninput = () => { CO.q = $('co-q').value.toLowerCase(); coDraw(); };
+  $('co-vis').checked = CO.vis; $('co-sel').checked = CO.selOnly;
+  $('co-vis').onchange = e => { CO.vis = e.target.checked; localStorage.setItem('skyforge-co-vis', CO.vis ? '1' : '0'); coDraw(); };
+  $('co-sel').onchange = e => { CO.selOnly = e.target.checked; localStorage.setItem('skyforge-co-sel', CO.selOnly ? '1' : '0'); coDraw(); };
+  // (Selected only follows the selection as it changes)
+  setInterval(() => {
+    if (!CO.selOnly) return;
+    const sig = (W.sel || []).map(g => g.userData.thing && g.userData.thing.key).join('|');
+    if (sig !== CO.selSig){ CO.selSig = sig; coDraw(); }
+  }, 400);
   // (the owner, 2 Dec 2026: "no way to adjust the lists": a divider between the cell list and the objects list, dragged,
   // remembered; a click on "In this cell" folds the objects list away and back)
   const head = host.querySelector('.co-head');
@@ -44,6 +55,8 @@ const CO_COLS = [['base', 'Editor ID'], ['name', 'Name'], ['type', 'Kind'], ['id
   .co-head.folded b::before{content:'▸ '}
   .co-split{flex:none;cursor:ns-resize}
   .co-head em{font-style:normal;color:var(--muted);font-size:11.5px}
+  .co-opt{display:inline-flex;gap:4px;align-items:center;font-size:11.5px;color:var(--muted);cursor:pointer;margin-left:auto}
+  .co-opt + .co-opt{margin-left:6px}
   .co-filter{flex:1 0 100%;padding:5px 0 6px;border-bottom:0}
   #co-list th{cursor:pointer;user-select:none}
   #co-list th.on{color:var(--accent)}
@@ -71,9 +84,11 @@ function coDraw(){
   let rows = coThings();
   const total = rows.length;
   if (CO.q) rows = rows.filter(r => (r.base + ' ' + r.name + ' ' + r.type + ' ' + r.id).toLowerCase().includes(CO.q));
+  if (CO.vis) rows = rows.filter(r => !r.off && !r.hid && !r.del);
+  if (CO.selOnly){ const on = new Set((W.sel || []).map(g => g.userData.thing && g.userData.thing.key)); rows = rows.filter(r => on.has(r.key)); }
   const k = CO.sort, d = CO.desc ? -1 : 1;
   rows.sort((a, b) => (a[k] < b[k] ? -d : a[k] > b[k] ? d : 0) || (a.key < b.key ? -1 : 1));
-  $('co-n').textContent = S.openCell ? (CO.q ? rows.length + ' of ' + total : total.toLocaleString()) : '';
+  $('co-n').textContent = S.openCell ? (CO.q || CO.vis || CO.selOnly ? rows.length + ' of ' + total : total.toLocaleString()) : '';
   if (!S.openCell){ box.innerHTML = '<div class="empty-note">Open a cell: its objects are listed here</div>'; return; }
   const sel = new Set((W.sel || []).map(g => g.userData.thing.key));
   const shown = rows.slice(0, 3000);

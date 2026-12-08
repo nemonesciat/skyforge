@@ -88,6 +88,12 @@ files (Skyrim.esm, the DLC, Creation Club).
   change a cell's ground wins in the game), the message's button moves your plugin to just after it, if its masters
   allow, and shows the change before writing it.
 - **Skyrim settings…**: Skyrim.ini and SkyrimPrefs.ini in plain words (see its own guide).
+- **Export text…** / **Import text…**: the Creation Kit's text round trip (its Export, and the Import it keeps hidden,
+  which CKPE shows). Export writes one kind of your plugin's text as a tab-separated table for a spreadsheet:
+  dialogue lines, names, descriptions, quest stages' log entries or quest objectives. Change it there, or have it
+  translated, and Import reads it back. Its columns are found by name, Skyforge's or the Creation Kit's (FORMID,
+  RESPONSE INDEX, RESPONSE TEXT), so a table written by either works. Import shows every change first, the old text
+  struck through beside the new, and how many rows it couldn't place; then it changes them all as one Undo.
 - **Preferences…**: text size, theme, mouse, camera, auto-save, what the view draws.
 - **Quit Skyforge** (Ctrl+Q) closes Skyforge itself, asking first about unsaved changes (the tray icon's Quit does
   the same).

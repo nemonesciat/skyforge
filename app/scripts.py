@@ -69,19 +69,20 @@ def archived_folder():
         except OSError:
             sig.update(k.encode('utf-8'))
     d = os.path.join(home.HOME, 'cache', 'archived-sources', sig.hexdigest()[:16])
-    if not os.path.isdir(d):
-        tmp = d + '.%d.tmp' % os.getpid()
-        os.makedirs(tmp, exist_ok=True)
+    done = os.path.join(d, '.complete')         # (written last: a folder without it was cut short, and is written again)
+    if not os.path.isfile(done):
+        os.makedirs(d, exist_ok=True)
         for k, (a, rel) in arch.items():
             try:
-                with open(os.path.join(tmp, os.path.basename(rel)), 'wb') as f:
+                with open(os.path.join(d, os.path.basename(rel)), 'wb') as f:
                     f.write(a.read(rel))
             except Exception:
                 continue
         try:
-            os.rename(tmp, d)
+            with open(done, 'w') as f:
+                f.write(str(len(arch)))
         except OSError:
-            shutil.rmtree(tmp, ignore_errors=True)
+            pass
     return d if os.path.isdir(d) else None
 
 

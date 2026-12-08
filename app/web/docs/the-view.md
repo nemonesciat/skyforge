@@ -6,7 +6,7 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
 
 - **Object Window** (every record by kind: find, drag into the view to place, open, duplicate), **Second Object Window**
   (another one with its own kind and filter, to drag between them), **Cell View** (every interior and each world's
-  cells, the open cell's things below), **Changes** (every unsaved change, each with a way back) are at the top.
+  cells, the open cell's things below, with **Visible only** and **Selected only**), **Changes** (every unsaved change, each with a way back) are at the top.
 - **Panels** opens any other panel: Record, Scripts, Groups, Health, Find Text, Prefabs, Object Palette, Sky and time,
   Minimap, Agent activity, and the Character and Gameplay windows (Story Manager, Animations, Camera Paths, Dialogue
   views, Skills and perks, Magic, Arms and armour, Check my mod).
@@ -65,6 +65,8 @@ Creation Kit mouse's right-drag) to turn in the toolbar's angle steps; with angl
 ## Picking and looking closer
 
 - **Select only my plugin's things** (P): clicks and box select pick only what your plugin placed or changed.
+- **Selection tint** (View › Show): what's selected glows green over its own look as well as its outline, so it
+  stands out in a crowded room (CKPE's Tint Selected Objects). On until switched off.
 - **Picking…** (/): which kinds of thing a click or a box can pick (buildings, rocks and plants, lights, markers…).
 - **Texture use…** (Alt+U): the textures the open place draws, how many things and triangles use each; a row selects
   the things that use it.

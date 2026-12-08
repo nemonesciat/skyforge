@@ -16,7 +16,9 @@ const VARY_AMTS = [
   ['taper', 'Taper', 'The top this much wider (+) or narrower (−) than now'],
   ['lean', 'Lean', 'Degrees the whole model tips over round its foot'],
   ['noise', 'Lumps', 'Smooth lumps in every direction (a share of its size): gnarled, weathered']];
-const VARY_KINDS = {tree: 'Tree', plant: 'Plant', grass: 'Grass', tall: 'Tall plant (bamboo, reeds)', rock: 'Rock'};
+const VARY_KINDS = {tree: 'Tree', plant: 'Plant', grass: 'Grass', tall: 'Tall plant (bamboo, reeds)', rock: 'Rock', piece: 'Building piece (stretch)'};
+// (stretch: exact, not picked by the seed; 1 = as it is)
+const VARY_STRETCH = [['sx', 'Stretch X', 'Times as long along its own X'], ['sy', 'Stretch Y', 'Times as long along its own Y'], ['sz', 'Stretch Z', 'Times as tall']];
 
 function varyStyle(){
   if ($('vary-css')) return;
@@ -74,6 +76,7 @@ async function varySource(key){
   VARY.src = d; VARY.preset = d.kind; VARY.amounts = Object.assign({}, d.preset); VARY.big = -1;
   VARY.family = d.family || (d.edid || 'Variant').replace(/\d+$/, '').replace(/^[^A-Za-z]+/, '') || 'Variant';
   VARY.nextSeed = 1;
+  if (d.kind === 'piece') VARY.count = 1;      // (a stretch alone gives one shape: one tile)
   VARY.tiles = [];
   for (let i = 0; i < VARY.count; i++) VARY.tiles.push(varyNewTile());
   VARY.base = await model('meshes\\' + d.model).catch(() => []);
@@ -91,14 +94,14 @@ function varyCard(){
     `<button data-vt="families" class="${VARY.tab === 'families' ? 'on' : ''}">Families${VARY.fams.length ? ' (' + VARY.fams.length + ')' : ''}</button></div>`;
   const head = `<div class="gb-h">${icon('layers')}<b>Vary</b><span class="note">${s ? esc(s.edid || s.key) : 'families of variants'}</span><span class="sp"></span>${cardDockBtn('vary')}<button class="ib" data-v="close" title="Close">${icon('x')}</button></div>`;
   if (VARY.tab === 'families'){ box.innerHTML = head + tabs + `<div class="vy-list">${varyFamiliesHtml()}</div>`; varyWire(box); return; }
-  const badge = c => c === 'bends' ? `<span class="vy-badge ok" title="Its convex solids bend with it">collision bends</span>` :
+  const badge = c => s && s.kind === 'piece' ? `<span class="vy-badge ok" title="Stretched, its collision is made again as boxes">collision remade</span>` : c === 'bends' ? `<span class="vy-badge ok" title="Its convex solids bend with it">collision bends</span>` :
     c === 'held' ? `<span class="vy-badge warn" title="Havok's compressed mesh: kept as it is, the model's foot held still">collision held</span>` :
     `<span class="vy-badge ok">no collision</span>`;
   const t = VARY.big >= 0 ? VARY.tiles[VARY.big] : null;
   const amts = t ? varyAmountsOf(t) : VARY.amounts;
   const lim = (s && s.limits) || {};
   const slider = ([id, label, tip]) => {
-    const [lo, hi] = lim[id] || [0, 1], v = amts[id] || 0, step = hi > 10 ? 1 : 0.01, own = t && t.over && id in t.over;
+    const [lo, hi] = lim[id] || [0, 1], v = amts[id] ?? (id[0] === 's' && id.length === 2 ? 1 : 0), step = hi > 10 ? 1 : 0.01, own = t && t.over && id in t.over;
     return `<label class="vy-s" title="${esc(tip)}"><span>${label}${own ? ' •' : ''}</span><input type="range" min="${lo}" max="${hi}" step="${step}" value="${v}" data-amt="${id}">` +
       `<input type="number" min="${lo}" max="${hi}" step="${step}" value="${+(+v).toFixed(3)}" data-amtn="${id}"></label>`;
   };
@@ -113,6 +116,8 @@ function varyCard(){
       : `<label class="gb-row"><span>Preset</span><select data-v="preset">${Object.entries(VARY_KINDS).map(([k, l]) => `<option value="${k}"${k === VARY.preset ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`) +
     VARY_AMTS.map(slider).join('') +
     `<p class="vy-note">Each slider is the most: a seed picks half to all of it, and which way.</p>` +
+    VARY_STRETCH.map(slider).join('') +
+    `<p class="vy-note">Stretch is exact. Compressed collision is made again as boxes.</p>` +
     (t ? '' : `<label class="gb-row"><span>Tiles</span><select data-v="count">${[4, 6, 8, 12].map(n => `<option${n === VARY.count ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`) +
     `<label class="gb-row"><input type="checkbox" data-v="spin"${VARY.spin ? ' checked' : ''}> Turn them</label>` +
     `<label class="gb-row"><input type="checkbox" data-v="ghost"${VARY.ghost ? ' checked' : ''}> Show the original over each</label>`;
@@ -137,10 +142,11 @@ function varyTilesHtml(){
   const L = varyLayout();
   box.innerHTML = L.map(({i, x, y, w, h}) => {
     const t = VARY.tiles[i], inf = t.info;
-    const coll = !inf ? '' : !inf.collision ? '' : /bent/.test(inf.collision) ? `<span class="vy-badge ok" title="${esc(inf.collision)}">solid bent</span>` :
+    const coll = !inf ? '' : !inf.collision ? '' : /made again/.test(inf.collision) ? `<span class="vy-badge ok" title="${esc(inf.collision)}">solid remade</span>` : /bent/.test(inf.collision) ? `<span class="vy-badge ok" title="${esc(inf.collision)}">solid bent</span>` :
       /no longer matches/.test(inf.collision) ? `<span class="vy-badge bad" title="${esc(inf.collision)}">solid off</span>` : `<span class="vy-badge warn" title="${esc(inf.collision)}">solid held</span>`;
     const share = inf && VARY.src ? Math.round(100 * inf.moved / Math.max(1, Math.max(...VARY.src.size))) : 0;
-    const much = share > 30 ? ' <span class="vy-badge bad" title="More than looks natural for most plants">a lot</span>' : '';
+    const seeded = VARY_AMTS.some(([id]) => +((t.over || {})[id] ?? VARY.amounts[id] ?? 0));
+    const much = seeded && share > 30 ? ' <span class="vy-badge bad" title="More than looks natural for most plants">a lot</span>' : '';
     return `<div class="vy-tile${t.keep ? '' : ' off'}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">` +
       `<div class="vy-top">${i + 1} · seed ${t.seed}${Object.keys(t.over || {}).length ? ' · own changes' : ''}${t.info ? '' : ' · …'}</div>` +
       `<div class="vy-bar"><label title="Keep this one"><input type="checkbox" data-tk="${i}"${t.keep ? ' checked' : ''}> keep</label>${coll}` +

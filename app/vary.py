@@ -28,7 +28,12 @@ I3 = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 
 SHAPES = ('BSTriShape', 'BSMeshLODTriShape', 'BSSubIndexTriShape')
 LIMITS = {'bend': (0.0, 1.0), 'twist': (-360.0, 360.0), 'wave': (0.0, 0.5), 'taper': (-0.9, 3.0), 'lean': (0.0, 45.0),
-          'noise': (0.0, 0.3)}
+          'noise': (0.0, 0.3), 'sx': (0.25, 4.0), 'sy': (0.25, 4.0), 'sz': (0.25, 4.0)}
+# Stretch (8 Dec 2026, a tester: a placed thing has one size, so a longer wall is a new model): sx, sy, sz times along
+# the model's own x, y, z, exact (not picked by the seed), round its origin across and its foot upward, so it stays
+# centred where it was and on the floor. A stretched model's compressed-mesh collision is made again as boxes
+# (boxcoll.py); convex solids stretch with it.
+STRETCH = ('sx', 'sy', 'sz')
 
 
 class VaryError(ValueError):
@@ -136,19 +141,25 @@ def settle(seed, amounts):
     """The numbers one seed picks from the most of each amount."""
     a = {}
     for k, (lo, hi) in LIMITS.items():
-        v = float(amounts.get(k) or 0.0)
+        v = amounts.get(k)
+        v = float(v) if v not in (None, '') else (1.0 if k in STRETCH else 0.0)
         if not lo <= v <= hi:
             raise VaryError('%s is %g to %g (it is %g).' % (k, lo, hi, v))
         a[k] = v
-    if not any(a.values()):
-        raise VaryError('Give at least one of bend, twist, wave, taper, lean, noise.')
+    if not any(a[k] for k in a if k not in STRETCH) and all(a[k] == 1.0 for k in STRETCH):
+        raise VaryError('Give at least one of bend, twist, wave, taper, lean, noise, or a stretch.')
     rng = random.Random(int(seed))
     pick = lambda v: v * rng.uniform(0.5, 1.0)
     return {'seed': int(seed), 'bend': pick(a['bend']), 'bend_dir': rng.uniform(0, 2 * math.pi),
             'twist': pick(a['twist']) * rng.choice((-1, 1)), 'wave': pick(a['wave']), 'wave_n': rng.uniform(1.0, 2.0),
             'wave_phase': rng.uniform(0, 2 * math.pi), 'wave_dir': rng.uniform(0, 2 * math.pi),
             'taper': pick(a['taper']), 'lean': pick(a['lean']), 'lean_dir': rng.uniform(0, 2 * math.pi),
-            'noise': pick(a['noise']), 'noise_seed': rng.randrange(1, 1 << 30)}
+            'noise': pick(a['noise']), 'noise_seed': rng.randrange(1, 1 << 30),
+            'sx': a['sx'], 'sy': a['sy'], 'sz': a['sz']}
+
+
+def stretched(p):
+    return any(abs(p.get(k, 1.0) - 1.0) > 1e-9 for k in STRETCH)
 
 
 def deformer(frame, p, still_foot=False):
@@ -193,7 +204,8 @@ def deformer(frame, p, still_foot=False):
             x2 += m * noise3(ns, x / wl, y / wl, z / wl)
             y2 += m * noise3(ns + 1, x / wl, y / wl, z / wl)
             z2 += m * noise3(ns + 2, x / wl, y / wl, z / wl)
-        return x2, y2, z2
+        return x2 * sx, y2 * sy, z0 + (z2 - z0) * sz
+    sx, sy, sz = p.get('sx', 1.0), p.get('sy', 1.0), p.get('sz', 1.0)
     return f
 
 
@@ -234,7 +246,8 @@ def vary(data, seed, **amounts):
     solid = bool(bhk)
     hulls = solid and _hulls_bendable(n)
     f = deformer(frame, p, still_foot=True)        # (its foot on the ground: nothing floats off it or sinks in)
-    near = _collision_near(data) if solid and not hulls else None
+    rebuild = solid and not hulls and stretched(p)      # (a compressed mesh can't stretch: made again as boxes)
+    near = _collision_near(data) if solid and not hulls and not rebuild else None
     if near:                            # (the parts touching the solid hold still, the rest varies: a game tree's trunk
         f = deformer(frame, p, still_foot=True)   # keeps its collision, its crown bends; a rock, solid all over, hardly
                                         # moves; its foot still too, so roots on the ground neither float nor sink)
@@ -313,6 +326,11 @@ def vary(data, seed, **amounts):
     if hulls:
         out = _bend_hulls(bytes(out), n, f)
         info['collision'] = 'bent with it (its convex solids reshaped)'
+    elif rebuild:
+        import boxcoll
+        out, boxes = boxcoll.rebuild(bytes(out), f)
+        info['collision'] = 'made again as %d boxes, stretched with it' % boxes
+        info['boxes'] = boxes
     elif solid and near:
         info['collision'] = ("kept as it was (a kind Skyforge can't rebuild): the parts touching it held still%s"
                              % (', yet the surface moved up to %.0f units where it touches it: use smaller amounts'

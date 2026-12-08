@@ -29,6 +29,7 @@ PRESETS = {         # (what a swamp world's families were made with, 6 Dec 2026:
     'grass': {'bend': 0.3, 'twist': 90, 'wave': 0.1, 'taper': 0.3},
     'tall': {'bend': 0.15, 'twist': 20, 'wave': 0.05, 'taper': 0.3, 'lean': 6},
     'rock': {'twist': 10, 'taper': 0.05},
+    'piece': {'sx': 2.0},                  # (a building piece: stretched only, its collision made again to fit)
 }
 NAME = re.compile(r'[A-Za-z][A-Za-z0-9_]{0,55}$')
 _PREVIEW = {}       # (model, seed, amounts) -> answer, the last few
@@ -86,6 +87,8 @@ def source(key):
     coll = _collision(n)
     if r.get('type') == 'GRAS':
         kind = 'grass'
+    elif r['model'].lower().replace('/', '\\').startswith(('architecture\\', 'dungeons\\')):
+        kind = 'piece'
     elif r.get('type') == 'TREE':
         kind = 'tree'
     elif coll == 'held':
@@ -97,7 +100,10 @@ def source(key):
     else:
         kind = 'plant'
     notes = []
-    if coll == 'held':
+    if kind == 'piece':
+        notes.append('A building piece: stretch it along X, Y or Z for a longer, wider or taller one. '
+                     'Its collision is made again as boxes to fit.')
+    elif coll == 'held':
         notes.append("Its collision is Havok's compressed mesh, which Skyforge can't reshape: the parts touching it "
                      'hold still (a trunk keeps its solid), the rest varies. A rock is solid all over: it varies best '
                      'by its turn and scale where it is placed.')
@@ -107,7 +113,7 @@ def source(key):
                 any(m['key'] == key for m in f['members'])), None)
     return {'key': key, 'edid': r.get('edid'), 'type': r.get('type'), 'model': r['model'], 'size': size,
             'tris': sum(len(s['i']) // 3 for s in shapes), 'bytes': len(data), 'collision': coll, 'kind': kind,
-            'preset': PRESETS[kind], 'presets': PRESETS, 'notes': notes, 'family': fam['family'] if fam else None,
+            'preset': ({'sx' if size[0] >= size[1] else 'sy': 2.0} if kind == 'piece' else PRESETS[kind]), 'presets': PRESETS, 'notes': notes, 'family': fam['family'] if fam else None,
             'limits': {k: list(v) for k, v in vary.LIMITS.items()}}
 
 

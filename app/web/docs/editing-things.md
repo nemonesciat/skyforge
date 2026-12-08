@@ -138,6 +138,10 @@
   on the ground. **Families** lists what you kept: how often each is placed, **Remake** when the original changed,
   and **×** takes one out (where it's placed, you choose a sibling to stand there instead). The recipes go with your
   plugin beside the meshes, so the families are there next time too.
+- **A longer, wider or taller piece**: the game keeps one size per placed thing, so scaling is always even. To
+  stretch a piece one way, open it in **Vary** (a building piece gets the **Building piece (stretch)** preset) and set
+  **Stretch X / Y / Z** (exact, not seeded), then **Keep**: a new model and record. Its collision is made again as
+  boxes fitted to the stretched shape (within a few units; floor tops exact).
 
 ## Changing records
 

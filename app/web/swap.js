@@ -49,7 +49,7 @@ async function swStep(dir){
     await send('/api/edit', {label: SW_LABEL, changes: [{key: t.key, base: it.key}], merge_into: SW.run ? SW_LABEL : undefined});
     SW.run = true;
     await refresh([t.key]);
-    toast((it.name || it.base) + ' · ' + (SW.at + 1) + ' of ' + SW.list.length + ' · [ ] or Alt+wheel for more, Esc puts it back', 'ok', 2500);
+    viewHint(esc(it.name || it.base) + ' · ' + (SW.at + 1) + ' of ' + SW.list.length + ' · <kbd>Esc</kbd> puts it back');   // (one line that updates: toasts had stacked up)
   } catch (e){ fail(e); }
   finally {
     SW.busy = false;

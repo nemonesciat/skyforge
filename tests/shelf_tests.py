@@ -238,3 +238,12 @@ def test_similar_records_to_swap_through():
     assert all(n.startswith('NorRmSmMid') for n in names), names
     w = [i['base'] for i in shelfserve.similar(key('NorRmSmWallFront02'))['items']]
     assert len(w) >= 5 and all(n.startswith('NorRmSmWallFront') for n in w), w
+    # (a piece alone in its family gets only the folder's things of about its size: a tester's Riften chimney had
+    # cycled through banner anchors, bowls, shelves and dock ramps, 8 Dec 2026)
+    c = shelfserve.similar(key('RTChimney01'))['items']
+    names = [i['base'] for i in c]
+    for bad in ('RTBannerAnchor01', 'RiftenTempleofMaraBowl01', 'RTWallShelf01', 'RTDockRamp01'):
+        assert bad not in names, names
+    me = sorted(next(i for i in c if i['base'] == 'RTChimney01')['size'])
+    for i in c:
+        assert all(min(a, b) >= 0.6 * max(a, b) or max(a, b) < 8 for a, b in zip(me, sorted(i['size']))), (i['base'], i['size'], me)

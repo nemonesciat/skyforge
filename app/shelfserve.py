@@ -780,6 +780,14 @@ def similar(key, limit=60):
         if 'marker' in low or low.startswith('dummy') or not S.drawable(f):
             continue
         (same if stem and low.startswith(stem) else near).append(f)
+    # (the rest of the folder only when about the same size: a town folder holds chimneys, bowls and dock ramps alike;
+    # a tester, 8 Dec 2026, swapped a chimney through all of them)
+    def dims(f):
+        b = _box(f)
+        return sorted(abs(b[a + 3] - b[a]) for a in range(3)) if b else None
+    mine = dims(fid)
+    like = lambda d: mine and d and all(min(x, y) >= 0.6 * max(x, y) or max(x, y) < 8 for x, y in zip(mine, d))
+    near = [f for f in near if like(dims(f))]
     pick = same if len(same) >= 2 else same + near
     key_of = lambda f: [int(p) if p.isdigit() else p for p in re.split(r'(\d+)', (S.GD.edid(f) or '').lower())]
     pick = sorted(set(pick) | {fid}, key=key_of)

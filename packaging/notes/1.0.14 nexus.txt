@@ -1,0 +1,19 @@
+[b]Skyforge 1.0.14[/b]
+
+[b]New[/b]
+[list]
+[*]Blocks (Gameplay > Blocks, right-click a thing or person > Blocks, a Scripts card, a quest alias): say what should happen in blocks (when something is used, walked into, picked up, killed..., by whom, how often, then what follows). Skyforge writes it the plainest way the game would: a link (a lever is its gate's Activate Parent), one of Bethesda's own ready-made scripts with its properties filled in, or Skyforge's own small scripts copied beside your plugin. No Creation Kit needed; with it, the same blocks can be written as an ordinary Papyrus script. Code shows the blocks as Papyrus, to learn from. Help > Blocks.
+[*]Building brushes (Alt+B, Tools > Building brushes, right-click > Tools, or the shelf's Build tab): Floor paints floor squares (Shift+drag for a rectangle; it starts on the floor the game builds the kit's rooms with) and, with Auto walls, the walls and corners follow the outline; Wall draws walls along the floor's edges, inside a room too; Doorway swaps a wall for the kit's doorway; Stairs puts the kit's stairs on a square and opens the floor above; storeys up and down (PgUp / PgDn), with what's above hidden while you draw; Walls and Roof fill in the rest. Every piece is turned and placed as the game's own rooms built with that floor have it, measured from the game (a Whiterun house: storeys 248 apart, the loft floor upstairs, Breezehome's ladder). Each stroke is one Undo.
+[*]Shelf > Build: one kit's building pieces by what they are (floors, walls, corners, doorways, stairs, ceilings...).
+[*]A building piece placed or dropped from the Object Window lines up with the pieces beside it, as a drag does.
+[*]The Render Window draws normal maps, and interiors with the cell's own ambient and directional light (its lighting template's parts filled in).
+[*]Guides for Model Maker, Dress it, the Decal brush, alternate textures, Close place, the Texture report, Decode textures and a placed thing's quick right-click changes; new tips of the day.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Object Window: a search over every kind sorts by a header's click and resizes its columns, as a kind's list does.
+[*]Model Maker's Keep as a kind of your own used the browser's own box; it now uses Skyforge's.
+[*]Mods' archives aren't held open between reads, so another tool can rebuild one while Skyforge runs.
+[*]New dungeon: pieces put back close walls that were left open.
+[/list]

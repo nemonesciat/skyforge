@@ -8,7 +8,7 @@ const WPIC = {pic: null, img: null, grey: null, gw: 0, gh: 0, set: JSON.parse(lo
 const WPIC_COLOURS = ['#6f9a52', '#a3a35a', '#8d7a55', '#b9b9b9', '#5b8f8a', '#9a6f9a'];
 const WPIC_TOP_TIP = 'How high the picture\'s highest point stands over the sea, in game units (the Throat of the World is about 36,000 over Skyrim\'s sea; Whiterun\'s hill about 1,800)';
 
-function wpSave(V){ localStorage.setItem('skyforge-worldpic', JSON.stringify({cells: V.cells, top: V.top, depth: V.depth, sea: V.sea, bands: V.bands, grow: V.grow})); }
+function wpicSave(V){ localStorage.setItem('skyforge-worldpic', JSON.stringify({cells: V.cells, top: V.top, depth: V.depth, sea: V.sea, bands: V.bands, grow: V.grow})); }
 
 async function wpOpen(){
   if (!S.state || S.state.loading || !S.state.forms) return toast('Still reading the game');
@@ -213,7 +213,7 @@ async function wpOpen(){
   readBands();
   Object.assign(V, {name: $q('.wp-name').value.trim() || 'New Land', cells: +$q('.wp-cells').value, turn: +$q('.wp-turn').value,
     sea: +$q('.wp-sea').value, top: +$q('.wp-top').value, depth: +$q('.wp-depth').value, grow: $q('.wp-grow') ? $q('.wp-grow').checked : V.grow});
-  WPIC.set = V; wpSave(V);
+  WPIC.set = V; wpicSave(V);
   const body = {path: WPIC.pic.path, lo: WPIC.pic.lo, hi: WPIC.pic.hi, name: V.name, cells: V.cells, turn: V.turn, sea: V.sea,
     top: V.top, depth: V.depth, bands: V.bands.filter(b => b.region), grow: V.grow, towns: V.towns};
   if (!await wpNumpy()) return;

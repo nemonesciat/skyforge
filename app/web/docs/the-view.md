@@ -49,7 +49,10 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
 - **Free camera** (C): the mouse looks round with no button held, W A S D Q E fly, the wheel sets the speed; **Free
   camera through walls** (V while flying) or stop at walls and slide along them.
 - **Mouse**: **Skyforge** (right-drag looks, a drag moves the selection), **Creation Kit** (drag slides on the ground,
-  Z+drag raises, right-drag turns), **Blender** (middle button circles, Shift+middle slides).
+  Z+drag raises, X+drag / C+drag move along X / Y, right-drag turns, Shift + mouse move circles round the selection,
+  Space + mouse move slides the camera, Ctrl+click adds to the selection, as the Creation Kit's Render Window),
+  **Blender** (middle button circles, Shift+middle slides). The Creation Kit's S + drag (scale) isn't copied: S flies
+  the camera here; use the scale handles (3). In every style **Shift+Q** then a click sets the snap reference.
 - **Sky and light**: **Sky** (K) the sky, sun and fog of a weather the region has, at the hour set in **Sky and time…**
   (Shift+K, a panel with the hour and the weather); **Bright light** (J) lights everything evenly.
 

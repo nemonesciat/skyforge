@@ -540,3 +540,21 @@ def test_reading_during_a_save_waits_quietly():
         server.GD = was[0]
         server.STATE.clear()
         server.STATE.update(was[1])
+
+
+def test_page_scripts_declare_each_name_once():
+    """Every page script shares one global scope, so a top-level name declared in two of them breaks one: a second
+    'const' throws and that whole script never runs (ckmouse.js's CKM met ckmenus.js's, 8 Dec 2026), and a second
+    'function' silently replaces the first (worldpic.js's wpSave had replaced World properties' own, so moving that
+    window threw). Each top-level const, let, class and function is declared by one script only."""
+    import collections
+    import glob
+    import re
+    web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app', 'web')
+    by = collections.defaultdict(set)
+    for f in glob.glob(os.path.join(web, '*.js')):
+        text = open(f, encoding='utf-8').read()
+        for m in re.finditer(r'^(?:const|let|var|class|function|async function)\s+([A-Za-z_$][\w$]*)', text, re.M):
+            by[m.group(1)].add(os.path.basename(f))
+    twice = {k: sorted(v) for k, v in by.items() if len(v) > 1}
+    assert not twice, twice

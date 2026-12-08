@@ -10,6 +10,10 @@ follows. No Papyrus to write and no Creation Kit needed.
 - A quest's **Aliases**: the **Blocks** button on a reference alias's line. Blocks on an alias belong to the quest:
   they act on whatever fills the alias (its death, being used, being picked up…). This is where the game puts most of a
   quest's own scripts.
+- **Where blocks can't go:** a dialogue response, a quest stage, a scene or a package runs its script as *fragments*,
+  short pieces of Papyrus at a moment (the line starts or ends, the stage is set). Those are written in the Record
+  panel's **Papyrus** card on that record (a response's: *When the line starts* / *When the line ends*), not in
+  Blocks, so the Scripts card offers no Blocks button there. Records that don't take scripts at all say so.
 - **Gameplay › Blocks**: every thing in your plugin that has blocks (a click goes to it and opens its blocks), then
   your reusable blocks.
 - The panel floats over the Render Window, so you can pick things in the world while it's open. **?** opens this guide.

@@ -24,6 +24,8 @@ files (Skyrim.esm, the DLC, Creation Club).
 - Unsaved changes are kept in a recovery copy after every change. If Skyforge closes without saving, it offers them
   back when it starts; **Unsaved work…** lists every copy from earlier sessions, to bring back or throw away (thrown
   ones stay in backups for 14 days).
+- **Show backups folder** (File menu) opens Skyforge's backups: the earlier copy of a plugin from each Save, and
+  earlier settings, load orders, scripts and voices. **Earlier versions…** puts a plugin back from them.
 - **Work in progress › Save work in progress…** (Ctrl+Alt+S) keeps the unsaved changes under a name, the plugin left
   as it is; **Open work in progress…** brings them back, here or after a restart, with their last Undo steps (a
   Group stays one step) on top of one that takes the rest away. Unsaved work brought back after a crash does the same.

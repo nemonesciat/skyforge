@@ -6,6 +6,13 @@ Papyrus scripts, kept where the Creation Kit keeps them. **Gameplay › Scripts*
 
 - **Yours** first, then SKSE's and the game's. Filter by name; click one to open it.
 - The game's own scripts are read straight out of `Data\Scripts.zip`, so you can read any of them at once.
+- **Mods' scripts packed in their archives** are read too: a mod that keeps its sources (`.psc`) inside its BSA, under
+  `Source\Scripts` or `Scripts\Source`, shows them in the list marked *archive*, and its fragments open with their
+  code. Nothing needs unpacking: saving one writes a loose copy into `Data\Source\Scripts`, which the game and the
+  compiler then use instead, and compiling finds the archived sources a script needs.
+- **No source anywhere**: many mods ship only the compiled script (`.pex`). Skyforge says where that is (for example
+  *in Rigmor.bsa*) and that without the `.psc` it can't show or change the code: ask the mod's author for it, or make
+  one from the `.pex` with a Papyrus decompiler and put it in `Data\Source\Scripts`.
 - To **compile**, the Creation Kit has to be installed (Steam › Library › Tools), and the game's sources unpacked
   once: the panel offers **Unpack the game's sources** (into `Data\Source\Scripts`; scripts already there are left
   alone).

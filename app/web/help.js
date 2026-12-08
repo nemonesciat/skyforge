@@ -18,6 +18,12 @@ const GUIDES = [
   ['agent-tools', 'Agent tools: everything an agent can do', 'list'],
 ];
 const TIPS = [
+  'Select a rock and press ] (or Alt+wheel, as in the Creation Kit): it becomes the next rock of its family, in place. [ goes back, Esc undoes the run.',
+  'File › Export text writes your plugin’s dialogue, names or quest journal as a spreadsheet table; Import text reads it back, translated or fixed, as one Undo.',
+  'Cell View’s Visible only and Selected only cut the object list down to what you can see, or what you picked.',
+  'Used to the Creation Kit? Preferences › Mouse › Creation Kit: Shift+move circles the selection, Space+move slides, Z X C pick the axis.',
+  'Shift+Q, then click a thing: new pieces snap to its grid, turned as it is. Click empty space to stop.',
+  'A mod’s scripts packed in its BSA open in the Scripts panel as they are: no unpacking needed.',
   'Tools › Model Maker… makes a new model in Skyforge: a hut, a jetty, a market stall, shaped with sliders and sculpted, with its collision and a record ready to place.',
   'Tools › Vary… turns one tree or plant into a family of variants, so a forest isn’t one tree copied.',
   'Right-click a table or shelf › Dress it: a whole set of things the game itself put on that piece, settled by Havok.',

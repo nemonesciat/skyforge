@@ -326,6 +326,7 @@ function worldInit(box){
   W.outlines = [];                                         // (several selected: a box round each, so it shows which)
   W.pivot = new T.Object3D(); W.scene.add(W.pivot);
   W.gizmo = new T.TransformControls(W.cam, W.ren.domElement);
+  W.gizmo.uniformScale = true;      // (a placed thing has one size, XSCL: no handles that look like stretching)
   W.gizmo.setSize(0.9);
   W.gizmo.addEventListener('mouseDown', gizmoStart);
   W.gizmo.addEventListener('dragging-changed', e => {

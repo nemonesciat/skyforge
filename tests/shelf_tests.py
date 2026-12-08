@@ -223,3 +223,18 @@ def test_kit_fit_builds_like_the_game():
     # (without a floor named: the walls and corners of the whole kit, as before)
     g = shelfserve.kit_fit(r'architecture\whiterun\wrinteriors', 256)
     assert g['wall'] and g['corner']
+
+
+def test_similar_records_to_swap_through():
+    """Swap through similar (] / [ / Alt+wheel): the records like a placed thing's base are its editor ID family in the
+    same model folder (Nordic small-room middles with their icy twins; a wall front with the other wall fronts), not
+    the whole kit; a piece with no family of its own gets its folder."""
+    server, shelfserve = _shelf_server()
+    gd = server.GD
+    key = lambda edid: gd.key(next(f for f in gd.forms if gd.forms[f][1].tag == 'STAT' and gd.edid(f) == edid))
+    r = shelfserve.similar(key('NorRmSmMid01'))
+    names = [i['base'] for i in r['items']]
+    assert names[r['at']] == 'NorRmSmMid01' and 'NorRmSmMid01ice' in names and 'NorRmSmMid02' in names, names
+    assert all(n.startswith('NorRmSmMid') for n in names), names
+    w = [i['base'] for i in shelfserve.similar(key('NorRmSmWallFront02'))['items']]
+    assert len(w) >= 5 and all(n.startswith('NorRmSmWallFront') for n in w), w

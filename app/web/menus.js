@@ -14,7 +14,7 @@ const MENU_PLAN = [
     {g: 'Import', items: ['New sound from a file…', 'New music track from a file…']},
     null, 'Preferences…', 'Skyrim settings…', null, 'Split plugin…', 'Save a part as its own plugin…', 'Show in folder', 'Show backups folder', 'Show Data folder path', null, 'Quit Skyforge']],
   ['Edit', ['Group changes', null, 'Cut', 'Copy', 'Paste', 'Paste in place', 'Duplicate', 'Delete', null,
-    'Search and replace…', 'Find Text…', null, 'New record…', 'Revert to the game', 'Move to another cell…', 'Make a multibound round these', 'Reset rotation', 'Raise by 3', 'Resnap to grid', 'Light radius…', 'Light intensity…', 'Light FOV…', null,
+    'Search and replace…', 'Find Text…', null, 'New record…', 'Revert to the game', 'Move to another cell…', 'Swap with the next like it', 'Swap with the one before', 'Make a multibound round these', 'Reset rotation', 'Raise by 3', 'Resnap to grid', 'Light radius…', 'Light intensity…', 'Light FOV…', null,
     'Select all', 'Select none', 'Select enable children', 'Select enable parent', null, 'Keys…', 'Coding agents…', 'Agent activity']],
   ['View', ['Object Window', 'Second Object Window', 'Cell View', 'Changes', 'Panels', 'Shelf', 'Minimap', null,
     {g: 'Show', items: ['Markers', 'Room bounds', 'The game\'s lights', 'Deleted references', 'Effects (smoke, fire, sparks)', 'Navmesh',

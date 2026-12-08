@@ -746,7 +746,43 @@ def best_floor(kit, step=256):
     return got
 
 
-GET = {'/api/shelf/bestfloor': lambda q: best_floor(q['kit'], q.get('step') or 256),
+_STEM = re.compile(r'(?:\d+[a-z]{0,4})+$', re.I)     # (01, 01ice, 01WinA: not '1wayStairs256' down to 'NorHallBg')
+
+
+def similar(key, limit=60):
+    """Records like this one, to swap a placed thing through in place (a tester, 8 Dec 2026, from a CK user's stream:
+    a rock cycled through its kin in the Render Window): the same kind of record with its model in the same folder,
+    of the same editor ID family (RockCliff01..09, WRIntWallStr01 and WRIntWallStr01WinA: trailing numbers and the
+    letters after them dropped); when the family is the record alone, the rest of its folder. Each a shelf tile
+    (model, size), in editor ID order, the record itself among them: {items, at}."""
+    fid = S.GD.from_key(key)
+    btype, edid, _n, model = S.GD.describe(fid)
+    folder = survey._norm(model).rsplit('\\', 1)[0] if model else ''
+    if not folder:
+        return {'items': [item(fid)], 'at': 0}
+    by, _w = S._types()
+    stem = _STEM.sub('', edid or '').lower()
+    same, near = [], []
+    for f in by.get(btype, ()):
+        t, e, _x, m = S.GD.describe(f)
+        if not m or survey._norm(m).rsplit('\\', 1)[0] != folder:
+            continue
+        low = (e or '').lower()
+        if 'marker' in low or low.startswith('dummy') or not S.drawable(f):
+            continue
+        (same if stem and low.startswith(stem) else near).append(f)
+    pick = same if len(same) >= 2 else same + near
+    key_of = lambda f: [int(p) if p.isdigit() else p for p in re.split(r'(\d+)', (S.GD.edid(f) or '').lower())]
+    pick = sorted(set(pick) | {fid}, key=key_of)
+    if len(pick) > limit:
+        i = pick.index(fid)
+        lo = max(0, min(i - limit // 2, len(pick) - limit))
+        pick = pick[lo:lo + limit]
+    return {'items': [item(f) for f in pick], 'at': pick.index(fid)}
+
+
+GET = {'/api/similar': lambda q: similar(q['key']),
+       '/api/shelf/bestfloor': lambda q: best_floor(q['kit'], q.get('step') or 256),
        '/api/shelf': lambda q: here(q['cell']) if q.get('mode', 'here') == 'here'
        else build(q.get('cell', ''), q.get('kit', ''), q.get('q', '')) if q.get('mode') == 'build'
        else everything(q.get('type') or 'STAT', q.get('q', '')),

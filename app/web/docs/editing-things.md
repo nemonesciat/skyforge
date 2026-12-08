@@ -62,7 +62,10 @@
   repeats don't all face alike), **Stand upright** (no tilt, same facing), **Reset scale**, **Settle each onto what's
   below**; **Select all like this** / **Hide all like this** (everything here with the same base), **Select it and
   what's on it** (a table and its plates, to move together), **Place another like it**, **Open its base**, and
-  **Copy base editor ID** / **Copy reference form ID** for the console or a script. **Land each piece on its own** and
+  **Copy base editor ID** / **Copy reference form ID** for the console or a script. **Swap with the next like it**
+  (**]**, or **Alt+wheel** over the view as in the Creation Kit) gives the selected thing the next record of its
+  family in place, drawn at once (RockCliff01, 02…; a wall front through the other wall fronts); **[** goes back. A
+  run of swaps is one Undo and **Esc** puts the first one back. **Land each piece on its own** and
   **Lean with the ground** are switches for landing after a move: each piece onto what's under it, and tilted to the
   slope.
 - **Dress it** (right-click a table, shelf, counter or dresser, **Alt+D**, or Tools › Dress it): lays a whole set of

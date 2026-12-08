@@ -80,6 +80,8 @@ const MENU_TIPS = {
   'Preferences…': 'How Skyforge looks and feels: text size, theme, mouse, camera speed, auto-save, what the view draws.',
   'Skyrim settings…': 'The game\'s own Skyrim.ini and SkyrimPrefs.ini in plain words. The old files are kept in backups.',
   'Game settings…': 'The game\'s settings records (GMST: prices, carry weight, timings…) that a plugin can change.',
+  'Swap with the next like it': 'Gives the selected thing the next record like it (the same kind, its model in the same folder, the same editor ID family), in place and drawn at once. Again steps on; a run of steps is one Undo, Esc puts the first one back. Key ], or Alt+wheel over the view.',
+  'Swap with the one before': 'As Swap with the next like it, the other way (key [ or Alt+wheel up).',
   'Move to another cell…': 'Moves the selected things into another cell, keeping their form IDs, as the Creation Kit\'s Move to Cell.',
   // View
   'Panels': 'Opens any panel: it comes back where it was docked or floating.',

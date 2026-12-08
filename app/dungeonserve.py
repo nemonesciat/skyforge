@@ -422,10 +422,11 @@ LOOSE = ('MISC', 'ALCH', 'BOOK', 'WEAP', 'ARMO', 'INGR', 'AMMO', 'KEYM', 'SLGM',
 HOLE_KINDS = ('STAT', 'SCOL')
 
 
-def _cell_shell(cell, shapes=None):
+def _cell_shell(cell, shapes=None, leave=()):
     """An interior's things as one dunshell.Shell, with the spots from which its floor is walked: (shell, placed
     things, starts, the cell). shapes: a dunshell.Shapes to read the models with; by default one of its own, let go
-    with the shell (kept in _DUN, every model a big dungeon has held in memory for good: 7 GB after four xanmeers)."""
+    with the shell (kept in _DUN, every model a big dungeon has held in memory for good: 7 GB after four xanmeers).
+    leave: base form IDs left out of the shell (things measured against the walls, not walls themselves)."""
     c = S.cell(cell)
     if c.get('exterior'):
         raise ValueError('That is outside: this works in interiors.')
@@ -438,7 +439,7 @@ def _cell_shell(cell, shapes=None):
             continue
         if t['type'] == 'DOOR' or t.get('bkey') == _house.COC_BASE:
             at.append(t['p'][:3])
-        if t['type'] not in HOLE_KINDS:
+        if t['type'] not in HOLE_KINDS or (leave and t.get('bkey') and S._base_fid(t['bkey']) in leave):
             continue
         m = t.get('model') or ''
         if m.lower().startswith('meshes\\'):
@@ -554,6 +555,53 @@ def dungeon_holes(cell, back=True):
         near = sorted(placed, key=lambda t: math.dist(t['p'][:3], a))[:3]
         h['near'] = [{'key': t['key'], 'base': t.get('base'), 'model': t.get('model')} for t in near]
     return {'cell': cell, 'holes': got, 'things': len(placed), 'starts': len(starts), 'walked': walked}
+
+
+AGAINST_REACH = 160.0
+AGAINST_FRONT = 64.0     # (how far in front of a thing the look back to its wall starts)
+
+
+def against_walls(body):
+    """Things that back onto a wall set right against it ({cell, bases: [editor ID or key], back?: 0, apply?: true}):
+    each thing of those bases (its front +y, as the game's furniture and dress rules have it) is moved straight back
+    (or out, when it stood partly in the wall) until its origin is 'back' units from the wall behind it, measured at
+    40 and 100 over its foot, looking back from AGAINST_FRONT in front of it; one with no wall within AGAINST_REACH
+    stays. A glowing tablet stood up to 31 units off the wall (owner, in game, 7 Dec 2026: "stands
+    floating off the wall"). One Undo. {moved: [{key, base, from, to}], stayed, edits}"""
+    import math
+    cell = body['cell']
+    back = float(body.get('back') or 0.0)
+    import layoutserve
+    fids = {S._base_fid(layoutserve._record(b)) for b in body.get('bases') or ()}
+    fids.discard(None)
+    if not fids:
+        raise ValueError('Name the things to set against the walls: bases, by editor ID or key.')
+    sh, _placed, _starts, c = _cell_shell(cell, leave=fids)
+    moved, stayed, changes = [], 0, []
+    for t in c['things']:
+        if _gone(t) or not t.get('bkey') or S._base_fid(t['bkey']) not in fids:
+            continue
+        p = list(t['p'])
+        rz = p[5] if len(p) > 5 else 0.0
+        d = (-math.sin(rz), -math.cos(rz), 0.0)          # (behind it: its front is +y)
+        # (looked for from in front of it, back toward the wall: one stood partly in the wall already, and a look
+        # from its origin met the stone's far side and pushed it deeper)
+        dist = None
+        for h in (40.0, 100.0):
+            o = (p[0] - d[0] * AGAINST_FRONT, p[1] - d[1] * AGAINST_FRONT, p[2] + h)
+            got = dunshell.ray(sh, o, d, AGAINST_REACH + AGAINST_FRONT)
+            if got and (dist is None or got[0] - AGAINST_FRONT < dist):
+                dist = got[0] - AGAINST_FRONT
+        if dist is None or abs(dist - back) < 1.0:
+            stayed += 1
+            continue
+        to = [p[0] + d[0] * (dist - back), p[1] + d[1] * (dist - back)] + p[2:]
+        moved.append({'key': t['key'], 'base': t.get('base') or t.get('bkey'), 'from': p[:3],
+                      'to': [round(v, 2) for v in to[:3]]})
+        changes.append({'key': t['key'], 'p': [round(v, 4) for v in to]})
+    if changes and body.get('apply', True):
+        S.edit({'label': 'Set against the walls: %d' % len(changes), 'changes': changes})
+    return {'moved': moved, 'stayed': stayed, 'edits': S.ED.summary()}
 
 
 def dungeon_restyle(body):

@@ -110,7 +110,7 @@ dungeonserve.bind(sys.modules[__name__])
 from dungeonserve import (  # noqa: E402,F401
     _DUN, _dun_files, _dun_data, dungeon_status, dungeon_learn, PROVERS, _dun_prover, DUN_OPTS, dungeon_plan,
     dungeon_job, dungeon_make, dungeon_room_at, _known_cell, _own_files, _own, _own_data, _own_kits,
-    dungeon_style_check, dungeon_holes, dungeon_restyle)
+    dungeon_style_check, dungeon_holes, dungeon_restyle, against_walls)
 import fileserve  # noqa: E402
 fileserve.bind(sys.modules[__name__])
 from fileserve import (  # noqa: E402,F401
@@ -2721,6 +2721,14 @@ class Handler(BaseHTTPRequestHandler):
                         with _lock:
                             return self.send(dungeon_plan(body))
                     except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
+                if u.path == '/api/dungeon/against_walls':
+                    try:
+                        with _lock:
+                            got = against_walls(body)
+                        keep_recovery()
+                        return self.send(got)
+                    except (ValueError, KeyError) as e:
                         return self.send({'error': str(e)}, code=400)
                 if u.path == '/api/dungeon/restyle':
                     try:

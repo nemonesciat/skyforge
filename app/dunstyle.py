@@ -30,7 +30,9 @@ home folder dungeon-styles\\:
                                      from what's overhead, down by "hang"), water (standing in it); every: one per so
                                      many square units of such floor (default 160000, about one a 4 x 4 m room); apart:
                                      none of the rule's own nearer (default 192); scale [low, high]; sink: down into
-                                     the floor; most: at most so many in the place; with: things put along
+                                     the floor; back: against a wall or in a corner, how far its origin stands from
+                                     the wall (default 16; 0 for a panel whose back is its origin); most: at most so
+                                     many in the place; with: things put along
                                      with each, [{"base": a light, "x": 0, "y": 0, "z": 48}] in its own frame
    "kinds": ["chamber", "passage", ...],
                                      only sections of these kinds (entrance, boss, treasure, burial, trap, flooded,
@@ -436,8 +438,9 @@ def tris_of(shapes, model):
 
 # ---------- decor scattered by a style's "dress" rules over the floor a person walks ----------
 def spot_kinds(shell, walked, water=None):
-    """Each walked spot (x, y, z) with what's round it: {p, walls: [(dx, dy) to each side blocked], kind: 'wall' |
-    'corner' | 'open' | 'floor', water: standing in water, over: height of what's overhead or None}."""
+    """Each walked spot (x, y, z) with what's round it: {p, walls: [(dx, dy) to each side blocked], wall_at:
+    [distance to each of those walls], kind: 'wall' | 'corner' | 'open' | 'floor', water: standing in water, over:
+    height of what's overhead or None}."""
     S = dunshell.SPACE
     out = []
     for x, y, z in walked:
@@ -449,7 +452,11 @@ def spot_kinds(shell, walked, water=None):
         perp = any(a[0] * b[0] + a[1] * b[1] == 0 for i, a in enumerate(walls) for b in walls[i + 1:])
         kind = 'corner' if perp else 'wall' if walls else 'open' if clear else 'floor'
         hs = [h for h in shell.column(x, y) if h > z + 90]
-        out.append({'p': (x, y, z), 'walls': walls, 'kind': kind, 'over': hs[0] if hs else None,
+        at = []
+        for dx, dy in walls:
+            got = dunshell.ray(shell, (x, y, z + 60), (dx, dy, 0.0), S * 1.5)
+            at.append(got[0] if got else S)
+        out.append({'p': (x, y, z), 'walls': walls, 'wall_at': at, 'kind': kind, 'over': hs[0] if hs else None,
                     'water': water is not None and z < water - 8})
     return out
 
@@ -489,8 +496,15 @@ def dress(spots, rules, rng, taken=()):
                 wx = sum(w[0] for w in s['walls'])
                 wy = sum(w[1] for w in s['walls'])
                 rz = math.atan2(-wx, -wy)
-                # (backed up to the wall: as near it as a step allows)
-                x, y = x + wx * 0.35 * dunshell.SPACE, y + wy * 0.35 * dunshell.SPACE
+                # (backed up to the wall: its origin 'back' from each wall it stands by, measured; a step's guess
+                # left a glowing tablet floating up to 31 off the wall, owner in game 7 Dec 2026)
+                at = s.get('wall_at')
+                if at and len(at) == len(s['walls']):
+                    bk = float(r.get('back', 16))
+                    for (dx, dy), dist in zip(s['walls'], at):
+                        x, y = x + dx * max(0.0, dist - bk), y + dy * max(0.0, dist - bk)
+                else:
+                    x, y = x + wx * 0.35 * dunshell.SPACE, y + wy * 0.35 * dunshell.SPACE
             else:
                 rz = rng.uniform(-math.pi, math.pi)
             if where == 'ceiling':

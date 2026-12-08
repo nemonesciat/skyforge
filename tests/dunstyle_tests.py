@@ -215,6 +215,28 @@ def _box_room(w=800.0, d=600.0, h=400.0, hole=None):
     return t
 
 
+def test_wall_decor_stands_against_the_wall():
+    """A dress rule's "back": its things' origins that far from the wall they back onto, measured, not a step's guess
+    (a glowing tablet stood up to 31 off the wall: owner, in game, 7 Dec 2026); by default 16."""
+    import random
+    import dunshell
+    sh = dunshell.Shell()
+    sh.add(_box_room(1600, 1200, 400), (0, 0, 0), (0, 0, 0))
+    spots = dunstyle.spot_kinds(sh, dunshell.spots(sh, [(0, 0, 0)]))
+    assert all(len(s['wall_at']) == len(s['walls']) for s in spots)
+    for back in (0.0, None):
+        rule = {'base': 'Panel', 'where': 'wall', 'every': 20000, 'apart': 100}
+        if back is not None:
+            rule['back'] = back
+        got = dunstyle.dress(spots, [rule], random.Random(5))
+        assert len(got) >= 4, got
+        want = 16.0 if back is None else back
+        for it in got:
+            x, y = it['p'][0], it['p'][1]
+            off = min(800 - abs(x), 600 - abs(y))
+            assert abs(off - want) < 1.0, (back, it)
+
+
 def test_holes_found_where_a_room_shows_the_void():
     """A closed box room has no holes; a window cut in its wall at eye height does, placed at the wall; a wall turned
     round (its back to the room) shows as a back face."""

@@ -244,6 +244,11 @@ def test_similar_records_to_swap_through():
     names = [i['base'] for i in c]
     for bad in ('RTBannerAnchor01', 'RiftenTempleofMaraBowl01', 'RTWallShelf01', 'RTDockRamp01'):
         assert bad not in names, names
-    me = sorted(next(i for i in c if i['base'] == 'RTChimney01')['size'])
-    for i in c:
-        assert all(min(a, b) >= 0.6 * max(a, b) or max(a, b) < 8 for a, b in zip(me, sorted(i['size']))), (i['base'], i['size'], me)
+    # (made of the same stuff: the Riften fireplaces share its stone textures; nothing else in its folder does)
+    tex = shelfserve._textures(gd.describe(gd.from_key(key('RTChimney01')))[3])
+    assert tex, 'the chimney has no textures read'
+    others = [i for i in c if i['base'] != 'RTChimney01']
+    print('  chimney swaps through', [i['base'] for i in others])
+    for i in others:
+        assert shelfserve._textures(gd.describe(gd.from_key(i['key']))[3]) & tex, i['base']
+    assert {'RTFireplace01', 'RTFireplaceTall01'} <= {i['base'] for i in others}, others

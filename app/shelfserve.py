@@ -25,6 +25,7 @@ import threading
 import time
 
 import home
+import nif
 import survey
 
 S = None            # (server.py)
@@ -758,6 +759,29 @@ def best_floor(kit, step=256):
 _STEM = re.compile(r'(?:\d+[a-z]{0,4})+$', re.I)     # (01, 01ice, 01WinA: not '1wayStairs256' down to 'NorHallBg')
 
 
+_TEX = {}       # (model path -> its colour textures, lower case; kept for the load)
+
+
+def _textures(model):
+    """The colour textures a model's shapes use (the first of each texture set), lower case; empty if unreadable."""
+    m = survey._norm(model or '')
+    if not m:
+        return set()
+    if m not in _TEX:
+        out = set()
+        try:
+            n = nif.Nif(S.model_bytes('meshes\\' + m))
+            for i, t in enumerate(n.types):
+                if t == 'BSShaderTextureSet':
+                    tx = (n.block(i) or {}).get('textures') or []
+                    if tx and tx[0]:
+                        out.add(tx[0].lower().replace('/', '\\'))
+        except Exception:
+            pass
+        _TEX[m] = out
+    return _TEX[m]
+
+
 def similar(key, limit=60):
     """Records like this one, to swap a placed thing through in place (a tester, 8 Dec 2026, from a CK user's stream:
     a rock cycled through its kin in the Render Window): the same kind of record with its model in the same folder,
@@ -787,7 +811,13 @@ def similar(key, limit=60):
         return sorted(abs(b[a + 3] - b[a]) for a in range(3)) if b else None
     mine = dims(fid)
     like = lambda d: mine and d and all(min(x, y) >= 0.6 * max(x, y) or max(x, y) < 8 for x, y in zip(mine, d))
-    near = [f for f in near if like(dims(f))]
+    # (made of the same stuff first: the folder's things sharing a colour texture, whatever their size, as the CK
+    # user's swap seemed to go (a tester, 8 Dec 2026); else those of about its size)
+    sharing = []
+    if len(same) < 2 and near:
+        mine_t = _textures(model)
+        sharing = [f for f in near if mine_t and _textures(S.GD.describe(f)[3]) & mine_t]
+    near = sharing or [f for f in near if like(dims(f))]
     pick = same if len(same) >= 2 else same + near
     key_of = lambda f: [int(p) if p.isdigit() else p for p in re.split(r'(\d+)', (S.GD.edid(f) or '').lower())]
     pick = sorted(set(pick) | {fid}, key=key_of)

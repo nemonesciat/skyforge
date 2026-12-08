@@ -565,6 +565,15 @@ def kit_fit(kit, step, floor=''):
     are measured: one kit folder holds several families (Whiterun's has houses, Dragonsreach's cellars, shops, the
     temple) and a house floor should get a house's walls."""
     step = int(step)
+    # (a floor named: its own kit, from its model's folder: the brush started from the shelf's Everything tab, or the
+    # Build tab showing another kit, still gets that floor's walls; a tester, 8 Dec 2026)
+    if floor:
+        try:
+            k2 = _kit_of(S.GD.describe(S.GD.from_key(floor))[3])
+        except (KeyError, ValueError):
+            k2 = None
+        if k2 and k2 in kits():
+            kit = k2
     ck = (id(S.GD), kit, step, floor)
     if ck in _FIT:
         return _FIT[ck]

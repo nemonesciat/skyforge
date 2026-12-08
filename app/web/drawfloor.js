@@ -44,7 +44,7 @@ function dfToggle(on, mode){
   DF.on = on === undefined ? !DF.on : !!on;
   if (DF.on){
     if (!S.openCell){ DF.on = false; return toast('Open a place first'); }
-    if (DF.it && !dfInKit(DF.it)){ DF.it = null; DF.itUp = null; DF.fit = null; DF.wall = DF.corner = DF.door = DF.stair = null; }
+    if (DF.it && !DF.picked && !dfInKit(DF.it)){ DF.it = null; DF.itUp = null; DF.fit = null; DF.wall = DF.corner = DF.door = DF.stair = null; }
     if (!DF.it){
       if (!dfFirstFloor()){ DF.on = false; return toast('This kit has no floor pieces to draw with: pick another kit in the shelf'); }
       DF.on = false;
@@ -69,8 +69,8 @@ function dfHint(){
 }
 // (how the game builds round this floor: storey height, the floor upstairs, walls, corners, doorway, roof, stairs)
 async function dfFitGet(){
-  const kit = SHF.build && SHF.build.kit, step = dfStep(DF.it);
-  if (!kit || !step) return null;
+  const kit = (SHF.build && SHF.build.kit) || '', step = dfStep(DF.it);
+  if (!step) return null;
   const ck = kit + '|' + DF.it.key;
   if (!DF.fits[ck] || DF.fits[ck].building){
     const f = await get('/api/shelf/fit?kit=' + encodeURIComponent(kit) + '&step=' + step[0] + '&floor=' + encodeURIComponent(DF.it.key));
@@ -545,7 +545,7 @@ function dfStairGhost(e){
 
 // ---------- Walls and Roof (buttons) ----------
 async function dfWalls(){
-  if (DF.it && !dfInKit(DF.it)){ DF.it = null; DF.fit = null; }
+  if (DF.it && !DF.picked && !dfInKit(DF.it)){ DF.it = null; DF.fit = null; }
   if (!DF.it){ DF.it = await dfStartFloor(); DF.fit = null; }
   if (!DF.it || !S.openCell) return toast('Draw a floor first (the shelf\'s Build tab › Floor)');
   const F = await busy('Measuring how the game builds round this floor', () => dfFitGet());
@@ -559,7 +559,7 @@ async function dfWalls(){
   toast(o.items.length + ' wall and corner pieces put round the floor (one Undo)', 'ok');
 }
 async function dfRoof(){
-  if (DF.it && !dfInKit(DF.it)){ DF.it = null; DF.fit = null; }
+  if (DF.it && !DF.picked && !dfInKit(DF.it)){ DF.it = null; DF.fit = null; }
   if (!DF.it){ DF.it = await dfStartFloor(); DF.fit = null; }
   if (!DF.it || !S.openCell) return toast('Draw a floor first (the shelf\'s Build tab › Floor)');
   const F = await busy('Measuring how the game builds round this floor', () => dfFitGet());
@@ -657,7 +657,7 @@ function dfBar(el){
     const _place = shfPlace;
     shfPlace = function(it){
       if (DF.on && DF.mode === 'floor' && dfStep(it)){
-        if (DF.k) DF.itUp = it; else { DF.it = it; DF.fit = null; dfFitGet().catch(fail); }
+        if (DF.k) DF.itUp = it; else { DF.it = it; DF.picked = true; DF.fit = null; dfFitGet().catch(fail); }
         dfHint(); shfDraw(); return;
       }
       return _place(it);
@@ -665,7 +665,7 @@ function dfBar(el){
     const _entries = shfEntries;
     shfEntries = function(it){
       const E = _entries(it);
-      if (dfStep(it) && it.type === 'STAT') E.splice(1, 0, {label: 'Draw floor with it', icon: 'brush', run: () => { DF.it = it; DF.k = 0; DF.fit = null; dfToggle(true, 'floor'); }});
+      if (dfStep(it) && it.type === 'STAT') E.splice(1, 0, {label: 'Draw floor with it', icon: 'brush', run: () => { DF.it = it; DF.picked = true; DF.k = 0; DF.fit = null; dfToggle(true, 'floor'); }});
       if (SHF.mode === 'build' && ['STAT', 'MSTT'].includes(it.type)){
         const use = (slot, word) => ({label: 'Use for ' + word, icon: 'cube', checked: DF[slot] === it.key, run: () => {
           if (DF[slot] !== it.key && DF.fit && !DF.fit.pieces[it.key]) return toast('The game never stands ' + (it.name || it.base) + ' beside this floor\'s tiles, so Skyforge can\'t tell how it goes: place it from the shelf');

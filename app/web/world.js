@@ -562,6 +562,9 @@ function controls(el){
   addEventListener('keydown', e => {
     if (typing(e) || !W.box.offsetParent) return;
     const mv = moveKey(e);
+    // (E over a handle or while moving a thing is Snap to edges (snap.js), not flying up: a tester, 8 Dec 2026)
+    const onHandle = W.sel.length && (W.dragging || W.grabbing || (W.gizmo && W.gizmo.axis));
+    if (mv === 'e' && onHandle){ W.keys.e = false; return; }
     if (mv && !e.ctrlKey && !e.altKey && !e.metaKey){
       // a move key tapped twice and held: sprint until it's let go
       if (!e.repeat && !W.keys[mv] && performance.now() - ((W.upAt || {})[mv] || 0) < 320) W.sprint = mv;

@@ -387,7 +387,8 @@ function gridDraw(){
   if (W.grid){ W.scene.remove(W.grid); W.grid = null; }
   const on = W.gridMode === 'on' || (W.gridMode === 'auto' && W.fewThings);
   if (!on || !W.scene) return;
-  W.grid = new T.GridHelper(4096, 32, 0x8a6a35, 0x463c2e); W.grid.rotation.x = Math.PI / 2; W.grid.position.z = W.floorZ || 0;
+  const step = typeof SNAPS !== 'undefined' && SNAPS.grid ? SNAPS.gstep : 128;     // (the toolbar's grid size)
+  W.grid = new T.GridHelper(4096, Math.min(512, Math.round(4096 / step)), 0x8a6a35, 0x463c2e); W.grid.rotation.x = Math.PI / 2; W.grid.position.z = W.floorZ || 0;
   W.scene.add(W.grid);
 }
 function gridToggle(){

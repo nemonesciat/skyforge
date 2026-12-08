@@ -227,6 +227,8 @@ changeserve.bind(sys.modules[__name__])    # (changeserve.py: Changes over time;
 import blockserve  # noqa: E402
 blockserve.bind(sys.modules[__name__])     # (blockserve.py: Blocks, scripts without typing; its routes below)
 import textimport  # noqa: E402
+import basicserve  # noqa: E402
+basicserve.bind(sys.modules[__name__])     # (basicserve.py: editor basics: the Undo history list)
 textimport.bind(sys.modules[__name__])     # (textimport.py: Export / Import of text as tables, the CK's round trip)
 import worldmapserve  # noqa: E402
 worldmapserve.bind(sys.modules[__name__])  # (worldmapserve.py: own worlds' world map data and map markers)
@@ -1058,9 +1060,46 @@ def _not_ours():
     return bool(m) and int(m.group(1)) != os.getpid()
 
 
-def keep_recovery():
+RECOVERY_BIG = 20 * 1024 * 1024        # a copy this size or more is written at most every RECOVERY_EVERY seconds
+RECOVERY_EVERY = 600.0              # (the owner: losing a few minutes is fine; waiting on every change isn't)
+_recovery_last = [0.0]                 # when the last copy was written
+_recovery_timer = [None]
+
+
+def _recovery_later():
+    """The deferred copy: once the edits have stopped for a few seconds, under the lock (a consistent copy)."""
+    while True:
+        time.sleep(5.0)
+        due = time.time() - _recovery_last[0] >= RECOVERY_EVERY
+        if due and (time.time() - ED_CHANGED[0] >= 5.0 or time.time() - _recovery_last[0] >= RECOVERY_EVERY * 2):
+            break
+    with _lock:
+        _recovery_timer[0] = None
+        keep_recovery(force=True)
+
+
+ED_CHANGED = [0.0]
+
+
+def keep_recovery(force=False):
     """After every change: the unsaved edits written beside Skyforge, so a crash or a closed window loses nothing.
-    Last time's copy, while the page hasn't answered for it yet, is never written over: it's put in backups/ first."""
+    Last time's copy, while the page hasn't answered for it yet, is never written over: it's put in backups/ first.
+    A big copy (a whole world's worth of edits: hundreds of MB, a minute or more to write) is written at most every
+    RECOVERY_EVERY seconds, by a timer after the edits pause, so a run of changes doesn't wait on it each time
+    (8 Dec 2026, the Black Marsh showcase: 668 MB rewritten after every one of thousands of changes)."""
+    ED_CHANGED[0] = time.time()
+    if not force:
+        try:
+            big = os.path.getsize(RECOVERY) >= RECOVERY_BIG
+        except OSError:
+            big = False
+        if big and (time.time() - _recovery_last[0] < RECOVERY_EVERY or _recovery_timer[0] is not None):
+            if _recovery_timer[0] is None:
+                t = threading.Thread(target=_recovery_later, daemon=True)
+                _recovery_timer[0] = t
+                t.start()
+            return
+    _recovery_last[0] = time.time()
     try:
         if (_recovery_waiting[0] or _not_ours()) and os.path.exists(RECOVERY):
             shutil.copy2(RECOVERY, _aside_name())      # (listed on the start card: Unsaved work)
@@ -1075,6 +1114,7 @@ def keep_recovery():
             json.dump({'active': ACTIVE, 'when': time.time(), 'pid': os.getpid(), 'load': _recovery_load(),
                        'edits': ed.to_json(), 'steps': ed.steps_json()}, f)
         home.replace(tmp, RECOVERY)
+        _recovery_last[0] = time.time()
     except OSError as e:
         print('recovery copy not kept: %s' % e, flush=True)
 
@@ -2102,6 +2142,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(flowserve.GET[u.path](q))
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
+                if u.path in basicserve.GET:
+                    return self.send(basicserve.GET[u.path](q))
                 if u.path in changeserve.GET:
                     try:
                         return self.send(changeserve.GET[u.path](q))
@@ -2429,7 +2471,7 @@ class Handler(BaseHTTPRequestHandler):
                     # (an edit or a Save under way finishes first: the lock is theirs until then)
                     with _lock:
                         try:
-                            drop_recovery() if discard else keep_recovery()
+                            drop_recovery() if discard else keep_recovery(force=True)
                         except Exception:
                             traceback.print_exc()
                         _running_gone()

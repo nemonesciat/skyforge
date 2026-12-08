@@ -163,7 +163,7 @@ function vtToggle(k){
                               ['fog', 'Fog'], ['land', 'Land'], ['water', 'Water'], ['things', 'Placed things'], ['trees', 'Trees'], ['grass', 'Grass'],
                               ['cellOnly', 'Current cell only']])
     view.push({label: l, key, checked: () => !!VT[k], run: () => vtToggle(k)});
-  view.push({label: 'Grid', checked: () => !!W.grid, run: gridToggle});
+  view.push({label: 'Grid', key: "'", checked: () => !!W.grid, run: gridToggle});
   addEventListener('keydown', e => { if (e.key === 'F4' && !e.ctrlKey && !e.altKey && !typing(e)){ e.preventDefault(); vtToggle('collision'); } });
   const _entries = viewEntries;
   viewEntries = function(key, point){

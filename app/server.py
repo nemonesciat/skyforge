@@ -2434,6 +2434,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'error': 'The prefab "%s" is open: close it first (Close on its bar).' % prefabs.WS['name']}, code=400)
             if u.path == '/api/pagestate':
                 return self.send(page_state_set(body))
+            if u.path == '/api/voice/files':            # (many lines' voice files as one zip: Find Text's Dialogue tab)
+                with _lock:
+                    data, fname, files, missing = textserve.voice_export_many(body)
+                return self.send(data, 'application/zip', headers={'X-File-Name': fname, 'X-Files': str(files),
+                                 'X-Missing': str(missing), 'Content-Disposition': 'attachment; filename="%s"' % fname})
             # ---- coding agents' switch, key and Claude Code (Edit > Coding agents); refused from other web pages ----
             if u.path in ('/api/mcp', '/api/mcp/newkey', '/api/mcp/claude'):
                 origin = self.headers.get('Origin')

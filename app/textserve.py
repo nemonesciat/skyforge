@@ -339,6 +339,57 @@ def voice_export(q):
     return data, stem.split('\\')[-1] + '.' + ext
 
 
+VOICE_MAX = 5000      # (files in one zip: a whole voice type is ~2-5k)
+
+
+def voice_export_many(body):
+    """POST /api/voice/files: many lines' voice files in one zip, each at its path under Data (Sound\\Voice\\<plugin>\\
+    <voice type>\\<name>.fuz), so it unpacks as the game lays them out (a tester, 8 Dec 2026). body: lines [{info, n,
+    vt}] (the rows ticked; vt empty = every voice type it has), or find {the Dialogue library's filters} = every line
+    it finds; vt (optional) keeps one voice type. (zip bytes, file name, files, missing)."""
+    import io
+    import zipfile
+    want_vt = (body.get('vt') or '').lower()
+    lines = list(body.get('lines') or [])
+    if body.get('find') is not None:
+        got = find_text(dict(body['find'], dialogue='1', player='', _all='1', limit=str(10 ** 6)))
+        if got.get('state') != 'ready':
+            raise ValueError('Still reading the load order’s text: try again in a moment.')
+        lines += [{'info': r['key'], 'n': r.get('n') or 1, 'vt': ''} for r in got['rows']
+                  if r.get('field') == 'NAM1' and not r['key'].startswith('+R')]
+    if not lines:
+        raise ValueError('Tick some lines first, or search for some.')
+    buf, n_files, missing, seen = io.BytesIO(), 0, 0, set()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_STORED) as z:          # (.fuz and .xwm are compressed already)
+        for ln in lines:
+            try:
+                fid = S.GD.from_key(ln['info'])
+                by = voice.game_line_files(S.GD, fid).get(int(ln.get('n') or 1)) or {}
+            except (KeyError, ValueError):
+                missing += 1
+                continue
+            vt = (ln.get('vt') or want_vt or '').lower()
+            stems = [p for t, p in by.items() if not vt or t.lower() == vt]
+            if not stems:
+                missing += 1
+            for stem in stems:
+                if stem.lower() in seen:
+                    continue
+                seen.add(stem.lower())
+                found = voice.find_voice(S.GD, stem)
+                if not found:
+                    missing += 1
+                    continue
+                if n_files >= VOICE_MAX:
+                    raise ValueError('That is more than %d voice files: narrow it by a voice type or a quest.' % VOICE_MAX)
+                data, ext = found
+                z.writestr(stem.replace('/', '\\').replace('\\', '/') + '.' + ext, data)
+                n_files += 1
+    if not n_files:
+        raise ValueError('None of those lines has a voice file in the game.')
+    return buf.getvalue(), 'Voice files (%d).zip' % n_files, n_files, missing
+
+
 EMOTIONS = ('Neutral', 'Anger', 'Disgust', 'Fear', 'Sad', 'Happy', 'Surprise', 'Puzzled')
 
 

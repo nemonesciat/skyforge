@@ -372,6 +372,25 @@ def test_find_text_and_dialogue_library():
         line = got['rows'][0]
         data, name = textserve.voice_export({'info': line['key'], 'n': line['n'] or 1, 'vt': line['vts'][0]})
         assert len(data) > 1000 and name.endswith(('.fuz', '.xwm', '.wav')), name
+        # many at once (a tester, 8 Dec 2026): ticked lines, then every line found, as one zip in the game's folders
+        import io
+        import zipfile
+        picked = [r for r in got['rows'] if r['vts']][:3]
+        zdata, zname, nf, _miss = textserve.voice_export_many(
+            {'lines': [{'info': r['key'], 'n': r['n'] or 1, 'vt': r['vts'][0]} for r in picked]})
+        z = zipfile.ZipFile(io.BytesIO(zdata))
+        assert nf == len(z.namelist()) >= len(picked) and zname.endswith('.zip'), z.namelist()
+        assert all(p.lower().startswith('sound/voice/') and p.lower().endswith(('.fuz', '.xwm', '.wav')) for p in z.namelist())
+        assert z.read(z.namelist()[0])[:4] in (b'FUZE', b'RIFF'), z.namelist()[0]
+        fdata, _n, fall, _m = textserve.voice_export_many({'find': {'q': 'my thane', 'speaker': lydia, 'also': '1'},
+                                                           'vt': 'FemaleEvenToned'})
+        names = zipfile.ZipFile(io.BytesIO(fdata)).namelist()
+        assert fall >= also['total'] - 2 and all('/femaleeventoned/' in p.lower() for p in names), (fall, names[:3])
+        try:
+            textserve.voice_export_many({'lines': []})
+            raise AssertionError('nothing ticked was taken')
+        except ValueError:
+            pass
         # unsaved: a changed name is found as it is now, not as it was; a new record's name is found
         sword = _key(g, 'WEAP', 'IronSword')
         server.record_edit({'key': sword, 'set': {'FULL': 'Blade of Skyforge Testing'}})

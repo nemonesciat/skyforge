@@ -7,7 +7,7 @@
 // Ctrl+F stays the browser's own find, which works in every window (a tester, 5 Dec 2026, after a build had taken it
 // for Find Text: "the version before this build was good"). Replace… (Ctrl+H) takes what's typed, and the kind
 // chosen (Dialogue lines only replaces lines), to Search and replace's Text tab.
-const FT = {player: false, also: true, speakerVt: '', tab: 'all', q: '', kind: '', speaker: null, vt: '', quest: null, rows: [], seq: 0, vts: null, more: false, total: 0};
+const FT = {player: false, also: true, speakerVt: '', tab: 'all', q: '', kind: '', speaker: null, vt: '', quest: null, rows: [], seq: 0, vts: null, more: false, total: 0, sel: new Set(), last: -1};
 const FT_KINDS = [['', 'Every kind'], ['INFO', 'Dialogue lines'], ['DIAL', 'Topics'], ['QUST', 'Quests'], ['BOOK', 'Books'],
   ['MESG', 'Messages'], ['NPC_', 'Characters'], ['WEAP', 'Weapons'], ['ARMO', 'Armour'], ['MISC', 'Misc. items'],
   ['SPEL', 'Spells'], ['MGEF', 'Magic effects'], ['PERK', 'Perks'], ['LCTN', 'Locations'], ['CELL', 'Cells'],
@@ -148,6 +148,34 @@ function ftMark(text){
   return h;
 }
 
+function ftRk(r){ return r.key + '|' + (r.n || 1); }
+const ftVoiced = r => r.type === 'INFO' && r.field === 'NAM1' && r.vts && r.vts.length;
+// (several lines' voice files at once (a tester, 8 Dec 2026): the ticked ones, or every line found, as one zip laid
+// out as the game's Sound\Voice folders)
+async function ftExportVoices(){
+  const ticked = FT.rows.filter(r => FT.sel.has(ftRk(r)));
+  let body;
+  if (ticked.length) body = {lines: ticked.map(r => ({info: r.key, n: r.n || 1, vt: FT.vt || ''}))};
+  else {
+    const n = FT.rows.filter(ftVoiced).length;
+    if (!n) return toast('No spoken lines here');
+    if (!await ask('Export voice files', 'Nothing is ticked: export every line found (' + FT.total.toLocaleString() + ')' + (FT.vt ? ' in ' + FT.vt : ', every voice type each has') + '?', 'Export all')) return;
+    const f = {q: FT.q};
+    if (FT.speaker){ f.speaker = FT.speaker.key; if (FT.also) f.also = '1'; }
+    if (FT.vt) f.vt = FT.vt; if (FT.quest) f.quest = FT.quest.key;
+    if (FT.tab !== 'dialogue' && FT.kind) f.kinds = FT.kind;
+    body = {find: f, vt: FT.vt || ''};
+  }
+  const res = await busy('Gathering voice files', () => fetch('/api/voice/files', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}));
+  if (!res.ok){ const j = await res.json().catch(() => null); return fail((j && j.error) || 'They couldn’t be exported'); }
+  const name = res.headers.get('X-File-Name') || 'Voice files.zip', miss = +res.headers.get('X-Missing') || 0;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await res.blob()); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('Saved ' + name + (miss ? ' (' + miss + ' without a file)' : ''), 'ok');
+}
+
 function ftShow(){
   const n = ftBox.querySelector('.ft-n'), list = ftBox.querySelector('.ft-list');
   if (!n || !list) return;
@@ -159,6 +187,19 @@ function ftShow(){
   if (FT.note){ n.textContent = ''; list.innerHTML = `<div class="empty-note">${esc(FT.note)}</div>`; return; }
   const dlg = FT.tab === 'dialogue';
   n.textContent = FT.rows.length ? (FT.more ? `The first ${FT.rows.length} of ${FT.total.toLocaleString()}: type more to narrow it` : `${FT.total.toLocaleString()} found`) : '';
+  const voiced = FT.rows.filter(ftVoiced);
+  for (const k of [...FT.sel]) if (!FT.rows.some(r => ftRk(r) === k)) FT.sel.delete(k);
+  if (voiced.length){
+    const bar = document.createElement('span'); bar.className = 'ft-vbar';
+    bar.innerHTML = `<span>${FT.sel.size ? FT.sel.size + ' ticked' : ''}</span>` +
+      `<button class="ft-tickall" title="Tick every spoken line shown">Tick all</button>` +
+      (FT.sel.size ? `<button class="ft-clear">Clear</button>` : '') +
+      `<button class="ft-vexp" title="The ticked lines' voice files, or every line found, as one zip">${icon('save')}Export voice files</button>`;
+    n.appendChild(bar);
+    bar.querySelector('.ft-tickall').onclick = () => { for (const r of voiced) FT.sel.add(ftRk(r)); ftShow(); };
+    const cl = bar.querySelector('.ft-clear'); if (cl) cl.onclick = () => { FT.sel.clear(); ftShow(); };
+    const ex = bar.querySelector('.ft-vexp'); ex.onclick = () => pressing(ex, ftExportVoices);
+  }
   if (!FT.rows.length){ list.innerHTML = FT.q || FT.speaker || FT.quest || FT.vt ? '<div class="empty-note">Nothing has that text</div>' : ''; return; }
   list.innerHTML = FT.rows.map((r, i) => {
     const head = `<span class="ft-kd" title="${esc(r.type)} · ${esc(r.key)}">${esc(r.type === 'INFO' ? 'Response' : typeof otLabel === 'function' ? otLabel(r.type).name : r.type)}</span>` +
@@ -167,16 +208,28 @@ function ftShow(){
     const said = r.type === 'INFO' && r.field === 'NAM1';
     const who = !said && FT.tab === 'dialogue' && r.questname ? esc(r.questname) : said ? [r.speakers && r.speakers.length ? r.speakers.map(s => esc(s.name)).join(', ') + (r.nspeakers > r.speakers.length ? ` and ${r.nspeakers - r.speakers.length} more` : '') : '',
       r.prompt ? 'after \u201c' + esc(r.prompt) + '\u201d' : '', r.questname ? esc(r.questname) : ''].filter(Boolean).join(' · ') : '';
+    const ck = said && r.vts && r.vts.length ? `<input type="checkbox" class="ft-ck" data-i="${i}" ${FT.sel.has(ftRk(r)) ? 'checked' : ''} title="Tick to export (Ctrl or Shift+click a row too)">` : '';
     const v = said && r.vts && r.vts.length ? `<button class="ib ft-play" data-i="${i}" title="Hear the game's line (${esc(ftVt(r))}${r.vts.length > 1 ? ', one of ' + r.vts.length + ' voice types' : ''})">${icon('play')}</button>` +
       `<button class="ib ft-vm" data-i="${i}" title="Its voice: hear, export the file, give it your own">⋯</button>` : '';
-    return `<div class="ft-row" data-i="${i}"><div class="ft-h">${head}<span class="ft-sp"></span>${v}</div>` +
+    return `<div class="ft-row${FT.sel.has(ftRk(r)) ? ' ticked' : ''}" data-i="${i}"><div class="ft-h">${ck}${head}<span class="ft-sp"></span>${v}</div>` +
       `<div class="ft-tx" title="${esc(r.text.slice(0, 600))}">${ftMark(r.text)}</div>` + (who ? `<div class="ft-who">${who}</div>` : '') + `</div>`;
   }).join('');
   for (const el of list.querySelectorAll('.ft-row')){
     const r = FT.rows[+el.dataset.i];
-    el.onclick = e => { if (e.target.closest('button')) return; mark(list, el); showRecord(r.key); };
+    el.onclick = e => {
+      if (e.target.closest('button') || e.target.classList.contains('ft-ck')) return;
+      const i = +el.dataset.i;
+      if ((e.ctrlKey || e.metaKey || e.shiftKey) && ftVoiced(r)){
+        const span = e.shiftKey && FT.last >= 0 ? FT.rows.slice(Math.min(FT.last, i), Math.max(FT.last, i) + 1) : [r];
+        const on = !FT.sel.has(ftRk(r));
+        for (const x of span) if (ftVoiced(x)) on ? FT.sel.add(ftRk(x)) : FT.sel.delete(ftRk(x));
+        FT.last = i; return ftShow();
+      }
+      FT.last = i; mark(list, el); showRecord(r.key);
+    };
     el.oncontextmenu = e => { e.preventDefault(); mark(list, el); cmShow(e, ftEntries(r)); };
   }
+  for (const c of list.querySelectorAll('.ft-ck')) c.onchange = () => { const r = FT.rows[+c.dataset.i]; c.checked ? FT.sel.add(ftRk(r)) : FT.sel.delete(ftRk(r)); FT.last = +c.dataset.i; ftShow(); };
   for (const b of list.querySelectorAll('.ft-play')) b.onclick = () => ftHear(FT.rows[+b.dataset.i]);
   for (const b of list.querySelectorAll('.ft-vm')) b.onclick = e => ftVoiceMenu(e, FT.rows[+b.dataset.i]);
 }
@@ -254,7 +307,8 @@ function ftEntries(r){
   .ft-tabs button.on{color:var(--text);border-bottom-color:var(--gold)}
   .ft-top,.ft-flt{display:flex;gap:6px;align-items:center;padding:6px 8px 0;flex-wrap:wrap}.ft-top .filter{flex:1;min-width:160px;margin:0}.ft-vm{font-size:15px;line-height:1}
   .ft-kind,.ft-vt{max-width:200px}.ft-also{max-width:none}.ft-pick{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ft-n{padding:4px 10px;color:var(--muted);font-size:11.5px;min-height:18px}
+  .ft-n{padding:4px 10px;color:var(--muted);font-size:11.5px;min-height:18px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .ft-vbar{margin-left:auto;display:flex;align-items:center;gap:6px}.ft-vbar button{padding:1px 7px}.ft-ck{margin:0 2px 0 0}.ft-row.ticked{background:color-mix(in srgb,var(--gold) 12%,transparent)}
   .ft-wait .bar{height:4px;background:var(--line);border-radius:2px;margin-top:4px;overflow:hidden}.ft-wait .bar i{display:block;height:100%;background:var(--gold)}
   .ft-list{flex:1;overflow:auto;min-height:0;padding:0 6px 8px}
   .ft-row{padding:5px 6px;border-bottom:1px solid var(--line2);cursor:pointer}.ft-row:hover{background:var(--panel2)}.ft-row.on{background:var(--sel,var(--panel2))}

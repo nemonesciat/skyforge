@@ -253,6 +253,8 @@ your own (a recording or Windows' voice, saved at the game's own path), or shows
 **The player says** for every topic and prompt the player speaks (the Creation Kit's Edit Player Dialogue). **Export**
 writes every line the filters find as a table for voice actors (voice type, file, quest, topic, what the player said,
 the line, emotion, notes), as the Creation Kit's Export Dialogue does; it opens in a spreadsheet.
+**Many voice files at once**: tick spoken lines (their box, or Ctrl / Shift+click a row; **Tick all**), then **Export
+voice files**: one zip laid out as the game's Sound\Voice folders. Nothing ticked exports every line found.
 
 ## How dialogue fits together
 

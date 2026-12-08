@@ -558,13 +558,15 @@ def dungeon_holes(cell, back=True):
 
 
 AGAINST_REACH = 160.0
+AGAINST_FRONT = 64.0     # (how far in front of a thing the look back to its wall starts)
 
 
 def against_walls(body):
     """Things that back onto a wall set right against it ({cell, bases: [editor ID or key], back?: 0, apply?: true}):
     each thing of those bases (its front +y, as the game's furniture and dress rules have it) is moved straight back
-    until its origin is 'back' units from the wall behind it, measured at 40 and 100 over its foot; one with no wall
-    within AGAINST_REACH stays. A glowing tablet stood up to 31 units off the wall (owner, in game, 7 Dec 2026: "stands
+    (or out, when it stood partly in the wall) until its origin is 'back' units from the wall behind it, measured at
+    40 and 100 over its foot, looking back from AGAINST_FRONT in front of it; one with no wall within AGAINST_REACH
+    stays. A glowing tablet stood up to 31 units off the wall (owner, in game, 7 Dec 2026: "stands
     floating off the wall"). One Undo. {moved: [{key, base, from, to}], stayed, edits}"""
     import math
     cell = body['cell']
@@ -582,11 +584,14 @@ def against_walls(body):
         p = list(t['p'])
         rz = p[5] if len(p) > 5 else 0.0
         d = (-math.sin(rz), -math.cos(rz), 0.0)          # (behind it: its front is +y)
+        # (looked for from in front of it, back toward the wall: one stood partly in the wall already, and a look
+        # from its origin met the stone's far side and pushed it deeper)
         dist = None
         for h in (40.0, 100.0):
-            got = dunshell.ray(sh, (p[0], p[1], p[2] + h), d, AGAINST_REACH)
-            if got and (dist is None or got[0] < dist):
-                dist = got[0]
+            o = (p[0] - d[0] * AGAINST_FRONT, p[1] - d[1] * AGAINST_FRONT, p[2] + h)
+            got = dunshell.ray(sh, o, d, AGAINST_REACH + AGAINST_FRONT)
+            if got and (dist is None or got[0] - AGAINST_FRONT < dist):
+                dist = got[0] - AGAINST_FRONT
         if dist is None or abs(dist - back) < 1.0:
             stayed += 1
             continue

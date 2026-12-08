@@ -113,6 +113,7 @@ def _silent_wav(path):
 class Writer:
     def __init__(self, gd, edits, name, data_dir, light=None, author='', description='', master=None):
         self.gd, self.edits, self.name, self.data_dir = gd, edits, name, data_dir
+        self.largerefs = None       # ({world key: [(ref key, own cell, cells, size)]}: largerefserve.for_save)
         self.path = os.path.join(data_dir, name)
         self.ai = gd.names.index(name.lower()) if name.lower() in gd.names else None
         self.exists = os.path.isfile(self.path)
@@ -1277,6 +1278,7 @@ class Writer:
                            % (LIGHT_LAST - LIGHT_FIRST + 1, next_id - LIGHT_FIRST))
         if self.loc:
             self.loc.close()
+        self._large_refs()
         self._cell_tables()
         self._topic_counts()
         self.tree.header.flags = flags if self.exists else self._new_flags()
@@ -1577,6 +1579,32 @@ class Writer:
         if p != len(b):
             raise CantSave('The game\'s navmesh info (NAVI) has a layout Skyforge doesn\'t know yet.')
         return b''.join(out)
+
+    def _large_refs(self):
+        """Each world with large-reference marks gets its RNAM list worked out again (largerefs.py: a cell, then the large
+        references reaching into it, each with its own cell), as the Creation Kit writes it; the rest of the record as
+        it was. The world must be in this plugin (its own, or one it changes)."""
+        plans = self.largerefs
+        if not plans:
+            return
+        import largerefs
+        top = next((t for t in self.tree.tops if t.label == plugintree.type_label('WRLD')), None)
+        for world, ents in plans.items():
+            g = self.gd.from_key(world)
+            want = self.local(g)
+            rec = None
+            if top is not None:
+                rec = next((k for k in top.kids if k.__class__ is plugintree.Rec and k.tag == 'WRLD' and k.formid == want),
+                           None)
+            if rec is None:
+                raise CantSave("Large references are marked in %s, but %s doesn't change that world yet (change "
+                               "something in its World properties first, or take the marks back)."
+                               % (self.gd.describe(g)[1] or world, self.name))
+            rn = largerefs.encode([(self._ref_fid(k), own, cells) for k, own, cells, _size in ents])
+            subs = [(t, b) for t, b in tes4.iter_subrecords(rec.data()) if t != 'RNAM']
+            at = 1 if subs and subs[0][0] == 'EDID' else 0
+            subs[at:at] = [('RNAM', b) for b in rn]
+            rec.set_data(fidmap.encode(subs))
 
     def _cell_tables(self):
         """Every world in this plugin gets its OFST worked out for this file, as the CK does: one entry a cell over the

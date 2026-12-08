@@ -224,6 +224,8 @@ import flowserve  # noqa: E402
 flowserve.bind(sys.modules[__name__])      # (flowserve.py: the quest flow; its routes below)
 import changeserve  # noqa: E402
 changeserve.bind(sys.modules[__name__])    # (changeserve.py: Changes over time; its routes below)
+import largerefserve  # noqa: E402
+largerefserve.bind(sys.modules[__name__])  # (largerefserve.py: large references; routes below, Save in espwrite)
 import blockserve  # noqa: E402
 blockserve.bind(sys.modules[__name__])     # (blockserve.py: Blocks, scripts without typing; its routes below)
 import textimport  # noqa: E402
@@ -1530,6 +1532,7 @@ def save(body):
     data_dir, new_mod = _save_dir(name)
     w = espwrite.Writer(GD, ED, name, data_dir, light=bool(body.get('light')) or light_new or low.endswith('.esl'),
                         author=body.get('author') or 'Skyforge')
+    w.largerefs = largerefserve.for_save()
     w.build()
     # (busy from before the file is let go: requests in the meantime are told to wait, not read a closed file, and the
     # lists made after a load stop rather than crash)
@@ -1707,6 +1710,7 @@ def save_as(body):
     keep = old_path + '.skyforge-keep'
     w = espwrite.Writer(GD, ED, ACTIVE, os.path.dirname(old_path), author=body.get('author') or 'Skyforge')
     w.strings_name, w.strings_dir = new, new_dir     # (a localized file's strings go out under the new name)
+    w.largerefs = largerefserve.for_save()
     w.build()
     low = ACTIVE.lower()
     STATE.update(saving=True, loading=True)         # (busy before the file is let go: see save)
@@ -2144,6 +2148,11 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send({'error': str(e)}, code=400)
                 if u.path in basicserve.GET:
                     return self.send(basicserve.GET[u.path](q))
+                if u.path in largerefserve.GET:
+                    try:
+                        return self.send(largerefserve.GET[u.path](q))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path in changeserve.GET:
                     try:
                         return self.send(changeserve.GET[u.path](q))
@@ -2630,6 +2639,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing.update(patchserve.POST)
                 changing.update(flowserve.POST)
                 changing.update(changeserve.POST)
+                changing.update(largerefserve.POST)
                 changing.update(blockserve.POST)
                 changing.update(textimport.POST)
                 changing.update(worldmapserve.POST)

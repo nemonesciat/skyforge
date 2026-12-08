@@ -6,6 +6,7 @@ const GUIDES = [
   ['the-view', 'The view and its panels', 'eye'],
   ['editing-things', 'Placing and changing things', 'move'],
   ['shaping-the-land', 'Shaping the land', 'terrain'],
+  ['large-references', 'Large references: detail far away', 'eye'],
   ['new-places', 'New places and doors', 'door'],
   ['dungeon-styles', 'Making a dungeon style of your own', 'door'],
   ['characters-and-quests', 'Characters, quests and the game\'s rules', 'person'],
@@ -18,6 +19,7 @@ const GUIDES = [
   ['agent-tools', 'Agent tools: everything an agent can do', 'list'],
 ];
 const TIPS = [
+  'World › Large references… keeps your big cliffs, rocks and giant trees in full detail far beyond the 5 × 5 cells round you, as Skyrim does with its mountains.',
   'Select a rock and press ] (or Alt+wheel, as in the Creation Kit): it becomes the next rock of its family, in place. [ goes back, Esc undoes the run.',
   'File › Export text writes your plugin’s dialogue, names or quest journal as a spreadsheet table; Import text reads it back, translated or fixed, as one Undo.',
   'Cell View’s Visible only and Selected only cut the object list down to what you can see, or what you picked.',

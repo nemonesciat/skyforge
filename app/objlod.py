@@ -425,14 +425,18 @@ def add(nif, level, tile, pieces):
             items.sort(key=lambda pc: (pc[4][0] - tx) * 4 + (pc[4][1] - ty))
         chunk = []
         count = 0
+        ntri = 0
         for pc in items:
-            if chunk and count + len(pc[1]) > MAX_VERTS:
+            # (a shape holds at most 65,535 corners AND 65,535 triangles: a closed mesh with shared corners has about
+            # twice as many triangles as corners, so splitting by corners alone overflowed the triangle count)
+            if chunk and (count + len(pc[1]) > MAX_VERTS or ntri + len(pc[3]) // 3 > MAX_VERTS):
                 _group(nif, root, level, (ox, oy), tex, desc, chunk, tile, clamp)
-                chunk, count = [], 0
-            if len(pc[1]) > MAX_VERTS:
+                chunk, count, ntri = [], 0, 0
+            if len(pc[1]) > MAX_VERTS or len(pc[3]) // 3 > MAX_VERTS:
                 continue
             chunk.append(pc)
             count += len(pc[1])
+            ntri += len(pc[3]) // 3
         if chunk:
             _group(nif, root, level, (ox, oy), tex, desc, chunk, tile, clamp)
 

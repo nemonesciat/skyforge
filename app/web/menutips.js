@@ -68,6 +68,7 @@ const MENU_TIPS = {
   'Light intensity…': "Type the selected light's intensity.",
   'Light FOV…': "Type the selected light's field of view.",
   "Back to the base's intensity and FOV": "Reset the light's intensity and FOV to its base.",
+  'Large references…': 'Big things the game keeps in full detail out to 11 × 11 cells (cliffs, big rocks, giant trees): mark yours by size.',
   'Light radius…':"Type the selected light's radius.",
   "Back to the base's radius": "Reset the light's radius to its base.",
   'Object Palette':"Lists of things to place with random variety.",

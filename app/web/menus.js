@@ -24,7 +24,7 @@ const MENU_PLAN = [
     {g: 'Sky and light', items: ['Sky', 'Sky and time…', 'Bright light']}, 'Snapping', null,
     'Refresh', 'Render Window', 'Full view', 'Back to the start of this place', 'Close place', {g: 'Layout', items: ['Left dock', 'Right dock', 'Reset layout']}, null,
     "Select only my plugin's things", 'Select only markers', 'Picking…', null, 'Texture use…', 'Scene graph…', null, 'Object Palette', null, 'Theme']],
-  ['World', ['Open a place by name…', 'World map', null, 'World properties', 'Regions', 'Cell properties', 'Generate LOD', 'Check models…', null,
+  ['World', ['Open a place by name…', 'World map', null, 'World properties', 'Regions', 'Cell properties', 'Generate LOD', 'Large references…', 'Check models…', null,
     'Run Havok Sim', 'Update lighting and effects', null, 'Ground brush', 'Water flow…', 'Land…', 'New world from a picture…', 'Road along a line…', 'Dress the whole world…', 'Export height map', 'Import height map…', 'Cell borders', null,
     'New interior…', 'New worldspace…', 'Door to…', null, 'Focus on the selection', "Drop to what's below", null,
     'Play here', 'Play', 'Play here options…', 'Play history…', 'Find what crashes…']],

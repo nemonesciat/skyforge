@@ -825,6 +825,12 @@ def _generate_objects(gd, p, progress=None):
         except (KeyError, OSError, ValueError):
             return None
     cache = {}          # (each model's parts made once for the whole job: a made far-off model takes a moment)
+    if len(tiles) >= PARALLEL_MIN and (os.cpu_count() or 1) >= 4:
+        got = _objects_parallel(gd, p, tiles, read_model, progress)
+        if got is not None:
+            files_, info_ = got
+            p.setdefault('object_info', {}).update(info_)
+            return files_
     for n, ((lv, x, y), (old, new)) in enumerate(sorted(tiles.items())):
         if progress:
             progress(n, len(tiles), 'object tile %d, %d (level %d)' % (x, y, lv))
@@ -837,6 +843,76 @@ def _generate_objects(gd, p, progress=None):
             files[path] = b
     p.setdefault('object_info', {}).update(info)
     return files
+
+
+PARALLEL_MIN = 40          # (tiles: fewer are made here, in the server's own thread)
+
+
+def _objects_parallel(gd, p, tiles, read_model, progress=None):
+    """The object tiles made by helper processes side by side (lodworker.py), at below-normal priority, at most
+    cores - 4 of them (16 at most): each model read once here and handed to the batches that use it. Returns (files,
+    info), or None when the helpers couldn't run (then the tiles are made here as before)."""
+    import pickle
+    import shutil
+    import subprocess
+    import sys
+    import tempfile
+    import objlod
+    order = sorted(tiles.items())
+    n = max(1, min(16, (os.cpu_count() or 4) - 4, len(order) // 8))
+    batches = [order[k::n] for k in range(n)]
+    tmp = tempfile.mkdtemp(prefix='skyforge-lod-')
+    procs = []
+    try:
+        for k, batch in enumerate(batches):
+            models = {}
+            jobs = []
+            for (lv, x, y), (old, new) in batch:
+                for m, _pos, _rot, _sc in list(old) + list(new):
+                    path = objlod.mesh_path(m[len(objlod.AUTO):].split(':', 1)[1]) if m.startswith(objlod.AUTO) else objlod.mesh_path(m)
+                    if path not in models:
+                        models[path] = read_model(path)
+                path = objlod.bto_path(p['edid'], lv, x, y)
+                jobs.append(((lv, x, y), old, new, None if p['own'] else _game_bto(gd, path)))
+            jp = os.path.join(tmp, 'job%d.pkl' % k)
+            with open(jp, 'wb') as f:
+                pickle.dump({'edid': p['edid'], 'tiles': jobs, 'models': models}, f, protocol=pickle.HIGHEST_PROTOCOL)
+            here = os.path.dirname(os.path.abspath(__file__))
+            flags = 0x00004000 | 0x08000000 if os.name == 'nt' else 0     # (below normal, no window)
+            procs.append(subprocess.Popen([sys.executable, os.path.join(here, 'lodworker.py'), jp,
+                                           os.path.join(tmp, 'out%d.pkl' % k), os.path.join(tmp, 'prog%d.txt' % k)],
+                                          creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE))
+        total = len(order)
+        while any(pr.poll() is None for pr in procs):
+            done = 0
+            for k in range(n):
+                try:
+                    with open(os.path.join(tmp, 'prog%d.txt' % k)) as f:
+                        done += int(f.read() or 0)
+                except (OSError, ValueError):
+                    pass
+            if progress:
+                progress(done, total, 'object tiles, %d helpers side by side' % n)
+            time.sleep(1.0)
+        files, info = {}, {'alpha': 0, 'missing': 0, 'taken': 0}
+        for k, pr in enumerate(procs):
+            if pr.returncode != 0 or not os.path.exists(os.path.join(tmp, 'out%d.pkl.done' % k)):
+                err = (pr.stderr.read() or b'').decode('utf-8', 'replace')[-600:]
+                raise ValueError('A distant-land helper stopped: %s' % (err.strip() or 'no message'))
+            with open(os.path.join(tmp, 'out%d.pkl.part' % k), 'rb') as f:
+                for path, b, got in pickle.load(f):
+                    for key in info:
+                        info[key] += got[key]
+                    if b:
+                        files[path] = b
+        return files, info
+    except OSError:
+        return None
+    finally:
+        for pr in procs:
+            if pr.poll() is None:
+                pr.kill()
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _land_job(gd, p, progress=None, ground=None):

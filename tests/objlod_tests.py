@@ -87,6 +87,13 @@ def test_object_lod_follows_the_plugins_things():
     summ = lodserve.summary(p)
     assert summ['objects'] == 1 and summ['object_tiles'] >= 2, summ
     files = lodserve.generate(g, p, 'unused')
+    # (the same tiles made by the helper processes side by side: byte for byte the same)
+    was = lodserve.PARALLEL_MIN
+    lodserve.PARALLEL_MIN = 1
+    try:
+        assert lodserve.generate(g, p, 'unused') == files
+    finally:
+        lodserve.PARALLEL_MIN = was
     here = objlod.bto_path('Tamriel', 4, *tile)
     there = objlod.bto_path('Tamriel', 4, *objlod.tile_of(int(new[1][0] // 4096), int(new[1][1] // 4096), sw, 4))
     assert here in files and there in files and here != there, (here, there, list(files))

@@ -908,7 +908,7 @@ function viewEntries(key, point){
 // ---------- toolbar ----------
 for (const b of document.querySelectorAll('#toolbar [data-mode]')) b.onclick = () => tool(b.dataset.mode);
 function tool(m){ setMode(m); for (const b of document.querySelectorAll('#toolbar [data-mode]')) b.classList.toggle('on', b.dataset.mode === m); }
-const SNAPS = Object.assign({grid: false, angle: false, gstep: 64, astep: 45, pieces: true}, JSON.parse(localStorage.getItem('skyforge-snap') || '{}'));
+const SNAPS = Object.assign({grid: false, angle: false, gstep: 64, astep: 45, pieces: true, scale: false, sstep: 0.1}, JSON.parse(localStorage.getItem('skyforge-snap') || '{}'));
 function SNAPS_TURN(){ return SNAPS.angle ? SNAPS.astep : 15; }
 function snapToggles(){
   setSnap(SNAPS.grid ? SNAPS.gstep : 0, SNAPS.angle ? SNAPS.astep : 0);

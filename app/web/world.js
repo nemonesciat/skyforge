@@ -969,7 +969,9 @@ function gizmoFollow(){
     // the game sizes a thing evenly: whichever handle was pulled, all three follow it
     const g = W.sel[0], b = g.userData.bodyScale || 1, was = (g.userData.thing.s || 1) * b;
     const v = [g.scale.x, g.scale.y, g.scale.z].reduce((m, x) => Math.abs(x - was) > Math.abs(m - was) ? x : m, was);
-    g.scale.setScalar(Math.max(0.01 * b, Math.min(10 * b, v)));
+    let n = v / b;
+    if (typeof SNAPS !== 'undefined' && SNAPS.scale && SNAPS.sstep > 0) n = Math.max(SNAPS.sstep, Math.round(n / SNAPS.sstep) * SNAPS.sstep);   // (scale snap)
+    g.scale.setScalar(Math.max(0.01 * b, Math.min(10 * b, n * b)));
     refreshSel(); return;
   }
   // (snapping to vertices, edges or surfaces, when asked for, places it instead of lining up with pieces: snap.js)

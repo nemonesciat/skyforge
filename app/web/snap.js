@@ -411,7 +411,10 @@ function snEntries(){
   if (view){
     const at = view[1].findIndex(x => x && x.label === 'Mouse');
     view[1].splice(at >= 0 ? at + 1 : view[1].length, 0, {label: 'Snapping', sub: () => snEntries().map(x => ({label: x.label, key: x.key, checked: () => !!SN[x.k], run: x.run}))
-      .concat([{sep: true}, {label: 'Line up with pieces', checked: () => !!SNAPS.pieces, run: () => $('t-pieces').click()}])});
+      .concat([{sep: true}, {label: 'Snap moves to the grid', checked: () => !!SNAPS.grid, run: () => $('t-grid').click()},
+        {label: 'Snap turns', checked: () => !!SNAPS.angle, run: () => $('t-angle').click()},
+        {label: 'Snap scale', checked: () => !!SNAPS.scale, run: () => { SNAPS.scale = !SNAPS.scale; snapToggles(); }},
+        {label: 'Line up with pieces', checked: () => !!SNAPS.pieces, run: () => $('t-pieces').click()}])});
   }
   const _entries = viewEntries;
   viewEntries = (key, point) => {

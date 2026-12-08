@@ -90,7 +90,12 @@ function nudgeKey(e){
   if (e.ctrlKey){
     if (k !== 'ArrowLeft' && k !== 'ArrowRight') return false;
     const deg = nudgeTurn(e.shiftKey) * (k === 'ArrowLeft' ? 1 : -1);
-    for (const g of W.sel) g.rotateOnWorldAxis(new T.Vector3(0, 0, 1), deg * Math.PI / 180);
+    // (several: round the pivot, as the handles turn them; Individual origins: each where it stands)
+    const up = new T.Vector3(0, 0, 1), rad = deg * Math.PI / 180, c = W.pivot.position;
+    for (const g of W.sel){
+      g.rotateOnWorldAxis(up, rad);
+      if (W.sel.length > 1 && !W.pivotEach()) g.position.sub(c).applyAxisAngle(up, rad).add(c);
+    }
     refreshSel(); nudgeKeep();
     viewHint(`Turned ${Math.abs(deg)}° ${deg > 0 ? 'left' : 'right'} · <kbd>Ctrl+←</kbd><kbd>Ctrl+→</kbd> turn · <kbd>Shift</kbd> more`);
     return true;

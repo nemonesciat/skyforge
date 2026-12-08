@@ -6,8 +6,8 @@ const VS = Object.assign({spacing: 'snap', size: 16384, color: '#7fd8ff', streng
   (() => { try { return JSON.parse(localStorage.getItem('skyforge-viewset') || '{}'); } catch (e){ return {}; } })());
 VS.open = false; VS.ctx = null; VS.place = null; VS.at = null;
 function vsSave(){
-  const {spacing, size, color, strength, through, cells} = VS;
-  localStorage.setItem('skyforge-viewset', JSON.stringify({spacing, size, color, strength, through, cells}));
+  const {spacing, size, color, strength, through, cells, fogx} = VS;
+  localStorage.setItem('skyforge-viewset', JSON.stringify({spacing, size, color, strength, through, cells, fogx}));
 }
 function vsStep(){
   if (VS.spacing !== 'snap') return +VS.spacing || 128;
@@ -86,6 +86,19 @@ function vsFov(n){
   if (W.cam && W.cam.fov > 10){ W.cam.fov = W.fovPref; W.cam.updateProjectionMatrix(); }
 }
 
+function vsSteps(list, value, unit){
+  const have = [...new Set(list.concat(value === 'off' ? [] : [+value]))].sort((a, b) => a - b);
+  return `<option value="off" ${value === 'off' ? 'selected' : ''}>None</option>` +
+    have.map(v => `<option value="${v}" ${String(v) === String(value) ? 'selected' : ''}>${v}${unit || ''}</option>`).join('');
+}
+// (fog further off: the cell's or the outdoors' own fog stretched; whoever sets the fog again gets stretched too)
+function vsFogApply(){
+  const f = W.scene && W.scene.fog, x = VS.fogx || 1;
+  if (!f || !f.isFog) return;
+  if (f._vsSet === undefined || Math.abs(f.far - f._vsSet) > 0.5) f._vsBase = [f.near, f.far];
+  f.near = f._vsBase[0] * x; f.far = f._vsBase[1] * x; f._vsSet = f.far;
+  if (W.cam && W.cam.far < f.far * 1.1 && !(typeof OUT !== 'undefined' && OUT.world)){ W.cam.far = f.far * 1.1; W.cam.updateProjectionMatrix(); }
+}
 function vsStyle(){
   if ($('vs-css')) return;
   const st = document.createElement('style'); st.id = 'vs-css';
@@ -122,6 +135,14 @@ function vsCard(){
     <label class="vs-t"><input type="checkbox" id="vs-thr" ${VS.through ? 'checked' : ''} ${dis}> Show through walls</label>
     <label class="vs-t"><input type="checkbox" id="vs-cells" ${VS.cells ? 'checked' : ''} ${dis}> Cell lines (every 4096)</label>
     <div class="vs-b"><button class="btn sm" data-vs="sel" ${dis}>At the selection</button><button class="btn sm" data-vs="turn" ${dis}>Turned to it</button><button class="btn sm" data-vs="floor" ${dis} ${VS.at ? '' : 'disabled'}>Back to the floor</button></div>
+    <h5>Snapping</h5>
+    ${row('Move step', `<select id="vs-sg">${vsSteps([8, 16, 32, 64, 128, 256, 512], SNAPS.grid ? SNAPS.gstep : 'off')}</select>`)}
+    ${row('Turn step', `<select id="vs-sa">${vsSteps([1, 5, 15, 45, 90], SNAPS.angle ? SNAPS.astep : 'off', '°')}</select>`)}
+    ${row('Scale step', `<select id="vs-ss">${vsSteps([0.05, 0.1, 0.25, 0.5], SNAPS.scale ? SNAPS.sstep : 'off')}</select>`)}
+    <h5>Distance</h5>
+    <label class="vs-t"><input type="checkbox" id="vs-fog" ${typeof VT === 'undefined' || VT.fog ? 'checked' : ''}> Fog</label>
+    ${row('Fog distance', range('vs-fogx', 1, 10, 0.5, VS.fogx || 1), (VS.fogx || 1) + '×')}
+    ${row('Outside', `<select id="vs-land">${[3, 4, 5, 6].map(n => `<option value="${n}" ${(HP.landR || 4) === n ? 'selected' : ''}>${n} cells</option>`).join('')}</select>`)}
     <h5>Camera</h5>
     ${row('Field of view', range('vs-fov', 30, 120, 1, Math.round(W.fovPref || 70)), Math.round(W.fovPref || 70) + '°')}
     ${row('Move speed', range('vs-spd', 0.25, 4, 0.25, HP.speed || 1), (HP.speed || 1) + '×')}
@@ -142,6 +163,11 @@ function vsCard(){
   q('[data-vs="sel"]').onclick = () => vsGridAtSel(false);
   q('[data-vs="turn"]').onclick = () => vsGridAtSel(true);
   q('[data-vs="floor"]').onclick = vsGridFloor;
+  const snapSel = (id, on, key) => { q(id).onchange = e => { const v = e.target.value; if (v === 'off') SNAPS[on] = false; else { SNAPS[key] = +v; SNAPS[on] = true; } snapToggles(); }; };
+  snapSel('#vs-sg', 'grid', 'gstep'); snapSel('#vs-sa', 'angle', 'astep'); snapSel('#vs-ss', 'scale', 'sstep');
+  q('#vs-fog').onchange = e => { if (typeof VT !== 'undefined' && VT.fog !== e.target.checked) vtToggle('fog'); };
+  q('#vs-fogx').oninput = e => { VS.fogx = +e.target.value; out(e.target).textContent = VS.fogx + '×'; vsSave(); vsFogApply(); };
+  q('#vs-land').onchange = e => { HP.landR = +e.target.value; hpSave(); prefLandApply(); };
   q('#vs-fov').oninput = e => { vsFov(e.target.value); out(e.target).textContent = W.fovPref + '°'; };
   q('#vs-spd').oninput = e => { HP.speed = W.speed = +e.target.value; out(e.target).textContent = e.target.value + '×'; hpSave(); };
   q('#vs-look').oninput = e => { HP.look = W.look = +e.target.value; out(e.target).textContent = e.target.value + '×'; hpSave(); };
@@ -150,6 +176,7 @@ function vsCard(){
 }
 
 (() => {
+  { const _st = snapToggles; snapToggles = function(){ _st(); if (VS.open) vsCard(); }; }
   addEventListener('contextmenu', e => { if (W.ren && e.target === W.ren.domElement) VS.ctx = e; }, true);
   // (the grid comes back after a place opens, follows the camera outside, and follows the snap size)
   let seen = '';
@@ -160,6 +187,7 @@ function vsCard(){
     let redo = sig !== seen || (want && !W.grid);
     if (!redo && want && W.grid && !VS.at && c && VS.from && c.distanceTo(VS.from) > 96) redo = true;
     if (redo){ seen = sig; gridDraw(); }
+    vsFogApply();
   }, 700);
   addEventListener('keydown', e => {
     if (e.key !== "'" || e.ctrlKey || e.altKey || e.metaKey || typing(e) || document.querySelector('.dlg-back')) return;

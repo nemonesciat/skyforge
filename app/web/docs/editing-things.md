@@ -77,7 +77,8 @@
   painted symbols, shadowmarks) onto walls, floors and the ground, square to the surface. Tick the decals to use in
   its panel (one is picked at random for each), set **Size %**, **Spacing** and **Random turn**, then **Paint**: click
   or drag in the view, one Undo a stroke; **Ctrl+drag** rubs decals out; Esc stops.
-- Snapping to the grid and to angles is on the toolbar; it can be switched off.
+- Snapping to the grid, to angles and to scale steps: the toolbar and **View › View settings…**; each can be switched off.
+- Several selected turn round their middle (the toolbar's pivot), with the handles, R, or Ctrl+← / Ctrl+→.
 - **Groups** (Ctrl+G, the Groups tab): a click on one piece selects the whole group. In the tab each group can be
   renamed, folded open to its pieces (a piece's × takes it out), ungrouped, or **hidden with its eye**: its own hiding,
   apart from H and Shift+H, so showing everything hidden leaves it hidden until its eye is clicked again.

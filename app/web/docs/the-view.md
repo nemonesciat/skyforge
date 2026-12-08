@@ -16,6 +16,16 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
 - **Shelf** (I): pictures of what suits the open place along the bottom of the view; click one to place it. Its **Build** tab has a kit's floors, walls, corners, doorways and stairs, and brushes to build rooms with them: Floor, Wall, Doorway, Stairs, storeys, Roof (see Placing and changing things).
   **Minimap** (Alt+M): a small map that follows the camera; click to go there.
 
+## View settings
+
+**View › View settings…** (also right-click › View):
+- **Grid**: on or off (key '), spacing, size, colour, strength, through walls, cell lines. **At the selection**,
+  **Turned to it**, or right-click › **Put the grid here** on a floor or wall; **Back to the floor** follows the camera again.
+- **Snapping**: move, turn and scale steps (None = off).
+- **Distance**: fog on or off, **Fog distance** pushes it further away, **Outside** = how many cells round you are drawn.
+- **Camera**: field of view, move, look and wheel speeds.
+- **Measure** (Shift+M) and **Axes** are at the top of the View menu.
+
 ## What's drawn (View › Show)
 
 - **Markers** (M) shows every kind of marker; its own list switches them by kind: light bulbs, idle and furniture
@@ -31,7 +41,6 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
   sun's, outdoors), **FPS** (beside the draw calls: frames the view drew in the last second, on this PC).
 - Every model is drawn with its normal map (the `_n.dds` beside its texture), so carving, cracks and stone edges take
   the light as in the game rather than looking painted on.
-- **Grid**: show or hide the floor grid.
 - **Placed things**, **Land**, **Water**, **Trees**, **Grass** (grown from the ground's textures as the game does),
   **Fog** each on or off; **Current cell only** draws only the cell under the camera outside.
 - **Ghost** (Ctrl+Shift+H) makes the selection see-through and lets clicks pass through it; **Show hidden things**

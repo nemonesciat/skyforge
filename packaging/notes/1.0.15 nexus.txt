@@ -1,0 +1,27 @@
+[b]Skyforge 1.0.15[/b]
+
+[b]New[/b]
+[list]
+[*]Swap through similar: one placed thing selected, ] (or Alt + mouse wheel over the view, the Creation Kit's key) gives it the next record of its family in place and draws it at once: the same kind, its model in the same folder, the same editor ID family (RockCliff01, 02..., a wall front through the other wall fronts). [ goes back; a run of swaps is one Undo and Esc undoes it. Edit > Swap through the Object Palette makes it step through your palette's ticked entries instead (Starfield's Creation Kit's scroll source).
+[*]Script sources in mods' archives: a mod that packs its .psc sources in its BSA (Source\Scripts or Scripts\Source) shows them in the Scripts panel, its dialogue, quest, scene, package and perk fragments open with their code, and compiling finds them. A script that has only its compiled .pex says where that is (for example in Rigmor.bsa) and what can be done.
+[*]File > Export text / Import text: dialogue lines, names, descriptions, quest stages' log entries and quest objectives as tab-separated tables for a spreadsheet or a translator. Import reads Skyforge's tables and the Creation Kit's own columns, shows every change (old struck through beside new), then changes them all as one Undo.
+[*]Selection tint (View > Show): selected things glow green over their own look, as CKPE's Tint Selected Objects.
+[*]Cell View: Visible only and Selected only over the open cell's objects.
+[*]Creation Kit mouse style (Preferences > Mouse), checked control by control against Bethesda's Skyrim CK documentation: Shift + mouse move circles round the selection, Space + mouse move slides the camera. In every style, Shift+Q then a click sets the snap reference.
+[*]Groups tab: each group has an eye to hide it, its own hiding apart from H and Shift+H (showing everything hidden leaves it hidden).
+[*]Shift+P / View > Select only markers: clicks and box selection pick only markers, which are shown with it.
+[*]FPS in the status bar, beside the draw calls (View > FPS).
+[*]Scatter: Steep faces too (roofs' slopes and cliff sides, up to near upright) and Group what's scattered (every stroke joins one group in the Groups tab).
+[*]F6 opens and closes the Ground card.
+[*]Guides: Scripts (archived sources), Blocks (where blocks can't go), Export and Import text, the swap, selection tint, the Cell View filters; new tips of the day.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Blocks was offered on dialogue responses, where it can't go, and opened as an almost empty window. It's now only offered where it works, and says plainly where a response's script is written.
+[*]The fragment editors told you to unpack the game's sources for a mod's script; they now say what's really missing.
+[*]The Decal brush's list jumped back to the top when a decal was ticked.
+[*]The World properties window threw an error whenever it was moved or resized.
+[*]Links in the guides were the browser's dark blue on a dark background: now the theme's accent, underlined.
+[*]New dungeon: wall decorations from a style's rules stand against the wall, at the distance the rule gives.
+[/list]

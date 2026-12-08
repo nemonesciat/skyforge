@@ -1,0 +1,28 @@
+[b]Skyforge 1.0.16[/b]
+
+[b]New[/b]
+[list]
+[*]View > View settings...: the grid on or off (key '), its spacing (the snap size or a fixed one), size, colour, strength, show through walls, cell lines; At the selection, Turned to it, Back to the floor; right-click > Put the grid here on a floor or a wall. Field of view, move, look and wheel speeds in the same card.
+[*]The grid lies on the floor under the camera and follows you round.
+[*]The View menu opens with View settings, Grid, Axes and Measure.
+[*]Measure (Shift+M): click two points to see the distance.
+[*]Axes in the corner of the view (View > Axes).
+[*]Edit > Lock and Unlock all: locked things can't be clicked or box-selected. Invert selection (Ctrl+I). Undo history: every step, a click undoes back to it.
+[*]Draw floor with it works from any shelf tab, using that floor's own walls, corners and stairs.
+[*]Stretch in Vary (Tools > Vary): Stretch X, Y and Z (exact) make a longer, wider or taller piece as a new model and record. The game keeps one size per placed thing, so this is how a piece is stretched one way. Its collision (Havok's compressed mesh, which only Havok's tools rebuild) is made again as boxes fitted to the stretched shape, within a few units, floor tops exact. Building pieces open with a stretch preset, one tile.
+[*]Scale snapping, and the move, turn and scale steps together in View settings (None switches each off).
+[*]Fog on/off, Fog distance (pushes the cell's fog away, up to 10 times) and Outside view distance in View settings.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Ctrl+Left / Ctrl+Right turned each selected piece where it stood; several now turn round their middle, as with the handles and R.
+[*]Holding E over a move handle, or while moving, snaps to edges; it no longer flies the camera up too.
+[*]Swapping ([ ], Alt + mouse wheel) shows one line in the view that updates, instead of a note a step stacking up; a piece with no family of its own swaps through its folder's things that share a texture with it, else those of about its size (a Riften chimney goes to the Riften fireplaces, not bowls and dock ramps).
+[*]Scale shows only the even-scaling handles (the white cubes). A placed thing has one size in the game, so the per-axis handles that looked like they'd stretch it are gone.
+[/list]
+
+[b]Changed[/b]
+[list]
+[*]Every menu and field tip is one short sentence.
+[/list]

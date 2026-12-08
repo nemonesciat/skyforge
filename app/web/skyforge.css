@@ -7,6 +7,10 @@ html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--text);font:var(--fs,13px)/1.45 Inter,"Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden;user-select:none}
 input,textarea,.selectable{user-select:text}
 button,input,select,textarea{font:inherit;color:inherit}
+/* (a link to a web page, in a guide or a dialog: the theme's accent, underlined; the browser's own dark blue all but
+   vanished on the dark themes: the owner, 7 Dec 2026) */
+a[href]:not(.fl){color:var(--accent);text-decoration:underline;text-underline-offset:2px;text-decoration-thickness:1px}
+a[href]:not(.fl):hover{color:var(--accent2)}
 input,select,textarea{background:var(--bg);border:1px solid var(--line2);border-radius:5px;padding:4px 8px;min-width:0}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent)}
 button{background:var(--panel2);border:1px solid var(--line2);border-radius:5px;padding:4px 11px;cursor:pointer;color:var(--text)}

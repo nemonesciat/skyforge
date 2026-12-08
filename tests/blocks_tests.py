@@ -383,7 +383,12 @@ def test_script_sources_read_from_archives():
     arc = os.path.join(out, 'Packed.bsa')
     text = 'Scriptname SkyforgeArchTest01 extends Quest' + chr(10) + 'Int Property Count Auto' + chr(10)
     bsawrite.write(arc, {'source' + sep + 'scripts' + sep + 'SkyforgeArchTest01.psc': text.encode('cp1252'),
-                         'scripts' + sep + 'source' + sep + 'SkyforgeArchTest02.psc': b'Scriptname SkyforgeArchTest02'})
+                         'scripts' + sep + 'source' + sep + 'SkyforgeArchTest02.psc': b'Scriptname SkyforgeArchTest02',
+                         # (a mod's own folder: sources kept "in another folder" of its BSA)
+                         'scripts' + sep + 'mymod' + sep + 'SkyforgeArchTest03.psc': b'Scriptname SkyforgeArchTest03',
+                         # (one in both: the standard folder's copy wins)
+                         'source' + sep + 'scripts' + sep + 'SkyforgeArchTest04.psc': b'Scriptname SkyforgeArchTest04 ; standard',
+                         'zz' + sep + 'SkyforgeArchTest04.psc': b'Scriptname SkyforgeArchTest04 ; other'})
     a = bsa.Archive(arc)
     keep_arch, keep_home = g.archives, home.HOME
     try:
@@ -393,6 +398,8 @@ def test_script_sources_read_from_archives():
         got = scripts.read('SkyforgeArchTest01')
         assert got['from'] == 'archive' and got['archive'] == 'Packed.bsa' and 'Int Property Count' in got['text'], got
         assert scripts.read('SkyforgeArchTest02')['from'] == 'archive'
+        assert scripts.read('SkyforgeArchTest03')['from'] == 'archive'
+        assert 'standard' in scripts.read('SkyforgeArchTest04')['text']
         assert [p['name'] for p in scripts.properties('SkyforgeArchTest01')] == ['Count']
         rows = {r['name'].lower(): r for r in scripts.listing('skyforgearchtest')['scripts']}
         assert rows['skyforgearchtest01']['from'] == 'archive' and rows['skyforgearchtest01']['mod'] == 'Packed.bsa', rows

@@ -34,11 +34,18 @@ def archived_sources():
     k = id(g)
     if k in _ARCH:
         return _ARCH[k]
-    out = {}
+    # (any folder: a tester's mod keeps its sources in "another folder" of its BSA; the standard two win over the rest,
+    # and a later archive over an earlier one)
+    out, std = {}, {}
     for a in g.archives():
         for rel in a.files:
-            if rel.endswith('.psc') and (rel.startswith('source\\scripts\\') or rel.startswith('scripts\\source\\')):
-                out[rel.rsplit('\\', 1)[-1][:-4]] = (a, rel)
+            if not rel.endswith('.psc'):
+                continue
+            name = rel.rsplit('\\', 1)[-1][:-4]
+            here = rel.startswith('source\\scripts\\') or rel.startswith('scripts\\source\\')
+            if here or not std.get(name):
+                out[name] = (a, rel)
+                std[name] = std.get(name) or here
     _ARCH.clear()
     _ARCH[k] = out
     return out

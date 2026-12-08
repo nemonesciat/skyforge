@@ -5,7 +5,7 @@
 //   Space + mouse move   slides the camera, as the middle button does
 //   Shift+Q, then a click  that thing becomes the snap reference; a click on nothing clears it (any mouse style)
 // The CK's S + drag (scale) isn't copied: S flies the camera here (W A S D), so holding it would move the view before
-// the click; the scale handles (3) do it. C held while dragging picks Y, beside Z and X (handling.js CK_HELD).
+// the click; the scale handles (3) do it. Nor is C + drag for Y: C is the free camera here, so Y + drag does it.
 const CKMOUSE = {space: false, shift: false, last: null, armed: false};
 
 function ckmOn(){ return typeof HP !== 'undefined' && HP.mouse === 'ck'; }
@@ -60,5 +60,5 @@ function ckmFree(){ return !W.dragging && !W.placing && !(typeof GRB !== 'undefi
   }, true);
   const ks = KEY_SHEET.find(g => g[0] === 'Editing');
   if (ks) ks[1].push(['Shift+Q, click', 'Snap to that thing (a click on nothing stops); the Creation Kit\'s Set Snap Reference'],
-    ['Shift / Space + move', 'Creation Kit mouse: circle round the selection / slide the camera; C+drag moves along Y']);
+    ['Shift / Space + move', 'Creation Kit mouse: circle round the selection / slide the camera; Y+drag moves along Y']);
 })();

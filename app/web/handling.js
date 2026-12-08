@@ -211,7 +211,7 @@ const CK_HELD = {};
 addEventListener('keydown', e => {
   if (typing(e)) return;
   const k = (e.key || '').toLowerCase();
-  if (['x', 'y', 'z', 'c'].includes(k) && !e.ctrlKey) CK_HELD[k] = true;     // (C: the CK's Y, beside Z and X)
+  if (['x', 'y', 'z'].includes(k) && !e.ctrlKey) CK_HELD[k] = true;
   const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
   if (typeof snapKey === 'function' && snapKey(e)){ stop(); return; }     // (V, E, T, O while moving: snap.js)
   if (GRB.on){
@@ -263,7 +263,7 @@ $('view').addEventListener('pointerdown', e => {
     if (Math.hypot(ev.clientX - start.clientX, ev.clientY - start.clientY) < 4) return;
     removeEventListener('pointermove', mv, true); removeEventListener('pointerup', up, true);
     W.mouse = {clientX: ev.clientX, clientY: ev.clientY};
-    const axis = CK_HELD.z ? 'z' : CK_HELD.x ? 'x' : (CK_HELD.y || CK_HELD.c) ? 'y' : null;
+    const axis = CK_HELD.z ? 'z' : CK_HELD.x ? 'x' : CK_HELD.y ? 'y' : null;
     grbStart(button === 2 ? 'turn' : 'move', 'drag', start, button === 2 ? (CK_HELD.x ? 'x' : CK_HELD.y ? 'y' : null) : axis);
     grbUpdate();
   };

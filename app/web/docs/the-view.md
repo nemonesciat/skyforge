@@ -28,7 +28,7 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
   fire), **Navmesh** (N).
 - **Draw calls** (in the status bar: how many shapes the game draws where you look), **Collision geometry** (F4: what
   the game collides with, pink fixed, orange movable), **Light radius** (rings), **Wireframe**, **Shadows** (5: the
-  sun's, outdoors).
+  sun's, outdoors), **FPS** (beside the draw calls: frames the view drew in the last second, on this PC).
 - Every model is drawn with its normal map (the `_n.dds` beside its texture), so carving, cracks and stone edges take
   the light as in the game rather than looking painted on.
 - **Placed things**, **Land**, **Water**, **Trees**, **Grass** (grown from the ground's textures as the game does),
@@ -49,7 +49,7 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
 - **Free camera** (C): the mouse looks round with no button held, W A S D Q E fly, the wheel sets the speed; **Free
   camera through walls** (V while flying) or stop at walls and slide along them.
 - **Mouse**: **Skyforge** (right-drag looks, a drag moves the selection), **Creation Kit** (drag slides on the ground,
-  Z+drag raises, X+drag / C+drag move along X / Y, right-drag turns, Shift + mouse move circles round the selection,
+  Z+drag raises, X+drag / Y+drag move along X / Y (the Creation Kit's C is the free camera here), right-drag turns, Shift + mouse move circles round the selection,
   Space + mouse move slides the camera, Ctrl+click adds to the selection, as the Creation Kit's Render Window),
   **Blender** (middle button circles, Shift+middle slides). The Creation Kit's S + drag (scale) isn't copied: S flies
   the camera here; use the scale handles (3). In every style **Shift+Q** then a click sets the snap reference.
@@ -67,6 +67,7 @@ Creation Kit mouse's right-drag) to turn in the toolbar's angle steps; with angl
 
 ## Picking and looking closer
 
+- **Select only markers** (Shift+P): clicks and box select pick only markers, which are shown with it.
 - **Select only my plugin's things** (P): clicks and box select pick only what your plugin placed or changed.
 - **Selection tint** (View › Show): what's selected glows green over its own look as well as its outline, so it
   stands out in a crowded room (CKPE's Tint Selected Objects). On until switched off.

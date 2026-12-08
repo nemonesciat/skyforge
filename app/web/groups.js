@@ -12,11 +12,21 @@ if (!['left', 'right'].some(s => DOCK.layout[s].panels.includes('groups')) && !D
     !DOCK.layout.closed.includes('groups')) DOCK.layout.right.panels.push('groups');
 const GR = {open: new Set()};
 
-function grSave(all){ localStorage.setItem(groupsKey(), JSON.stringify(all)); grDraw(); }
+function grSave(all){ localStorage.setItem(groupsKey(), JSON.stringify(all)); grHidden(); grDraw(); }
+// (a group hidden from its row's eye: its own hiding, apart from H / Shift+H, so showing everything hidden doesn't bring
+// it back and it comes back when its eye is clicked again; a tester, 8 Dec 2026)
+const GRHIDE = {keys: new Set()};
+function grHidden(){
+  const was = GRHIDE.keys, now = new Set(groupsAll().filter(g => g.hidden).flatMap(g => g.keys));
+  if (now.size === was.size && [...now].every(k => was.has(k))) return;
+  GRHIDE.keys = now;
+  restyle();
+}
 function grName(g, n){ return g.name || 'Group ' + (n + 1); }
 function grThing(k){ const g = W.byKey && W.byKey.get(k); return g && g.userData.thing; }
 
 function grDraw(){
+  grHidden();
   const all = groupsAll();
   const sel = new Set((W.sel || []).map(g => g.userData.thing.key));
   if (!all.length){
@@ -27,10 +37,11 @@ function grDraw(){
     const here = g.keys.filter(k => grThing(k)).length;
     const open = GR.open.has(n);
     const picked = g.keys.length && g.keys.every(k => sel.has(k));
-    return `<div class="grp-g${picked ? ' on' : ''}" data-n="${n}">` +
+    return `<div class="grp-g${picked ? ' on' : ''}${g.hidden ? ' grp-off' : ''}" data-n="${n}">` +
       `<div class="grp-h"><button class="ib grp-f" data-fold="${n}" title="${open ? 'Fold' : 'Show its pieces'}">${icon(open ? 'down' : 'chev')}</button>` +
       `<span class="grp-name" data-sel="${n}" title="Click: select the group · double-click: rename">${esc(grName(g, n))}</span>` +
       `<em class="grp-c" title="${here < g.keys.length ? (g.keys.length - here) + ' of them in another place' : 'pieces'}">${here < g.keys.length ? here + '/' : ''}${g.keys.length}</em>` +
+      `<button class="ib" data-hide="${n}" title="${g.hidden ? 'Hidden: click to show the group again' : 'Hide the group (apart from H and Shift+H: it stays hidden until shown here)'}">${icon(g.hidden ? 'eyeoff' : 'eye')}</button>` +
       `<button class="ib" data-ren="${n}" title="Rename">${icon('record')}</button>` +
       `<button class="ib" data-ungroup="${n}" title="Ungroup (the pieces stay where they are)">${icon('x')}</button></div>` +
       (open ? `<div class="grp-m">${g.keys.map(k => {
@@ -43,7 +54,7 @@ function grDraw(){
 }
 
 grBox.onclick = e => {
-  const t = e.target.closest('[data-fold],[data-sel],[data-ren],[data-ungroup],[data-out],.grp-r');
+  const t = e.target.closest('[data-fold],[data-sel],[data-hide],[data-ren],[data-ungroup],[data-out],.grp-r');
   if (!t) return;
   const all = groupsAll();
   if (t.dataset.fold !== undefined){ const n = +t.dataset.fold; GR.open.has(n) ? GR.open.delete(n) : GR.open.add(n); return grDraw(); }
@@ -51,6 +62,13 @@ grBox.onclick = e => {
     const keys = all[+t.dataset.sel].keys.filter(k => grThing(k));
     if (!keys.length) return toast('Its pieces are in another place: open it first');
     select(keys); focusSel(); return;
+  }
+  if (t.dataset.hide !== undefined){
+    const g = all[+t.dataset.hide];
+    g.hidden = !g.hidden;
+    if (g.hidden && W.sel && W.sel.some(x => g.keys.includes(x.userData.thing.key))) select([]);
+    grSave(all);
+    return toast(grName(g, +t.dataset.hide) + (g.hidden ? ' hidden' : ' shown'), 'ok', 1500);
   }
   if (t.dataset.ren !== undefined) return grRename(+t.dataset.ren);
   if (t.dataset.ungroup !== undefined){
@@ -108,4 +126,14 @@ async function grRename(n){
   select = (...a) => { const r = _sel(...a); if (grBox.isConnected) grDraw(); return r; };
   if (typeof afterLoad === 'function'){ const _al = afterLoad; afterLoad = async (...a) => { const r = await _al(...a); grDraw(); return r; }; }
   addEventListener('load', () => setTimeout(grDraw, 0));
+}
+
+// (a hidden group's pieces aren't drawn or picked)
+{
+  const _vis = thingVisible;
+  thingVisible = function(t){ return _vis(t) && !GRHIDE.keys.has(t.key); };
+  const st = document.createElement('style');
+  st.textContent = '.grp-g.grp-off .grp-name{opacity:.5;text-decoration:line-through}';
+  document.head.appendChild(st);
+  addEventListener('load', () => setTimeout(grHidden, 0));
 }

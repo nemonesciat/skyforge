@@ -78,7 +78,10 @@
   its panel (one is picked at random for each), set **Size %**, **Spacing** and **Random turn**, then **Paint**: click
   or drag in the view, one Undo a stroke; **Ctrl+drag** rubs decals out; Esc stops.
 - Snapping to the grid and to angles is on the toolbar; it can be switched off.
-- **Snap to reference** (right-click a thing › **Snap to this one**): the grid is laid out from that thing, turned as
+- **Groups** (Ctrl+G, the Groups tab): a click on one piece selects the whole group. In the tab each group can be
+  renamed, folded open to its pieces (a piece's × takes it out), ungrouped, or **hidden with its eye**: its own hiding,
+  apart from H and Shift+H, so showing everything hidden leaves it hidden until its eye is clicked again.
+- **Snap to reference** (right-click a thing › **Snap to this one**, or **Shift+Q** then a click): the grid is laid out from that thing, turned as
   it is, so new pieces line up with something standing at an angle (pick a grid size on the toolbar). **Turn like it**
   gives the selection its turn; the status bar says what you're snapping to, its × stops.
 - **A placed thing's flags** (its **Reference** card in the Record panel): Persistent and Initially disabled, and the

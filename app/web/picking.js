@@ -202,3 +202,34 @@ async function resnapToGrid(){
     else if (e.altKey && !ctrl && !e.shiftKey && k === 'k') run(resnapToGrid);
   }, true);
 })();
+
+// ---------- Select only markers (Shift+P; a tester, 8 Dec 2026: "like what P does ... so we could select markers
+// without selecting objects"): clicks and box selection pick only markers (XMarkers, idle and furniture markers,
+// lights without a lamp, trigger boxes…); markers are shown with it, as they are hidden by default ----------
+function setMarkersOnly(on){
+  W.markersOnly = !!on;
+  if (W.markersOnly && !W.show.markers && typeof setShow === 'function') setShow('markers', true);
+  if (W.markersOnly && W.sel.length) select(W.sel.filter(g => g.userData.thing.marker).map(g => g.userData.thing.key));
+  const st = $('status');
+  let el = $('st-markonly');
+  if (!el && st){ el = document.createElement('span'); el.id = 'st-markonly'; el.style.color = 'var(--accent)'; st.insertBefore(el, st.firstChild); }
+  if (el){ el.textContent = W.markersOnly ? 'Selecting only markers (Shift+P)' : ''; el.title = 'Shift+P or View › Select only markers switches it off'; }
+}
+(() => {
+  const _pickable = pickable;
+  pickable = function(except){ const all = _pickable(except); return W.markersOnly ? all.filter(g => g.userData.thing && g.userData.thing.marker) : all; };
+  const view = MENUS.find(m => m[0] === 'View');
+  if (view) view[1].push({label: 'Select only markers', key: 'Shift+P', checked: () => !!W.markersOnly, run: () => setMarkersOnly(!W.markersOnly)});
+  const _entries = viewEntries;
+  viewEntries = (key, point) => {
+    const E = _entries(key, point);
+    E.push({label: 'Select only markers', icon: 'marker', group: 'Select', key: 'Shift+P', checked: !!W.markersOnly, run: () => setMarkersOnly(!W.markersOnly)});
+    return E;
+  };
+  const sheet = typeof KEY_SHEET !== 'undefined' && KEY_SHEET.find(g => g[0] === 'Selecting and moving');
+  if (sheet) sheet[1].push(['Shift+P', 'Select only markers (they are shown with it)']);
+  addEventListener('keydown', e => {
+    if (typing(e) || document.querySelector('.dlg-back') || CM.el || e.ctrlKey || e.metaKey || e.altKey || !e.shiftKey) return;
+    if ((e.key || '').toLowerCase() === 'p'){ e.preventDefault(); setMarkersOnly(!W.markersOnly); toast(W.markersOnly ? 'Selecting only markers' : 'Selecting everything'); }
+  });
+})();

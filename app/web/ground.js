@@ -21,7 +21,7 @@ const gbSizeStep = () => GB.tool === 'scatter' ? 8 : 64;              // (the sl
 const gbKeyStep = () => GB.tool === 'scatter' && GB.size < 128 ? 8 : 64;  // ([ and ]: fine only when small)
 function gbSave(){ localStorage.setItem('skyforge-ground', JSON.stringify({tool: GB.back ? GB.back.tool : GB.tool, size: GB.size, strength: GB.strength, follow: GB.follow,
   tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step, like: GB.back ? GB.back.like : GB.like, rdens: GB.rdens, rarea: GB.rarea,
-  meshes: GB.meshes, apart: GB.apart, level: GB.level, pattern: GB.pattern, erase: GB.erase, sets: gbSets(), set: GB.set || 0})); }
+  meshes: GB.meshes, apart: GB.apart, steep: GB.steep, group: GB.group, level: GB.level, pattern: GB.pattern, erase: GB.erase, sets: gbSets(), set: GB.set || 0})); }
 // Scatter presets (a tester, 3 Dec 2026: "save a group of 3 records as Preset 1 and another of 5 as Preset 2" to switch
 // between while scattering): GB.sets holds each preset's list, GB.scatter is the one in use (kept in its slot)
 function gbSets(){
@@ -115,6 +115,8 @@ function gbDraw(){
       (inside ? '' : `<label class="gb-row" title="On: what you scatter stands on whatever is highest there: the ground, or rocks, cliffs, ground and cave meshes (steep faces skipped). Off: the landscape only"><span>On meshes</span><input type="checkbox" data-gb="meshes" ${GB.meshes !== false ? 'checked' : ''}></label>`) +
       `<label class="gb-row" title="On: only at the height where you click: click the ground and a balcony or roof above stays empty; click the balcony and only the balcony fills. Steps up to ${GB_LEVEL_UP} and down to ${GB_LEVEL_DOWN} count as the same level"><span>Same level</span><input type="checkbox" data-gb="level" ${GB.level ? 'checked' : ''}></label>` +
       `<label class="gb-row" title="On: nothing you scatter lands on another of what's in the list, placed before or in this stroke: the brush fills the gaps instead"><span>Not on each other</span><input type="checkbox" data-gb="apart" ${GB.apart ? 'checked' : ''}></label>` +
+      `<label class="gb-row" title="On: steep faces are scattered on too (a roof's slope, a cliff's side), up to near upright walls. Off: nothing steeper than 55°"><span>Steep faces too</span><input type="checkbox" data-gb="steep" ${GB.steep ? 'checked' : ''}></label>` +
+      `<label class="gb-row" title="On: what you scatter, every stroke, joins one group in the Groups tab, to select, hide or take out together. Switching it off and on starts a new group"><span>Group what's scattered</span><input type="checkbox" data-gb="group" ${GB.group ? 'checked' : ''}></label>` +
       `<div class="gb-row"><span>Preset</span><div class="gb-areas gb-sets">${gbSets().map((l, n) =>
         `<button class="${n === GB.set ? 'on' : ''}" data-set="${n}" title="Preset ${n + 1}: ${esc(l.map(e => e.edid).join(', ') || 'empty')} · right-click: remove it">${n + 1}</button>`).join('')}` +
         `<button data-set="new" title="A new preset with a list of its own">${icon('plus')}</button></div></div>` +
@@ -158,6 +160,8 @@ function gbDraw(){
   on('rdens', e => { GB.rdens = +e.target.value; e.target.nextElementSibling.textContent = GB.rdens; gbSave(); });
   on('meshes', e => { GB.meshes = e.target.checked; gbSave(); });
   on('apart', e => { GB.apart = e.target.checked; gbSave(); });
+  on('steep', e => { GB.steep = e.target.checked; gbSave(); });
+  on('group', e => { GB.group = e.target.checked; GB.groupAt = null; gbSave(); });
   on('level', e => { GB.level = e.target.checked; gbSave(); });
   on('pattern', e => { GB.pattern = e.target.value; gbSave(); });
   for (const b of box.querySelectorAll('[data-se]')) b.onclick = () => { GB.erase = b.dataset.se === '1'; gbSave(); gbDraw(); };
@@ -247,6 +251,8 @@ function gbHit(e){
 // With On meshes (Scatter only, on by default), what's scattered stands on whatever is highest at its spot: the
 // landscape, or a solid placed thing (rocks, cliffs, ground and cave meshes); steep faces are skipped.
 const GB_STEEP = 0.57;                    // (cos 55°: a face steeper than this isn't stood on)
+const GB_STEEP_TOO = 0.12;               // (Steep faces too: up to about 83°, roofs and cliff sides; not upright walls)
+const gbSteep = () => GB.steep ? GB_STEEP_TOO : GB_STEEP;
 function gbOnMeshes(){ return GB.tool === 'scatter' && (gbInside() || (!GB.like && GB.meshes !== false)); }
 // (inside: the room's own pieces only (architecture, dungeon and landscape meshes), not a static shelf or table)
 const GB_ARCH = /^(meshes[\\/])?(dlc0\d[\\/])?(architecture|dungeons|landscape)[\\/]/i;
@@ -276,7 +282,7 @@ function gbTopZ(x, y, near){
   for (const h of hits){
     if (!h.face || !gbSolid(h.object)) continue;
     const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
-    if (Math.abs(n.z) < GB_STEEP) continue;
+    if (Math.abs(n.z) < gbSteep()) continue;
     return h.point.z;
   }
   return null;
@@ -294,7 +300,7 @@ function gbLevelZ(x, y, at){
   for (const h of hits){
     if (!h.face || !gbSolid(h.object)) continue;
     const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
-    if (Math.abs(n.z) < GB_STEEP) continue;
+    if (Math.abs(n.z) < gbSteep()) continue;
     return h.point.z;
   }
   return null;
@@ -670,7 +676,8 @@ async function gbCommit(){
     if (!s.items.length) return;
     const r = await send('/api/place', {label: 'Scatter ' + s.items.length, cell: S.openCell, items: s.items});
     await refresh();
-    toast('Scattered ' + r.keys.length);
+    if (GB.group && r.keys && r.keys.length) gbGroupAdd(r.keys);
+    toast('Scattered ' + r.keys.length + (GB.group ? ' (in the group ' + (GB.groupName || '') + ')' : ''));
     return;
   }
   const cells = [...s.cells.keys()];
@@ -733,11 +740,18 @@ function gbRing(e){
 
 // ---------- the toolbar ----------
 (() => {
-  $('t-map').insertAdjacentHTML('beforebegin', `<button class="tb" id="t-ground" title="Ground: shape, paint and dress the land outside; inside, scatter on the floors">${icon('terrain')}</button>`);
+  $('t-map').insertAdjacentHTML('beforebegin', `<button class="tb" id="t-ground" title="Ground (F6): shape, paint and dress the land outside; inside, scatter on the floors">${icon('terrain')}</button>`);
   $('t-ground').onclick = groundToggle;
   const world = MENUS.find(m => m[0] === 'World')[1];
   const at = world.findIndex(x => x.label === 'Cell borders');
-  world.splice(at + 1, 0, {label: 'Ground brush', checked: () => GB.on, run: groundToggle});
+  world.splice(at + 1, 0, {label: 'Ground brush', key: 'F6', checked: () => GB.on, run: groundToggle});
+  // (a key of its own: a tester, 8 Dec 2026)
+  addEventListener('keydown', e => {
+    if (e.key !== 'F6' || e.ctrlKey || e.altKey || e.shiftKey || typing(e) || document.querySelector('.dlg-back')) return;
+    e.preventDefault(); groundToggle();
+  });
+  const ks = typeof KEY_SHEET !== 'undefined' && KEY_SHEET.find(g => g[0] === 'Editing');
+  if (ks) ks[1].push(['F6', 'Ground: shape, paint and scatter (inside: scatter on the floors)']);
 })();
 
 // ---------- ground the game hides ----------
@@ -1012,4 +1026,20 @@ function gbGroupsTogether(moves){
       else { const m = {key: k, p, dz}; moves.push(m); byKey.set(k, m); }
     }
   }
+}
+
+// (Group what's scattered: every stroke's things join one group of handling.js's, named for when it began, until the
+// option is switched off and on again; a tester, 8 Dec 2026: "so we could see the scatter objects we placed")
+function gbGroupAdd(keys){
+  const all = groupsAll();
+  let g = GB.groupAt != null && all.find(x => x.made === GB.groupAt);
+  if (!g){
+    GB.groupAt = Date.now();
+    GB.groupName = 'Scattered ' + new Date(GB.groupAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+    g = {keys: [], name: GB.groupName, made: GB.groupAt};
+    all.push(g);
+  }
+  for (const k of keys) if (!g.keys.includes(k)) g.keys.push(k);
+  localStorage.setItem(groupsKey(), JSON.stringify(all));
+  if (typeof grDraw === 'function') grDraw();
 }

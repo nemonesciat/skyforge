@@ -1,6 +1,6 @@
 # Shaping the land
 
-Open an outside cell, then the **Ground** card (toolbar, or **World › Ground brush**).
+Open an outside cell, then the **Ground** card (**F6**, the toolbar, or **World › Ground brush**).
 
 - **Raise / Lower** (Ctrl: the other way), **Smooth**, **Flatten** (to where the stroke began).
 - **Ramp**: click where it starts, click where it ends: an even slope between, as wide as the brush. (Agents:
@@ -9,7 +9,11 @@ Open an outside cell, then the **Ground** card (toolbar, or **World › Ground b
   ground.
 - **Scatter** places records along the stroke. **What grows here** fills the list with the trees, plants and rocks
   round you, as often as they grow there. Or set **Like** to a region (see below; **This region** is the one the
-  ground is in) to scatter as the game does there: see **Scatter like a region**.
+  ground is in) to scatter as the game does there: see **Scatter like a region**. Its options: **Pattern** (how the
+  darts fall), **How thick**, **On meshes** (stand on rocks and cliffs, not only the landscape), **Same level** (see
+  below), **Not on each other**, **Steep faces too** (roofs' slopes and cliff sides, up to near upright; off, nothing
+  steeper than 55°), and **Group what's scattered**: every stroke's things join one group in the Groups tab, to select,
+  hide or take out together; switching it off and on starts a new group.
 - **Grass records** (GRAS, such as FieldGrass02) aren't placed things in Skyrim: the game grows grass from the
   ground's texture. Skyforge scatters them if you ask, but they may not show in the game: **Paint** a grassy texture,
   or scatter plants (trees, flora, statics) instead.

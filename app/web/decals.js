@@ -65,7 +65,9 @@ function decShown(){
   return DEC.list.filter(d => !q || d.edid.toLowerCase().includes(q) || d.tex.toLowerCase().includes(q));
 }
 function decDraw(){
-  decBox.innerHTML = `<input class="dec-q" placeholder="Filter: blood, burn, glow, symbol…" value="${esc(DEC.q)}">` +
+  // (the list keeps where it was scrolled: ticking a decal far down had jumped back to the top; a tester, 8 Dec 2026)
+  const was = decBox.querySelector('.dec-list'), keep = was ? was.scrollTop : 0;
+  decBox.innerHTML =`<input class="dec-q" placeholder="Filter: blood, burn, glow, symbol…" value="${esc(DEC.q)}">` +
     '<div class="dec-list"></div><div class="dec-set">' +
     `<label title="As the decal's own size (100%) or bigger or smaller: the reference's scale">Size %</label><input type="number" class="dec-size" min="10" max="500" step="10" value="${DEC.size}">` +
     `<label title="How far apart decals go down while you drag">Spacing</label><input type="number" class="dec-spacing" min="10" max="2000" step="10" value="${DEC.spacing}">` +
@@ -77,6 +79,7 @@ function decDraw(){
   list.innerHTML = rows.length ? rows.map(d => `<div class="dec-row${DEC.picked.has(d.key) ? ' on' : ''}" data-k="${esc(d.key)}" title="${esc(d.tex)} · ${d.w} x ${d.h}${d.uses ? ' · placed ' + d.uses + ' times in the game' : ''}">` +
     `<input type="checkbox"${DEC.picked.has(d.key) ? ' checked' : ''}><span>${esc(d.edid || d.key)}</span><em>${Math.round(d.w)}×${Math.round(d.h)}</em></div>`).join('')
     : '<div class="pal-empty">No decals match.</div>';
+  list.scrollTop = keep;
   list.onclick = e => {
     const row = e.target.closest('.dec-row'); if (!row) return;
     const k = row.dataset.k;

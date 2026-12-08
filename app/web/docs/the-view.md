@@ -31,6 +31,7 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
   sun's, outdoors), **FPS** (beside the draw calls: frames the view drew in the last second, on this PC).
 - Every model is drawn with its normal map (the `_n.dds` beside its texture), so carving, cracks and stone edges take
   the light as in the game rather than looking painted on.
+- **Grid**: show or hide the floor grid.
 - **Placed things**, **Land**, **Water**, **Trees**, **Grass** (grown from the ground's textures as the game does),
   **Fog** each on or off; **Current cell only** draws only the cell under the camera outside.
 - **Ghost** (Ctrl+Shift+H) makes the selection see-through and lets clicks pass through it; **Show hidden things**

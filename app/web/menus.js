@@ -18,7 +18,7 @@ const MENU_PLAN = [
     'Select all', 'Select none', 'Select enable children', 'Select enable parent', null, 'Keys…', 'Coding agents…', 'Agent activity']],
   ['View', ['Object Window', 'Second Object Window', 'Cell View', 'Changes', 'Panels', 'Shelf', 'Minimap', null,
     {g: 'Show', items: ['Markers', 'Room bounds', 'The game\'s lights', 'Deleted references', 'Effects (smoke, fire, sparks)', 'Navmesh',
-      'Draw calls', 'FPS', null, 'Collision geometry', 'Light radius', 'Selection tint', 'Wireframe', 'Shadows', null, 'Placed things', 'Land', 'Water', 'Trees', 'Grass', 'Fog', null,
+      'Draw calls', 'FPS', null, 'Collision geometry', 'Light radius', 'Selection tint', 'Wireframe', 'Shadows', null, 'Grid', 'Placed things', 'Land', 'Water', 'Trees', 'Grass', 'Fog', null,
       'Current cell only', 'Ghost', 'Show hidden things', 'Show only the selection', 'Show by kind…']},
     {g: 'Camera', items: ['Top view', 'Front view', 'Left view', 'Isometric view', 'Cycle camera view', 'Orthographic', 'Drop the camera', "Load the selection's cell", null, 'Free camera', 'Free camera through walls', null, 'Mouse']},
     {g: 'Sky and light', items: ['Sky', 'Sky and time…', 'Bright light']}, 'Snapping', null,

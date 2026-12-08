@@ -379,6 +379,24 @@ function ray(e){
   return r;
 }
 
+// The floor grid (View › Show › Grid; a tester, 8 Dec 2026: "the grid disappeared ... did I press any hotkey that
+// disables grids?": it was only ever drawn in a nearly empty place, with no way to bring it back). 'auto' (the start):
+// in a place with fewer than 8 things; 'on': always, on the place's lowest floor; 'off': never. Remembered.
+W.gridMode = localStorage.getItem('skyforge-grid') || 'auto';
+function gridDraw(){
+  if (W.grid){ W.scene.remove(W.grid); W.grid = null; }
+  const on = W.gridMode === 'on' || (W.gridMode === 'auto' && W.fewThings);
+  if (!on || !W.scene) return;
+  W.grid = new T.GridHelper(4096, 32, 0x8a6a35, 0x463c2e); W.grid.rotation.x = Math.PI / 2; W.grid.position.z = W.floorZ || 0;
+  W.scene.add(W.grid);
+}
+function gridToggle(){
+  W.gridMode = W.grid ? 'off' : 'on';
+  localStorage.setItem('skyforge-grid', W.gridMode);
+  gridDraw();
+  if (typeof toast === 'function') toast(W.grid ? 'Grid shown' : 'Grid hidden', 'ok', 1500);
+}
+
 function visibleGroups(except){
   const skip = new Set([].concat(except || []));
   return W.group ? W.group.children.filter(g => g.visible && !skip.has(g)) : [];
@@ -781,12 +799,8 @@ async function openCell(c, onProgress, at){
   W.drawing = {n: 0, of: 0};
   const zs =c.things.filter(t => !t.marker).map(t => t.p[2]);
   W.floorZ = zs.length ? Math.min(...zs) : 0;
-  if (W.grid) W.scene.remove(W.grid);
-  // (a grid on the floor where there's little to stand on: a new, empty place)
-  if (c.things.filter(t => !t.marker).length < 8){
-    W.grid = new T.GridHelper(4096, 32, 0x8a6a35, 0x463c2e); W.grid.rotation.x = Math.PI / 2; W.grid.position.z = W.floorZ;
-    W.scene.add(W.grid);
-  } else W.grid = null;
+  W.fewThings = c.things.filter(t => !t.marker).length < 8;
+  gridDraw();
   standAt(at || arrival(c));
   let done = 0;
   await Promise.all(c.things.map(t => addThing(t, token).then(() => { done++; if (onProgress && token === W.token) onProgress(done, c.things.length); })));

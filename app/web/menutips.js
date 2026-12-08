@@ -85,6 +85,7 @@ const MENU_TIPS = {
   'Swap with the one before': 'As Swap with the next like it, the other way (key [ or Alt+wheel up).',
   'FPS': 'Frames the Render Window drew in the last second, in the status bar beside the draw calls. It measures Skyforge’s view on this PC, not the game.',
   'Select only markers': 'Clicks and box selection pick only markers (XMarkers, idle and furniture markers, trigger boxes, lights without a lamp), and markers are shown. Shift+P.',
+  'Grid': 'Show or hide the floor grid.',
   'Selection tint': 'Selected things glow green over their own look, as CKPE’s Tint Selected Objects, so they stand out in a crowded room as well as by their outline.',
   'Export text…': 'Writes one kind of text of your plugin (dialogue, names, descriptions, quest stages or objectives) as a table for a spreadsheet: change it there, or have it translated, then Import text puts it back. The Creation Kit’s Export.',
   'Import text…': 'Reads a table back (one Export text wrote, or the Creation Kit’s), shows what would change, then changes it all as one Undo. The Creation Kit’s Import, which CKPE brings out of hiding.',

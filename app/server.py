@@ -2408,7 +2408,10 @@ class Handler(BaseHTTPRequestHandler):
             if _closed_file(e):         # (read while Save had the file let go: the page asks again; one line, no stack)
                 print('GET %s: waited for the reload after Save' % u.path, flush=True)
                 return self.send({'error': 'Still loading the game: try again in a moment.'}, code=503)
-            traceback.print_exc()
+            if isinstance(e, ValueError) and not isinstance(e, (UnicodeError, KeyError)) and str(e):
+                print('%s %s: %s' % (self.command, u.path, e), flush=True)     # (a refusal in words: one line, no stack)
+            else:
+                traceback.print_exc()
             code, msg = _error_answer(e)
             return self.send({'error': msg}, code=code)
 
@@ -2822,7 +2825,10 @@ class Handler(BaseHTTPRequestHandler):
             if _closed_file(e):         # (read while Save had the file let go: the page asks again; one line, no stack)
                 print('POST %s: waited for the reload after Save' % u.path, flush=True)
                 return self.send({'error': 'Still loading the game: try again in a moment.'}, code=503)
-            traceback.print_exc()
+            if isinstance(e, ValueError) and not isinstance(e, (UnicodeError, KeyError)) and str(e):
+                print('%s %s: %s' % (self.command, u.path, e), flush=True)     # (a refusal in words: one line, no stack)
+            else:
+                traceback.print_exc()
             code, msg = _error_answer(e)
             return self.send({'error': msg}, code=code)
 

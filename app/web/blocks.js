@@ -94,7 +94,7 @@ function bkDrawList(){
     `<div class="bk-list" style="flex:1;overflow:auto;min-height:0">` + (L.length ? `<table><tr><th>Thing</th><th>Way</th><th>When</th><th>Where</th></tr>` +
       L.map((t, i) => `<tr class="row" data-i="${i}"><td title="${esc(t.key)}">${esc(t.label || t.key)}</td>` +
         `<td><span class="bk-layer ${esc(t.layer || '')}">${esc(lay[t.layer] || '—')}</span></td>` +
-        `<td>${esc((t.events || []).join(', '))}${t.reusable ? ' · <em>' + esc(t.reusable) + '</em>' : ''}</td><td>${esc(t.where || '')}</td></tr>`).join('') + '</table>'
+        `<td>${esc((Array.isArray(t.events) ? t.events : t.events ? [String(t.events)] : []).join(', '))}${t.reusable ? ' · <em>' + esc(t.reusable) + '</em>' : ''}</td><td>${esc(t.where || '')}</td></tr>`).join('') + '</table>'
       : `<div class="bk-empty">Nothing in this plugin has blocks yet. Right-click a placed thing › Blocks, or its Scripts card's Blocks button.</div>`) + '</div>';
   bkBox.querySelector('[data-a=refresh]').onclick = blocksList;
   bkBox.querySelector('[data-a=help]').onclick = () => { if (typeof guides === 'function') guides('blocks'); };

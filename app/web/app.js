@@ -1121,6 +1121,7 @@ async function save(){
     if (r.error){ fail('Not saved: ' + r.error); return; }
     S.lastSave = r;
     if (typeof groupsRemap === 'function') groupsRemap(was, r.active, r.things || {});
+    if (S.recordShown && r.things && r.things[S.recordShown]) S.recordShown = r.things[S.recordShown];   // (a thing placed before Save has its saved key now)
     forgetFaces(r.faces);
     toast('Saved ' + r.active + ': ' + r.changed + ' changed, ' + r.new + ' new' + (r.facegen ? ', ' + r.facegen + (r.facegen === 1 ? ' face' : ' faces') + ' made' : '') +
       (r.backup ? '. The previous copy is in backups' : '') +
@@ -1203,6 +1204,7 @@ async function saveAs(){
     if (r.error){ fail('Not saved: ' + r.error); return; }
     S.lastSave = r;
     if (typeof groupsRemap === 'function') groupsRemap(was, r.active, r.things || {});
+    if (S.recordShown && r.things && r.things[S.recordShown]) S.recordShown = r.things[S.recordShown];   // (a thing placed before Save has its saved key now)
     forgetFaces(r.faces);
     const n = (r.scripts_copied || []).length;
     toast('Saved as ' + r.active + (n ? ` (${n} script file${n === 1 ? '' : 's'} copied beside it)` : '') +

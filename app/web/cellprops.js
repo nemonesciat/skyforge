@@ -214,7 +214,7 @@ function cpCellLook(L){
 async function cpLook(){
   if (!W.hemi || !W.sun) return;
   let L = null;
-  if (S.openCell && !W.outdoors){
+  if (S.openCell && !W.outdoors && !(typeof OUT !== 'undefined' && OUT.world)){   // (only interiors have these)
     const d = CP.d && CP.key === S.openCell ? CP.d : await get('/api/cell/props?id=' + encodeURIComponent(S.openCell)).catch(() => null);
     if (d && d.interior) L = d.look || (d.props && d.props.light) || null;
   }

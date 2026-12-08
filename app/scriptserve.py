@@ -18,6 +18,30 @@ S = None            # (server.py)
 def bind(server):
     global S
     S = server
+    scripts.ARCHIVED = archived_sources
+
+
+_ARCH = {}
+
+
+def archived_sources():
+    """{script name lower: (archive, path)} for every script source (.psc) packed in the load order's archives, the
+    last archive in load order winning; made once a load. Mods often pack their sources beside their compiled scripts
+    (Source\\Scripts or Scripts\\Source inside the BSA)."""
+    g = getattr(S, 'GD', None) if S else None
+    if g is None:
+        return {}
+    k = id(g)
+    if k in _ARCH:
+        return _ARCH[k]
+    out = {}
+    for a in g.archives():
+        for rel in a.files:
+            if rel.endswith('.psc') and (rel.startswith('source\\scripts\\') or rel.startswith('scripts\\source\\')):
+                out[rel.rsplit('\\', 1)[-1][:-4]] = (a, rel)
+    _ARCH.clear()
+    _ARCH[k] = out
+    return out
 
 
 # ---------- scripts attached to records and references (vmad.py) ----------
@@ -56,8 +80,13 @@ def vmad_get(key):
         else:
             ch = S.ED.records.get('%' + key, {})
             got = ch['VMAD'] if 'VMAD' in ch else S._vmad_of(S._global_fields(fid), rec.tag)
-            if rec.tag not in S.SCRIPTABLE or not schema.editable(rec.tag):
+            if rec.tag == 'INFO':
+                out.update(editable=False, blocks=False, why='A response\'s script is its fragments: change them in the '
+                           'Papyrus card above (When the line starts / When the line ends).')
+            elif rec.tag not in S.SCRIPTABLE or not schema.editable(rec.tag):
                 out.update(editable=False, why='%s records\' scripts can\'t be changed here yet.' % rec.tag)
+            if rec.tag not in S.SCRIPTABLE:
+                out['blocks'] = False       # (Blocks can't go on it: no button for it on the card)
     if got is None:
         got = {'version': 5, 'objfmt': 2, 'scripts': []}
         out.update(editable=False, why='Its scripts carry quest or dialogue fragments: they can\'t be changed here yet.')
@@ -190,6 +219,25 @@ def _quest_shape(key):
     return shape, S.GD.edid(fid), fid & 0xFFFFFF
 
 
+def no_source_why(name):
+    """Why a fragment script's code can't be shown: no source (.psc) for it anywhere Skyforge looks. Says where its
+    compiled script (.pex) is when it has one: mods often ship only that, packed in their archive (a tester's Rigmor
+    dialogue, 8 Dec 2026, was told to unpack the game's sources, which hold no mod's scripts)."""
+    where = None
+    try:
+        where = S.GD.find_file('scripts/%s.pex' % name)
+    except Exception:
+        pass
+    sep = chr(92)
+    if where:
+        place = 'in ' + where if where not in ('loose', 'your mod') else 'loose in Data' + sep + 'Scripts'
+        return ("%s has no source here, only its compiled script (%s). Mods often ship scripts that way: without the "
+                "source (%s.psc in Data%sSource%sScripts) Skyforge can't show or change its code. Ask the mod's author "
+                "for it, or make one from the .pex with a Papyrus decompiler." % (name, place, name, sep, sep))
+    return ("%s has no source here and no compiled script either: what was written in it can't be shown. Writing "
+            "code here makes a new %s." % (name, name))
+
+
 def quest_fragments(key):
     """A quest's stage fragments: its fragment script's name, and per fragment its stage, log entry, function and
     code (read from the script's source; '' when there's no source here)."""
@@ -201,7 +249,7 @@ def quest_fragments(key):
         have = True
     except scripts.ScriptError:
         parsed, have = {'fragments': {}}, False
-    return {'script': name, 'source': have, 'fragments': [
+    return {'script': name, 'source': have, 'why': '' if have else no_source_why(name), 'fragments': [
         {'stage': f['stage'], 'log': f['log'], 'function': f['function'],
          'code': (parsed['fragments'].get(f['function']) or {}).get('code', '')} for f in q.get('fragments', [])]}
 
@@ -246,7 +294,7 @@ def info_fragments(key):
         missing = False
     except scripts.ScriptError:
         parsed, missing = {'fragments': {}}, bool(i.get('begin') or i.get('end'))
-    out = {'script': name, 'missing': missing}
+    out = {'script': name, 'missing': missing, 'why': no_source_why(name) if missing else ''}
     for w in ('begin', 'end'):
         f = i.get(w)
         out[w] = {'function': f['function'], 'code': (parsed['fragments'].get(f['function']) or {}).get('code', '')} if f else None
@@ -413,7 +461,7 @@ def perk_fragments(key):
             f = by.get(r.get('fragment')) if 'fragment' in r else None
             out.append({'n': n, 'fragment': r.get('fragment'), 'function': f['function'] if f else None,
                         'code': (parsed['fragments'].get(f['function']) or {}).get('code', '') if f else ''})
-    return {'script': name, 'missing': missing, 'effects': out}
+    return {'script': name, 'missing': missing, 'why': no_source_why(name) if missing else '', 'effects': out}
 
 
 def perk_fragment_set(body, folder=None, extra_imports=(), out_dir=None):
@@ -544,6 +592,7 @@ def package_fragments(key, folder=None):
     i = shape.get('info') or {}
     parsed, missing = S._frag_read(read_from, folder)
     out = {'script': name, 'missing': missing and bool(S._frag_entries('PACK', i))}
+    out['why'] = no_source_why(name) if out['missing'] else ''
     for w in ('begin', 'end', 'change'):
         f = i.get(w)
         out[w] = {'function': f['function'], 'code': (parsed['fragments'].get(f['function']) or {}).get('code', '')} if f else None
@@ -559,9 +608,11 @@ def scene_fragments(key, folder=None):
     parsed, missing = S._frag_read(read_from, folder)
     code = lambda f: {'function': f['function'], 'code': (parsed['fragments'].get(f['function']) or {}).get('code', '')}
     phases = next((p['value']['phases'] for p in S.record_plain(key) if p['kind'] == 'scene'), [])
-    out = {'script': name, 'missing': missing and bool(S._frag_entries('SCEN', sc)),
+    out = {'script': name, 'missing': missing and bool(S._frag_entries('SCEN', sc)), 'why': '',
            'begin': code(sc['begin']) if sc.get('begin') else None, 'end': code(sc['end']) if sc.get('end') else None,
            'phases': [{'name': ph.get('name', ''), 'start': None, 'end': None} for ph in phases], 'other': 0}
+    if out['missing']:
+        out['why'] = no_source_why(name)
     for ph in sc.get('phases', []):
         w = {1: 'start', 2: 'end'}.get(ph['flags'])
         if w and ph['phase'] < len(out['phases']):

@@ -36,8 +36,13 @@ def _host(key):
     t = S._rec_type(key)
     if t is None:
         return None, None, 'Nothing by that key.'
+    if t == 'INFO':
+        return None, None, ('A dialogue response\'s script runs as its line starts or ends: write it in the Record '
+                            'panel\'s Papyrus card (When the line starts / When the line ends). Blocks go on placed '
+                            'things, on records such as doors, activators, containers and people, and on quest aliases.')
     if t not in S.SCRIPTABLE:
-        return None, None, '%s records don\'t take scripts.' % t
+        return None, None, ('%s records don\'t take scripts. Blocks go on placed things, on records such as doors, '
+                            'activators, containers and people, and on quest aliases.' % t)
     return ('actor' if t in ACTOR_BASES else 'effect' if t == 'MGEF' else 'ref'), 'record', ''
 
 

@@ -160,7 +160,7 @@ async function packFragCard(key, into){
     after ? body.insertBefore(card, after) : body.appendChild(card);
   }
   card.innerHTML = `<h5>${icon('file')}Fragments <em class="mono">${esc(fr.script)}</em></h5><div class="cb">` +
-    (fr.missing ? `<div class="sc-note">${icon('info')} ${esc(fr.script)}'s source isn't here: unpack the game's sources (Scripts panel) to change it.</div>` : '') +
+    (fr.missing ? `<div class="sc-note">${icon('info')} ${esc(fr.why || fr.script + "'s source isn't here.")}</div>` : '') +
     PK_FRAGS.map(([w]) => `<div class="ifr" data-w="${w}"></div>`).join('') + `</div>`;
   for (const [w, title, when] of PK_FRAGS) fragBox(card.querySelector(`.ifr[data-w="${w}"]`), {
     id: key + ':' + w, title, tip: 'Papyrus run ' + when, frag: fr[w], script: fr.script, what: 'package', when,

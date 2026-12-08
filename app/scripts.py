@@ -39,6 +39,51 @@ class ScriptError(ValueError):
 # 'make': a callable that makes root (a new mod folder, with its meta.ini) before anything is written, or None}.
 PLACE = None
 
+# Script sources packed in the load order's archives (a mod's .psc in its BSA, under Source\Scripts or Scripts\Source):
+# the server sets ARCHIVED to a callable giving {name lower: (archive, path in it)}, the last archive in load order
+# winning. Read after the loose folders and before the game's zip; extracted once into the cache for compiling (a
+# tester, 8 Dec 2026: Rigmor's dialogue sources sit in its BSA and Skyforge said there were none).
+ARCHIVED = None
+
+
+def _archived():
+    try:
+        return ARCHIVED() if ARCHIVED else {}
+    except Exception:
+        return {}
+
+
+def archived_folder():
+    """A folder holding every archived script source, written once for this set of archives (by their names, sizes
+    and times), for the compiler's imports; None when no archive holds one."""
+    arch = _archived()
+    if not arch:
+        return None
+    import hashlib
+    sig = hashlib.sha1()
+    for k in sorted(arch):
+        a, rel = arch[k]
+        try:
+            st = os.stat(a.path)
+            sig.update(('%s|%s|%d|%d;' % (k, rel, st.st_size, int(st.st_mtime))).encode('utf-8'))
+        except OSError:
+            sig.update(k.encode('utf-8'))
+    d = os.path.join(home.HOME, 'cache', 'archived-sources', sig.hexdigest()[:16])
+    if not os.path.isdir(d):
+        tmp = d + '.%d.tmp' % os.getpid()
+        os.makedirs(tmp, exist_ok=True)
+        for k, (a, rel) in arch.items():
+            try:
+                with open(os.path.join(tmp, os.path.basename(rel)), 'wb') as f:
+                    f.write(a.read(rel))
+            except Exception:
+                continue
+        try:
+            os.rename(tmp, d)
+        except OSError:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return d if os.path.isdir(d) else None
+
 
 def where(data_dir=None, place=None):
     if place is None and data_dir is None and PLACE:
@@ -156,6 +201,8 @@ def listing(q='', data_dir=None, limit=4000, place=None):
         add(folder, kind, layer)
     for k, n in zipped.items():
         out.setdefault(k, {'name': os.path.basename(n)[:-4], 'from': 'game', 'zipped': True})
+    for k, (a, rel) in _archived().items():
+        out.setdefault(k, {'name': os.path.basename(rel)[:-4], 'from': 'archive', 'mod': os.path.basename(a.path)})
     pex = set()
     for _name, folder in w['layers']:
         d = os.path.join(folder, 'Scripts')
@@ -186,6 +233,16 @@ def read(name, data_dir=None, place=None):
     if p:
         return {'name': name, 'text': open(p, encoding='cp1252', errors='replace').read(), 'path': p,
                 'from': {'skse': 'skse', 'mod': 'mod'}.get(kind, 'source')}
+    got = _archived().get(name.lower())
+    if got:
+        a, rel = got
+        try:
+            text = a.read(rel).decode('cp1252', 'replace')
+        except Exception:
+            text = None
+        if text is not None:
+            return {'name': os.path.basename(rel)[:-4], 'text': text, 'path': '', 'from': 'archive',
+                    'archive': os.path.basename(a.path)}
     zipped = _zip_names(w)
     n = zipped.get(name.lower())
     if n:
@@ -320,6 +377,9 @@ def ready(data_dir=None, extra_imports=(), place=None):
     if not hostos.can_run_windows(w['data']):
         raise ScriptError('The Papyrus compiler is a Windows program and there\'s no Proton or Wine here to run it.')
     imp = list(extra_imports) + imports(w)
+    packed = archived_folder()      # (last: a loose copy of a script wins over one in an archive, as in the game)
+    if packed:
+        imp.append(packed)
     if not any(os.path.isfile(os.path.join(d, 'TESV_Papyrus_Flags.flg')) for d in imp):
         raise ScriptError('The game\'s script sources aren\'t unpacked yet: they are needed to compile (Scripts panel, '
                           'Unpack the game\'s sources).')

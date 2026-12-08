@@ -297,7 +297,7 @@ async function fragEditor(box, r, st, li, redraw){
   const code = r[k] !== undefined ? r[k] : mine ? mine.code : '';
   box.innerHTML = `<div class="qf-h"><span class="mono" title="The quest's fragment script: ${esc(fr.script)}${mine ? ' · ' + esc(mine.function) : ''}">${esc(fr.script)}${mine ? ' · ' + esc(mine.function) : ''}</span>` +
     `<button data-act="fcompile" title="Save the script and compile it (F7)">${icon('play')} Compile</button></div>` +
-    (fr.fragments.length && !fr.source ? `<div class="sc-note">${icon('info')} ${esc(fr.script)}'s source isn't here: unpack the game's sources (Scripts panel) to change its fragments.</div>` : '') +
+    (fr.fragments.length && !fr.source ? `<div class="sc-note">${icon('info')} ${esc(fr.why || fr.script + "'s source isn't here.")}</div>` : '') +
     `<textarea class="qf-ta" spellcheck="false" wrap="off" rows="${Math.min(14, Math.max(3, code.split('\n').length + 1))}" placeholder="; Papyrus run when stage ${st.index} is set, e.g.&#10;SetObjectiveDisplayed(10)">${esc(code)}</textarea><div class="sc-errs"></div>`;
   const ta = box.querySelector('.qf-ta'), errs = box.querySelector('.sc-errs');
   ta.oninput = () => { r[k] = ta.value; };

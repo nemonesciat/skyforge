@@ -288,7 +288,7 @@ async function infoFragCard(key){
     after ? body.insertBefore(card, after) : body.appendChild(card);
   }
   card.innerHTML = `<h5>${icon('file')}Papyrus <em class="mono">${esc(fr.script)}</em></h5><div class="cb">` +
-    (fr.missing ? `<div class="sc-note">${icon('info')} ${esc(fr.script)}'s source isn't here: unpack the game's sources (Scripts panel) to change it.</div>` : '') +
+    (fr.missing ? `<div class="sc-note">${icon('info')} ${esc(fr.why || fr.script + "'s source isn't here.")}</div>` : '') +
     ['begin', 'end'].map(w => `<div class="ifr" data-w="${w}"><div class="qf-h"><span>${w === 'begin' ? 'When the line starts' : 'When the line ends'}` +
       `${fr[w] ? ' · ' + esc(fr[w].function) : ''}</span><button data-act="compile">${icon('play')} Compile</button></div>` +
       `<textarea class="qf-ta" spellcheck="false" wrap="off" rows="${Math.min(10, Math.max(2, ((fr[w] && fr[w].code) || '').split('\n').length + 1))}" ` +

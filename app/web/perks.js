@@ -116,7 +116,7 @@ async function perkFragEditor(box, r, j, redraw){
   const title = fr.script + (mine.function ? ' · ' + mine.function : '');
   box.innerHTML = `<div class="qf-h"><span class="mono" title="The perk's fragment script: ${esc(title)}">${esc(title)}</span>` +
     `<button data-act="fcompile" title="Save the script and compile it (F7)">${icon('play')} Compile</button></div>` +
-    (fr.missing ? `<div class="sc-note">${icon('info')} ${esc(fr.script)}'s source isn't here: unpack the game's sources (Scripts panel) to change its fragments.</div>` : '') +
+    (fr.missing ? `<div class="sc-note">${icon('info')} ${esc(fr.why || fr.script + "'s source isn't here.")}</div>` : '') +
     `<textarea class="qf-ta" spellcheck="false" wrap="off" rows="${Math.min(14, Math.max(3, code.split('\n').length + 1))}" placeholder="; Papyrus run when the choice is picked: akActor activated akTargetRef">${esc(code)}</textarea><div class="sc-errs"></div>`;
   const ta = box.querySelector('.qf-ta'), errs = box.querySelector('.sc-errs');
   ta.oninput = () => { r[k] = ta.value; };

@@ -343,3 +343,64 @@ def test_blocks_ready_to_share():
     names = zipfile.ZipFile(packed['zip']).namelist()
     assert 'Scripts/SkyforgeBlocksRef1.pex' in names and 'Scripts/SkyforgeBlocksAlias1.pex' in names, names
     assert packed['missing_scripts'] == [], packed['missing_scripts']
+
+
+def test_scripts_without_source_and_blocks_on_a_response():
+    """A tester (8 Dec 2026) opened a mod's dialogue response: its fragment script was only compiled, packed in the
+    mod's archive, and Skyforge told him to unpack the game's sources; Blocks opened on it showed a lone grey line he
+    read as a blank window. Now: a script with no source says where its compiled script is and what can be done, and
+    Blocks on a response says where a response's script is written (the Papyrus card), and the Scripts card offers no
+    Blocks button there."""
+    import scriptserve
+    import blockserve
+    server, g, _out = _server()
+    # (a game response script that's only compiled: TIF__ scripts are in the game's script archive)
+    pex = next(n for a in g.archives() for n in a.files if n.startswith('scripts' + chr(92) + 'tif__') and n.endswith('.pex'))
+    name = pex.split(chr(92))[-1][:-4]
+    msg = scriptserve.no_source_why(name + 'NotAScript')
+    assert 'no compiled script either' in msg, msg
+    msg = scriptserve.no_source_why(name)
+    assert 'only its compiled script' in msg and '.bsa' in msg and 'unpack' not in msg, msg
+    # (Blocks on a response: refused with the way to its script; the Scripts card shows no Blocks button for it)
+    info = next(f for f in g.forms if g.forms[f][1].tag == 'INFO')
+    host, _how, why = blockserve._host(g.key(info))
+    assert host is None and 'Papyrus card' in why, why
+    v = server.vmad_get(g.key(info))
+    assert v['blocks'] is False and 'Papyrus card' in v['why'], v
+
+
+def test_script_sources_read_from_archives():
+    """A tester (8 Dec 2026): Rigmor packs its script sources in its BSA (Source\\Scripts inside it) and Skyforge said
+    the scripts had no source. Sources are now read from the load order's archives after the loose folders: shown,
+    listed in the Scripts panel, and handed to the compiler as an import folder (written once into the cache)."""
+    import bsa
+    import bsawrite
+    import home
+    import scripts
+    import scriptserve
+    server, g, out = _server()
+    sep = chr(92)
+    arc = os.path.join(out, 'Packed.bsa')
+    text = 'Scriptname SkyforgeArchTest01 extends Quest' + chr(10) + 'Int Property Count Auto' + chr(10)
+    bsawrite.write(arc, {'source' + sep + 'scripts' + sep + 'SkyforgeArchTest01.psc': text.encode('cp1252'),
+                         'scripts' + sep + 'source' + sep + 'SkyforgeArchTest02.psc': b'Scriptname SkyforgeArchTest02'})
+    a = bsa.Archive(arc)
+    keep_arch, keep_home = g.archives, home.HOME
+    try:
+        g.archives = lambda: list(keep_arch()) + [a]
+        scriptserve._ARCH.clear()
+        home.HOME = out
+        got = scripts.read('SkyforgeArchTest01')
+        assert got['from'] == 'archive' and got['archive'] == 'Packed.bsa' and 'Int Property Count' in got['text'], got
+        assert scripts.read('SkyforgeArchTest02')['from'] == 'archive'
+        assert [p['name'] for p in scripts.properties('SkyforgeArchTest01')] == ['Count']
+        rows = {r['name'].lower(): r for r in scripts.listing('skyforgearchtest')['scripts']}
+        assert rows['skyforgearchtest01']['from'] == 'archive' and rows['skyforgearchtest01']['mod'] == 'Packed.bsa', rows
+        d = scripts.archived_folder()
+        assert d and os.path.isfile(os.path.join(d, 'skyforgearchtest01.psc'))
+        assert scripts.archived_folder() == d          # (written once for the same archives)
+    finally:
+        g.archives = keep_arch
+        home.HOME = keep_home
+        scriptserve._ARCH.clear()
+        a.close()

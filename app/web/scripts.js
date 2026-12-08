@@ -7,7 +7,7 @@
 const SC = {view: 'list', q: '', name: null, text: '', saved: '', from: '', errors: [], busy: false, dest: 'Data'};
 const SC_BASES = ['ObjectReference', 'Actor', 'Quest', 'ReferenceAlias', 'ActiveMagicEffect', 'Form', 'Activator',
   'ObjectReference', 'MiscObject', 'Weapon', 'Armor', 'Book', 'Furniture', 'Door', 'Container', 'Faction', 'Spell', 'Scene', 'TopicInfo'];
-const SC_FROM = {own: 'yours', skse: 'SKSE', game: 'game', mod: 'mod'};
+const SC_FROM = {own: 'yours', skse: 'SKSE', game: 'game', mod: 'mod', archive: 'archive'};
 
 const scBox = document.createElement('div');
 scBox.className = 'sc';
@@ -73,7 +73,7 @@ async function scNew(){
 async function scOpen(name){
   const r = await get('/api/script?name=' + encodeURIComponent(name));
   if (r.error) return fail(r.error);
-  SC.name = r.name; SC.from = r.from; SC.text = SC.saved = r.text.replace(/\r\n/g, '\n'); SC.errors = [];
+  SC.name = r.name; SC.from = r.from; SC.archive = r.archive || ''; SC.text = SC.saved = r.text.replace(/\r\n/g, '\n'); SC.errors = [];
   scEditor();
 }
 
@@ -85,6 +85,7 @@ function scEditor(){
   const where = SC.from === 'zip' ? 'The game\'s own, read from Scripts.zip: saving writes your copy to ' + to + '.' :
     SC.from === 'skse' ? 'SKSE\'s, from Scripts\\Source: saving writes a copy to ' + to + '.' :
     SC.from === 'mod' ? 'Another mod\'s: saving writes a copy to ' + to + '.' :
+    SC.from === 'archive' ? 'Packed in ' + (SC.archive || 'a mod\'s archive') + ': saving writes a loose copy to ' + to + ', which the game and the compiler use instead.' :
     SC.from === 'new' ? 'New: not saved yet.' : '';
   scBox.innerHTML = `<div class="sc-top"><button class="ib" data-act="back" title="Back to the list">${icon('undo')}</button>` +
     `<b class="sc-name" title="${esc(SC.name)}">${esc(SC.name)}</b><span class="sc-dirty"></span>` +
@@ -221,7 +222,7 @@ async function scriptsCard(key){
   // (Auto-fill, as the CK's: offered while an object property isn't set)
   const unset = v.scripts.some((s, si) => declared[si].some(d => d.type === 1 && !s.props.some(p => p.name.toLowerCase() === d.name.toLowerCase())));
   card.innerHTML = `<h5>${icon('file')}Scripts${v.scripts.length ? ' <em>' + v.scripts.length + '</em>' : ''}` +
-    (typeof blocksOpen === 'function' ? `<button class="sca-blocks" title="Blocks: make what it does from blocks, no programming">Blocks</button>` : '') +
+    (typeof blocksOpen === 'function' && got.blocks !== false ? `<button class="sca-blocks" title="Blocks: make what it does from blocks, no programming">Blocks</button>` : '') +
     (edit && unset ? `<button class="sca-fill" title="Auto-fill: each property not set gets the record whose editor ID is its name, as the Creation Kit's Auto-Fill All (one Undo)">Auto-fill</button>` : '') +
     `</h5><div class="cb">` +
     v.scripts.map((s, si) => {

@@ -267,7 +267,12 @@ function bkDraw(){
   const fills = BK.host && bkFillsLine(); if (fills) bkBox.appendChild(fills);
   if (!BK.host){
     bkDrawHead();
-    bkBox.appendChild(h('div', 'bk-empty', BK.why || 'Blocks can\'t go on this.'));
+    path.textContent = '';      // (no cards to click here: the hint about them would only mislead)
+    // (said plainly, as the window's one content: a tester read the small grey line as a blank window, 8 Dec 2026)
+    const why = h('div', 'bk-empty bk-cant');
+    why.innerHTML = `<b>Blocks can't go on this.</b><br>${esc(BK.why || '')}<br><a data-a="guide">How Blocks work</a>`;
+    why.querySelector('[data-a=guide]').onclick = () => { if (typeof guides === 'function') guides('blocks'); };
+    bkBox.appendChild(why);
     return;
   }
   const main = h('div', 'bk-main');

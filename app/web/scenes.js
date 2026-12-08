@@ -163,7 +163,7 @@ async function sceneFrags(el, r, draw){
     if (!fr || fr.error){ box.innerHTML = `<div class="empty-note">${esc((fr && fr.error) || '')}</div>`; continue; }
     const pi = +box.dataset.fp;
     if (fr.missing && !box.querySelector('.sc-note'))
-      box.insertAdjacentHTML('afterbegin', `<div class="sc-note">${icon('info')} ${esc(fr.script)}'s source isn't here: unpack the game's sources (Scripts panel) to change it.</div>`);
+      box.insertAdjacentHTML('afterbegin', `<div class="sc-note">${icon('info')} ${esc(fr.why || fr.script + "'s source isn't here.")}</div>`);
     for (const b of box.querySelectorAll('.ifr')){
       const w = b.dataset.w, ph = pi >= 0 ? fr.phases[pi] : null;
       if (pi >= 0 && !ph) continue;

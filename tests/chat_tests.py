@@ -158,7 +158,7 @@ def test_agent_chat_loop_with_a_stub_ollama():
 
         def first(body):
             sysm, user = body['messages'][0], body['messages'][-1]
-            assert sysm['role'] == 'system' and len(sysm['content']) < 2000
+            assert sysm['role'] == 'system' and len(sysm['content']) < 3000 and 'build_dungeon' in sysm['content']
             assert '[Skyforge:' in user['content'] and body['think'] is False
             names = [t['function']['name'] for t in body['tools']]
             # (the core set, the group the words asked for, more_tools; not all 62)
@@ -203,6 +203,36 @@ def test_agent_chat_loop_with_a_stub_ollama():
         ev = chatserve.state({'since': 0})['events']
         assert [e['state'] for e in ev if e['kind'] == 'tool'][-1] == 'failed'
         assert _Stub.seen[-1]['messages'][1]['content'].startswith('Make a new interior')
+
+        # (only looking: a search almost the same as an earlier one is answered from it; every NUDGE calls without a
+        # change the answer pushes for one; at GIVE_UP the request ends and says so)
+        seen_msgs = []
+
+        def search(q):
+            return lambda b: (seen_msgs.append(b['messages'][-1]), _calls('search_records', {'query': q}))[1]
+        looks = [search('DweDoor'), search('dwe door dwemer door')] + [
+            (lambda b: (seen_msgs.append(b['messages'][-1]), _calls('look_around', {'place': room['key']}))[1])
+            for _ in range(chatserve.GIVE_UP - 2)] + [lambda b: _says('never reached')]
+        _Stub.script[:] = looks
+        chatserve.send({'text': 'look about a lot'})
+        _wait(chatserve)
+        st = chatserve.state({'since': 0})
+        tool_msgs = [m for m in seen_msgs if m['role'] == 'tool']
+        assert tool_msgs[1]['content'].startswith('You searched almost this already ("DweDoor")'), tool_msgs[1]
+        nudged = [i + 1 for i, m in enumerate(tool_msgs) if 'lookups and no change yet' in m['content']]
+        assert nudged and nudged[0] == chatserve.NUDGE, nudged
+        assert st['events'][-1]['kind'] == 'note' and 'no change' in st['events'][-1]['text'], st['events'][-1]
+        assert st['run'] == {'looks': chatserve.GIVE_UP} and len(_Stub.script) == 1
+        _Stub.script[:] = []
+        # (a change sets the count back: the run says after how many lookups the first change came)
+        _Stub.script[:] = [lambda b: _calls('look_around', {'place': room['key']}),
+                           lambda b: _calls('place_objects', {'place': room['key'], 'items': [
+                               {'base': 'Skyrim.esm:0132FD', 'x': 50, 'y': 0, 'z': 0}]}),
+                           lambda b: _says('Done.')]
+        chatserve.send({'text': 'one more chair'})
+        _wait(chatserve)
+        st = chatserve.state({'since': 0})
+        assert st['run'] == {'looks': 1, 'changes': 1, 'first_change_after': 1} and st['looks'] == 0, st['run']
 
         # (Stop: a long reply cut off mid-stream, the loop free again)
         _Stub.script[:] = [lambda b: _says('word', pause=0.05, n=200)]
@@ -299,6 +329,71 @@ def test_set_up_opencode():
         else:
             os.environ['XDG_CONFIG_HOME'] = old[0]
         home.BACKUPS = old[1]
+
+
+def test_tool_waiting_for_learn_from_the_game():
+    """A tool that needs Learn from the game while it runs: its Agent activity row and the chat say what it waits for
+    and how far ("waiting for Learn from the game 175/759 · ~30 min left"), and past SURVEY_WAIT it answers in a
+    sentence (nothing made) so the agent can tell the user and build without furnishing meanwhile."""
+    import agenttools
+    import mcpserver
+    seen, asked = [], []
+    keep = agenttools._http, agenttools.SURVEY_WAIT, mcpserver.STATE['busy']
+    entry = mcpserver._log_start('tester', 'build_dungeon', {'name': 'X'})
+    mcpserver.STATE['busy'] = {'agent': 'tester', 'tool': 'build_dungeon'}
+
+    def http(method, route, body=None, query=None):
+        asked.append((method, route))
+        seen.append(mcpserver.busy_wait())
+        return {'state': 'running', 'done': 175, 'total': 759, 'left': 1800, 'what': 'Ansilvund01'}
+    noted = []
+    real_note = mcpserver.note_wait
+
+    def note(text):                   # (what the row and the chat were shown, as they were shown it)
+        real_note(text)
+        noted.append((entry.get('wait'), mcpserver.busy_wait()))
+    agenttools._http, agenttools.SURVEY_WAIT, mcpserver.note_wait = http, 0, note
+    try:
+        try:
+            agenttools._survey_ready('Furnishing the dungeon')
+            raise AssertionError('no answer while learning')
+        except ValueError as e:
+            text = str(e)
+        assert 'Furnishing the dungeon waits for Learn from the game' in text and '175/759 · ~30 min left' in text
+        assert 'Nothing was made' in text and 'contents "empty"' in text, text
+        assert ('POST', '/api/survey') not in asked                        # (running already: not started again)
+        want = 'waiting for Learn from the game 175/759 · ~30 min left'
+        assert (want, want) in noted, noted
+        assert mcpserver.busy_wait() is None and entry.get('wait') is None     # (cleared once it stops waiting)
+        assert agenttools._survey_says({'done': 3, 'total': 9}) == 'Learn from the game 3/9 · working out how long'
+    finally:
+        agenttools._http, agenttools.SURVEY_WAIT, mcpserver.STATE['busy'] = keep
+        mcpserver.note_wait = real_note
+        mcpserver._log_end(entry, True, '')
+
+
+def test_chat_step_helper():
+    """The step helper's server half: a long request split into its jobs (the owner's own example comes out as its four
+    sentences), likely next steps from what a request made, and the spot the view looks at told to the model."""
+    import chatserve
+    jobs = chatserve.split_jobs('Make a dwarven dungeon on this island. Populate it with appropriate enemies, and '
+                                'give it a rich loot table. Make the front door accessible by a lever mechanism hidden '
+                                'somewhere nearby. Make sure entrance to dungeon is placed on a Dwarven structure.')
+    assert len(jobs) == 4 and jobs[0] == 'Make a dwarven dungeon on this island.' and jobs[2].startswith('Make the front door')
+    assert chatserve.split_jobs('Build a house then furnish it with beds') == ['Build a house.', 'Furnish it with beds.']
+    assert chatserve.split_jobs('Put a chair here.') == ['Put a chair here.'] and chatserve.split_jobs('') == []
+    assert chatserve.split({'text': 'One two three. Four five six. Seven eight nine.'})['jobs'][2] == 'Seven eight nine.'
+    nx = [x['label'] for x in chatserve.next_steps(['build_dungeon', 'place_objects'])]
+    assert nx == ['Generate navmesh', 'Entrance outside', 'Check the plugin'], nx
+    assert [x['label'] for x in chatserve.next_steps(['build_dungeon', 'build_outside'], {'build_outside', 'check_plugin'})] == ['Generate navmesh', 'Map marker']
+    assert chatserve.next_steps([]) == []
+    keep = chatserve.S
+    chatserve.S = None              # (no server: the plugin part is left out, the place and spot still said)
+    try:
+        w = chatserve._where({'place': 'Skyrim.esm:008EA2', 'placeName': 'Winterhold', 'spot': [1234.4, -5678.6, 90]})
+    finally:
+        chatserve.S = keep
+    assert 'Winterhold (Skyrim.esm:008EA2)' in w and 'x 1234, y -5679, z 90' in w and '"here" means there' in w, w
 
 
 if __name__ == '__main__':

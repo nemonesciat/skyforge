@@ -22,6 +22,21 @@ Every change the model makes is one Undo, marked 🤖 with its name, like a codi
 starts the game: when it's done, look at what it made and save it yourself. **Stop** ends a reply; a step that's
 already running finishes first.
 
+## Step by step
+
+You don't have to write the perfect request:
+
+- **Starters**: the buttons above the message box (Dungeon, House, Town, Character, Quest, Landscape) ask a few
+  things (style, size, enemies, loot…) and make a list of steps from your answers. "Here" is the spot the Render
+  Window looks at, so look where you want it first.
+- **Split into steps?** A message with three or more jobs gets this offer before it's sent. One click turns each job
+  into a step.
+- **The checklist**: edit a step's words, untick it, reorder it (↑ ↓) or remove it (×). **Next** runs one step,
+  **Run all** runs them in order. Each step is its own short request, so the model works on one thing at a time.
+  A ✓ shows what it changed; a ✕ shows why it failed, and Run all stops there.
+- **What next**: when a request is done, a few likely next steps show under the conversation (Generate navmesh,
+  Entrance outside, Map marker, Check the plugin). A click sends it.
+
 ## What you see
 
 - Your messages on the right, the model's answers under them.
@@ -57,6 +72,12 @@ tools the request needs, and each answer is cut short. A small task (a new room 
 ## When it goes wrong
 
 - **Ollama isn't running**: start Ollama (it sits in the tray once started), then Try again.
+- **It only looks and searches**: the foot says "N lookups, no change yet". Skyforge tells the model to start
+  building after a few lookups, and ends the request if it still hasn't changed anything after 20. Then ask for one
+  part at a time, or name the tool ("use build_dungeon").
 - **The model loops or gives up**: say what to do differently, or start a New chat. Smaller models do best with
   one clear task at a time.
+- **A tool says it waits for Learn from the game**: furnishing a room or a dungeon needs Skyforge to have measured the
+  game's interiors first, once per load order (the bar at the bottom says how long is left). Let the model build
+  without furnishing meanwhile, and furnish later.
 - **Something it made isn't right**: Ctrl+Z takes back its last step. The Changes panel lists everything it made.

@@ -1024,15 +1024,43 @@ def _door_near(agent, cell, at):
     return {'key': best[1], 'base': best[2]} if best else None
 
 
-def _survey_ready():
+SURVEY_WAIT = 120          # (seconds a tool waits for Learn from the game before answering with how long is left)
+
+
+def _mins(secs):
+    return '~%d min left' % max(1, round(secs / 60)) if secs else 'working out how long'
+
+
+def _survey_says(st):
+    return 'Learn from the game %s/%s · %s' % (st.get('done') or 0, st.get('total') or '?', _mins(st.get('left')))
+
+
+def _survey_ready(what='Furnishing'):
     """Skyforge's learning of the game's rooms (World › Learn from the game), started and waited for: furnishing
-    needs it. Several minutes the first time a load order is used; then it's kept."""
+    needs it. Once a load order (tens of minutes on a big one), then kept. Waited for SURVEY_WAIT at most: past that
+    the tool answers with how far it is (the owner, 9 Dec 2026: an agent's build_dungeon sat 'working 489 s' with
+    nothing saying why), so the agent can tell the user and build without furnishing meanwhile. Raises before
+    anything is made."""
     st = _http('GET', '/api/survey')
     if st.get('state') == 'ready':
         return
     if st.get('state') != 'running':
         _http('POST', '/api/survey', body={})
-    _wait('/api/survey', lambda x: x.get('state') == 'ready', 'Learning how the game furnishes rooms', limit=1500)
+    try:
+        st = _wait('/api/survey', lambda x: x.get('state') == 'ready', 'Learning how the game furnishes rooms',
+                   limit=SURVEY_WAIT, says=_survey_says, give_up=True)
+    finally:
+        _note_wait(None)
+    if st.get('state') != 'ready':
+        raise ValueError('%s waits for Learn from the game, which is measuring the game\'s interiors: %s (once per '
+                         'load order, then kept). Nothing was made. Tell the user, and either build it now without '
+                         'furnishing (build_dungeon contents "empty"; furnish_room its rooms later) or call again when '
+                         'it is done.' % (what, _survey_says(st)))
+
+
+def _note_wait(text):
+    import mcpserver
+    mcpserver.note_wait(text)
 
 
 def _style(kits, style, what='dungeon'):
@@ -1051,17 +1079,25 @@ def _style(kits, style, what='dungeon'):
         what, style, ', '.join(str(k.get('label')) for k in kits)))
 
 
-def _wait(route, ready, what, limit=600):
+def _wait(route, ready, what, limit=600, says=None, give_up=False):
+    """Ask route until ready; says(status) -> the line the Agent activity row and Agent chat show meanwhile
+    ('waiting for …'); give_up: past limit, the last status is returned instead of a refusal."""
     t0 = time.time()
-    while True:
-        st = _http('GET', route)
-        if ready(st):
-            return st
-        if st.get('state') == 'error':
-            raise ValueError(st.get('error') or st.get('what') or what + ' failed.')
-        if time.time() - t0 > limit:
-            raise ValueError('%s is taking too long (%s): try again in a minute.' % (what, st.get('what') or st.get('state')))
-        time.sleep(1.5)
+    try:
+        while True:
+            st = _http('GET', route)
+            if ready(st):
+                return st
+            if st.get('state') == 'error':
+                raise ValueError(st.get('error') or st.get('what') or what + ' failed.')
+            _note_wait('waiting for ' + (says(st) if says else '%s%s' % (what, ' · ' + st['what'] if st.get('what') else '')))
+            if time.time() - t0 > limit:
+                if give_up:
+                    return st
+                raise ValueError('%s is taking too long (%s): try again in a minute.' % (what, st.get('what') or st.get('state')))
+            time.sleep(1.5)
+    finally:
+        _note_wait(None)
 
 
 def x_check_dungeon_style(agent, style, piece=None):
@@ -1130,7 +1166,7 @@ def x_build_dungeon(agent, name, style=None, size='medium', seed=0, contents='fu
     kits = st.get('kits') or []
     style = _style(kits, style)
     if contents == 'furnish':
-        _survey_ready()                       # (without it every room came back unfurnished, "furnished": 0)
+        _survey_ready('Furnishing the dungeon')   # (without it every room came back unfurnished, "furnished": 0)
     body = dict(options or {}, style=style, size=size, seed=int(seed or 0), contents=contents)
     plan = _http('POST', '/api/dungeon/plan', body=body)
     # (wait for THIS layout: right after the POST the status can still be the last one's 'ready', and its layout

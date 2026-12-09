@@ -2,24 +2,39 @@
 // interiors, made once a load order in a low-priority process of its own. The busy line says how far it has got; the
 // rest of the page keeps working. learnReady() is what a generator awaits before it makes anything.
 const LEARN = {busy: false, state: null, waiters: []};
+const LEARN_WHY = 'Skyforge measures the game’s own interiors (what stands where, on what, near what) so furnishing and ' +
+  'new dungeons place things the way the game does. It runs once per load order and is kept afterwards.';
 
 async function learnWatch(){
   if (!S.state || S.state.loading || !S.state.forms) return;
   // (asked once, then only while learning runs or a generator waits on it: it was asked every 1.5 s all session)
-  if (LEARN.state !== null && LEARN.state !== 'running' && !LEARN.waiters.length && LEARN.stamp === S.stamp) return;
+  // (an agent's tool may start it server-side: asked again while an agent or the Agent chat works, else that
+  // agent's dungeon sat "working 489 s" with nothing saying why: the owner, 9 Dec 2026)
+  const agentWorks = (typeof AG !== 'undefined' && AG.working) || (typeof ACH !== 'undefined' && ACH.busy);
+  if (LEARN.state !== null && LEARN.state !== 'running' && !LEARN.waiters.length && LEARN.stamp === S.stamp && !agentWorks) return;
   LEARN.stamp = S.stamp;
   let st;
   try { st = await get('/api/survey'); } catch (e) { return; }
   LEARN.state = st.state;
+  const el = $('busy');
   if (st.state === 'running'){
     if (!LEARN.busy){ LEARN.busy = true; busyStart('Learning from the game'); }
-    const el = $('busy');
-    if (el) el.querySelector('span').textContent = 'Learning from the game’s interiors ' +
-      (st.total ? Math.min(99, Math.round(100 * st.done / st.total)) + '%' : '') + (st.what && st.total ? ' · ' + st.what : '');
+    // (its count, about how long is left, then "N%" last: the bar at the foot follows a closing percentage)
+    const left = st.left ? ' · ~' + Math.max(1, Math.round(st.left / 60)) + ' min left' : '';
+    if (el){
+      el.querySelector('span').textContent = 'Learning from the game ' + (st.total ? st.done + '/' + st.total + left + ' · ' +
+        Math.min(99, Math.round(100 * st.done / st.total)) + '%' : '');
+      el.title = LEARN_WHY + ' Click for more.';
+      el.style.cursor = 'pointer';
+      el.onclick = () => dialog({title: 'Learn from the game', width: 460, body: '<p>' + esc(LEARN_WHY) + '</p><p>' +
+        esc(st.total ? `${st.done} of ${st.total} interiors measured${st.left ? ', about ' + Math.max(1, Math.round(st.left / 60)) + ' minutes left' : ''}.` : 'Starting.') +
+        ' It runs in the background at low priority: keep working meanwhile.</p>', buttons: [['OK', true, true]]});
+    }
     return;
   }
   if (LEARN.busy){
     LEARN.busy = false; busyEnd();
+    if (el){ el.title = ''; el.style.cursor = ''; el.onclick = null; }
     if (st.state === 'ready') toast('Learnt from the game’s interiors: furnishing can use it now');
     else if (st.state === 'error') fail('Learning from the game stopped: ' + (st.error || 'unknown'));
   }

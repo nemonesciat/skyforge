@@ -843,11 +843,30 @@ def _log_start(agent, tool, args):
         return e
 
 
+def note_wait(text):
+    """What a running tool waits on ('waiting for Learn from the game 175/759 · ~30 min left'), or None when it stops
+    waiting: shown on its Agent activity row and in Agent chat (busy['wait'])."""
+    with STATE['lock']:
+        if STATE['busy'] is not None:
+            STATE['busy']['wait'] = text
+        e = next((e for e in reversed(STATE['log']) if e['state'] == 'running'), None)
+        if e is not None and e.get('wait') != text:
+            STATE['log_v'] += 1
+            e['v'] = STATE['log_v']
+            e['wait'] = text
+
+
+def busy_wait():
+    with STATE['lock']:
+        return (STATE['busy'] or {}).get('wait')
+
+
 def _log_end(e, ok, text):
     with STATE['lock']:
         STATE['log_v'] += 1
         e['v'] = STATE['log_v']
         e['secs'] = round(time.time() - e['t'], 1)
+        e.pop('wait', None)
         if e['state'] != 'say':
             e['state'] = 'done' if ok else 'failed'
         e['text'] = _short(text or '', 300)

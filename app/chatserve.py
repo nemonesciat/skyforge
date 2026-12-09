@@ -47,7 +47,7 @@ GROUPS = {
                r'\b(quests?|dialogue|says?|line|talk|journal|objective|voice|greeting|companion|follower)\b'),
     'scripts': (['list_scripts', 'read_script', 'write_script', 'get_attached_scripts', 'set_attached_scripts',
                  'thing_properties', 'set_thing_properties'],
-                r'\b(scripts?|papyrus|propert(y|ies)|owner|lock(ed)?|enable parent|activate)\b'),
+                r'\b(scripts?|papyrus|propert(y|ies)|owner|lock(ed)?|enable parent|activate|levers?|mechanism|switch|pull chain)\b'),
     'assets': (['import_model', 'make_model', 'vary_model', 'import_texture', 'game_texture', 'import_sound'],
                r'\b(models?|mesh|nif|textures?|sound|import|\.png|\.dds|\.wav)\b'),
     'advanced': (['skyforge_api_routes', 'skyforge_api', 'check_plugin'],
@@ -62,8 +62,23 @@ coordinates. Rotations in degrees (rz turns clockwise from above). Record keys l
 one starts with '+R' until the user saves. Chairs, beds and benches people use are FURN (STAT ones are scenery), \
 chests that hold things CONT. place_objects always names its place; look_around shows floor heights for z. \
 Each change is one step the user can undo; you never save or start the game: at the end, ask_user_to_save. \
-If a tool fails twice, try another way or tell the user. Be brief: a line on what you'll do, do it, then a short \
-summary. more_tools(group) adds a group of tools: %s."""
+If a tool fails twice, try another way or tell the user. more_tools(group) adds a group of tools: %s.
+
+You are here to BUILD, not to research. The user sees nothing until you make a change. Rules:
+1. A request with several parts: first reply with a numbered plan, one short line a step (at most 5), each step \
+one change. Then do step 1 at once.
+2. Use the tools that do a whole job in one call, never assemble it from searched pieces: build_dungeon (a whole \
+dungeon: style e.g. 'dwemer', 'nordic', 'cave'; contents 'furnish' fills its rooms as the game does; options {loot, \
+danger} from 0 to 1, danger 1 adds a boss room), build_house, build_outside (the entrance building outside a house \
+or dungeon, the game's own for that kind, door linked both ways), furnish_room, dress_thing, link_doors.
+3. At most 3 lookups (search, look, read) before each change. Never search again for something you searched already: \
+use what you found, or the nearest thing.
+4. The game's names: enemies are NPC_ 'Lvl<kind>' (LvlDwarvenSphere, LvlDraugrMissileMale, LvlBanditMelee1H...), boss \
+chests CONT 'Treas<kind>ChestBoss' (TreasDwarvenChestBoss), levers ACTI (DweLever01, NorLever01). Place enemies and \
+chests in the rooms build_dungeon returns.
+5. A lever that opens a door: place_objects a lever (search_records 'lever' type ACTI), then set_thing_properties on \
+the door: {"activate": {"refs": [{"ref": "<the lever's key>"}], "parent_only": true}}.
+6. Be brief: a line on what you'll do, do it, then a short summary."""
 
 MORE_TOOL = {'type': 'function', 'function': {
     'name': 'more_tools', 'description': 'Add a group of tools for the next step.',
@@ -71,7 +86,42 @@ MORE_TOOL = {'type': 'function', 'function': {
                    'required': ['group']}}}
 
 ST = {'lock': threading.Lock(), 'v': 0, 'events': [], 'n': 0, 'busy': False, 'stop': False, 'msgs': [],
-      'groups': set(), 'session': None, 'ctx': {}, 'resp': None}
+      'groups': set(), 'session': None, 'ctx': {}, 'resp': None, 'looks': 0, 'searches': [], 'run': {}, 'made': [], 'used': set()}
+
+# ---- doing, not only looking (the owner, 9 Dec 2026: qwen4 made ~40 lookups and no change in 5 minutes on a dungeon
+# request: "all it does is look and search"). Calls that change nothing are counted in a row; at NUDGE the answer
+# carries a push to make a change, at GIVE_UP the request ends and says so. A search almost the same as an earlier one
+# (same type, words mostly shared) is answered from the earlier one without running it again.
+NUDGE = 6
+GIVE_UP = 20
+NUDGE_TEXT = ('\n[Skyforge: %d lookups and no change yet. You have enough: make a change NOW with the tool that does '
+              'most of the job (build_dungeon, build_house, build_outside, furnish_room, place_objects). Do not search '
+              'or look again first.]')
+SAME_SEARCH = 0.6
+
+
+def _words(q):
+    q = re.sub(r'([a-z])([A-Z])', r'\1 \2', str(q or ''))
+    return frozenset(re.findall(r'[a-z0-9]+', q.lower()))
+
+
+def _same_search(args):
+    """An earlier search almost the same as this one (its query, what it found), or None."""
+    w, t = _words(args.get('query')), str(args.get('type') or '').upper()
+    for q, t0, w0, found in ST['searches']:
+        if t0 == t and w and w0 and len(w & w0) / len(w | w0) >= SAME_SEARCH:
+            return q, found
+    return None
+
+
+def _found_short(text):
+    """A search's answer in a few keys, for repeating it."""
+    try:
+        recs = json.loads(text).get('records') or []
+    except (ValueError, AttributeError):
+        return text[:400]
+    return json.dumps([{'key': r.get('key'), 'edid': r.get('edid'), 'type': r.get('type')} for r in recs[:8]],
+                      separators=(',', ':'))
 
 
 def bind(server):
@@ -309,8 +359,56 @@ def state(q=None):
     since = int((q or {}).get('since') or 0)
     with ST['lock']:
         return {'v': ST['v'], 'busy': ST['busy'], 'events': [dict(e) for e in ST['events'] if e['v'] > since],
-                'ctx': dict(ST['ctx']), 'groups': sorted(ST['groups']), 'settings': settings(),
-                'all_groups': list(GROUPS)}
+                'ctx': dict(ST['ctx']), 'groups': sorted(ST['groups']), 'looks': ST['looks'],
+                'wait': mcpserver.busy_wait() if ST['busy'] else None,
+                'run': {k: v for k, v in ST['run'].items() if k != 't'}, 'settings': settings(),
+                'all_groups': list(GROUPS), 'next': [] if ST['busy'] else next_steps(ST['made'], ST['used'])}
+
+
+# ---- the step helper (web/agentsteps.js; the owner, 9 Dec 2026: "a step-by-step prompt helper so people don't get
+# lost"): a long request is offered as a checklist of its jobs, and after a request a few likely next steps
+def split_jobs(text):
+    """The jobs in a request: its sentences (and 'then' parts) that ask for something, in order."""
+    parts = re.split(r'(?<=[.!?;])\s+|\n+|\s+(?:and )?then\s+', str(text or '').strip())
+    out = []
+    for p in parts:
+        p = p.strip(' .;' + chr(9))
+        if len(p.split()) >= 3:
+            out.append(p[0].upper() + p[1:] + '.')
+    return out
+
+
+NEXT = [   # (made by -> what's usually next: label, the words sent)
+    (('build_dungeon', 'build_house', 'new_interior'), 'Generate navmesh', 'Generate the navmesh for the place you just made.'),
+    (('build_dungeon', 'build_house', 'new_interior'), 'Entrance outside',
+     'Build its entrance outside with build_outside where I am looking.'),
+    (('build_outside',), 'Map marker', 'Place a map marker at the entrance you just built.'),
+    (('place_objects', 'build_dungeon', 'furnish_room', 'dress_thing'), 'Check what was placed',
+     'Check what you placed for floating or buried things and fix them.'),
+]
+
+
+NEXT_DONE = {'Generate navmesh': 'generate_navmesh', 'Entrance outside': 'build_outside', 'Map marker': 'place_map_marker',
+             'Check what was placed': 'check_placed', 'Check the plugin': 'check_plugin'}
+
+
+def next_steps(made, used=()):
+    """2-3 likely next steps from what this chat made (tool names of its changes), leaving out what's been done
+    since (used: every tool called), ending with Check the plugin."""
+    if not made:
+        return []
+    out = []
+    for tools, label, say in NEXT:
+        if any(t in made for t in tools) and not any(o['label'] == label for o in out) and NEXT_DONE[label] not in used:
+            out.append({'label': label, 'say': say})
+    out = out[:2]
+    if 'check_plugin' not in used:
+        out.append({'label': 'Check the plugin', 'say': 'Check the plugin (check_plugin) and tell me what to fix.'})
+    return out
+
+
+def split(q):
+    return {'jobs': split_jobs((q or {}).get('text'))}
 
 
 # ------------------------------------------------------------------ one request
@@ -338,6 +436,7 @@ def send(body):
         if not ST['msgs']:
             ST['msgs'].append({'role': 'system', 'content': BRIEF % ', '.join(GROUPS)})
         ST['msgs'].append({'role': 'user', 'content': text + _where(body)})
+        ST['looks'], ST['run'] = 0, {'t': time.time()}
         _event('user', text=text)
     except Exception:
         ST['busy'] = False
@@ -358,6 +457,15 @@ def _where(body):
         pass
     if body.get('place'):
         bits.append('open in the window: %s%s' % (body.get('placeName') or '', ' (%s)' % body['place']))
+        # (the spot the view looks at: "here" means there, not a town the model picks: a dungeon's entrance asked for
+        # "here" in Winterhold went near Whiterun, 9 Dec 2026)
+        spot = body.get('spot')
+        if isinstance(spot, (list, tuple)) and len(spot) >= 2:
+            try:
+                bits.append('the view looks at x %d, y %d%s in that place: "here" means there' % (
+                    round(float(spot[0])), round(float(spot[1])), ', z %d' % round(float(spot[2])) if len(spot) > 2 else ''))
+            except (TypeError, ValueError):
+                pass
     return ('\n[Skyforge: %s]' % '; '.join(bits)) if bits else ''
 
 
@@ -376,7 +484,7 @@ def new(body=None):
     if ST['busy']:
         raise ValueError('Stop the model first.')
     with ST['lock']:
-        ST.update(msgs=[], events=[], groups=set(), ctx={}, session=None)
+        ST.update(msgs=[], events=[], groups=set(), ctx={}, session=None, looks=0, searches=[], run={}, made=[], used=set())
         ST['v'] += 1
     return {'v': ST['v']}
 
@@ -405,6 +513,10 @@ def _run(st):
                     except ValueError:
                         args = {}
                 ST['msgs'].append({'role': 'tool', 'tool_name': name, 'content': _call(name, args)})
+                if ST['looks'] >= GIVE_UP:
+                    _event('note', text='Stopped: %d lookups in a row and no change. Ask for one part at a time, or '
+                                        'say which tool to use (e.g. "use build_dungeon").' % ST['looks'])
+                    return
         _event('note', text='Stopped after %d steps: say "go on" to let it carry on.' % MAX_ROUNDS)
     except Exception as e:                      # (the loop never dies silently: the page says what happened)
         _event('error', text=str(e) or e.__class__.__name__)
@@ -490,6 +602,7 @@ def _call(name, args):
     """A tool call through mcpserver.handle (as a coding agent's), its answer made small for the model."""
     ev = _event('tool', tool=name, title=mcpserver._title(name), what=mcpserver._what(name, args), state='running')
     t0 = time.time()
+    changed = False
     if name == 'more_tools':
         g = args.get('group')
         if g not in GROUPS:
@@ -499,7 +612,13 @@ def _call(name, args):
             text, ok = 'Added: %s.' % ', '.join(GROUPS[g][0]), True
     elif name not in mcpserver.TOOL_NAMES:
         text, ok = 'There is no tool called %s.' % name, False
+    elif name == 'search_records' and _same_search(args):
+        q, found = _same_search(args)
+        text, ok = ('You searched almost this already ("%s"). It found: %s. Use one of those (or the nearest thing) and '
+                    'make the change; do not search it again.' % (q, found)), True
     else:
+        undo = getattr(S.ED, 'undo', None) if S else None
+        before = len(undo) if undo is not None else 0
         ans = mcpserver.handle(S, {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
                                    'params': {'name': name, 'arguments': args}}, ST['session'])
         res = ans.get('result') or {}
@@ -509,8 +628,26 @@ def _call(name, args):
         if any(p.get('type') == 'image' for p in parts):
             text += '\n(A picture was made; it is not shown to you.)'
         text = compact(text, name)
+        undo = getattr(S.ED, 'undo', None) if S else None
+        if undo is not None and len(undo) > before:
+            changed = True
+        if name == 'search_records' and ok:
+            ST['searches'].append((str(args.get('query') or ''), str(args.get('type') or '').upper(),
+                                   _words(args.get('query')), _found_short(text)))
+    run = ST['run']
+    ST['used'].add(name)
+    if changed:
+        ST['looks'] = 0
+        run['changes'] = run.get('changes', 0) + 1
+        ST['made'].append(name)
+        run.setdefault('first_change_after', run.get('looks', 0))
+    else:
+        ST['looks'] += 1
+        run['looks'] = run.get('looks', 0) + 1
+        if ST['looks'] % NUDGE == 0 and ST['looks'] < GIVE_UP:
+            text += NUDGE_TEXT % ST['looks']
     _update(ev, state='done' if ok else 'failed', secs=round(time.time() - t0, 1), text=_tail(text, 300),
-            size=len(text))
+            size=len(text), changed=changed)
     return text
 
 
@@ -525,5 +662,5 @@ def compact(text, tool):
     return s if len(s) <= CHAT_MOST * 1.5 else s[:int(CHAT_MOST * 1.5)] + '… (cut)'
 
 
-GET = {'/api/chat': state, '/api/chat/models': models}
+GET = {'/api/chat': state, '/api/chat/models': models, '/api/chat/split': split}
 POST = {'/api/chat/pull': pull, '/api/chat/send': send, '/api/chat/stop': stop, '/api/chat/new': new, '/api/chat/settings': settings_set}

@@ -85,7 +85,8 @@ async function agentsPoll(){
     const r = await get('/api/agents?since=' + (AG.n === null ? 1e9 : AG.n));
     if (AG.n === null){ AG.n = r.n; return; }            // (what happened before this page opened isn't replayed)
     AG.n = r.n;
-    $('st-agent').textContent = r.busy ? '🤖 ' + r.busy.agent + ': ' + r.busy.title + (r.busy.what ? ' · ' + r.busy.what : '') + '…' : '';
+    $('st-agent').textContent = r.busy ? '🤖 ' + r.busy.agent + ': ' + r.busy.title + (r.busy.wait ? ' · ' + r.busy.wait : r.busy.what ? ' · ' + r.busy.what : '') + '…' : '';
+    AG.working = !!r.busy;
     for (const a of r.acts){
       if (a.cell && a.cell !== S.openCell && !(typeof OUT !== 'undefined' && OUT.world && a.cell.includes('|')))
         await openCellView(a.cell);

@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 import gamedata
 import home
@@ -51,6 +52,15 @@ def survey_status():
     S._SURVEY['last'] = st
     if p.poll() is not None and st.get('state') == 'running':
         st = {'state': 'error', 'error': 'The survey stopped (code %s).' % p.returncode}
+    elif st.get('state') == 'running' and st.get('total'):
+        # (about how long is left, from the pace since it was first seen running: the owner, 9 Dec 2026, waited 8
+        # minutes on an agent's dungeon not knowing this was what it waited for)
+        now, done = time.time(), int(st.get('done') or 0)
+        seen = S._SURVEY.get('seen')
+        if not seen or seen[1] > done:
+            seen = S._SURVEY['seen'] = (now, done)
+        if done > seen[1] and now - seen[0] >= 15:
+            st = dict(st, left=round((st['total'] - done) * (now - seen[0]) / (done - seen[1])))
     return st
 
 
@@ -70,6 +80,7 @@ def survey_start():
         os.remove(status)
     flags = 0x00004000 | 0x08000000 if os.name == 'nt' else 0      # (below normal priority, no window)
     S._SURVEY['last'] = None
+    S._SURVEY['seen'] = None
     S._SURVEY['proc'] = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'survey.py'), job],
                                        creationflags=flags, stdout=subprocess.DEVNULL,
                                        stderr=open(os.path.join(folder, 'survey-log.txt'), 'w'))

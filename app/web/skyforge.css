@@ -1352,6 +1352,7 @@ table.ver td.win{font-weight:600}
 .alog .al-what{color:var(--muted);overflow-wrap:anywhere}
 .alog .al-text{font-size:12px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
 .alog .al-text.al-bad{color:var(--red)}
+.alog .al-text.al-wait{color:var(--gold)}
 .alog .al-meta{font-size:11px;color:var(--muted);margin-top:2px}
 .alog .al-ok{color:var(--ok);flex:none;width:12px}
 .alog .al-x{color:var(--red);flex:none;width:12px}

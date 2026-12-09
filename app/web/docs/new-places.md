@@ -20,8 +20,9 @@
   clicked in with what the game puts in that kind of place (an inn, a house, a store…), where the game puts it:
   furniture against the walls or out in the room, chairs at tables, plates and bottles on tables and shelves,
   pelts and candles on the walls. Pick the kind and how full; it's one Undo. **Furnish again** tries another.
-  The first time, Skyforge learns from the game's own interiors (**Tools › Learn from the game**, a few minutes,
-  in the background).
+  The first time, Skyforge learns from the game's own interiors (**Tools › Learn from the game**, in the background
+  at low priority). It runs once per load order and is kept; with a big load order it can take half an hour. The
+  bar at the bottom says how far it is and about how long is left.
 - **Make it a player home…** (right-click in an interior › Tools, or the Tools menu): as the game's houses are.
   It never resets, so what the player leaves stays; it gets a location of its own marked a player house (spouses can
   move there); it's public with no owner; the biggest bed is the player's (a second for a housecarl if you like) and

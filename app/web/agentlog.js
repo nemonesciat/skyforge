@@ -25,8 +25,9 @@ function alDraw(){
     const run = e.state === 'running', bad = e.state === 'failed';
     const mark = run ? '<span class="al-spin"></span>' : bad ? '<span class="al-x">✕</span>' : '<span class="al-ok">✓</span>';
     const secs = run ? Math.round(Date.now() / 1000 - e.t) + ' s…' : (e.secs != null ? e.secs + ' s' : '');
+    const wait = run && e.wait ? `<div class="al-text al-wait">${esc(e.wait)}</div>` : '';   // (what it's waiting on: Learn from the game…)
     const said = e.text && !run ? `<div class="al-text ${bad ? 'al-bad' : ''}">${esc(e.text)}</div>` : '';
-    return `<div class="al-row ${run ? 'al-run' : ''}">${mark}<div class="al-main"><div><b>${esc(e.title)}</b>${e.what ? ' <span class="al-what">' + esc(e.what) + '</span>' : ''}</div>${said}<div class="al-meta">${esc(e.agent)} · ${run ? 'working ' + secs : secs + ' · ' + alAgo(e.t)}</div></div></div>`;
+    return `<div class="al-row ${run ? 'al-run' : ''}">${mark}<div class="al-main"><div><b>${esc(e.title)}</b>${e.what ? ' <span class="al-what">' + esc(e.what) + '</span>' : ''}</div>${said}${wait}<div class="al-meta">${esc(e.agent)} · ${run ? 'working ' + secs : secs + ' · ' + alAgo(e.t)}</div></div></div>`;
   }).join('');
 }
 async function alPoll(){

@@ -54,6 +54,8 @@ panel('agentchat', 'Agent chat', 'person', achBox, [
 .ach-bar{display:flex;align-items:center;gap:8px}
 .ach-ctxt{flex:1;min-width:0;color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ach-go{width:70px;flex:none}
+.ach-ctxt.ach-looking{color:var(--gold)}
+.ach-wait{font-size:12px;color:var(--gold);margin:0 4px 2px 22px}
 .ach-card{display:flex;flex-direction:column;gap:7px;padding:10px;border:1px solid var(--line2);border-radius:8px;background:var(--hover);line-height:1.4}
 .ach-cbtn{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .ach-cbtn input{flex:1;min-width:120px}
@@ -77,7 +79,10 @@ function achDrawBar(){
   const c = ACH.ctx || {}, lim = achLimit();
   const t = c.used ? `Context ${achK(c.used)}${lim ? ' / ' + achK(lim) : ''} · ${c.tools} tools` : ACH.conn && !ACH.conn.found ? 'Ollama not found' : (ACH.set && ACH.set.model ? ACH.set.model : 'No model chosen yet');
   const el = achQ('.ach-ctxt');
-  el.textContent = t;
+  // (only looking for a while: said, so the user knows it hasn't started building yet)
+  const look = ACH.busy && ACH.looks >= 4 ? `${ACH.looks} lookups, no change yet · ` : '';
+  el.textContent = look + t;
+  el.classList.toggle('ach-looking', !!look);
   el.title = c.used ? `What the model had in mind at its last step: ${c.prompt || 0} tokens read, ${c.out || 0} written. Tools offered: ${c.tools}.` : '';
   const go = achQ('.ach-go');
   go.textContent = ACH.busy ? 'Stop' : 'Send';
@@ -151,7 +156,8 @@ function achDraw(){
       const mark = e.state === 'running' ? '<span class="sp"></span>' : e.state === 'failed' ? '<span class="x">✕</span>' : '<span class="ok">✓</span>';
       const secs = e.secs != null ? ` <span class="ach-meta">${e.secs} s</span>` : '';
       const ans = ACH.open.has(e.n) && e.text ? `<div class="ach-ans">${esc(e.text)}</div>` : '';
-      return `<div class="ach-t" data-n="${e.n}" title="Click for its answer">${mark}<b>${esc(e.title || e.tool)}</b><span class="w">${esc(e.what || '')}</span>${secs}</div>${ans}`;
+      const wait = e.state === 'running' && ACH.wait ? `<div class="ach-wait">${esc(ACH.wait)}</div>` : '';
+      return `<div class="ach-t" data-n="${e.n}" title="Click for its answer">${mark}<b>${esc(e.title || e.tool)}</b><span class="w">${esc(e.what || '')}</span>${secs}</div>${wait}${ans}`;
     }
     // (the model's own words; while it thinks, the end of its thinking)
     const run = e.state === 'running';
@@ -180,8 +186,8 @@ async function achPoll(){
   // (while the model works, what it selects doesn't bring the Record tab over the chat: frame.js frFromOtherPanel)
   if ((was || r.busy) && achShown() && typeof FR_DOWN !== 'undefined') FR_DOWN = {el: achBox, t: performance.now(), pan: 'agentchat'};
   for (const e of r.events) ACH.ev.set(e.n, e);
-  ACH.v = r.v; ACH.busy = r.busy; ACH.ctx = r.ctx || {}; ACH.set = r.settings; ACH.groups = r.groups || []; ACH.all = r.all_groups || [];
-  if (r.events.length || was !== r.busy) achDraw(); else achDrawBar();
+  ACH.v = r.v; ACH.busy = r.busy; ACH.looks = r.looks || 0; ACH.next = r.next || []; const waitWas = ACH.wait; ACH.wait = r.wait || null; ACH.ctx = r.ctx || {}; ACH.set = r.settings; ACH.groups = r.groups || []; ACH.all = r.all_groups || [];
+  if (r.events.length || was !== r.busy || waitWas !== ACH.wait) achDraw(); else achDrawBar();
   if (was && !r.busy && typeof poll === 'function') poll();        // (the Undo list and Changes follow at once)
 }
 function achShown(){ return !!(achBox.isConnected && achBox.offsetParent); }
@@ -194,12 +200,18 @@ function achTick(){
   }, ACH.busy ? 400 : 1500);
 }
 
+// (what the model is told about the window: the place open and the spot the view looks at, so "here" means there)
+function achWhere(){
+  let spot = null;
+  try { if (S.openCell && typeof playSpot === 'function'){ const p = playSpot(); if (p.every(Number.isFinite)) spot = p.slice(0, 3); } } catch (e) {}
+  return {place: S.openCell || null, placeName: S.openName || '', spot};
+}
 async function achSend(){
   if (ACH.busy){ await post('/api/chat/stop'); return achPoll(); }
   const inp = achQ('.ach-in'), text = inp.value.trim();
   if (!text) return inp.focus();
   if (!ACH.set || !ACH.set.model || !ACH.conn || !ACH.conn.found){ await achConnect(); if (achCard()) return; }
-  const r = await post('/api/chat/send', {text, place: S.openCell || null, placeName: S.openName || ''});
+  const r = await post('/api/chat/send', Object.assign({text}, achWhere()));
   if (r.error) return toast(r.error);
   inp.value = '';
   ACH.busy = true;

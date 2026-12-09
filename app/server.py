@@ -2480,6 +2480,9 @@ class Handler(BaseHTTPRequestHandler):
                 origin = self.headers.get('Origin')
                 if origin and not re.match(r'^https?://(127\.0\.0\.1|localhost)(:\d+)?$', origin):
                     return self.send({'error': 'Refused.'}, code=403)
+                # (the tools that go through Skyforge's own routes (build_dungeon, build_house, skyforge_api) call this
+                # port; only an MCP request had set it, so from the chat they all failed: 9 Dec 2026)
+                mcpserver.agenttools.PORT['port'] = self.server.server_address[1]
                 try:
                     return self.send(chatserve.POST[u.path](body))
                 except ValueError as e:

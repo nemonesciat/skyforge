@@ -14,6 +14,18 @@ async function agentsDialog(){
   const box = document.createElement('div');
   box.className = 'ag';
   let open = false;                                   // (Other agents unfolded: kept across redraws)
+  // (a model on this PC first: Agent chat needs no switch here (the owner, 9 Dec 2026: "it should be obvious how to
+  // connect it"); its state asked once, in the background)
+  let chat = null;
+  get('/api/chat/models').then(r => { chat = r; draw(); }).catch(() => {});
+  const chatRow = () => {
+    if (!chat) return `<div class="ag-state"><span class="ag-dot off"></span><div><b>Looking for Ollama…</b></div><button id="ag-chat" class="ag-act">Open Agent chat</button></div>`;
+    const tools = (chat.models || []).filter(m => m.tools), model = (chat.settings || {}).model;
+    const [dot, head, sub] = !chat.found ? ['off', "Ollama isn't running", 'Agent chat talks to a model on this PC through Ollama (free, ollama.com). Start it, then open Agent chat.']
+      : !tools.length ? ['warn', 'Ollama has no model that can use tools', 'Open Agent chat: it downloads one for you.']
+      : ['ok', 'Ready: ' + esc(model || tools[0].name), 'Agent chat (Alt+A) talks to it directly: nothing to set up, no other program. The tick below isn’t needed for it.'];
+    return `<div class="ag-state"><span class="ag-dot ${dot}"></span><div><b>${head}</b><div class="ag-sub">${sub}</div></div><button id="ag-chat" class="ag-act ${chat.found && tools.length ? 'primary' : ''}">Open Agent chat</button></div>`;
+  };
   const draw = () => {
     const cc = st.claude || {}, n = st.tools || 0;
     let claude;
@@ -33,7 +45,9 @@ async function agentsDialog(){
       const did = c.last_title ? esc(c.last_title) + ', ' : '';
       return `<div class="ag-agent"><span class="ag-dot ${c.tools != null && c.tools >= n ? 'ok' : 'warn'}"></span><div><b>${esc(c.name)}</b> · ${tools}<div class="ag-sub">${c.calls ? did + c.calls + (c.calls === 1 ? ' call' : ' calls') + ' · ' : ''}last heard ${agAgo(c.last)}</div></div></div>`;
     }).join('');
-    box.innerHTML = `<label class="ag-on"><input type="checkbox" id="ag-on" ${st.on ? 'checked' : ''}> Let coding agents connect</label>` +
+    box.innerHTML = `<div class="ag-h" style="margin-top:0">A model on this PC (Ollama)</div>${chatRow()}` +
+      `<div class="ag-h">Coding agents (other programs)</div>` +
+      `<label class="ag-on"><input type="checkbox" id="ag-on" ${st.on ? 'checked' : ''}> Let coding agents connect</label>` +
       (!st.on ? `<div class="ag-sub">Off: no agent can reach Skyforge.</div>` :
         `<div class="ag-h">Claude Code</div>${claude}` +
         `<div class="ag-h">OpenCode</div>${ocode}` +
@@ -45,6 +59,7 @@ async function agentsDialog(){
         `<div class="ag-lab">Command (agents that start a program)</div>` +
         `<div class="ag-row"><input readonly id="ag-cmd" value="${esc(st.stdio)}"><button id="ag-copy2">Copy</button></div></details>`) +
       `<p class="note">Agents work in your unsaved edits, one Undo a step, marked 🤖. They never save, start the game or use your screen.</p>`;
+    box.querySelector('#ag-chat').onclick = () => { box.closest('.dlg-back')?.querySelector('.dlg-f button')?.click(); agentChat(); };
     box.querySelector('#ag-on').onchange = async e => { st = await post('/api/mcp', {on: e.target.checked}); draw(); };
     if (!st.on) return;
     const more = box.querySelector('.ag-more');

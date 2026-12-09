@@ -1,0 +1,25 @@
+[b]Skyforge 1.1.0[/b]
+
+[b]New[/b]
+[list]
+[*]Agent chat (Tools > Agent chat, Alt+A): a model running on your own PC through Ollama builds in Skyforge from a panel of its own: places, records, dialogue, the same tools coding agents use. No outside program needed. Guide: Help > Agent chat.
+[*]Large references (World > Large references...): mark big things such as cliffs and canopy trees so the game keeps them in full detail a few cells further away. Marks the biggest by size, a limit per cell; a placed thing's right-click switches it alone. Saved the way the Creation Kit writes it. Guide: Help > Large references.
+[*]Generate LOD makes a big world's distant objects on several cores side by side (a world of 775 tiles: 13 minutes instead of about 3 hours).
+[*]Find Text: tick spoken lines (their box, Ctrl/Shift+click, Tick all) and Export voice files: one zip laid out as the game's Sound\Voice folders. Nothing ticked exports every line found.
+[*]The start card has an x: close it any time, even with no plugin or place loaded. It stays closed until the logo, View > Welcome or Unsaved work brings it back.
+[/list]
+
+[b]Changed[/b]
+[list]
+[*]Coding agents connected to Skyforge never open it by themselves any more: they're told to ask you to open it.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]After Save, the Record panel kept asking for a thing by its old unsaved key.
+[*]Outdoors, the lighting asked for an interior's settings over and over.
+[*]The log showed a full error trace for plain refusals.
+[*]The Blocks list could break on a thing whose script data was in an older shape.
+[/list]
+
+Not yet tried in the game: Agent chat with a real model, Large references from a distance, voice zips unpacked into the game.

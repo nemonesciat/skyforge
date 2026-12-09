@@ -5,7 +5,7 @@ a bunch of shit to get you to link to a program you built"):
 
 - The tool list comes from this copy of Skyforge (mcpserver.TOOLS), so an agent session started while Skyforge is
   closed still gets every tool; nothing to reconnect.
-- A tool call while Skyforge isn't running starts it (Skyforge.exe, the launcher with its window; else server.py)
+- A tool call while Skyforge isn't running is refused with 'open Skyforge first' (it was started here until 8 Dec 2026)
   and waits for it to load.
 - When Skyforge is restarted (an update), the next call opens a new session with it by itself; when its tool list
   differs from the one given, the agent is told (notifications/tools/list_changed).
@@ -110,10 +110,12 @@ def _start():
 
 
 def _ensure():
-    """(port, key, why-not): Skyforge answering, started and waited for when it wasn't."""
+    """(port, key, why-not): Skyforge answering. It is never started from here (the owner, 8 Dec 2026: an agent's
+    call had opened Skyforge in the background unasked): the agent is told to ask the user to open it."""
     port, key = _where()
     if port:
         return port, key, None
+    return None, key, "Skyforge isn't open. Ask the user to open Skyforge, then try again."
     try:
         _start()
     except OSError as e:

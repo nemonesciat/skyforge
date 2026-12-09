@@ -151,3 +151,17 @@ def test_connect_claude_code_writes_the_bridge():
                 os.environ.pop('CLAUDE_CONFIG_DIR', None)
             else:
                 os.environ['CLAUDE_CONFIG_DIR'] = was_dir
+
+
+def test_bridge_never_starts_skyforge():
+    """A tool call while Skyforge is closed is refused with 'open Skyforge first'; nothing is started (the owner,
+    8 Dec 2026: an agent's call had opened Skyforge in the background unasked)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('mcp_stdio_t', BRIDGE)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    started = []
+    m._where = lambda: (None, None)
+    m._start = lambda: started.append(1)
+    port, _key, why = m._ensure()
+    assert port is None and not started and 'open Skyforge' in why, why

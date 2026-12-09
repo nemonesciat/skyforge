@@ -8,8 +8,23 @@ import json
 import sys
 import time
 import traceback
+import atexit
+import shutil
+import tempfile
 
-APP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app')
+# (every temp folder a test makes goes in one folder of this run's, removed when the run ends: 1,454 'skyforge-test-'
+# folders had piled up in Windows' Temp, the owner, 8 Dec 2026: "never treat my C drive like a dumpster")
+for _old in os.listdir(tempfile.gettempdir()):        # (a run that was killed left its folder: gone at the next)
+    if _old.startswith(('skyforge-tests-run-', 'skyforge-test-')):
+        _p = os.path.join(tempfile.gettempdir(), _old)
+        if time.time() - os.path.getmtime(_p) > 6 * 3600:
+            shutil.rmtree(_p, True)
+_RUN_TMP = tempfile.mkdtemp(prefix='skyforge-tests-run-')
+tempfile.tempdir = _RUN_TMP
+os.environ['TMP'] = os.environ['TEMP'] = _RUN_TMP
+atexit.register(shutil.rmtree, _RUN_TMP, True)
+
+APP =os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app')
 sys.path.insert(0, APP)
 
 import bc7          # noqa: E402

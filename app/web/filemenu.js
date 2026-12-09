@@ -104,7 +104,7 @@ async function wipOpen(){
       : [{label: 'Nothing yet', run: () => {}, off: () => true}]},
     {label: 'Close', run: fmClose, off: () => !active()},
     // (copies of unsaved work a crash or a close left: listed on the start card, with Get it back / Throw it away)
-    {label: 'Unsaved work…', run: () => showWelcome(true), off: () => !(S.state && S.state.recoveries && S.state.recoveries.length)});
+    {label: 'Unsaved work…', run: () => showWelcome('user'), off: () => !(S.state && S.state.recoveries && S.state.recoveries.length)});
   const sa = file.findIndex(x => x.label === 'Save As…');
   file.splice(sa + 1, 0,
     {label: 'Save work in progress…', key: 'Ctrl+Alt+S', run: wipSave, off: () => !(S.edits && S.edits.dirty)},
@@ -116,7 +116,7 @@ async function wipOpen(){
   viewEntries = (key, point) => {
     const E = _entries(key, point);
     if (S.state && S.state.recoveries && S.state.recoveries.length)
-      E.push({label: 'Unsaved work…', icon: 'warn', group: 'Tools', run: () => showWelcome(true)});
+      E.push({label: 'Unsaved work…', icon: 'warn', group: 'Tools', run: () => showWelcome('user')});
     if (S.edits && S.edits.dirty) E.push({label: 'Save work in progress…', icon: 'save', group: 'Tools', key: 'Ctrl+Alt+S', run: wipSave});
     E.push({label: 'Open work in progress…', icon: 'folder', group: 'Tools', run: wipOpen});
     return E;

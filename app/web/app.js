@@ -101,7 +101,7 @@ const MENUS = [
   ]],
   ['Help', [
     {label: 'Keys and mouse', key: 'F1', run: keysHelp},
-    {label: 'Welcome', run: () => showWelcome(true)},
+    {label: 'Welcome', run: () => showWelcome('user')},
     sep,
     {label: 'About Skyforge', run: about},
   ]],
@@ -1263,6 +1263,10 @@ function placeGo(o){
 // ---------- the welcome card ----------
 function showWelcome(force){
   const w = $('welcome');
+  // (closed by the user (×, Esc, a click beside it): it stays closed until they ask for it ('user': the logo, View ›
+  // Welcome, Unsaved work…); the owner, 8 Dec 2026, wanted to work with no plugin or place open)
+  if (force === 'user') S.welcomeShut = false;
+  else if (S.welcomeShut && force !== false) return;
   if (force === false || (S.openCell && !force)){ w.classList.add('gone'); return; }
   let places = []; try { places = JSON.parse(localStorage.getItem('skyforge-places')) || []; } catch (e) {}
   // (an unsaved new place from an earlier session is gone: only the ones that still exist; under each its editor ID)
@@ -1272,7 +1276,7 @@ function showWelcome(force){
   const picks = places.length ? places : [{id: 'Skyrim.esm:01605E', name: 'The Bannered Mare'}];
   const act = S.state && S.state.active, n = S.edits ? (S.edits.changed || 0) + (S.edits.new || 0) : 0;
   w.innerHTML = `<div class="wcard"><div class="wt"><img src="/web/mark.svg" alt=""><div><h1>SKYFORGE</h1>` +
-    `<p class="wsub">${act ? 'Working on <b>' + esc(act) + '</b>' : S.state && S.state.new_name ? 'Working on <b>' + esc(S.state.new_name) + '</b> (new: Save writes it)' : 'No active file yet'} · ${n} change${n === 1 ? '' : 's'}</p></div></div>` +
+    `<p class="wsub">${act ? 'Working on <b>' + esc(act) + '</b>' : S.state && S.state.new_name ? 'Working on <b>' + esc(S.state.new_name) + '</b> (new: Save writes it)' : 'No active file yet'} · ${n} change${n === 1 ? '' : 's'}</p></div><button class="ib wclose" id="w-close" title="Close (the logo brings it back)">${icon('x')}</button></div>` +
     `<button class="wopen" id="w-goto">${icon('search')}Open a place: Whiterun, Riverwood, 4, -2… (Ctrl+K)</button>` +
     `<div class="wrow"><button id="w-new">${icon('plus')}New plugin</button><button id="w-data">${icon('folder')}Choose files</button><button id="w-map">${icon('map')}World map</button></div>` +
     unsavedWorkHtml() +
@@ -1289,6 +1293,7 @@ function showWelcome(force){
   w.classList.remove('gone');
   for (const b of w.querySelectorAll('[data-guide]')) b.onclick = () => guides(b.dataset.guide);
   $('w-keys').onclick = keysHelp;
+  $('w-close').onclick = () => { S.welcomeShut = true; showWelcome(false); };
   $('w-data').onclick = openData;
   $('w-new').onclick = () => newPlugin();
   $('w-goto').onclick = gotoPlace;
@@ -1469,13 +1474,13 @@ function about(){
   if (brand){
     brand.title = 'Start (right-click: About Skyforge)';
     brand.style.cursor = 'pointer';
-    brand.onclick = () => showWelcome(true);
+    brand.onclick = () => showWelcome('user');
     brand.oncontextmenu = e => { e.preventDefault(); cmShow(e, [{label: 'About Skyforge…', icon: 'info', run: about}], {plain: true}); };
   }
   // (over an open place the card closes again with a click beside it or Esc; the place is never unloaded for it)
-  $('welcome').addEventListener('click', e => { if (e.target === $('welcome') && S.openCell) showWelcome(false); });
+  $('welcome').addEventListener('click', e => { if (e.target === $('welcome')){ S.welcomeShut = true; showWelcome(false); } });
   addEventListener('keydown', e => {
-    if (e.key === 'Escape' && S.openCell && !$('welcome').classList.contains('gone') && !document.querySelector('.dlg-back') && !CM.el) showWelcome(false);
+    if (e.key === 'Escape' && !$('welcome').classList.contains('gone') && !document.querySelector('.dlg-back') && !CM.el){ S.welcomeShut = true; showWelcome(false); }
   });
 }
 

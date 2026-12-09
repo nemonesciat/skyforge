@@ -933,7 +933,21 @@ def land_paths(p):
 def _generate_land(gd, p, out_dir, progress=None, emit=None):
     ground = _ground(gd, p)
     if p['own']:
-        return _land_job(gd, p, progress, ground).make(p['cells'], emit=emit)
+        # (a world of one's own, numpy at hand: far pictures 512 across with the DETAIL shading, level 4 drawn on every
+        # land point and level 8 on every second (lodgen.DETAIL_GRID). Put back after, for game worlds' patched tiles)
+        try:
+            import numpy  # noqa: F401
+            sharp = lodgen.DETAIL
+        except ImportError:
+            sharp = False
+        if sharp:
+            lodgen.set_tex(512)
+            lodgen.DETAIL_GRID.update({4: 128, 8: 64})
+        try:
+            return _land_job(gd, p, progress, ground).make(p['cells'], emit=emit)
+        finally:
+            lodgen.set_tex(256)
+            lodgen.DETAIL_GRID.clear()
     looks, slope = _dirty(gd, p)
 
     def game(path):

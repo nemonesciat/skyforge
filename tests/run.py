@@ -5078,7 +5078,13 @@ def test_lod_own_world():
     for kind in ('', '_n'):
         t = open(os.path.join(data, 'textures', 'terrain', 'skyforgelodland', 'skyforgelodland.4.-2.-2%s.dds' % kind), 'rb').read()
         i = dds.info(t)
-        assert (i['w'], i['h'], i['mips'], i['format']) == (256, 256, 8, 'DXT5' if kind else '32-bit'), i
+        # (an own world with numpy: 512 across, 9 mipmaps (lodgen DETAIL); without, the game's 256 and 8)
+        try:
+            import numpy  # noqa: F401
+            px, mips = 512, 9
+        except ImportError:
+            px, mips = 256, 8
+        assert (i['w'], i['h'], i['mips'], i['format']) == (px, px, mips, 'DXT5' if kind else '32-bit'), i
     # saved, Get ready to share takes them with the plugin
     import espwrite
     import release

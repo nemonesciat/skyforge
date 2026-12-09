@@ -350,9 +350,21 @@ class Ground:
         return (90.0, 90.0, 90.0)
 
 
+# (9 Dec 2026: at GRID 32 a level-4 tile kept one land point in four each way, 512 units apart: a karst mountain's
+# ledges and gullies became smooth mounds at a distance. DETAIL_GRID gives a level its own grid: level 4 every land
+# point (the near ground's own shape), level 8 every second. Set for a world of one's own (lodserve), not a game world
+# patched over the game's tiles.)
+DETAIL_GRID = {}
+
+
+def grid_for(level):
+    return DETAIL_GRID.get(level, GRID)
+
+
 def land_mesh(ground, level, tx, ty):
     """(verts, uvs, tris, bitangent-free) of a tile's ground: a (GRID+1)^2 grid on the land points, skirts below its
     border."""
+    GRID = grid_for(level)
     step = level * PTS // GRID                  # land points between vertices
     gx0, gy0 = tx * PTS, ty * PTS
     unit = 4096.0 / GRID
@@ -410,9 +422,95 @@ def _grid(ground, tx, ty, level, fn, pad):
     return [fn(tx * PTS + i - pad, ty * PTS + j - pad) for j in range(side) for i in range(side)], side
 
 
-def base_images(ground, tx, ty, level=4):
-    """(diffuse, normal) RGBA bytes, 256 x 256, rows from the north, straight from the land points (level 4: two
-    pixels a point, each the mix of the four points round its middle)."""
+def set_tex(n):
+    """Pixels along a tile's pictures for the next job (256 the game's; 512 for a world of one's own with numpy: see
+    DETAIL). Every part of a job reads TEX, so it's set once before the job."""
+    global TEX, MIPS
+    TEX = int(n)
+    MIPS = max(1, TEX.bit_length() - 1)          # (down to 2 x 2: 256 -> 8, as the game's; 512 -> 9)
+
+
+# (9 Dec 2026, the owner on Black Marsh: mountains "look great up close and then like smooth mounds sprinkled with
+# blobs at a distance". The far picture was each point's textures' AVERAGE colours, blended: a painted mountain of five
+# greys became one grey. DETAIL bakes what makes a mountain read from afar, from the ground's own shape, in world
+# coordinates so tiles join: hollows and folds darker, ridges lighter (cavity over CAV_D points), steep ground darker
+# and drawn with faint bedding lines that follow the height (BED units apart, wavering), and a fine grain there.
+# numpy only; without it the plain picture as before.)
+DETAIL = True
+CAV_D = 2               # land points (256 units) to the sides for the cavity
+CAV_K = 0.0028          # darkening per unit of hollow
+BED = 190.0             # bedding lines apart (units of height)
+
+
+def _base_images_np(ground, tx, ty, level, np):
+    span = level * PTS
+    pad = CAV_D + 1
+    hs, side = _grid(ground, tx, ty, level, ground.height, pad)
+    cs, _ = _grid(ground, tx, ty, level, ground.colour, pad)
+    H = np.asarray(hs, float).reshape(side, side)               # rows from the south
+    C = np.asarray(cs, float).reshape(side, side, 3)
+    # pixel centres in point units (the pad point grid)
+    per = span / float(TEX)
+    col = (np.arange(TEX) + 0.5) * per + pad
+    row = (TEX - np.arange(TEX) - 0.5) * per + pad                # (rows from the north)
+    X, Y = np.meshgrid(col, row)
+    x0, y0 = np.floor(X).astype(int), np.floor(Y).astype(int)
+    fx, fy = X - x0, Y - y0
+
+    def bil(A):
+        a00, a10, a01, a11 = A[y0, x0], A[y0, x0 + 1], A[y0 + 1, x0], A[y0 + 1, x0 + 1]
+        if A.ndim == 3:
+            fx_, fy_ = fx[..., None], fy[..., None]
+        else:
+            fx_, fy_ = fx, fy
+        return a00 * (1 - fx_) * (1 - fy_) + a10 * fx_ * (1 - fy_) + a01 * (1 - fx_) * fy_ + a11 * fx_ * fy_
+    # slope (per point) and normals
+    gx = np.zeros_like(H)
+    gy = np.zeros_like(H)
+    gx[:, 1:-1] = (H[:, 2:] - H[:, :-2]) / 256.0
+    gy[1:-1, :] = (H[2:, :] - H[:-2, :]) / 256.0
+    k = 1.0 / np.sqrt(gx * gx + gy * gy + 1.0)
+    Nx, Ny, Nz = -gx * k, -gy * k, k
+    diff = bil(C)
+    a = np.array([c[0] for c in CALIBRATE])
+    b = np.array([c[1] for c in CALIBRATE])
+    diff = diff * a + b
+    if DETAIL:
+        d = CAV_D
+        cav = np.zeros_like(H)
+        cav[d:-d, d:-d] = (H[d:-d, :-2 * d] + H[d:-d, 2 * d:] + H[:-2 * d, d:-d] + H[2 * d:, d:-d]) / 4 - H[d:-d, d:-d]
+        steep = np.clip((1.0 / np.maximum(k, 1e-6) - 1.25) / 1.2, 0, 1)   # (0 under ~37 degrees, 1 past ~60)
+        Hp, cp, sp = bil(H), bil(cav), bil(steep)
+        shade = 1.0 - np.clip(cp * CAV_K, -0.22, 0.38)            # (hollows darker, ridges lighter)
+        # world position of each pixel (units), for grain and wavering bedding that join across tiles
+        wx = (tx * PTS + X - pad) * 128.0
+        wy = (ty * PTS + Y - pad) * 128.0
+        wav = 40.0 * np.sin(wx / 731.0 + np.sin(wy / 517.0) * 1.7) + 25.0 * np.sin(wy / 389.0 - wx / 911.0)
+        ph = (Hp + wav) / BED
+        line = np.clip(1.0 - np.abs(ph - np.round(ph)) * 7.0, 0, 1)    # (thin dark bands)
+        grain = (np.sin(wx * 0.031 + np.sin(wy * 0.017) * 2.0) * np.sin(wy * 0.029 - wx * 0.013)) * 0.5
+        shade = shade * (1.0 - sp * (0.04 + 0.13 * line - 0.06 * grain))
+        diff = diff * shade[..., None]
+    dif = np.clip(np.rint(diff), 0, 255).astype(np.uint8)
+    out_d = np.concatenate([dif, np.full((TEX, TEX, 1), 255, np.uint8)], 2)
+    nx, ny, nz = bil(Nx), bil(Ny), bil(Nz)
+    ln = 127.5 / np.sqrt(nx * nx + ny * ny + nz * nz)
+    out_n = np.stack([(nx * ln + 128).astype(int), (nz * ln + 128).astype(int), (ny * ln + 128).astype(int),
+                      np.full(nx.shape, 255)], 2)
+    out_n = np.clip(out_n, 0, 255).astype(np.uint8)
+    return bytearray(out_d.tobytes()), bytearray(out_n.tobytes())
+
+
+def base_images(ground, tx, ty, level=4, plain=False):
+    """(diffuse, normal) RGBA bytes, TEX x TEX, rows from the north, straight from the land points (level 4: two
+    pixels a point at 256, each the mix of the four points round its middle). With numpy and not plain (a game world's
+    changed cells are laid into the game's own pictures: kept like them), the DETAIL picture."""
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if np is not None and not plain:
+        return _base_images_np(ground, tx, ty, level, np)
     span = level * PTS                          # land points across the tile
     side = span + 3
     hs, _ = _grid(ground, tx, ty, level, ground.height, 1)
@@ -581,7 +679,7 @@ class Job:
         if k in self._img:
             return self._img[k]
         if level == 4 or level <= min(self.levels):
-            fresh = base_images(self.g, tx, ty, level)
+            fresh = base_images(self.g, tx, ty, level, plain=bool(self.game))
         else:
             h = level // 2
             kids = [self.images(h, tx + (q & 1) * h, ty + (q >> 1) * h) if

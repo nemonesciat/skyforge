@@ -188,6 +188,8 @@ import reliefserve  # noqa: E402
 reliefserve.bind(sys.modules[__name__])    # (a worldspace from a height map; a new world's checklist)
 import worlddressserve  # noqa: E402
 worlddressserve.bind(sys.modules[__name__])    # (World › Dress the whole world…: worlddress.py)
+import chatserve  # noqa: E402
+chatserve.bind(sys.modules[__name__])     # (Agent chat: a model in Ollama working through the agent tools)
 import navjob  # noqa: E402
 navjob.bind(sys.modules[__name__])         # (navmesh for a whole world of one's own: a background job, kept as it goes)
 import shelfserve  # noqa: E402
@@ -1973,6 +1975,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if u.path == '/api/mcp':
                 return self.send(mcpserver.status(self.server.server_address[1]))
+            if u.path in chatserve.GET:             # (Agent chat: outside the lock, the loop runs in its own thread)
+                try:
+                    return self.send(chatserve.GET[u.path](q))
+                except ValueError as e:
+                    return self.send({'error': str(e)}, code=400)
             if u.path == '/api/agents':             # (what agents did since n: the window follows, web/agents.js)
                 return self.send(mcpserver.activity(int(q.get('since') or 0), int(q['log']) if q.get('log') else None))
             if u.path in ('/', '/index.html'):
@@ -2449,7 +2456,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(data, 'application/zip', headers={'X-File-Name': fname, 'X-Files': str(files),
                                  'X-Missing': str(missing), 'Content-Disposition': 'attachment; filename="%s"' % fname})
             # ---- coding agents' switch, key and Claude Code (Edit > Coding agents); refused from other web pages ----
-            if u.path in ('/api/mcp', '/api/mcp/newkey', '/api/mcp/claude'):
+            if u.path in ('/api/mcp', '/api/mcp/newkey', '/api/mcp/claude', '/api/mcp/opencode'):
                 origin = self.headers.get('Origin')
                 if origin and not re.match(r'^https?://(127\.0\.0\.1|localhost)(:\d+)?$', origin):
                     return self.send({'error': 'Refused.'}, code=403)
@@ -2458,12 +2465,25 @@ class Handler(BaseHTTPRequestHandler):
                     mcpserver.turn(bool(body.get('on')))
                 elif u.path == '/api/mcp/newkey':
                     mcpserver.new_key()
+                elif u.path == '/api/mcp/opencode':
+                    try:
+                        mcpserver.connect_opencode(mcpserver.address(port))
+                    except (ValueError, OSError) as e:
+                        return self.send({'error': str(e)}, code=400)
                 else:
                     try:
                         mcpserver.connect_claude_code(mcpserver.address(port))
                     except ValueError as e:
                         return self.send({'error': str(e)}, code=400)
                 return self.send(mcpserver.status(port))
+            if u.path in chatserve.POST:            # (Agent chat; refused from other web pages, as /api/mcp)
+                origin = self.headers.get('Origin')
+                if origin and not re.match(r'^https?://(127\.0\.0\.1|localhost)(:\d+)?$', origin):
+                    return self.send({'error': 'Refused.'}, code=403)
+                try:
+                    return self.send(chatserve.POST[u.path](body))
+                except ValueError as e:
+                    return self.send({'error': str(e)}, code=400)
             if u.path in ('/api/oldmod/start', '/api/oldmod/stop', '/api/oldmod/show'):     # (no game needed)
                 try:
                     if u.path == '/api/oldmod/start':

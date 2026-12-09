@@ -9,14 +9,23 @@ keyboard or screen: Skyforge's window follows what it does, and you decide when 
 
 1. Start a plugin of your own (**File › New plugin…**), or open one in **File › Data**.
 2. **Edit › Coding agents…**, tick **Let coding agents connect**.
-3. **Set up Claude Code** (one click), then start a new Claude Code session. Other agents: copy the **Address**
-   (for agents that connect by address) or the **Command** (for agents that start a program) into their settings.
+3. **Set up Claude Code** or **Set up OpenCode** (one click each), then start a new session of it. Other agents: copy
+   the **Address** (for agents that connect by address) or the **Command** (for agents that start a program) into
+   their settings.
+
+**Set up OpenCode** adds Skyforge to OpenCode's own settings file (`opencode.jsonc` or `opencode.json` in
+`.config\opencode` in your user folder). The rest of the file is kept, and the old copy goes to Skyforge's backups.
+Comments in a `.jsonc` file aren't kept. It also adds a short brief, `skyforge.md` in the same folder, telling the
+model to use Skyforge's tools and not to search your disk. It connects through Skyforge's own bridge, so a new key or
+port doesn't need setting up again.
 
 ## A model on your own PC
 
-A model you run yourself works too, through an app that speaks **MCP** (the way agents use tools). A model server on
-its own doesn't: put an MCP app in front of it (LM Studio has MCP built in; several coding assistants can use a local
-model and MCP tools). Then, in **Edit › Coding agents…**, open **Other agents** and give that app one of these:
+The quickest way is **Tools › Agent chat** (Alt+A): Skyforge talks to Ollama itself, with no other program (Help ›
+Agent chat).
+
+A model you run yourself also works through another app that speaks **MCP** (the way agents use tools): LM Studio
+has MCP built in, and several coding assistants can use a local model and MCP tools. Then, in **Edit › Coding agents…**, open **Other agents** and give that app one of these:
 
 - **Address (agents that connect by address)**: the whole line, key included.
 - **Command (agents that start a program)**: two parts in quotes, the program (Skyforge's own `python.exe`) and its

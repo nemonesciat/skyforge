@@ -21,6 +21,11 @@ async function agentsDialog(){
     else if (cc.connected === 'yes') claude = `<div class="ag-state"><span class="ag-dot ok"></span><div><b>Claude Code is set up</b><div class="ag-sub">Every Claude Code session started from now on has Skyforge's ${n} tools. Sessions that were already open don't: start a new one.</div></div><button id="ag-cc" class="ag-act">Set up again</button></div>`;
     else if (cc.connected === 'old') claude = `<div class="ag-state"><span class="ag-dot warn"></span><div><b>Claude Code is set up for an older Skyforge</b><div class="ag-sub">Its sessions get old tools or none. Set it up again, then start a new session.</div></div><button id="ag-cc" class="ag-act primary">Set up again</button></div>`;
     else claude = `<div class="ag-state"><span class="ag-dot off"></span><div><b>Claude Code isn't set up</b><div class="ag-sub">One click gives Claude Code Skyforge's ${n} tools, in every folder. Then start a new Claude Code session.</div></div><button id="ag-cc" class="ag-act primary">Set up Claude Code</button></div>`;
+    const oc = st.opencode || {};
+    let ocode;
+    if (!oc.here) ocode = `<div class="ag-state"><span class="ag-dot off"></span><div><b>OpenCode isn't on this PC</b><div class="ag-sub">For a model on this PC without any other program: Tools › Agent chat.</div></div></div>`;
+    else if (oc.connected === 'yes') ocode = `<div class="ag-state"><span class="ag-dot ok"></span><div><b>OpenCode is set up</b><div class="ag-sub">New OpenCode sessions have Skyforge's ${n} tools and a short brief on using them.</div></div><button id="ag-oc" class="ag-act" title="${esc(oc.file || '')}">Set up again</button></div>`;
+    else ocode = `<div class="ag-state"><span class="ag-dot ${oc.connected === 'old' ? 'warn' : 'off'}"></span><div><b>${oc.connected === 'old' ? 'OpenCode is set up the old way' : "OpenCode isn't set up"}</b><div class="ag-sub">One click gives OpenCode Skyforge's tools and a short brief (its settings kept, the old file backed up). Then start OpenCode again.</div></div><button id="ag-oc" class="ag-act primary" title="${esc(oc.file || '')}">Set up OpenCode</button></div>`;
     const rows = (st.clients || []).map(c => {
       const tools = c.tools == null ? `<span class="ag-warn">its tool list is from before Skyforge started: if a tool is missing, start a new session</span>`
         : c.tools < n ? `<span class="ag-warn">has an older list (${c.tools} of ${n} tools): start a new session</span>`
@@ -31,6 +36,7 @@ async function agentsDialog(){
     box.innerHTML = `<label class="ag-on"><input type="checkbox" id="ag-on" ${st.on ? 'checked' : ''}> Let coding agents connect</label>` +
       (!st.on ? `<div class="ag-sub">Off: no agent can reach Skyforge.</div>` :
         `<div class="ag-h">Claude Code</div>${claude}` +
+        `<div class="ag-h">OpenCode</div>${ocode}` +
         `<div class="ag-h">Agents talking to Skyforge</div>` +
         (rows || `<div class="ag-sub">None since Skyforge started. An agent shows here the moment it connects.</div>`) +
         `<details class="ag-more" ${open ? 'open' : ''}><summary>Other agents</summary>` +
@@ -54,6 +60,12 @@ async function agentsDialog(){
       const r = await busy('Setting up Claude Code', () => post('/api/mcp/claude', {}));
       if (r.error) return fail(r.error);
       st = r; draw(); toast('Claude Code is set up: start a new Claude Code session to use Skyforge', 'ok', 6000);
+    };
+    const ocb = box.querySelector('#ag-oc');
+    if (ocb) ocb.onclick = async () => {
+      const r = await busy('Setting up OpenCode', () => post('/api/mcp/opencode', {}));
+      if (r.error) return fail(r.error);
+      st = r; draw(); toast('OpenCode is set up: start OpenCode again to use Skyforge', 'ok', 6000);
     };
   };
   draw();

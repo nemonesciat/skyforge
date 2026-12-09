@@ -76,6 +76,7 @@ const MENU_TIPS = {
   'Picking…': "Choose which kinds of thing clicks can pick.",
   'Keys…': 'Give menu commands your own keys.',
   'Agent activity': 'Watch each step a coding agent takes.',
+  'Agent chat': 'Ask a model on this PC (Ollama) to work in Skyforge.',
   'Coding agents…': 'Let a coding agent work in Skyforge.',
   'Default objects…': 'The game’s default objects and who set them.',
   'Preferences…': 'How Skyforge looks and behaves.',

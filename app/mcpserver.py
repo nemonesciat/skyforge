@@ -105,6 +105,7 @@ def status(port):
                     'tools': c.get('tools'), 'bridge': bool(c.get('bridge'))}
                    for n, c in sorted(STATE['clients'].items(), key=lambda kv: -kv[1]['last'])]
     return {'on': st['on'], 'address': address(port), 'clients': clients[:6], 'claude': claude_code(address(port)),
+            'opencode': opencode(),
             'stdio': stdio_line(), 'tools': len(TOOLS)}
 
 
@@ -599,14 +600,14 @@ def script_errors(name, text, errors, log):
 ANSWER_MOST = 24000         # (characters, about 6,000 tokens)
 
 
-def bounded(out, tool):
+def bounded(out, tool, most=ANSWER_MOST):
     try:
         text = json.dumps(out, ensure_ascii=False, indent=1, default=str)
     except (TypeError, ValueError):
         return out
-    if len(text) <= ANSWER_MOST or not isinstance(out, (dict, list)):
+    if len(text) <= most or not isinstance(out, (dict, list)):
         return out
-    budget = ANSWER_MOST // 2
+    budget = most // 2
 
     def cut(v):
         if isinstance(v, list):
@@ -1009,4 +1010,129 @@ def connect_claude_code(addr):
     st = claude_code(addr)
     if st['connected'] != 'yes':
         raise ValueError('Claude Code took it, but its settings don\'t show Skyforge. Nothing else was changed.')
+    return st
+
+
+# ------------------------------------------------------------------ OpenCode (the owner, 8 Dec 2026: "make it easy to connect")
+# OpenCode keeps its settings in <config>/opencode/opencode.jsonc or .json (~/.config, or XDG_CONFIG_HOME). Skyforge
+# gives it the same stdio bridge as Claude Code (a 'local' server: the key and port can change without touching the
+# file) and an instructions file of its own (BRIEF_FILE: use Skyforge's tools, never search the disk), written only
+# where it isn't there or is Skyforge's own.
+OPENCODE_MARK = '<!-- made by Skyforge: Edit > Coding agents > Set up OpenCode -->'
+OPENCODE_BRIEF = OPENCODE_MARK + """
+# Skyforge
+
+When the user asks for something in Skyrim or Skyforge (a plugin, a place, a quest, a character), work through the
+skyforge tools only: start with skyforge_status, then find_places / open_place / look_around. Everything about the
+plugin is there: never search the disk for Skyforge or the game's files. Keep each answer short. Skyforge must be
+open; the user saves.
+"""
+
+
+def _opencode_dir():
+    import os
+    base = os.environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config')
+    return os.path.join(base, 'opencode')
+
+
+def _opencode_file():
+    import os
+    d = _opencode_dir()
+    for n in ('opencode.jsonc', 'opencode.json'):
+        if os.path.isfile(os.path.join(d, n)):
+            return os.path.join(d, n)
+    return os.path.join(d, 'opencode.json')
+
+
+def jsonc_load(text):
+    """JSON with // and /* */ comments and trailing commas (OpenCode's .jsonc), read as JSON."""
+    out, i, n, s = [], 0, len(text), False
+    while i < n:
+        c = text[i]
+        if s:
+            out.append(c)
+            if c == chr(92) and i + 1 < n:          # (a backslash: the next character is part of the string)
+                out.append(text[i + 1])
+                i += 1
+            elif c == '"':
+                s = False
+        elif c == '"':
+            s = True
+            out.append(c)
+        elif text.startswith('//', i):
+            j = text.find('\n', i)
+            i = n if j < 0 else j
+            continue
+        elif text.startswith('/*', i):
+            j = text.find('*/', i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        else:
+            out.append(c)
+        i += 1
+    return json.loads(re.sub(r',(\s*[}\]])', r'\1', ''.join(out)))
+
+
+def opencode_entry():
+    e = stdio_entry()
+    return {'type': 'local', 'command': [e['command']] + e['args'], 'enabled': True}
+
+
+def opencode():
+    """{'here': OpenCode on this PC, 'connected': 'yes' | 'old' (an address, or another copy's bridge) | 'no'}."""
+    import os
+    import shutil
+    entry = None
+    try:
+        with open(_opencode_file(), encoding='utf-8', errors='replace') as f:
+            entry = ((jsonc_load(f.read()).get('mcp') or {}).get(SERVER_NAME))
+    except (OSError, ValueError, AttributeError):
+        pass
+    here = bool(shutil.which('opencode') or os.path.isdir(_opencode_dir()))
+    ok = isinstance(entry, dict) and entry.get('type') == 'local' and \
+        _same_entry({'command': (entry.get('command') or [''])[0], 'args': (entry.get('command') or [])[1:]})
+    return {'here': here, 'connected': 'no' if not entry else 'yes' if ok and entry.get('enabled', True) else 'old',
+            'file': _opencode_file()}
+
+
+def connect_opencode(addr):
+    """Give OpenCode Skyforge's stdio bridge and the brief, keeping the rest of its settings (the old file backed up)."""
+    import os
+    import shutil
+    if not addr:
+        raise ValueError('Tick "Let coding agents connect" first.')
+    p = _opencode_file()
+    d = {}
+    if os.path.isfile(p):
+        try:
+            with open(p, encoding='utf-8') as f:
+                d = jsonc_load(f.read())
+        except (OSError, ValueError) as e:
+            raise ValueError('OpenCode\'s settings file couldn\'t be read (%s): nothing was changed.' % e)
+        if not isinstance(d, dict):
+            raise ValueError('OpenCode\'s settings file isn\'t as expected: nothing was changed.')
+        os.makedirs(home.BACKUPS, exist_ok=True)
+        shutil.copy2(p, os.path.join(home.BACKUPS, time.strftime('opencode-%Y%m%d-%H%M%S') + os.path.splitext(p)[1]))
+    else:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        d = {'$schema': 'https://opencode.ai/config.json'}
+    brief = os.path.join(_opencode_dir(), 'skyforge.md')
+    mine = True
+    if os.path.isfile(brief):
+        with open(brief, encoding='utf-8', errors='replace') as f:
+            mine = f.read().startswith(OPENCODE_MARK)
+    if mine:
+        home.write_text(brief, OPENCODE_BRIEF)
+    servers = d.get('mcp') if isinstance(d.get('mcp'), dict) else {}
+    servers[SERVER_NAME] = opencode_entry()
+    d['mcp'] = servers
+    ins = d.get('instructions') if isinstance(d.get('instructions'), list) else []
+    want = brief.replace(os.sep, '/')
+    if not any(str(x).replace(chr(92), '/').lower() == want.lower() for x in ins):
+        ins.append(want)
+    d['instructions'] = ins
+    home.write_text(p, json.dumps(d, indent=2, ensure_ascii=False) + '\n')
+    st = opencode()
+    if st['connected'] != 'yes':
+        raise ValueError('OpenCode\'s settings were written, but don\'t show Skyforge when read back.')
     return st

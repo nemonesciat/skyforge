@@ -759,6 +759,43 @@ def test_ground_overridden_by_a_later_plugin():
             server.GD, server.ACTIVE = was_gd, was_active
 
 
+def test_ground_painted_with_a_new_texture_saves():
+    """Ground painted with a landscape texture made since Save ('+R…' key) stopped Save with "not enough values to
+    unpack" (9 Dec 2026, Black Marsh's mountain stone: four new LTEX painted over 7,336 cells). The layer is written
+    pointing at the new record's own form ID, and the plugin needs no extra master for it."""
+    import edits
+    import espwrite
+    import struct
+    import landserve
+    import recordserve
+    import tes4
+    with _Home() as H:
+        server = H.server
+        g = server.GD
+        server.ED = edits.Edits()
+        tam = g.key(next(w for w in g.worlds() if g.edid(w) == 'Tamriel'))
+        landserve.make({'x0': 4, 'y0': -13, 'x1': 5, 'y1': -12, 'world': tam, 'mode': 'shapes', 'keep_built': False,
+                        'shapes': [{'kind': 'hill', 'at': [4.5 * 4096, -12.5 * 4096], 'r': 1200, 'height': 200}]})
+        ltex = next(g.key(f) for f, (i, rec) in g.forms.items() if rec.tag == 'LTEX')
+        nk = recordserve.record_new({'from': ltex})['key']
+        assert nk.startswith('+R'), nk
+        lk = next(k for k in server.ED.land)
+        q = server.ED.land[lk]['q'][0]
+        q['layers'] = list(q.get('layers') or []) + [{'tex': 'textures\\landscape\\dirt02.dds', 'key': nk, 'a': [0.5] * 289}]
+        w = espwrite.Writer(g, server.ED, 'NewTex.esp', H.out)
+        w.write()
+        fid = w.new_records[nk]
+        p = tes4.PluginFile(os.path.join(H.out, 'NewTex.esp'))
+        try:
+            tags = {rec.formid: rec.tag for rec, _g in p.walk()}
+            assert tags.get(fid) == 'LTEX', (hex(fid), tags.get(fid))
+            atxt = [struct.unpack_from('<I', d)[0] for rec, _g in p.walk() if rec.tag == 'LAND'
+                    for t, d in tes4.iter_subrecords(p.data(rec)) if t == 'ATXT']
+            assert fid in atxt, (hex(fid), [hex(a) for a in atxt[:8]])
+        finally:
+            p.close()
+
+
 def test_ground_edges_that_dont_meet():
     """A tester's reshaped ground showed cracks once his plugin loaded last (6 Dec 2026): another mod had reshaped the
     cell beside his, and his edges had been joined to the game's. Mine.esp changes the middle of one cell, Other.esp

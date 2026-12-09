@@ -276,7 +276,7 @@ class Writer:
         for _k, entry in list(ed.land.items()):
             for q in entry['q']:
                 for k in [q.get('bkey')] + [l.get('key') for l in q.get('layers', [])]:
-                    if k:
+                    if k and not k.startswith('+'):     # (a ground texture made since Save is this plugin's own)
                         need.add(self._owner(gd.from_key(k)))
         for c, _v in grounds:
             if c in gd.land and not self._ours(self._land_fid(c)):
@@ -420,6 +420,12 @@ class Writer:
         return self.gd.to_global(i, rec.formid)
 
     def _tex_link(self, key):
+        # (9 Dec 2026: ground painted with a landscape texture made since Save, '+R…', stopped Save with "not enough
+        # values to unpack": it was read as 'plugin:formid')
+        if key.startswith('+R'):
+            if key not in self.new_records:
+                raise CantSave('A ground texture used on the ground (%s) is gone: paint over it or Undo.' % key)
+            return self.new_records[key]
         return self.local(self.gd.from_key(key))
 
     CITY_LAND = 0x400

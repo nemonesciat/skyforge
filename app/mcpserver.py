@@ -275,7 +275,23 @@ class Agent:
         kinds = {}
         for t in things:
             kinds[t['type']] = kinds.get(t['type'], 0) + 1
-        return {'key': place, 'name': info.get('name'), 'edid': info.get('edid'), 'things': len(things), 'by_type': kinds}
+        out = {'key': place, 'name': info.get('name'), 'edid': info.get('edid'), 'things': len(things), 'by_type': kinds}
+        # (outside: the world coordinates this cell covers. A local model read Riverwood's ground as if the cell ran
+        # 0..4096 and got another cell's ground back: the agent bench, 9 Dec 2026)
+        try:
+            gd = s.GD
+            fid = gd.from_key(place)
+            xy = gd.cell_grid(fid) if fid in gd.ext_cells else None
+        except Exception:
+            xy = None
+        if xy:
+            zs = sorted(t['p'][2] for t in things if t.get('p'))
+            out['outside'] = {'grid': list(xy), 'world': gd.edid(gd.ext_cells[fid]),
+                              'x_from_to': [xy[0] * 4096, xy[0] * 4096 + 4096], 'y_from_to': [xy[1] * 4096, xy[1] * 4096 + 4096],
+                              'things_z_middle': round(zs[len(zs) // 2]) if zs else None,
+                              'note': 'Positions in this cell are world coordinates inside x_from_to and y_from_to (not 0..4096). '
+                                      'ground_at gives the ground height at a point.'}
+        return out
 
     LOOK_SUMMARY = 80           # (more things than this and no filter: counts and doors, not every row)
 
@@ -358,6 +374,27 @@ class Agent:
             out.sort(key=lambda r: (not r['edid'].lower().startswith(q), len(r['edid'])))
         return {'records': out[:max(1, min(300, int(limit)))]}
 
+    def _npc_summary(self, fields):
+        """A character in words first: sex (ACBS flag 1), race, class, voice, outfit by editor ID, level. (A local model
+        read three game characters three times each, trying to tell which were women from ACBS.flags = 2621489 and
+        bare form IDs: the agent bench, 9 Dec 2026.)"""
+        gd = self.srv.GD
+        by = {f['path']: f.get('value') for f in fields}
+
+        def name(v):
+            k = v[0] if isinstance(v, list) and v else v
+            if not k:
+                return None
+            try:
+                fid = gd.from_key(k)
+                return gd.edid(fid) or gd.name(fid) or k
+            except Exception:
+                return k
+        flags = int(by.get('ACBS.flags') or 0)
+        return {'sex': 'female' if flags & 1 else 'male', 'race': name(by.get('RNAM')), 'class': name(by.get('CNAM')),
+                'voice': name(by.get('VTCK')), 'outfit': name(by.get('DOFT')), 'level': by.get('ACBS.level'),
+                'unique': bool(flags & 0x20), 'essential': bool(flags & 0x2)}
+
     def x_get_record(self, key):
         s = self.srv
         r = s.record(key)
@@ -366,6 +403,8 @@ class Agent:
             keep['editable'] = True
             keep['fields'] = [{'path': f['path'], 'label': f.get('label'), 'kind': f['kind'], 'value': f.get('value')}
                               for f in r['plain']]
+            if r.get('type') == 'NPC_':
+                keep['summary'] = self._npc_summary(keep['fields'])
         else:
             keep['editable'] = False
             keep['raw_fields'] = [{'tag': f['tag'], 'value': f['value']} for f in r.get('fields', [])][:80]
@@ -828,7 +867,15 @@ def _what(tool, args):
     for k in ('name', 'new_title', 'title', 'query', 'edid', 'says', 'route', 'place', 'quest', 'key', 'npc', 'info',
               'ref', 'file', 'nif', 'game_model', 'why'):
         if a.get(k):
-            return _short(a[k])
+            out = _short(a[k])
+            if a.get('x') is not None and a.get('y') is not None:      # (where it was put: audits need it)
+                out += ' at %s, %s' % (a['x'], a['y'])
+            return out
+    if isinstance(a.get('points'), list):
+        p = a['points']
+        return '%d point%s%s' % (len(p), '' if len(p) == 1 else 's', (' from ' + _short(p[0], 30)) if p else '')
+    if a.get('x') is not None and a.get('y') is not None:
+        return 'at %s, %s' % (a['x'], a['y'])
     return ''
 
 
@@ -1045,6 +1092,22 @@ When the user asks for something in Skyrim or Skyforge (a plugin, a place, a que
 skyforge tools only: start with skyforge_status, then find_places / open_place / look_around. Everything about the
 plugin is there: never search the disk for Skyforge or the game's files. Keep each answer short. Skyforge must be
 open; the user saves.
+
+Which tool does the job (each is one call; don't build these from searched pieces or explore routes first):
+- house or home: build_house (name, size, kit; home: true for a player home), then find_spot (near water or road)
+  and build_outside there. Outdoor navmesh: leave the game's own unless the user asks.
+- dungeon, cave, tomb, ruin: build_dungeon (style nordic / dwemer / cave / imperial / mine, size, options
+  {loot, danger} 0..1), then build_outside.
+- furnish a room: furnish_room; dress a table or shelf: dress_thing.
+- town or hamlet: copy_layout (a game town's layout put down elsewhere), then place_map_marker.
+- character: new_character (name, race, sex, job: one call), then place_objects; their lines: add_dialogue.
+- follower or merchant: skyforge_api_routes with "companion" or "merchant", then skyforge_api.
+- quest: quest_flow (new_title) then set_quest_flow (steps: talk, give, pick up, kill, read, use).
+- script: write_script (compiles), then set_attached_scripts on the record or placed thing.
+- where to build outside: find_spot (one call: flat, dry, clear, by water or a road). A point's height: ground_at. open_place on an outdoor cell gives its world x and y range.
+- enemies NPC_ 'Lvl...' (LvlDraugrMelee1HMale, LvlDwarvenSphere, LvlBanditMelee1H); boss chests CONT
+  'Treas...ChestBoss'; levers ACTI (NorLever01, DweLever01).
+Make a change within a few calls; at the end check_plugin, then ask_user_to_save.
 """
 
 

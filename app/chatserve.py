@@ -34,12 +34,12 @@ CORE = ['skyforge_status', 'find_places', 'open_place', 'look_around', 'search_r
         'place_objects', 'move_objects', 'delete_objects', 'show_user', 'list_changes', 'undo_last_change',
         'ask_user_to_save']
 GROUPS = {
-    'records': (['new_record', 'edit_record'],
+    'records': (['new_character', 'new_record', 'edit_record'],
                 r'\b(records?|new (weapon|armou?r|item|npc|spell)|edit|change (its|the) (name|value|damage)|editor id|weapon|armou?r|potion|spell|enchant|npc|character|person|people)\b'),
     'building': (['new_interior', 'build_house', 'build_dungeon', 'furnish_room', 'dress_thing', 'link_doors',
-                  'build_outside', 'door_outside', 'generate_navmesh', 'find_holes', 'plan_picture', 'check_placed'],
+                  'build_outside', 'find_spot', 'door_outside', 'generate_navmesh', 'find_holes', 'plan_picture', 'check_placed'],
                  r'\b(interior|room|house|home|dungeon|cave|tomb|ruin|fort|furnish|dress|door|navmesh|building|inn|shop)\b'),
-    'outside': (['ground_at', 'flatten_ground', 'ramp_ground', 'shape_path', 'lay_road', 'place_map_marker',
+    'outside': (['find_spot', 'ground_at', 'flatten_ground', 'ramp_ground', 'shape_path', 'lay_road', 'place_map_marker',
                  'copy_layout', 'plan_picture', 'check_placed', 'generate_navmesh', 'navmesh_world',
                  'world_checklist', 'dress_world', 'new_world_from_heightmap'],
                 r'\b(outside|outdoors?|exterior|ground|land|terrain|hill|road|path|ramp|flatten|map marker|world|town|village|camp)\b'),

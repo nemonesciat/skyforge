@@ -1,0 +1,19 @@
+[
+  {"id": "home", "prompt": "Build a small furnished player home called Practice Cottage, and put its front door outside in Riverwood, near the river.",
+   "checks": [{"kind": "changes", "words": ["Practice Cottage"], "say": "the house exists"},
+              {"kind": "tool", "tools": ["build_outside", "door_outside"], "say": "its door is outside, linked"}]},
+  {"id": "npc", "prompt": "Make a new character named Hilde Stonebrook, a Nord blacksmith woman, and place her inside Practice Cottage. Give her the greeting line: Mind the forge, traveller.",
+   "checks": [{"kind": "find", "q": "Hilde", "type": "NPC_", "say": "a new NPC_ for Hilde"},
+              {"kind": "changes", "words": ["Mind the forge"], "say": "her greeting line"}]},
+  {"id": "script", "prompt": "Write a Papyrus script called PracticeWelcomeScript that shows the message 'Welcome home' when the player activates the thing it is on, and attach it to the bed in Practice Cottage.",
+   "checks": [{"kind": "changes", "words": ["PracticeWelcomeScript"], "say": "the script is attached"}]},
+  {"id": "quest", "prompt": "Make a quest called The Lost Hammer: Hilde Stonebrook asks the player to find her hammer, which lies in a chest in Practice Cottage; the player brings it back to her and she gives 50 gold.",
+   "checks": [{"kind": "find", "q": "Hammer", "type": "QUST", "say": "a new quest"},
+              {"kind": "changes", "words": ["Lost Hammer"], "say": "the quest is named"}]},
+  {"id": "dungeon", "prompt": "Make a small Nordic tomb called Practice Barrow with draugr and a boss chest, and put its entrance outside a little north of Riverwood.",
+   "checks": [{"kind": "changes", "words": ["Practice Barrow"], "say": "the tomb exists"}]},
+  {"id": "town", "prompt": "Make a small hamlet called Practice Hamlet a little east of Riverwood, laid out like Rorikstead, with a map marker.",
+   "checks": [{"kind": "changes", "words": ["Practice Hamlet"], "say": "the hamlet is named on the map"}]},
+  {"id": "follower", "prompt": "Make Hilde Stonebrook a follower the player can recruit.",
+   "checks": [{"kind": "changes", "words": ["Hilde"], "say": "Hilde changed"}]}
+]

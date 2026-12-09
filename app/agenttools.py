@@ -25,6 +25,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+import zlib
 
 S = {'type': 'string'}
 N = {'type': 'number'}
@@ -1063,12 +1064,29 @@ def _note_wait(text):
     mcpserver.note_wait(text)
 
 
+def _name_seed(seed, name):
+    """The seed asked for, else one from the name: agents never pass one, and seed 0 built the same game house
+    (Ysolda's) for every small home: the owner, 9 Dec 2026, "do all cottages end up looking the same?". The same name
+    keeps the same pick, so building again is repeatable."""
+    if seed:
+        return int(seed)
+    return zlib.crc32(str(name or '').strip().lower().encode('utf-8')) % 997 if name else 0
+
+
+# (words agents use for a house's look that are no style's name: both models asked for "Farmhouse", 9 Dec 2026)
+HOUSE_WORDS = {'farmhouse': 'whiterun', 'farm': 'whiterun', 'cottage': 'whiterun', 'shack': 'whiterun', 'cabin': 'whiterun',
+               'wood': 'whiterun', 'timber': 'whiterun', 'riverwood': 'whiterun', 'nordic': 'windhelm', 'stone': 'windhelm',
+               'imperial': 'solitude', 'dwemer': 'markarth', 'dwarven': 'markarth', 'orc': 'orc', 'swamp': 'riften'}
+
+
 def _style(kits, style, what='dungeon'):
     """A style by its id or its label, any case, or a word of it ('Nordic tomb', 'nordic'; for houses 'windhelm' or
     'Nordic stone'). None: the first."""
     if style is None:
         return kits[0]['id'] if kits else None
     want = str(style).strip().lower()
+    if what == 'house' and not any(want in (str(k.get('id', '')) + ' ' + str(k.get('label', ''))).lower() for k in kits):
+        want = HOUSE_WORDS.get(want, want)
     for k in kits:
         if want in (str(k.get('id', '')).lower(), str(k.get('label', '')).lower()):
             return k['id']
@@ -1130,7 +1148,7 @@ def x_build_house(agent, name, kit=None, size='medium', kind='home', seed=0, fur
     # (a local model asked for kit "nordic" and was told only that no houses were built from it; it built a Whiterun
     # house, then a second one, 5 Dec 2026: a word of a style's name finds it, and a miss lists them)
     kit = _style(kits, kit, 'house')
-    plan = _http('POST', '/api/house/plan', body={'kit': kit, 'size': size, 'kind': kind, 'seed': int(seed or 0)})
+    plan = _http('POST', '/api/house/plan', body={'kit': kit, 'size': size, 'kind': kind, 'seed': _name_seed(seed, name)})
     if plan.get('state') != 'ready':
         plan = _wait('/api/house/plan', lambda s: s.get('state') == 'ready', 'Choosing a house')
     got = _http('POST', '/api/house', body={'job': plan['id'], 'name': name, 'furnish': bool(furnish), 'home': bool(home),
@@ -1167,7 +1185,7 @@ def x_build_dungeon(agent, name, style=None, size='medium', seed=0, contents='fu
     style = _style(kits, style)
     if contents == 'furnish':
         _survey_ready('Furnishing the dungeon')   # (without it every room came back unfurnished, "furnished": 0)
-    body = dict(options or {}, style=style, size=size, seed=int(seed or 0), contents=contents)
+    body = dict(options or {}, style=style, size=size, seed=_name_seed(seed, name), contents=contents)
     plan = _http('POST', '/api/dungeon/plan', body=body)
     # (wait for THIS layout: right after the POST the status can still be the last one's 'ready', and its layout
     # was built again whatever seed or options were asked: a coding agent's ice cave came out the same twice)
@@ -1196,6 +1214,8 @@ def _world_of(agent, world):
         w = srv.GD.ext_cells.get(fid)
         if w:
             return srv.GD.key(w)
+    if getattr(agent, 'last_world', None):      # (the world find_spot just looked at: ground_at was refused after it)
+        return agent.last_world
     raise ValueError('Give world (e.g. "Skyrim.esm:00003C" for Skyrim), or open an outdoor place first.')
 
 
@@ -1274,6 +1294,129 @@ def x_ground_at(agent, points, world=None, things=False):
                 row['near'] = near[:12]
             out.append(row)
     return {'world': world, 'points': out}
+
+
+def x_find_spot(agent, place=None, x=None, y=None, radius=None, near=None, size=500, world=None):
+    """Flat, dry, clear spots for a building outside, ranked: in an outdoor cell (place) or round x, y. near 'water':
+    by a river, lake or sea shore (not in it); 'road': by a road. (The agent bench, 9 Dec 2026: "put its door by the
+    river" cost a local model 20 minutes of ground_at grids and it never placed the door.)"""
+    import math
+    import navgame
+    srv = agent.srv
+    with srv._lock:
+        gd = srv.GD
+        cs = gd.CELL_SIZE
+        if place or (x is None or y is None):
+            place = place or agent.cell
+            try:
+                fid = gd.from_key(place)
+                xy = gd.cell_grid(fid) if fid in gd.ext_cells else None
+            except Exception:
+                xy = None
+            if not xy:
+                raise ValueError('Give an outdoor cell (find_places, then its key) or x and y in the world.')
+            world = world or gd.key(gd.ext_cells[fid])
+            x0, y0, x1, y1 = xy[0] * cs, xy[1] * cs, xy[0] * cs + cs, xy[1] * cs + cs
+            if near == 'water':                 # (and the cells round it: Riverwood's bank is all road in its own cell)
+                x0, y0, x1, y1 = x0 - cs, y0 - cs, x1 + cs, y1 + cs
+        else:
+            # (never smaller than the building and a step round it: a small radius left no candidate at all and
+            # the tool refused three times running, 9 Dec 2026)
+            r = max(float(radius or 2048), float(size) + 384)
+            x0, y0, x1, y1 = float(x) - r, float(y) - r, float(x) + r, float(y) + r
+        world = _world_of(agent, world)
+        agent.last_world = world                # (what ground_at / plan_picture use next when given no world)
+        if place:
+            agent.last_place = place
+        want = [(cx, cy) for cx in range(int(x0 // cs) - 1, int(x1 // cs) + 1) for cy in range(int(y0 // cs) - 1, int(y1 // cs) + 1)]
+        cells = {(c['x'], c['y']): c for c in srv.world_cells(world, want, things=True)}
+
+        def ground(px, py):
+            c = cells.get((int(px // cs), int(py // cs))) or {}
+            land = c.get('land')
+            return (navgame.ground_at(land['h'], (px // cs) * cs, (py // cs) * cs, px, py, cs) if land else None,
+                    c.get('water'))
+        step = 128
+        wet_pts, roads, solid = [], [], []
+        gx = x0 - 1024
+        while gx <= x1 + 1024:
+            gy = y0 - 1024
+            while gy <= y1 + 1024:
+                g, w = ground(gx, gy)
+                if g is not None and w is not None and w > -1e6 and g < w:
+                    wet_pts.append((gx, gy))
+                gy += step
+            gx += step
+        for c in cells.values():
+            for t in c.get('things') or []:
+                tp = t.get('p') or [0, 0, 0]
+                what = str(t.get('base') or '').lower()
+                if any(k in what for k in ('road', 'path', 'bridge')):
+                    roads.append((tp[0], tp[1]))
+                elif t.get('type') in ('STAT', 'TREE', 'MSTT', 'DOOR', 'FURN', 'CONT', 'ACTI') and 'marker' not in what:
+                    solid.append((tp[0], tp[1]))
+        out = []
+        half = float(size)
+        # (at least a typical house's reach: Qwen4 asked with a smaller size, and build_outside, which measures the
+        # real building, refused the tool's own top pick, 9 Dec 2026)
+        road_reach = (max(half, 500.0) + 96) * 1.35 + 24
+        n = 5                                   # (a 5 x 5 grid over the footprint: 9 points had read a slope as flat)
+        offs = [(-half + 2 * half * i / (n - 1), -half + 2 * half * j / (n - 1)) for i in range(n) for j in range(n)]
+        sx = x0 + half
+        while sx <= x1 - half + 1:
+            sy = y0 + half
+            while sy <= y1 - half + 1:
+                ring = [ground(sx + dx, sy + dy) for dx, dy in offs]
+                hs = [g for g, _w in ring if g is not None]
+                if len(hs) >= len(offs) * 0.8:
+                    water = ring[len(offs) // 2][1]
+                    wet = water is not None and water > -1e6 and min(hs) < water + 24
+                    rise = max(hs) - min(hs)
+                    busy = sum(1 for px, py in solid if (px - sx) ** 2 + (py - sy) ** 2 < half * half)
+                    dw = min((math.hypot(px - sx, py - sy), px, py) for px, py in wet_pts) if wet_pts else None
+                    dr = min((math.hypot(px - sx, py - sy), px, py) for px, py in roads) if roads else None
+                    # (build_outside levels the ground, so near the water closeness counts more than flatness;
+                    # a road inside the levelled area is moved with it: kept well off roads, 9 Dec 2026)
+                    score = rise * (0.7 if near == 'water' else 1) + busy * 60 + (4000 if wet else 0)
+                    # (the same reach build_outside levels and checks for roads: (radius + 96) x 1.35)
+                    if dr and dr[0] < road_reach:
+                        score += 600
+                    goal = dw if near == 'water' else dr if near == 'road' else None
+                    if near in ('water', 'road'):
+                        score += 5000 if goal is None else max(0, goal[0] - half - 150)
+                    row = {'x': round(sx), 'y': round(sy), 'z': round(sorted(hs)[len(hs) // 2], 1),
+                           'level_difference': round(rise), 'things_in_the_way': busy}
+                    if wet:
+                        row['wet'] = True
+                    if dw:
+                        row['to_water'] = round(dw[0])
+                    if dr:
+                        row['to_road'] = round(dr[0])
+                        if dr[0] < road_reach:
+                            row['road_too_close'] = True
+                    if goal:
+                        # (the side facing the water or road, as build_outside's facing: 0 north, 90 east)
+                        row['facing'] = round(math.degrees(math.atan2(goal[1] - sx, goal[2] - sy)) % 360)
+                    out.append((score, row))
+                sy += 256
+            sx += 256
+        out.sort(key=lambda r: r[0])
+        best = []
+        for _s, row in out:
+            if row.get('road_too_close') and near != 'road':
+                continue                        # (left out: build_outside refuses to level a road)
+            if all(math.hypot(row['x'] - b['x'], row['y'] - b['y']) > size for b in best):
+                best.append(row)
+            if len(best) >= 5:
+                break
+    if not best:
+        # (an answer, never a refusal: a spot that isn't ideal still says how far from ideal it is)
+        return {'world': world, 'spots': [], 'note': 'No ground at all was found here (outside the world?): try another cell.'}
+    return {'world': world, 'spots': best,
+            'note': 'Best first, already weighed (flatness, things in the way, roads, %s): take the first unless it says '
+                    'road_too_close or wet. build_outside levels the ground and clears rocks and plants, so a small '
+                    'level_difference is fine. z is the ground; facing (degrees, 0 north, 90 east) points at the %s: give '
+                    'it to build_outside as facing and x, y as its middle.' % (near or 'distance', near or 'nearest road')}
 
 
 # (buildings by their editor IDs, measured on Riverwood: Farmhouse02, FarmInn01, FarmLumbermill01, FarmhouseSmith01;
@@ -1449,14 +1592,15 @@ def x_door_outside(agent, door, place, x, y, rz=None, base=None):
 
 
 def x_build_outside(agent, interior, place, x, y, facing=180, door=None, like=None, flatten=True, clear=True,
-                    entrance=None):
+                    entrance=None, allow_road=False):
     """The outside of a new interior: the game's own building round the door of the house (or tomb, fort, cave) the
     interior was built from, put at (x, y) with its door facing `facing`, the ground levelled under it and its door
     leading in. Five local-model runs put such doors alone in fields or inside other houses (5 Dec 2026)."""
     import exteriorserve
     srv = agent.srv
     got = exteriorserve.place({'interior': interior, 'place': place, 'x': x, 'y': y, 'facing': facing,
-                               'door': door, 'from': like, 'flatten': flatten, 'clear': clear, 'entrance': entrance})
+                               'door': door, 'from': like, 'flatten': flatten, 'clear': clear, 'entrance': entrance,
+                               'allow_road': bool(allow_road)})
     got.pop('edits', None)
     agent.shown = [got['door']] + list(got.get('pieces') or [])
     agent.cell = place
@@ -1496,12 +1640,18 @@ def x_plan_picture(agent, place=None, x=None, y=None, radius=None, size=480, bel
     kept for the user too)."""
     import planpic
     srv = agent.srv
-    place = place or agent.cell
+    place = place or getattr(agent, 'last_place', None) or agent.cell
     if not place:
         raise ValueError('Give place (an interior or outdoor cell key, find_places).')
     with srv._lock:
         got = planpic.picture(srv, place, x, y, radius, size, below)
-    return planpic.as_image(got)
+    out = planpic.as_image(got)
+    # (in words too: OpenCode doesn't give a tool's pictures to the model, and a model said "I can't view pictures"
+    # and checked by hand instead, 9 Dec 2026; the picture is kept for the user)
+    if isinstance(out, dict):
+        out['in_words'] = 'Counts of what stands in the picture: %s. The picture is saved for the user; for details use '                           'look_around (inside) or ground_at with things (outside).' % ', '.join(
+                              '%s %s' % (v, k) for k, v in (out.get('counts') or {}).items())
+    return out
 
 
 def x_check_placed(agent, place=None, x=None, y=None, radius=None):
@@ -1805,6 +1955,75 @@ def x_lay_road(agent, points, world=None, kind='road', look='auto', follow=True,
     return got
 
 
+RACE_WORDS = {'nord': 'NordRace', 'imperial': 'ImperialRace', 'breton': 'BretonRace', 'redguard': 'RedguardRace',
+              'dark elf': 'DarkElfRace', 'dunmer': 'DarkElfRace', 'high elf': 'HighElfRace', 'altmer': 'HighElfRace',
+              'wood elf': 'WoodElfRace', 'bosmer': 'WoodElfRace', 'orc': 'OrcRace', 'orsimer': 'OrcRace',
+              'khajiit': 'KhajiitRace', 'argonian': 'ArgonianRace'}
+# (a job in words -> words in the game's class editor IDs: VendorBlacksmith, Farmer…; matched over the game's own
+# characters, so the class and outfit are the ones the game gives that job)
+JOB_WORDS = {'smith': 'blacksmith', 'blacksmith': 'blacksmith', 'merchant': 'vendor', 'trader': 'vendor',
+             'innkeeper': 'innkeeper', 'farmer': 'farmer', 'guard': 'guard', 'hunter': 'hunter', 'miner': 'miner',
+             'lumberjack': 'lumberjack', 'priest': 'priest', 'bard': 'bard', 'alchemist': 'apothecary',
+             'mage': 'mage', 'wizard': 'mage', 'warrior': 'warrior', 'thief': 'thief', 'beggar': 'beggar'}
+
+
+def x_new_character(agent, name, race='Nord', sex='female', job=None, edid=None):
+    """A new character in one call: the game character nearest the asked race, sex and job copied, named, given the
+    job's class and outfit as the game gives them. (The agent bench, 9 Dec 2026: a local model spent 9-12 searches
+    hunting a female Nord smith to copy, and read the same records three times to tell their sex.)"""
+    import actors
+    import collections
+    srv = agent.srv
+    with srv._lock:
+        gd = srv.GD
+        want_race = RACE_WORDS.get(str(race or '').strip().lower(), str(race or ''))
+        female = 1 if str(sex or '').lower().startswith('f') else 0
+        jw = JOB_WORDS.get(str(job or '').strip().lower(), str(job or '').strip().lower()) if job else None
+        cands, jobs = [], collections.Counter()
+        for fid in srv._types()[0].get('NPC_', []):
+            try:
+                r = actors._R(gd, fid)
+            except Exception:
+                continue
+            acbs = r.first('ACBS') or b''
+            if len(acbs) < 4 or r.first('TPLT'):         # (templated characters take their looks from a list)
+                continue
+            flags = struct.unpack_from('<I', acbs)[0]
+            if flags & 0x2 or not flags & 0x20:          # (not essential; unique, so a real person, not a level list)
+                continue
+            rc, cl, of = r.fid('RNAM'), r.fid('CNAM'), r.fid('DOFT')
+            cls = gd.edid(cl).lower() if cl in gd.forms else ''
+            if jw and jw in cls:
+                jobs[(cl, of)] += 1
+            if gd.edid(rc) == want_race and (flags & 1) == female:
+                cands.append((fid, cl, cls))
+        if not cands:
+            raise ValueError('No game character is a %s %s to start from: race is one of %s.' % (
+                'woman' if female else 'man', race, ', '.join(sorted({v[:-4] for v in RACE_WORDS.values()}))))
+        pick = [c for c in cands if jw and jw in c[2]] or cands
+        src = pick[zlib.crc32(name.lower().encode('utf-8')) % len(pick)]
+        edid = edid or re.sub(r'[^A-Za-z0-9_]', '', name.title()) or 'NewCharacter'
+        sets = {'EDID': edid, 'FULL': name}
+        cls_of = None
+        if jw and jobs:
+            # (the job's commonest class, and the commonest outfit worn with it that is an outfit at all)
+            cl = collections.Counter({c: n for (c, _o), n in jobs.items()}).most_common(1)[0][0]
+            outfits = collections.Counter({o: n for (c, o), n in jobs.items() if c == cl and o})
+            if jw not in src[2]:
+                sets['CNAM'] = gd.key(cl)
+                cls_of = gd.edid(cl)
+            if outfits:
+                sets['DOFT'] = gd.key(outfits.most_common(1)[0][0])
+        if srv._edid_taken(edid):
+            raise ValueError('%s is taken: give edid, one with your plugin\'s prefix.' % edid)
+        got = srv.record_new({'from': gd.key(src[0]), 'set': sets})
+        srv.keep_recovery()
+    return {'key': got['key'], 'edid': edid, 'name': name, 'copied_from': gd.edid(src[0]),
+            'race': want_race, 'sex': 'female' if female else 'male',
+            'class': cls_of or gd.edid(src[1]) if src[1] else cls_of,
+            'next': 'place_objects with base %s in the place; add_dialogue for their lines.' % got['key']}
+
+
 def x_check_plugin(agent):
     out = {'health': _http('GET', '/api/health').get('findings')}
     try:
@@ -1955,13 +2174,13 @@ TOOLS = [
      'Refused when the piece already holds things of its own, or when the game never dresses that model. One Undo.',
      {'key': S, 'place': S, 'seed': I}, ['key']),
     ('build_house', 'Build a house', WRITE,
-     'A new interior rebuilt from one of the game\'s own houses (size small | medium | large | huge; kind home | '
-     'noble...; kit: a style, by name or a word of it: Whiterun (plains wood), Riften (wood), Windhelm (Nordic stone), '
-     'Solitude (Imperial), Farmhouse, Markarth (Dwemer stone), Winterhold, Shack, Orc longhouse, Raven Rock, Skaal '
-     'village; the answer lists those this load order has; seed picks another), furnished with its own things, with a '
-     'navmesh; home: made a player home. Takes up to a minute the first time. Returns the place key, its entrance '
-     'point and door ({key, base}: the key for link_doors). edid: the cell\'s editor ID (default from the name; give '
-     'one with your plugin\'s prefix so it can\'t clash with a quest of the same name).',
+     'A furnished house interior rebuilt from one of the game\'s own houses, with a navmesh. For a PLAYER HOME pass '
+     'home: true (owned bed, contents kept, a location of its own: nothing else needed). size small | medium | large | '
+     'huge; kind home | noble...; kit: Whiterun (plains wood, also for farmhouses, cottages, shacks), Riften (wood), '
+     'Windhelm (Nordic stone), Solitude (Imperial), Markarth (Dwemer stone), Orc longhouse, Raven Rock (the answer '
+     'lists those this load order has; a word of a name is enough; seed picks another house). Takes up to a minute the '
+     'first time. Returns the place key, its entrance point and door ({key, base}), for build_outside next. edid: the '
+     'cell\'s editor ID (default from the name; give one with your plugin\'s prefix).',
      {'name': S, 'kit': S, 'size': S, 'kind': S, 'seed': I, 'furnish': B, 'home': B, 'navmesh': B, 'edid': S}, ['name']),
     ('build_dungeon', 'Build a dungeon', WRITE,
      'A new dungeon interior from the game\'s own pieces (style: a label or id from the styles returned, e.g. Nordic '
@@ -1994,6 +2213,13 @@ TOOLS = [
      'and houses keep off roads. points: [[x, y], ...] (up to 200); world: a worldspace by editor ID (Tamriel), key or '
      'the key of one of its cells; default the open one.',
      {'points': {'type': 'array', 'items': {'type': 'array', 'items': N}}, 'world': S, 'things': B}, ['points']),
+    ('find_spot', 'Find a spot to build', READ,
+     'Where a house, dungeon entrance or camp can stand outside: flat, dry, clear spots ranked best first, each with '
+     'its x, y, ground z and the facing toward what it should face. near: "water" (a river, lake or sea shore, not in '
+     'it) or "road". In an outdoor cell (place, a key from find_places; default the open one) or round x, y within '
+     'radius. size: half the building\'s width (default 500). Use its x, y and facing for build_outside.',
+     {'place': S, 'x': N, 'y': N, 'radius': N, 'near': {'type': 'string', 'enum': ['water', 'road']}, 'size': N,
+      'world': S}, []),
     ('door_outside', 'Door to outside', WRITE,
      'Give an interior\'s door its other side outside: a door (the same kind, or base) placed on the ground at x, y in an '
      'outdoor cell (place: a key from find_places), the two leading to each other. Best against a building\'s wall: '
@@ -2010,7 +2236,8 @@ TOOLS = [
      'door_outside, for a house or dungeon of your own. A dungeon built with a dungeon style of your own whose style '
      'file names its own entrances gets one of those instead (entrance: its name, default the first). One Undo. '
      'GET /api/exterior?interior= says first what would be built and how wide it is.',
-     {'interior': S, 'place': S, 'x': N, 'y': N, 'facing': N, 'door': S, 'like': S, 'flatten': B, 'clear': B, 'entrance': S},
+     {'interior': S, 'place': S, 'x': N, 'y': N, 'facing': N, 'door': S, 'like': S, 'flatten': B, 'clear': B, 'entrance': S,
+      'allow_road': dict(B, description='Build even where levelling would move a road (refused otherwise).')},
      ['interior', 'place', 'x', 'y']),
     ('copy_layout', 'Copy a game place\'s layout', WRITE,
      'A whole game place laid out again in your world, the way Bethesda placed it: a town, a temple, a fort (from_place: '
@@ -2150,6 +2377,12 @@ TOOLS = [
      'walls: true puts the game\'s cliff rocks on faces steeper than ~35 degrees. preview: true changes nothing. One Undo.',
      {'start': {'type': 'array', 'items': N}, 'end': {'type': 'array', 'items': N}, 'world': S, 'width': N,
       'walls': B, 'preview': B}, ['start', 'end']),
+    ('new_character', 'Make a new character', WRITE,
+     'A new character (NPC) in one call: name, race (Nord, Imperial, Breton, Redguard, Dark Elf, High Elf, Wood Elf, '
+     'Orc, Khajiit, Argonian), sex (female / male) and job (blacksmith, merchant, innkeeper, farmer, guard, hunter, '
+     'miner, priest, bard, alchemist, mage, warrior...). Skyforge copies the game character nearest that and gives it '
+     'the class and outfit the game gives that job. Returns its key: then place_objects it, and add_dialogue its lines.',
+     {'name': S, 'race': S, 'sex': S, 'job': S, 'edid': S}, ['name']),
     ('check_plugin', 'Check the plugin', READ,
      'Skyforge\'s checks over the plugin and the load order (missing masters, ITMs, deleted references, light plugin '
      'limits, Check my mod\'s warnings). Run it before asking the user to save.', {}, []),

@@ -154,6 +154,26 @@ def _ground(world_key, x, y):
     return None
 
 
+def _roads_near(world, x, y, r):
+    """Road, path and bridge pieces standing on the ground within r of (x, y): [(distance, editor ID)], nearest first."""
+    cs = S.GD.CELL_SIZE
+    want = [(cx, cy) for cx in range(int(math.floor((x - r) / cs)), int(math.floor((x + r) / cs)) + 1)
+            for cy in range(int(math.floor((y - r) / cs)), int(math.floor((y + r) / cs)) + 1)]
+    out = []
+    for c in S.world_cells(world, want, things=True):
+        for t in c.get('things') or []:
+            what = str(t.get('base') or '')
+            if t.get('state') == 'removed' or not any(w in what.lower() for w in ('road', 'path', 'bridge')):
+                continue
+            tp = t.get('p') or [0, 0, 0]
+            d = math.hypot(tp[0] - x, tp[1] - y)
+            if d <= r:
+                g = _ground(world, tp[0], tp[1])
+                if g is None or abs(tp[2] - g) <= 160:          # (on the ground: not a bridge high above it)
+                    out.append((round(d), what))
+    return sorted(out)
+
+
 def _corners(box, p, s, rz):
     x1, y1, _z1, x2, y2, _z2 = (v * s for v in box)
     out = []
@@ -430,6 +450,14 @@ def place(body):
             raise ValueError('%d, %d is under the water (ground %d, water %d): choose a spot on land.'
                              % (door_x, door_y, g, water))
         r = o['radius'] + 96
+        if body.get('flatten', True) and not body.get('allow_road'):
+            # (a road inside the levelled area is dragged up and down with the ground. A warning after the fact was
+            # waved off by a local model as "minor", 9 Dec 2026: refused before anything changes)
+            roads = _roads_near(world, x, y, min(4096.0, max(64.0, r * 1.35)))
+            if roads:
+                raise ValueError('A road runs through the ground this building would level (%s, %d away): building here '
+                                 'would move it. Choose a spot further from roads (find_spot leaves those out), or pass '
+                                 'allow_road: true to build on it anyway.' % (roads[0][1], roads[0][0]))
         if body.get('flatten', True):
             import agenttools
 

@@ -46,6 +46,7 @@ from folders_tests import *        # noqa: E402,F401,F403  (extra data folders, 
 from largerefs_tests import *      # noqa: E402,F401,F403  (large references: RNAM in the world record)
 from viewbasics_tests import *     # noqa: E402,F401,F403  (grid and view settings where people look)
 from stretch_tests import *        # noqa: E402,F401,F403  (Vary: stretch a piece, its collision made again)
+from recoveryhead_tests import *   # noqa: E402,F401,F403  (unsaved-work copies listed without reading them whole)
 from takeapart_tests import *      # noqa: E402,F401,F403  (Take apart: static collections and merged meshes)
 from snap_tests import *           # noqa: E402,F401,F403  (snapping while moving: vertices, edges, surfaces)
 from patch_tests import *          # noqa: E402,F401,F403  (Make patch, Merge another plugin in)

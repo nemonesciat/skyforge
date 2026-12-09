@@ -270,7 +270,7 @@ async function offerRecovery(r){
   S.recoveryAsked = true;
   const when = r.when ? new Date(r.when * 1000).toLocaleString() : 'last time';
   const keep = await dialog({title: 'Unsaved edits from last time',
-    body: `<p>Skyforge closed with edits that weren't saved (${when}): ${r.changed} changed, ${r.new} new` +
+    body: `<p>Skyforge closed with edits that weren't saved (${when}): ${recCounts(r)}` +
           `${r.plugin || r.active ? ', for ' + esc(r.plugin || r.active) : ''}.</p><p class="note">Bring them back to carry on, or throw them away ` +
           `(kept in Skyforge's backups all the same). Later: the start card's Unsaved work.</p>`,
     buttons: [['Throw away', false], ['Bring back', true, true]]});
@@ -315,7 +315,7 @@ function unsavedWorkHtml(){
   if (!all.length) return '';
   const when = t => new Date(t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
   const row = r => `<div class="wun-row${r.thrown ? ' wun-thrown' : ''}" data-rid="${esc(r.id)}"><span class="wun-what">${icon(r.thrown ? 'trash' : 'warn')}<span><b>${esc(r.plugin || 'No plugin yet')}</b>` +
-    `<small>${r.changed} changed, ${r.new} new · ${when(r.when)}${r.last ? ' · when Skyforge last closed' : r.thrown ? ' · thrown away' : ''}</small></span></span>` +
+    `<small>${recCounts(r)} · ${when(r.when)}${r.last ? ' · when Skyforge last closed' : r.thrown ? ' · thrown away' : ''}</small></span></span>` +
     `<button class="${r.thrown ? '' : 'primary'}" data-take="1" title="Open what it belongs to and put the work back (one Undo)">Get it back</button>` +
     (r.thrown ? `<button data-forget="1" title="Take it off this list (the file stays in Skyforge's backups folder)">${icon('x')}</button>`
       : `<button data-take="0" title="Throw it away (it can still be got back here for ${14} days)">${icon('x')}</button>`) + `</div>`;
@@ -1261,6 +1261,10 @@ function placeGo(o){
 }
 
 // ---------- the welcome card ----------
+// (a kept copy's size: its counts, or for a big copy not yet counted, how big it is)
+function recCounts(r){
+  return r.changed < 0 ? 'a big copy (' + Math.round((r.size || 0) / 1048576) + ' MB)' : r.changed + ' changed, ' + r.new + ' new';
+}
 function showWelcome(force){
   const w = $('welcome');
   // (closed by the user (×, Esc, a click beside it): it stays closed until they ask for it ('user': the logo, View ›

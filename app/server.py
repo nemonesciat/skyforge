@@ -1023,6 +1023,56 @@ def revert(body):
 # ---------- the recovery copy: unsaved edits kept on disk after every change ----------
 
 RECOVERY = os.path.join(home.HOME, 'recovery.json')
+_REC_HEAD = 256 * 1024
+
+
+# (a recovery copy is read whole only to bring it back: what it is comes from its first bytes, and how many changes it
+# holds from a small file kept beside it (<copy>.info). A world's copy is hundreds of MB: reading it whole for the
+# start card took minutes and gigabytes, the Black Marsh showcase, 9 Dec 2026)
+def _rec_head(path):
+    """The fields a copy starts with (active, when, pid, load), read from its first bytes."""
+    with open(path, 'rb') as f:
+        head = f.read(_REC_HEAD).decode('utf-8', 'replace')
+    at = head.find('"edits":')
+    if at < 0:
+        raise ValueError('not a recovery copy')
+    return json.loads(head[:at].rstrip().rstrip(',') + '}')
+
+
+def _edits_counts(e):
+    return {'changed': len(e.get('refs', {})) + len(e.get('cellinfo', {})) + len(e.get('land', {})) +
+            len(e.get('records', {})),
+            'new': len(e.get('new', {})) + len(e.get('places', {})) + len(e.get('nav', {}))}
+
+
+def _rec_counts(path):
+    """{changed, new} kept beside a copy, when it's this version of the file; else None."""
+    try:
+        with open(path + '.info', encoding='utf-8') as f:
+            i = json.load(f)
+        if i.get('size') == os.path.getsize(path):
+            return {'changed': int(i['changed']), 'new': int(i['new'])}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def _rec_counts_keep(path, counts):
+    try:
+        with open(path + '.info', 'w', encoding='utf-8') as f:
+            json.dump(dict(counts, size=os.path.getsize(path)), f)
+    except OSError:
+        pass
+
+
+def _rec_copy(src, dst, move=False):
+    """A copy put somewhere else (backups/), its counts going with it."""
+    (home.replace if move else shutil.copy2)(src, dst)
+    if os.path.exists(src + '.info'):
+        try:
+            (home.replace if move else shutil.copy2)(src + '.info', dst + '.info')
+        except OSError:
+            pass
 
 
 def _other_runs_copy():
@@ -1031,8 +1081,7 @@ def _other_runs_copy():
     time" for them, and the server rightly refused Throw away): the copy names the process that wrote it, and that's
     the server skyforge_running.json names, still running. A crashed run's copy (its process gone) is still offered."""
     try:
-        with open(RECOVERY, encoding='utf-8') as f:
-            pid = json.load(f).get('pid')
+        pid = _rec_head(RECOVERY).get('pid')
         with open(os.path.join(home.HOME, 'skyforge_running.json'), encoding='utf-8') as f:
             live = json.load(f).get('pid')
     except (OSError, ValueError, AttributeError):
@@ -1106,7 +1155,7 @@ def keep_recovery(force=False):
     _recovery_last[0] = time.time()
     try:
         if (_recovery_waiting[0] or _not_ours()) and os.path.exists(RECOVERY):
-            shutil.copy2(RECOVERY, _aside_name())      # (listed on the start card: Unsaved work)
+            _rec_copy(RECOVERY, _aside_name())      # (listed on the start card: Unsaved work)
         _recovery_waiting[0] = False
         ed = prefabs.main_edits(ED)        # (an open prefab workspace is never kept: the plugin's edits are)
         if not ed:
@@ -1115,9 +1164,11 @@ def keep_recovery(force=False):
             return
         tmp = RECOVERY + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
+            ej = ed.to_json()
             json.dump({'active': ACTIVE, 'when': time.time(), 'pid': os.getpid(), 'load': _recovery_load(),
-                       'edits': ed.to_json(), 'steps': ed.steps_json()}, f)
+                       'edits': ej, 'steps': ed.steps_json()}, f)
         home.replace(tmp, RECOVERY)
+        _rec_counts_keep(RECOVERY, _edits_counts(ej))
         _recovery_last[0] = time.time()
     except OSError as e:
         print('recovery copy not kept: %s' % e, flush=True)
@@ -1132,7 +1183,7 @@ def drop_recovery(why='thrown'):
         return
     if os.path.exists(RECOVERY):
         os.makedirs(home.BACKUPS, exist_ok=True)
-        home.replace(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-' + why + '.json')))
+        _rec_copy(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-' + why + '.json')), move=True)
 
 
 def recovery_found():
@@ -1141,17 +1192,11 @@ def recovery_found():
     workspace is open)."""
     if prefabs.main_edits(ED) or not _recovery_waiting[0] or not os.path.exists(RECOVERY):
         return None
-    try:
-        with open(RECOVERY, encoding='utf-8') as f:
-            d = json.load(f)
-        e = d['edits']
-        return {'active': d.get('active'), 'when': d.get('when'),
-                'plugin': d.get('active') or (d.get('load') or {}).get('new_name'),
-                'changed': len(e.get('refs', {})) + len(e.get('cellinfo', {})) + len(e.get('land', {})) +
-                len(e.get('records', {})),
-                'new': len(e.get('new', {})) + len(e.get('places', {})) + len(e.get('nav', {}))}
-    except (OSError, ValueError, KeyError):
+    r = _recovery_summary(RECOVERY)
+    if not r:
         return None
+    return {'active': r['plugin'], 'when': r['when'], 'plugin': r['plugin'], 'changed': r['changed'], 'new': r['new'],
+            'size': r['size']}
 
 
 _IN_HAND = 'Those are the edits in hand in this Skyforge (another page may show them), not a copy left from an earlier run.'
@@ -1169,11 +1214,11 @@ def recover(body):
     # (the copy as it was, kept before anything can write over it: once, things placed in a new interior were left
     # out here and the copy written over, and they were gone; 28 Nov 2026)
     os.makedirs(home.BACKUPS, exist_ok=True)
-    shutil.copy2(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-found.json')))
+    _rec_copy(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-found.json')))
     if not body.get('keep'):
         # (thrown away, but kept in backups/ all the same: a click can be a mistake)
         os.makedirs(home.BACKUPS, exist_ok=True)
-        home.replace(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-thrown.json')))
+        _rec_copy(RECOVERY, os.path.join(home.BACKUPS, time.strftime('recovery-%Y%m%d-%H%M%S-thrown.json')), move=True)
         return {'edits': ED.summary()}
     lost = _bring_back(d, 'Recovered edits')
     keep_recovery()
@@ -1260,20 +1305,21 @@ def _source_words(s):
 
 
 def _recovery_summary(path):
-    """{when, plugin, load, changed, new} of a kept copy (read once a version of the file), or None."""
+    """{when, plugin, load, changed, new, size} of a kept copy, from its first bytes and the counts kept beside it; a
+    small copy without them is read whole (once a version of the file), a big one says its size instead (changed -1)."""
     try:
         st = os.stat(path)
         key = (path, st.st_mtime_ns, st.st_size)
         if key not in _REC_SEEN:
-            with open(path, encoding='utf-8') as f:
-                d = json.load(f)
-            e = d['edits']
+            d = _rec_head(path)
+            counts = _rec_counts(path)
+            if counts is None and st.st_size < RECOVERY_BIG:
+                with open(path, encoding='utf-8') as f:
+                    counts = _edits_counts(json.load(f)['edits'])
             load = d.get('load') or {}
-            _REC_SEEN[key] = {'when': d.get('when') or st.st_mtime, 'load': d.get('load'),
-                              'plugin': d.get('active') or load.get('new_name'),
-                              'changed': len(e.get('refs', {})) + len(e.get('cellinfo', {})) + len(e.get('land', {})) +
-                              len(e.get('records', {})),
-                              'new': len(e.get('new', {})) + len(e.get('places', {})) + len(e.get('nav', {}))}
+            _REC_SEEN[key] = dict(counts or {'changed': -1, 'new': -1}, when=d.get('when') or st.st_mtime,
+                                  load=d.get('load'), plugin=d.get('active') or load.get('new_name'),
+                                  size=st.st_size)
         return _REC_SEEN[key]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
@@ -1285,7 +1331,7 @@ def recoveries(limit=12):
     out = []
     if _from_earlier_run():
         s = _recovery_summary(RECOVERY)
-        if s and s['changed'] + s['new']:
+        if s and s['changed'] + s['new']:      # (-1 -1: a big copy, its counts not known yet: listed)
             out.append(dict(s, id='recovery.json', last=True))
     try:
         names = [n for n in os.listdir(home.BACKUPS) if _SET_ASIDE.match(n)]
@@ -1318,7 +1364,7 @@ def recoveries(limit=12):
     out += gone[:limit]
     for r in out:
         r.setdefault('thrown', False)
-    return [{k: r[k] for k in ('id', 'when', 'plugin', 'changed', 'new', 'last', 'thrown')} for r in out]
+    return [{k: r[k] for k in ('id', 'when', 'plugin', 'changed', 'new', 'last', 'thrown', 'size')} for r in out]
 
 
 def _recovery_path(rid):
@@ -1375,7 +1421,7 @@ def recovery_take(body):
         rids = [r['id'] for r in recoveries() if r['thrown']] if body.get('id') == '*' else [body.get('id')]
         for r in rids:
             if r and _THROWN.match(r) and os.path.exists(os.path.join(home.BACKUPS, r)):
-                home.replace(os.path.join(home.BACKUPS, r), os.path.join(home.BACKUPS, r[:-len('-thrown.json')] + '-forgotten.json'))
+                _rec_copy(os.path.join(home.BACKUPS, r), os.path.join(home.BACKUPS, r[:-len('-thrown.json')] + '-forgotten.json'), move=True)
         return {'edits': ED.summary(), 'recoveries': recoveries()}
     rid = body.get('id')
     path = _recovery_path(rid)
@@ -1384,7 +1430,7 @@ def recovery_take(body):
         return {'error': _IN_HAND, 'answered': True, 'edits': ED.summary(), 'recoveries': recoveries()}
     if not body.get('keep'):
         if not _THROWN.match(rid or ''):           # (thrown away already: it stays as it is)
-            home.replace(path, _aside_name('-thrown'))
+            _rec_copy(path, _aside_name('-thrown'), move=True)
         if rid == 'recovery.json':
             _recovery_waiting[0] = False
         return {'edits': ED.summary(), 'recoveries': recoveries()}
@@ -1397,15 +1443,15 @@ def recovery_take(body):
             # (loading writes a fresh copy of its own: last time's is set aside first, under the name the page then
             # asks for)
             aside = _aside_name()
-            home.replace(RECOVERY, aside)
+            _rec_copy(RECOVERY, aside, move=True)
             _recovery_waiting[0] = False
             rid = os.path.basename(aside)
         return {'load': need, 'id': rid}
     if rid != 'recovery.json':
         # (last time's copy, still unanswered, is set aside first: it stays on the list, never written over)
         if _recovery_waiting[0] and os.path.exists(RECOVERY):
-            home.replace(RECOVERY, _aside_name())
-        home.replace(path, RECOVERY)
+            _rec_copy(RECOVERY, _aside_name(), move=True)
+        _rec_copy(path, RECOVERY, move=True)
         _recovery_waiting[0] = True
     got = recover({'keep': True})
     got['recoveries'] = recoveries()

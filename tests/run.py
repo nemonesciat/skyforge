@@ -23,9 +23,14 @@ _RUN_TMP = tempfile.mkdtemp(prefix='skyforge-tests-run-')
 tempfile.tempdir = _RUN_TMP
 os.environ['TMP'] = os.environ['TEMP'] = _RUN_TMP
 atexit.register(shutil.rmtree, _RUN_TMP, True)
+# (no test's edits are ever kept at the real home: its recovery.json was offered to the owner as unsaved work, 10 Dec
+# 2026, three BorderTest copies from runs in the main checkout; copies set aside go in this run's backups/ too)
+os.environ['SKYFORGE_RECOVERY'] = os.path.join(_RUN_TMP, 'recovery.json')
 
 APP =os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app')
 sys.path.insert(0, APP)
+import home         # noqa: E402
+home.BACKUPS = os.path.join(_RUN_TMP, 'backups')
 
 import bc7          # noqa: E402
 import bsa          # noqa: E402

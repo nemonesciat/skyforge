@@ -4,8 +4,8 @@
     {
       "name": "skyforge",
       "runtimeExecutable": "py",
-      "runtimeArgs": ["-3", "app/server.py", "--no-browser"],
-      "port": 8781
+      "runtimeArgs": ["-3", "tests/look.py", "--no-browser", "--port", "8779"],
+      "port": 8779
     }
   ]
 }

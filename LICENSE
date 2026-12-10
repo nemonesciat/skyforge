@@ -17,6 +17,10 @@ Third-party files keep their own licences:
       Cinzel, SIL Open Font License 1.1 (app/web/vendor/licenses/Cinzel-OFL.txt)
   app/web/vendor/font-inter-*.woff2
       Inter, SIL Open Font License 1.1 (app/web/vendor/licenses/Inter-OFL.txt)
+  app/data/link/SkyforgeLink.dll and its source in link/
+      Skyforge's live link (an SKSE plugin), GPL-3.0-or-later (link/LICENSE), because it is built with
+      CommonLibSSE-NG (alandtse's, GPL-3.0-or-later with its modding exceptions). It is a separate program:
+      Skyforge talks to it only over a local connection, so the rest of Skyforge stays CC BY-NC 4.0.
   packages/<python>/numpy (not in the download: fetched from pypi.org when asked, the first time a world is made
   from a picture)
       NumPy, BSD 3-Clause License, with OpenBLAS (BSD 3-Clause) and the other libraries its own licence file

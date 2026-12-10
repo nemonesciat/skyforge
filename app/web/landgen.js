@@ -11,12 +11,12 @@ const LG = Object.assign({mode: 'new', like: null, n: 5, seed: 1, rough: 1, thin
   {on: false, cx: 0, cy: 0, shapes: [], tool: null, draft: null, regions: null, learn: null, area: null, preview: null,
    backup: null, marks: null, outline: null, busy: false, report: null});
 const LG_SHAPES = [['hill', 'Hill'], ['mountain', 'Mountain'], ['plateau', 'Plateau'], ['valley', 'Valley'], ['river', 'River'],
-                   ['lake', 'Lake'], ['road', 'Road']];
-const LG_POINT = ['hill', 'mountain', 'plateau', 'lake'];
+                   ['lake', 'Lake'], ['road', 'Road'], ['erode', 'Erode']];
+const LG_POINT = ['hill', 'mountain', 'plateau', 'lake', 'erode'];
 const LG_FIELDS = {hill: [['height', 'Height', 1000], ['r', 'Radius', 2048]], mountain: [['height', 'Height', 3000], ['r', 'Radius', 3072]],
   plateau: [['height', 'Height', 800], ['r', 'Radius', 2048]], valley: [['depth', 'Depth', 600], ['width', 'Width', 2048]],
   river: [['width', 'Width', 512], ['depth', 'Depth', 180]], lake: [['depth', 'Depth', 400], ['r', 'Radius', 2048]],
-  road: [['width', 'Width', 320]]};
+  road: [['width', 'Width', 320]], erode: [['rain', 'Strength', 1], ['r', 'Radius', 4096]]};
 const LG_MAP = 276;
 function lgSave(){ localStorage.setItem('skyforge-landgen', JSON.stringify({mode: LG.mode, like: LG.like, n: LG.n, seed: LG.seed, rough: LG.rough,
   things: LG.things, level: LG.level, ground: LG.ground, textures: LG.textures, scatter: LG.scatter, scatterShapes: LG.scatterShapes, keepBuilt: LG.keepBuilt})); }

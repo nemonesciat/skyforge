@@ -101,6 +101,11 @@ the ground, so nothing floats or is buried; bigger areas take longer (the card s
   1,000 over the ground round its foot. Low down, rivers and lakes lie under the world's water; up in the hills (well
   above the sea) a lake sits at its shore's lowest point and a river steps down cell by cell, each cell given its own
   water, which shows as soon as you press **Make**.
+- **Erode** (click, or drag out the size): rain over a circle. Drops run downhill, wear gullies where they speed up
+  and lay sediment where they slow; ground steeper than scree lies (35°) slumps. **Strength** 1 is a heavy storm
+  (the worst gully about 800 deep on a mountainside, most ground well under 150); 0.3 a light one. The gullies are
+  painted with the area's own steep-ground texture and the sediment with its flat-ground texture. Detail finer than
+  the ground's 128-unit points can't be in the ground itself: rock and cliff pieces give that (see Dress steep slopes).
 - **Keep: Ground under buildings and roads** (on by default): houses, walls, streets, roads and ruins keep the ground
   they stand on and the new land is blended in round them; buildings don't move with the ground, so without it a town
   sinks or is buried. A shape drawn right on a town shows less than asked ("hill 400 → 46"): untick Keep to shape

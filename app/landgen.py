@@ -217,10 +217,144 @@ def _ring_mean(G, pts):
     return sum(vals) / len(vals)
 
 
+ERODE_STEP = 2.0           # (the most one drop wears in one step, game units)
+
+
+def erode(G, at, R, rain, rng, keep, scree=True):
+    """Rain over a circle (at, radius R): drops run downhill, wear the ground where they speed up and drop what they
+    carry where they slow (hydraulic erosion, after Beyer's droplets), then ground steeper than scree lies (35 degrees)
+    slumps to its lowest neighbour (thermal). Fades to nothing at the circle's rim and the rectangle's edge (keep).
+    Returns (flow {n: drops that passed}, sediment {n: height laid down}, deepest cut)."""
+    cx, cy = at
+    i0 = max(1, int(math.floor(cx / PT - R / PT)) - G.X0)
+    i1 = min(G.nx - 2, int(math.ceil(cx / PT + R / PT)) - G.X0)
+    j0 = max(1, int(math.floor(cy / PT - R / PT)) - G.Y0)
+    j1 = min(G.ny - 2, int(math.ceil(cy / PT + R / PT)) - G.Y0)
+    if i1 <= i0 or j1 <= j0:
+        return {}, {}, 0.0
+    nx = G.nx
+    w = {}
+    for j in range(j0, j1 + 1):
+        for i in range(i0, i1 + 1):
+            n = j * nx + i
+            x, y = (G.X0 + i) * PT, (G.Y0 + j) * PT
+            d = math.hypot(x - cx, y - cy)
+            if d < R and keep[n] > 0:
+                w[n] = keep[n] * smooth(min(1.0, (R - d) / (R * 0.3)))
+    if not w:
+        return {}, {}, 0.0
+    SC = 1024.0                              # (heights in kilo-units: a slope of 1 point up per point across reads 0.125)
+    h = [v / SC for v in G.h]
+    old = list(h)
+    flow, sed = {}, {}
+    inertia, cap_k, min_cap, dep_k, ero_k, evap, grav, steps = 0.05, 4.0, 0.01, 0.3, 0.3, 0.02, 4.0, 48
+    keys = list(w)
+    drops = int(len(keys) * max(0.1, min(5.0, rain)))
+    def height_grad(px, py):
+        ix, iy = int(px), int(py)
+        fx, fy = px - ix, py - iy
+        n = iy * nx + ix
+        a, b, c, d = h[n], h[n + 1], h[n + nx], h[n + nx + 1]
+        gx = (b - a) * (1 - fy) + (d - c) * fy
+        gy = (c - a) * (1 - fx) + (d - b) * fx
+        return a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + c * (1 - fx) * fy + d * fx * fy, gx, gy
+    for _ in range(drops):
+        n0 = keys[rng.randrange(len(keys))]
+        px, py = n0 % nx + rng.random(), n0 // nx + rng.random()
+        dx = dy = 0.0
+        speed, water_, carry = 1.0, 1.0, 0.0
+        for _s in range(steps):
+            ix, iy = int(px), int(py)
+            if not (i0 <= ix < i1 and j0 <= iy < j1):
+                break
+            n = iy * nx + ix
+            fx, fy = px - ix, py - iy
+            hh, gx, gy = height_grad(px, py)
+            dx = dx * inertia - gx * (1 - inertia)
+            dy = dy * inertia - gy * (1 - inertia)
+            ln = math.hypot(dx, dy)
+            if ln < 1e-9:
+                break
+            dx, dy = dx / ln, dy / ln
+            px, py = px + dx, py + dy
+            if not (i0 <= int(px) < i1 and j0 <= int(py) < j1):
+                break
+            flow[n] = flow.get(n, 0) + 1
+            nh = height_grad(px, py)[0]
+            dh = nh - hh
+            cap = max(-dh * speed * water_ * cap_k, min_cap)
+            corners = ((n, (1 - fx) * (1 - fy)), (n + 1, fx * (1 - fy)), (n + nx, (1 - fx) * fy), (n + nx + 1, fx * fy))
+            if carry > cap or dh > 0:
+                put = min(dh, carry) if dh > 0 else (carry - cap) * dep_k
+                carry -= put
+                for m, f in corners:
+                    if m in w:
+                        h[m] += put * f
+                        sed[m] = sed.get(m, 0.0) + put * f * SC
+            else:
+                take = min((cap - carry) * ero_k, -dh, ERODE_STEP / SC)
+                for m, f in corners:
+                    if m in w:
+                        t = take * f * w[m]
+                        h[m] -= t
+                        carry += t
+            speed = math.sqrt(max(0.0, speed * speed + dh * grav * -1))
+            water_ *= (1 - evap)
+    # (scree: ground steeper than 35 degrees slumps half its excess to its lowest neighbour, a few passes)
+    talus = math.tan(math.radians(35)) * PT / SC
+    for _p in range(4 if scree else 0):
+        for n in keys:
+            low = min((h[n + o], n + o) for o in (1, -1, nx, -nx))
+            ex = h[n] - low[0] - talus
+            if ex > 0 and low[1] in w:
+                mv = ex * 0.25 * w[n]
+                h[n] -= mv
+                h[low[1]] += mv
+    deepest = 0.0
+    for n in keys:
+        nv = old[n] + (h[n] - old[n]) * w[n]
+        G.h[n] = nv * SC
+        deepest = max(deepest, (old[n] - nv) * SC)
+    return flow, sed, deepest
+
+
+def _area_textures(E, cells, x0, y0, x1, y1):
+    """The rectangle's commonest top texture on steep ground (past 35 degrees) and on flat ground (under 12)."""
+    steep, flat = {}, {}
+    for (x, y), c in cells.items():
+        if not (x0 <= x <= x1 and y0 <= y <= y1):
+            continue
+        bi, bj = (x - x0) * 32, (y - y0) * 32
+        for q in range(4):
+            fr = quarter_fractions(c['land']['q'][q])
+            if not fr:
+                continue
+            qi, qj = bi + (q & 1) * 16, bj + (q >> 1) * 16
+            for r in range(0, 17, 2):
+                for k in range(0, 17, 2):
+                    i = r * 17 + k
+                    top = max(fr, key=lambda t: fr[t][i])
+                    deg = E.slope(qi + k, qj + r)[0]
+                    if deg > 35:
+                        steep[top] = steep.get(top, 0) + 1
+                    elif deg < 12:
+                        flat[top] = flat.get(top, 0) + 1
+    pick = lambda d: max(d, key=d.get) if d else None
+    return pick(steep), pick(flat)
+
+
 def apply_shape(G, s, keep, water, rng, road_mask, wet_mask, region, cell_water=None):
     """One drawn shape onto the grid. keep[n]: how much point n may change (0 on the rectangle's edge). Returns what
     it came out at: {kind, asked, made}."""
     kind = s['kind']
+    if kind == 'erode':
+        flow, sed, deepest = erode(G, s['at'], max(512.0, float(s.get('r') or 4096)),
+                                   float(s.get('rain') or 1.0), rng, keep)
+        s['_flow'], s['_sed'] = flow, sed
+        med = sorted(flow.values())[len(flow) // 2] if flow else 1
+        s['_med'] = max(1, med)
+        return {'kind': 'erode', 'asked': float(s.get('rain') or 1.0), 'made': round(deepest, 1),
+                'channels': sum(1 for v in flow.values() if v >= 4 * s['_med']), 'settled': sum(1 for v in sed.values() if v >= 8)}
     if kind in ('hill', 'mountain'):
         x, y = s['at']
         r = max(256.0, float(s.get('r') or 2048))
@@ -698,6 +832,22 @@ def make(req, area):
     report['shapes'] = []
     for s in req.get('shapes') or []:
         report['shapes'].append(apply_shape(G, s, shape_keep, water, rng, road_mask, wet_mask, region, cell_water))
+    # (Erode's channels and settled sediment, painted with the area's own steep-ground and flat-ground textures)
+    erode_paint = []
+    erodes = [s for s in req.get('shapes') or [] if s.get('kind') == 'erode']
+    if erodes and req.get('textures', True):
+        steep, flat = _area_textures(E, cells, x0, y0, x1, y1)
+        flow, sed = {}, {}
+        for s in erodes:
+            for n, v in (s.get('_flow') or {}).items():
+                flow[n] = flow.get(n, 0) + v / s.get('_med', 1)
+            for n, v in (s.get('_sed') or {}).items():
+                sed[n] = sed.get(n, 0.0) + v
+        if steep:
+            erode_paint.append(({n: min(1.0, (v - 4) / 8.0) for n, v in flow.items() if v > 4}, steep))
+        if flat and flat != steep:
+            erode_paint.append(({n: min(1.0, v / 48.0) for n, v in sed.items() if v > 6}, flat))
+        report['erode_textures'] = {'channels': steep, 'sediment': flat}
     settle(G, req.get('shapes') or [], shape_keep)
     if req.get('keep_built', True):
         report['kept_built'] = _keep_built(G, E, cells)
@@ -739,7 +889,8 @@ def make(req, area):
         for q in range(4):
             quarter = L['q'][q]
             qi, qj = bi + (q & 1) * 16, bj + (q >> 1) * 16
-            touched = paint or any(road_mask[(qj + r) * E.nx + qi + k] > 0 or
+            touched = paint or any((qj + r) * E.nx + qi + k in m for m, _t in erode_paint
+                                   for r in range(17) for k in range(17)) or any(road_mask[(qj + r) * E.nx + qi + k] > 0 or
                                    (painter and abs(G.h[(qj + r) * E.nx + qi + k] - E.h[(qj + r) * E.nx + qi + k]) > 100)
                                    for r in range(17) for k in range(17))
             if not touched:
@@ -756,6 +907,12 @@ def make(req, area):
                     if painter and (paint or abs(G.h[n] - E.h[n]) > 100):
                         mix = keep[n] if paint else min(1.0, abs(G.h[n] - E.h[n]) / 300.0) * shape_keep[n]
                     rm = road_mask[n] if road_tex else 0.0
+                    for m, t in erode_paint:
+                        v = m.get(n, 0.0) * 0.8
+                        if v > 0:
+                            for key in fr:
+                                fr[key][i] *= (1 - v)
+                            fr.setdefault(t, [0.0] * 289)[i] += v
                     if mix <= 0 and rm <= 0:
                         continue
                     for key in fr:

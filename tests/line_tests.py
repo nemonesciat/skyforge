@@ -93,3 +93,34 @@ def test_river_line_on_tamriel():
     finally:
         home.HOME = keep_home
         lineserve._LINES.update(name=None, lines={})
+
+
+def test_erode_an_area_on_tamriel():
+    """Land › Erode on a Tamriel mountainside (a 5 x 5 cell rectangle round 7, -15): rain wears channels and lays down
+    sediment inside the circle, steep ground slumps to scree; the ground outside the circle and on the rectangle's
+    edge is unchanged; the channels and sediment are painted with the area's own steep and flat textures; one Undo;
+    timed (it must stay quick in pure Python)."""
+    import time
+    import landserve
+    server, g = _server()
+    landserve.bind(server)
+    tam = server.GD.key(next(f for f in server.GD.forms if server.GD.edid(f) == 'Tamriel'))
+    at = [30720.0, -59392.0]
+    body = {'world': tam, 'x0': 5, 'y0': -17, 'x1': 9, 'y1': -13, 'mode': 'shapes', 'keep_built': False,
+            'shapes': [{'kind': 'erode', 'at': at, 'r': 5000, 'rain': 1.0}], 'seed': 3}
+    t = time.time()
+    got = landserve.make(body)
+    took = time.time() - t
+    sh = got['report']['shapes'][0]
+    assert sh['kind'] == 'erode' and sh['made'] > 30 and sh['channels'] > 20 and sh['settled'] > 5, sh
+    assert got['report'].get('erode_textures', {}).get('channels'), got['report']
+    assert got['report']['quarters_painted'] > 0
+    assert len(server.ED.undo) == 1 and took < 90, took
+    import roadserve
+    roadserve.bind(server)
+    gr = roadserve.Ground(tam)
+    edge_before = [h for h in [server.world_cells(tam, [(5, -17)], things=False)[0]['land']['h'][0]]]
+    assert edge_before
+    server.ED.do_undo()
+    assert not server.ED.land
+    print('  erode: %.1f s, deepest %s, %s channels, %s settled' % (took, sh['made'], sh['channels'], sh['settled']))

@@ -80,7 +80,7 @@ REPAIRS = 200       # (re-choices of the frame places next to a problem before g
 REACH = 300.0       # (a problem point belongs to the frame places this near it)
 
 
-def build(style, rows, cols, seed=0, door='front', snow=False, closed=True, wing=None):
+def build(style, rows, cols, seed=0, door='front', snow=False, closed=True, wing=None, walls=None):
     """A building of rows x cols frame places, checked before it's given (the owner: "valid" means checked). Each
     frame place gets a content the game itself used for its role. Contents taken from different game buildings
     don't always meet (a side wall is one column's in one shack, the next column's in another; some shacks are
@@ -89,6 +89,8 @@ def build(style, rows, cols, seed=0, door='front', snow=False, closed=True, wing
     door: front (-y side), back, left (-x), right, or None.
     wing: {'cols': its length in frame places, 'rows': 1 or 3 (its width), 'at': 'start' (-x end) or 'end'}: an L, the
     wing off the back (+y) of the main building, joined by one of the game's own corners (see joins()).
+    walls: {panel id: 'plain' | 'window' | 'door'} (ids from panels(): a wall panel's grid cell and side), laid over
+    what the roles chose; panels of one group are the same size, so the building stays closed (and is checked).
     ValueError when the game's buildings can't make one."""
     if rows < 1 or cols < 1:
         raise ValueError('A building needs at least one row and one column.')
@@ -117,7 +119,7 @@ def build(style, rows, cols, seed=0, door='front', snow=False, closed=True, wing
             pos[('w',) + k] = (o[0] - wys[k[1]], o[1] + wxs[k[0]])
     probs = None
     for start in range(STARTS):
-        got = _solve(style, alts, pos, xs, ys, join, random.Random(seed * 7919 + start), door, snow, closed, boxes)
+        got = _solve(style, alts, pos, xs, ys, join, random.Random(seed * 7919 + start), door, snow, closed, boxes, walls)
         if 'pieces' in got:
             got.update(seed=seed, starts=start + 1)
             return got
@@ -157,12 +159,12 @@ def can_l(style, rows, cols, wrows, wcols, ok=None):
     return cols >= js[0]['span'] // step + 2
 
 
-def _solve(style, alts, pos, xs, ys, join, rnd, door, snow, closed, boxes):
+def _solve(style, alts, pos, xs, ys, join, rnd, door, snow, closed, boxes, walls=None):
     choice = {n: _pick(rnd, alts[n]) for n in sorted(alts)}
     vseed = rnd.randrange(1 << 30)
     probs = None
     for t in range(REPAIRS + 1):
-        got = _make(style, choice, xs, ys, join, vseed, door, snow, boxes)
+        got = _make(style, choice, xs, ys, join, vseed, door, snow, boxes, walls)
         probs = check(got['pieces'], boxes, rects=got.get('rects')) if boxes else []
         if not closed:
             probs = [p for p in probs if p['what'] != 'gap']
@@ -181,7 +183,7 @@ def _solve(style, alts, pos, xs, ys, join, rnd, door, snow, closed, boxes):
     return {'problems': probs}
 
 
-def _make(style, choice, xs, ys, join, vseed, door, snow, boxes):
+def _make(style, choice, xs, ys, join, vseed, door, snow, boxes, walls=None):
     """The building's pieces: the main one's and, for an L, the wing's turned into place, the strip between them
     cleared and the game's corner laid there."""
     main = {n[1:]: c for n, c in choice.items() if n[0] == 'm'}
@@ -213,13 +215,87 @@ def _make(style, choice, xs, ys, join, vseed, door, snow, boxes):
         got = dict(got, rects=[footprint([pc for pc in pieces if not pc.get('wing') and not pc.get('join')], boxes),
                                footprint([pc for pc in pieces if pc.get('wing') or pc.get('join')], boxes)],
                    wing={'rows': len(join['wys']), 'cols': len(join['wxs']), 'o': list(join['o']), 'example': join['example']})
-    if door:
+    if door and not any(v == 'door' for v in (walls or {}).values()):     # (a doorway placed by hand replaces it)
         _put_door(style, pieces, door, xs, ys)
+    got['panels'] = panels(style, pieces, boxes, xs, ys, join)
+    if walls:
+        _set_walls(style, got['panels'], walls, vseed)
+    for pn in got['panels']:
+        pn['kind'] = (style.get('kinds') or {}).get(pn['pc']['base'], 'plain')
     if snow:
         for pc in pieces:
             pc['base'] = style['snow'].get(pc['base'], pc['base'])
     got['pieces'] = pieces
     return got
+
+
+def _panel_group(style):
+    return next((g for c, g in (style.get('panels') or {}).items() if c in (style.get('doors') or ())), None)
+
+
+def panels(style, pieces, boxes, xs, ys, join=None):
+    """The building's wall panels (the pieces of the door's panel group: plain, window or door, one size), each with
+    the grid cell it stands on and its side, as the page's grid draws the building: {'id': 'c,r,side', 'c', 'r' (from
+    the main part's first column and row; rows past the main part are the wing's, one a frame along it), 'side' (s n w
+    e), 'pc'}. The same building of another seed has the same ids, so a choice made on one stays on the next."""
+    grp = _panel_group(style)
+    out = []
+    if not grp:
+        return out
+    for pc in pieces:
+        b = boxes.get(pc['base'])
+        if pc['cls'] != grp or not b:
+            continue
+        cs = _corners(b, pc['p'])
+        cx, cy = sum(q[0] for q in cs) / 4, sum(q[1] for q in cs) / 4
+        wx = max(q[0] for q in cs) - min(q[0] for q in cs)
+        wy = max(q[1] for q in cs) - min(q[1] for q in cs)
+        if join and cy > ys[-1] + 140:
+            # (the wing's: its columns are the main part's it stands over, its rows a frame along it each)
+            ox, oy = join['o']
+            ks = [i for i in range(len(xs)) if ox - join['span'] - 8 <= xs[i] <= ox + 8]
+            mid = ox - join['span'] / 2
+            c = ks[0] if cx <= mid else ks[-1]
+            r = len(ys) + max(0, round((cy - oy) / 256.0))
+            if wx >= wy:
+                side = 's' if cy < oy + (r - len(ys)) * 256 else 'n'
+            else:
+                side = 'w' if cx < mid or (len(ks) > 1 and cx < xs[c]) else 'e'
+        else:
+            c = min(range(len(xs)), key=lambda i: abs(xs[i] - cx))
+            r = min(range(len(ys)), key=lambda i: abs(ys[i] - cy))
+            if wx >= wy:                # (runs along x: a front or back panel)
+                side = 's' if cy < ys[r] else 'n'
+            else:
+                side = 'w' if cx < xs[c] else 'e'
+        out.append({'id': '%d,%d,%s' % (c, r, side), 'c': c, 'r': r, 'side': side, 'pc': pc})
+    # (two panels on one cell side, a wide gable: numbered along it)
+    seen = {}
+    for pn in sorted(out, key=lambda p: (p['id'], p['pc']['p'][0] + p['pc']['p'][1])):
+        n = seen.get(pn['id'], 0)
+        seen[pn['id']] = n + 1
+        if n:
+            pn['id'] += '#%d' % n
+    return out
+
+
+def _set_walls(style, pns, walls, vseed):
+    """Each panel asked for to the kind asked: one of the game's pieces of that kind in the panel group, by the game's
+    shares, chosen by its place so it stays when the rest changes."""
+    grp = _panel_group(style)
+    kinds = style.get('kinds') or {}
+    vs = style['variants'].get(grp, {})
+    for pn in pns:
+        want = walls.get(pn['id'])
+        if want not in ('plain', 'window', 'door') or kinds.get(pn['pc']['base']) == want:
+            continue
+        cand = [(k, n or 1) for k, n in vs.items() if kinds.get(k) == want]
+        if not cand:
+            continue
+        pc = pn['pc']
+        r = random.Random('%d|wall|%d|%d' % (vseed, round(pc['p'][0]), round(pc['p'][1])))
+        pc['base'] = _pick(r, cand)
+        pc['door'] = want == 'door'
 
 
 def _assemble(style, choice, xs, ys, vseed, door, snow):

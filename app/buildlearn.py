@@ -32,7 +32,7 @@ import re
 import struct
 import time
 
-VERSION = 2
+VERSION = 3
 STEP = 128.0                # (the lattice every piece's origin stands on, in the building's frame)
 TOL = 12.0                  # (off the lattice by more than this: decor)
 NEAR = 330.0                # (pieces whose origins are this near are one building's)
@@ -366,6 +366,8 @@ def _style(gd, kid, kit, ps, d):
             | {pc[0]: list(d(gd.from_key(pc[0]))[3]) for j in joins for pc in j['pieces'] if d(gd.from_key(pc[0]))[3]},
             'decor': dict(decor.most_common()), 'sizes': dict(sizes.most_common()), 'examples': examples,
             'joins': joins,
+            'kinds': {k: ('door' if 'door' in _edid(gd, k).lower() else 'window' if 'window' in _edid(gd, k).lower() else 'plain')
+                      for g, vs in variants.items() if g in set(group.values()) for k in vs},
             'check': {'buildings': len(blds), 'closed': closed_n, 'laid_back': laid, 'roles': total, 'roles_shared': shared,
                       'not_used': dict(other)}}
 

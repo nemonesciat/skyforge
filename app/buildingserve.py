@@ -445,7 +445,10 @@ def style_list(q=None):
 def new_building(q):
     """GET /api/building/new?style=&rows=&cols=&seed=&door=&snow=&open=[&wrows=&wcols=&wat=start|end]: a new building
     of a learnt kit style as prefab items (the building's middle at 0, 0; z 0 its frames' foot), checked before it's
-    given. wrows/wcols: an L, a wing that wide and long off the back (+y), at the start (-x) or end of it."""
+    given. wrows/wcols: an L, a wing that wide and long off the back (+y), at the start (-x) or end of it.
+    walls: JSON {panel id: plain | window | door}; the answer's 'panels' lists every wall panel's id, grid cell, side
+    and kind, for the page to draw and change."""
+    import json
     import builder
     import prefabs
     got = styles(wait=True)
@@ -463,8 +466,15 @@ def new_building(q):
         wing = {'rows': int(q.get('wrows') or 1), 'cols': int(q['wcols']), 'at': 'end' if q.get('wat') == 'end' else 'start'}
         if wing['cols'] > 12:
             raise ValueError('That wing is longer than Skyforge builds (12 at most).')
+    walls = None
+    if q.get('walls'):
+        try:
+            walls = json.loads(q['walls']) if isinstance(q['walls'], str) else dict(q['walls'])
+        except ValueError:
+            raise ValueError('The wall choices weren\'t readable.')
     o = builder.build(st, rows, cols, int(q.get('seed', 0) or 0), door=q.get('door', 'front') or None,
-                      snow=q.get('snow') in ('1', 'true', True), closed=q.get('open') not in ('1', 'true', True), wing=wing)
+                      snow=q.get('snow') in ('1', 'true', True), closed=q.get('open') not in ('1', 'true', True), wing=wing,
+                      walls=walls)
     boxes = {k: tuple(v) for k, v in st['boxes'].items()}
     x0, y0, x1, y1 = builder.footprint(o['pieces'], boxes)
     mx, my = (x0 + x1) / 2, (y0 + y1) / 2
@@ -480,6 +490,7 @@ def new_building(q):
     most = builder.limits(st)
     return {'style': st['id'], 'label': st['label'], 'rows': rows, 'cols': cols, 'seed': o['seed'], 'items': items,
             'size': [round(x1 - x0), round(y1 - y0)], 'repairs': o.get('repairs'), 'wing': o.get('wing'),
+            'panels': [{k: pn[k] for k in ('id', 'c', 'r', 'side', 'kind')} for pn in o.get('panels') or ()],
             'bigger_than_the_game': rows > most[0] or cols > most[1]}
 
 

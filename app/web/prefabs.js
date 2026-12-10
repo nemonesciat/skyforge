@@ -265,7 +265,7 @@ async function pfBldKeep(b){
 const PFN_ROWS = 6, PFN_COLS = 10;            // (the grid: the sizes checked to build, 3-6 rows by 2-10 columns)
 const PFN = {styles: null, loading: false, style: localStorage.getItem('skyforge-newbuild-style') || '', r0: 0, c0: 0, r1: 2, c1: 3,
   seed: 0, door: 'front', snow: false, got: null, err: '', seq: 0, pics: {}, drag: false,
-  wing: null, wdrag: null};      // (wing: {at: 'start' | 'end', w: grid columns 1 or 2, h: its length}: an L)
+  wing: null, wdrag: null, walls: {}};   // (walls: {panel id: 'plain' | 'window' | 'door'}, chosen on the grid)      // (wing: {at: 'start' | 'end', w: grid columns 1 or 2, h: its length}: an L)
 function pfnSize(){ return {rows: Math.abs(PFN.r1 - PFN.r0) + 1, cols: Math.abs(PFN.c1 - PFN.c0) + 1}; }
 function pfnStyle(){ return (PFN.styles || []).find(s => s.id === PFN.style) || (PFN.styles || [])[0]; }
 function pfnCan(st, rows, cols){ return !!st && (st.can || []).some(([r, c]) => r === Math.min(rows, 3) && c === Math.min(cols, 3)); }
@@ -305,10 +305,11 @@ async function pfnLoad(){
   if (PF.tab === 'bld' && PF.bld.mode === 'new') pfBldDraw();
 }
 function pfnWingQ(){ const w = PFN.wing; return w ? `&wrows=${pfnWingRows(pfnStyle(), w.w)}&wcols=${w.h}&wat=${w.at}` : ''; }
-function pfnKey(seed){ const {rows, cols} = pfnSize(); return [PFN.style, rows, cols, seed, PFN.door, PFN.snow ? 1 : 0, pfnWingQ()].join('|'); }
+function pfnWallsQ(){ return Object.keys(PFN.walls).length ? '&walls=' + encodeURIComponent(JSON.stringify(PFN.walls)) : ''; }
+function pfnKey(seed){ const {rows, cols} = pfnSize(); return [PFN.style, rows, cols, seed, PFN.door, PFN.snow ? 1 : 0, pfnWingQ(), pfnWallsQ()].join('|'); }
 async function pfnAsk(seed){
   const {rows, cols} = pfnSize();
-  return await get(`/api/building/new?style=${encodeURIComponent(PFN.style)}&rows=${rows}&cols=${cols}&seed=${seed}&door=${PFN.door}&snow=${PFN.snow ? 1 : 0}${pfnWingQ()}`);
+  return await get(`/api/building/new?style=${encodeURIComponent(PFN.style)}&rows=${rows}&cols=${cols}&seed=${seed}&door=${PFN.door}&snow=${PFN.snow ? 1 : 0}${pfnWingQ()}${pfnWallsQ()}`);
 }
 // (made again whenever the size, seed, door or snow changes; an older answer arriving late is dropped)
 async function pfnBuild(){
@@ -334,9 +335,9 @@ function pfnHtml(){
   for (let r = PFN_ROWS - 1; r >= 0; r--) for (let c = 0; c < PFN_COLS; c++) cells.push(`<i data-r="${r}" data-c="${c}"></i>`);
   const ok = !pfnWhy();
   return `<div class="pfb-styles">${PFN.styles.map(s => `<button data-nst="${esc(s.id)}" class="${s.id === PFN.style ? 'on' : ''}" title="${esc(s.label)}: learnt from ${s.buildings} of the game's buildings, ${s.closed} of them closed">${esc(s.label)}</button>`).join('')}</div>` +
-    `<div class="pfn-grid${ok ? '' : ' no'}" id="pfn-grid" title="Drag for the size: frames across (up) by along (right). The front is the bottom edge. Drag up from just above it for a wing (an L).">${cells.join('')}<b class="pfn-door" id="pfn-door"></b></div>` +
+    `<div class="pfn-grid${ok ? '' : ' no'}" id="pfn-grid" title="Drag for the size: frames across (up) by along (right). The front is the bottom edge. Drag up from just above it for a wing (an L). Click a wall's mark: plain, window, doorway.">${cells.join('')}<b class="pfn-door" id="pfn-door"></b></div>` +
     `<div class="pfn-size" id="pfn-size"></div>` +
-    `<div class="pfb-filt"><label title="The side the doorway goes on (the front is the grid's bottom edge)">Door <select id="pfn-dside">${[['front', 'Front'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['', 'None']].map(([v, t]) => `<option value="${v}"${PFN.door === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` +
+    `<div class="pfb-filt"><label title="The side the doorway goes on (the front is the grid's bottom edge); a doorway you click on a wall takes its place">Door <select id="pfn-dside">${[['front', 'Front'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['', 'None']].map(([v, t]) => `<option value="${v}"${PFN.door === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` +
     `<label title="Snow-covered pieces, as the game's snowy shacks"><input type="checkbox" id="pfn-snow"${PFN.snow ? ' checked' : ''}> Snow</label></div>` +
     `<div class="pfn-pic" id="pfn-pic"></div>` +
     `<div class="pfn-vars" id="pfn-vars" title="Others of the same size: click one to take it"></div>`;
@@ -382,7 +383,7 @@ function pfnWire(){
     e.preventDefault(); grid.setPointerCapture(e.pointerId); PFN.drag = true;
     const r = +t.dataset.r, c = +t.dataset.c, b = pfnBox(), st = pfnStyle();
     if (st && (st.wings || []).length && r === b.r1 + 1 && c >= b.c0 && c <= b.c1){ PFN.wdrag = c; wingTo(r, c); }
-    else { PFN.wdrag = null; PFN.wing = null; PFN.r0 = PFN.r1 = r; PFN.c0 = PFN.c1 = c; }
+    else { PFN.wdrag = null; PFN.wing = null; PFN.walls = {}; PFN.r0 = PFN.r1 = r; PFN.c0 = PFN.c1 = c; }
     pfnGrid();
   };
   grid.onpointermove = e => {
@@ -408,6 +409,7 @@ function pfnEntries(){
     {label: 'Again', icon: 'refresh', quick: true, run: () => { PFN.seed++; pfnBuild(); }},
     {label: 'Random building', icon: 'refresh', group: 'Building', gicon: 'cube', run: pfnRandom},
     {label: 'Save to my prefabs', icon: 'save', group: 'Building', gicon: 'cube', run: () => pfnKeep().catch(fail)}]
+    .concat(Object.keys(PFN.walls).length ? [{label: 'Walls as they came', icon: 'revert', group: 'Building', gicon: 'cube', run: () => { PFN.walls = {}; pfnBuild(); }}] : [])
     .concat(PFN.wing ? [{label: 'Take the wing off', icon: 'x', group: 'Building', gicon: 'cube', run: () => { PFN.wing = null; pfnBuild(); }}] : []);
 }
 // (the drawn rectangle and the door's side, redrawn while dragging without asking the server)
@@ -430,13 +432,40 @@ function pfnGrid(){
   const mx = `calc((${X(c0)} + ${X(c1 + 1)}) / 2)`, my = `calc((${Y(top)} + ${Y(bot)}) / 2)`;
   const at = {front: [mx, `calc(${Y(bot)} + 1px)`, 'h'], back: [mx, `calc(${Y(top)} - 1px)`, 'h'],
     left: [`calc(${X(c0)} - 1px)`, my, 'v'], right: [`calc(${X(c1 + 1)} + 1px)`, my, 'v']}[PFN.door];
-  d.style.display = at ? '' : 'none';
+  d.style.display = at && !(PFN.got && PFN.got.panels && !PFN.drag) ? '' : 'none';
   if (at){ d.style.left = at[0]; d.style.top = at[1]; d.className = 'pfn-door ' + at[2]; }
+  pfnMarks(grid, r0, r1);
   const s = $('pfn-size');
   const wtxt = PFN.wing ? ` + wing ${pfnWingRows(pfnStyle(), PFN.wing.w) || '?'} × ${PFN.wing.h}` : '';
   if (s) s.textContent = `${rows} × ${cols}${wtxt} frames` + (PFN.got && ok && PFN.got.rows === rows && PFN.got.cols === cols
     ? ` · ${PFN.got.size[0].toLocaleString()} × ${PFN.got.size[1].toLocaleString()} · ${PFN.got.items.length} pieces` + (PFN.got.bigger_than_the_game ? ' · bigger than the game\'s' : '') : '');
   if (s) s.title = PFN.got ? `${PFN.got.size[0].toLocaleString()} × ${PFN.got.size[1].toLocaleString()} game units: about ${Math.round(PFN.got.size[0] / 45)} people side by side along it (a person is about 45 across and 128 tall)` : '';
+}
+// (a mark on each wall panel's side of its grid cell: plain, window, or gold for a doorway; a click changes it)
+const PFN_KINDS = ['plain', 'window', 'door'], PFN_KIND_WORD = {plain: 'plain wall', window: 'window', door: 'doorway'};
+function pfnMarks(grid, r0, r1){
+  for (const m of grid.querySelectorAll('.pfn-wall')) m.remove();
+  const g = PFN.got;
+  if (!g || !g.panels || PFN.drag || PFN.err) return;
+  const c0 = pfnBox().c0;
+  const span = (n, k) => `((100% - ${8 + 2 * (n - 1)}px) / ${n})`;
+  const L = c => `calc(4px + ${c} * (${span(PFN_COLS)} + 2px))`, R = c => `calc(4px + ${c} * (${span(PFN_COLS)} + 2px) + ${span(PFN_COLS)})`;
+  const T = t => `calc(4px + ${t} * (${span(PFN_ROWS)} + 2px))`, B = t => `calc(4px + ${t} * (${span(PFN_ROWS)} + 2px) + ${span(PFN_ROWS)})`;
+  for (const pn of g.panels){
+    const c = c0 + pn.c, row = r0 + pn.r, t = PFN_ROWS - 1 - row;
+    if (c < 0 || c >= PFN_COLS || t < 0 || t >= PFN_ROWS) continue;
+    const m = document.createElement('b');
+    m.className = 'pfn-wall k-' + pn.kind + (pn.side === 'w' || pn.side === 'e' ? ' v' : ' h');
+    m.dataset.id = pn.id;
+    const mx = `calc((${L(c)} + ${R(c)}) / 2)`, my = `calc((${T(t)} + ${B(t)}) / 2)`;
+    const at = {s: [mx, `calc(${B(t)} + 1px)`], n: [mx, `calc(${T(t)} - 1px)`], w: [`calc(${L(c)} - 1px)`, my], e: [`calc(${R(c)} + 1px)`, my]}[pn.side];
+    m.style.left = at[0]; m.style.top = at[1];
+    const next = PFN_KINDS[(PFN_KINDS.indexOf(pn.kind) + 1) % 3];
+    m.title = `A ${PFN_KIND_WORD[pn.kind]}. Click: ${PFN_KIND_WORD[next]}`;
+    m.onpointerdown = e => { e.stopPropagation(); e.preventDefault(); };
+    m.onclick = e => { e.stopPropagation(); PFN.walls[pn.id] = next; pfnBuild(); };
+    grid.appendChild(m);
+  }
 }
 async function pfnShow(){
   pfnGrid();
@@ -574,6 +603,13 @@ async function pfnPicture(items, w, h){
 .pfn-grid i.in{background:var(--accent);opacity:.75}
 .pfn-grid.no i.in{background:var(--err, #c55);opacity:.6}
 .pfn-grid i.wg{background:var(--accent);opacity:.45}
+.pfn-wall{position:absolute;transform:translate(-50%,-50%);border-radius:2px;cursor:pointer;z-index:1;box-sizing:border-box}
+.pfn-wall.h{width:20px;height:8px}
+.pfn-wall.v{width:8px;height:14px}
+.pfn-wall.k-plain{background:var(--muted);opacity:.75}
+.pfn-wall.k-window{background:var(--bg);border:2px solid #9fd0ff}
+.pfn-wall.k-door{background:var(--gold2, #e2c06b)}
+.pfn-wall:hover{outline:2px solid var(--text);outline-offset:1px}
 .pfn-grid.no i.wg{background:var(--err, #c55);opacity:.45}
 .pfn-door{position:absolute;background:var(--gold2, #e2c06b);border-radius:2px;pointer-events:none;transform:translate(-50%,-50%)}
 .pfn-door.h{width:14px;height:4px;margin-top:0}

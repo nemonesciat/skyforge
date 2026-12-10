@@ -200,6 +200,35 @@ def test_new_building_l_shaped():
     assert len(got['items']) > len(plain['items']) and got['size'][1] > plain['size'][1] + 500
 
 
+def test_new_building_wall_panels():
+    """Wall panels chosen on the grid: every panel of the door's panel group listed with its grid cell and side (the
+    same ids for the same shape on another seed), each set to plain / window / door as asked with the game's pieces of
+    that kind, the building still closed; a doorway placed by hand replaces the Door setting's; L wings' panels too."""
+    import builder
+    import buildingserve
+    _server, _g, _out, _call, _sid = _agent_setup_once()
+    sid = buildingserve.style_list({'wait': 1})['styles'][0]['id']
+    st = buildingserve.styles(wait=True)[sid]
+    boxes = {k: tuple(v) for k, v in st['boxes'].items()}
+    assert {'plain', 'window', 'door'} <= set(st['kinds'].values()), st['kinds']
+    for wing in (None, {'rows': 3, 'cols': 2, 'at': 'start'}, {'rows': 1, 'cols': 2, 'at': 'end'}):
+        o = builder.build(st, 3, 4, 1, wing=wing)
+        ids = [p['id'] for p in o['panels']]
+        assert len(ids) == len(set(ids)) >= 8, ids
+        assert sorted(p['id'] for p in builder.build(st, 3, 4, 7, wing=wing)['panels']) == sorted(ids)   # (7: the same corner as 1)
+        if wing:
+            assert any(p['r'] >= 3 for p in o['panels']), ids                  # (the wing's own walls)
+        want = {i: ('window', 'door', 'plain')[n % 3] for n, i in enumerate(ids)}
+        o2 = builder.build(st, 3, 4, 1, wing=wing, walls=want, door='front')
+        got = {p['id']: p['kind'] for p in o2['panels']}
+        assert got == want, (got, want)
+        assert not builder.check(o2['pieces'], boxes, rects=o2.get('rects'))
+        asked = {id(p['pc']) for p in o2['panels'] if want[p['id']] == 'door'}
+        assert all(id(p) in asked for p in o2['pieces'] if p.get('door'))       # (no Door-setting doorway beside them)
+    got = buildingserve.new_building({'style': sid, 'rows': '3', 'cols': '4', 'seed': '2', 'walls': '{"0,0,s": "window"}'})
+    assert next(p for p in got['panels'] if p['id'] == '0,0,s')['kind'] == 'window'
+
+
 def _agent_setup_once():
     from agenttools_tests import _agent_setup
     return _agent_setup()

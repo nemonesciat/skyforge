@@ -120,7 +120,8 @@
   **Again** and the four small pictures give others of the same size, **Random** any size; **Place** puts it in hand
   (one Undo). Sizes the game has no closed example of turn red and aren't built. For an **L**, drag up from just
   above the shape: one column wide gives a narrow wing, two a full one, at the end you start nearest; its corner is one
-  of the game's own (right-click › **Take the wing off**). **Make a static collection** joins the selected statics into one (fewer draw calls in
+  of the game's own (right-click › **Take the wing off**). Each wall has a mark on the grid's edge: click it for a
+  plain wall, a window or a doorway (a doorway you place replaces the Door setting's). **Make a static collection** joins the selected statics into one (fewer draw calls in
   the game); **Merge into one mesh** makes them a mesh of your own; **Take apart** (Ctrl+Shift+B) splits either back.
 - **Model Maker…** (Tools menu): a new model made in Skyforge. **Start from** a kind (round hut, lily pads, post,
   plank platform, long house, market stall, drying rack, counter, hatchery) or a kind of your own; its sliders shape

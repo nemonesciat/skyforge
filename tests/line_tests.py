@@ -1,0 +1,95 @@
+"""Lines that stay editable (lineserve.py): a bench or river laid along a line is kept; Re-lay takes it back and lays
+the new one as one Undo; Take back restores the ground exactly; a line whose ground was changed since says so."""
+import os
+import tempfile
+
+from road_tests import _server
+from slope_tests import _hill, _at
+
+
+def test_lines_relay_and_take_back():
+    """A bench laid along a hillside is kept as a line (its points, its ground before and after). Re-laid along new
+    points: the old bench's ground is back as it was where the new one doesn't reach, the new one is there, all one
+    Undo step, and Undo brings the first bench back. Take back: every cell exactly as before the line, what it placed
+    gone, one Undo. Ground changed since by other work: refused in words until forced. Kept in the plugin's own lines
+    file in Skyforge's folder."""
+    import home
+    import lineserve
+    import slopeserve as SL
+    server, g = _server()
+    keep_home = home.HOME
+    home.HOME = tempfile.mkdtemp(prefix='skyforge-test-')
+    try:
+        SL.bind(server)
+        lineserve.bind(server)
+        lineserve._LINES.update(name=None, lines={})
+        w = _hill(server, 'Line Land')
+        bench = SL.POST['/api/ground/path']
+        z0 = _at(server, w, -5000, 0)
+        flat = {x: _at(server, w, x, 3000) for x in (-3000, 0, 3000)}
+        got = bench({'world': w, 'points': [[-5000, 0], [5000, 0]], 'grade': 0.0, 'from_z': z0})
+        lid = got['line']
+        assert len(server.ED.undo) == 1
+        lst = lineserve.lines_list({'world': w})['lines']
+        assert [l['id'] for l in lst] == [lid] and lst[0]['state'] == 'kept' and lst[0]['kind'] == 'bench', lst
+        assert os.path.exists(lineserve._path())
+        on_line = _at(server, w, 0, 0)
+        # (re-laid 3000 further north: the old bench's ground back, the new one level at its own start's height)
+        z1 = _at(server, w, -5000, 3000)
+        lineserve.relay({'id': lid, 'points': [[-5000, 3000], [5000, 3000]], 'settings': {'from_z': z1}})
+        assert len(server.ED.undo) == 2 and server.ED.undo[-1][0].startswith('Re-laid'), [u[0] for u in server.ED.undo]
+        assert abs(_at(server, w, 0, 0) - 0.45 * (0 + 8192)) < 12, 'the old bench is gone where the new one is not'
+        assert abs(_at(server, w, 0, 3000) - z1) < 12 and abs(_at(server, w, 3000, 3000) - z1) < 12
+        server.ED.do_undo()
+        assert abs(_at(server, w, 0, 0) - on_line) < 1, 'Undo brings the first bench back'
+        server.ED.do_redo()
+        # (other work changes its ground: Take back asks first; forced, every cell is as before the line)
+        cell = server.world_cells(w, [(0, 0)], things=False)[0]
+        h = list(cell['land']['h']); h[500] += 300
+        server.land_edit({'cells': [{'cell': cell['cell'], 'land': dict(cell['land'], h=h)}], 'label': 'Bump'})
+        assert lineserve.lines_list({'world': w})['lines'][0]['state'] == 'changed'
+        try:
+            lineserve.take_back({'id': lid})
+            raise AssertionError('taken back over later work without asking')
+        except lineserve.LineError as e:
+            assert 'changed again since' in str(e)
+        lineserve.take_back({'id': lid, 'force': True})
+        for x, z in flat.items():
+            assert abs(_at(server, w, x, 3000) - z) < 0.5, (x, _at(server, w, x, 3000), z)
+        assert not lineserve.lines_list({'world': w})['lines']
+    finally:
+        home.HOME = keep_home
+        lineserve._LINES.update(name=None, lines={})
+
+
+def test_river_line_on_tamriel():
+    """A river drawn as a line on Tamriel (the Land card's river shape): its bed is carved below where the ground was,
+    the cells it crosses get water, it's kept as a river line, and Take back puts the ground and water back."""
+    import home
+    import lineserve
+    server, g = _server()
+    keep_home = home.HOME
+    home.HOME = tempfile.mkdtemp(prefix='skyforge-test-')
+    try:
+        lineserve.bind(server)
+        lineserve._LINES.update(name=None, lines={})
+        tam = server.GD.key(next(f for f in server.GD.forms if server.GD.edid(f) == 'Tamriel'))
+        import roadserve
+        roadserve.bind(server)
+        ground = roadserve.Ground(tam)
+        pts = [[30000, -60000], [38000, -61000]]
+        along = [(30000 + 8000 * t / 20, -60000 - 1000 * t / 20) for t in range(21)]
+        before = [ground.at(x, y) for x, y in along]
+        got = lineserve.river({'world': tam, 'points': pts, 'depth': 200, 'width': 1024})
+        assert got.get('line') and len(server.ED.undo) == 1, got.keys()
+        after = [roadserve.Ground(tam).at(x, y) for x, y in along]
+        assert max(b - a for b, a in zip(before, after)) > 150, 'its bed carved along the line'
+        assert any(k.startswith('@') for k in server.ED.undo[-1][1]), 'the cells it crosses get water'
+        ln = lineserve.lines_list({'world': tam})['lines'][0]
+        assert ln['kind'] == 'river' and ln['state'] == 'kept', ln
+        lineserve.take_back({'id': ln['id']})
+        assert max(abs(roadserve.Ground(tam).at(x, y) - b) for (x, y), b in zip(along, before)) < 0.5
+        assert not server.ED.land and not server.ED.cellinfo, (list(server.ED.land)[:3], list(server.ED.cellinfo)[:3])
+    finally:
+        home.HOME = keep_home
+        lineserve._LINES.update(name=None, lines={})

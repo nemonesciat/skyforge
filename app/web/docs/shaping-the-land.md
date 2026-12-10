@@ -164,6 +164,27 @@ up, - down) instead of ending at the last point's height; `from_z` / `to_z` set 
 rock, `wall` to name the rock piece. A road up a mountainside: shape the bench, then `lay_road` along it with
 `follow: false`.
 
+## A river (Road along a line › Kind: River)
+
+**River** carves a riverbed along your points: **River depth** under its banks, **River width** across, the banks
+brought down to it, and each cell it crosses given its water (stepping down cell by cell, never uphill, as the game's
+highland rivers). It works over the cells the line crosses and one round them, at most 12 x 12: draw a long river in
+parts. One Undo.
+
+## Lines you can change later
+
+Every road, path, bench and river you lay is kept as a **line**, listed under **Lines** in the same card:
+
+- **Edit** puts its points back in the view: drag a point, click to add one, Backspace takes the last back; the
+  button says **Re-lay**. Re-lay takes the old line back and lays the new one as one Undo (Undo brings the old one
+  back).
+- **Take back** puts the ground as it was before the line and removes what it placed. One Undo.
+- **×** stops keeping it; what it made stays.
+- If something else changed what the line made since (a Ground brush stroke over it, a piece moved), Re-lay and Take
+  back say so and ask first, since they would undo that too.
+
+Lines are kept per plugin in Skyforge's own folder (lines\<plugin>.json), so they stay editable after Save.
+
 ## Scatter like a region
 
 On the Ground card, **Scatter** with **Like** set to a region fills ground with that region's trees, rocks and

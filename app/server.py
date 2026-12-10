@@ -2201,6 +2201,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send({'error': str(e)}, code=400)
                 if u.path in basicserve.GET:
                     return self.send(basicserve.GET[u.path](q))
+                if u.path in lineserve.GET:
+                    return self.send(lineserve.GET[u.path](q))
                 if u.path in largerefserve.GET:
                     try:
                         return self.send(largerefserve.GET[u.path](q))
@@ -2715,6 +2717,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing.update(checkserve.POST)
                 changing.update(roadserve.POST)
                 changing.update(slopeserve.POST)
+                changing.update(lineserve.POST)
                 if u.path in faceserve.POST:         # (the Face window: one Undo each)
                     try:
                         got = faceserve.POST[u.path](body)
@@ -2916,6 +2919,10 @@ class Handler(BaseHTTPRequestHandler):
             code, msg = _error_answer(e)
             return self.send({'error': msg}, code=code)
 
+
+import lineserve  # noqa: E402
+lineserve.bind(sys.modules[__name__])  # (lineserve.py: roads, benches and rivers kept as lines to re-lay; wraps the
+                                       # road and bench routes and Save, so it's bound after they're all defined)
 
 RUNNING = os.path.join(home.HOME, 'skyforge_running.json')
 

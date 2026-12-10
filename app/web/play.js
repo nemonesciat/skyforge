@@ -70,6 +70,9 @@ async function playOptions(then){
     `<span class="lab">Start with</span><select id="po-with" title="Whose mods the game starts with: a Mod Organizer 2 profile (laid over the game as MO2 does, MO2 not needed), or the game as installed">` +
     W8.choices.map(c => `<option value="${esc(c.id)}">${esc(c.title)}</option>`).join('') + `</select>` +
     `<span class="lab">Program</span><select id="po-exe" title="Which of the profile's programs starts the game: SKSE, the game itself…"></select>` +
+    `<span class="lab">Screen</span><select id="po-screen" title="Which screen the game opens on: Skyforge puts its window there once it shows">` +
+    `<option value="">The main screen (where Skyrim puts it)</option>` +
+    (W8.screens || []).filter(m => !m.primary).map(m => `<option value="${esc(m.name)}">${esc(m.title)}</option>`).join('') + `</select>` +
     `<span class="lab">Character</span><select id="po-save"><option value="">A new one (the game's default)</option>` +
     saves.map(s => `<option value="${esc(s.file)}">${esc(s.name)}, level ${s.level} · ${esc(s.place)} · ${new Date(s.when * 1000).toLocaleDateString()}</option>`).join('') + `</select>` +
     `<span class="lab">While testing</span><div class="ptoggles">` +
@@ -91,13 +94,14 @@ async function playOptions(then){
     else if (c.exes.length) pe.value = c.exes.find(t => /skse/i.test(t)) || c.exes[0];
   };
   pw.value = W8.chosen; exesShow(W8.exe);
+  box.querySelector('#po-screen').value = W8.screen || '';
   pw.onchange = () => exesShow(null);
   const hr = box.querySelector('#po-hour'), hs = box.querySelector('#po-hourset'), hv = box.querySelector('#po-hourv');
   const hourShow = () => { hv.textContent = hs.checked ? Math.floor(hr.value) + ':' + (hr.value % 1 ? '30' : '00') : 'as it is'; hr.disabled = !hs.checked; };
   hr.oninput = hourShow; hs.onchange = hourShow;
   const go = await dialog({title: 'Play here', body: box, width: 560, buttons: [['Cancel', null], ['Keep', 'keep'], ['Play', 'open'], ['Play here', 'play', true]]});
   if (!go) return;
-  await post('/api/playwith', {id: pw.value, exe: pe.value || null}).catch(fail);
+  await post('/api/playwith', {id: pw.value, exe: pe.value || null, screen: box.querySelector('#po-screen').value}).catch(fail);
   PLAY.save = box.querySelector('#po-save').value;
   for (const c of box.querySelectorAll('[data-k]')) PLAY[c.dataset.k] = c.checked;
   PLAY.hour = hs.checked ? +hr.value : '';

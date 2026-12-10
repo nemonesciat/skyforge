@@ -1834,12 +1834,21 @@ def play_with_choices():
     exe = saved.get('exe') if saved.get('id') == chosen and saved.get('exe') in c['exes'] else None
     if exe is None and c['exes']:
         exe = next((t for t in c['exes'] if 'skse' in t.lower()), c['exes'][0])
-    return {'choices': out, 'chosen': chosen, 'exe': exe}
+    # (Screen: where the game's window is put once it shows (gamewindow.py); None = where Skyrim puts it, the main one)
+    import gamewindow
+    scr = gamewindow.screens()
+    m = gamewindow.find_screen(_settings().get('play_screen'))
+    return {'choices': out, 'chosen': chosen, 'exe': exe, 'screen': m['name'] if m else '',
+            'screens': [{'name': x['name'], 'title': gamewindow.title(x), 'primary': x['primary']} for x in scr]}
 
 
 def play_with_set(body):
     s = _settings()
     s['play_with'] = {'id': body.get('id') or 'game', 'exe': body.get('exe')}
+    if 'screen' in body:
+        import gamewindow
+        m = next((x for x in gamewindow.screens() if x['name'] == body.get('screen')), None)
+        s['play_screen'] = {k: m[k] for k in ('name', 'x', 'y', 'w', 'h')} if m and not m['primary'] else None
     home.write_json(home.SETTINGS, s)
     return play_with_choices()
 
@@ -1960,6 +1969,8 @@ def play(body, unsaved=None):
         except Exception:
             pass
         playtest.watch_run(data_dir, plugin_dirs, ACTIVE, got.get('via') or '')
+        import gamewindow
+        gamewindow.follow(_settings().get('play_screen'))     # (Play options › Screen: the window put there once it shows)
     try:
         over_list = ground_overridden(unsaved=False)         # (unsaved ground loads last: it wins)
         over = overridden_said(over_list, playing=True)

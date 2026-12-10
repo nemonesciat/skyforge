@@ -42,3 +42,37 @@ def test_recovery_copies_listed_by_their_head():
     finally:
         home.BACKUPS, server.RECOVERY, server._recovery_waiting[0] = keep
         server._REC_SEEN.clear()
+
+
+def test_recovery_copy_follows_swapped_home():
+    """A test that swaps home.HOME to a temp folder has keep_recovery write its copy there, never at the real home (10
+    Dec 2026: a Model Maker test's copy was written beside the checkout and offered to the owner as unsaved work). A
+    RECOVERY set from outside stays where it was set; home put back = RECOVERY back."""
+    import shutil
+    import edits
+    import home
+    import server
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    left = server.RECOVERY                                  # (what an earlier test may have left set)
+    real = server.RECOVERY = os.path.join(home.HOME, 'recovery.json')      # (Skyforge's own: follows home)
+    keep = (home.HOME, home.BACKUPS, server.ED, server._recovery_waiting[0])
+    real_had = os.path.exists(real) and os.path.getmtime(real)
+    try:
+        home.HOME, home.BACKUPS = out, os.path.join(out, 'backups')
+        server.ED = edits.Edits()
+        server._recovery_waiting[0] = False
+        server.ED.apply('Test', {'@made-up': {'x': 1}})
+        server.keep_recovery(force=True)
+        assert server.RECOVERY == os.path.join(out, 'recovery.json') and os.path.exists(server.RECOVERY), server.RECOVERY
+        assert (os.path.exists(real) and os.path.getmtime(real)) == real_had, 'the real home is never written'
+        own = os.path.join(out, 'own.json')
+        server.RECOVERY = own
+        server.keep_recovery(force=True)
+        assert server.RECOVERY == own and os.path.exists(own), 'a RECOVERY set from outside stays'
+    finally:
+        home.HOME, home.BACKUPS, server.ED, server._recovery_waiting[0] = keep
+        server.RECOVERY = real
+        server._rec_follow()
+        shutil.rmtree(out, ignore_errors=True)
+    assert server.RECOVERY == real
+    server.RECOVERY = left

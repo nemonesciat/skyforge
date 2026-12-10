@@ -1030,6 +1030,17 @@ def revert(body):
 
 RECOVERY = os.path.join(home.HOME, 'recovery.json')
 _REC_HEAD = 256 * 1024
+_rec_auto = {RECOVERY}      # (every RECOVERY this module chose itself: those follow home.HOME; one set from outside stays)
+
+
+def _rec_follow():
+    """RECOVERY kept in step with home.HOME. It was fixed at import, so a test that swapped home.HOME to a temp folder
+    still had keep_recovery write recovery.json at the real home, where the owner was then offered it as unsaved work
+    (10 Dec 2026: a Model Maker test wrote its copy beside the checkout). A RECOVERY set from outside stays as set."""
+    global RECOVERY
+    if RECOVERY in _rec_auto:
+        RECOVERY = os.path.join(home.HOME, 'recovery.json')
+        _rec_auto.add(RECOVERY)
 
 
 # (a recovery copy is read whole only to bring it back: what it is comes from its first bytes, and how many changes it
@@ -1104,12 +1115,14 @@ def _from_earlier_run():
     page opened on a running Skyforge was offered "Unsaved edits from last time … Throw away" for the first page's
     live edits (4 Dec 2026), because the offer had been made whenever the work in hand looked empty, and the answer
     acted on whatever recovery.json held by then."""
+    _rec_follow()
     return bool(_recovery_waiting[0]) and os.path.exists(RECOVERY)
 
 
 def _not_ours():
     """recovery.json was written by another Skyforge (one not offered at start because it was running then): set aside
     before this run writes its own, never written over."""
+    _rec_follow()
     try:
         with open(RECOVERY, 'rb') as f:
             head = f.read(1024)         # (after every change: its pid is near the start, the edits come last)
@@ -1146,6 +1159,7 @@ def keep_recovery(force=False):
     A big copy (a whole world's worth of edits: hundreds of MB, a minute or more to write) is written at most every
     RECOVERY_EVERY seconds, by a timer after the edits pause, so a run of changes doesn't wait on it each time
     (8 Dec 2026, the Black Marsh showcase: 668 MB rewritten after every one of thousands of changes)."""
+    _rec_follow()
     ED_CHANGED[0] = time.time()
     if not force:
         try:
@@ -1196,6 +1210,7 @@ def recovery_found():
     """Unsaved edits left from last time, while nothing's been changed since: what the page offers to bring back. Only
     a copy from an earlier run: never this run's own (a second page, or the work in hand looking empty while a prefab
     workspace is open)."""
+    _rec_follow()
     if prefabs.main_edits(ED) or not _recovery_waiting[0] or not os.path.exists(RECOVERY):
         return None
     r = _recovery_summary(RECOVERY)
@@ -1374,6 +1389,7 @@ def recoveries(limit=12):
 
 
 def _recovery_path(rid):
+    _rec_follow()
     if rid == 'recovery.json':
         return RECOVERY
     if not isinstance(rid, str) or not (_SET_ASIDE.match(rid) or _THROWN.match(rid)):

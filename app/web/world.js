@@ -587,6 +587,13 @@ function controls(el){
   addEventListener('mousemove', e => { if (W.keys.shift && !e.shiftKey) W.keys.shift = false; }, true);
 }
 
+// a point's place on the screen: the usual camera's, or in the Terrain view the pane's (pane 'plan' or 'persp'; left
+// out: the pane under the last mouse position). {x, y, behind}
+function screenOf(p, pane){
+  if (typeof TERRV !== 'undefined' && TERRV.on && TERRV.cam) return tvScreenOf(p, pane);
+  const v = p.clone().project(W.cam), r = W.ren.domElement.getBoundingClientRect();
+  return {x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, behind: v.z > 1};
+}
 // a drag is a box once it's 5 pixels each way (less is a click with a shaky hand)
 function boxBig(d, e){ return Math.abs(e.clientX - d.x0) >= 5 && Math.abs(e.clientY - d.y0) >= 5; }
 
@@ -596,20 +603,23 @@ function boxBig(d, e){ return Math.abs(e.clientX - d.x0) >= 5 && Math.abs(e.clie
 function boxSelect(x0, y0, x1, y1, how){
   const r = W.ren.domElement.getBoundingClientRect();
   const lo = [Math.min(x0, x1), Math.min(y0, y1)], hi = [Math.max(x0, x1), Math.max(y0, y1)];
-  const cand = [], v = new T.Vector3(), can = new Set(pickable());
+  const cand = [], can = new Set(pickable());
+  // (in the Terrain view: the pane the box was drawn in; its plan looks straight down)
+  const pane = typeof TERRV !== 'undefined' && TERRV.on ? tvPaneAt(x0) : null, flat = pane === 'plan';
   // (every thing's box, worked out once: what's in the rectangle, and what may stand in front of it)
   const all = visibleGroups().map(g => { const b = new T.Box3().setFromObject(g); return {g, b, empty: b.isEmpty()}; });
   for (const o of W.lands || []) all.push({g: o, b: new T.Box3().setFromObject(o), land: true});
   for (const o of all){
     if (o.land || !can.has(o.g)) continue;
     const c = o.empty ? o.g.position.clone() : o.b.getCenter(new T.Vector3());
-    v.copy(c).project(W.cam);
-    if (v.z > 1) continue;                                        // behind the camera
-    const sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height;
+    const sc = screenOf(c, pane);
+    if (sc.behind) continue;                                      // behind the camera
+    const sx = sc.x, sy = sc.y;
     if (sx >= lo[0] && sx <= hi[0] && sy >= lo[1] && sy <= hi[1]) cand.push([o, c]);
   }
-  const eye = W.cam.position, rc = new T.Raycaster(), d = new T.Vector3();
+  const rc = new T.Raycaster(), d = new T.Vector3();
   const clear = (o, pt) => {                                      // nothing between the eye and this point of it
+    const eye = flat ? new T.Vector3(pt.x, pt.y, pt.z + 60000) : W.cam.position;
     const far = d.copy(pt).sub(eye).length(); if (far < 1) return true;
     rc.set(eye, d.divideScalar(far)); rc.near = 0; rc.far = far - 2;
     // (what last hid something is tried first: a wall that hides one thing mostly hides its neighbours too)

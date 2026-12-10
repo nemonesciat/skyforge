@@ -233,8 +233,8 @@ function rdOpen(){ openPanel('roads'); rdLinesLoad(); rdDraw(); }
     const h = hits[0].point;
     // (near one of the points: drag it; else a new point at the end)
     const rect = W.ren.domElement.getBoundingClientRect();
-    const near = RD.pts.findIndex(p => { const v = new T.Vector3(p[0], p[1], p[2]).project(W.cam);
-      return Math.hypot((v.x + 1) / 2 * rect.width + rect.left - e.clientX, (1 - v.y) / 2 * rect.height + rect.top - e.clientY) < 12; });
+    const near = RD.pts.findIndex(p => { const sc = screenOf(new T.Vector3(p[0], p[1], p[2]), typeof TERRV !== 'undefined' && TERRV.on ? tvPaneAt(e.clientX) : null);
+      return !sc.behind && Math.hypot(sc.x - e.clientX, sc.y - e.clientY) < 12; });
     if (near >= 0){ RD.drag = near; return; }
     RD.pts.push([h.x, h.y, h.z]); RD.plan = null; rdOutline(); rdLine(); rdDraw();
   }, true);

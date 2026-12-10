@@ -15,7 +15,7 @@ function tvSave(){
   localStorage.setItem('skyforge-terrainview', JSON.stringify({shade, contours, step, slope, height, cells, things, split}));
 }
 const TV_RANGE = 7;                     // (cells round the middle whose ground is drawn: 15 x 15)
-const TV_PX = 128;                      // (an overlay's pixels across a cell: 32 a ground point)
+const TV_PX = 256;                      // (an overlay's pixels across a cell: 16 units a pixel)
 
 function tvToggle(){
   if (TERRV.on) return tvOff();
@@ -42,6 +42,7 @@ function tvOff(){
   }
   const el = W.ren.domElement; W.cam.aspect = el.clientWidth / Math.max(1, el.clientHeight); W.cam.updateProjectionMatrix();
   if (W.group) W.group.visible = true;
+  if (W.gizmo) W.gizmo.enabled = true;
   const b = $('tvbar'); if (b) b.remove();
   tvSay('');
 }
@@ -49,7 +50,10 @@ function tvOff(){
 // ---- the overlay over one cell's ground ----
 function tvOverlayDrop(c){
   const o = c.land && c.land.userData.tvOv;
-  if (o){ c.land.remove(o); o.geometry.dispose(); o.material.map.dispose(); o.material.dispose(); c.land.userData.tvOv = null; }
+  if (o){
+    for (const k of o.children){ k.geometry.dispose(); k.material.dispose(); }
+    c.land.remove(o); o.geometry.dispose(); o.material.map.dispose(); o.material.dispose(); c.land.userData.tvOv = null;
+  }
 }
 const TV_SLOPE = [[12, [151, 196, 89]], [25, [250, 199, 117]], [35, [240, 149, 123]], [90, [226, 75, 74]]];
 function tvOverlay(c){
@@ -68,6 +72,7 @@ function tvOverlay(c){
   const cv = document.createElement('canvas'); cv.width = cv.height = N;
   const g = cv.getContext('2d'), img = g.createImageData(N, N), d = img.data;
   const lo = TERRV.hlo, hi = TERRV.hhi;
+  const wl = c.data.water !== undefined && c.data.water !== null ? c.data.water : null;
   const L = [-0.5, 0.5, 0.7071];                       // (light from the north-west, as maps shade)
   for (let py = 0; py < N; py++) for (let px = 0; px < N; px++){
     const n = py * N + px, h = hs[n];
@@ -79,8 +84,13 @@ function tvOverlay(c){
       const col = (TV_SLOPE.find(s => deg < s[0]) || TV_SLOPE[3])[1];
       [r, gg, b] = col; a = 0.55;
     } else if (TERRV.height){
+      // (low blue-green through yellow to high red-brown over what's in view; every other step a little lighter)
       const t = Math.max(0, Math.min(1, (h - lo) / Math.max(1, hi - lo)));
-      r = 60 + 190 * t; gg = 110 + 110 * (1 - Math.abs(t - 0.5) * 2) + 20 * t; b = 70 + 120 * (1 - t); a = 0.55;
+      const R = [[40, 120, 140], [110, 170, 90], [230, 210, 110], [200, 120, 70], [140, 80, 70]];
+      const f = t * (R.length - 1), i = Math.min(R.length - 2, Math.floor(f)), u = f - i;
+      const lit = Math.floor(h / TERRV.step) % 2 ? 1.12 : 0.92;
+      r = (R[i][0] * (1 - u) + R[i + 1][0] * u) * lit; gg = (R[i][1] * (1 - u) + R[i + 1][1] * u) * lit;
+      b = (R[i][2] * (1 - u) + R[i + 1][2] * u) * lit; a = 0.6;
     }
     if (TERRV.shade){
       const nl = Math.hypot(hx, hy, 1), sh = Math.max(0, (-hx * L[0] - hy * L[1] + L[2]) / nl);
@@ -89,13 +99,19 @@ function tvOverlay(c){
       r *= (1 - dark); gg *= (1 - dark); b *= (1 - dark); a = a + dark * (1 - a);
     }
     if (TERRV.contours){
-      const band = Math.floor(h / TERRV.step);
-      if (px < N - 1 && Math.floor(hs[n + 1] / TERRV.step) !== band || py < N - 1 && Math.floor(hs[n + N] / TERRV.step) !== band){
-        const major = Math.floor(Math.max(h, px < N - 1 ? hs[n + 1] : h) / (TERRV.step * 4)) !== Math.floor(Math.min(h, px < N - 1 ? hs[n + 1] : h) / (TERRV.step * 4));
-        r = gg = b = 25; a = major ? 0.9 : 0.6;
+      // (a smooth line: how many pixels this point lies from the nearest contour height, by the slope here)
+      const st = TERRV.step, near = Math.round(h / st), off = Math.abs(h - near * st);
+      const px1 = off / Math.max(1e-4, Math.hypot(hx, hy) * per);
+      const major = near % 4 === 0, w = major ? 1.4 : 0.9, k = Math.max(0, Math.min(1, w + 0.5 - px1));
+      if (k > 0){
+        const la = (major ? 0.9 : 0.6) * k;
+        r = r * (1 - la) + 25 * la; gg = gg * (1 - la) + 25 * la; b = b * (1 - la) + 25 * la; a = a + la * (1 - a);
       }
     }
-    if (TERRV.cells && (px === 0 || py === 0 || px === N - 1 || py === N - 1)){ r = 255; gg = 220; b = 120; a = 0.9; }
+    if (wl !== null && h < wl){                         // (under the cell's water: blue, deeper darker)
+      const t = Math.min(1, (wl - h) / 600);
+      r = 70 - 40 * t; gg = 140 - 60 * t; b = 220 - 60 * t; a = 0.8;
+    }
     d[n * 4] = r; d[n * 4 + 1] = gg; d[n * 4 + 2] = b; d[n * 4 + 3] = Math.round(a * 255);
   }
   g.putImageData(img, 0, 0);
@@ -113,6 +129,16 @@ function tvOverlay(c){
                                                      polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: false}));
   m.renderOrder = 30;
   m.raycast = () => {};                                  // (picking reads the ground under it)
+  if (TERRV.cells){                                      // (the cell's edges as lines: sharp at any zoom)
+    const e = [], at = (r, k) => [x0 + k * 128, y0 + r * 128, H[r * 33 + k] + 6];
+    for (let i = 0; i < 32; i++){
+      e.push(...at(0, i), ...at(0, i + 1), ...at(32, i), ...at(32, i + 1), ...at(i, 0), ...at(i + 1, 0), ...at(i, 32), ...at(i + 1, 32));
+    }
+    const lg = new T.BufferGeometry(); lg.setAttribute('position', new T.Float32BufferAttribute(e, 3));
+    const ln = new T.LineSegments(lg, new T.LineBasicMaterial({color: 0xffdc78, transparent: true, opacity: 0.85, depthWrite: false, fog: false}));
+    ln.renderOrder = 31; ln.raycast = () => {};
+    m.add(ln);
+  }
   c.land.add(m);
   c.land.userData.tvOv = m;
 }
@@ -122,10 +148,29 @@ function tvRedrawAll(){
   for (const c of OUT.cells.values()) TERRV.queue.add(c);
 }
 // (height bands spread over what's on show)
+// (over the cells in view, so the ground looked at uses the whole range; 2nd and 98th of every hundred heights, so one peak
+// at the edge doesn't flatten the rest)
 function tvHeights(){
-  let lo = Infinity, hi = -Infinity;
-  for (const c of OUT.cells.values()){ const h = c.data && c.data.land && c.data.land.h; if (!h) continue; for (let i = 0; i < h.length; i += 7){ if (h[i] < lo) lo = h[i]; if (h[i] > hi) hi = h[i]; } }
-  TERRV.hlo = isFinite(lo) ? lo : 0; TERRV.hhi = isFinite(hi) ? hi : 1;
+  const half = Math.max(CELL, TERRV.span || 20000) * 0.6, xs = [];
+  for (const c of OUT.cells.values()){
+    const h = c.data && c.data.land && c.data.land.h; if (!h) continue;
+    const mx = (c.x + 0.5) * CELL, my = (c.y + 0.5) * CELL;
+    if (Math.abs(mx - TERRV.cx) > half + CELL / 2 || Math.abs(my - TERRV.cy) > half + CELL / 2) continue;
+    for (let i = 0; i < h.length; i += 5) xs.push(h[i]);
+  }
+  if (!xs.length){ TERRV.hlo = 0; TERRV.hhi = 1; return; }
+  xs.sort((a, b) => a - b);
+  TERRV.hlo = xs[Math.floor(xs.length * 0.02)]; TERRV.hhi = xs[Math.floor(xs.length * 0.98)];
+  if (TERRV.hhi - TERRV.hlo < 64) TERRV.hhi = TERRV.hlo + 64;
+}
+// (Heights: once the plan rests after a pan or zoom that changes what's in view, the bands are spread again)
+function tvHeightsSettle(){
+  if (!TERRV.on || !TERRV.height) return;
+  clearTimeout(TERRV.hTimer);
+  TERRV.hTimer = setTimeout(() => {
+    const lo = TERRV.hlo, hi = TERRV.hhi; tvHeights();
+    if (Math.abs(TERRV.hlo - lo) + Math.abs(TERRV.hhi - hi) > (hi - lo) * 0.15) for (const c of OUT.cells.values()) TERRV.queue.add(c);
+  }, 600);
 }
 
 // ---- the bar of switches over the view ----
@@ -157,6 +202,19 @@ function tvSay(t){
   el.textContent = t;
 }
 
+// ---- where things are on screen, by pane ----
+function tvPaneAt(clientX){
+  const r = W.ren.domElement.getBoundingClientRect();
+  return TERRV.split && clientX - r.left > r.width / 2 ? 'persp' : 'plan';
+}
+function tvScreenOf(p, pane){
+  const r = W.ren.domElement.getBoundingClientRect(), half = r.width / 2;
+  pane = pane || TERRV.pane || 'plan';
+  const persp = TERRV.split && pane === 'persp';
+  const v = p.clone().project(persp ? W.cam : TERRV.cam);
+  const left = persp ? r.left + half : r.left, width = TERRV.split ? half : r.width;
+  return {x: left + (v.x + 1) / 2 * width, y: r.top + (1 - v.y) / 2 * r.height, behind: v.z > 1 || v.z < -1};
+}
 // ---- cameras: the plan, and the angled view round the same spot ----
 function tvFrame(w, h){
   const K = TERRV.keys, now = performance.now(), dt = Math.min(0.1, (now - (TERRV.last || now)) / 1000);
@@ -164,6 +222,7 @@ function tvFrame(w, h){
   const sp = TERRV.span * 0.8 * dt;
   if (K.w) TERRV.cy += sp; if (K.s) TERRV.cy -= sp; if (K.d) TERRV.cx += sp; if (K.a) TERRV.cx -= sp;
   if (K.q) TERRV.span = Math.min(200000, TERRV.span * (1 + dt)); if (K.e) TERRV.span = Math.max(1024, TERRV.span * (1 - dt * 0.8));
+  if (K.w || K.s || K.a || K.d || K.q || K.e) tvHeightsSettle();
   const a = w / Math.max(1, h), s = TERRV.span / 2, cam = TERRV.cam;
   cam.left = -s * a; cam.right = s * a; cam.top = s; cam.bottom = -s;
   cam.position.set(TERRV.cx, TERRV.cy, 300000); cam.lookAt(TERRV.cx, TERRV.cy, 0);
@@ -187,9 +246,12 @@ function tvFrame(w, h){
     if (!TERRV.on || scene !== W.scene || cam !== W.cam) return _render(scene, cam);
     const el = W.ren.domElement, w = el.clientWidth, h = el.clientHeight, fog = scene.fog;
     if (W.group) W.group.visible = !!TERRV.things;
+    const gz = W.gizmo && W.gizmo.visible;
+    if (W.gizmo) W.gizmo.visible = false;               // (its handles are sized and picked for the usual camera)
     if (!TERRV.split){
       tvFrame(w, h);
       scene.fog = null; _render(scene, TERRV.cam); scene.fog = fog;
+      if (W.gizmo) W.gizmo.visible = gz;
       return;
     }
     const hw = Math.floor(w / 2);
@@ -199,9 +261,13 @@ function tvFrame(w, h){
     scene.fog = null; _render(scene, TERRV.cam); scene.fog = fog;
     W.cam.aspect = (w - hw) / Math.max(1, h); W.cam.updateProjectionMatrix();
     W.ren.setViewport(hw, 0, w - hw, h); W.ren.setScissor(hw, 0, w - hw, h);
+    if (W.gizmo) W.gizmo.visible = gz;
     _render(scene, W.cam);
     W.ren.setViewport(0, 0, w, h); W.ren.setScissorTest(false);
   };
+  // (things hidden: none can be clicked or boxed either)
+  const _pk = pickable;
+  pickable = function(except){ return TERRV.on && !TERRV.things ? [] : _pk(except); };
   // (picking asks the pane under the mouse)
   const _ray = ray;
   ray = function(e){
@@ -224,7 +290,7 @@ function tvFrame(w, h){
       const r = W.ren.domElement.getBoundingClientRect(), width = TERRV.split ? r.width / 2 : r.width;
       const ux = ((e.clientX - r.left) / width - 0.5) * TERRV.span * width / r.height, uy = (0.5 - (e.clientY - r.top) / r.height) * TERRV.span;
       const ns = Math.max(1024, Math.min(200000, TERRV.span * f)), k = 1 - ns / TERRV.span;
-      TERRV.cx += ux * k; TERRV.cy += uy * k; TERRV.span = ns;
+      TERRV.cx += ux * k; TERRV.cy += uy * k; TERRV.span = ns; tvHeightsSettle();
     } else TERRV.dist = Math.max(800, Math.min(120000, TERRV.dist * f));
   }, {capture: true, passive: false});
   addEventListener('pointerdown', e => {
@@ -237,12 +303,14 @@ function tvFrame(w, h){
     const D = TERRV.drag;
     if (D){
       const dx = e.clientX - D.x, dy = e.clientY - D.y; D.x = e.clientX; D.y = e.clientY; D.moved += Math.abs(dx) + Math.abs(dy);
-      if (D.plan){ const per = TERRV.span / W.ren.domElement.getBoundingClientRect().height; TERRV.cx -= dx * per; TERRV.cy += dy * per; }
+      if (D.plan){ const per = TERRV.span / W.ren.domElement.getBoundingClientRect().height; TERRV.cx -= dx * per; TERRV.cy += dy * per; tvHeightsSettle(); }
       else { TERRV.yaw -= dx * 0.008; TERRV.pitch = Math.max(0.08, Math.min(1.5, TERRV.pitch + dy * 0.006)); }
       e.stopImmediatePropagation();
       return;
     }
     if (!onView(e)) return;
+    TERRV.pane = tvPaneAt(e.clientX);
+    if (W.gizmo) W.gizmo.enabled = TERRV.pane === 'persp';
     const hit = ray(e).intersectObjects(W.lands ? [...W.lands] : [], true)[0];
     if (!hit){ tvSay(''); return; }
     const x = hit.point.x, y = hit.point.y, z = groundHeight(x, y);

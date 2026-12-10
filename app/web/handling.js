@@ -125,10 +125,7 @@ function grbOnPlane(m, n, p){
   if (t <= 0 || t > 60000) return null;
   return r.origin.clone().addScaledVector(r.direction, t);
 }
-function grbScreen(p){
-  const v = p.clone().project(W.cam), rect = W.ren.domElement.getBoundingClientRect();
-  return {x: rect.left + (v.x + 1) / 2 * rect.width, y: rect.top + (1 - v.y) / 2 * rect.height};
-}
+function grbScreen(p){ return screenOf(p); }
 // kind: 'move' or 'turn'; how: 'keys' (G/R: ends on a click) or 'drag' (Creation Kit mouse: ends when let go)
 function grbStart(kind, how, m, axis){
   if (!W.sel.length || W.dragging || W.placing || GRB.on) return false;

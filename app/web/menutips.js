@@ -92,6 +92,7 @@ const MENU_TIPS = {
   'Snap moves to the grid': 'Moves go in grid steps.',
   'Snap turns': 'Turns go in angle steps.',
   'Snap scale': 'Scaling goes in steps.',
+  'Terrain view': 'A plan of the ground outside, with overlays. F8.',
   'View settings…': 'Grid, field of view and camera speeds.',
   'Put the grid here': 'Lay the grid on this floor or wall.',
   'Invert selection': 'Select everything else.',

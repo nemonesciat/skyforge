@@ -16,6 +16,20 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
 - **Shelf** (I): pictures of what suits the open place along the bottom of the view; click one to place it. Its **Build** tab has a kit's floors, walls, corners, doorways and stairs, and brushes to build rooms with them: Floor, Wall, Doorway, Stairs, storeys, Roof (see Placing and changing things).
   **Minimap** (Alt+M): a small map that follows the camera; click to go there.
 
+## Terrain view (F8)
+
+**View › Terrain view** (F8, outside only) turns the Render Window into a plan of the ground: straight down, north
+up, no perspective, ground drawn 7 cells round the middle. A bar over the view switches what's drawn over the ground:
+**Shading** (lit from the north-west), **Contours** (a line every 128 to 1,024; every fourth darker), **Slope** (green
+flat, yellow walkable, coral steep, red past 35°, where Cliffs goes) or **Heights** (colour bands), **Cells** (the
+grid), **Things** (placed things shown) and **Perspective**: the view split, the plan left and the same spot at an
+angle on the right.
+
+- Plan: right or middle drag pans, the wheel zooms round the mouse, WASD pans, Q / E zoom.
+- Perspective pane: drag turns round the middle, the wheel comes closer.
+- The Ground card, Land card and Road along a line work in both panes, as do clicks and selection.
+- The status bar shows the height, slope and cell under the mouse. F8 or Esc goes back to the usual view.
+
 ## View settings
 
 **View › View settings…** (also right-click › View):

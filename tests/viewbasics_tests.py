@@ -25,7 +25,7 @@ def _plan_labels():
 def test_view_menu_starts_with_the_grid_and_view_settings():
     _labels, plan = _plan_labels()
     view = plan[plan.index("['View', ["):]
-    assert view.startswith("['View', ['View settings…', 'Grid', 'Axes', 'Measure', null,"), view[:120]
+    assert view.startswith("['View', ['View settings…', 'Grid', 'Axes', 'Measure', 'Terrain view', null,"), view[:120]
     vs = _read('viewset.js')
     for want in ('Show the grid', 'Spacing', 'Size', 'Colour', 'Strength', 'Show through walls', 'Field of view',
                  'Move speed', 'Look speed', 'Wheel speed', 'Put the grid here'):

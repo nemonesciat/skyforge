@@ -722,18 +722,67 @@ def texture_file(path, gd=None, plain=False, most=None):
     return dds.encode(w, h, px)
 
 
-def sky_here(world, x, y):
+SKY_TYPES = ('WTHR', 'CLMT', 'REGN')
+
+
+def _sky_edits():
+    """The unsaved edits as sky.py reads them: weathers, climates and regions with their changes laid over (new ones
+    too), so the sky in the Render Window and the Weather window shows a change at once, not after Save."""
+    def tag_of(fid):
+        if fid >> 24 == S.NEW_TOP:
+            e = S.ED.records.get('%' + S._rkey(fid)) or {}
+            try:
+                src = S.GD.from_key(e['_from'])
+            except (KeyError, ValueError):
+                return None
+            return S.GD.forms[src][1].tag if src in S.GD.forms else None
+        return S.GD.forms[fid][1].tag if fid in S.GD.forms else None
+
+    def fields(fid):
+        key = S._rkey(fid)
+        if '%' + key not in S.ED.records or tag_of(fid) not in SKY_TYPES:
+            return None
+        return S._record_fields(key)
+
+    def has(fid):
+        return fid >> 24 == S.NEW_TOP and tag_of(fid) in SKY_TYPES
+
+    def edid(fid):
+        e = S.ED.records.get('%' + S._rkey(fid)) or {}
+        return e.get('EDID') or (S.GD.edid(fid) if fid in S.GD.forms else S._rkey(fid))
+    return {'fields': fields, 'has': has, 'key': S._rkey, 'edid': edid}
+
+
+def sky_here(world, x, y, first=None):
     """The sky over a worldspace's cell x, y (sky.py): the climate from World properties as they now are (unsaved
-    changes and worlds of one's own too; a world that uses its parent's climate takes the parent's)."""
+    changes and worlds of one's own too; a world that uses its parent's climate takes the parent's); the weathers,
+    climates and regions with their unsaved changes. first: a weather key to show first (the Weather window)."""
     import sky
     import worldprops
     gd = S.GD
     props = worldprops.current(gd, S.ED, world)
-    clmt = gd.from_key(props['climate']) if props.get('climate') else None
+    clmt = S._rfid(props['climate']) if props.get('climate') else None
     if props.get('use_climate') and props.get('parent'):
         clmt = sky.climate_of(gd, gd.from_key(props['parent']))
     cell = None if world.startswith('+C') else gd.grid(gd.from_key(world)).get((int(x), int(y)))
-    return sky.sky(gd, clmt, cell, props.get('no_sky'))
+    return sky.sky(gd, clmt, cell, props.get('no_sky'), edit=_sky_edits(), first=S._rfid(first) if first else None)
+
+
+def weather_uses(key):
+    """Weather window: the climates and weather regions a weather can come up in (unsaved changes counted)."""
+    import sky
+    t = S._types()[0]
+    new = {'CLMT': [], 'REGN': []}
+    for k, e in S.ED.records.items():
+        if k.startswith('%+R') and isinstance(e, dict) and e.get('_from'):
+            try:
+                tag = S.GD.forms[S.GD.from_key(e['_from'])][1].tag
+            except (KeyError, ValueError):
+                continue
+            if tag in new:
+                new[tag].append(S._rfid(k[1:]))
+    return {'uses': sky.uses(S.GD, S._rfid(key), list(t.get('CLMT', [])) + new['CLMT'],
+                             list(t.get('REGN', [])) + new['REGN'], edit=_sky_edits())}
 
 
 def view_refresh():

@@ -195,6 +195,7 @@ const MENU_TIPS = {
   'Sky and light': 'Sky, time of day and Bright light.',
   'Sky': 'Show the game’s sky and weather outside.',
   'Sky and time…': 'Set the time of day and weather.',
+  'Weather…': 'Edit weathers with their sky shown.',
   'Bright light': 'Light everything evenly. Key J.',
   'Refresh': 'Reload meshes and textures from disk.',
   'Minimap': 'A small map that follows the camera.',

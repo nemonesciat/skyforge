@@ -121,7 +121,7 @@ import viewserve  # noqa: E402
 viewserve.bind(sys.modules[__name__])
 from viewserve import (  # noqa: E402,F401
     is_marker, light_of, thing, _meshless_marker, new_thing, _base_fid, drawable, cell_things, cell_block, cell,
-    mesh, collision, model_bytes, _edited_model, mesh_find, model_import, actor_now, _asset_lock, asset_answer, texture_file, sky_here, view_refresh, grass_of, GEOMETRY, model_shapes, model_graph, ragdoll_of, skeleton_of, pose_of, starts_dead, ragdoll_def, ragdoll_set)
+    mesh, collision, model_bytes, _edited_model, mesh_find, model_import, actor_now, _asset_lock, asset_answer, texture_file, sky_here, weather_uses, _sky_edits, view_refresh, grass_of, GEOMETRY, model_shapes, model_graph, ragdoll_of, skeleton_of, pose_of, starts_dead, ragdoll_def, ragdoll_set)
 import placeserve  # noqa: E402
 placeserve.bind(sys.modules[__name__])
 from placeserve import (  # noqa: E402,F401
@@ -2419,7 +2419,9 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == '/api/grass':
                     return self.send(grass_of([k for k in q.get('ltex', '').split(';') if k]))
                 if u.path == '/api/sky':
-                    return self.send(sky_here(q['world'], q.get('x', 0), q.get('y', 0)))
+                    return self.send(sky_here(q['world'], q.get('x', 0), q.get('y', 0), q.get('first') or None))
+                if u.path == '/api/weather/uses':
+                    return self.send(weather_uses(q['key']))
                 if u.path == '/api/cellinfo':
                     return self.send(place_info(q['id']))
                 if u.path == '/api/landtex':

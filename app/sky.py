@@ -17,9 +17,30 @@ TIMES = ('dawn', 'day', 'dusk', 'night')
 KINDS = {0x1: 'pleasant', 0x2: 'cloudy', 0x4: 'rainy', 0x8: 'snowy'}
 
 
+# (unsaved edits, set for one call by sky() / uses(): fields(fid) -> the record's fields with every form ID global and
+# the changes laid over, or None for a record not edited; has / key / edid know new records ('+R…', not in gd.forms))
+_EDIT = {}
+
+
 def _subs(gd, fid):
+    f = _EDIT.get('fields')
+    got = f(fid) if f else None
+    if got is not None:
+        return None, got                 # (i None: form IDs in it are global already)
     i, rec = gd.forms[fid]
     return i, list(tes4.iter_subrecords(gd.plugins[i].data(rec)))
+
+
+def _has(gd, fid):
+    return fid in gd.forms or bool(_EDIT.get('has') and _EDIT['has'](fid))
+
+
+def _key(gd, fid):
+    return _EDIT['key'](fid) if _EDIT.get('key') else gd.key(fid)
+
+
+def _edid(gd, fid):
+    return _EDIT['edid'](fid) if _EDIT.get('edid') else gd.edid(fid)
 
 
 def _first(subs, tag):
@@ -30,7 +51,9 @@ def _fid(gd, i, b, at=0):
     if not b or len(b) < at + 4:
         return None
     v = struct.unpack_from('<I', b, at)[0]
-    return gd.to_global(i, v) if v else None
+    if not v:
+        return None
+    return v if i is None else gd.to_global(i, v)
 
 
 def _hex(b, at):
@@ -54,7 +77,7 @@ def climate_of(gd, world):
 def climate_times(gd, clmt):
     """Sunrise begin and end, sunset begin and end, in hours (the game's own defaults when there's no climate)."""
     tn = None
-    if clmt and clmt in gd.forms:
+    if clmt and _has(gd, clmt):
         tn = _first(_subs(gd, clmt)[1], 'TNAM')
     b = tn if tn and len(tn) >= 4 else bytes([33, 60, 96, 123])
     return [round(v / 6, 3) for v in b[:4]]
@@ -65,7 +88,7 @@ def _weather_list(gd, i, b):
     out = []
     for k in range(0, len(b) - 11, 12):
         w = _fid(gd, i, b, k)
-        if w and w in gd.forms:
+        if w and _has(gd, w):
             out.append((w, struct.unpack_from('<i', b, k + 4)[0]))
     return out
 
@@ -96,7 +119,7 @@ def region_weathers(gd, cell):
 def weather(gd, fid, chance=None):
     """A weather's colours ({row: [hex a time]}), fog distances and ambient light from above / below by time."""
     i, subs = _subs(gd, fid)
-    out = {'key': gd.key(fid), 'edid': gd.edid(fid), 'chance': chance, 'colours': {}, 'fog': None, 'ambient': None}
+    out = {'key': _key(gd, fid), 'edid': _edid(gd, fid), 'chance': chance, 'edited': i is None, 'colours': {}, 'fog': None, 'ambient': None}
     nam0 = _first(subs, 'NAM0') or b''
     rows = len(nam0) // 16
     for name, r in ROWS.items():
@@ -116,23 +139,38 @@ def weather(gd, fid, chance=None):
     return out
 
 
-def sky(gd, clmt, cell=None, no_sky=False):
+def sky(gd, clmt, cell=None, no_sky=False, edit=None, first=None):
     """What the Render Window needs for a sky over a worldspace's cell (clmt: the world's climate, as climate_of
-    gives it): the weathers there (most likely first), where they come from, and the climate's sunrise and sunset."""
+    gives it): the weathers there (most likely first), where they come from, and the climate's sunrise and sunset.
+    edit: the unsaved edits (_EDIT's shape). first: a weather to put first even if it can't happen here (the Weather
+    window's preview)."""
+    _EDIT.clear()
+    _EDIT.update(edit or {})
+    try:
+        return _sky(gd, clmt, cell, no_sky, first)
+    finally:
+        _EDIT.clear()
+
+
+def _sky(gd, clmt, cell, no_sky, first):
     got = region_weathers(gd, cell)
     if got:
         src, pairs = got
         where = {'kind': 'region', 'key': gd.key(src), 'edid': gd.edid(src)}
     else:
         pairs, where = [], None
-        if clmt and clmt in gd.forms:
+        if clmt and _has(gd, clmt):
             ci, cs = _subs(gd, clmt)
             for t, d in cs:
                 if t == 'WLST':
                     pairs += _weather_list(gd, ci, d)
-            where = {'kind': 'climate', 'key': gd.key(clmt), 'edid': gd.edid(clmt)}
+            where = {'kind': 'climate', 'key': _key(gd, clmt), 'edid': _edid(gd, clmt)}
     seen, out = set(), []
-    for w, ch in sorted(pairs, key=lambda p: -p[1]):
+    pairs = sorted(pairs, key=lambda p: -p[1])
+    if first and _has(gd, first):
+        ch = next((c for w, c in pairs if w == first), None)
+        pairs = [(first, ch)] + [p for p in pairs if p[0] != first]
+    for w, ch in pairs:
         if w in seen:
             continue
         seen.add(w)
@@ -141,3 +179,25 @@ def sky(gd, clmt, cell=None, no_sky=False):
         except (KeyError, struct.error):
             continue
     return {'from': where, 'times': climate_times(gd, clmt), 'weathers': out, 'no_sky': bool(no_sky)}
+
+
+def uses(gd, weather, climates, regions, edit=None):
+    """Where a weather can come up: the climates (WLST) and weather regions (RDWT) that list it, with its chance."""
+    _EDIT.clear()
+    _EDIT.update(edit or {})
+    out = []
+    try:
+        for kind, fids, tag in (('climate', climates, 'WLST'), ('region', regions, 'RDWT')):
+            for f in fids:
+                try:
+                    i, subs = _subs(gd, f)
+                except KeyError:
+                    continue
+                for t, d in subs:
+                    if t == tag:
+                        for w, ch in _weather_list(gd, i, d):
+                            if w == weather:
+                                out.append({'kind': kind, 'key': _key(gd, f), 'edid': _edid(gd, f), 'chance': ch})
+    finally:
+        _EDIT.clear()
+    return out

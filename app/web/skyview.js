@@ -9,7 +9,7 @@
 // selection or the whole place; Isometric view (Alt+T) from the south-west, 35° down. Refresh (Alt+F5; F5 stays Play
 // here) reads every mesh and texture again, for a file changed on disk while Skyforge runs.
 const SKYV = Object.assign({on: false, hour: 12, weather: null, bright: false},
-  JSON.parse(localStorage.getItem('skyforge-sky') || '{}'), {data: null, asked: null, dome: null, sunDisc: null});
+  JSON.parse(localStorage.getItem('skyforge-sky') || '{}'), {data: null, asked: null, dome: null, sunDisc: null, first: null});
 function skySave(){ const {on, hour, weather, bright} = SKYV; localStorage.setItem('skyforge-sky', JSON.stringify({on, hour, weather, bright})); }
 const SKY_OUT_BG = 0xa9b8c6;           // (outside.js's plain sky, when the game's isn't drawn)
 
@@ -162,15 +162,16 @@ function skyApply(){
 async function skyFetch(force){
   if (!W.outdoors || !OUT.world || !W.cam) return;
   const [cx, cy] = camCell();
-  const k = OUT.world + '|' + cx + ',' + cy;
+  const k = OUT.world + '|' + cx + ',' + cy + '|' + (SKYV.first || '');
   if (k === SKYV.asked && !force) return;
   SKYV.asked = k;
   let d;
-  try { d = await get(`/api/sky?world=${encodeURIComponent(OUT.world)}&x=${cx}&y=${cy}`); } catch (e){ return; }
+  // (first: the Weather window's weather, shown whether or not it can come up here)
+  try { d = await get(`/api/sky?world=${encodeURIComponent(OUT.world)}&x=${cx}&y=${cy}` + (SKYV.first ? '&first=' + encodeURIComponent(SKYV.first) : '')); } catch (e){ return; }
   if (SKYV.asked !== k) return;
-  const was = SKYV.data && JSON.stringify(SKYV.data.weathers.map(w => w.key));
+  const was = SKYV.data && JSON.stringify(SKYV.data.weathers);
   SKYV.data = d;
-  if (was !== JSON.stringify(d.weathers.map(w => w.key)) || force) skyApply();
+  if (was !== JSON.stringify(d.weathers) || force) skyApply();
 }
 setInterval(() => { if (SKYV.on || DOCK.panels.sky && !DOCK.layout.closed.includes('sky')) skyFetch(); }, 1000);
 
@@ -206,11 +207,13 @@ function skyPanelDraw(){
       `<div class="sky-row"><span class="sky-lab">Weather</span><select data-sky="weather"${d && d.weathers.length ? '' : ' disabled'}>` +
       (d && d.weathers.length ? d.weathers.map(x => `<option value="${esc(x.key)}"${w && x.key === w.key ? ' selected' : ''}>${esc(x.edid)}${x.chance !== null ? ' · ' + x.chance + '%' : ''}${x.kind ? ' · ' + x.kind : ''}</option>`).join('')
         : '<option>' + (out ? 'Reading…' : 'Outside only') + '</option>') + `</select></div>` +
-      `<div class="sky-note"></div>`;
+      `<div class="sky-note"></div>` +
+      `<button class="sky-wx" title="Change this weather, with its sky shown.">${icon('sun')}Edit this weather…</button>`;
     skyBox.querySelector('[data-sky=on]').onchange = e => skyToggle(e.target.checked);
     skyBox.querySelector('[data-sky=bright]').onchange = () => brightToggle();
     const r = skyBox.querySelector('[data-sky=hour]');
     r.oninput = () => skySetHour(+r.value);
+    skyBox.querySelector('.sky-wx').onclick = () => { const x = skyWeather(); if (typeof weatherOpen === 'function') weatherOpen(x ? x.key : null); };
     skyBox.querySelector('[data-sky=weather]').onchange = e => { SKYV.weather = e.target.value; skySave(); if (!SKYV.on) SKYV.on = true; skyApply(); };
   }
   const r = skyBox.querySelector('[data-sky=hour]');

@@ -94,6 +94,24 @@ changed. The status bar shows the height, slope and cell under the mouse.
 - **Sky and light**: **Sky** (K) the sky, sun and fog of a weather the region has, at the hour set in **Sky and time…**
   (Shift+K, a panel with the hour and the weather); **Bright light** (J) lights everything evenly.
 
+## Weather (World › Weather…)
+
+A window for the game's weathers, with their sky to see them by.
+
+- **Pick** a weather by typing its editor ID (SkyrimClear, SkyrimStormRain…). **Copy** makes a new weather of your own
+  from it; change the copy and leave the game's alone.
+- **The strip** is that weather's sky through the day: upper sky over the horizon, midnight at both ends. Click it, or
+  move the slider, to set the hour.
+- **Show it** draws the weather in the Render Window outside: sky, sun, ambient light and fog at that hour, with your
+  unsaved changes. It works even where the weather can't come up in the game.
+- **Tabs:** Sky colours (each colour for dawn, day, dusk and night), Light (ambient light, image spaces, god rays, sun
+  glare), Fog (near and far, day and night), Wind and rain (kind, wind, thunder, lightning colour, rain or snow,
+  sounds), Clouds (cloud layer textures). Every change is one Undo.
+- **Used in** lists the climates and weather regions that can bring it, with their chances. Click one to open it in
+  the Record panel; to use a new weather, add it to a climate's or region's Weathers with a chance.
+- The Render Window draws the sky's colours, light and fog; clouds, rain, snow and wind show only in the game.
+- The Record panel on a weather has **Open in the Weather window**; so does Sky and time (**Edit this weather…**).
+
 ## Snapping (View › Snapping)
 
 **Snap to surfaces** (hold Shift while moving; Shift+Tab keeps it on) rests a moved thing on what's under the mouse;

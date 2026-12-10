@@ -124,3 +124,26 @@ def test_normal_maps_and_cell_lighting():
     assert 'm.normalMap = t' in world and 'MeshPhongMaterial' in world and 's.nm)' in world and '&max=' in world
     assert 'W.cellLook' in world and 'W.gameLight' in world
     assert 'd.look' in open(os.path.join(web, 'cellprops.js'), encoding='utf-8').read()
+
+
+def test_weather_edits_show_in_the_sky():
+    """The Weather window (10 Dec 2026, testers' ask): an unsaved change to a weather's colours or fog shows in the
+    sky at once (sky.py reads the edits); a new weather (a copy) can be previewed anywhere (first=); where a weather can
+    come up is listed (climates and weather regions, with chances)."""
+    server, g = _server()
+    tam = g.key(_fid(g, 'WRLD', 'Tamriel'))
+    k = g.key(_fid(g, 'WTHR', 'SkyrimCloudyTU'))
+    nam0 = next(f for f in server.record_plain(k) if f['path'] == 'NAM0')['value']
+    nam0[0][1] = '#ff0000'
+    server.record_edit({'key': k, 'set': {'NAM0': nam0, 'FNAM.dayfar': 12345.0}})
+    w = server.sky_here(tam, 4, -2)['weathers'][0]
+    assert w['edid'] == 'SkyrimCloudyTU' and w['edited'] and w['colours']['upper'][1] == '#ff0000', w['colours']['upper']
+    assert w['fog']['day'][1] == 12345
+    made = server.record_new({'from': k, 'set': {'EDID': 'TestStormWeather'}})
+    nk = made['key']
+    out = server.sky_here(tam, 4, -2, nk)
+    assert out['weathers'][0]['key'] == nk and out['weathers'][0]['edid'] == 'TestStormWeather', out['weathers'][0]
+    assert out['weathers'][0]['colours']['upper'][1] == '#ff0000'      # (a copy of the changed one)
+    uses = server.weather_uses(k)['uses']
+    assert any(u['kind'] == 'region' and u['edid'] == 'WeatherTundra' and u['chance'] == 45 for u in uses), uses
+    assert not server.weather_uses(nk)['uses']

@@ -174,10 +174,110 @@ def learn(gd, quest_edid=None):
         p['p'] = [round(dx * c - dy * s, 2), round(dx * s + dy * c, 2), round(p['at'][2] - oz, 2),
                   p['at'][3], p['at'][4], round((p['at'][5] - orz) % (2 * math.pi), 4)]
     rooms = _rooms(steps, names)
+    world = next((gd.ext_cells.get(gd.from_key(p['cell'])) or {v: w for w, v in gd.world_persistent.items()}.get(
+        gd.from_key(p['cell'])) for p in pieces.values() if p['outside']), None)
+    ground = _Ground(gd, world)
+    g0 = ground.at(ox, oy)
+    # (the extras the steward or the player adds outside: ExteriorEnableList's markers, each with the pieces that
+    # follow it; those shown only while it's off (rocks a garden clears) belong to the site and are left out)
+    extras = _extras(gd, props, (ox, oy, oz, orz), ground)
     return {'id': 'homestead', 'label': 'Homestead', 'kind': 'sections', 'quest': gd.edid(fid), 'pieces': pieces,
             'steps': steps, 'rooms': rooms, 'finish': finish, 'porch': porch, 'inside': inside, 'furniture': furniture,
-            'cellar': cellar, 'cellar_step': cellar_step,
+            'cellar': cellar, 'cellar_step': cellar_step, 'extras': extras,
+            'over_ground': round(oz - g0, 1) if g0 is not None else 0.0,
             'example': {'cell': next(iter(pieces.values()))['cell'], 'at': [ox, oy, oz]}}
+
+
+class _Ground:
+    """The game's ground heights in a world, by point (each cell's LAND read once)."""
+    def __init__(self, gd, world):
+        self.gd, self.world, self.cells = gd, world, {}
+
+    def at(self, x, y):
+        import land
+        if self.world is None:
+            return None
+        cx, cy = int(math.floor(x / 4096.0)), int(math.floor(y / 4096.0))
+        if (cx, cy) not in self.cells:
+            c = self.gd.grid(self.world).get((cx, cy))
+            e = self.gd.land.get(c) if c else None
+            try:
+                self.cells[(cx, cy)] = land.decode(self.gd, e, {})['h'] if e else None
+            except Exception:               # (a cell's ground that can't be read: no height there)
+                self.cells[(cx, cy)] = None
+        h = self.cells[(cx, cy)]
+        if not h:
+            return None
+        fx = min(32.0, max(0.0, (x - cx * 4096) / 128.0))
+        fy = min(32.0, max(0.0, (y - cy * 4096) / 128.0))
+        c0, r0 = min(31, int(fx)), min(31, int(fy))
+        tx, ty = fx - c0, fy - r0
+        p = lambda r, k: h[r * 33 + k]
+        return (p(r0, c0) * (1 - tx) + p(r0, c0 + 1) * tx) * (1 - ty) + (p(r0 + 1, c0) * (1 - tx) + p(r0 + 1, c0 + 1) * tx) * ty
+
+
+EXTRA_NAMES = (('stables', 'Stables'), ('garden', 'Garden'), ('animalpen', 'Animal pen'), ('mill', 'Grain mill'))
+
+
+def _extras(gd, props, origin, ground):
+    """[{id, label, items}] for ExteriorEnableList: each marker's pieces (and the marker itself when it's a thing
+    to see) round the homestead's point, each with 'gz', its height over the game's ground where it stands."""
+    ox, oy, oz, orz = origin
+    c, s = _mat(orz)
+    markers = [_key(v) for v in props.get('ExteriorEnableList') or ()]
+    want = {k for k in markers if k}
+    kids = {k: [] for k in want}
+    for cell, es in gd.cell_refs.items():
+        for rf, ent in es.items():
+            i, f = gd.ref_fields(ent)
+            x = f.get('XESP')
+            if x and len(x) >= 5 and not (x[4] & 1):
+                par = gd.key(gd.to_global(i, struct.unpack_from('<I', x)[0]))
+                if par in want:
+                    kids[par].append((i, f))
+    out = []
+    for n, k in enumerate(markers):
+        if not k:
+            continue
+        rf = gd.from_key(k)
+        cell = gd.ref_cell.get(rf)
+        ent = (gd.cell_refs.get(cell) or {}).get(rf)
+        if not ent:
+            continue
+        refs = [gd.ref_fields(ent)] + kids[k]
+        name = (refs[0][1].get('EDID') or b'').rstrip(b'\0').decode('cp1252', 'replace')
+        items = []
+        for i, f in refs:
+            if 'NAME' not in f or 'DATA' not in f:
+                continue
+            base = gd.to_global(i, struct.unpack_from('<I', f['NAME'])[0])
+            try:
+                t, e, nm, m = gd.describe(base)
+            except (KeyError, ValueError):
+                continue
+            # (markers left out, but crafting furniture whose model is named ...Marker (the smelter, the tanning rack)
+            # is the thing itself; a dragon's perch is only a spot for dragons to land)
+            if not m or 'dragon' in m.lower() or ('marker' in m.lower() and not (t == 'FURN' and (e or '').startswith('Crafting'))) or \
+                    (t in ('NPC_', 'ACTI') and 'marker' in (e or '').lower()):
+                continue
+            if t not in ('STAT', 'MSTT', 'FURN', 'CONT', 'ACTI', 'FLOR', 'TREE', 'SCOL', 'MISC', 'LIGH'):
+                continue
+            v = struct.unpack_from('<6f', f['DATA'])
+            g = ground.at(v[0], v[1])
+            dx, dy = v[0] - ox, v[1] - oy
+            items.append({'base': gd.key(base), 'edid': e or '', 'type': t, 'model': m or '',
+                          'p': [round(dx * c - dy * s, 2), round(dx * s + dy * c, 2), round(v[2] - oz, 2), v[3], v[4],
+                                round((v[5] - orz) % (2 * math.pi), 4)],
+                          's': struct.unpack_from('<f', f['XSCL'])[0] if 'XSCL' in f else 1.0,
+                          'gz': round(v[2] - g, 1) if g is not None else None})
+        if not items:
+            continue
+        low = name.lower().replace(' ', '')
+        label = next((lb for w, lb in EXTRA_NAMES if w in low), None)
+        if not label:
+            label = gd.name(gd.to_global(refs[0][0], struct.unpack_from('<I', refs[0][1]['NAME'])[0])) or items[0]['edid']
+        out.append({'id': 'x%d' % n, 'label': label, 'items': items})
+    return out
 
 
 def _take(gd, k, pieces, finish, names, todo):
@@ -257,11 +357,14 @@ def rooms_for(hall, wings):
     return rs
 
 
-def build(style, hall=True, wings=None, inside=False, furnished=True, cellar=False):
+def build(style, hall=True, wings=None, inside=False, furnished=True, cellar=False, extras=()):
     """The homestead's pieces when the rooms asked for are built, as the game would show it: prefab items round its
     point {base, p, s, type, edid, ref, door?, tel?}. inside: also 'inside', the interior's pieces in its own
     coordinates, with each built room's furniture when furnished (every entry of its list, as if all were crafted).
-    cellar (with the hall and inside): the hall's trapdoor and 'cellar', the cellar's pieces (furnished: list 12)."""
+    cellar (with the hall and inside): the hall's trapdoor and 'cellar', the cellar's pieces (furnished: list 12).
+    extras: ids of style['extras'] (stables, garden, ...) whose pieces join the outside, each with 'gz' (its height
+    over the ground in the game: the page lays it on the ground where it lands). Outside z counts from the ground
+    under the hall's point (the house stands as high over it as on its own site)."""
     rooms = rooms_for(hall, wings)
     cellar = bool(cellar and inside and '02' in rooms and style.get('cellar'))
     pieces, steps = style['pieces'], style['steps']
@@ -343,6 +446,14 @@ def build(style, hall=True, wings=None, inside=False, furnished=True, cellar=Fal
             if p.get('tel'):
                 it['tel'] = p['tel']
         items.append(it)
+    lift = style.get('over_ground') or 0.0
+    for it in items:
+        it['p'] = it['p'][:2] + [round(it['p'][2] + lift, 2)] + it['p'][3:]
+    want = set(extras or ())
+    for ex in style.get('extras') or ():
+        if ex['id'] in want:
+            for it in ex['items']:
+                items.append(dict(it, p=it['p'][:2] + [round(it['p'][2] + lift, 2)] + it['p'][3:], extra=ex['id']))
     out = {'items': items, 'rooms': rooms}
     if inside:
         out['inside'] = inner

@@ -126,7 +126,9 @@
   porch, a longhouse or a tower (click a side to change it; with porches side by side the game's bridge joins their
   decks). **With its inside** (outdoors) also makes its interior as the game has it with those rooms, every outside
   door leading in, **Furnished** with each room's furniture, and the **Cellar** under the main hall (its own interior,
-  a trapdoor in the hall leading down); one Undo for all of it. **Make a static collection** joins the selected statics into one (fewer draw calls in
+  a trapdoor in the hall leading down); one Undo for all of it. The chips under the plan add Hearthfire's outside
+  extras (stables, garden, animal pen, smelter, workbench, grindstone, grain mill), each piece set as high over the
+  ground where it lands as it stood in the game. **Make a static collection** joins the selected statics into one (fewer draw calls in
   the game); **Merge into one mesh** makes them a mesh of your own; **Take apart** (Ctrl+Shift+B) splits either back.
 - **Model Maker…** (Tools menu): a new model made in Skyforge. **Start from** a kind (round hut, lily pads, post,
   plank platform, long house, market stall, drying rack, counter, hatchery) or a kind of your own; its sliders shape

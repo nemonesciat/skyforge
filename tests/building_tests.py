@@ -259,6 +259,16 @@ def test_homestead_as_hearthfire_builds_it():
     assert {'WRporchLbridge01', 'WRporchKDeckRailR01', 'WRhub1stFLWallL02', 'WRhub2ndFLWallL02', 'WRtowerREXT01',
             'WRtowerRoofR01'} <= set(porches), porches
     assert 'WRporchLDeckRail01' not in porches and 'WRporchKDeckRailL01' not in porches, porches
+    # (the outside extras: ExteriorEnableList's markers and what follows them, each piece with its height over the
+    # game's ground; markers, the dragon perch and the rocks a garden clears left out)
+    ex = {e['label']: e for e in st['extras']}
+    assert {'Stables', 'Garden', 'Animal pen', 'Smelter', 'Grain mill'} <= set(ex), sorted(ex)
+    assert any('TanningRack' in i['edid'] for i in ex['Animal pen']['items'])
+    assert all(i['gz'] is not None and abs(i['gz']) < 60 for e in st['extras'] for i in e['items'])
+    assert not any(w in i['edid'].lower() for e in st['extras'] for i in e['items'] for w in ('collision', 'xmarker', 'perch', 'sitonknees'))
+    with_ex = homestead.build(st, True, None, extras=[ex['Stables']['id'], ex['Garden']['id']])['items']
+    assert len(with_ex) == len(hall) + len(ex['Stables']['items']) + len(ex['Garden']['items'])
+    assert 0 < st['over_ground'] < 200, st['over_ground']
     # (its inside: the interior's pieces as these rooms leave them; furniture only of rooms built; every outside door
     # leads to an inside door that's there)
     bare = homestead.build(st, True, None, inside=True, furnished=False)

@@ -506,6 +506,7 @@ def style_list(q=None):
         if st.get('kind') == 'sections':
             import homestead
             out.append({'id': kid, 'label': st['label'], 'kind': 'sections', 'sides': list(homestead.SIDES),
+                        'extras': [{'id': e['id'], 'label': e['label'], 'pieces': len(e['items'])} for e in st.get('extras') or ()],
                         'sections': list(homestead.KINDS), 'example': st.get('example'), 'quest': st.get('quest')})
             continue
         out.append({'id': kid, 'label': st['label'], 'buildings': st['check']['buildings'],
@@ -576,7 +577,8 @@ def _new_homestead(st, q):
     import prefabs
     wings = {side: q[side] for side in homestead.SIDES if q.get(side) in homestead.KINDS}
     hall = q.get('hall') not in ('0', 'false', False) or bool(wings)
-    o = homestead.build(st, hall, wings)
+    extras = [x for x in str(q.get('extras') or '').split(',') if x]
+    o = homestead.build(st, hall, wings, extras=extras)
     items, pts = [], []
     for it in o['items']:
         known = prefabs._item(S, {'base': it['base']}) or {}
@@ -585,6 +587,8 @@ def _new_homestead(st, q):
         if it.get('door'):
             row['door'] = True
             row['ref'] = it['ref']          # (which of the game's doors: for linking its inside)
+        if it.get('gz') is not None:
+            row['gz'] = it['gz']            # (an extra's piece: laid this high over the ground where it lands)
         items.append(row)
         try:
             ob = S.GD.fields(S.GD.from_key(it['base'])).get('OBND')
@@ -596,6 +600,7 @@ def _new_homestead(st, q):
             pts += builder._corners(b, it['p'])
     xs, ys = [p[0] for p in pts] or [0], [p[1] for p in pts] or [0]
     return {'style': st['id'], 'label': st['label'], 'kind': 'sections', 'hall': hall, 'wings': wings, 'seed': 0,
+            'extras': extras,
             'rooms': o['rooms'], 'items': items, 'size': [round(max(xs) - min(xs)), round(max(ys) - min(ys))],
             'panels': [], 'example': st.get('example')}
 

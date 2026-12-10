@@ -266,18 +266,21 @@ const PFN_ROWS = 6, PFN_COLS = 10;            // (the grid: the sizes checked to
 const PFN = {styles: null, loading: false, style: localStorage.getItem('skyforge-newbuild-style') || '', r0: 0, c0: 0, r1: 2, c1: 3,
   seed: 0, door: 'front', snow: false, got: null, err: '', seq: 0, pics: {}, drag: false,
   wing: null, wdrag: null, walls: {},
-  hs: {hall: true, west: '', north: '', east: ''}, hsInside: true, hsFurnished: true, hsCellar: true};   // (a homestead's rooms: Hearthfire's, built by its own rules)
+  hs: {hall: true, west: '', north: '', east: '', extras: []}, hsInside: true, hsFurnished: true, hsCellar: true};   // (a homestead's rooms: Hearthfire's, built by its own rules)
 const PFN_HS_SIDES = ['west', 'north', 'east'], PFN_HS_KINDS = ['', 'porch', 'longhouse', 'tower'];
 const PFN_HS_WORD = {'': 'none', porch: 'porch', longhouse: 'longhouse', tower: 'tower'};
 function pfnIsHs(){ const st = pfnStyle(); return !!st && st.kind === 'sections'; }
-function pfnHsQ(hs){ hs = hs || PFN.hs; return `&hall=${hs.hall ? 1 : 0}` + PFN_HS_SIDES.map(sd => hs[sd] ? `&${sd}=${hs[sd]}` : '').join(''); }
+function pfnHsQ(hs){ hs = hs || PFN.hs; return `&hall=${hs.hall ? 1 : 0}` + PFN_HS_SIDES.map(sd => hs[sd] ? `&${sd}=${hs[sd]}` : '').join('') + ((hs.extras || []).length ? '&extras=' + hs.extras.join(',') : ''); }
+function pfnHsExtras(){ const st = pfnStyle(); return (st && st.extras) || []; }
 function pfnHsWords(hs){
   const w = PFN_HS_SIDES.filter(sd => hs[sd]).map(sd => `${sd} ${hs[sd]}`);
-  return hs.hall || w.length ? 'main hall' + (w.length ? ', ' + w.join(', ') : '') : 'small house only';
+  const ex = (hs.extras || []).map(id => (pfnHsExtras().find(e => e.id === id) || {}).label).filter(Boolean).map(t => t.toLowerCase());
+  return (hs.hall || w.length ? 'main hall' + (w.length ? ', ' + w.join(', ') : '') : 'small house only') + (ex.length ? '; ' + ex.join(', ') : '');
 }
 function pfnHsRandom(){
-  const hs = {hall: Math.random() < 0.9, west: '', north: '', east: ''};
+  const hs = {hall: Math.random() < 0.9, west: '', north: '', east: '', extras: []};
   if (hs.hall) for (const sd of PFN_HS_SIDES) hs[sd] = PFN_HS_KINDS[Math.floor(Math.random() * 4)];
+  hs.extras = pfnHsExtras().filter(() => Math.random() < 0.4).map(e => e.id);
   return hs;
 }   // (walls: {panel id: 'plain' | 'window' | 'door'}, chosen on the grid)      // (wing: {at: 'start' | 'end', w: grid columns 1 or 2, h: its length}: an L)
 function pfnSize(){ return {rows: Math.abs(PFN.r1 - PFN.r0) + 1, cols: Math.abs(PFN.c1 - PFN.c0) + 1}; }
@@ -349,6 +352,7 @@ function pfnHsHtml(){
   return `<div class="pfn-hs" id="pfn-hs"><i></i>${slot('north')}<i></i>${slot('west')}` +
     `<button class="pfn-hs-hall${hs.hall ? ' on' : ''}" id="pfn-hs-hall" title="${hs.hall ? 'The main hall: two floors. Click: the small house alone' : 'Click: build the main hall behind the small house'}">Main hall</button>${slot('east')}` +
     `<i></i><div class="pfn-hs-small" title="The small house: always there; with the hall it becomes the entrance">Small house</div><i></i></div>` +
+    `<div class="pfb-styles pfn-hs-ex" title="What the steward or you add outside: click to have it or not">${pfnHsExtras().map(e => `<button data-ex="${esc(e.id)}" class="${(hs.extras || []).includes(e.id) ? 'on' : ''}" title="${esc(e.label)}: ${e.pieces} piece${e.pieces === 1 ? '' : 's'}, set on the ground where they land">${esc(e.label)}</button>`).join('')}</div>` +
     `<div class="pfb-filt"><label title="Also make its inside, as the game has it with these rooms, the doors leading in (outdoors only)"><input type="checkbox" id="pfn-hs-in"${PFN.hsInside ? ' checked' : ''}> With its inside</label>` +
     `<label title="Every room's furniture, as if all of it was made at the room's workbench"><input type="checkbox" id="pfn-hs-fur"${PFN.hsFurnished ? ' checked' : ''}${PFN.hsInside ? '' : ' disabled'}> Furnished</label>` +
     `<label title="The cellar under the main hall, its own interior, a trapdoor in the hall leading down"><input type="checkbox" id="pfn-hs-cel"${PFN.hsCellar ? ' checked' : ''}${PFN.hsInside && hs.hall ? '' : ' disabled'}> Cellar</label></div>`;
@@ -417,6 +421,11 @@ function pfnWire(){
     $('pfn-hs').oncontextmenu = e => { e.preventDefault(); cmShow(e, pfnEntries()); };
     $('pfn-hs-in').onchange = e => { PFN.hsInside = e.target.checked; $('pfn-hs-fur').disabled = !PFN.hsInside; $('pfn-hs-cel').disabled = !PFN.hsInside || !PFN.hs.hall; };
     $('pfn-hs-cel').onchange = e => { PFN.hsCellar = e.target.checked; };
+    for (const b of pfBox.querySelectorAll('[data-ex]')) b.onclick = () => {
+      const ex = PFN.hs.extras = (PFN.hs.extras || []).slice(), id = b.dataset.ex, n = ex.indexOf(id);
+      if (n >= 0) ex.splice(n, 1); else ex.push(id);
+      pfBldDraw(); pfnBuild();
+    };
     $('pfn-hs-fur').onchange = e => { PFN.hsFurnished = e.target.checked; };
     $('pfn-again').disabled = true;
     pfnShow();
@@ -533,7 +542,7 @@ async function pfnShow(){
   $('pfn-pic').innerHTML = url ? `<img src="${url}" alt="">` : `<div class="pfn-msg">${got.items.length} pieces (no picture: the 3D view isn't available)</div>`;
   $('pfn-pic').title = pfnTitle(got);
 }
-function pfnTitle(g){ if (g.kind === 'sections') return `${g.label}: ${pfnHsWords({hall: g.hall, ...g.wings})}, as Hearthfire builds it`; return `${g.label} ${g.rows} × ${g.cols}${g.wing ? ` with a wing ${g.wing.rows} × ${g.wing.cols} (its corner as the game's at ${g.wing.example.cell})` : ''}, number ${g.seed + 1}: checked closed (walls all round, roof over every frame)`; }
+function pfnTitle(g){ if (g.kind === 'sections') return `${g.label}: ${pfnHsWords({hall: g.hall, ...g.wings, extras: g.extras})}, as Hearthfire builds it`; return `${g.label} ${g.rows} × ${g.cols}${g.wing ? ` with a wing ${g.wing.rows} × ${g.wing.cols} (its corner as the game's at ${g.wing.example.cell})` : ''}, number ${g.seed + 1}: checked closed (walls all round, roof over every frame)`; }
 async function pfnHsVariants(seq){
   const box = $('pfn-vars'); if (!box) return;
   const seen = new Set([pfnHsQ()]), outs = [];
@@ -590,7 +599,7 @@ function pfnRandom(){
   }
   pfnBuild();
 }
-function pfnName(){ const g = PFN.got; if (g.kind === 'sections') return `New homestead (${pfnHsWords({hall: g.hall, ...g.wings})})`; return `New ${g.label.toLowerCase()} ${g.rows}×${g.cols}${g.wing ? ' L' + g.wing.rows + '×' + g.wing.cols : ''} #${g.seed + 1}`; }
+function pfnName(){ const g = PFN.got; if (g.kind === 'sections') return `New homestead (${pfnHsWords({hall: g.hall, ...g.wings, extras: g.extras})})`; return `New ${g.label.toLowerCase()} ${g.rows}×${g.cols}${g.wing ? ' L' + g.wing.rows + '×' + g.wing.cols : ''} #${g.seed + 1}`; }
 function pfnPlace(){
   if (!PFN.got) return;
   if (pfnIsHs() && PFN.hsInside){
@@ -717,7 +726,7 @@ async function pfnPicture(items, w, h){
 function pfPlace(p, inside){
   if (!S.openCell){ toast('Open a place first: double-click it in the Cell View'); return; }
   if (!p.items.length){ toast('None of its things are in this load order'); return; }
-  startPlacing({prefab: p.name, inside: inside || null, items: p.items.map(it => ({base: it.base, p: it.p, s: it.s || 1, model: it.model, type: it.type, actor: it.type === 'NPC_'}))});
+  startPlacing({prefab: p.name, inside: inside || null, items: p.items.map(it => ({base: it.base, p: it.p, s: it.s || 1, model: it.model, type: it.type, actor: it.type === 'NPC_', gz: it.gz}))});
   $('placebar').innerHTML = `${icon('plus')}<span>Placing <b>${esc(p.name)}</b> (${p.items.length}): click where it goes · wheel turns · Esc stops</span>` +
     `<label title="Keep it in hand to place many"><input type="checkbox" id="pb-stamp" ${HP.stamp ? 'checked' : ''}> Stamp</label>`;
   $('placebar').classList.add('on');
@@ -761,6 +770,12 @@ async function pfPut(item, items){
   W.onPlace = (item, p, s) => {
     if (!item || !item.items) return _onPlace(item, p, s);
     const items = pfWorld(item.items, p, s);
+    // (a homestead's extras: each piece laid as high over the ground where it lands as it stood over its own)
+    item.items.forEach((it, n) => {
+      if (it.gz == null || typeof groundHeight !== 'function') return;
+      const g = groundHeight(items[n].p[0], items[n].p[1]);
+      if (g != null) items[n].p[2] = Math.round((g + it.gz * (s || 1)) * 100) / 100;
+    });
     if (HP.stamp){ pfPut(item, items).catch(fail); return; }
     $('placebar').classList.remove('on'); stopPlacing(); pfPut(item, items).catch(fail);
   };

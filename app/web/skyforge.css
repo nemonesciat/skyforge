@@ -167,6 +167,7 @@ html.light #overlay .t{color:#fff}
 #t-playopt .ico{width:13px;height:13px}
 .tb.tplay:hover:not(:disabled),#t-playopt:hover:not(:disabled){background:var(--hover);border-color:var(--line2)}
 #st-play{display:none;color:var(--ok)} #st-play.on{display:inline}
+#st-live{color:var(--muted);cursor:pointer;white-space:nowrap} #st-live:empty{display:none} #st-live.on{color:var(--ok)}
 .ptoggles{display:flex;flex-wrap:wrap;gap:6px 14px}
 .pt{display:flex;align-items:center;gap:5px;cursor:pointer}
 .hourrow{display:flex;align-items:center;gap:10px} .hourrow input[type=range]{flex:1}

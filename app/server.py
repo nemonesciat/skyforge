@@ -192,6 +192,8 @@ import worlddressserve  # noqa: E402
 worlddressserve.bind(sys.modules[__name__])    # (World › Dress the whole world…: worlddress.py)
 import chatserve  # noqa: E402
 chatserve.bind(sys.modules[__name__])     # (Agent chat: a model in Ollama working through the agent tools)
+import liveserve  # noqa: E402
+liveserve.bind(sys.modules[__name__])     # (Live link: SkyforgeLink.dll in a game started by Play; docs/live-link.md)
 import navjob  # noqa: E402
 navjob.bind(sys.modules[__name__])         # (navmesh for a whole world of one's own: a background job, kept as it goes)
 import shelfserve  # noqa: E402
@@ -2028,6 +2030,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(chatserve.GET[u.path](q))
                 except ValueError as e:
                     return self.send({'error': str(e)}, code=400)
+            if u.path in liveserve.GET:             # (Live link: the game's long poll waits here, so never under the lock)
+                try:
+                    return self.send(liveserve.GET[u.path](q))
+                except PermissionError as e:
+                    return self.send({'error': str(e)}, code=403)
             if u.path == '/api/agents':             # (what agents did since n: the window follows, web/agents.js)
                 return self.send(mcpserver.activity(int(q.get('since') or 0), int(q['log']) if q.get('log') else None))
             if u.path in ('/', '/index.html'):
@@ -2504,6 +2511,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'error': 'The prefab "%s" is open: close it first (Close on its bar).' % prefabs.WS['name']}, code=400)
             if u.path == '/api/pagestate':
                 return self.send(page_state_set(body))
+            if u.path in liveserve.POST:            # (Live link: the game's reports carry its key; the page's switch and
+                origin = self.headers.get('Origin')  # sends are refused from other web pages, as /api/mcp)
+                if origin and not re.match(r'^https?://(127\.0\.0\.1|localhost)(:\d+)?$', origin):
+                    return self.send({'error': 'Refused.'}, code=403)
+                try:
+                    return self.send(liveserve.POST[u.path](body))
+                except PermissionError as e:
+                    return self.send({'error': str(e)}, code=403)
+                except ValueError as e:
+                    return self.send({'error': str(e)}, code=400)
             if u.path == '/api/voice/files':            # (many lines' voice files as one zip: Find Text's Dialogue tab)
                 with _lock:
                     data, fname, files, missing = textserve.voice_export_many(body)
@@ -3081,6 +3098,7 @@ def main():
             port += 1
     url = 'http://127.0.0.1:%d/' % port
     print('Skyforge %s at %s' % (VERSION, url), flush=True)
+    liveserve.PORT = port
     # (the launcher finds a running Skyforge, and its address, through this file; gone again when it stops. A second
     # Skyforge started on the same folder leaves a live first one's file alone: taking it, then removing it at its
     # own end, left the launcher unable to find the first)

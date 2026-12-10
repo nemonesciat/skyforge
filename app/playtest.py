@@ -638,6 +638,7 @@ def start_vfs(gd, data_dir, lo, exe, active=None, active_path=None, mode='here',
     elif unsaved:
         play_plugin(gd, mine, unsaved=unsaved)
         on.append(PLAY_PLUGIN)
+    _live(mine, [])                              # (the live link, when on: gone with this run's folder)
     # (the profile's plugins.txt with these switched on WHERE THEY ARE, added at the end only when missing, as MO2 has
     # it: a tester, 6 Dec 2026, saw distant trees only when MO2 started the game. Moving the active file to the end
     # had changed its load-order slot, so tree LOD (runtime form IDs) and which plugin wins differed from MO2's)
@@ -816,6 +817,7 @@ def start_mo2(gd, data_dir, lo, exe, active=None, active_path=None, mode='here',
         elif unsaved:
             play_plugin(gd, stage, unsaved=unsaved)
             on.append(PLAY_PLUGIN)
+        _live(stage, [])                         # (the live link, when on: copied into overwrite with the rest)
         # (what will change, written down before any of it does)
         files = [os.path.join(lo.folder, 'plugins.txt'), os.path.join(lo.folder, 'loadorder.txt')]
         if keys:
@@ -924,6 +926,22 @@ def _watch():
     restore()
 
 
+LIVE_LAY = None      # (liveserve.lay, set when the server binds it: the live link's DLL + key file for this run)
+
+
+def _live(folder, made):
+    """The live link's files into a Data folder (or a staging folder that becomes one) when it's switched on; what's
+    made is added to `made` (taken away after). A file of that name that isn't Skyforge's leaves the link off for this
+    run (said in STATE['live']), never refuses the game."""
+    STATE['live'] = None
+    if LIVE_LAY is None:
+        return
+    try:
+        made.extend(LIVE_LAY(folder))
+    except (ValueError, OSError) as e:
+        STATE['live'] = str(e)
+
+
 def start_settings(edid, options):
     """What Play here tells the game: (SkyrimCustom.ini [General] keys, console lines for the player to type). A new
     character: the game's own developer setting starts a new game in that cell, past the title screen and the opening
@@ -1019,6 +1037,7 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
         voice = hostos.ci_join(data_dir, os.path.join('Sound', 'Voice', PLAY_PLUGIN))
         if os.path.isdir(voice):
             made.append(voice)
+        _live(data_dir, made)                    # (the live link, when on: docs/live-link.md)
         putback = facegen_made(data_dir, made)
         with open(RESTORE, encoding='utf-8') as f:
             keep = json.load(f)                     # (as _note_laid left it)

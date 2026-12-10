@@ -78,3 +78,52 @@ def test_game_buildings_as_prefabs():
     err, built = call('build_outside', interior=key, place=cell2, x=x0, y=y0, facing=90, building=pick['key'],
                       allow_road=True)
     assert not err and built['building'] == pick['edid'] and built['linked_to'] == idoor, built
+
+
+def test_shack_style_learnt_and_built():
+    """Building styles learnt from the game (buildlearn.py; docs/building-builder.md part 2): the shack kit's
+    buildings found, each laid back exactly from its own role contents; new shacks of the game's sizes and bigger
+    built from the pooled roles and only given when check() finds them closed (walls all round at standing height,
+    roof over every frame), the door on the side asked; a gap is found when a wall is taken out; sizes the game has
+    no closed example of are refused in a sentence."""
+    import builder
+    import buildingserve
+    import buildlearn
+    server, g, out, call, sid = _agent_setup_once()
+    st = buildlearn.learn(g)['styles']['shackkit']          # (learnt here, not read from a cache)
+    ck = st['check']
+    # (measured 10 Dec 2026 over the game + DLC: 28 rectangular shacks, all laid back; Skyrim.esm alone holds most)
+    assert ck['buildings'] >= 20 and ck['laid_back'] == ck['buildings'], ck
+    assert ck['roles_shared'] >= ck['roles'] // 2, ck
+    assert st['door_keys'] and st['snow'], (st['door_keys'], len(st['snow']))
+    boxes = {k: tuple(v) for k, v in st['boxes'].items()}
+    for rows, cols in ((1, 2), (3, 4), (4, 6), (3, 9)):
+        for seed in range(3):
+            o = builder.build(st, rows, cols, seed, door='front')
+            assert not builder.check(o['pieces'], boxes), (rows, cols, seed)
+            door = [p for p in o['pieces'] if p.get('door')]
+            assert len(door) == 1, (rows, cols, seed)
+            cs = builder._corners(boxes[door[0]['base']], door[0]['p'])
+            x0, y0, x1, y1 = builder.footprint(o['pieces'], boxes)
+            assert sum(q[1] for q in cs) / 4 < y0 + 60, (rows, cols, seed, cs, y0)      # (on the front, -y)
+    # (different seeds, different shacks; the snow ones made of snow pieces)
+    a = builder.build(st, 3, 4, 1)['pieces']
+    b = builder.build(st, 3, 4, 2)['pieces']
+    assert sorted((p['base'], round(p['p'][0])) for p in a) != sorted((p['base'], round(p['p'][0])) for p in b)
+    snow = builder.build(st, 3, 4, 1, snow=True)['pieces']
+    assert sum(1 for p in snow if 'snow' in g.edid(g.from_key(p['base'])).lower()) > len(snow) // 2
+    # (the check sees a wall taken out)
+    walls = [p for p in a if not any(w in p['cls'].lower() for w in ('frame', 'roof'))]
+    assert any(builder.check([p for p in a if p is not w], boxes) for w in walls)
+    try:
+        builder.build(st, 2, 5, 0)
+        assert False, 'a two-row shack five long was built though the game has none'
+    except ValueError as e:
+        assert 'shack' in str(e), e
+    listed = buildingserve.style_list({'wait': 1})
+    assert listed['state'] == 'ready' and listed['styles'][0]['id'] == 'shackkit', listed
+
+
+def _agent_setup_once():
+    from agenttools_tests import _agent_setup
+    return _agent_setup()

@@ -13,6 +13,7 @@ own frame, x, y round the middle, z over the ground at its door (the game's foun
 
 GET /api/buildings                      {state, styles, buildings}: state 'learning' while being listed
 GET /api/building?key=&only=            the items to place (only: the building alone, no door or attached pieces)
+GET /api/buildstyles                    the kit styles learnt from the game (buildlearn.py, part 2)
 POST /api/building/inside {door, inside?, name?, furnish?, merge?}
                                         a new interior from the game interior the building's door leads to (inside:
                                         another one), its door and the placed one linked; merge: into the Undo step
@@ -355,5 +356,99 @@ def inside(body):
         return {'key': key, 'door': idoor, 'from': GD.edid(src), 'linked': idoor is not None, 'edits': ED.summary()}
 
 
-GET = {'/api/buildings': listing, '/api/building': lambda q: items(q.get('key', ''), bool(q.get('only')))}
+# ---------- kit styles learnt from the game (buildlearn.py; part 2) ----------
+_STY = {'gd': None, 'got': None, 'state': 'none', 'error': ''}
+
+
+def styles(wait=False):
+    """The learnt kit styles for the load order now ({kit id: style}), None while being learnt (in a thread, ~8 s,
+    kept in cache/buildstyle-<load order>.json)."""
+    import os
+    import buildlearn
+    import home
+    gd = S.GD
+    skip = S._survey_skip() if hasattr(S, '_survey_skip') else None
+    with _LOCK:
+        if _STY['gd'] is gd and (_STY['got'] is not None or _STY['state'] == 'learning'):
+            th = None
+        else:
+            _STY.update(gd=gd, got=None, state='learning', error='')
+            folder = os.path.join(home.HOME, 'cache')
+            got = buildlearn.cached(gd, folder, skip)
+            if got is not None:
+                _STY.update(got=got['styles'], state='ready')
+                th = None
+            else:
+                def work():
+                    try:
+                        got = buildlearn.learn(gd, skip_plugin=skip)
+                        os.makedirs(folder, exist_ok=True)
+                        home.write_json(os.path.join(folder, buildlearn.cache_name(gd, skip)), got)
+                        with _LOCK:
+                            if _STY['gd'] is gd:
+                                _STY.update(got=got['styles'], state='ready')
+                    except Exception as e:      # noqa: BLE001  (said where it's asked for; asked again next time)
+                        with _LOCK:
+                            if _STY['gd'] is gd:
+                                _STY.update(state='error', error=str(e) or type(e).__name__, gd=None)
+                th = threading.Thread(target=work, daemon=True, name='buildstyles')
+                th.start()
+    if wait:
+        while _STY['state'] == 'learning' and _STY['gd'] is gd:
+            threading.Event().wait(0.1)
+    return _STY['got'] if _STY['gd'] is gd else None
+
+
+def style_list(q=None):
+    """GET /api/buildstyles: {state, styles: [{id, label, buildings, closed, sizes, most, check}]}."""
+    import builder
+    got = styles(wait=bool((q or {}).get('wait')))
+    if got is None:
+        if _STY['state'] == 'error':
+            return {'state': 'error', 'error': 'Learning the building styles failed: ' + _STY['error']}
+        return {'state': 'learning'}
+    out = []
+    for kid, st in got.items():
+        out.append({'id': kid, 'label': st['label'], 'buildings': st['check']['buildings'],
+                    'closed': st['check']['closed'], 'sizes': st['sizes'], 'most': list(builder.limits(st)),
+                    'check': st['check']})
+    return {'state': 'ready', 'styles': out}
+
+
+def new_building(q):
+    """GET /api/building/new?style=&rows=&cols=&seed=&door=&snow=&open=: a new building of a learnt kit style as
+    prefab items (the building's middle at 0, 0; z 0 its frames' foot), checked before it's given."""
+    import builder
+    import prefabs
+    got = styles(wait=True)
+    if not got:
+        raise ValueError("The building styles couldn't be learnt: " + (_STY['error'] or 'nothing loaded'))
+    sid = q.get('style') or next(iter(got))
+    st = got.get(sid) or next((v for v in got.values() if v['label'].lower() == str(sid).lower()), None)
+    if st is None:
+        raise ValueError('There is no building style %s. The styles: %s.' % (sid, ', '.join(v['label'] for v in got.values())))
+    rows, cols = int(q.get('rows', 3)), int(q.get('cols', 3))
+    if rows > 12 or cols > 24:
+        raise ValueError('That\'s bigger than Skyforge builds (12 rows by 24 columns at most).')
+    o = builder.build(st, rows, cols, int(q.get('seed', 0) or 0), door=q.get('door', 'front') or None,
+                      snow=q.get('snow') in ('1', 'true', True), closed=q.get('open') not in ('1', 'true', True))
+    boxes = {k: tuple(v) for k, v in st['boxes'].items()}
+    x0, y0, x1, y1 = builder.footprint(o['pieces'], boxes)
+    mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+    items = []
+    for pc in o['pieces']:
+        it = prefabs._item(S, {'base': pc['base']}) or {}
+        row = {'base': pc['base'], 'edid': it.get('edid', ''), 'type': it.get('type', ''), 'model': it.get('model', ''),
+               'p': [round(pc['p'][0] - mx, 2), round(pc['p'][1] - my, 2), round(pc['p'][2], 2), 0.0, 0.0, pc['p'][5]],
+               's': 1.0}
+        if pc.get('door'):
+            row['door'] = True
+        items.append(row)
+    most = builder.limits(st)
+    return {'style': st['id'], 'label': st['label'], 'rows': rows, 'cols': cols, 'seed': o['seed'], 'items': items,
+            'size': [round(x1 - x0), round(y1 - y0)], 'repairs': o.get('repairs'),
+            'bigger_than_the_game': rows > most[0] or cols > most[1]}
+
+
+GET = {'/api/buildstyles': style_list, '/api/building/new': new_building, '/api/buildings': listing, '/api/building': lambda q: items(q.get('key', ''), bool(q.get('only')))}
 POST = {'/api/building/inside': inside}

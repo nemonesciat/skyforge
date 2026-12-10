@@ -19,6 +19,12 @@ Open an outside cell, then the **Ground** card (**F6**, the toolbar, or **World 
   or scatter plants (trees, flora, statics) instead.
 - **Erosion**: steep ground slumps and hollows deepen, as weather would wear it. **Terrace**: steps of the height
   you set.
+- **Noise**: roughs the ground up in three sizes of bump (Ctrl: smooths instead). **Smudge**: drag, and the ground's
+  shape goes along with the brush (push a ridge over, drag a valley longer).
+- **Copy** and **Stamp**: Copy takes the ground under the brush (any world: a mountain or a gorge of the game's own);
+  Stamp lays it down where you click, round that spot's height, turned (**Turn °**) and scaled (**Height %**: 50 half
+  as tall, -100 upside down) as you set, blended out over its outer third. Copy in Tamriel, stamp in a world of your own.
+  The copy lasts until Skyforge closes.
 - **Cliffs**: a click puts the game's cliff pieces on every face under the brush steeper than scree lies (35°), as
   its own mountainsides have them: upright, their face down the slope, sunk about half their height, spaced by their
   length, steepest faces first. They're the cliff pieces already used nearby (snowy ones in snow), else RockCliff03 and

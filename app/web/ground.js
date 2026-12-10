@@ -10,9 +10,11 @@ ICONS.terrain = 'M2 20l6-9 4 5 3-4 7 8z M15 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z';
 const GB = Object.assign({on: false, tool: 'raise', size: 768, strength: 4, follow: true, tex: null, color: '#8a6b4a', density: 4, step: 256,
                           scatter: [], q: '', like: '', rdens: 1, rarea: 'brush'}, JSON.parse(localStorage.getItem('skyforge-ground') || '{}'),
                          {on: false, stroke: null, ring: null, texes: null, ramp: null, regions: null, filling: false, trail: null});
+const GB_STAMP = {data: null, n: 0, r: 0, turn: 0, scale: 100};     // (Copy's ground, for Stamp: this session)
 const GB_TOOLS = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], ['flatten', 'Flatten'], ['ramp', 'Ramp'],
-                  ['erode', 'Erosion'], ['terrace', 'Terrace'], ['cliffs', 'Cliffs'], ['paint', 'Paint'], ['tint', 'Tint'], ['scatter', 'Scatter']];
-const GB_SHAPING = ['raise', 'lower', 'smooth', 'flatten', 'erode', 'terrace'];
+                  ['erode', 'Erosion'], ['terrace', 'Terrace'], ['noise', 'Noise'], ['smudge', 'Smudge'], ['copy', 'Copy'], ['stamp', 'Stamp'],
+                  ['cliffs', 'Cliffs'], ['paint', 'Paint'], ['tint', 'Tint'], ['scatter', 'Scatter']];
+const GB_SHAPING = ['raise', 'lower', 'smooth', 'flatten', 'erode', 'terrace', 'noise', 'smudge', 'stamp'];
 // (the brush's least radius: the ground tools work on points 128 apart, so 64 is their floor; Scatter places things,
 // and a tester wanted a single plant or a tight clump: 8. The card's slider, number box and [ ] keys all follow it)
 const GB_SCATTER_MIN = 8;
@@ -88,7 +90,10 @@ function gbDraw(){
     tint: 'Ctrl: back to plain · the eyedropper (or Shift+click) takes the ground\'s colour',
     paint: GB.picking === 'paint' ? 'Click the ground: its texture is taken' : 'The eyedropper (or Shift+click) takes the texture under the brush',
     smooth: '', scatter: !GB.like ? (GB.erase ? 'Drag over what to take away: the list’s records' : 'Pick records in the Object Window, then + Add · Ctrl+drag erases') : GB.rarea === 'brush' ? 'Drag over the ground' : 'Click the ground: the cells round it', erode: 'Steep ground slumps, hollows deepen',
-    terrace: 'Steps of this height', cliffs: 'Click: rock on the steep ground under the brush'};
+    terrace: 'Steps of this height', cliffs: 'Click: rock on the steep ground under the brush',
+    noise: 'Rough the ground up; Ctrl: smooth it', smudge: 'Drag: the ground’s shape goes along with the brush',
+    copy: 'Click: the ground under the brush is copied (any world, the game’s too)',
+    stamp: GB_STAMP.data ? 'Click: the copied ground laid here, blended at its edge' : 'Copy some ground first'};
   if (!CARDWIN.gb) cardWindow(box, 'gb', 'Ground', 'terrain', groundOff);
   box.innerHTML = `<div class="gb-h">${icon('terrain')}<b>Ground</b><span class="sp"></span>${cardDockBtn('gb')}<button class="ib" data-gb="close" title="Close">${icon('x')}</button></div>` +
     `<div class="gb-tools">${GB_TOOLS.map(([k, l]) => `<button class="${GB.tool === k ? 'on' : ''}" data-tool="${k}"${inside && k !== 'scatter' ? ` disabled title="${GB_INSIDE_WHY}"` : ''}>${l}</button>`).join('')}</div>` +
@@ -101,6 +106,8 @@ function gbDraw(){
       `<div class="filter">${icon('search')}<input data-gb="find" placeholder="Landscape textures…" value="${esc(GB.q)}" spellcheck="false"></div>` +
       `<div class="gb-list">${(GB.texes || []).filter(t => !GB.q || (t.edid + ' ' + t.tex).toLowerCase().includes(GB.q)).slice(0, 250).map(t =>
         `<div class="wm-row${t.key === GB.tex ? ' on' : ''}" data-tex="${esc(t.key)}" title="${esc(t.edid + ' · ' + t.tex)}"><span>${esc(t.edid)}</span></div>`).join('') || '<div class="empty-note">Loading…</div>'}</div>` : '') +
+    (GB.tool === 'stamp' ? `<label class="gb-row"><span>Turn °</span><input type="number" min="0" max="359" step="15" value="${GB_STAMP.turn}" data-gb="sturn" title="Turned this much clockwise"></label>` +
+      `<label class="gb-row"><span>Height %</span><input type="number" min="-300" max="300" step="10" value="${GB_STAMP.scale}" data-gb="sscale" title="100: as copied; 50: half as tall; -100: upside down"></label>` : '') +
     (GB.tool === 'terrace' ? `<label class="gb-row"><span>Step</span><input type="range" min="32" max="1024" step="16" value="${GB.step}" data-gb="step"><input type="number" value="${GB.step}" data-gb="stepn"></label>` : '') +
     (GB.tool === 'tint' ? `<div class="gb-row"><span>Colour</span><input type="color" value="${GB.color}" data-gb="color">` +
       `<button class="ib gb-drop${GB.picking === 'tint' ? ' on' : ''}" data-gb="pick" title="Eyedropper: click the ground to take its colour (or Shift+click it any time)">${icon('dropper')}</button></div>` : '') +
@@ -154,6 +161,8 @@ function gbDraw(){
   on('size', e => { GB.size = +e.target.value; box.querySelector('[data-gb="sizen"]').value = GB.size; gbSave(); });
   on('sizen', e => { GB.size = Math.max(gbSizeMin(), Math.min(8192, +e.target.value || gbSizeMin())); e.target.value = GB.size; box.querySelector('[data-gb="size"]').value = GB.size; gbSave(); });
   on('strength', e => { GB.strength = +e.target.value; e.target.nextElementSibling.textContent = GB.strength; gbSave(); });
+  on('sturn', e => { GB_STAMP.turn = +e.target.value || 0; });
+  on('sscale', e => { GB_STAMP.scale = +e.target.value; });
   on('step', e => { GB.step = +e.target.value; box.querySelector('[data-gb="stepn"]').value = GB.step; gbSave(); });
   on('stepn', e => { GB.step = Math.max(16, Math.min(4096, +e.target.value || 16)); box.querySelector('[data-gb="step"]').value = GB.step; gbSave(); });
   on('density', e => { GB.density = +e.target.value; e.target.nextElementSibling.textContent = GB.density; gbSave(); });
@@ -322,6 +331,8 @@ const GROUND_TOOL = {
     if ((e.shiftKey || GB.picking === GB.tool) && (GB.tool === 'paint' || GB.tool === 'tint')){ GB.picking = null; gbPick(h.point); return true; }
     if (GB.tool === 'ramp'){ gbRampClick(h.point); return true; }
     if (GB.tool === 'cliffs'){ gbCliffs(h.point); return true; }
+    if (GB.tool === 'copy'){ gbCopy(h.point); return true; }
+    if (GB.tool === 'stamp' && !GB_STAMP.data){ toast('Copy some ground first: the Copy tool, then click'); return true; }
     if (GB.tool === 'scatter' && GB.like){
       if (GB.filling){ toast('Still scattering the last one'); return true; }
       if (GB.rarea !== 'brush'){ gbRegionFill(gbCellsRound(h.point)); return true; }
@@ -359,6 +370,7 @@ const GROUND_TOOL = {
       gbRing(e);
       return;
     }
+    if (GB.tool === 'stamp') return;                       // (a stamp is laid once a click)
     GB.stroke.erase ? gbErase(h.point) : GB.stroke.scatter ? gbScatter(h.point) : gbApply(h.point);
   },
   up(){ if (GB.stroke) gbCommit(); },
@@ -386,6 +398,8 @@ function gbApply(at){
     gbLimitSteps(pts);
   } else if (GB.tool === 'erode' || GB.tool === 'terrace'){
     gbShape(at, R, k, touched);
+  } else if (GB.tool === 'noise' || GB.tool === 'smudge' || GB.tool === 'stamp'){
+    gbMore(at, R, k, touched, s);
   } else if (GB.tool === 'paint'){
     const tex = GB.texes.find(t => t.key === GB.tex);
     for (const c of gbCells()) for (let q = 0; q < 4; q++){
@@ -407,6 +421,78 @@ function gbApply(at){
     }
   }
   for (const c of touched) landRebuild(c);
+}
+// Noise: smooth value noise in three sizes (512, 256, 128 across) added under the brush (Ctrl: drawn towards the
+// neighbours' mean instead). Smudge: each point takes the height from where the brush was a moment ago, so a drag
+// carries the ground's shape along. Stamp: copied ground (GB_STAMP, relative to its middle's height) laid round the
+// click's own height, turned and scaled as set, blended out over its outer third. Every point is worked out from the
+// heights before this dab, then all written; steps kept within what the game saves.
+function gbHash(i, j, o){ let h = (i * 374761393 + j * 668265263 + o * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+function gbNoise(x, y){
+  let v = 0;
+  for (const [L, a, o] of [[512, 1, 1], [256, 0.5, 2], [128, 0.25, 3]]){
+    const fx = x / L, fy = y / L, i = Math.floor(fx), j = Math.floor(fy), tx = fx - i, ty = fy - j;
+    const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    const n = (a0, b0) => gbHash(i + a0, j + b0, o) * 2 - 1;
+    v += a * ((n(0, 0) * (1 - sx) + n(1, 0) * sx) * (1 - sy) + (n(0, 1) * (1 - sx) + n(1, 1) * sx) * sy);
+  }
+  return v / 1.75;
+}
+function gbMore(at, R, k, touched, s){
+  const pts = s && GB.tool === 'stamp' ? gbPoints(at.x, at.y, GB_STAMP.r) : gbPoints(at.x, at.y, R);
+  const hs = pts.map(([, , x, y]) => gbHeight(x, y));
+  let base = 0;
+  if (GB.tool === 'stamp'){ const known = hs.filter(v => v !== null); base = gbHeight(at.x, at.y) ?? (known.reduce((a, b) => a + b, 0) / (known.length || 1)); }
+  const prev = s.prevAt || at; s.prevAt = {x: at.x, y: at.y};
+  const dx = at.x - prev.x, dy = at.y - prev.y;
+  if (GB.tool === 'smudge' && Math.hypot(dx, dy) < 8) return;
+  const t = -GB_STAMP.turn * Math.PI / 180, ct = Math.cos(t), st = Math.sin(t), sc = GB_STAMP.scale / 100;
+  const next = [];
+  pts.forEach(([c, i, x, y, f], n) => {
+    const h = hs[n]; if (h === null) return;
+    let want = h;
+    if (GB.tool === 'noise'){
+      if (s.ctrl){
+        const nb = [[128, 0], [-128, 0], [0, 128], [0, -128]].map(([a, b]) => gbHeight(x + a, y + b)).filter(v => v !== null);
+        if (nb.length) want = h + (nb.reduce((a, b) => a + b, 0) / nb.length - h) * f * k;
+      } else want = h + gbNoise(x, y) * 60 * f * k;
+    } else if (GB.tool === 'smudge'){
+      const from = gbHeight(x - dx, y - dy);
+      if (from !== null) want = h + (from - h) * f * Math.min(1, k * 1.5);
+    } else {
+      // (the stamp's own offset of this point, turned back into the stamp's frame)
+      const ox = x - at.x, oy = y - at.y, sxp = ox * ct - oy * st, syp = ox * st + oy * ct;
+      const rel = gbStampAt(sxp, syp); if (rel === null) return;
+      const d = Math.hypot(ox, oy) / GB_STAMP.r, blend = d < 0.66 ? 1 : Math.max(0, (1 - d) / 0.34);
+      want = h + (base + rel * sc - h) * blend * blend * (3 - 2 * blend);
+    }
+    next.push([c, i, Math.round(want * 100) / 100]);
+  });
+  for (const [c, i, v] of next){ if (!touched.has(c)){ touched.add(c); gbTouch(c); } c.data.land.h[i] = v; }
+  gbLimitSteps(pts);
+}
+function gbStampAt(x, y){
+  const D = GB_STAMP, fx = (x + D.r) / 128, fy = (y + D.r) / 128;
+  const i = Math.floor(fx), j = Math.floor(fy);
+  if (i < 0 || j < 0 || i + 1 >= D.n || j + 1 >= D.n) return null;
+  const tx = fx - i, ty = fy - j, g = (a, b) => D.data[(j + b) * D.n + i + a];
+  const v = [g(0, 0), g(1, 0), g(0, 1), g(1, 1)];
+  if (v.some(q => q === null)) return null;
+  return (v[0] * (1 - tx) + v[1] * tx) * (1 - ty) + (v[2] * (1 - tx) + v[3] * tx) * ty;
+}
+function gbCopy(p){
+  const R = GB.size, n = Math.floor(2 * R / 128) + 1, mid = gbHeight(p.x, p.y);
+  if (mid === null) return toast('Click on the ground');
+  const data = [];
+  let got = 0;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++){
+    const x = p.x - R + i * 128, y = p.y - R + j * 128;
+    const h = Math.hypot(x - p.x, y - p.y) <= R + 128 ? gbHeight(x, y) : null;
+    data.push(h === null ? null : h - mid); if (h !== null) got++;
+  }
+  Object.assign(GB_STAMP, {data, n, r: R});
+  toast('Copied the ground: ' + Math.round(2 * R) + ' across. Stamp lays it down', 'ok');
+  GB.tool = 'stamp'; gbDraw();
 }
 // Erosion: where the ground is steeper than loose ground lies (about 33°) it slumps, half the excess to its lowest
 // neighbour; hollows (lower than the ground round them) are worn a little deeper, as running water would. Terrace:
@@ -713,7 +799,7 @@ async function gbCommit(){
     gbGroupsTogether(moves);
   }
   const label = s.ramp ? 'Ramp' : {raise: 'Raise the ground', lower: 'Lower the ground', smooth: 'Smooth the ground', flatten: 'Flatten the ground',
-                 paint: 'Paint the ground', tint: 'Tint the ground', erode: 'Erode the ground', terrace: 'Terrace the ground'}[s.ctrl && GB.tool === 'raise' ? 'lower' : s.ctrl && GB.tool === 'lower' ? 'raise' : GB.tool];
+                 paint: 'Paint the ground', tint: 'Tint the ground', erode: 'Erode the ground', terrace: 'Terrace the ground', noise: 'Roughen the ground', smudge: 'Smudge the ground', stamp: 'Stamp ground'}[s.ctrl && GB.tool === 'raise' ? 'lower' : s.ctrl && GB.tool === 'lower' ? 'raise' : GB.tool];
   try {
     await send('/api/land', {label, cells: cells.map(c => ({cell: c.data.cell, land: c.data.land})), moves, follow: !!(GB.follow && (s.ramp || GB_SHAPING.includes(GB.tool)))});
   } catch (e){

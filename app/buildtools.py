@@ -284,6 +284,55 @@ def x_build_homestead(agent, place, x, y, facing=180, hall=True, west=None, nort
     return out
 
 
+class _Stub:
+    """An agent's place for code that wants one (flatten_ground) when the window asks."""
+    cell = None
+    shown = []
+
+    def __init__(self, srv):
+        self.srv = srv
+
+
+def put(body):
+    """POST /api/building/put: what the Prefabs window's Buildings tab places, put down with the ground levelled under
+    it to its foot and trees and rocks inside its footprint taken away (as the agent tools do), one Undo. body: cell,
+    label, items [{base, p (in the world), s, gz?}], x, y, z (where it was put down: its foot), level, clear,
+    allow_road. Outdoors only; indoors it's an ordinary placing."""
+    import exteriorserve as XS
+    S = XS.S
+    items = [dict(it, p=list(it['p'])) for it in body['items']]
+    label = body.get('label') or 'Place a building'
+    cell = body['cell']
+    with S._lock:
+        c = str(cell)
+        inside = ('|' not in c) if c.startswith('+') else (S.GD.from_key(c) in S.GD.interiors)
+        if inside:              # (an interior has no ground to level)
+            return S.place({'cell': cell, 'label': label, 'items': items})
+        w, cell_at = XS._place_world({'place': cell})
+        ED = S.ED
+        n0 = len(ED.undo)
+        notes, gone = [], []
+        x, y, z = float(body['x']), float(body['y']), float(body['z'])
+        if body.get('level', True):
+            notes = _level(_Stub(S), w, x, y, items, z, bool(body.get('allow_road')))
+        for it in items:
+            if it.get('gz') is not None:
+                gg = XS._ground(w, it['p'][0], it['p'][1])
+                if gg is not None:
+                    it['p'][2] = round(gg + it['gz'], 2)
+        if body.get('clear', True):
+            gone = _clear(_Stub(S), cell_at, items, label)
+        got = S.place({'cell': cell, 'label': label, 'items': [{'base': i['base'], 'p': i['p'], 's': i.get('s', 1.0)}
+                                                               for i in items]})
+        if len(ED.undo) - n0 > 1:
+            ED.merge_last(len(ED.undo) - n0, label)
+        if hasattr(S, 'keep_recovery'):
+            S.keep_recovery()
+    out = dict(got) if isinstance(got, dict) else {'keys': got}
+    out.update(notes=notes, cleared=len(gone), edits=S.ED.summary())
+    return out
+
+
 TOOLS = [
     ('new_building', 'Build a new shack', {'readOnlyHint': False, 'openWorldHint': False},
      'A new shack in the style learnt from the game\'s shacks (Skyforge\'s Prefabs › Buildings › New), checked closed '

@@ -377,6 +377,39 @@ def test_agent_builds_new_buildings():
         server.GD = g
 
 
+def test_window_places_buildings_on_level_ground():
+    """The Prefabs window's Buildings tab (POST /api/building/put): put down outdoors, the ground levelled under the
+    building to its foot and trees and rocks inside it taken away, one Undo with the placing; indoors an ordinary
+    placing."""
+    import buildingserve
+    import exteriorserve as XS
+    server, g, _out, _call, _sid = _agent_setup_once()
+    ED = server.ED
+    sid = buildingserve.style_list({'wait': 1})['styles'][0]['id']
+    got = buildingserve.new_building({'style': sid, 'rows': '3', 'cols': '4', 'seed': '1'})
+    tam = next(f for f, (_i, rr) in g.forms.items() if rr.tag == 'WRLD' and g.edid(f) == 'Tamriel')
+    cell = g.key(g.grid(tam)[(2, -12)])
+    x, y = 9250.0, -48700.0
+    z = XS._ground(g.key(tam), x, y)
+    items = [{'base': i['base'], 'p': [x + i['p'][0], y + i['p'][1], z + i['p'][2]] + i['p'][3:], 's': 1.0}
+             for i in got['items']]
+    n0 = len(ED.undo)
+    r = buildingserve.POST['/api/building/put']({'cell': cell, 'label': 'Place New shack', 'items': items,
+                                                 'x': x, 'y': y, 'z': z})
+    assert len(r['keys']) == len(items) and len(ED.undo) == n0 + 1 and r['cleared'] >= 1, (len(ED.undo) - n0, r['cleared'])
+    low = [ED.new[k] for k in r['keys'] if ED.new[k]['p'][2] - z < 20]
+    off = [round(XS._ground(g.key(tam), st['p'][0], st['p'][1]) - z) for st in low]
+    assert low and max(abs(v) for v in off) < 12, off
+    server.undo_redo('undo')
+    assert not any(k in ED.new for k in r['keys'])
+    # (indoors: placed as it is)
+    inner = next(c for c in g.interiors if g.edid(c) == 'RiverwoodSleepingGiantInn')
+    r2 = buildingserve.POST['/api/building/put']({'cell': g.key(inner), 'label': 'Place', 'items': items[:2],
+                                                  'x': 0, 'y': 0, 'z': 0})
+    assert len(r2['keys'] if isinstance(r2, dict) else r2) == 2
+    server.undo_redo('undo')
+
+
 def _agent_setup_once():
     from agenttools_tests import _agent_setup
     return _agent_setup()

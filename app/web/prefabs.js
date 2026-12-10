@@ -7,7 +7,8 @@
 // Also here: Make a static collection (SCOL, untested in game) and Merge into one mesh, each one Undo.
 const PF = {list: [], sugg: null, tab: 'mine', q: '', fav: false, ws: null,
   bld: {list: null, styles: [], style: localStorage.getItem('skyforge-prefab-style') || 'whiterun', door: true, size: '', sel: null,
-    mode: localStorage.getItem('skyforge-prefab-bmode') === 'new' ? 'new' : 'game'},
+    mode: localStorage.getItem('skyforge-prefab-bmode') === 'new' ? 'new' : 'game',
+    level: localStorage.getItem('skyforge-prefab-level') !== 'off'},
   view: localStorage.getItem('skyforge-prefab-view') === 'list' ? 'list' : 'grid'};   // (Pictures or List, the owner, 2 Dec 2026)
 const pfBox = document.createElement('div');
 pfBox.className = 'pfb';
@@ -247,7 +248,7 @@ async function pfBldPlace(b, o){
   if (!S.openCell){ toast('Open a place first: double-click it in the Cell View'); return; }
   if (o.inside && !OUT.world){ toast('Open an outdoor place for a building with its inside'); return; }
   const r = await pfBldItems(b, o.only);
-  pfPlace({name: b.edid, items: r.items}, o.inside && r.door != null ? {door: r.door, building: b.key} : null);
+  pfPlace({name: b.edid, items: r.items}, o.inside && r.door != null ? {door: r.door, building: b.key} : null, PF.bld.level);
   pfBldDraw();
 }
 async function pfBldKeep(b){
@@ -381,9 +382,11 @@ function pfnActs(){
 function pfnMode(){
   const on = m => PF.bld.mode === m ? 'on' : '';
   return `<div class="pfn-mode"><button data-bm="game" class="${on('game')}" title="The game's own buildings">Game's</button>` +
-    `<button data-bm="new" class="${on('new')}" title="Make a new building in a style learnt from the game">New</button></div>`;
+    `<button data-bm="new" class="${on('new')}" title="Make a new building in a style learnt from the game">New</button>` +
+    `<label class="pfn-level" title="When placed outdoors: the ground levelled under it and trees and rocks inside it taken away, one Undo with it"><input type="checkbox" id="pfn-level"${PF.bld.level ? ' checked' : ''}> Level the ground</label></div>`;
 }
 function pfnModeWire(){
+  if ($('pfn-level')) $('pfn-level').onchange = e => { PF.bld.level = e.target.checked; localStorage.setItem('skyforge-prefab-level', PF.bld.level ? 'on' : 'off'); };
   for (const b of pfBox.querySelectorAll('[data-bm]')) b.onclick = () => {
     PF.bld.mode = b.dataset.bm; localStorage.setItem('skyforge-prefab-bmode', PF.bld.mode); pfBldDraw();
     if (PF.bld.mode === 'game' && !PF.bld.list) pfBldLoad();
@@ -605,10 +608,10 @@ function pfnPlace(){
   if (pfnIsHs() && PFN.hsInside){
     if (!OUT.world){ toast('Open an outdoor place for a homestead with its inside'); return; }
     const doors = PFN.got.items.map((it, n) => it.door && it.ref ? [n, it.ref] : null).filter(Boolean);
-    pfPlace({name: pfnName(), items: PFN.got.items}, {homestead: Object.assign({furnished: PFN.hsFurnished, cellar: PFN.hsCellar && PFN.hs.hall}, PFN.hs), doors});
+    pfPlace({name: pfnName(), items: PFN.got.items}, {homestead: Object.assign({furnished: PFN.hsFurnished, cellar: PFN.hsCellar && PFN.hs.hall}, PFN.hs), doors}, PF.bld.level);
     return;
   }
-  pfPlace({name: pfnName(), items: PFN.got.items});
+  pfPlace({name: pfnName(), items: PFN.got.items}, null, PF.bld.level);
 }
 async function pfnKeep(){
   if (!PFN.got) return;
@@ -687,6 +690,7 @@ async function pfnPicture(items, w, h){
 .pfn-mode{display:flex;gap:4px}
 .pfn-mode button{padding:2px 9px;font-size:12px}
 .pfn-mode button.on{border-color:var(--accent);color:var(--accent)}
+.pfn-mode .pfn-level{margin-left:auto;display:flex;gap:4px;align-items:center;font-size:12px;white-space:nowrap}
 .pfn-grid{position:relative;display:grid;grid-template-columns:repeat(${PFN_COLS},1fr);gap:2px;padding:4px;border:1px solid var(--line);border-radius:6px;background:var(--bg);user-select:none;touch-action:none;cursor:crosshair;flex:none}
 .pfn-grid i{display:block;aspect-ratio:1.9;border-radius:2px;background:var(--panel2)}
 .pfn-grid i.in{background:var(--accent);opacity:.75}
@@ -723,10 +727,10 @@ async function pfnPicture(items, w, h){
 }
 
 // ---------- placing ----------
-function pfPlace(p, inside){
+function pfPlace(p, inside, ground){
   if (!S.openCell){ toast('Open a place first: double-click it in the Cell View'); return; }
   if (!p.items.length){ toast('None of its things are in this load order'); return; }
-  startPlacing({prefab: p.name, inside: inside || null, items: p.items.map(it => ({base: it.base, p: it.p, s: it.s || 1, model: it.model, type: it.type, actor: it.type === 'NPC_', gz: it.gz}))});
+  startPlacing({prefab: p.name, inside: inside || null, ground: !!ground, items: p.items.map(it => ({base: it.base, p: it.p, s: it.s || 1, model: it.model, type: it.type, actor: it.type === 'NPC_', gz: it.gz}))});
   $('placebar').innerHTML = `${icon('plus')}<span>Placing <b>${esc(p.name)}</b> (${p.items.length}): click where it goes · wheel turns · Esc stops</span>` +
     `<label title="Keep it in hand to place many"><input type="checkbox" id="pb-stamp" ${HP.stamp ? 'checked' : ''}> Stamp</label>`;
   $('placebar').classList.add('on');
@@ -751,7 +755,13 @@ function pfWorld(items, p, s){
   });
 }
 async function pfPut(item, items){
-  const r = await send('/api/place', {label: 'Place ' + item.prefab, cell: S.openCell, items});
+  // (a building from the Buildings tab, outdoors: the ground levelled under it to its foot and trees and rocks inside
+  // it taken away, one Undo with it, as the agent tools do; the owner saw a shack floating on a slope, 10 Dec 2026)
+  const r = item.ground && OUT.world && item.at
+    ? await busy('Levelling the ground and placing ' + item.prefab, () => send('/api/building/put', {label: 'Place ' + item.prefab, cell: S.openCell, items,
+        x: item.at[0], y: item.at[1], z: item.at[2], level: true, clear: true}))
+    : await send('/api/place', {label: 'Place ' + item.prefab, cell: S.openCell, items});
+  if (r && r.notes) for (const n of r.notes) toast(n, 'info', 6000);
   if (item.inside && item.inside.homestead && r.keys){
     // (a homestead with its inside: the interior as the game has it with the same rooms, every outside door linked)
     const doors = {};
@@ -770,6 +780,8 @@ async function pfPut(item, items){
   W.onPlace = (item, p, s) => {
     if (!item || !item.items) return _onPlace(item, p, s);
     const items = pfWorld(item.items, p, s);
+    if (item.ground) item.items.forEach((it, n) => { if (it.gz != null) items[n].gz = it.gz * (s || 1); });
+    item.at = p;
     // (a homestead's extras: each piece laid as high over the ground where it lands as it stood over its own)
     item.items.forEach((it, n) => {
       if (it.gz == null || typeof groundHeight !== 'function') return;

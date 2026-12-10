@@ -606,4 +606,9 @@ def _new_homestead(st, q):
 
 
 GET = {'/api/buildstyles': style_list, '/api/building/new': new_building, '/api/buildings': listing, '/api/building': lambda q: items(q.get('key', ''), bool(q.get('only')))}
-POST = {'/api/building/inside': inside}
+def _put(body):
+    import buildtools
+    return buildtools.put(body)
+
+
+POST = {'/api/building/inside': inside, '/api/building/put': _put}

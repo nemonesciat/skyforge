@@ -134,6 +134,93 @@ def test_live_link_round_trip():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_live_link_follows_placed_things():
+    """Step 1: with the game linked, a moved, turned, rescaled or removed game reference goes to the game as one 'refs'
+    command (file + form ID, position, turn in radians, scale), only what changed; Undo sends it back; Undo past an
+    edit made before Play sends the load order's own place (the play plugin had the edit); a removal undone carries
+    'show'. Every change reaches it through keep_recovery (wrapped). Nothing written outside temp: changed() is called
+    as keep_recovery's wrapper calls it, so no recovery copy is written."""
+    import edits
+    import gamedata
+    import server
+    import liveserve
+    tmp = tempfile.mkdtemp(prefix='skyforge-live1-')
+    was = liveserve.SHIPPED, liveserve.is_on, server.GD, server.ED
+    try:
+        assert getattr(server.keep_recovery, '_live', False), 'every change is followed'
+        gd = server.GD if server.GD is not None else gamedata.GameData(plugins=['Skyrim.esm', 'Update.esm'])
+        server.GD, server.ED = gd, edits.Edits()
+        keys = [gd.key(f) for f in list(gd.ref_cell)[:3]]
+        a, b, c = keys
+        game = {k: server._game_state(k) for k in keys}
+        # (an edit made before Play: the play plugin carries it, so the game already shows it)
+        server.edit({'changes': [{'key': a, 'p': [game[a]['p'][0] + 50] + game[a]['p'][1:]}]})
+        shipped = os.path.join(tmp, 'SkyforgeLink.dll')
+        with open(shipped, 'wb') as f:
+            f.write(b'SkyforgeLink by Skyforge')
+        liveserve.SHIPPED, liveserve.is_on = shipped, (lambda: True)
+        liveserve.lay(os.path.join(tmp, 'Data'))
+        assert a in liveserve.SENT
+        key = liveserve.LIVE['key']
+        liveserve.report({'key': key, 'kind': 'hello', 'game': '1.7.104.0'})
+        liveserve.next_commands({'key': key, 'wait': 0})          # ("Skyforge linked")
+
+        def sent():
+            got = liveserve.next_commands({'key': key, 'wait': 0})['run']
+            return [r for cmd in got if cmd['kind'] == 'refs' for r in cmd['refs']]
+
+        # nothing changed since Play: nothing sent
+        assert liveserve.changed() == 0 and sent() == []
+        # a move, a turn and a scale of b
+        p = list(game[b]['p'])
+        p[0] += 128
+        p[5] += 1.5
+        server.edit({'changes': [{'key': b, 'p': p, 's': 1.5}]})
+        liveserve.changed()
+        r = sent()
+        plugin, _, fid = b.rpartition(':')
+        assert len(r) == 1 and r[0]['plugin'] == plugin and r[0]['id'] == int(fid, 16)
+        assert abs(r[0]['p'][0] - p[0]) < 0.01 and abs(r[0]['p'][5] - p[5]) < 0.001 and r[0]['s'] == 1.5
+        assert not r[0]['removed'] and not r[0]['show']
+        # c removed, then the removal undone: hidden, then shown again where the game has it
+        server.edit({'changes': [{'key': c, 'removed': True}]})
+        liveserve.changed()
+        r = sent()
+        assert [x['key'] for x in r] == [c] and r[0]['removed']
+        server.ED.do_undo()
+        liveserve.changed()
+        r = sent()
+        assert [x['key'] for x in r] == [c] and r[0]['show'] and not r[0]['removed']
+        assert abs(r[0]['p'][2] - game[c]['p'][2]) < 0.01
+        # Undo b's move: back to the game's own place
+        server.ED.do_undo()
+        liveserve.changed()
+        r = sent()
+        assert [x['key'] for x in r] == [b] and abs(r[0]['p'][0] - game[b]['p'][0]) < 0.01 and r[0]['s'] == 1.0
+        # Undo past Play's edit of a: the game had it moved, so it goes back to the load order's place
+        server.ED.do_undo()
+        liveserve.changed()
+        r = sent()
+        assert [x['key'] for x in r] == [a] and abs(r[0]['p'][0] - game[a]['p'][0]) < 0.01
+        assert liveserve.changed() == 0 and sent() == []
+        # a missing reference reported by the game is said in the log
+        liveserve.report({'key': key, 'kind': 'done', 'id': 999, 'ok': True, 'result': {'done': 0, 'missing': [b]}})
+        assert any(b in e['text'] for e in liveserve.status()['log'])
+        # not linked: changes aren't queued
+        with liveserve._cv:
+            liveserve.LIVE['seen'] = 0.0
+        server.edit({'changes': [{'key': b, 'removed': True}]})
+        assert liveserve.changed() == 0
+    finally:
+        liveserve.SHIPPED, liveserve.is_on = was[0], was[1]
+        server.GD, server.ED = was[2], was[3]
+        with liveserve._cv:
+            liveserve.LIVE.update(key=None, queue=[], seen=0.0, game=None, done={})
+            liveserve.SENT.clear()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == '__main__':
     test_live_link_round_trip()
+    test_live_link_follows_placed_things()
     print('ok')

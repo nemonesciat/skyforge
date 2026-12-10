@@ -7,8 +7,14 @@ SkyforgeLink.json beside it {port, key}; the key is made new for every run. The 
 server: it long-polls GET /api/live/next for commands and posts what happened to POST /api/live/report. Without the
 json (a game not started by Skyforge) it does nothing. Every command runs on the game's own thread.
 
-Step 0 (this file's first version): hello / bye from the game, commands 'notify' {text} (the game's corner message)
-and 'console' {line} (one console line). The page and tests send them with POST /api/live/send.
+Step 0: hello / bye from the game, commands 'notify' {text} (the game's corner message) and 'console' {line} (one
+console line). The page and tests send them with POST /api/live/send.
+
+Step 1 (placed things live): after every change (server.keep_recovery, wrapped here) the game's placed references
+whose state differs from what the game shows are sent as one 'refs' command: [{plugin, id, p [x, y, z, rx, ry, rz
+radians], s, removed, show}]. SENT holds what the game shows for each reference Skyforge has touched; it starts at
+Play time as the unsaved edits then (the play plugin carries them). A reference taken out of the edits (Undo, the
+Changes panel's x) goes back to the load order's own state. Things placed since Save ('+' keys) come in step 2.
 
 Part of the server (server.py binds it at start: `S` is server.py). Routes run outside the editing lock: the game's
 long poll waits here up to WAIT_MAX seconds and must never hold up the page."""
@@ -28,10 +34,12 @@ SHIPPED = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'link
 WAIT_MAX = 25.0          # (seconds one long poll may wait for a command)
 GONE_AFTER = 40.0        # (no poll for this long: not linked)
 KINDS = ('notify', 'console')
+BATCH = 200              # (references a 'refs' command carries at most)
 PORT = 8781              # (the port Skyforge really listens on: server.main sets it)
 
 _cv = threading.Condition()
 LIVE = {'key': None, 'queue': [], 'next_id': 1, 'seen': 0.0, 'game': None, 'done': {}, 'log': []}
+SENT = {}                # {ref key: (p, s, removed)}: what the game shows now, for the references touched
 
 
 def bind(server):
@@ -39,6 +47,23 @@ def bind(server):
     S = server
     import playtest
     playtest.LIVE_LAY = lay
+
+
+def follow():
+    """Called at the end of server.py, once keep_recovery exists: every change ends in it, by the page, agents and
+    tools alike, so it's the one place to follow them all."""
+    if not getattr(S.keep_recovery, '_live', False):
+        kept = S.keep_recovery
+
+        def keep_recovery(*a, **k):
+            r = kept(*a, **k)
+            try:
+                changed()
+            except Exception as e:              # (the link never stands in the way of an edit)
+                _note('Couldn\'t follow that change: %s' % e)
+            return r
+        keep_recovery._live = True
+        S.keep_recovery = keep_recovery
 
 
 # ------------------------------------------------------------------ the switch (Preferences › Live link)
@@ -77,10 +102,11 @@ def _note(text):
 
 
 # ------------------------------------------------------------------ Play lays it in
-def lay(folder):
+def lay(folder, dirs=None):
     """Put the DLL and a new key file into <folder>\\SKSE\\Plugins (a Data folder, or Play's staging folder that becomes
     one). Returns the paths made (Play takes them away again), [] when the link is off or not shipped. Never writes over a
-    file of that name that isn't Skyforge's own (a key file it made is recognised by its 'skyforge' mark)."""
+    file of that name that isn't Skyforge's own (a key file it made is recognised by its 'skyforge' mark). Folders it
+    had to make go into `dirs`, deepest first, for Play to take away again once empty."""
     if not is_on() or not os.path.isfile(SHIPPED):
         return []
     port = PORT
@@ -90,13 +116,22 @@ def lay(folder):
         if os.path.exists(p) and not _ours(p):
             raise ValueError('%s is already in %s and isn\'t Skyforge\'s: the live link stays off for this game.'
                              % (os.path.basename(p), where))
+    new_dirs = []
+    d = where
+    while not os.path.isdir(d):
+        new_dirs.append(d)
+        d = os.path.dirname(d)
     os.makedirs(where, exist_ok=True)
+    if dirs is not None:
+        dirs.extend(new_dirs)
     key = secrets.token_hex(16)
     made = [p for p in (dll, conf) if not os.path.exists(p)]
     shutil.copy2(SHIPPED, dll)
     home.write_json(conf, {'skyforge': 1, 'port': port, 'key': key})
     with _cv:
         LIVE.update(key=key, queue=[], seen=0.0, game=None, done={})
+        SENT.clear()
+        SENT.update(_shown_at_play())
         _note('Laid into the game for this run.')
     return made
 
@@ -152,6 +187,9 @@ def report(body):
                                                      'result': body.get('result')}
             if not body.get('ok'):
                 _note('The game couldn\'t do #%s: %s' % (body.get('id'), body.get('error') or 'no reason given'))
+            missing = (body.get('result') or {}).get('missing') if isinstance(body.get('result'), dict) else None
+            if missing:
+                _note('Not in the game (not loaded, or another load order): %s' % ', '.join(missing[:5]))
             _cv.notify_all()
         elif kind == 'bye':
             LIVE['seen'] = 0.0
@@ -186,6 +224,57 @@ def send(body):
         while n not in LIVE['done'] and time.time() < end:
             _cv.wait(end - time.time())
         return {'id': n, 'done': LIVE['done'].get(n)}
+
+
+# ------------------------------------------------------------------ step 1: placed things follow the edits
+def _snap(st):
+    return (tuple(round(float(v), 4) for v in st['p']), round(float(st.get('s', 1.0)), 4), bool(st.get('removed')))
+
+
+def _shown_at_play():
+    """What the play plugin makes the game show: the unsaved edits of the game's own references at Play time."""
+    ed = getattr(S, 'ED', None) if S else None
+    return {k: _snap(v) for k, v in (ed.refs.items() if ed else ()) if not k.startswith('+') and v and 'p' in v}
+
+
+def _form(key):
+    """'Skyrim.esm:01A26F' -> ('Skyrim.esm', 0x01A26F)."""
+    plugin, _, fid = key.rpartition(':')
+    return plugin, int(fid, 16)
+
+
+def changed():
+    """After a change: the references whose state differs from what the game shows, sent in 'refs' commands."""
+    if not status()['linked']:
+        return 0
+    ed = S.ED
+    out = []
+    for key in set(ed.refs) | set(SENT):
+        if key.startswith('+'):
+            continue
+        st = ed.refs.get(key)
+        if st is None or 'p' not in st:
+            try:
+                st = S._game_state(key)          # (out of the edits: back to the load order's own)
+            except (KeyError, ValueError, TypeError):
+                continue
+        now = _snap(st)
+        was = SENT.get(key)
+        if was is None and key not in ed.refs:
+            continue
+        if now == was:
+            continue
+        plugin, fid = _form(key)
+        out.append({'key': key, 'plugin': plugin, 'id': fid, 'p': list(now[0]), 's': now[1], 'removed': now[2],
+                    'show': bool(was and was[2] and not now[2])})
+        if key in ed.refs:
+            SENT[key] = now
+        else:
+            SENT.pop(key, None)
+    with _cv:
+        for i in range(0, len(out), BATCH):
+            _queue({'kind': 'refs', 'refs': out[i:i + BATCH]})
+    return len(out)
 
 
 GET = {'/api/live': status, '/api/live/next': next_commands}

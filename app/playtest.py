@@ -353,6 +353,11 @@ def restore():
             while os.path.normcase(d).startswith(os.path.normcase(root) + os.sep) and os.path.isdir(d) and not os.listdir(d):
                 os.rmdir(d)
                 d = os.path.dirname(d)
+    for d in keep.get('dirs', []):                  # (folders Play made, deepest first: only when empty)
+        try:
+            os.rmdir(d)
+        except OSError:
+            pass
     for p, old in keep.get('putback', []):          # (FaceGen the play plugin wrote over: Skyforge's own, from a Save)
         try:
             shutil.copy2(old, p)
@@ -929,7 +934,7 @@ def _watch():
 LIVE_LAY = None      # (liveserve.lay, set when the server binds it: the live link's DLL + key file for this run)
 
 
-def _live(folder, made):
+def _live(folder, made, dirs=None):
     """The live link's files into a Data folder (or a staging folder that becomes one) when it's switched on; what's
     made is added to `made` (taken away after). A file of that name that isn't Skyforge's leaves the link off for this
     run (said in STATE['live']), never refuses the game."""
@@ -937,7 +942,7 @@ def _live(folder, made):
     if LIVE_LAY is None:
         return
     try:
-        made.extend(LIVE_LAY(folder))
+        made.extend(LIVE_LAY(folder, dirs))
     except (ValueError, OSError) as e:
         STATE['live'] = str(e)
 
@@ -1037,11 +1042,13 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
         voice = hostos.ci_join(data_dir, os.path.join('Sound', 'Voice', PLAY_PLUGIN))
         if os.path.isdir(voice):
             made.append(voice)
-        _live(data_dir, made)                    # (the live link, when on: docs/live-link.md)
+        dirs = []
+        _live(data_dir, made, dirs)              # (the live link, when on: docs/live-link.md)
         putback = facegen_made(data_dir, made)
         with open(RESTORE, encoding='utf-8') as f:
             keep = json.load(f)                     # (as _note_laid left it)
         keep['made'] = made
+        keep['dirs'] = dirs                      # (folders made for them: taken away once empty)
         keep['putback'] = putback
         home.write_json(RESTORE, keep, None)
         _set_plugins(on)

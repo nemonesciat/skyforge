@@ -3132,5 +3132,8 @@ def open_window(url):
     webbrowser.open(url)
 
 
+liveserve.follow()          # (Live link: changes followed into a linked game, now keep_recovery exists)
+
+
 if __name__ == '__main__':
     sys.exit(main())

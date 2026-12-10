@@ -17,6 +17,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <vector>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -157,6 +159,45 @@ namespace {
 		delete script;
 	}
 
+	// Step 1: placed things as Skyforge has them now. A thing is found by the file that made it and its form ID in that
+	// file (so the load order's slots don't matter). Turned before it's moved, as the game's own placing does; a thing
+	// Skyforge had removed is enabled again only when Skyforge says so ('show'): the game's own initially-disabled
+	// things stay as they are.
+	json ApplyRefs(const json& refs)
+	{
+		auto* data = RE::TESDataHandler::GetSingleton();
+		json missing = json::array();
+		int done = 0;
+		for (const auto& r : refs) {
+			const auto plugin = r.value("plugin", std::string());
+			const auto id = r.value("id", 0u);
+			auto* form = data ? data->LookupForm(id & 0xFFFFFF, plugin) : nullptr;
+			auto* ref = form ? form->AsReference() : nullptr;
+			if (!ref) {
+				missing.push_back(r.value("key", std::string()));
+				continue;
+			}
+			if (r.value("removed", false)) {
+				if (!ref->IsDisabled())
+					ref->Disable();
+				++done;
+				continue;
+			}
+			const auto p = r.value("p", std::vector<float>{});
+			if (p.size() == 6) {
+				ref->SetAngle(RE::NiPoint3(p[3], p[4], p[5]));
+				ref->SetPosition(RE::NiPoint3(p[0], p[1], p[2]));
+			}
+			const float s = r.value("s", 1.0f);
+			if (std::abs(ref->GetScale() - s) > 0.0001f)
+				ref->SetScale(s);
+			if (r.value("show", false) && ref->IsDisabled())
+				ref->Enable(false);
+			++done;
+		}
+		return { { "done", done }, { "missing", missing } };
+	}
+
 	void Run(const json& cmd)
 	{
 		const auto id = cmd.value("id", 0);
@@ -169,6 +210,8 @@ namespace {
 					RE::SendHUDMessage::ShowHUDMessage(cmd.value("text", std::string()).c_str());
 				else if (kind == "console")
 					RunConsole(cmd.value("line", std::string()));
+				else if (kind == "refs")
+					done["result"] = ApplyRefs(cmd.value("refs", json::array()));
 				else
 					error = "unknown command " + kind;
 			} catch (const std::exception& e) {

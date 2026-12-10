@@ -1,7 +1,8 @@
 // ---------- Live link (liveserve.py, link/; docs/live-link.md) ----------
 // Preferences › Live link (off by default): a game started with Play gets SkyforgeLink.dll for that run and connects
 // back to Skyforge. The status bar then says "● Game linked"; a click sends a console line to the game, right-click
-// a message (step 0, the trial: edits don't go across yet). Asked of the server only while the game runs.
+// a message. Moving, turning, scaling and removing the game's placed things shows in the game as you do it (step 1).
+// Asked of the server only while the game runs.
 const LV = {on: false, linked: false, asking: false};
 
 async function liveAsk(){
@@ -20,7 +21,7 @@ function liveDraw(){
   const show = LV.on && p && p.running;
   el.classList.toggle('on', !!(show && LV.linked));
   el.textContent = !show ? '' : LV.linked ? '● Game linked' : '○ Linking…';
-  el.title = !show ? '' : LV.linked ? `The game (Skyrim ${(LV.game && LV.game.version) || ''}) is linked to Skyforge. Click: run a console line in the game. Right-click: show a message there.`
+  el.title = !show ? '' : LV.linked ? `The game (Skyrim ${(LV.game && LV.game.version) || ''}) is linked: moves, turns, scales and removals show there as you make them. Click: a console line. Right-click: a message.`
     : 'Waiting for the game to finish loading and connect (it needs SKSE).';
 }
 
@@ -52,7 +53,7 @@ async function liveMessage(){
     el.oncontextmenu = e => { e.preventDefault(); if (LV.linked) liveMessage(); };
   }
   PREF_ROWS.push({
-    html: () => `<span class="lab">Live link</span><label title="When Play starts Skyrim (through SKSE), Skyforge puts its SkyforgeLink.dll in for that game only and takes it away after; the game then connects back to Skyforge, and the status bar says Game linked. First step: messages and console lines; your edits showing in the game come next. Never for a game you start yourself"><input type="checkbox" id="pf-live" ${LV.on ? 'checked' : ''}> Link the game Play starts</label>`,
+    html: () => `<span class="lab">Live link</span><label title="When Play starts Skyrim (through SKSE), Skyforge puts its SkyforgeLink.dll in for that game only and takes it away after; the game then connects back to Skyforge, and the status bar says Game linked. Moving, turning, scaling and removing placed things then shows in the game as you do it. Never for a game you start yourself"><input type="checkbox" id="pf-live" ${LV.on ? 'checked' : ''}> Link the game Play starts</label>`,
     wire: box => {
       box.querySelector('#pf-live').onchange = async e => {
         const r = await post('/api/live', {on: e.target.checked});

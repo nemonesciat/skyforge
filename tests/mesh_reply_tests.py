@@ -119,3 +119,30 @@ def test_textures_sent_at_most_1024():
     assert a[:2] == b[:2] and a[2] == b[2], 'the same 1024 level'
     small = g.read_file(r'textures\clutter\common\commonbucket01.dds') if False else None
     assert dds.trim(t, 1024) == t, 'small enough: as it is'
+
+
+def test_alternate_textures_drawn():
+    """A record's Alternate Textures (MODS) as the Render Window draws them (10 Dec 2026): each shape of a mesh reply
+    says its place among the model's shapes (the index an alternate texture names), and a placed new record with
+    alternate textures is sent its shapes' new textures (diffuse and normal map, from the texture set's paths)."""
+    import edits
+    import nif
+    import server
+    import viewserve
+    g = _game()
+    server.GD, server.ED = g, edits.Edits()
+    path = r'meshes\Architecture\WhiteRun\WRBuildings\WRHouseWind01.nif'
+    shapes = nif.mesh_from_nif(server.model_bytes(path))
+    shapes = shapes.get('shapes') if isinstance(shapes, dict) else shapes
+    ks = sorted(s['k'] for s in shapes)
+    assert ks and ks[0] >= 0 and len(set(ks)) == len(ks), ks
+    names = viewserve.model_shapes(path)['shapes']
+    stat = next(f for f, (_i, r) in g.forms.items() if r.tag == 'STAT' and g.edid(f) == 'WRHouseWind01')
+    txst = next(f for f, (_i, r) in g.forms.items() if r.tag == 'TXST' and 'TX00' in g.fields(f) and 'DODT' not in g.fields(f))
+    tx00 = g.fields(txst)['TX00'].rstrip(b'\0').decode('cp1252').lower()
+    k = server.record_new({'from': g.key(stat), 'set': {'MODS': [{'shape': names[ks[0]], 'set': [g.key(txst), ''],
+                                                                   'index': ks[0]}]}})['key']
+    t = server.new_thing('+x', {'base': k, 'p': [0, 0, 0, 0, 0, 0], 's': 1.0}, g.key(next(iter(g.interiors))))
+    assert t.get('alt') and t['alt'][0][0] == ks[0] and t['alt'][0][1].lower().endswith(tx00), (t.get('alt'), tx00)
+    server.undo_redo('undo')
+    assert '%' + k not in server.ED.records

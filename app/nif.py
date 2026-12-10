@@ -502,6 +502,10 @@ def _det(R):
             + R[0][2] * (R[1][0] * R[2][1] - R[1][1] * R[2][0]))
 
 
+SHAPE_TYPES = ('BSTriShape', 'NiTriShape', 'NiTriStrips', 'BSDynamicTriShape', 'BSLODTriShape', 'BSSubIndexTriShape',
+               'BSSegmentedTriShape', 'BSMeshLODTriShape')
+
+
 def _looks(nif, b):
     """(base texture, glow texture, alpha blend, alpha test, double sided, vertex colours used, effect, normal map)
     of a shape. The normal map is the texture set's second slot (x_n.dds): the carving and cracks the game lights."""
@@ -573,6 +577,8 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None):
     seen = set()
     world = {}
     I3 = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+    # (each shape's place among the model's shapes in block order: an alternate texture names a shape so)
+    order = {k: n for n, k in enumerate(k for k, ty in enumerate(nif.types) if ty in SHAPE_TYPES)}
 
     def visit(i, R, t, s):
         if i in seen or total[0] > max_verts:
@@ -670,7 +676,7 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None):
         if _det(nR) < 0:
             idx = [x for k in range(0, len(idx) - 2, 3) for x in (idx[k], idx[k + 2], idx[k + 1])]
         tex, glow, blend, test, double, vcol, fx, nrm = _looks(nif, b)
-        got = {'p': pos, 'uv': [round(u, 4) for u in d['uv']], 'i': idx, 'tex': tex,
+        got = {'p': pos, 'uv': [round(u, 4) for u in d['uv']], 'i': idx, 'tex': tex, 'k': order.get(i, -1),
                'alpha': 'fx' if fx else 'blend' if blend else 'test' if test else '', 'double': double}
         if 0 <= b.get('shader', -1) < len(nif.types) and nif.types[b['shader']] == 'BSWaterShaderProperty':
             # (water drawn by the game's water shader: no texture of its own; Whiterun's canals and pools, Water1024.

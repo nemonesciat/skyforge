@@ -138,7 +138,7 @@ function askMesh(path, tries, urgent, pose){
   // old one aren't used: 2 = no NaN / Infinity, 1 Dec 2026, when a NaN in a mesh hid Whiterun's guard house;
   // 4 = overlays' corner alphas, decals and alpha thresholds, 6 Dec 2026; 5 = normal maps (nm), 7 Dec 2026)
   // (pose: a placed character's key @ its saved ragdoll pose's version: its skinned shapes bent to that pose)
-  return asset('m:' + path + (pose ? '@' + pose : ''), priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&f=6' + (W.fresh ? '&r=' + W.fresh : '') + '&path=' + encodeURIComponent(path) + (pose ? '&pose=' + encodeURIComponent(pose) : ''), priority), urgent).catch(e => {
+  return asset('m:' + path + (pose ? '@' + pose : ''), priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&f=7' + (W.fresh ? '&r=' + W.fresh : '') + '&path=' + encodeURIComponent(path) + (pose ? '&pose=' + encodeURIComponent(pose) : ''), priority), urgent).catch(e => {
     if (tries <= 1) throw e;
     return new Promise(r => setTimeout(r, 400)).then(() => askMesh(path, tries - 1, urgent, pose));
   });
@@ -170,6 +170,7 @@ function model(path, tex, hair, urgent, pose){
       if (s.alpha === 'fx' && s.fxb === 'mix') s.alpha = 'fx:mix';
       if (s.uvs) g.userData.uvs = s.uvs;           // (its texture's scroll, texture widths a second: animfx.js)
       g.setIndex(s.i);
+      if (s.k != null) g.userData.k = s.k;        // (its place among the model's shapes: alternate textures name it so)
       g.computeVertexNormals();
       g.computeBoundingBox();
       parts.push([g, material(s.tex, s.alpha, s.double, shaded, s.glow, s.hair ? hair || s.hair : null, urgent, s.decal, s.at, s.nm), s.alpha === 'blend' || s.alpha === 'fx' || s.alpha === 'fx:mix' || s.alpha === 'water']);
@@ -236,7 +237,27 @@ async function thingParts(t, urgent){
     const a = await actorModel(t.bkey || t.key, urgent, t.ragdoll ? t.key + '@' + t.ragdoll : null);
     return {parts: a.parts.length ? a.parts : [[STANDIN, STANDIN_MAT, false]], scale: a.scale};
   }
-  return {parts: await model(t.model, null, null, urgent), scale: 1};
+  const parts = await model(t.model, null, null, urgent);
+  return {parts: t.alt ? altParts(parts, t.alt) : parts, scale: 1};
+}
+// a record's Alternate Textures (MODS) as the game draws them: the named shapes with another texture set's pictures
+// (a look's buildings: looks.py). t.alt: [[shape place, diffuse, normal map]]
+W.altMats = W.altMats || {};
+function altParts(parts, alt){
+  return parts.map(p => {
+    const a = alt.find(x => x[0] === p[0].userData.k);
+    if (!a || !p[1]) return p;
+    const key = p[1].uuid + '|' + a[1];
+    let c = W.altMats[key];
+    if (!c){
+      c = W.altMats[key] = p[1].clone();
+      c.map = null; c.normalMap = null; c.color.set(0xb8a888);
+      c.userData = Object.assign({}, p[1].userData, {tex: a[1]});
+      c.userData.ready = texture(a[1]).then(t => { if (t){ c.map = t; c.color.set(0xffffff); c.needsUpdate = true; } });
+      if (a[2] && c.isMeshPhongMaterial) texture(a[2], false, NM_MOST).then(t => { if (t){ c.normalMap = t; c.needsUpdate = true; } });
+    }
+    return [p[0], c].concat(p.slice(2));
+  });
 }
 // a marker with no mesh, as the Creation Kit draws it: its primitive (XPRM half sizes; sphere: b[0] is the radius),
 // see-through in its own colour (trigger boxes, collision, sound volumes)

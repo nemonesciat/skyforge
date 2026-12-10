@@ -155,9 +155,47 @@ def new_thing(key, e, cell):
     t = S.thing(key, S.GD.from_key(rec['_from']), e['p'], e['s'], 'new', bool(e.get('tel')), cell)
     t.update(bkey=b, base=rec['EDID'], name=S._rec_name(S._rfid(b)))
     S._edited_model(t)
+    alt = _alt_textures(rec)
+    if alt:
+        t['alt'] = alt                      # (its own alternate textures: drawn as the game will, a look's records)
     if rec.get('_model'):                   # (a static collection or merged static: its own made mesh)
         t['model'] = 'meshes\\' + rec['_model']
     return t
+
+
+def _alt_textures(rec):
+    """[[shape place, diffuse, normal map]] for a new record's own Alternate Textures (MODS), its texture sets' paths
+    read from the edits (a set made since Save) or the load order."""
+    rows = rec.get('MODS')
+    if not isinstance(rows, list) or not rows:
+        return None
+    out = []
+    for r in rows:
+        st = r.get('set')
+        k = st[0] if isinstance(st, list) and st else st
+        if not k:
+            continue
+        paths = {}
+        if str(k).startswith('+R'):
+            e = S.ED.records.get('%' + k) or {}
+            src = S.GD.fields(S.GD.from_key(e['_from'])) if e.get('_from') else {}
+            for tag in ('TX00', 'TX01'):
+                if tag in e:
+                    paths[tag] = e[tag] or ''
+                elif tag in src:
+                    paths[tag] = src[tag].rstrip(b'\0').decode('cp1252', 'replace')
+        else:
+            try:
+                f = S.GD.fields(S.GD.from_key(k))
+            except (KeyError, ValueError):
+                continue
+            for tag in ('TX00', 'TX01'):
+                if tag in f:
+                    paths[tag] = f[tag].rstrip(b'\0').decode('cp1252', 'replace')
+        if paths.get('TX00'):
+            fix = lambda p: ('textures\\' + p) if p and not p.lower().startswith('textures') else p
+            out.append([int(r.get('index') or 0), fix(paths['TX00']), fix(paths.get('TX01') or '')])
+    return out or None
 
 
 def _base_fid(key):

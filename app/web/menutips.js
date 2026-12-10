@@ -3,6 +3,12 @@
 // wins. Labels that change with the state (Undo <change>) are matched by their first word in MENU_TIP_START.
 // A new menu entry gets its line here (checked in the page: every label of MENUS and its submenus has one).
 const MENU_TIPS = {
+  // Prefabs › Buildings (right-click a building)
+  'Place the building alone': 'Place just the building, without its door or add-ons.',
+  'With its inside': 'Place the building and make its inside, doors linked.',
+  'Snow version': 'Place the snow-covered version of this building.',
+  'Without snow': 'Place the version of this building without snow.',
+  'Save to my prefabs': 'Copy it into Mine to build on.',
   // File
   'New plugin…': 'Start a new .esp or .esl plugin.',
   'Data…': 'Choose the masters and the active file.',

@@ -8,8 +8,9 @@ house's outside too, standing round the door its front door leads to. This takes
 stands against and everything built onto it), turns them to face where asked, levels the ground under them, stands them
 there with the door's foot where the game had it over the ground, and links the door to the interior's. One Undo.
 
-GET /api/exterior?interior=&from=&entrance=  what would be built (building, pieces, size), nothing changed
-POST /api/exterior {interior, door?, place | world, x, y, facing, flatten?, clear?, from?, entrance?}
+GET /api/exterior?interior=&from=&entrance=&building=  what would be built (building, pieces, size), nothing changed
+POST /api/exterior {interior, door?, place | world, x, y, facing, flatten?, clear?, from?, entrance?, building?}
+(building: one of the game's buildings by its record key, as the Prefabs window's Buildings tab lists them)
 
 A dungeon New dungeon made with a dungeon style of one's own gets that style's own entrance when its style file names
 some ("outside": dunstyle.py), `entrance` picking one by name (default the first); `from` still copies a game
@@ -191,15 +192,11 @@ def _dist_to_box(box, p, s, rz, x, y):
     return math.hypot(lx - qx, ly - qy)
 
 
-def outside_of(src):
-    """The game's outside of an interior: {door: (base, p, rot, s), pieces [(base, dx, dy, dz, rot, s)] in the outside
-    door's frame, building edid, sill (the door's height over the ground there), footprint centre and radius}."""
+def _cands(world, dp, skip=None):
+    """Pieces of buildings standing in the 3 x 3 cells round the point dp of a world: [(ref, box, model)], what's
+    shown when you arrive only (skip: a ref left out, the door)."""
     gd = S.GD
-    _inside, out_door, ocell = _door_out(src)
-    dbase, dp, drot, ds = _ref_at(ocell, out_door)
-    world = _world_of_cell(ocell)
-    if world is None:
-        raise ValueError('The outside door of %s isn\'t in a worldspace.' % (gd.edid(src) or gd.key(src)))
+    out_door = skip
     grid = gd.grid(world)
     size = gd.CELL_SIZE
     gx, gy = int(math.floor(dp[0] / size)), int(math.floor(dp[1] / size))
@@ -231,6 +228,19 @@ def outside_of(src):
                 if not box:
                     continue
                 cands.append((r, box, m))
+    return cands
+
+
+def outside_of(src):
+    """The game's outside of an interior: {door: (base, p, rot, s), pieces [(base, dx, dy, dz, rot, s)] in the outside
+    door's frame, building edid, sill (the door's height over the ground there), footprint centre and radius}."""
+    gd = S.GD
+    _inside, out_door, ocell = _door_out(src)
+    dbase, dp, drot, ds = _ref_at(ocell, out_door)
+    world = _world_of_cell(ocell)
+    if world is None:
+        raise ValueError('The outside door of %s isn\'t in a worldspace.' % (gd.edid(src) or gd.key(src)))
+    cands = _cands(world, dp, out_door)
     best = None
     for r, box, m in cands:
         if gd.forms[r['base']][1].tag not in ('STAT', 'SCOL'):
@@ -253,6 +263,14 @@ def outside_of(src):
         raise ValueError('No building stands round the outside door of %s (it may be in a cliff or a town wall): give '
                          'like = another interior.' % (gd.edid(src) or gd.key(src)))
     mr, mbox, ms, _rank = best
+    chosen = _attached(cands, mr, mbox, ms, dp)
+    return _shape(chosen, (dbase, dp, drot, ds), world, mr, src)
+
+
+def _attached(cands, mr, mbox, ms, dp):
+    """The building mr and what the game built onto it, of cands: pieces mostly over its outline (and a step round it:
+    porches, stairs, chimneys), a kit's joined pieces for one built of a kit (dp: its door, where the flood starts)."""
+    gd = S.GD
     marea = (mbox[3] - mbox[0]) * ms * (mbox[4] - mbox[1]) * ms
     mx1, my1, mz1, mx2, my2, mz2 = (v * ms for v in mbox)
     chosen = []
@@ -300,6 +318,14 @@ def outside_of(src):
                 else:
                     rest.append(c)
             pool = rest
+    return chosen
+
+
+def _shape(chosen, door, world, mr, src=None):
+    """The outside as place() builds it: chosen pieces in the door's frame (door: (base, p, rot, s)), the door's
+    height over the ground, the middle and reach of it all. src: the game interior it's the outside of, if any."""
+    gd = S.GD
+    dbase, dp, drot, ds = door
     pieces = []
     pts = []
     for r, box, m in chosen:
@@ -318,7 +344,8 @@ def outside_of(src):
         sill = -(dbox[2] * ds) if dbox else 0.0
     else:
         sill = dp[2] - g
-    return {'source': gd.key(src), 'source_edid': gd.edid(src), 'building': gd.edid(mr['base']),
+    return {'source': gd.key(src) if src is not None else gd.key(mr['base']),
+            'source_edid': gd.edid(src) if src is not None else gd.edid(mr['base']), 'building': gd.edid(mr['base']),
             'world': gd.edid(world), 'door': (gd.key(dbase), dp, drot, ds), 'pieces': pieces,
             'sill': round(sill, 1), 'centre': (cx, cy), 'radius': round(radius), 'front': S.door_front(gd.key(dbase))}
 
@@ -327,8 +354,12 @@ def info(q):
     """GET /api/exterior?interior=&from=&entrance=: what place_exterior would build, nothing changed."""
     q = q or {}
     with S._lock:
-        o = None if q.get('from') else own_outside(q.get('interior'), q.get('entrance'))
-        o = o or outside_of(source_of(q.get('interior'), q.get('from')))
+        if q.get('building'):
+            import buildingserve
+            o = buildingserve.outside(q['building'])
+        else:
+            o = None if q.get('from') else own_outside(q.get('interior'), q.get('entrance'))
+            o = o or outside_of(source_of(q.get('interior'), q.get('from')))
     return {'from': o['source_edid'], 'building': o['building'], 'game_world': o['world'], 'pieces': len(o['pieces']) + 1,
             'across': 2 * o['radius'], 'door_over_ground': o['sill'],
             'pieces_list': sorted({p[0] for p in o['pieces']})[:30]}
@@ -425,8 +456,12 @@ def place(body):
     x, y = float(body['x']), float(body['y'])
     facing = math.radians(float(body.get('facing', 180)))
     with S._lock:
-        o = None if body.get('from') else own_outside(interior, body.get('entrance'))
-        o = o or outside_of(source_of(interior, body.get('from')))
+        if body.get('building'):                           # (one of the game's buildings, chosen: buildingserve)
+            import buildingserve
+            o = buildingserve.outside(body['building'])
+        else:
+            o = None if body.get('from') else own_outside(interior, body.get('entrance'))
+            o = o or outside_of(source_of(interior, body.get('from')))
         idoor = _interior_door(interior, body.get('door'))
         world, cell_at = _place_world(body)
         dbase, _dp, drot, ds = o['door']

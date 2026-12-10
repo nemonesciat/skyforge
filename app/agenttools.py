@@ -1591,8 +1591,32 @@ def x_door_outside(agent, door, place, x, y, rz=None, base=None):
     return out
 
 
+def x_list_buildings(agent, style=None, size=None, door=True, query=None, limit=40):
+    """The game's buildings outside by style (the Prefabs window's Buildings tab), so a house's outside isn't always the
+    same one: two runs named 'Practice Cottage' both got Olava the Feeble's house (10 Dec 2026)."""
+    import buildingserve
+    got = buildingserve.listing({'wait': 1})
+    if got.get('state') != 'ready':
+        raise ValueError(got.get('error') or "The game's buildings are still being listed: ask again in a few seconds.")
+    want = str(style or '').strip().lower()
+    st = [x for x in got['styles'] if not want or want in (x['id'], x['label'].lower())
+          or want in x['label'].lower()]
+    if want and not st:
+        raise ValueError('No style called %s. The styles: %s.' % (style, ', '.join(x['label'] for x in got['styles'])))
+    ids = {x['id'] for x in st}
+    q = str(query or '').lower()
+    rows = [b for b in got['buildings'] if b['style'] in ids and (not door or b['door']) and (not size or b['cls'] == size)
+            and (not q or q in b['edid'].lower() or q in (b['name'] or '').lower())]
+    return {'styles': [{'style': x['label'], 'buildings': x['n'], 'with_a_door': x['doors']} for x in got['styles']],
+            'found': len(rows),
+            'buildings': [{'key': b['key'], 'edid': b['edid'], 'style': b['label'], 'size': b['size'], 'class': b['cls'],
+                           'door': b['door'], 'placed_in_game': b['placed'],
+                           'inside': [i['edid'] for i in b['inside']]} for b in rows[:max(1, min(int(limit or 40), 200))]],
+            'hint': 'build_outside with building = a key gives that building to your interior.'}
+
+
 def x_build_outside(agent, interior, place, x, y, facing=180, door=None, like=None, flatten=True, clear=True,
-                    entrance=None, allow_road=False):
+                    entrance=None, allow_road=False, building=None):
     """The outside of a new interior: the game's own building round the door of the house (or tomb, fort, cave) the
     interior was built from, put at (x, y) with its door facing `facing`, the ground levelled under it and its door
     leading in. Five local-model runs put such doors alone in fields or inside other houses (5 Dec 2026)."""
@@ -1600,7 +1624,7 @@ def x_build_outside(agent, interior, place, x, y, facing=180, door=None, like=No
     srv = agent.srv
     got = exteriorserve.place({'interior': interior, 'place': place, 'x': x, 'y': y, 'facing': facing,
                                'door': door, 'from': like, 'flatten': flatten, 'clear': clear, 'entrance': entrance,
-                               'allow_road': bool(allow_road)})
+                               'allow_road': bool(allow_road), 'building': building})
     got.pop('edits', None)
     agent.shown = [got['door']] + list(got.get('pieces') or [])
     agent.cell = place
@@ -2237,8 +2261,17 @@ TOOLS = [
      'file names its own entrances gets one of those instead (entrance: its name, default the first). One Undo. '
      'GET /api/exterior?interior= says first what would be built and how wide it is.',
      {'interior': S, 'place': S, 'x': N, 'y': N, 'facing': N, 'door': S, 'like': S, 'flatten': B, 'clear': B, 'entrance': S,
-      'allow_road': dict(B, description='Build even where levelling would move a road (refused otherwise).')},
+      'allow_road': dict(B, description='Build even where levelling would move a road (refused otherwise).'),
+      'building': dict(S, description='One of the game\'s buildings to use instead (its key from list_buildings): a '
+                       'different house each time.')},
      ['interior', 'place', 'x', 'y']),
+    ('list_buildings', 'List the game\'s buildings', READ,
+     'The game\'s buildings outside, by style (Whiterun, Riften, Solitude, Windhelm, Markarth, Farmhouse, Winterhold, Orc '
+     'longhouse, Raven Rock, Skaal village, Telvanni, Dawnguard castle...): key, size in game units (width, depth, '
+     'height), class (small / medium / large), whether it has a door, how often the game places it, and the interiors '
+     'its door leads to. style: one style; size: small, medium or large; door: only those with a door (default); '
+     'query: words of the editor ID. Pick one and give its key to build_outside (building) for variety.',
+     {'style': S, 'size': S, 'door': B, 'query': S, 'limit': N}, []),
     ('copy_layout', 'Copy a game place\'s layout', WRITE,
      'A whole game place laid out again in your world, the way Bethesda placed it: a town, a temple, a fort (from_place: '
      'a location\'s editor ID such as MorthalLocation, RagnvaldLocation; or from_x, from_y, r in from_world, default '
@@ -2398,6 +2431,6 @@ TOOLS = [
 NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'vary_model', 'make_model', 'import_texture', 'game_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_dungeon_style', 'find_holes', 'check_plugin', 'ask_user_to_save',
-          'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'copy_layout', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',
+          'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'list_buildings', 'copy_layout', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',
           'place_map_marker', 'lay_road', 'dress_world', 'navmesh_world', 'shape_path', 'ramp_ground'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

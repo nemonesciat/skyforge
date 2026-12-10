@@ -110,10 +110,13 @@ async function playOptions(then){
 (() => {
   const grp = document.createElement('div');
   grp.className = 'tgrp keep tgrp-play';
-  grp.innerHTML = `<button class="tb tplay" id="t-play" title="Play here: start Skyrim where the view looks">${icon('play')}<span>Play</span></button>` +
+  // (two buttons, the owner, 10 Dec 2026: Play here starts in the place on screen; Play starts at the game's main menu)
+  grp.innerHTML = `<button class="tb tplay" id="t-play" title="Play here: start Skyrim where the view looks">${icon('play')}<span>Play here</span></button>` +
+    `<button class="tb tplay tplay2" id="t-playgame" title="Play: start Skyrim at its main menu, to load a save or begin a new game, with your plugin as it is now (Shift+F5)"><span>Play</span></button>` +
     `<button class="tb" id="t-playopt" title="Play here options: start with (an MO2 profile, SKSE…), character, invulnerable, unseen…">${icon('down')}</button>`;
   $('toolbar').appendChild(grp);
   $('t-play').onclick = () => playHere();
+  $('t-playgame').onclick = () => openInGame();
   // (the tooltip says how it will start: through SKSE or not and why, and that MO2's mods need MO2 to start it)
   const PLAY_TIP = 'Play here: start Skyrim where the view looks';
   const howTip = () => get('/api/playhow').then(r => { $('t-play').title = PLAY_TIP + (r && r.say ? '. ' + r.say : ''); }).catch(() => {});

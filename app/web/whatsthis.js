@@ -37,6 +37,7 @@ const WT_CARDS = [
   ['#t-full', {t: 'Full view', c: 'Button', k: 'F11', b: 'The Render Window alone, the docks folded away. Again to bring them back.'}],
   ['#t-ground', {t: 'Ground', c: 'Button', b: 'Shapes, paints and dresses the land outside: raise, lower, smooth, flatten, ramp, erosion, terrace, paint, tint, scatter. Inside, where Skyrim has no ground (floors are meshes), Scatter alone, on the floor pieces, with What lies here. Each stroke is one Undo.'}],
   ['#t-play', {t: 'Play here', c: 'Button', k: 'F5', b: 'Starts Skyrim where the view looks, with your plugin as it is now (unsaved changes too, from a test copy).\nYour plugin in Data is not changed. Skyforge asks before it starts the game.'}],
+  ['#t-playgame', {t: 'Play', c: 'Button', k: 'Shift+F5', b: 'Starts Skyrim at its main menu, to load a save or begin a new game, with your plugin as it is now (unsaved changes too, from a test copy).\nYour plugin in Data is not changed.'}],
   ['#t-playopt', {t: 'Play options', c: 'Button', b: 'What Play starts with (Skyrim, SKSE, an MO2 profile), which character, and switches such as invulnerable and unseen.'}],
   ['#active', {t: 'Active file', c: 'Button', b: 'The plugin Save writes into. Every change goes into it, as in the Creation Kit.\nFile › Data picks the masters and the active file.'}],
   ['#unsaved', {t: 'Unsaved', c: 'Note', k: 'Ctrl+S', b: 'There are changes not yet saved into the plugin. A recovery copy is kept after every change, so a crash loses nothing.'}],

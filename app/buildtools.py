@@ -40,6 +40,128 @@ def _where(place, world, x, y):
     return w, cell_at, g
 
 
+def _low_ground(w, items, g0):
+    """The lowest ground under a building's outline (its pieces' plan boxes, already turned into the world): a building
+    set at the ground under its middle floats on a slope's low side (a shack measured 110 over the ground there, 10 Dec
+    2026); the game's own houses stand with their high side sunk instead. Pieces with 'gz' (extras) don't count."""
+    import builder
+    import struct
+    import exteriorserve as XS
+    gd = XS.S.GD
+    pts = []
+    for it in items:
+        if it.get('gz') is not None:
+            continue
+        try:
+            ob = gd.fields(gd.from_key(it['base'])).get('OBND')
+            b = struct.unpack('<6h', ob) if ob and len(ob) == 12 else None
+        except (KeyError, ValueError, struct.error):
+            b = None
+        if b:
+            pts += builder._corners(b, it['p'])
+    if not pts:
+        return g0
+    x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
+    y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
+    low = g0
+    n = 6
+    for i in range(n + 1):
+        for j in range(n + 1):
+            gg = XS._ground(w, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * j / n)
+            if gg is not None:
+                low = min(low, gg)
+    return low
+
+
+def _level(agent, w, x, y, items, g, allow_road):
+    """The ground levelled under the building to the height at its middle, the rim blended back (flatten_ground, as
+    build_outside does; Hearthfire's own sites are levelled so): a house set at the ground under its middle floated on
+    a slope's low side, at the lowest it sank on the high side (the owner, 10 Dec 2026: "a little sunken"). A road in
+    that ground is refused before anything changes. Returns notes."""
+    import builder
+    import struct
+    import agenttools
+    import exteriorserve as XS
+    gd = XS.S.GD
+    r = 0.0
+    for it in items:
+        if it.get('gz') is not None:
+            continue
+        try:
+            ob = gd.fields(gd.from_key(it['base'])).get('OBND')
+            b = struct.unpack('<6h', ob) if ob and len(ob) == 12 else None
+        except (KeyError, ValueError, struct.error):
+            b = None
+        for px, py in (builder._corners(b, it['p']) if b else ()):
+            r = max(r, math.hypot(px - x, py - y))
+    r = min(4096.0, max(256.0, r + 96.0))
+    if not allow_road:
+        roads = XS._roads_near(w, x, y, min(4096.0, r * 1.35))
+        if roads:
+            raise ValueError('A road runs through the ground this building would level (%s, %d away): choose a spot '
+                             'further from roads, or pass allow_road: true (or level: false) to build anyway.'
+                             % (roads[0][1], roads[0][0]))
+    # (flat all the way out to the outline, the rim's blending beyond it)
+    fl = agenttools.x_flatten_ground(agent, x, y, min(4096.0, r / 0.7), level=g, edge=0.3, world=w)
+    return [fl['warning']] if fl.get('warning') else []
+
+
+def _clear(agent, cell_at, items, label):
+    """Trees, bushes, rocks and the like standing inside the building's footprint (its pieces' plan boxes, 64 round)
+    taken away, as build_outside does: a fallen tree lay across a levelled shack's front (10 Dec 2026). Things beside
+    it stay. Returns the editor IDs taken away."""
+    import builder
+    import struct
+    import exteriorserve as XS
+    S = XS.S
+    gd = S.GD
+    boxes = []
+    for it in items:
+        try:
+            ob = gd.fields(gd.from_key(it['base'])).get('OBND')
+            b = struct.unpack('<6h', ob) if ob and len(ob) == 12 else None
+        except (KeyError, ValueError, struct.error):
+            b = None
+        if b and max(b[3] - b[0], b[4] - b[1]) > 40:        # (small things (a door's latch) don't clear ground)
+            boxes.append((b, it['p']))
+    if not boxes:
+        return []
+    xs = [it['p'][0] for it in items]
+    ys = [it['p'][1] for it in items]
+    size = gd.CELL_SIZE
+    cells = set()
+    for ax in range(int(math.floor((min(xs) - 1500) / size)), int(math.floor((max(xs) + 1500) / size)) + 1):
+        for ay in range(int(math.floor((min(ys) - 1500) / size)), int(math.floor((max(ys) + 1500) / size)) + 1):
+            try:
+                cells.add(cell_at(ax * size + 1, ay * size + 1))
+            except ValueError:
+                pass
+    changes, gone = {}, []
+    with S._lock:
+        for ck in cells:
+            for t in S.cell(ck)['things']:
+                tp = t.get('p') or [0, 0, 0]
+                low = str(t.get('base') or '').lower()
+                if t.get('state') == 'removed' or not (t.get('type') in ('TREE', 'FLOR', 'GRAS') or (
+                        t.get('type') == 'STAT' and any(w in low for w in XS.CLEAR_WORDS))):
+                    continue
+                # (in plan only: inside the walls only the roof's box is overhead, its foot 200 above the ground)
+                if not any(builder._covers(b, p, tp[0], tp[1], p[2] + (b[2] + b[5]) / 2.0, 64.0) for b, p in boxes):
+                    continue
+                k = t['key']
+                changes[k] = None if k.startswith('+') else dict(S.ED.get(k) or S._game_state(k), removed=True)
+                gone.append(t.get('base'))
+        if changes:
+            S.ED.apply('Clear the ground for %s' % label, changes)
+    return gone
+
+
+def _sink(items, by):
+    for it in items:
+        if it.get('gz') is None:
+            it['p'][2] = round(it['p'][2] - by, 2)
+
+
 def _put(agent, cell, label, items):
     srv = agent.srv
     got = srv.place({'cell': cell, 'label': label, 'items': [{'base': i['base'], 'p': i['p'], 's': i.get('s', 1.0)}
@@ -58,7 +180,7 @@ def _style(kind):
 
 
 def x_new_building(agent, place, x, y, facing=180, rows=3, cols=4, wing=None, walls=None, door='front', snow=False,
-                   seed=0, world=None):
+                   seed=0, world=None, level=True, allow_road=False, clear=True):
     import buildingserve
     import builder
     sid, st = _style('kit')
@@ -81,21 +203,34 @@ def x_new_building(agent, place, x, y, facing=180, rows=3, cols=4, wing=None, wa
     got = buildingserve.new_building(q)
     w, cell_at, g = _where(place, world, float(x), float(y))
     items = _turn(got['items'], float(x), float(y), g, facing)
-    keys = _put(agent, cell_at(float(x), float(y)), 'New shack %s x %s' % (rows, cols), items)
+    ED = agent.srv.ED
+    n0 = len(ED.undo)
+    notes = []
+    if level:
+        notes = _level(agent, w, float(x), float(y), items, g, allow_road)
+    else:
+        _sink(items, g - _low_ground(w, items, g))
+    title = 'New shack %s x %s' % (rows, cols)
+    cleared = _clear(agent, cell_at, items, title) if clear else []
+    keys = _put(agent, cell_at(float(x), float(y)), title, items)
+    if len(ED.undo) - n0 > 1:
+        ED.merge_last(len(ED.undo) - n0, title)
     agent.shown = list(keys)
     agent.cell = place
     doors = [keys[n] for n, it in enumerate(got['items']) if it.get('door')]
     if agent.srv is not None and hasattr(agent.srv, 'keep_recovery'):
         agent.srv.keep_recovery()
-    return {'pieces': len(keys), 'size': got['size'], 'doorways': doors, 'wing': got.get('wing'),
+    return {'pieces': len(keys), 'size': got['size'], 'doorways': doors, 'wing': got.get('wing'), 'notes': notes,
+            'cleared': len(cleared),
             'walls': {p['id']: p['kind'] for p in got['panels']},
             'hint': 'walls ids are "column,row,side" (side s front, n back, w left, e right; the wing\'s rows come after '
                     'the main ones): give walls {id: plain | window | door} to change them. A shack\'s door is an open '
-                    'doorway. On a slope, flatten_ground first.'}
+                    'doorway. The ground under it was levelled (level: false keeps the ground and sets it lower).'}
 
 
 def x_build_homestead(agent, place, x, y, facing=180, hall=True, west=None, north=None, east=None, inside=True,
-                      furnished=True, cellar=True, extras=None, name=None, world=None):
+                      furnished=True, cellar=True, extras=None, name=None, world=None, level=True, allow_road=False,
+                      clear=True):
     import buildingserve
     import homestead
     sid, st = _style('sections')
@@ -114,6 +249,13 @@ def x_build_homestead(agent, place, x, y, facing=180, hall=True, west=None, nort
     got = buildingserve.new_building(q)
     w, cell_at, g = _where(place, world, float(x), float(y))
     items = _turn(got['items'], float(x), float(y), g, facing)
+    ED = agent.srv.ED
+    n0 = len(ED.undo)
+    notes = []
+    if level:
+        notes = _level(agent, w, float(x), float(y), items, g, allow_road)
+    else:
+        _sink(items, g - _low_ground(w, items, g))
     import exteriorserve as XS
     for it in items:
         if it.get('gz') is not None:            # (an extra's piece: as high over the ground where it lands as in the game)
@@ -121,8 +263,12 @@ def x_build_homestead(agent, place, x, y, facing=180, hall=True, west=None, nort
             if gg is not None:
                 it['p'][2] = round(gg + it['gz'], 2)
     label = name or 'Homestead'
+    cleared = _clear(agent, cell_at, items, label) if clear else []
     keys = _put(agent, cell_at(float(x), float(y)), 'Place %s' % label, items)
-    out = {'pieces': len(keys), 'size': got['size'], 'rooms': got['rooms'], 'extras': [e for e in extras or ()]}
+    if len(ED.undo) - n0 > 1:
+        ED.merge_last(len(ED.undo) - n0, 'Place %s' % label)
+    out = {'pieces': len(keys), 'size': got['size'], 'rooms': got['rooms'], 'extras': [e for e in extras or ()],
+           'notes': notes, 'cleared': len(cleared)}
     if inside:
         doors = {it['ref']: keys[n] for n, it in enumerate(got['items']) if it.get('door') and it.get('ref')}
         made = buildingserve.inside({'homestead': {'hall': bool(hall or wings), 'furnished': bool(furnished),
@@ -142,7 +288,9 @@ TOOLS = [
     ('new_building', 'Build a new shack', {'readOnlyHint': False, 'openWorldHint': False},
      'A new shack in the style learnt from the game\'s shacks (Skyforge\'s Prefabs › Buildings › New), checked closed '
      '(walls all round, roof over every frame) before it\'s placed, standing on the ground at x, y in an outdoor place '
-     '(place: an outdoor cell\'s key from find_places), its front facing `facing` (0 north, 90 east, 180 south). rows: '
+     '(place: an outdoor cell\'s key from find_places), its front facing `facing` (0 north, 90 east, 180 south), the '
+     'ground levelled under it first (refused where that would move a road) and trees and rocks inside its footprint '
+     'taken away. rows: '
      'frames across (1, or 3 to 6), cols: frames along (1-2 for one row; 2-10 otherwise). wing (an L): {rows: 1 or 3, '
      'cols, at: "start" | "end"}, off the back. walls: {"column,row,side": "plain" | "window" | "door"} (the answer '
      'lists every wall\'s id and kind). door: front | back | left | right (an open doorway); snow; seed: another of the '
@@ -150,17 +298,22 @@ TOOLS = [
      {'place': S_, 'x': N_, 'y': N_, 'facing': N_, 'rows': N_, 'cols': N_,
       'wing': {'type': 'object', 'description': '{rows: 1 or 3, cols, at: "start" | "end"}'},
       'walls': {'type': 'object', 'description': '{wall id: plain | window | door}'},
-      'door': S_, 'snow': B_, 'seed': N_, 'world': S_},
+      'door': S_, 'snow': B_, 'seed': N_, 'world': S_,
+      'level': dict(B_, description='Level the ground under it first (default yes).'), 'allow_road': B_,
+      'clear': dict(B_, description='Take away trees, bushes and rocks inside its footprint (default yes).')},
      ['place', 'x', 'y']),
     ('build_homestead', 'Build a Hearthfire homestead', {'readOnlyHint': False, 'openWorldHint': False},
      'Hearthfire\'s homestead as the game builds it (its own building rules): the small house, with hall: the '
      'two-storey main hall, and west / north / east: porch | longhouse | tower. Stands on the ground at x, y in an '
-     'outdoor place, its front facing `facing` (0 north, 90 east, 180 south). inside (default yes): its interior, the '
+     'outdoor place, its front facing `facing` (0 north, 90 east, 180 south), the ground levelled under it and trees and '
+     'rocks inside its footprint taken away first. inside (default yes): its interior, the '
      'doors leading in; furnished: every room\'s furniture; cellar (with the hall): the cellar under it. extras: names '
      'from Stables, Garden, Animal pen, Smelter, Workbench, Grindstone, Grain mill, each laid on the ground. One Undo. '
      'Needs Hearthfire in the load order.',
      {'place': S_, 'x': N_, 'y': N_, 'facing': N_, 'hall': B_, 'west': S_, 'north': S_, 'east': S_, 'inside': B_,
-      'furnished': B_, 'cellar': B_, 'extras': {'type': 'array', 'items': S_}, 'name': S_, 'world': S_},
+      'furnished': B_, 'cellar': B_, 'extras': {'type': 'array', 'items': S_}, 'name': S_, 'world': S_,
+      'level': dict(B_, description='Level the ground under it first (default yes).'), 'allow_road': B_,
+      'clear': dict(B_, description='Take away trees, bushes and rocks inside its footprint (default yes).')},
      ['place', 'x', 'y']),
 ]
 NOLOCK = {'new_building', 'build_homestead'}      # (they wait on the styles being learnt, and take the lock themselves)

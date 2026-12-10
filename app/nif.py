@@ -599,6 +599,11 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None):
             for c in b['children']:
                 visit(c, nR, nt, ns)
             return
+        if b.get('type') in ('BSTriShape', 'BSDynamicTriShape') and b.get('shader', -1) < 0 and not b.get('props'):
+            # (an SE shape with no material isn't drawn by the game: collision helpers (NonCollidable, c_...), editor
+            # and furniture markers, bones. Hearthfire's garden planter drew six sand-coloured slabs from them;
+            # measured 10 Dec 2026: 19 of 644 clutter/furniture/house models have such shapes, all helpers by name)
+            return
         sh = nif.block(b.get('shader', -1))
         if sh and sh['type'] == 'BSLightingShaderProperty' and sh['shader_flags'] & SLSF1_REFRACTION:
             return                              # (a heat-haze card: the editor shows nothing there, as the game nearly does)

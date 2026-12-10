@@ -343,8 +343,21 @@ def test_agent_builds_new_buildings():
     mid = (max(xs) + min(xs)) / 2
     assert got['doorways'] and all(ED.new[k]['p'][0] > mid + 100 for k in got['doorways']), \
         ('facing east: the doorway on the east side', mid, [ED.new[k]['p'] for k in got['doorways']])
-    gz = XS._ground(g.key(tam), 9250, -48700)
-    assert min(st['p'][2] for st in placed) > gz - 200, (gz, min(st['p'][2] for st in placed))
+    # (the ground levelled under it to the height at its middle: under every piece standing on the ground, the
+    # ground is that height, so nothing floats or sinks)
+    base = min(st['p'][2] for st in placed)
+    mid = XS._ground(g.key(tam), 9250, -48700)
+    low = [st for st in placed if st['p'][2] - base < 20]
+    assert len(low) >= 8
+    off = [round(XS._ground(g.key(tam), st['p'][0], st['p'][1]) - mid) for st in low]
+    assert max(abs(v) for v in off) < 12, ('ground not level under the shack', off)
+    # (trees and rocks inside its footprint taken away with it, in the same Undo: none left standing near its middle)
+    assert got['cleared'] >= 1, got
+    left = [t for t in server.cell(cell)['things'] if t.get('state') != 'removed' and
+            (t.get('type') in ('TREE', 'FLOR') or (t.get('type') == 'STAT' and any(w in str(t.get('base')).lower()
+                                                                                for w in XS.CLEAR_WORDS)))
+            and abs(t['p'][0] - 9250) < 250 and abs(t['p'][1] - (-48700)) < 250]
+    assert not left, [(t['base'], t['key'], [round(v) for v in t['p'][:3]], t.get('state'), got['cleared']) for t in left]
     err, text = call('new_building', place=cell, x=9250, y=-48700, rows=2, cols=5)
     assert err and 'rows 3-6' in text, text
     server.undo_redo('undo')

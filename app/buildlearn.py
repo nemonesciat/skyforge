@@ -32,7 +32,7 @@ import re
 import struct
 import time
 
-VERSION = 1
+VERSION = 2
 STEP = 128.0                # (the lattice every piece's origin stands on, in the building's frame)
 TOL = 12.0                  # (off the lattice by more than this: decor)
 NEAR = 330.0                # (pieces whose origins are this near are one building's)
@@ -244,6 +244,7 @@ def _style(gd, kid, kit, ps, d):
             boxes[c] = p['box']
     group = _panels(boxes, {class_of(p['edid'], fw) for p in ps}, fw)
     blds = []
+    joins = []
     other = collections.Counter()
     for c in _clusters(ps):
         b = _building(c, kit)
@@ -252,6 +253,10 @@ def _style(gd, kid, kit, ps, d):
             continue
         if not b['rect']:
             other['corner' if b['corner'] else 'not a grid'] += 1
+            j = _join(b, fw, group) if b['corner'] else None
+            if j:
+                j['example']['cell'] = gd.key(j['example']['cell'])
+                joins.append(j)
             continue
         blds.append((c, b))
     import builder
@@ -327,6 +332,17 @@ def _style(gd, kid, kit, ps, d):
                 continue
             if e in snowkey:
                 twins[k] = snowkey[e]
+    # (L-shaped: each game building's corner, its keys the plain pieces (a snow one's twin), the same corner once)
+    plain_of = {v: k for k, v in twins.items()}
+    seen_j, jl = set(), []
+    for j in joins:
+        j['pieces'] = [[plain_of.get(k, k)] + rest for k, *rest in j['pieces']]
+        sig = (j['rows'], tuple(sorted((c, dx, dy, dz, t) for _k, c, dx, dy, dz, t in j['pieces'])))
+        if sig in seen_j:
+            continue
+        seen_j.add(sig)
+        jl.append(j)
+    joins = jl
     # (held out: a building's role contents some other building also used)
     shared = total = 0
     for content in contents_of:
@@ -346,10 +362,78 @@ def _style(gd, kid, kit, ps, d):
                                 key=lambda k: -max(vs.get(k, 0) for vs in variants.values())),
             'boxes': {k: list(d(gd.from_key(k))[3]) for vs in variants.values() for k in vs
                       if d(gd.from_key(k))[3]} | {k: list(d(gd.from_key(k))[3]) for k in twins.values()
-                                                  if d(gd.from_key(k))[3]},
+                                                  if d(gd.from_key(k))[3]}
+            | {pc[0]: list(d(gd.from_key(pc[0]))[3]) for j in joins for pc in j['pieces'] if d(gd.from_key(pc[0]))[3]},
             'decor': dict(decor.most_common()), 'sizes': dict(sizes.most_common()), 'examples': examples,
+            'joins': joins,
             'check': {'buildings': len(blds), 'closed': closed_n, 'laid_back': laid, 'roles': total, 'roles_shared': shared,
                       'not_used': dict(other)}}
+
+
+JOIN_REACH = 120.0          # (a corner's strip reaches this far to each side of the wing's rows)
+
+
+def _join(b, fw, group):
+    """An L-shaped building's corner, if it is two plain wings: a MAIN one (frames square to the building) and a WING
+    of frames turned 90 degrees whose first column stands one step out from the main one's side row. Measured 10 Dec
+    2026 over the game's 14 L-shaped shacks: five are so (the rest are ruins, levels or one-offs); the wing's first
+    frame is always 256 beyond the main one's last row, and between them lies a strip of the game's own corner pieces
+    (turn corners and mids, corner roofs, a bridging roof, sometimes a doorway) while the main one's side and the
+    wing's gable end are left out there. {'rows': the wing's rows, 'srows': their offsets, 'gap', 'span', 'at' (where
+    along the main one: start or end), 'pieces': [[key, cls, dx, dy, dz, turn]] from the wing's origin, 'example'}.
+    Turned round first when the wing is on the main one's front (-y), so every corner is kept with its wing behind."""
+    its = [dict(i) for i in b['items'] if not i['decor'] and i.get('box')]
+    isf = lambda i: fw in i['edid'].lower() and 'turn' not in i['edid'].lower()
+    main = [i for i in its if isf(i) and i['turn'] % 180 == 0]
+    side = [i for i in its if isf(i) and i['turn'] % 180 == 90]
+    if not main or not side or len({i['turn'] for i in side}) != 1:
+        return None
+    ys = sorted({round(i['lp'][1] / STEP) * STEP for i in main})
+    sy = sum(i['lp'][1] for i in side) / len(side)
+    t = side[0]['turn']
+    if sy < ys[0]:
+        if t != 270:
+            return None
+        for i in its:
+            i['lp'] = [-i['lp'][0], -i['lp'][1], i['lp'][2]]
+            i['turn'] = (i['turn'] + 180) % 360
+    elif sy > ys[-1]:
+        if t != 90:
+            return None
+    else:
+        return None
+    main = [i for i in its if isf(i) and i['turn'] % 180 == 0]
+    side = [i for i in its if isf(i) and i['turn'] % 180 == 90]
+    snap = lambda v: round(v / STEP) * STEP
+    xs, ys = sorted({snap(i['lp'][0]) for i in main}), sorted({snap(i['lp'][1]) for i in main})
+    if len({(snap(i['lp'][0]), snap(i['lp'][1])) for i in main}) != len(xs) * len(ys):
+        return None
+    sl = [(i['lp'][1], -i['lp'][0]) for i in side]          # (the wing in its own frame: turned back 90 degrees)
+    sxs, srows = sorted({snap(p[0]) for p in sl}), sorted({snap(p[1]) for p in sl})
+    if len({(snap(p[0]), snap(p[1])) for p in sl}) != len(sxs) * len(srows):
+        return None
+    ox, oy = -srows[0], sxs[0]                              # (the wing's first frame place, row a, in the main frame)
+    span = srows[-1] - srows[0]
+    gap = oy - ys[-1]
+    if ox - span < xs[0] - 8 or ox > xs[-1] + 8:
+        return None
+    box = (ox - span - JOIN_REACH, ys[-1] - 8, ox + JOIN_REACH, oy - 60)
+    pieces = []
+    import builder
+    for i in its:
+        cs = builder._corners(i['box'], [i['lp'][0], i['lp'][1], 0, 0, 0, math.radians(-i['turn'])])
+        cx, cy = sum(q[0] for q in cs) / 4, sum(q[1] for q in cs) / 4
+        if box[0] <= cx <= box[2] and box[1] <= cy <= box[3]:
+            cl = class_of(i['edid'], fw)
+            pieces.append([i['key'], group.get(cl, cl), _snap(i['lp'][0] - ox), _snap(i['lp'][1] - oy),
+                           _snap(i['lp'][2]), i['turn']])
+    if not any('turn' in p[1].lower() for p in pieces):
+        return None
+    ref = b['ref']
+    return {'rows': len(srows), 'srows': [r - srows[0] for r in srows], 'gap': int(gap), 'span': int(span),
+            'at': 'end' if abs(ox - xs[-1]) < 8 else 'start' if abs(ox - span - xs[0]) < 8 else 'middle',
+            'pieces': pieces, 'example': {'cell': ref['cell'], 'at': [round(v) for v in ref['pos']],
+                                          'main': [len(ys), len(xs)], 'wing': [len(srows), len(sxs)]}}
 
 
 def _edid(gd, key):

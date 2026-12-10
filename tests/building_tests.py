@@ -160,6 +160,46 @@ def test_new_building_sizes_drawn():
     assert a == b
 
 
+def test_new_building_l_shaped():
+    """An L (building builder part 3): the game's own corners learnt from its L-shaped shacks (a main shack and a
+    wing turned 90 degrees, one step out from its side row, the strip between laid with the game's corner pieces),
+    at least a one-row and a three-row wing; every L the rule allows builds closed round its L outline (both wings'
+    boxes) at either end, the wing behind the main one; one the rule refuses (a corner taking both of a short main
+    one's ends) is refused in a sentence; the route takes wrows/wcols/wat and the style lists its wings."""
+    import builder
+    import buildingserve
+    _server, _g, _out, _call, _sid = _agent_setup_once()
+    listed = buildingserve.style_list({'wait': 1})['styles'][0]
+    st = buildingserve.styles(wait=True)[listed['id']]
+    assert {w['rows'] for w in listed['wings']} >= {1, 3}, listed['wings']
+    assert all(any(builder.can(st, w['rows'], c, listed['can']) for c in (1, 2, 3)) for w in listed['wings']), listed['wings']
+    js = builder.joins(st)
+    assert len({j['example']['cell'] for j in js if j['rows'] == 1}) >= 2, js      # (two corners of the game's to vary)
+    boxes = {k: tuple(v) for k, v in st['boxes'].items()}
+    for rows, cols, wr, wc in ((1, 2, 1, 2), (3, 4, 1, 1), (3, 3, 3, 2), (4, 6, 3, 4)):
+        assert builder.can_l(st, rows, cols, wr, wc), (rows, cols, wr, wc)
+        for at in ('start', 'end'):
+            for seed in range(2):
+                o = builder.build(st, rows, cols, seed, wing={'rows': wr, 'cols': wc, 'at': at})
+                assert len(o['rects']) == 2 and not builder.check(o['pieces'], boxes, rects=o['rects'])
+                m, w = o['rects']
+                assert w[1] > m[1] + 100 and w[3] > m[3] + 100, (m, w)                # (the wing behind)
+                mid = (w[0] + w[2]) / 2
+                assert (mid < (m[0] + m[2]) / 2) == (at == 'start'), (at, m, w)
+                assert sum(1 for p in o['pieces'] if p.get('door')) >= 1
+    assert not builder.can_l(st, 3, 2, 3, 2)
+    try:
+        builder.build(st, 3, 2, 0, wing={'rows': 3, 'cols': 2, 'at': 'start'})
+        assert False, 'a three-row wing on a two-long shack was built'
+    except ValueError as e:
+        assert 'L-shaped' in str(e), e
+    got = buildingserve.new_building({'style': listed['id'], 'rows': '3', 'cols': '4', 'seed': '1',
+                                      'wrows': '3', 'wcols': '3', 'wat': 'end'})
+    assert got['wing'] and got['wing']['rows'] == 3 and got['wing']['cols'] == 3, got['wing']
+    plain = buildingserve.new_building({'style': listed['id'], 'rows': '3', 'cols': '4', 'seed': '1'})
+    assert len(got['items']) > len(plain['items']) and got['size'][1] > plain['size'][1] + 500
+
+
 def _agent_setup_once():
     from agenttools_tests import _agent_setup
     return _agent_setup()

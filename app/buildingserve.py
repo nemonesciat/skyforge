@@ -408,6 +408,23 @@ def _shapes(kid, st):
     return can[kid][1]
 
 
+def _wings(kid, st):
+    """The wings an L can have: {rows, width (main columns it spans)} for each corner of the game's whose wing is a
+    size the style builds at some length (a two-row wing has a corner in the game but no closed two-row shack)."""
+    import builder
+    ok = _shapes(kid, st)
+    out = set()
+    for j in builder.joins(st):
+        if any(builder.can(st, j['rows'], c, ok) for c in (1, 2, 3)):
+            out.add((j['rows'], j['span'] // _col_step(st) + 1))
+    return [{'rows': r, 'width': w} for r, w in sorted(out)]
+
+
+def _col_step(st):
+    cols = st['gaps'].get('cols') or {'256': 1}
+    return int(max(cols, key=lambda k: cols[k]))
+
+
 def style_list(q=None):
     """GET /api/buildstyles: {state, styles: [{id, label, buildings, closed, sizes, most, check}]}."""
     import builder
@@ -420,13 +437,15 @@ def style_list(q=None):
     for kid, st in got.items():
         out.append({'id': kid, 'label': st['label'], 'buildings': st['check']['buildings'],
                     'closed': st['check']['closed'], 'sizes': st['sizes'], 'most': list(builder.limits(st)),
-                    'check': st['check'], 'can': _shapes(kid, st)})
+                    'check': st['check'], 'can': _shapes(kid, st),
+                    'wings': _wings(kid, st)})
     return {'state': 'ready', 'styles': out}
 
 
 def new_building(q):
-    """GET /api/building/new?style=&rows=&cols=&seed=&door=&snow=&open=: a new building of a learnt kit style as
-    prefab items (the building's middle at 0, 0; z 0 its frames' foot), checked before it's given."""
+    """GET /api/building/new?style=&rows=&cols=&seed=&door=&snow=&open=[&wrows=&wcols=&wat=start|end]: a new building
+    of a learnt kit style as prefab items (the building's middle at 0, 0; z 0 its frames' foot), checked before it's
+    given. wrows/wcols: an L, a wing that wide and long off the back (+y), at the start (-x) or end of it."""
     import builder
     import prefabs
     got = styles(wait=True)
@@ -439,8 +458,13 @@ def new_building(q):
     rows, cols = int(q.get('rows', 3)), int(q.get('cols', 3))
     if rows > 12 or cols > 24:
         raise ValueError('That\'s bigger than Skyforge builds (12 rows by 24 columns at most).')
+    wing = None
+    if q.get('wcols'):
+        wing = {'rows': int(q.get('wrows') or 1), 'cols': int(q['wcols']), 'at': 'end' if q.get('wat') == 'end' else 'start'}
+        if wing['cols'] > 12:
+            raise ValueError('That wing is longer than Skyforge builds (12 at most).')
     o = builder.build(st, rows, cols, int(q.get('seed', 0) or 0), door=q.get('door', 'front') or None,
-                      snow=q.get('snow') in ('1', 'true', True), closed=q.get('open') not in ('1', 'true', True))
+                      snow=q.get('snow') in ('1', 'true', True), closed=q.get('open') not in ('1', 'true', True), wing=wing)
     boxes = {k: tuple(v) for k, v in st['boxes'].items()}
     x0, y0, x1, y1 = builder.footprint(o['pieces'], boxes)
     mx, my = (x0 + x1) / 2, (y0 + y1) / 2
@@ -455,7 +479,7 @@ def new_building(q):
         items.append(row)
     most = builder.limits(st)
     return {'style': st['id'], 'label': st['label'], 'rows': rows, 'cols': cols, 'seed': o['seed'], 'items': items,
-            'size': [round(x1 - x0), round(y1 - y0)], 'repairs': o.get('repairs'),
+            'size': [round(x1 - x0), round(y1 - y0)], 'repairs': o.get('repairs'), 'wing': o.get('wing'),
             'bigger_than_the_game': rows > most[0] or cols > most[1]}
 
 

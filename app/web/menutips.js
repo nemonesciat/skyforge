@@ -12,6 +12,7 @@ const MENU_TIPS = {
   // Prefabs › Buildings › New (right-click the grid or the picture)
   'Again': 'Another building of the same size.',
   'Random building': 'A building of a random size.',
+  'Take the wing off': 'Make it a plain rectangle again.',
   // File
   'New plugin…': 'Start a new .esp or .esl plugin.',
   'Data…': 'Choose the masters and the active file.',

@@ -264,10 +264,34 @@ async function pfBldKeep(b){
 // are the next four of the same size. Place puts it in hand (one Undo); Save to my prefabs keeps it in Mine.
 const PFN_ROWS = 6, PFN_COLS = 10;            // (the grid: the sizes checked to build, 3-6 rows by 2-10 columns)
 const PFN = {styles: null, loading: false, style: localStorage.getItem('skyforge-newbuild-style') || '', r0: 0, c0: 0, r1: 2, c1: 3,
-  seed: 0, door: 'front', snow: false, got: null, err: '', seq: 0, pics: {}, drag: false};
+  seed: 0, door: 'front', snow: false, got: null, err: '', seq: 0, pics: {}, drag: false,
+  wing: null, wdrag: null};      // (wing: {at: 'start' | 'end', w: grid columns 1 or 2, h: its length}: an L)
 function pfnSize(){ return {rows: Math.abs(PFN.r1 - PFN.r0) + 1, cols: Math.abs(PFN.c1 - PFN.c0) + 1}; }
 function pfnStyle(){ return (PFN.styles || []).find(s => s.id === PFN.style) || (PFN.styles || [])[0]; }
 function pfnCan(st, rows, cols){ return !!st && (st.can || []).some(([r, c]) => r === Math.min(rows, 3) && c === Math.min(cols, 3)); }
+function pfnBox(){ return {r0: Math.min(PFN.r0, PFN.r1), r1: Math.max(PFN.r0, PFN.r1), c0: Math.min(PFN.c0, PFN.c1), c1: Math.max(PFN.c0, PFN.c1)}; }
+// (the wing's grid cells: above the main shape's top row, at its left or right end)
+function pfnWingCells(){
+  const b = pfnBox(), w = PFN.wing;
+  if (!w) return null;
+  const c0 = w.at === 'end' ? b.c1 - w.w + 1 : b.c0;
+  return {c0, c1: c0 + w.w - 1, r0: b.r1 + 1, r1: b.r1 + w.h};
+}
+// (a wing one column wide is a one-row wing, two columns a three-row one: the corners the game has)
+function pfnWingRows(st, w){ const x = ((st && st.wings) || []).find(x => x.width === w); return x ? x.rows : 0; }
+// why the drawn shape can't be built, or '' (the same rules as builder.can_l)
+function pfnWhy(){
+  const st = pfnStyle(), {rows, cols} = pfnSize(), w = PFN.wing;
+  if (!st) return 'No style';
+  if (!pfnCan(st, rows, cols)) return `The game has no closed ${st.label.toLowerCase()} of ${rows} × ${cols} frames to learn that from.`;
+  if (!w) return '';
+  const wr = pfnWingRows(st, w.w);
+  if (!wr) return `The game has no L-shaped ${st.label.toLowerCase()} with a wing ${w.w} column${w.w === 1 ? '' : 's'} wide.`;
+  if (pfnBox().r1 + w.h > PFN_ROWS - 1) return 'The wing runs off the grid.';
+  if (!pfnCan(st, wr, w.h)) return `The game has no closed ${st.label.toLowerCase()} of ${wr} × ${w.h} frames for the wing.`;
+  if (cols < w.w + 1) return 'Make the main part longer than the wing is wide: the corner needs an end wall beside it.';
+  return '';
+}
 async function pfnLoad(){
   if (PFN.loading) return;
   PFN.loading = true;
@@ -280,20 +304,19 @@ async function pfnLoad(){
   PFN.loading = false;
   if (PF.tab === 'bld' && PF.bld.mode === 'new') pfBldDraw();
 }
-function pfnKey(seed){ const {rows, cols} = pfnSize(); return [PFN.style, rows, cols, seed, PFN.door, PFN.snow ? 1 : 0].join('|'); }
+function pfnWingQ(){ const w = PFN.wing; return w ? `&wrows=${pfnWingRows(pfnStyle(), w.w)}&wcols=${w.h}&wat=${w.at}` : ''; }
+function pfnKey(seed){ const {rows, cols} = pfnSize(); return [PFN.style, rows, cols, seed, PFN.door, PFN.snow ? 1 : 0, pfnWingQ()].join('|'); }
 async function pfnAsk(seed){
   const {rows, cols} = pfnSize();
-  return await get(`/api/building/new?style=${encodeURIComponent(PFN.style)}&rows=${rows}&cols=${cols}&seed=${seed}&door=${PFN.door}&snow=${PFN.snow ? 1 : 0}`);
+  return await get(`/api/building/new?style=${encodeURIComponent(PFN.style)}&rows=${rows}&cols=${cols}&seed=${seed}&door=${PFN.door}&snow=${PFN.snow ? 1 : 0}${pfnWingQ()}`);
 }
 // (made again whenever the size, seed, door or snow changes; an older answer arriving late is dropped)
 async function pfnBuild(){
   const seq = ++PFN.seq, st = pfnStyle(), {rows, cols} = pfnSize();
   PFN.got = null; PFN.err = '';
   if (!st){ pfnShow(); return; }
-  if (!pfnCan(st, rows, cols)){
-    PFN.err = `The game has no closed ${st.label.toLowerCase()} of ${rows} × ${cols} frames to learn that from.`;
-    pfnShow(); return;
-  }
+  const why = pfnWhy();
+  if (why){ PFN.err = why; pfnShow(); return; }
   pfnShow();
   try {
     const r = await pfnAsk(PFN.seed);
@@ -308,13 +331,10 @@ function pfnHtml(){
   if (PFN.styles === null) return `<div class="empty-note">Learning the building styles…</div>`;
   if (!PFN.styles.length) return `<div class="empty-note">${esc(PFN.err || 'No building style could be learnt from this load order.')}</div>`;
   const cells = [];
-  for (let r = PFN_ROWS - 1; r >= 0; r--) for (let c = 0; c < PFN_COLS; c++){
-    const inside = r >= Math.min(PFN.r0, PFN.r1) && r <= Math.max(PFN.r0, PFN.r1) && c >= Math.min(PFN.c0, PFN.c1) && c <= Math.max(PFN.c0, PFN.c1);
-    cells.push(`<i data-r="${r}" data-c="${c}"${inside ? ' class="in"' : ''}></i>`);
-  }
-  const ok = pfnCan(st, rows, cols);
+  for (let r = PFN_ROWS - 1; r >= 0; r--) for (let c = 0; c < PFN_COLS; c++) cells.push(`<i data-r="${r}" data-c="${c}"></i>`);
+  const ok = !pfnWhy();
   return `<div class="pfb-styles">${PFN.styles.map(s => `<button data-nst="${esc(s.id)}" class="${s.id === PFN.style ? 'on' : ''}" title="${esc(s.label)}: learnt from ${s.buildings} of the game's buildings, ${s.closed} of them closed">${esc(s.label)}</button>`).join('')}</div>` +
-    `<div class="pfn-grid${ok ? '' : ' no'}" id="pfn-grid" title="Drag for the size: frames across (up) by along (right). The front is the bottom edge.">${cells.join('')}<b class="pfn-door" id="pfn-door"></b></div>` +
+    `<div class="pfn-grid${ok ? '' : ' no'}" id="pfn-grid" title="Drag for the size: frames across (up) by along (right). The front is the bottom edge. Drag up from just above it for a wing (an L).">${cells.join('')}<b class="pfn-door" id="pfn-door"></b></div>` +
     `<div class="pfn-size" id="pfn-size"></div>` +
     `<div class="pfb-filt"><label title="The side the doorway goes on (the front is the grid's bottom edge)">Door <select id="pfn-dside">${[['front', 'Front'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['', 'None']].map(([v, t]) => `<option value="${v}"${PFN.door === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` +
     `<label title="Snow-covered pieces, as the game's snowy shacks"><input type="checkbox" id="pfn-snow"${PFN.snow ? ' checked' : ''}> Snow</label></div>` +
@@ -350,15 +370,27 @@ function pfnWire(){
   };
   const grid = $('pfn-grid');
   const cellAt = e => { const t = document.elementFromPoint(e.clientX, e.clientY); return t && t.parentElement === grid && t.dataset.r != null ? t : null; };
+  // (a drag that starts in the row just above the shape, over it, draws a wing; any other drag a new shape)
+  const wingTo = (r, c) => {
+    const b = pfnBox(), s = PFN.wdrag;
+    const w = Math.abs(c - s) >= 1 ? 2 : 1;
+    const at = w === 2 ? (Math.min(c, s) - b.c0 <= b.c1 - Math.max(c, s) ? 'start' : 'end') : (s - b.c0 <= b.c1 - s ? 'start' : 'end');
+    PFN.wing = {at, w, h: Math.max(1, Math.min(PFN_ROWS - 1 - b.r1, r - b.r1))};
+  };
   grid.onpointerdown = e => {
     const t = cellAt(e); if (!t || e.button !== 0) return;
     e.preventDefault(); grid.setPointerCapture(e.pointerId); PFN.drag = true;
-    PFN.r0 = PFN.r1 = +t.dataset.r; PFN.c0 = PFN.c1 = +t.dataset.c; pfnGrid();
+    const r = +t.dataset.r, c = +t.dataset.c, b = pfnBox(), st = pfnStyle();
+    if (st && (st.wings || []).length && r === b.r1 + 1 && c >= b.c0 && c <= b.c1){ PFN.wdrag = c; wingTo(r, c); }
+    else { PFN.wdrag = null; PFN.wing = null; PFN.r0 = PFN.r1 = r; PFN.c0 = PFN.c1 = c; }
+    pfnGrid();
   };
   grid.onpointermove = e => {
     if (!PFN.drag) return;
     const t = cellAt(e); if (!t) return;
-    if (PFN.r1 !== +t.dataset.r || PFN.c1 !== +t.dataset.c){ PFN.r1 = +t.dataset.r; PFN.c1 = +t.dataset.c; pfnGrid(); }
+    const r = +t.dataset.r, c = +t.dataset.c;
+    if (PFN.wdrag != null){ wingTo(r, c); pfnGrid(); return; }
+    if (PFN.r1 !== r || PFN.c1 !== c){ PFN.r1 = r; PFN.c1 = c; pfnGrid(); }
   };
   grid.onpointerup = grid.onpointercancel = () => { if (!PFN.drag) return; PFN.drag = false; pfnBuild(); };
   grid.oncontextmenu = e => { e.preventDefault(); cmShow(e, pfnEntries()); };
@@ -375,17 +407,19 @@ function pfnEntries(){
   return [{label: 'Place', icon: 'plus', quick: true, run: pfnPlace},
     {label: 'Again', icon: 'refresh', quick: true, run: () => { PFN.seed++; pfnBuild(); }},
     {label: 'Random building', icon: 'refresh', group: 'Building', gicon: 'cube', run: pfnRandom},
-    {label: 'Save to my prefabs', icon: 'save', group: 'Building', gicon: 'cube', run: () => pfnKeep().catch(fail)}];
+    {label: 'Save to my prefabs', icon: 'save', group: 'Building', gicon: 'cube', run: () => pfnKeep().catch(fail)}]
+    .concat(PFN.wing ? [{label: 'Take the wing off', icon: 'x', group: 'Building', gicon: 'cube', run: () => { PFN.wing = null; pfnBuild(); }}] : []);
 }
 // (the drawn rectangle and the door's side, redrawn while dragging without asking the server)
 function pfnGrid(){
   const grid = $('pfn-grid'); if (!grid) return;
-  const r0 = Math.min(PFN.r0, PFN.r1), r1 = Math.max(PFN.r0, PFN.r1), c0 = Math.min(PFN.c0, PFN.c1), c1 = Math.max(PFN.c0, PFN.c1);
+  const {r0, r1, c0, c1} = pfnBox(), wc = pfnWingCells();
   for (const t of grid.querySelectorAll('i')){
     const r = +t.dataset.r, c = +t.dataset.c;
     t.classList.toggle('in', r >= r0 && r <= r1 && c >= c0 && c <= c1);
+    t.classList.toggle('wg', !!wc && r >= wc.r0 && r <= wc.r1 && c >= wc.c0 && c <= wc.c1);
   }
-  const {rows, cols} = pfnSize(), ok = pfnCan(pfnStyle(), rows, cols);
+  const {rows, cols} = pfnSize(), ok = !pfnWhy();
   grid.classList.toggle('no', !ok);
   // (the door's mark on the drawn shape's side; in CSS terms of the grid's own size, so it's right even while the
   // panel is hidden behind another tab)
@@ -399,7 +433,8 @@ function pfnGrid(){
   d.style.display = at ? '' : 'none';
   if (at){ d.style.left = at[0]; d.style.top = at[1]; d.className = 'pfn-door ' + at[2]; }
   const s = $('pfn-size');
-  if (s) s.textContent = `${rows} × ${cols} frames` + (PFN.got && ok && PFN.got.rows === rows && PFN.got.cols === cols
+  const wtxt = PFN.wing ? ` + wing ${pfnWingRows(pfnStyle(), PFN.wing.w) || '?'} × ${PFN.wing.h}` : '';
+  if (s) s.textContent = `${rows} × ${cols}${wtxt} frames` + (PFN.got && ok && PFN.got.rows === rows && PFN.got.cols === cols
     ? ` · ${PFN.got.size[0].toLocaleString()} × ${PFN.got.size[1].toLocaleString()} · ${PFN.got.items.length} pieces` + (PFN.got.bigger_than_the_game ? ' · bigger than the game\'s' : '') : '');
   if (s) s.title = PFN.got ? `${PFN.got.size[0].toLocaleString()} × ${PFN.got.size[1].toLocaleString()} game units: about ${Math.round(PFN.got.size[0] / 45)} people side by side along it (a person is about 45 across and 128 tall)` : '';
 }
@@ -418,7 +453,7 @@ async function pfnShow(){
   $('pfn-pic').innerHTML = url ? `<img src="${url}" alt="">` : `<div class="pfn-msg">${got.items.length} pieces (no picture: the 3D view isn't available)</div>`;
   $('pfn-pic').title = pfnTitle(got);
 }
-function pfnTitle(g){ return `${g.label} ${g.rows} × ${g.cols}, number ${g.seed + 1}: checked closed (walls all round, roof over every frame)`; }
+function pfnTitle(g){ return `${g.label} ${g.rows} × ${g.cols}${g.wing ? ` with a wing ${g.wing.rows} × ${g.wing.cols} (its corner as the game's at ${g.wing.example.cell})` : ''}, number ${g.seed + 1}: checked closed (walls all round, roof over every frame)`; }
 async function pfnVariants(seq){
   const box = $('pfn-vars'); if (!box) return;
   const seeds = [1, 2, 3, 4].map(n => PFN.seed + n);
@@ -443,16 +478,26 @@ function pfnRandom(){
   if (!ok.length) return;
   const [r, c] = ok[Math.floor(Math.random() * ok.length)];
   PFN.r0 = 0; PFN.c0 = 0; PFN.r1 = r - 1; PFN.c1 = c - 1; PFN.seed = Math.floor(Math.random() * 1000);
+  PFN.wing = null;
+  // (an L now and then, when the style has corners: a wing that fits, at either end)
+  if ((st.wings || []).length && Math.random() < 0.4){
+    const fits = [];
+    for (const w of st.wings) for (let h = 1; h <= PFN_ROWS - 1 - (r - 1); h++) for (const at of ['start', 'end']){
+      PFN.wing = {at, w: w.width, h};
+      if (!pfnWhy()) fits.push(PFN.wing);
+    }
+    PFN.wing = fits.length ? fits[Math.floor(Math.random() * fits.length)] : null;
+  }
   pfnBuild();
 }
-function pfnName(){ const g = PFN.got; return `New ${g.label.toLowerCase()} ${g.rows}×${g.cols} #${g.seed + 1}`; }
+function pfnName(){ const g = PFN.got; return `New ${g.label.toLowerCase()} ${g.rows}×${g.cols}${g.wing ? ' L' + g.wing.rows + '×' + g.wing.cols : ''} #${g.seed + 1}`; }
 function pfnPlace(){ if (PFN.got) pfPlace({name: pfnName(), items: PFN.got.items}); }
 async function pfnKeep(){
   if (!PFN.got) return;
   const g = PFN.got, name = await askText('Save to my prefabs', 'Name', pfnName());
   if (!name) return;
   const r = await pfSend({name, items: g.items.map(i => ({base: i.base, p: i.p, s: i.s})), picture: PFN.pics[pfnKey(g.seed)] || '',
-    from: `new building: ${g.label} ${g.rows} x ${g.cols}, number ${g.seed + 1}`});
+    from: `new building: ${g.label} ${g.rows} x ${g.cols}${g.wing ? ` with a wing ${g.wing.rows} x ${g.wing.cols}` : ''}, number ${g.seed + 1}`});
   if (r){ toast('Saved the prefab ' + r.name, 'ok'); await pfLoad(); }
 }
 // a picture of many things at once (the building's pieces where they stand), from the front a little to the side and
@@ -528,6 +573,8 @@ async function pfnPicture(items, w, h){
 .pfn-grid i{display:block;aspect-ratio:1.9;border-radius:2px;background:var(--panel2)}
 .pfn-grid i.in{background:var(--accent);opacity:.75}
 .pfn-grid.no i.in{background:var(--err, #c55);opacity:.6}
+.pfn-grid i.wg{background:var(--accent);opacity:.45}
+.pfn-grid.no i.wg{background:var(--err, #c55);opacity:.45}
 .pfn-door{position:absolute;background:var(--gold2, #e2c06b);border-radius:2px;pointer-events:none;transform:translate(-50%,-50%)}
 .pfn-door.h{width:14px;height:4px;margin-top:0}
 .pfn-door.v{width:4px;height:14px}

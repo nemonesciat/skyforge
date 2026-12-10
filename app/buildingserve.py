@@ -435,6 +435,11 @@ def style_list(q=None):
         return {'state': 'learning'}
     out = []
     for kid, st in got.items():
+        if st.get('kind') == 'sections':
+            import homestead
+            out.append({'id': kid, 'label': st['label'], 'kind': 'sections', 'sides': list(homestead.SIDES),
+                        'sections': list(homestead.KINDS), 'example': st.get('example'), 'quest': st.get('quest')})
+            continue
         out.append({'id': kid, 'label': st['label'], 'buildings': st['check']['buildings'],
                     'closed': st['check']['closed'], 'sizes': st['sizes'], 'most': list(builder.limits(st)),
                     'check': st['check'], 'can': _shapes(kid, st),
@@ -458,6 +463,8 @@ def new_building(q):
     st = got.get(sid) or next((v for v in got.values() if v['label'].lower() == str(sid).lower()), None)
     if st is None:
         raise ValueError('There is no building style %s. The styles: %s.' % (sid, ', '.join(v['label'] for v in got.values())))
+    if st.get('kind') == 'sections':
+        return _new_homestead(st, q)
     rows, cols = int(q.get('rows', 3)), int(q.get('cols', 3))
     if rows > 12 or cols > 24:
         raise ValueError('That\'s bigger than Skyforge builds (12 rows by 24 columns at most).')
@@ -492,6 +499,36 @@ def new_building(q):
             'size': [round(x1 - x0), round(y1 - y0)], 'repairs': o.get('repairs'), 'wing': o.get('wing'),
             'panels': [{k: pn[k] for k in ('id', 'c', 'r', 'side', 'kind')} for pn in o.get('panels') or ()],
             'bigger_than_the_game': rows > most[0] or cols > most[1]}
+
+
+def _new_homestead(st, q):
+    """A homestead (homestead.py) as prefab items round its main hall's point, with the rooms asked: hall=1 and
+    west/north/east = porch | longhouse | tower."""
+    import homestead
+    import prefabs
+    wings = {side: q[side] for side in homestead.SIDES if q.get(side) in homestead.KINDS}
+    hall = q.get('hall') not in ('0', 'false', False) or bool(wings)
+    o = homestead.build(st, hall, wings)
+    items, pts = [], []
+    for it in o['items']:
+        known = prefabs._item(S, {'base': it['base']}) or {}
+        row = {'base': it['base'], 'edid': known.get('edid', it['edid']), 'type': known.get('type', it['type']),
+               'model': known.get('model', it['model']), 'p': [round(v, 4) for v in it['p']], 's': it.get('s', 1.0)}
+        if it.get('door'):
+            row['door'] = True
+        items.append(row)
+        try:
+            ob = S.GD.fields(S.GD.from_key(it['base'])).get('OBND')
+            b = struct.unpack('<6h', ob) if ob and len(ob) == 12 else None
+        except (KeyError, ValueError, struct.error):
+            b = None
+        if b:
+            import builder
+            pts += builder._corners(b, it['p'])
+    xs, ys = [p[0] for p in pts] or [0], [p[1] for p in pts] or [0]
+    return {'style': st['id'], 'label': st['label'], 'kind': 'sections', 'hall': hall, 'wings': wings, 'seed': 0,
+            'rooms': o['rooms'], 'items': items, 'size': [round(max(xs) - min(xs)), round(max(ys) - min(ys))],
+            'panels': [], 'example': st.get('example')}
 
 
 GET = {'/api/buildstyles': style_list, '/api/building/new': new_building, '/api/buildings': listing, '/api/building': lambda q: items(q.get('key', ''), bool(q.get('only')))}

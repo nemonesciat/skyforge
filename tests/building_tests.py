@@ -229,6 +229,45 @@ def test_new_building_wall_panels():
     assert next(p for p in got['panels'] if p['id'] == '0,0,s')['kind'] == 'window'
 
 
+def test_homestead_as_hearthfire_builds_it():
+    """Homestead (homestead.py): Hearthfire's own rules read from its data (BYOHHouseScript's 224 build steps, each
+    room's finish list, enable parents) and replayed for the rooms asked: the small house alone is its finished shell
+    and door; with the hall the small house wears its attached shell; a wing swaps the hall's wall on its side for the
+    doorway version (a longhouse the ground floor only); the north porch beside the west one gets the bridge instead
+    of the rails between them, as BYOHHouseScript.FinishPorchRoom; no construction pieces, interior pieces or site
+    clutter; the route answers it."""
+    import buildingserve
+    import gamedata
+    import homestead
+    server, g, _out, _call, _sid = _agent_setup_once()
+    hg = gamedata.GameData(plugins=['Skyrim.esm', 'Update.esm', 'HearthFires.esm'])    # (the tests' load order has no DLC)
+    st = homestead.learn(hg)
+    assert st and len(st['steps']) == 224 and len(st['finish']) >= 20, (st and len(st['steps']))
+    assert set(st['rooms']) == {'%02d' % n for n in range(1, 12)}, sorted(st['rooms'])
+
+    def names(hall, wings):
+        return sorted(i['edid'].replace('BYOHBYOH', '').replace('BYOH', '') for i in homestead.build(st, hall, wings)['items'])
+    small = names(False, None)
+    assert 'WRshackEXT01' in small and not any('hub' in n for n in small), small
+    hall = names(True, None)
+    assert 'WRshackEXT02' in hall and 'WRhubEXT01' in hall and 'WRshackEXT01' not in hall, hall
+    assert {'WRhub1stFLWallL01', 'WRhub2ndFLWallL01', 'WRhub2ndFLWallMext01'} <= set(hall), hall
+    assert not any(w in n for n in hall for w in ('Posts', 'Beams', 'BASE', 'Base', 'Peg', 'INT', 'Workbench')), hall
+    long_ = names(True, {'west': 'longhouse'})
+    assert {'WRhub1stFLWallL02', 'WRhub2ndFLWallL01', 'WRlonghsLEXT01'} <= set(long_), long_
+    porches = names(True, {'west': 'porch', 'north': 'porch', 'east': 'tower'})
+    assert {'WRporchLbridge01', 'WRporchKDeckRailR01', 'WRhub1stFLWallL02', 'WRhub2ndFLWallL02', 'WRtowerREXT01',
+            'WRtowerRoofR01'} <= set(porches), porches
+    assert 'WRporchLDeckRail01' not in porches and 'WRporchKDeckRailL01' not in porches, porches
+    server.GD = hg
+    try:
+        sid = next(s['id'] for s in buildingserve.style_list({'wait': 1})['styles'] if s.get('kind') == 'sections')
+        got = buildingserve.new_building({'style': sid, 'hall': '1', 'west': 'porch', 'north': 'porch', 'east': 'tower'})
+        assert len(got['items']) == len(porches) and got['size'][0] > 1000, (len(got['items']), got['size'])
+    finally:
+        server.GD = g
+
+
 def _agent_setup_once():
     from agenttools_tests import _agent_setup
     return _agent_setup()

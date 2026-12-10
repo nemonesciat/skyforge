@@ -1,0 +1,283 @@
+"""Homesteads as Hearthfire builds them (docs/building-builder.md, Hearthfire): the game's own rules, read from its data,
+replayed for the rooms asked for.
+
+Measured 10 Dec 2026 (HearthFires.esm): each homestead's outside is one cell holding every piece of every room, all
+initially disabled, all modelled in place round one point (the pieces share a position and turn; only doors stand
+apart). A quest per homestead (BYOHHousePale, ...Falkreath, ...Hjaalmarch) carries BYOHHouseScript, whose parallel
+arrays EnableList, EnableList2..4, DisableList, DisableList2 (224 entries) say what each building step turns on and
+off; a step is a drafting-table recipe. Rooms: 01 the small house, 02 the main hall, then three wings round the hall,
+each a porch, a longhouse or a tower: 03-05 west (L), 06-08 north (K, behind), 09-11 east (R). Copies A/B/C of each
+room are the house styles (iStyleIndex 0/1/2: same models, same places); copy A is used here. A wing's first step
+swaps the hall's wall on its side for the version with a doorway (a longhouse the ground floor only; a porch and a
+tower both floors). When a room is finished its outer shell (an EXT model) is enabled and its own
+DLCHouseExteriorFinishRoomScript disables, on load, the construction pieces in its DisableList. Porches: the source
+(BYOHHouseScript.FinishPorchRoom) enables each built porch's rails, and when the north porch stands beside the west or
+east one, a bridge joins their decks and the rails on that side come off.
+
+learn(gd) -> {'id': 'homestead', 'kind': 'sections', 'pieces': {key: {base, edid, type, p (round the homestead's
+point), off (initially disabled), parent, opp}}, 'steps': [[enables], [disables]] by step, 'rooms': {room: [steps]},
+'finish': {key: [keys]}, 'porch': {...}, 'example': cell}
+build(style, hall, wings={'west'|'north'|'east': 'porch'|'longhouse'|'tower'}) -> items as prefab items."""
+import math
+import struct
+
+SIDES = {'west': 3, 'north': 6, 'east': 9}          # (each side's first room: porch, then longhouse, then tower)
+KINDS = ('porch', 'longhouse', 'tower')
+QUEST_SCRIPT = 'byohhousescript'
+FINISH_SCRIPT = 'dlchouseexteriorfinishroomscript'
+INITIALLY_DISABLED = 0x800     # (a placed reference's record flag)
+LISTS = ('EnableList', 'EnableList2', 'EnableList3', 'EnableList4', 'DisableList', 'DisableList2')
+
+
+def _vmad(gd, i, raw, rtype=None):
+    import vmad
+    try:
+        return vmad.decode(raw, lambda x, i=i: gd.key(gd.to_global(i, x)), lambda k: '', rtype)
+    except Exception:          # (a VMAD of a kind not read: not this one)
+        return None
+
+
+def _props(v, script):
+    for s in (v or {}).get('scripts', ()):
+        if (s.get('name') or '').lower() == script:
+            return {p['name']: p.get('value') for p in s.get('props', s.get('properties', ()))}
+    return None
+
+
+def _key(x):
+    return x[0] if isinstance(x, (list, tuple)) and x and isinstance(x[0], str) else None
+
+
+def _ref_entry(gd, fid):
+    cell = gd.ref_cell.get(fid)
+    return cell, (gd.cell_refs.get(cell) or {}).get(fid)
+
+
+def _mat(rz):
+    return math.cos(rz), math.sin(rz)
+
+
+def learn(gd, quest_edid=None):
+    """The homestead style from the first quest with BYOHHouseScript (or the one named), or None."""
+    quest = None
+    for fid, (i, rec) in gd.forms.items():
+        if rec.tag != 'QUST' or (quest_edid and gd.edid(fid) != quest_edid):
+            continue
+        f = gd.fields(fid)
+        if 'VMAD' not in f:
+            continue
+        props = _props(_vmad(gd, i, f['VMAD'], 'QUST'), QUEST_SCRIPT)
+        if props and all(isinstance(props.get(n), list) for n in LISTS):
+            quest = (fid, props)
+            break
+    if not quest:
+        return None
+    fid, props = quest
+    n = len(props['EnableList'])
+    steps = []
+    keys = set()
+    for s in range(n):
+        en = [_key(props[l][s]) for l in LISTS[:4]]
+        dis = [_key(props[l][s]) for l in LISTS[4:]]
+        en, dis = [k for k in en if k], [k for k in dis if k]
+        steps.append([en, dis])
+        keys.update(en + dis)
+    porch = {}
+    for name in ('Room3Rail', 'Room9Rail', 'Room6RailLeft', 'Room6RailRight', 'Room6BridgeLeft', 'Room6BridgeRight'):
+        v = props.get(name)
+        porch[name] = _key(v[0]) if isinstance(v, list) and v else None
+        if porch[name]:
+            keys.add(porch[name])
+    # (every ref the rules name, with its finish list; then their enable parents)
+    pieces, finish, names = {}, {}, {}
+    todo = list(keys)
+    while todo:
+        _take(gd, todo.pop(), pieces, finish, names, todo)
+    # (and the pieces that only follow one of those by enable parent, as the small house's shell that shows once the
+    # hall is built: no list names it)
+    cells = {gd.from_key(p['cell']) for p in pieces.values()}
+    world_of = {pc: w for w, pc in gd.world_persistent.items()}
+    for p in list(pieces.values()):
+        c = gd.from_key(p['cell'])
+        w = gd.ext_cells.get(c) or world_of.get(c)
+        if w:
+            g = gd.grid(w)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    gc = g.get((int(p['at'][0] // 4096) + dx, int(p['at'][1] // 4096) + dy))
+                    if gc:
+                        cells.add(gc)
+    added = True
+    while added:
+        added = False
+        for cell in cells:
+            for rf, ent in (gd.cell_refs.get(cell) or {}).items():
+                k = gd.key(rf)
+                if k in pieces:
+                    continue
+                i, f = gd.ref_fields(ent)
+                es = f.get('XESP')
+                if not es or len(es) < 5 or gd.key(gd.to_global(i, struct.unpack_from('<I', es)[0])) not in pieces:
+                    continue
+                todo.append(k)
+                added = True
+        while todo:
+            _take(gd, todo.pop(), pieces, finish, names, todo)
+    # (the homestead's point: where its pieces stand, the commonest place among the modelled-in-place ones)
+    from collections import Counter
+    at = Counter(tuple(round(v) for v in p['at'][:3]) + (round(p['at'][5], 3),) for p in pieces.values()
+                 if '_byoh\\' in p['model'].lower()).most_common(1)[0][0]
+    ox, oy, oz, orz = at
+    c, s = _mat(orz)
+    for p in pieces.values():
+        dx, dy = p['at'][0] - ox, p['at'][1] - oy
+        # (into the homestead's own frame: turned back by its turn; the game turns clockwise)
+        p['p'] = [round(dx * c - dy * s, 2), round(dx * s + dy * c, 2), round(p['at'][2] - oz, 2),
+                  p['at'][3], p['at'][4], round((p['at'][5] - orz) % (2 * math.pi), 4)]
+    rooms = _rooms(steps, names)
+    return {'id': 'homestead', 'label': 'Homestead', 'kind': 'sections', 'quest': gd.edid(fid), 'pieces': pieces,
+            'steps': steps, 'rooms': rooms, 'finish': finish, 'porch': porch,
+            'example': {'cell': next(iter(pieces.values()))['cell'], 'at': [ox, oy, oz]}}
+
+
+def _take(gd, k, pieces, finish, names, todo):
+    """One reference into pieces (its base, place, flags, enable parent; its finish list), its parent and the refs
+    its finish list names queued."""
+    if k in pieces:
+        return
+    rf = gd.from_key(k)
+    cell, ent = _ref_entry(gd, rf)
+    if not ent:
+        return
+    i, f = gd.ref_fields(ent)
+    if 'NAME' not in f or 'DATA' not in f:
+        return
+    base = gd.to_global(i, struct.unpack_from('<I', f['NAME'])[0])
+    try:
+        t, e, _nm, m = gd.describe(base)
+    except (KeyError, ValueError):
+        return
+    pos_rot = struct.unpack_from('<6f', f['DATA'])
+    es = f.get('XESP')
+    parent = gd.key(gd.to_global(i, struct.unpack_from('<I', es)[0])) if es and len(es) >= 5 else None
+    names[k] = (f.get('EDID') or b'').rstrip(b'\0').decode('cp1252', 'replace')
+    pieces[k] = {'base': gd.key(base), 'edid': e or '', 'type': t, 'model': m or '', 'at': list(pos_rot),
+                 's': struct.unpack_from('<f', f['XSCL'])[0] if 'XSCL' in f else 1.0,
+                 'off': bool(ent[1].flags & INITIALLY_DISABLED),
+                 'parent': parent, 'opp': bool(es[4] & 1) if parent else False, 'cell': gd.key(cell),
+                 'outside': cell in gd.ext_cells or cell in set(gd.world_persistent.values()),
+                 'name': names[k]}
+    if parent:
+        todo.append(parent)
+    if 'VMAD' in f:
+        fp = _props(_vmad(gd, i, f['VMAD']), FINISH_SCRIPT)
+        if fp and isinstance(fp.get('DisableList'), list):
+            finish[k] = [x for x in (_key(v) for v in fp['DisableList']) if x]
+            todo.extend(finish[k])
+
+
+def _rooms(steps, names):
+    """{room id: [step]} for copy A: '01' the small house, '02' the hall, '03'..'11' the wings. A wing's steps include
+    the hall-wall swap just before its foundation; layout steps (the stakes) are left out."""
+    def nm(k):
+        return names.get(k, '')
+    out = {}
+    for s, (en, _dis) in enumerate(steps):
+        first = nm(en[0]) if en else ''
+        if not first or 'Layout' in first or 'Workbench' in first or 'Basement' in first:
+            continue
+        import re
+        m = re.search(r'Room(\d\d)([ABC]?)', first)
+        if not m:
+            continue
+        room, copy = m.group(1), m.group(2)
+        if copy and copy != 'A':
+            continue
+        if room == '02' and 'Door' in first and 'Part' not in first:
+            # (a hall door swap: it belongs to the wing whose foundation comes next)
+            nxt = nm(steps[s + 1][0][0]) if s + 1 < len(steps) and steps[s + 1][0] else ''
+            m2 = re.search(r'Room(\d\d)A', nxt)
+            if m2:
+                out.setdefault(m2.group(1), []).append(s)
+            continue
+        out.setdefault(room, []).append(s)
+    return out
+
+
+def rooms_for(hall, wings):
+    """The rooms to build: the small house, the hall if asked (wings need it), each wing's room by side and kind."""
+    rs = ['01']
+    if hall or wings:
+        rs.append('02')
+    for side, kind in (wings or {}).items():
+        if side not in SIDES or kind not in KINDS:
+            raise ValueError('A wing is west, north or east, and a porch, a longhouse or a tower.')
+        rs.append('%02d' % (SIDES[side] + KINDS.index(kind)))
+    return rs
+
+
+def build(style, hall=True, wings=None):
+    """The homestead's pieces when the rooms asked for are built, as the game would show it: prefab items round its
+    point {base, p, s, type, edid, door?}."""
+    rooms = rooms_for(hall, wings)
+    pieces, steps = style['pieces'], style['steps']
+    on = {k: not p['off'] for k, p in pieces.items()}
+    order = sorted(s for r in rooms for s in style['rooms'].get(r, ()))
+
+    def enable(k):
+        on[k] = True
+        # (a finished shell's script switches its construction pieces off when it loads, once: a later change to the
+        # shell (the small house's, replaced when the hall is built) doesn't bring them back)
+        for x in style['finish'].get(k, ()):
+            on[x] = False
+    for s in order:
+        en, dis = steps[s]
+        for k in en:
+            enable(k)
+        for k in dis:
+            on[k] = False
+    # (porches: BYOHHouseScript.FinishPorchRoom)
+    pr = style['porch']
+    built = set(rooms)
+    w, nth, e = '03' in built, '06' in built, '09' in built
+    for name, cond in (('Room3Rail', w), ('Room6RailLeft', nth), ('Room6RailRight', nth), ('Room9Rail', e)):
+        if cond and pr.get(name):
+            enable(pr[name])
+    if nth and w and pr.get('Room6BridgeLeft'):
+        enable(pr['Room6BridgeLeft'])
+        for name in ('Room6RailLeft', 'Room3Rail'):
+            if pr.get(name):
+                on[pr[name]] = False
+    if nth and e and pr.get('Room6BridgeRight'):
+        enable(pr['Room6BridgeRight'])
+        for name in ('Room6RailRight', 'Room9Rail'):
+            if pr.get(name):
+                on[pr[name]] = False
+    # (and once more at the end: a room's floor laid after its shell is still one of the pieces the shell hides)
+    for k, lst in style['finish'].items():
+        if on.get(k):
+            for x in lst:
+                on[x] = False
+
+    def shown(k, depth=0):
+        # (a reference with an enable parent follows the parent, the other way when it's the opposite; its own
+        # "initially disabled" is the parent's state at the start)
+        p = pieces.get(k)
+        if p is None or depth > 8:
+            return False
+        if p['parent'] and p['parent'] in pieces:
+            return shown(p['parent'], depth + 1) != p['opp']
+        return bool(on.get(k))
+    items = []
+    for k, p in pieces.items():
+        if not p.get('outside') or not shown(k) or p['type'] not in ('STAT', 'DOOR', 'MSTT', 'ACTI', 'SCOL', 'FURN'):
+            continue
+        # (Hearthfire's own building pieces and the doors: the site's logs, rocks and snow drifts follow the same
+        # markers but belong to the place, not the house)
+        if p['type'] != 'DOOR' and '_byoh\\' not in p['model'].lower():
+            continue
+        it = {'base': p['base'], 'p': p['p'], 's': p['s'], 'type': p['type'], 'edid': p['edid'], 'model': p['model']}
+        if p['type'] == 'DOOR':
+            it['door'] = True
+        items.append(it)
+    return {'items': items, 'rooms': rooms}

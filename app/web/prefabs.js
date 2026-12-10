@@ -265,7 +265,21 @@ async function pfBldKeep(b){
 const PFN_ROWS = 6, PFN_COLS = 10;            // (the grid: the sizes checked to build, 3-6 rows by 2-10 columns)
 const PFN = {styles: null, loading: false, style: localStorage.getItem('skyforge-newbuild-style') || '', r0: 0, c0: 0, r1: 2, c1: 3,
   seed: 0, door: 'front', snow: false, got: null, err: '', seq: 0, pics: {}, drag: false,
-  wing: null, wdrag: null, walls: {}};   // (walls: {panel id: 'plain' | 'window' | 'door'}, chosen on the grid)      // (wing: {at: 'start' | 'end', w: grid columns 1 or 2, h: its length}: an L)
+  wing: null, wdrag: null, walls: {},
+  hs: {hall: true, west: '', north: '', east: ''}};   // (a homestead's rooms: Hearthfire's, built by its own rules)
+const PFN_HS_SIDES = ['west', 'north', 'east'], PFN_HS_KINDS = ['', 'porch', 'longhouse', 'tower'];
+const PFN_HS_WORD = {'': 'none', porch: 'porch', longhouse: 'longhouse', tower: 'tower'};
+function pfnIsHs(){ const st = pfnStyle(); return !!st && st.kind === 'sections'; }
+function pfnHsQ(hs){ hs = hs || PFN.hs; return `&hall=${hs.hall ? 1 : 0}` + PFN_HS_SIDES.map(sd => hs[sd] ? `&${sd}=${hs[sd]}` : '').join(''); }
+function pfnHsWords(hs){
+  const w = PFN_HS_SIDES.filter(sd => hs[sd]).map(sd => `${sd} ${hs[sd]}`);
+  return hs.hall || w.length ? 'main hall' + (w.length ? ', ' + w.join(', ') : '') : 'small house only';
+}
+function pfnHsRandom(){
+  const hs = {hall: Math.random() < 0.9, west: '', north: '', east: ''};
+  if (hs.hall) for (const sd of PFN_HS_SIDES) hs[sd] = PFN_HS_KINDS[Math.floor(Math.random() * 4)];
+  return hs;
+}   // (walls: {panel id: 'plain' | 'window' | 'door'}, chosen on the grid)      // (wing: {at: 'start' | 'end', w: grid columns 1 or 2, h: its length}: an L)
 function pfnSize(){ return {rows: Math.abs(PFN.r1 - PFN.r0) + 1, cols: Math.abs(PFN.c1 - PFN.c0) + 1}; }
 function pfnStyle(){ return (PFN.styles || []).find(s => s.id === PFN.style) || (PFN.styles || [])[0]; }
 function pfnCan(st, rows, cols){ return !!st && (st.can || []).some(([r, c]) => r === Math.min(rows, 3) && c === Math.min(cols, 3)); }
@@ -283,6 +297,7 @@ function pfnWingRows(st, w){ const x = ((st && st.wings) || []).find(x => x.widt
 function pfnWhy(){
   const st = pfnStyle(), {rows, cols} = pfnSize(), w = PFN.wing;
   if (!st) return 'No style';
+  if (st.kind === 'sections') return '';
   if (!pfnCan(st, rows, cols)) return `The game has no closed ${st.label.toLowerCase()} of ${rows} × ${cols} frames to learn that from.`;
   if (!w) return '';
   const wr = pfnWingRows(st, w.w);
@@ -306,8 +321,9 @@ async function pfnLoad(){
 }
 function pfnWingQ(){ const w = PFN.wing; return w ? `&wrows=${pfnWingRows(pfnStyle(), w.w)}&wcols=${w.h}&wat=${w.at}` : ''; }
 function pfnWallsQ(){ return Object.keys(PFN.walls).length ? '&walls=' + encodeURIComponent(JSON.stringify(PFN.walls)) : ''; }
-function pfnKey(seed){ const {rows, cols} = pfnSize(); return [PFN.style, rows, cols, seed, PFN.door, PFN.snow ? 1 : 0, pfnWingQ(), pfnWallsQ()].join('|'); }
-async function pfnAsk(seed){
+function pfnKey(seed, hs){ if (pfnIsHs()) return [PFN.style, pfnHsQ(hs)].join('|'); const {rows, cols} = pfnSize(); return [PFN.style, rows, cols, seed, PFN.door, PFN.snow ? 1 : 0, pfnWingQ(), pfnWallsQ()].join('|'); }
+async function pfnAsk(seed, hs){
+  if (pfnIsHs()) return await get(`/api/building/new?style=${encodeURIComponent(PFN.style)}${pfnHsQ(hs)}`);
   const {rows, cols} = pfnSize();
   return await get(`/api/building/new?style=${encodeURIComponent(PFN.style)}&rows=${rows}&cols=${cols}&seed=${seed}&door=${PFN.door}&snow=${PFN.snow ? 1 : 0}${pfnWingQ()}${pfnWallsQ()}`);
 }
@@ -327,6 +343,13 @@ async function pfnBuild(){
   pfnShow();
   if (PFN.got) pfnVariants(seq);
 }
+// (Homestead: a plan of the house, small house in front, main hall, a slot on each side; click a slot to change it)
+function pfnHsHtml(){
+  const hs = PFN.hs, slot = sd => `<button class="pfn-hs-slot${hs[sd] ? ' on' : ''}" data-side="${sd}"${hs.hall ? '' : ' disabled'} title="The ${sd} wing: ${PFN_HS_WORD[hs[sd]]}. Click: ${PFN_HS_WORD[PFN_HS_KINDS[(PFN_HS_KINDS.indexOf(hs[sd]) + 1) % 4]]}">${hs[sd] ? hs[sd][0].toUpperCase() + hs[sd].slice(1) : '+ ' + sd}</button>`;
+  return `<div class="pfn-hs" id="pfn-hs"><i></i>${slot('north')}<i></i>${slot('west')}` +
+    `<button class="pfn-hs-hall${hs.hall ? ' on' : ''}" id="pfn-hs-hall" title="${hs.hall ? 'The main hall: two floors. Click: the small house alone' : 'Click: build the main hall behind the small house'}">Main hall</button>${slot('east')}` +
+    `<i></i><div class="pfn-hs-small" title="The small house: always there; with the hall it becomes the entrance">Small house</div><i></i></div>`;
+}
 function pfnHtml(){
   const st = pfnStyle(), {rows, cols} = pfnSize();
   if (PFN.styles === null) return `<div class="empty-note">Learning the building styles…</div>`;
@@ -334,13 +357,14 @@ function pfnHtml(){
   const cells = [];
   for (let r = PFN_ROWS - 1; r >= 0; r--) for (let c = 0; c < PFN_COLS; c++) cells.push(`<i data-r="${r}" data-c="${c}"></i>`);
   const ok = !pfnWhy();
-  return `<div class="pfb-styles">${PFN.styles.map(s => `<button data-nst="${esc(s.id)}" class="${s.id === PFN.style ? 'on' : ''}" title="${esc(s.label)}: learnt from ${s.buildings} of the game's buildings, ${s.closed} of them closed">${esc(s.label)}</button>`).join('')}</div>` +
-    `<div class="pfn-grid${ok ? '' : ' no'}" id="pfn-grid" title="Drag for the size: frames across (up) by along (right). The front is the bottom edge. Drag up from just above it for a wing (an L). Click a wall's mark: plain, window, doorway.">${cells.join('')}<b class="pfn-door" id="pfn-door"></b></div>` +
+  const hsMode = st && st.kind === 'sections';
+  return `<div class="pfb-styles">${PFN.styles.map(s => `<button data-nst="${esc(s.id)}" class="${s.id === PFN.style ? 'on' : ''}" title="${esc(s.label)}: ${s.kind === 'sections' ? 'Hearthfire\'s homestead, put together by the game\'s own building rules' : `learnt from ${s.buildings} of the game's buildings, ${s.closed} of them closed`}">${esc(s.label)}</button>`).join('')}</div>` +
+    (hsMode ? pfnHsHtml() + `<div class="pfn-size" id="pfn-size"></div>` : `<div class="pfn-grid${ok ? '' : ' no'}" id="pfn-grid" title="Drag for the size: frames across (up) by along (right). The front is the bottom edge. Drag up from just above it for a wing (an L). Click a wall's mark: plain, window, doorway.">${cells.join('')}<b class="pfn-door" id="pfn-door"></b></div>` +
     `<div class="pfn-size" id="pfn-size"></div>` +
     `<div class="pfb-filt"><label title="The side the doorway goes on (the front is the grid's bottom edge); a doorway you click on a wall takes its place">Door <select id="pfn-dside">${[['front', 'Front'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['', 'None']].map(([v, t]) => `<option value="${v}"${PFN.door === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` +
-    `<label title="Snow-covered pieces, as the game's snowy shacks"><input type="checkbox" id="pfn-snow"${PFN.snow ? ' checked' : ''}> Snow</label></div>` +
+    `<label title="Snow-covered pieces, as the game's snowy shacks"><input type="checkbox" id="pfn-snow"${PFN.snow ? ' checked' : ''}> Snow</label></div>`) +
     `<div class="pfn-pic" id="pfn-pic"></div>` +
-    `<div class="pfn-vars" id="pfn-vars" title="Others of the same size: click one to take it"></div>`;
+    `<div class="pfn-vars" id="pfn-vars" title="${hsMode ? 'Other homesteads' : 'Others of the same size'}: click one to take it"></div>`;
 }
 function pfnActs(){
   return `<div class="pfb-acts"><button id="pfn-random" title="A building of a random size">Random</button><button id="pfn-again" title="Another of the same size">Again</button>` +
@@ -363,12 +387,36 @@ function pfnDraw(){
   pfTopWire(); pfnModeWire(); pfnWire();
   if (PFN.styles === null) pfnLoad();
   else if (!PFN.got && !PFN.err) pfnBuild();
+  else if (PFN.got) pfnVariants(PFN.seq);       // (redrawn: the small pictures again, from what's kept)
 }
 function pfnWire(){
-  if (!$('pfn-grid')) return;
   for (const b of pfBox.querySelectorAll('[data-nst]')) b.onclick = () => {
     PFN.style = b.dataset.nst; localStorage.setItem('skyforge-newbuild-style', PFN.style); PFN.got = null; pfBldDraw();
   };
+  if (!$('pfn-pic')) return;
+  $('pfn-pic').oncontextmenu = e => { e.preventDefault(); cmShow(e, pfnEntries()); };
+  $('pfn-random').onclick = () => pfnRandom();
+  $('pfn-again').onclick = () => { PFN.seed++; pfnBuild(); };
+  $('pfn-place').onclick = () => pfnPlace();
+  $('pfn-keep').onclick = () => pfnKeep().catch(fail);
+  if ($('pfn-hs')){
+    // (Homestead: click a side to change its wing, the hall to have it or not)
+    for (const b of pfBox.querySelectorAll('.pfn-hs-slot')) b.onclick = () => {
+      const sd = b.dataset.side;
+      PFN.hs[sd] = PFN_HS_KINDS[(PFN_HS_KINDS.indexOf(PFN.hs[sd]) + 1) % 4];
+      pfBldDraw(); pfnBuild();
+    };
+    $('pfn-hs-hall').onclick = () => {
+      PFN.hs.hall = !PFN.hs.hall;
+      if (!PFN.hs.hall) for (const sd of PFN_HS_SIDES) PFN.hs[sd] = '';
+      pfBldDraw(); pfnBuild();
+    };
+    $('pfn-hs').oncontextmenu = e => { e.preventDefault(); cmShow(e, pfnEntries()); };
+    $('pfn-again').disabled = true;
+    pfnShow();
+    return;
+  }
+  if (!$('pfn-grid')) return;
   const grid = $('pfn-grid');
   const cellAt = e => { const t = document.elementFromPoint(e.clientX, e.clientY); return t && t.parentElement === grid && t.dataset.r != null ? t : null; };
   // (a drag that starts in the row just above the shape, over it, draws a wing; any other drag a new shape)
@@ -395,22 +443,18 @@ function pfnWire(){
   };
   grid.onpointerup = grid.onpointercancel = () => { if (!PFN.drag) return; PFN.drag = false; pfnBuild(); };
   grid.oncontextmenu = e => { e.preventDefault(); cmShow(e, pfnEntries()); };
-  $('pfn-pic').oncontextmenu = e => { e.preventDefault(); cmShow(e, pfnEntries()); };
   $('pfn-dside').onchange = e => { PFN.door = e.target.value; pfnGrid(); pfnBuild(); };
   $('pfn-snow').onchange = e => { PFN.snow = e.target.checked; pfnBuild(); };
-  $('pfn-random').onclick = () => pfnRandom();
-  $('pfn-again').onclick = () => { PFN.seed++; pfnBuild(); };
-  $('pfn-place').onclick = () => pfnPlace();
-  $('pfn-keep').onclick = () => pfnKeep().catch(fail);
   pfnGrid(); pfnShow();
 }
 function pfnEntries(){
-  return [{label: 'Place', icon: 'plus', quick: true, run: pfnPlace},
-    {label: 'Again', icon: 'refresh', quick: true, run: () => { PFN.seed++; pfnBuild(); }},
-    {label: 'Random building', icon: 'refresh', group: 'Building', gicon: 'cube', run: pfnRandom},
-    {label: 'Save to my prefabs', icon: 'save', group: 'Building', gicon: 'cube', run: () => pfnKeep().catch(fail)}]
-    .concat(Object.keys(PFN.walls).length ? [{label: 'Walls as they came', icon: 'revert', group: 'Building', gicon: 'cube', run: () => { PFN.walls = {}; pfnBuild(); }}] : [])
-    .concat(PFN.wing ? [{label: 'Take the wing off', icon: 'x', group: 'Building', gicon: 'cube', run: () => { PFN.wing = null; pfnBuild(); }}] : []);
+  const hs = pfnIsHs();
+  return [{label: 'Place', icon: 'plus', quick: true, run: pfnPlace}]
+    .concat(hs ? [] : [{label: 'Again', icon: 'refresh', quick: true, run: () => { PFN.seed++; pfnBuild(); }}])
+    .concat([{label: 'Random building', icon: 'refresh', group: 'Building', gicon: 'cube', run: pfnRandom},
+      {label: 'Save to my prefabs', icon: 'save', group: 'Building', gicon: 'cube', run: () => pfnKeep().catch(fail)}])
+    .concat(!hs && Object.keys(PFN.walls).length ? [{label: 'Walls as they came', icon: 'revert', group: 'Building', gicon: 'cube', run: () => { PFN.walls = {}; pfnBuild(); }}] : [])
+    .concat(!hs && PFN.wing ? [{label: 'Take the wing off', icon: 'x', group: 'Building', gicon: 'cube', run: () => { PFN.wing = null; pfnBuild(); }}] : []);
 }
 // (the drawn rectangle and the door's side, redrawn while dragging without asking the server)
 function pfnGrid(){
@@ -470,7 +514,8 @@ function pfnMarks(grid, r0, r1){
 async function pfnShow(){
   pfnGrid();
   const box = $('pfn-pic'); if (!box) return;
-  for (const id of ['pfn-place', 'pfn-keep', 'pfn-again']) if ($(id)) $(id).disabled = !PFN.got;
+  for (const id of ['pfn-place', 'pfn-keep', 'pfn-again']) if ($(id)) $(id).disabled = !PFN.got || (id === 'pfn-again' && pfnIsHs());
+  if (pfnIsHs() && $('pfn-size')) $('pfn-size').textContent = PFN.got ? `${pfnHsWords(PFN.hs)} · ${PFN.got.size[0].toLocaleString()} × ${PFN.got.size[1].toLocaleString()} · ${PFN.got.items.length} pieces` : pfnHsWords(PFN.hs);
   if (PFN.err){ box.innerHTML = `<div class="pfn-msg">${esc(PFN.err)}</div>`; $('pfn-vars').innerHTML = ''; return; }
   if (!PFN.got){ box.innerHTML = `<div class="pfn-msg">Making it…</div>`; return; }
   const key = pfnKey(PFN.got.seed), got = PFN.got;
@@ -482,8 +527,27 @@ async function pfnShow(){
   $('pfn-pic').innerHTML = url ? `<img src="${url}" alt="">` : `<div class="pfn-msg">${got.items.length} pieces (no picture: the 3D view isn't available)</div>`;
   $('pfn-pic').title = pfnTitle(got);
 }
-function pfnTitle(g){ return `${g.label} ${g.rows} × ${g.cols}${g.wing ? ` with a wing ${g.wing.rows} × ${g.wing.cols} (its corner as the game's at ${g.wing.example.cell})` : ''}, number ${g.seed + 1}: checked closed (walls all round, roof over every frame)`; }
+function pfnTitle(g){ if (g.kind === 'sections') return `${g.label}: ${pfnHsWords({hall: g.hall, ...g.wings})}, as Hearthfire builds it`; return `${g.label} ${g.rows} × ${g.cols}${g.wing ? ` with a wing ${g.wing.rows} × ${g.wing.cols} (its corner as the game's at ${g.wing.example.cell})` : ''}, number ${g.seed + 1}: checked closed (walls all round, roof over every frame)`; }
+async function pfnHsVariants(seq){
+  const box = $('pfn-vars'); if (!box) return;
+  const seen = new Set([pfnHsQ()]), outs = [];
+  for (let n = 0; outs.length < 4 && n < 40; n++){ const h = pfnHsRandom(); if (!seen.has(pfnHsQ(h))){ seen.add(pfnHsQ(h)); outs.push(h); } }
+  box.innerHTML = outs.map((h, n) => `<div class="pfn-var" data-n="${n}" title="${esc(pfnHsWords(h))}: click to take it"><span>…</span></div>`).join('');
+  for (const t of box.querySelectorAll('.pfn-var')) t.onclick = () => { PFN.hs = Object.assign({}, outs[+t.dataset.n]); pfBldDraw(); pfnBuild(); };
+  for (let n = 0; n < outs.length; n++){
+    if (seq !== PFN.seq) return;
+    const key = pfnKey(0, outs[n]);
+    let url = PFN.pics[key];
+    if (!url){
+      try { const r = await pfnAsk(0, outs[n]); if (seq !== PFN.seq) return; url = await pfnPicture(r.items, 160, 120); if (url) PFN.pics[key] = url; }
+      catch (e) { url = null; }
+    }
+    const t = box.querySelector(`[data-n="${n}"]`);
+    if (t && seq === PFN.seq) t.innerHTML = url ? `<img src="${url}" alt="">` : '<span>—</span>';
+  }
+}
 async function pfnVariants(seq){
+  if (pfnIsHs()) return pfnHsVariants(seq);
   const box = $('pfn-vars'); if (!box) return;
   const seeds = [1, 2, 3, 4].map(n => PFN.seed + n);
   box.innerHTML = seeds.map(s => `<div class="pfn-var" data-seed="${s}" title="Number ${s + 1}: click to take it"><span>…</span></div>`).join('');
@@ -502,6 +566,7 @@ async function pfnVariants(seq){
 }
 function pfnRandom(){
   const st = pfnStyle(); if (!st) return;
+  if (st.kind === 'sections'){ PFN.hs = pfnHsRandom(); pfBldDraw(); pfnBuild(); return; }
   const ok = [];
   for (let r = 1; r <= Math.min(PFN_ROWS, 5); r++) for (let c = 1; c <= Math.min(PFN_COLS, 7); c++) if (pfnCan(st, r, c)) ok.push([r, c]);
   if (!ok.length) return;
@@ -519,7 +584,7 @@ function pfnRandom(){
   }
   pfnBuild();
 }
-function pfnName(){ const g = PFN.got; return `New ${g.label.toLowerCase()} ${g.rows}×${g.cols}${g.wing ? ' L' + g.wing.rows + '×' + g.wing.cols : ''} #${g.seed + 1}`; }
+function pfnName(){ const g = PFN.got; if (g.kind === 'sections') return `New homestead (${pfnHsWords({hall: g.hall, ...g.wings})})`; return `New ${g.label.toLowerCase()} ${g.rows}×${g.cols}${g.wing ? ' L' + g.wing.rows + '×' + g.wing.cols : ''} #${g.seed + 1}`; }
 function pfnPlace(){ if (PFN.got) pfPlace({name: pfnName(), items: PFN.got.items}); }
 async function pfnKeep(){
   if (!PFN.got) return;
@@ -603,6 +668,13 @@ async function pfnPicture(items, w, h){
 .pfn-grid i.in{background:var(--accent);opacity:.75}
 .pfn-grid.no i.in{background:var(--err, #c55);opacity:.6}
 .pfn-grid i.wg{background:var(--accent);opacity:.45}
+.pfn-hs{display:grid;grid-template-columns:1fr 1.3fr 1fr;grid-template-rows:auto auto auto;gap:4px;flex:none}
+.pfn-hs button,.pfn-hs-small{font-size:12px;padding:6px 4px;min-height:30px;border-radius:5px;text-align:center}
+.pfn-hs-slot{border-style:dashed;color:var(--muted)}
+.pfn-hs-slot.on{border-style:solid;color:var(--text);border-color:var(--accent);background:color-mix(in srgb, var(--accent) 18%, transparent)}
+.pfn-hs-hall{min-height:46px}
+.pfn-hs-hall.on{border-color:var(--accent);color:var(--text);background:color-mix(in srgb, var(--accent) 28%, transparent)}
+.pfn-hs-small{border:1px solid var(--accent);background:color-mix(in srgb, var(--accent) 28%, transparent);color:var(--text);display:flex;align-items:center;justify-content:center}
 .pfn-wall{position:absolute;transform:translate(-50%,-50%);border-radius:2px;cursor:pointer;z-index:1;box-sizing:border-box}
 .pfn-wall.h{width:20px;height:8px}
 .pfn-wall.v{width:8px;height:14px}

@@ -32,7 +32,7 @@ import re
 import struct
 import time
 
-VERSION = 3
+VERSION = 4
 STEP = 128.0                # (the lattice every piece's origin stands on, in the building's frame)
 TOL = 12.0                  # (off the lattice by more than this: decor)
 NEAR = 330.0                # (pieces whose origins are this near are one building's)
@@ -232,6 +232,14 @@ def learn(gd, progress=None, skip_plugin=None):
     for kid, ps in pieces.items():
         kit = KITS[kid]
         styles[kid] = _style(gd, kid, kit, ps, d)
+    # (section styles: Hearthfire's homestead, its own rules read from the game: homestead.py)
+    import homestead
+    try:
+        hs = homestead.learn(gd)
+    except Exception:                       # (a load order without Hearthfire, or its data changed by a mod)
+        hs = None
+    if hs:
+        styles['homestead'] = hs
     return {'version': VERSION, 'secs': round(time.time() - t0, 1), 'styles': styles}
 
 

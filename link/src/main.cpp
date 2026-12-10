@@ -24,6 +24,7 @@
 #include <functional>
 #include <string>
 #include <thread>
+#include <unordered_map>
 
 #include <nlohmann/json.hpp>
 
@@ -163,18 +164,77 @@ namespace {
 	// file (so the load order's slots don't matter). Turned before it's moved, as the game's own placing does; a thing
 	// Skyforge had removed is enabled again only when Skyforge says so ('show'): the game's own initially-disabled
 	// things stay as they are.
-	json ApplyRefs(const json& refs)
+	// Step 2: things placed since Save. 'place' makes the reference in its cell (outside: the cell's world too) and
+	// remembers it by Skyforge's '+' key; later entries with only that key find it there; 'gone' takes it away again
+	// (disabled, and deleted when this link made it). The play plugin's own are found by file + form ID like the rest.
+	std::unordered_map<std::string, RE::ObjectRefHandle> g_placed;   // (game thread only)
+
+	RE::TESForm* Lookup(const json& j)
 	{
 		auto* data = RE::TESDataHandler::GetSingleton();
+		if (!data || !j.is_object())
+			return nullptr;
+		return data->LookupForm(j.value("id", 0u) & 0xFFFFFF, j.value("plugin", std::string()));
+	}
+
+	RE::NiPointer<RE::TESObjectREFR> Find(const json& r)
+	{
+		if (r.contains("plugin")) {
+			auto* form = Lookup(r);
+			return RE::NiPointer<RE::TESObjectREFR>(form ? form->AsReference() : nullptr);
+		}
+		auto it = g_placed.find(r.value("key", std::string()));
+		return it == g_placed.end() ? nullptr : it->second.get();
+	}
+
+	bool Place(const json& r)
+	{
+		auto* form = Lookup(r.value("base", json::object()));
+		auto* base = form ? form->As<RE::TESBoundObject>() : nullptr;
+		auto* cform = Lookup(r.value("cell", json::object()));
+		auto* cell = cform ? cform->As<RE::TESObjectCELL>() : nullptr;
+		const auto p = r.value("p", std::vector<float>{});
+		if (!base || !cell || p.size() != 6)
+			return false;
+		auto* world = cell->IsExteriorCell() ? cell->GetRuntimeData().worldSpace : nullptr;
+		auto handle = RE::TESDataHandler::GetSingleton()->CreateReferenceAtLocation(base, RE::NiPoint3(p[0], p[1], p[2]),
+			RE::NiPoint3(p[3], p[4], p[5]), cell, world, nullptr, nullptr, RE::ObjectRefHandle(), false, false);
+		auto ref = handle.get();
+		if (!ref)
+			return false;
+		const float s = r.value("s", 1.0f);
+		if (std::abs(s - 1.0f) > 0.0001f)
+			ref->SetScale(s);
+		g_placed[r.value("key", std::string())] = handle;
+		return true;
+	}
+
+	json ApplyRefs(const json& refs)
+	{
 		json missing = json::array();
 		int done = 0;
 		for (const auto& r : refs) {
-			const auto plugin = r.value("plugin", std::string());
-			const auto id = r.value("id", 0u);
-			auto* form = data ? data->LookupForm(id & 0xFFFFFF, plugin) : nullptr;
-			auto* ref = form ? form->AsReference() : nullptr;
+			const auto key = r.value("key", std::string());
+			if (r.value("place", false)) {
+				if (Place(r))
+					++done;
+				else
+					missing.push_back(key);
+				continue;
+			}
+			auto ref = Find(r);
+			if (r.value("gone", false)) {
+				if (ref) {
+					if (!ref->IsDisabled())
+						ref->Disable();
+					if (g_placed.erase(key))
+						ref->SetDelete(true);
+				}
+				++done;
+				continue;
+			}
 			if (!ref) {
-				missing.push_back(r.value("key", std::string()));
+				missing.push_back(key);
 				continue;
 			}
 			if (r.value("removed", false)) {

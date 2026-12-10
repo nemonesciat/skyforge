@@ -510,10 +510,13 @@ def play_plugin(gd, data_dir, cell=None, p=None, give=None, unsaved=None):
     except espwrite.CantSave as e:
         raise CantPlay(str(e))
     FACEGEN_MADE.extend(getattr(w, 'facegen_files', []))
+    PLAY_MADE.update({k: f & 0xFFFFFF for k, f in (getattr(w, 'made', None) or {}).items()})
     return edid
 
 
 FACEGEN_MADE = []       # [(path, its old copy or None)]: the play plugin's FaceGen, for start() to take away after
+PLAY_MADE = {}          # {'+' thing key: its form ID in the play plugin, without the load-order byte}: the live link
+                        # finds the things placed before Play by these
 
 
 # ---------- through a Mod Organizer 2 profile's layers, MO2 not needed (vfsplay.py) ----------
@@ -636,6 +639,7 @@ def start_vfs(gd, data_dir, lo, exe, active=None, active_path=None, mode='here',
         extra.append((active_path, os.path.join(data_dir, active)))     # (wherever it's saved: Data or a mod)
         on.append(active)
     del FACEGEN_MADE[:]
+    PLAY_MADE.clear()
     if mode == 'here':
         edid = play_plugin(gd, mine, cell, p, give, unsaved)
         on.append(PLAY_PLUGIN)
@@ -815,6 +819,7 @@ def start_mo2(gd, data_dir, lo, exe, active=None, active_path=None, mode='here',
                                'again.' % (active, lo.title, os.path.basename(os.path.dirname(active_path))))
             on.append(active)
         del FACEGEN_MADE[:]
+        PLAY_MADE.clear()
         if mode == 'here':
             edid = play_plugin(gd, stage, cell, p, give, unsaved)
             on.append(PLAY_PLUGIN)
@@ -1005,6 +1010,7 @@ def start(gd, data_dir, active, mode, cell=None, p=None, give=None, options=None
     made = []
     _keep(made, gdir, data_dir)                  # (nothing's changed yet: what's there now is what goes back)
     del FACEGEN_MADE[:]
+    PLAY_MADE.clear()
     laid = None
     try:
         if lay is not None:

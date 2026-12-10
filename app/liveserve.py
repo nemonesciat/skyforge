@@ -14,7 +14,13 @@ Step 1 (placed things live): after every change (server.keep_recovery, wrapped h
 whose state differs from what the game shows are sent as one 'refs' command: [{plugin, id, p [x, y, z, rx, ry, rz
 radians], s, removed, show}]. SENT holds what the game shows for each reference Skyforge has touched; it starts at
 Play time as the unsaved edits then (the play plugin carries them). A reference taken out of the edits (Undo, the
-Changes panel's x) goes back to the load order's own state. Things placed since Save ('+' keys) come in step 2.
+Changes panel's x) goes back to the load order's own state.
+
+Step 2 (things placed since Save, '+' keys of ED.new): one placed after Play goes as a 'refs' entry with 'place' (its
+base and cell by file + form ID; the DLL makes the reference there and remembers it by its '+' key); moved, turned or
+scaled, an ordinary entry by key; taken away (deleted, or its placing undone) an entry with 'gone'. Those placed before
+Play are in the play plugin: playtest.PLAY_MADE gives each one's form ID there, so they're found by that. A thing whose
+base is a record made since Save ('+R') or that stands in a place of one's own ('+C') shows at the next Play.
 
 Part of the server (server.py binds it at start: `S` is server.py). Routes run outside the editing lock: the game's
 long poll waits here up to WAIT_MAX seconds and must never hold up the page."""
@@ -40,6 +46,11 @@ PORT = 8781              # (the port Skyforge really listens on: server.main set
 _cv = threading.Condition()
 LIVE = {'key': None, 'queue': [], 'next_id': 1, 'seen': 0.0, 'game': None, 'done': {}, 'log': []}
 SENT = {}                # {ref key: (p, s, removed)}: what the game shows now, for the references touched
+NEW = {}                 # {'+' key: {'snap': (p, s, base, cell), 'play': form ID in the play plugin or None}}: the things
+                         # placed since Save the game has now
+LATER = set()            # ('+' keys said to show at the next Play)
+PLAYED = {}              # {'+' key: (play plugin form ID, base, cell)}: what the play plugin made, for an Undo that
+                         # brings one back
 
 
 def bind(server):
@@ -132,6 +143,16 @@ def lay(folder, dirs=None):
         LIVE.update(key=key, queue=[], seen=0.0, game=None, done={})
         SENT.clear()
         SENT.update(_shown_at_play())
+        NEW.clear()
+        PLAYED.clear()
+        LATER.clear()
+        ids = _play_made()
+        ed = getattr(S, 'ED', None) if S else None
+        for k, v in (ed.new.items() if ed else ()):
+            if k in ids and v:
+                sn = _snap_new(v)
+                NEW[k] = {'snap': sn, 'play': ids[k]}
+                PLAYED[k] = (ids[k], sn[2], sn[3])
         _note('Laid into the game for this run.')
     return made
 
@@ -243,6 +264,79 @@ def _form(key):
     return plugin, int(fid, 16)
 
 
+def _play_made():
+    import playtest
+    return dict(playtest.PLAY_MADE)
+
+
+def _play_plugin():
+    import playtest
+    return playtest.PLAY_PLUGIN
+
+
+def _snap_new(st):
+    return (tuple(round(float(v), 4) for v in st['p']), round(float(st.get('s', 1.0)), 4), st.get('base'), st.get('cell'))
+
+
+def _placeable(sn):
+    base, cell = sn[2], sn[3]
+    return bool(base and cell) and not base.startswith('+') and not cell.startswith('+') and ':' in base and ':' in cell
+
+
+def _new_changes():
+    """Entries for the things placed since Save (step 2)."""
+    ed = S.ED
+    out, later = [], 0
+    for key in set(ed.new) | set(NEW):
+        st = ed.new.get(key)
+        rec = NEW.get(key)
+        if st is None or 'p' not in st:
+            if rec:
+                e = {'key': key, 'gone': True}
+                if rec['play']:
+                    e.update(plugin=_play_plugin(), id=rec['play'])
+                out.append(e)
+                NEW.pop(key, None)
+            continue
+        sn = _snap_new(st)
+        if rec and rec['snap'] == sn:
+            continue
+        if rec and rec['snap'][2:] != sn[2:]:         # (another base or place: the old one goes, the new one comes)
+            e = {'key': key, 'gone': True}
+            if rec['play']:
+                e.update(plugin=_play_plugin(), id=rec['play'])
+            out.append(e)
+            NEW.pop(key, None)
+            rec = None
+        if rec is None:
+            played = PLAYED.get(key)
+            if played and played[1:] == sn[2:]:       # (the play plugin's own, brought back by an Undo)
+                out.append({'key': key, 'plugin': _play_plugin(), 'id': played[0], 'p': list(sn[0]), 's': sn[1],
+                            'removed': False, 'show': True})
+                NEW[key] = {'snap': sn, 'play': played[0]}
+                continue
+            if not _placeable(sn):
+                if key not in LATER:              # (said once a thing, not at every change)
+                    LATER.add(key)
+                    later += 1
+                continue
+            bp, bid = _form(sn[2])
+            cp, cid = _form(sn[3])
+            out.append({'key': key, 'place': True, 'base': {'plugin': bp, 'id': bid}, 'cell': {'plugin': cp, 'id': cid},
+                        'p': list(sn[0]), 's': sn[1]})
+            NEW[key] = {'snap': sn, 'play': None}
+            continue
+        e = {'key': key, 'p': list(sn[0]), 's': sn[1], 'removed': False, 'show': False}
+        if rec['play']:
+            e.update(plugin=_play_plugin(), id=rec['play'])
+        out.append(e)
+        rec['snap'] = sn
+    if later:
+        _note('%d placed thing%s will show at the next Play (a record or a place made since Save).'
+              % (later, '' if later == 1 else 's'))
+    return out
+
+
 def changed():
     """After a change: the references whose state differs from what the game shows, sent in 'refs' commands."""
     if not status()['linked']:
@@ -271,6 +365,7 @@ def changed():
             SENT[key] = now
         else:
             SENT.pop(key, None)
+    out += _new_changes()
     with _cv:
         for i in range(0, len(out), BATCH):
             _queue({'kind': 'refs', 'refs': out[i:i + BATCH]})

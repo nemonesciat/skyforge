@@ -1226,7 +1226,7 @@ table.ver td.win{font-weight:600}
 .csheet.cs-docked .cs-h{cursor:default}
 
 /* card windows (cardwin.js): the Ground and Land cards move by their title row, resize from their corner, and dock */
-.cardwin{resize:both;overflow:auto;min-width:240px;min-height:120px;max-height:calc(100% - 52px)}
+.cardwin{resize:both;overflow:auto;min-width:240px;min-height:120px;max-height:calc(100% - 52px);max-width:calc(100vw - 20px)}
 .cardwin .gb-h{cursor:move}
 .cardwin .gb-h button,.cardwin .gb-h input{cursor:pointer}
 .cw-hold{height:100%;overflow:auto}

@@ -11,18 +11,29 @@ function cardWindow(el, id, title, ico, close){
   const w = CARDWIN[id] = {el, id, title, ico, home: el.parentNode, docked: false, side: 'right', close};
   let st = {};
   try { st = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) {}
+  // (a size is kept only when the user gave it: the corner grip sets the card's own width and height. One the page
+  // forced on it (a narrow window squeezing a card that is min(970px, 100vw - 20px)) is never kept: kept, it came
+  // back that small at every size after, Model Maker's view a strip (10 Dec 2026))
+  const px = v => (/^\d+(\.\d+)?px$/.test(v || '') ? Math.round(parseFloat(v)) : 0);
   const save = () => {
     if (w.docked) return;
-    localStorage.setItem(key, JSON.stringify({x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight,
-                                               docked: false, moved: !!w.moved}));
+    const sw = px(el.style.width), sh = px(el.style.height);
+    localStorage.setItem(key, JSON.stringify(Object.assign({x: el.offsetLeft, y: el.offsetTop, docked: false,
+                                                            moved: !!w.moved, v: 2}, sw ? {w: sw} : {}, sh ? {h: sh} : {})));
   };
   el.classList.add('cardwin');
   if (st.moved){
     w.moved = true;
     Object.assign(el.style, {left: st.x + 'px', top: st.y + 'px', right: 'auto'});
   }
-  if (st.w) el.style.width = st.w + 'px';
-  if (st.h) el.style.height = st.h + 'px';
+  if (st.v === 2){
+    if (st.w) el.style.width = st.w + 'px';
+    if (st.h) el.style.height = st.h + 'px';
+  } else if (st.w || st.h){
+    // (kept before sizes were told apart: it may be a squeezed one. Used only where it's no smaller than the card's
+    // own size, measured the first time the card shows)
+    w.oldSize = {w: st.w || 0, h: st.h || 0};
+  }
   // (dragged by its title row, kept inside the Render Window)
   el.addEventListener('pointerdown', e => {
     const h = e.target.closest('.gb-h');
@@ -41,7 +52,16 @@ function cardWindow(el, id, title, ico, close){
     const b = e.target.closest('[data-win="dock"]');
     if (b){ e.stopPropagation(); cardDock(id, !w.docked); }
   });
-  new ResizeObserver(() => el.classList.contains('on') && save()).observe(el);
+  new ResizeObserver(() => {
+    if (!el.classList.contains('on') || !el.offsetWidth) return;
+    if (w.oldSize){
+      const o = w.oldSize;
+      w.oldSize = null;
+      if (o.w && o.w >= el.offsetWidth) el.style.width = o.w + 'px';
+      if (o.h && o.h >= el.offsetHeight) el.style.height = o.h + 'px';
+    }
+    save();
+  }).observe(el);
   // (docked: the panel shows while the card is on, and goes when the card's own close turns it off. A hidden card
   // waits at home, never out of the page: its own code finds it by its id; once, a closed panel took it away and the
   // toolbar button couldn't show it again)

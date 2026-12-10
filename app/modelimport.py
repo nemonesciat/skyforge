@@ -137,7 +137,7 @@ def info(src):
             'colours': any(s.get('c') for s in src['shapes']), 'size': [round(x, 3) for x in (w, d, h)],
             'generator': src.get('generator') or '', 'ai': ai,
             'suggest': {'height': max(8, min(4096, height)), 'budget': min(tris, 4000), 'thin': 2.0 if ai else 0.0,
-                        'hulls': 1, 'material': 'stone', 'size': 1024, 'tex_units': 128}}
+                        'hulls': 1, 'material': 'stone', 'size': 1024, 'tex_units': 128, 'crevices': 0.8}}
 
 
 # ---------- the steps ----------
@@ -247,7 +247,7 @@ def run(src, opts, preview=False, names=None, progress=None):
     budget = max(100, min(MOST_TRIS, int(opts.get('budget') or 4000)))
     height = max(4.0, min(8192.0, float(opts.get('height') or 150)))
     size = int(opts.get('size') or 1024)
-    size = 256 if preview else (size if size in (512, 1024, 2048) else 1024)
+    size = 512 if preview else (size if size in (512, 1024, 2048) else 1024)
     times = {}
     say('Cleaning it up')
     high, note = _clean(src, thin)
@@ -339,7 +339,8 @@ def _baked_shape(src, low, high, opts, size, names, textures, preview, say):
     ai = any(x in (src.get('generator') or '').lower() for x in AI_WORDS)
     base = (None if ai else next((p['colour'] for p in src['parts'] if p.get('colour')), None)) or (0.55, 0.53, 0.5, 1)
     col, nrm = meshlook.bake(at, high, size, texture=pic, tex_units=float(opts.get('tex_units') or 128),
-                             colour=base[:3], progress=lambda share: say(None, share))
+                             colour=base[:3], progress=lambda share: say(None, share),
+                             crevices=max(0.0, min(1.0, float(opts.get('crevices', 0.8)))))
     tex, nrm_path = names('d', 0), names('n', 0)
     say('Writing its pictures')
     textures[tex] = _dds_of(size, size, bytes(col), preview)
@@ -436,7 +437,7 @@ _PREV_FILES = []
 
 
 def preview(body):
-    """POST /api/modelimport/preview {token, ...settings}: starts the preview job (pictures at 256 for speed)."""
+    """POST /api/modelimport/preview {token, ...settings}: starts the preview job (pictures at 512 for speed)."""
     src = _source(body.get('token'))
     opts = _opts(body)
 
@@ -459,7 +460,7 @@ def preview(body):
 
 def _opts(body):
     out = {k: body.get(k) for k in ('height', 'budget', 'thin', 'turn', 'texture', 'seamless', 'tex_units', 'size',
-                                    'hulls', 'material', 'strength') if body.get(k) is not None}
+                                    'hulls', 'material', 'strength', 'crevices') if body.get(k) is not None}
     if body.get('picture'):
         out['picture'] = base64.b64decode(body['picture']) if isinstance(body['picture'], str) else body['picture']
     return out

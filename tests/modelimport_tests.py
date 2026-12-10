@@ -225,6 +225,59 @@ def test_meshlook_normal_map_the_games_way():
     assert all(a == 255 for a in col[3::4])
 
 
+def test_meshlook_atlas_packing_edges_and_crevices():
+    """The picture well used and no two charts overlapping; a box's corners shade sharp; a groove painted darker."""
+    import meshlook
+    import meshtidy
+    m = _blob(30, bumps=0.2)
+    meshtidy.place(m, height=150)
+    low = meshtidy.reduce(m, 1200)
+    at = meshlook.atlas(low, 512)
+    assert at['fill'] >= 0.6, at['fill']               # (the totem's 4,000 triangles: 0.79)
+    box = {}
+    for t, c in enumerate(at['tchart']):
+        for x in at['i'][3 * t:3 * t + 3]:
+            u, v = at['uv'][2 * x] * 512, at['uv'][2 * x + 1] * 512
+            b = box.setdefault(c, [1e9, 1e9, -1e9, -1e9])
+            b[0], b[1], b[2], b[3] = min(b[0], u), min(b[1], v), max(b[2], u), max(b[3], v)
+    bs = list(box.values())
+    assert all(0 <= b[0] and b[2] <= 512 and 0 <= b[1] and b[3] <= 512 for b in bs)
+    assert not any(a[0] < b[2] - 0.01 and b[0] < a[2] - 0.01 and a[1] < b[3] - 0.01 and b[1] < a[3] - 0.01
+                   for i, a in enumerate(bs) for b in bs[i + 1:])
+    # a box: every corner's normal is its own face's (the sides split where the picture does)
+    P = [x for z in (0, 1) for y in (0, 1) for x0 in (0, 1) for x in (x0 * 10, y * 10, z * 10)]
+    T = []
+    for f in ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)):
+        a, b, c, d = f
+        T += [a, b, c, a, c, d]
+    cube = meshlook.atlas({'p': P, 'i': T}, 64)
+    for t in range(len(cube['i']) // 3):
+        A, B, C = (cube['p'][3 * x:3 * x + 3] for x in cube['i'][3 * t:3 * t + 3])
+        fn = meshlook._unit(meshlook._cross(meshlook._sub(B, A), meshlook._sub(C, A)))
+        for x in cube['i'][3 * t:3 * t + 3]:
+            assert meshlook._dot(fn, cube['n'][3 * x:3 * x + 3]) > 0.999
+    # a flat square with a groove cut across it: the groove's pixels darker than the flat
+    n = 60
+    HP, HT = [], []
+    for j in range(n + 1):
+        for i in range(n + 1):
+            x, y = -50 + 100 * i / n, -50 + 100 * j / n
+            HP += [x, y, -4 * math.exp(-(x * x) / 8.0)]
+    for j in range(n):
+        for i in range(n):
+            a = j * (n + 1) + i
+            HT += [a, a + 1, a + n + 2, a, a + n + 2, a + n + 1]
+    sq = meshlook.atlas({'p': [-50, -50, 0, 50, -50, 0, 50, 50, 0, -50, 50, 0], 'i': [0, 1, 2, 0, 2, 3]}, 64)
+    col, _nrm = meshlook.bake(sq, {'p': HP, 'i': HT}, 64, colour=(0.6, 0.6, 0.6), crevices=1.0)
+    us = [sq['uv'][2 * k] for k in range(4)]
+    vs = [sq['uv'][2 * k + 1] for k in range(4)]
+    at_ = lambda x, y: col[4 * (int((min(vs) + (50 - y) / 100 * (max(vs) - min(vs))) * 64) * 64 +
+                                 int((min(us) + (x + 50) / 100 * (max(us) - min(us))) * 64))]
+    assert at_(0, 10) < at_(-35, 10) - 25, (at_(0, 10), at_(-35, 10))
+    flat = meshlook.bake(sq, {'p': HP, 'i': HT}, 64, colour=(0.6, 0.6, 0.6), crevices=0.0)[0]
+    assert flat[0::4][:64 * 64].count(153) > 0.9 * sum(1 for v in col[3::4] if v)
+
+
 def test_meshlook_seamless_and_normal_from_picture():
     import random
     import meshlook

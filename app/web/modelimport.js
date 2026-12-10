@@ -82,6 +82,7 @@ function modiSide(side){
     `<button data-mi="picture" title="A .png or .jpg of your own, laid on round the model">Picture…</button></div></div>` +
     (I.own_look ? `<label class="gb-row mm-chk" title="Keep the pictures the model came with"><input type="checkbox" data-mi="own"${own ? ' checked' : ''}><span>Its own pictures</span></label>` : '') +
     (own ? '' : slider('tex_units', 'Repeat', 16, 512, 8, O.tex_units, 'Units one repeat of the texture covers: bigger, fewer repeats', '') +
+      slider('crevices', 'Crevices', 0, 1, 0.1, O.crevices == null ? 0.8 : O.crevices, 'How much darker grooves and hollows of the carving are painted (0: not at all)', '') +
       (O.picture ? `<label class="gb-row mm-chk" title="Blends the picture's edges so it repeats without a visible join"><input type="checkbox" data-mi="seamless"${O.seamless ? ' checked' : ''}><span>Make seamless</span></label>` : '') +
       `<label class="gb-row" title="Pixels across its own picture (and its normal map, where its carving is kept)"><span>Picture size</span><select data-mi="size">` +
       [512, 1024, 2048].map(n => `<option value="${n}"${+O.size === n ? ' selected' : ''}>${n}</option>`).join('') + `</select></label>`) +

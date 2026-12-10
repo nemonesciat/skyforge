@@ -158,7 +158,8 @@ Every tool, with what it takes: **Agent tools: everything an agent can do** (in 
   way **Tools › Import a model…** does it: the thin frame or sheet a picture-to-3D model often has round it taken off,
   stood on the ground at the height asked (a person is 128 units), reduced to a triangle budget (an AI model's
   150,000 to 1,500 for a small prop, 4,000 for a prop, 10,000 for a big piece), its own pictures kept, or a game
-  texture or a picture of yours laid on round it with the full model's carving baked into a normal map, convex
+  texture or a picture of yours laid on round it with the full model's carving baked into a normal map and its
+  grooves painted darker (a plain stone texture shows carving best; bricks hide it), convex
   collision, and a Static record. So one request can go picture → 3D → placed prop:
 
   ```

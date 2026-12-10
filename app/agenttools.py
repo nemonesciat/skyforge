@@ -766,13 +766,14 @@ def x_game_texture(agent, path, size=1024):
 def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_map=None, name=None, glow_map=None,
                    glow_colour=None, glow_strength=None, fx_colour=None, stretch=None, vary=None, glb=None, height=None,
                    triangles=None, stray=None, texture=None, picture=None, seamless=None, repeat=None,
-                   picture_size=None, solids=None, material=None, turn=None, record=True, try_only=False):
+                   picture_size=None, solids=None, material=None, turn=None, record=True, try_only=False,
+                   crevices=None):
     """(see TOOLS)"""
     srv = agent.srv
     import assets
     if glb:
         return _import_glb(srv, glb, name, height, triangles, stray, texture, picture, seamless, repeat, picture_size,
-                           solids, material, turn, record, try_only)
+                           solids, material, turn, record, try_only, crevices)
     if bool(nif) == bool(game_model):
         raise ValueError('Give either nif (a .nif file on this PC) or game_model (a mesh the game has, e.g. '
                          'meshes\\clutter\\goblet01.nif).')
@@ -840,7 +841,7 @@ def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_ma
 
 
 def _import_glb(srv, path, name, height, triangles, stray, texture, picture, seamless, repeat, picture_size, solids,
-                material, turn, record, try_only):
+                material, turn, record, try_only, crevices=None):
     """import_model glb=...: a .glb / .gltf (an AI tool's picture-to-3D model, Blender's) or a .nif made game-ready
     as Model Maker › Import does (modelimport.py), outside the server's lock but for the change itself."""
     import modelimport
@@ -854,7 +855,8 @@ def _import_glb(srv, path, name, height, triangles, stray, texture, picture, sea
             'texture': texture if texture else ('own' if got['own_look'] else ''),
             'seamless': seamless if seamless is not None else True, 'tex_units': repeat or sug['tex_units'],
             'size': picture_size or sug['size'], 'hulls': solids if solids is not None else sug['hulls'],
-            'material': material or sug['material'], 'record': record, 'name': name}
+            'material': material or sug['material'], 'record': record, 'name': name,
+            'crevices': crevices if crevices is not None else sug['crevices']}
     if picture:
         body['picture'] = _read(picture, 'picture')
     src = modelimport._source(got['token'])
@@ -2390,7 +2392,9 @@ TOOLS = [
      'model), reduced to triangles (1500 small prop, 4000 prop, 10000 big piece), turned turn degrees; its own pictures '
      'kept when it has them, else texture (a game texture path) or picture (a .png/.jpg on this PC, seamless default '
      'true) laid on round it every repeat units into a picture of its own (picture_size 512/1024/2048) with the full '
-     'model\'s carving baked into a normal map; solids convex collision solids (0 none) of material (stone, wood, ...); '
+     'model\'s carving baked into a normal map and its grooves painted darker (crevices 0-1, default 0.8; a busy '
+     'texture such as bricks hides carving: a plainer one shows it); solids convex collision solids (0 none) of '
+     'material (stone, wood, ...); '
      'a Static record unless record is false. name: letters and digits. try_only: counts and timings without keeping '
      'anything. Returns the model, the Static\'s key, triangles before/after, what the look and normal map are. '
      'Otherwise: nif = a .nif on this PC (Skyrim SE), textures = the .dds/.png files it uses '
@@ -2407,7 +2411,8 @@ TOOLS = [
      {'nif': S, 'game_model': S, 'textures': {'type': 'array', 'items': S}, 'retexture_map': O, 'name': S,
       'glow_map': O, 'glow_colour': {'type': 'array', 'items': N}, 'glow_strength': N, 'fx_colour': O, 'stretch': {},
       'vary': O, 'glb': S, 'height': N, 'triangles': I, 'stray': N, 'texture': S, 'picture': S, 'seamless': B,
-      'repeat': N, 'picture_size': I, 'solids': I, 'material': S, 'turn': N, 'record': B, 'try_only': B}, []),
+      'repeat': N, 'picture_size': I, 'solids': I, 'material': S, 'turn': N, 'record': B, 'try_only': B,
+      'crevices': N}, []),
     ('vary_model', 'Variants of a model', WRITE,
      'Variants of one model, alike and none the same, for natural scenery: each a copy (game_model = a mesh the game '
      'has, or nif = a .nif on this PC) reshaped from its own seed (seed, seed + 1, ...: count of them, 1-16), named '

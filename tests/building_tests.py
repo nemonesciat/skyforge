@@ -322,6 +322,48 @@ def test_homestead_as_hearthfire_builds_it():
         server.GD = g
 
 
+def test_agent_builds_new_buildings():
+    """Agent tools for new buildings (buildtools.py): new_building stands a checked shack (an L, walls chosen) on the
+    ground facing where asked, refuses sizes the game can't close in a sentence with an example; build_homestead makes a
+    Hearthfire homestead with its inside and cellar, the doors leading in; each one Undo."""
+    import gamedata
+    server, g, _out, call, _sid = _agent_setup_once()
+    ED = server.ED
+    tam = next(f for f, (_i, rr) in g.forms.items() if rr.tag == 'WRLD' and g.edid(f) == 'Tamriel')
+    cell = g.key(g.grid(tam)[(2, -12)])
+    n0 = len(ED.undo)
+    err, got = call('new_building', place=cell, x=9250, y=-48700, facing=90, rows=3, cols=4,
+                    wing={'rows': 3, 'cols': 2, 'at': 'start'}, walls={'0,0,s': 'window'})
+    assert not err and got['pieces'] > 50 and got['walls']['0,0,s'] == 'window' and got['wing'], got
+    assert len(ED.undo) == n0 + 1
+    import exteriorserve as XS
+    placed = [ED.new[k] for k in ED.new if ED.new[k].get('p')][-got['pieces']:]
+    xs = [st['p'][0] for st in placed]
+    ys = [st['p'][1] for st in placed]
+    mid = (max(xs) + min(xs)) / 2
+    assert got['doorways'] and all(ED.new[k]['p'][0] > mid + 100 for k in got['doorways']), \
+        ('facing east: the doorway on the east side', mid, [ED.new[k]['p'] for k in got['doorways']])
+    gz = XS._ground(g.key(tam), 9250, -48700)
+    assert min(st['p'][2] for st in placed) > gz - 200, (gz, min(st['p'][2] for st in placed))
+    err, text = call('new_building', place=cell, x=9250, y=-48700, rows=2, cols=5)
+    assert err and 'rows 3-6' in text, text
+    server.undo_redo('undo')
+    hg = gamedata.GameData(plugins=['Skyrim.esm', 'Update.esm', 'HearthFires.esm'])
+    server.GD = hg
+    try:
+        n1 = len(ED.undo)
+        err, got = call('build_homestead', place=cell, x=9250, y=-47400, west='porch', east='tower',
+                        extras=['garden', 'Stables'], name='Agent homestead')
+        assert not err and got['interior'] and got['cellar'] and got['doors_linked'].split(' of ')[0] != '0', got
+        assert len(ED.undo) == n1 + 1 and ED.places[got['interior']]['name'] == 'Agent homestead'
+        err, text = call('build_homestead', place=cell, x=9250, y=-47400, west='castle')
+        assert err and 'porch' in text, text
+        server.undo_redo('undo')
+        assert got['interior'] not in ED.places
+    finally:
+        server.GD = g
+
+
 def _agent_setup_once():
     from agenttools_tests import _agent_setup
     return _agent_setup()

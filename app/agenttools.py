@@ -2434,3 +2434,9 @@ NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'vary_model', '
           'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'list_buildings', 'copy_layout', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',
           'place_map_marker', 'lay_road', 'dress_world', 'navmesh_world', 'shape_path', 'ramp_ground'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}
+
+# (new buildings and homesteads: buildtools.py, building builder part 4)
+import buildtools                                       # noqa: E402
+TOOLS += buildtools.TOOLS
+NOLOCK |= buildtools.NOLOCK
+FUNCS.update(buildtools.FUNCS)

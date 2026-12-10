@@ -1,0 +1,167 @@
+"""Agent tools for new buildings (building builder part 4, docs/building-builder.md): what the Prefabs window's
+Buildings › New makes, for a coding agent or Agent chat's local model, placed where it says.
+
+new_building: a shack of rows x columns frames in the style learnt from the game, with an optional wing (an L) and
+walls chosen one by one (plain, window, doorway); sizes the game has no closed example of are refused in a sentence,
+the same rule the window's grid uses. build_homestead: Hearthfire's homestead by the game's own building rules (the
+hall, a porch, longhouse or tower on each side, its inside, cellar and outside extras), its doors leading in.
+
+Both stand the building on the ground at (x, y), its front facing `facing` (degrees: 0 north, 90 east, 180 south, as
+build_outside); one Undo each, inside and all. Registered by agenttools (TOOLS, NOLOCK, FUNCS)."""
+import json
+import math
+
+S_ = {'type': 'string'}
+N_ = {'type': 'number'}
+B_ = {'type': 'boolean'}
+
+
+def _turn(items, x, y, z, facing):
+    """Items in the building's own frame (front -y) to the world: turned so the front faces `facing`, at x, y, z."""
+    a = math.radians((float(facing) - 180.0) % 360.0)
+    c, s = math.cos(a), math.sin(a)
+    out = []
+    for it in items:
+        lx, ly = it['p'][0], it['p'][1]
+        # (the game turns clockwise seen from above: a positive turn takes +y towards +x)
+        wx, wy = x + lx * c + ly * s, y - lx * s + ly * c
+        p = [round(wx, 2), round(wy, 2), round(z + it['p'][2], 2), it['p'][3], it['p'][4],
+             round((it['p'][5] + a) % (2 * math.pi), 4)]
+        out.append(dict(it, p=p))
+    return out
+
+
+def _where(place, world, x, y):
+    import exteriorserve as XS
+    w, cell_at = XS._place_world({'place': place, 'world': world})
+    g = XS._ground(w, x, y)
+    if g is None:
+        raise ValueError('There is no ground at %d, %d: choose a spot on land outside (find_places, ground_at).' % (x, y))
+    return w, cell_at, g
+
+
+def _put(agent, cell, label, items):
+    srv = agent.srv
+    got = srv.place({'cell': cell, 'label': label, 'items': [{'base': i['base'], 'p': i['p'], 's': i.get('s', 1.0)}
+                                                             for i in items]})
+    return got['keys'] if isinstance(got, dict) else got
+
+
+def _style(kind):
+    import buildingserve
+    got = buildingserve.styles(wait=True) or {}
+    for sid, st in got.items():
+        if (st.get('kind') == 'sections') == (kind == 'sections'):
+            return sid, st
+    raise ValueError("That kind of building can't be made with this load order (Hearthfire isn't loaded)."
+                     if kind == 'sections' else "No building style could be learnt from this load order.")
+
+
+def x_new_building(agent, place, x, y, facing=180, rows=3, cols=4, wing=None, walls=None, door='front', snow=False,
+                   seed=0, world=None):
+    import buildingserve
+    import builder
+    sid, st = _style('kit')
+    q = {'style': sid, 'rows': str(int(rows)), 'cols': str(int(cols)), 'seed': str(int(seed or 0)),
+         'door': door if door in ('front', 'back', 'left', 'right') else '', 'snow': '1' if snow else ''}
+    if wing:
+        wr = int(wing.get('rows') or 1)
+        q.update(wrows=str(wr), wcols=str(int(wing.get('cols') or 2)), wat='end' if wing.get('at') == 'end' else 'start')
+        if not builder.can_l(st, int(rows), int(cols), wr, int(q['wcols'])):
+            ok = sorted({j['rows'] for j in builder.joins(st)})
+            raise ValueError('No L-shaped shack of %s x %s with a wing %s x %s: wings are %s rows wide, at least as long '
+                             'as a shack of that width can be, and the main part needs one more column than the wing is '
+                             'wide. Example: rows 3, cols 4, wing {rows: 3, cols: 2, at: "start"}.'
+                             % (rows, cols, wr, q['wcols'], ' or '.join(map(str, ok))))
+    elif not builder.can(st, int(rows), int(cols)):
+        raise ValueError('The game has no closed shack of %s x %s frames to learn from: try rows 1 with cols 1-2, or '
+                         'rows 3-6 with cols 2-10.' % (rows, cols))
+    if walls:
+        q['walls'] = json.dumps(walls)
+    got = buildingserve.new_building(q)
+    w, cell_at, g = _where(place, world, float(x), float(y))
+    items = _turn(got['items'], float(x), float(y), g, facing)
+    keys = _put(agent, cell_at(float(x), float(y)), 'New shack %s x %s' % (rows, cols), items)
+    agent.shown = list(keys)
+    agent.cell = place
+    doors = [keys[n] for n, it in enumerate(got['items']) if it.get('door')]
+    if agent.srv is not None and hasattr(agent.srv, 'keep_recovery'):
+        agent.srv.keep_recovery()
+    return {'pieces': len(keys), 'size': got['size'], 'doorways': doors, 'wing': got.get('wing'),
+            'walls': {p['id']: p['kind'] for p in got['panels']},
+            'hint': 'walls ids are "column,row,side" (side s front, n back, w left, e right; the wing\'s rows come after '
+                    'the main ones): give walls {id: plain | window | door} to change them. A shack\'s door is an open '
+                    'doorway. On a slope, flatten_ground first.'}
+
+
+def x_build_homestead(agent, place, x, y, facing=180, hall=True, west=None, north=None, east=None, inside=True,
+                      furnished=True, cellar=True, extras=None, name=None, world=None):
+    import buildingserve
+    import homestead
+    sid, st = _style('sections')
+    wings = {sd: v for sd, v in (('west', west), ('north', north), ('east', east)) if v}
+    bad = [v for v in wings.values() if v not in homestead.KINDS]
+    if bad:
+        raise ValueError('A wing is a porch, a longhouse or a tower (not %s).' % bad[0])
+    names = {e['label'].lower(): e['id'] for e in st.get('extras') or ()}
+    ex_ids = []
+    for e in extras or ():
+        k = names.get(str(e).lower()) or next((v for n, v in names.items() if str(e).lower() in n), None)
+        if not k:
+            raise ValueError('No outside extra called %s. They are: %s.' % (e, ', '.join(sorted(names))))
+        ex_ids.append(k)
+    q = {'style': sid, 'hall': '1' if hall or wings else '0', 'extras': ','.join(ex_ids), **wings}
+    got = buildingserve.new_building(q)
+    w, cell_at, g = _where(place, world, float(x), float(y))
+    items = _turn(got['items'], float(x), float(y), g, facing)
+    import exteriorserve as XS
+    for it in items:
+        if it.get('gz') is not None:            # (an extra's piece: as high over the ground where it lands as in the game)
+            gg = XS._ground(w, it['p'][0], it['p'][1])
+            if gg is not None:
+                it['p'][2] = round(gg + it['gz'], 2)
+    label = name or 'Homestead'
+    keys = _put(agent, cell_at(float(x), float(y)), 'Place %s' % label, items)
+    out = {'pieces': len(keys), 'size': got['size'], 'rooms': got['rooms'], 'extras': [e for e in extras or ()]}
+    if inside:
+        doors = {it['ref']: keys[n] for n, it in enumerate(got['items']) if it.get('door') and it.get('ref')}
+        made = buildingserve.inside({'homestead': {'hall': bool(hall or wings), 'furnished': bool(furnished),
+                                                   'cellar': bool(cellar), **wings},
+                                     'doors': doors, 'name': label, 'merge': True})
+        out.update(interior=made['key'], cellar=made.get('cellar'), inside_pieces=made['pieces'],
+                   doors_linked='%d of %d' % (made['linked'], made['doors']))
+    agent.shown = list(keys)[:80]
+    agent.cell = place
+    if agent.srv is not None and hasattr(agent.srv, 'keep_recovery'):
+        agent.srv.keep_recovery()
+    out['hint'] = 'One Undo for all of it. open_place the interior key to look inside.'
+    return out
+
+
+TOOLS = [
+    ('new_building', 'Build a new shack', {'readOnlyHint': False, 'openWorldHint': False},
+     'A new shack in the style learnt from the game\'s shacks (Skyforge\'s Prefabs › Buildings › New), checked closed '
+     '(walls all round, roof over every frame) before it\'s placed, standing on the ground at x, y in an outdoor place '
+     '(place: an outdoor cell\'s key from find_places), its front facing `facing` (0 north, 90 east, 180 south). rows: '
+     'frames across (1, or 3 to 6), cols: frames along (1-2 for one row; 2-10 otherwise). wing (an L): {rows: 1 or 3, '
+     'cols, at: "start" | "end"}, off the back. walls: {"column,row,side": "plain" | "window" | "door"} (the answer '
+     'lists every wall\'s id and kind). door: front | back | left | right (an open doorway); snow; seed: another of the '
+     'same size. One Undo.',
+     {'place': S_, 'x': N_, 'y': N_, 'facing': N_, 'rows': N_, 'cols': N_,
+      'wing': {'type': 'object', 'description': '{rows: 1 or 3, cols, at: "start" | "end"}'},
+      'walls': {'type': 'object', 'description': '{wall id: plain | window | door}'},
+      'door': S_, 'snow': B_, 'seed': N_, 'world': S_},
+     ['place', 'x', 'y']),
+    ('build_homestead', 'Build a Hearthfire homestead', {'readOnlyHint': False, 'openWorldHint': False},
+     'Hearthfire\'s homestead as the game builds it (its own building rules): the small house, with hall: the '
+     'two-storey main hall, and west / north / east: porch | longhouse | tower. Stands on the ground at x, y in an '
+     'outdoor place, its front facing `facing` (0 north, 90 east, 180 south). inside (default yes): its interior, the '
+     'doors leading in; furnished: every room\'s furniture; cellar (with the hall): the cellar under it. extras: names '
+     'from Stables, Garden, Animal pen, Smelter, Workbench, Grindstone, Grain mill, each laid on the ground. One Undo. '
+     'Needs Hearthfire in the load order.',
+     {'place': S_, 'x': N_, 'y': N_, 'facing': N_, 'hall': B_, 'west': S_, 'north': S_, 'east': S_, 'inside': B_,
+      'furnished': B_, 'cellar': B_, 'extras': {'type': 'array', 'items': S_}, 'name': S_, 'world': S_},
+     ['place', 'x', 'y']),
+]
+NOLOCK = {'new_building', 'build_homestead'}      # (they wait on the styles being learnt, and take the lock themselves)
+FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

@@ -735,4 +735,78 @@ def ramp(body):
     return apply(report, changes, placed, body.get('label') or 'Ramp (%.0f long)' % report['length'])
 
 
-POST = {'/api/ground/path': shape, '/api/ground/ramp': ramp}
+def cliffs(body):
+    """POST /api/ground/cliffs {world, at: [x, y], r (2048), steep (35: degrees from which ground gets rock), wall (a
+    rock piece's key or editor ID start; else the cliff pieces placed near, else the game's RockCliff03/06), seed,
+    preview}: the Ground card's Cliffs brush (10 Dec 2026, the owner: terrain tools after Gaea's cliffs). Every face
+    inside the circle steeper than `steep` gets cliff pieces as the game stands them on its mountainsides: upright,
+    their face (+X) down the slope, sunk ~0.55 of their height, steepest faces first, spaced by their own length, never
+    over rock or buildings already there or on a road. One Undo; preview changes nothing."""
+    world = _world(body)
+    at = body.get('at')
+    if not (isinstance(at, (list, tuple)) and len(at) >= 2):
+        raise SlopeError('Give at: [x, y], the middle of the circle.')
+    cx, cy = float(at[0]), float(at[1])
+    r = max(256.0, min(8192.0, float(body.get('r') or 2048)))
+    steep = math.tan(math.radians(max(20.0, min(80.0, float(body.get('steep') or 35)))))
+    g = R.Ground(world)
+    size = g.size
+    near = sorted({(int(math.floor((cx + dx) / size)), int(math.floor((cy + dy) / size)))
+                   for dx in (-r, 0, r) for dy in (-r, 0, r)})
+    g.load(near, things=True)
+    kit = rock_kit(g, near, body.get('wall'))
+    rng = random.Random(int(body.get('seed') or 1))
+    # (what's there already: rock, buildings and roads keep their room)
+    taken = []
+    for xy in near:
+        for t in (g.cells.get(xy) or {}).get('things') or []:
+            if t.get('marker') or t.get('state') == 'removed' or not t.get('p'):
+                continue
+            m = str(t.get('model') or '').lower()
+            e = str(t.get('base') or '').lower()
+            if 'rock' in e or 'cliff' in e or 'mountain' in e or m.startswith(('architecture', 'landscape\\roads', 'dungeons')):
+                ob = _bounds(t['bkey']) if t.get('bkey') else None
+                rad = 0.4 * math.hypot(ob[3] - ob[0], ob[4] - ob[1]) * (t.get('s') or 1.0) if ob else 256.0
+                taken.append((t['p'][0], t['p'][1], rad))
+    # (the steep places: every 192 inside the circle, steepest first)
+    cand = []
+    step = 192.0
+    n = int(r // step)
+    for i in range(-n, n + 1):
+        for j in range(-n, n + 1):
+            x, y = cx + i * step, cy + j * step
+            if math.hypot(x - cx, y - cy) > r:
+                continue
+            z = g.at(x, y)
+            ex, wx, ny, sy = g.at(x + 128, y), g.at(x - 128, y), g.at(x, y + 128), g.at(x, y - 128)
+            if None in (z, ex, wx, ny, sy):
+                continue
+            gx, gy = (ex - wx) / 256.0, (ny - sy) / 256.0
+            sl = math.hypot(gx, gy)
+            wl = g.water(x, y) if sl >= steep else None
+            if sl >= steep and (wl is None or z > wl + 64):      # (not under water)
+                cand.append((sl, x, y, z, -gx / sl, -gy / sl))
+    cand.sort(key=lambda c: -c[0])
+    pieces = []
+    for sl, x, y, z, fx, fy in cand:
+        base, ob = kit[rng.randrange(len(kit))]
+        s = round(rng.uniform(0.85, 1.15), 2)
+        along, h = (ob[4] - ob[1]) * s, (ob[5] - ob[2]) * s
+        gap = along * 0.6
+        if any(math.hypot(px - x, py - y) < max(gap, pr) for px, py, pr in taken):
+            continue
+        rz = math.atan2(-fy, fx) + rng.uniform(-0.25, 0.25)
+        pieces.append({'base': base, 'p': [x, y, z - 0.55 * h, 0.0, 0.0, rz % (2 * math.pi)], 's': s, 'kind': 'wall'})
+        taken.append((x, y, gap))
+    rep = {'world': world, 'steep_spots': len(cand), 'walls': len(pieces), 'kit': [_edid(k) for k, _b in kit],
+           'plan': [{'base': p['base'], 'edid': _edid(p['base']), 'kind': 'wall', 's': p['s'],
+                     'p': [round(v, 2) for v in p['p'][:3]] + [round(v, 4) for v in p['p'][3:]]} for p in pieces]}
+    if body.get('preview'):
+        rep['preview'] = True
+        return rep
+    if not pieces:
+        raise SlopeError('No ground there is steeper than %s degrees without rock on it already.' % (body.get('steep') or 35))
+    return apply(rep, {}, placed_of(g, pieces), body.get('label') or 'Cliffs on steep ground (%d)' % len(pieces))
+
+
+POST = {'/api/ground/path': shape, '/api/ground/ramp': ramp, '/api/ground/cliffs': cliffs}

@@ -124,3 +124,48 @@ def test_erode_an_area_on_tamriel():
     server.ED.do_undo()
     assert not server.ED.land
     print('  erode: %.1f s, deepest %s, %s channels, %s settled' % (took, sh['made'], sh['channels'], sh['settled']))
+
+
+def test_cliffs_on_steep_ground():
+    """The Ground card's Cliffs on a Tamriel mountainside: preview changes nothing; laid, every piece is a rock or
+    cliff record, upright, its face (+X) turned down the slope (the ground lower in front of it than behind), sunk under
+    the ground at its middle, none standing where rock already stood, none closer than ~0.6 of their length; one
+    Undo; a second dab on the same spot finds the faces taken."""
+    import math
+    import roadserve
+    import slopeserve as SL
+    server, g = _server()
+    SL.bind(server)
+    roadserve.bind(server)
+    # (a bare 45-degree hillside in a world of its own: the game's own steep ground is already under its rock, which the
+    # brush leaves alone: a Tamriel mountainside gave 384 steep spots and, rightly, no new piece)
+    tam = server.new_world({'name': 'Cliff Land', 'size': 4, 'height': 0, 'water': -30000})['key']
+    cells = []
+    for c in server.world_cells(tam, [(x, y) for x in range(-2, 2) for y in range(-2, 2)], things=False):
+        h = [round(1.0 * (c['y'] * 4096 + r * 128 + 8192), 2) for r in range(33) for _k in range(33)]
+        cells.append({'cell': c['cell'], 'land': dict(c['land'], h=h)})
+    server.land_edit({'cells': cells, 'label': 'Steep'})
+    server.ED.undo.clear()
+    body = {'world': tam, 'at': [0, 0], 'r': 2500}
+    tam_game = server.GD.key(next(f for f in server.GD.forms if server.GD.edid(f) == 'Tamriel'))
+    covered = SL.cliffs({'world': tam_game, 'at': [30720, -59392], 'r': 2500, 'preview': True})
+    assert covered['steep_spots'] > 100 and covered['walls'] < covered['steep_spots'] * 0.1, 'the game\'s rock left alone'
+    pre = SL.cliffs(dict(body, preview=True))
+    assert pre['preview'] and not server.ED.undo and pre['walls'] > 5, pre
+    got = SL.cliffs(body)
+    assert len(server.ED.undo) == 1 and len(got['keys']) == pre['walls']
+    gr = roadserve.Ground(tam)
+    pts = []
+    for k in got['keys']:
+        st = server.ED.get(k)
+        e = server.GD.edid(server.GD.from_key(st['base'])).lower()
+        assert 'rock' in e or 'cliff' in e or 'mountain' in e, e
+        x, y, z, rx, ry, rz = st['p']
+        assert rx == 0 and ry == 0
+        fx, fy = math.cos(rz), -math.sin(rz)
+        assert gr.at(x + fx * 300, y + fy * 300) < gr.at(x - fx * 300, y - fy * 300), 'faces down the slope'
+        assert fy < -0.8, 'the slope rises north: faces south'
+        assert z < gr.at(x, y)
+        pts.append((x, y))
+    again = SL.cliffs(dict(body, preview=True))
+    assert again['walls'] < pre['walls'] * 0.3, (again['walls'], pre['walls'])

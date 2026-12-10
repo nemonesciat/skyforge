@@ -19,6 +19,11 @@ Open an outside cell, then the **Ground** card (**F6**, the toolbar, or **World 
   or scatter plants (trees, flora, statics) instead.
 - **Erosion**: steep ground slumps and hollows deepen, as weather would wear it. **Terrace**: steps of the height
   you set.
+- **Cliffs**: a click puts the game's cliff pieces on every face under the brush steeper than scree lies (35°), as
+  its own mountainsides have them: upright, their face down the slope, sunk about half their height, spaced by their
+  length, steepest faces first. They're the cliff pieces already used nearby (snowy ones in snow), else RockCliff03 and
+  06. Rock, buildings and roads already there keep their room, so the game's own mountains are left as they are. One
+  Undo a click.
 - **[ ]** size the brush. Each stroke is one Undo; things standing on the ground move with it (untick "Things on the
   ground move with it" to keep them where they are). A group (Ctrl+G) moves as one piece, so a house and what's on it
   stay together.

@@ -11,7 +11,7 @@ const GB = Object.assign({on: false, tool: 'raise', size: 768, strength: 4, foll
                           scatter: [], q: '', like: '', rdens: 1, rarea: 'brush'}, JSON.parse(localStorage.getItem('skyforge-ground') || '{}'),
                          {on: false, stroke: null, ring: null, texes: null, ramp: null, regions: null, filling: false, trail: null});
 const GB_TOOLS = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], ['flatten', 'Flatten'], ['ramp', 'Ramp'],
-                  ['erode', 'Erosion'], ['terrace', 'Terrace'], ['paint', 'Paint'], ['tint', 'Tint'], ['scatter', 'Scatter']];
+                  ['erode', 'Erosion'], ['terrace', 'Terrace'], ['cliffs', 'Cliffs'], ['paint', 'Paint'], ['tint', 'Tint'], ['scatter', 'Scatter']];
 const GB_SHAPING = ['raise', 'lower', 'smooth', 'flatten', 'erode', 'terrace'];
 // (the brush's least radius: the ground tools work on points 128 apart, so 64 is their floor; Scatter places things,
 // and a tester wanted a single plant or a tight clump: 8. The card's slider, number box and [ ] keys all follow it)
@@ -88,7 +88,7 @@ function gbDraw(){
     tint: 'Ctrl: back to plain · the eyedropper (or Shift+click) takes the ground\'s colour',
     paint: GB.picking === 'paint' ? 'Click the ground: its texture is taken' : 'The eyedropper (or Shift+click) takes the texture under the brush',
     smooth: '', scatter: !GB.like ? (GB.erase ? 'Drag over what to take away: the list’s records' : 'Pick records in the Object Window, then + Add · Ctrl+drag erases') : GB.rarea === 'brush' ? 'Drag over the ground' : 'Click the ground: the cells round it', erode: 'Steep ground slumps, hollows deepen',
-    terrace: 'Steps of this height'};
+    terrace: 'Steps of this height', cliffs: 'Click: rock on the steep ground under the brush'};
   if (!CARDWIN.gb) cardWindow(box, 'gb', 'Ground', 'terrain', groundOff);
   box.innerHTML = `<div class="gb-h">${icon('terrain')}<b>Ground</b><span class="sp"></span>${cardDockBtn('gb')}<button class="ib" data-gb="close" title="Close">${icon('x')}</button></div>` +
     `<div class="gb-tools">${GB_TOOLS.map(([k, l]) => `<button class="${GB.tool === k ? 'on' : ''}" data-tool="${k}"${inside && k !== 'scatter' ? ` disabled title="${GB_INSIDE_WHY}"` : ''}>${l}</button>`).join('')}</div>` +
@@ -305,6 +305,15 @@ function gbLevelZ(x, y, at){
   }
   return null;
 }
+// (Cliffs: the game's cliff pieces on every face under the brush steeper than scree lies, as its mountainsides have
+// them; slopeserve.cliffs. One click = one Undo)
+async function gbCliffs(p){
+  if (!OUT.world) return toast('Cliffs go on the ground outside');
+  const r = await busy('Placing cliffs', () => post('/api/ground/cliffs', {world: OUT.world, at: [Math.round(p.x), Math.round(p.y)], r: GB.size}));
+  if (r.error) return fail(r.error);
+  toast(r.walls + ' cliff pieces (' + r.kit.join(', ') + ')', 'ok');
+  await refresh(r.keys);
+}
 const GROUND_TOOL = {
   down(e){
     if (gbInside() && !S.openCell) return false;          // (no place open: the start card)
@@ -312,6 +321,7 @@ const GROUND_TOOL = {
     const h = gbHit(e); if (!h) return false;
     if ((e.shiftKey || GB.picking === GB.tool) && (GB.tool === 'paint' || GB.tool === 'tint')){ GB.picking = null; gbPick(h.point); return true; }
     if (GB.tool === 'ramp'){ gbRampClick(h.point); return true; }
+    if (GB.tool === 'cliffs'){ gbCliffs(h.point); return true; }
     if (GB.tool === 'scatter' && GB.like){
       if (GB.filling){ toast('Still scattering the last one'); return true; }
       if (GB.rarea !== 'brush'){ gbRegionFill(gbCellsRound(h.point)); return true; }

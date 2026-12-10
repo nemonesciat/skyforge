@@ -9,11 +9,18 @@ keyboard or screen: Skyforge's window follows what it does, and you decide when 
 
 1. Start a plugin of your own (**File › New plugin…**), or open one in **File › Data**.
 2. **Edit › Coding agents…**, tick **Let coding agents connect**.
-3. **Set up Claude Code** or **Set up OpenCode** (one click each), then start a new session of it. Other agents: copy
-   the **Address** (for agents that connect by address) or the **Command** (for agents that start a program) into
-   their settings.
+3. Under **Agents on this PC**, click **Connect** beside your agent, then start a new session of it. The list shows
+   only the programs found on this PC: Claude Code, OpenCode, Hermes Agent, Codex CLI, Claude Desktop, Cursor, Gemini
+   CLI, VS Code (Copilot agent mode), Cline, Windsurf and LM Studio. **Disconnect** takes Skyforge out again.
+   **Connect again** means it's set up for another copy of Skyforge (or an older one).
+4. Any other agent: **Other agent** has the **Command** (for agents that start a program), the settings lines in JSON,
+   YAML or TOML, and the **Address** (for agents that connect by address), each with Copy.
 
-**Set up OpenCode** adds Skyforge to OpenCode's own settings file (`opencode.jsonc` or `opencode.json` in
+Connect adds only Skyforge's own entry ('skyforge') to the program's settings file and keeps everything else; the old
+file goes to Skyforge's backups first. A settings file with comments in it is left alone (rewriting it would lose them):
+add Skyforge by hand from Other agent. Hover over a row to see which file it uses.
+
+For OpenCode, Connect adds Skyforge to its own settings file (`opencode.jsonc` or `opencode.json` in
 `.config\opencode` in your user folder). The rest of the file is kept, and the old copy goes to Skyforge's backups.
 Comments in a `.jsonc` file aren't kept. It also adds a short brief, `skyforge.md` in the same folder, telling the
 model to use Skyforge's tools and not to search your disk. It connects through Skyforge's own bridge, so a new key or

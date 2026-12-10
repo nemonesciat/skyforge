@@ -2510,7 +2510,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(data, 'application/zip', headers={'X-File-Name': fname, 'X-Files': str(files),
                                  'X-Missing': str(missing), 'Content-Disposition': 'attachment; filename="%s"' % fname})
             # ---- coding agents' switch, key and Claude Code (Edit > Coding agents); refused from other web pages ----
-            if u.path in ('/api/mcp', '/api/mcp/newkey', '/api/mcp/claude', '/api/mcp/opencode'):
+            if u.path in ('/api/mcp', '/api/mcp/newkey', '/api/mcp/claude', '/api/mcp/opencode', '/api/mcp/agent'):
                 origin = self.headers.get('Origin')
                 if origin and not re.match(r'^https?://(127\.0\.0\.1|localhost)(:\d+)?$', origin):
                     return self.send({'error': 'Refused.'}, code=403)
@@ -2519,6 +2519,12 @@ class Handler(BaseHTTPRequestHandler):
                     mcpserver.turn(bool(body.get('on')))
                 elif u.path == '/api/mcp/newkey':
                     mcpserver.new_key()
+                elif u.path == '/api/mcp/agent':      # (any agent on this PC, Connect / Disconnect: agentlinks)
+                    import agentlinks
+                    try:
+                        agentlinks.act(str(body.get('id') or ''), str(body.get('do') or ''), mcpserver.address(port))
+                    except (ValueError, OSError) as e:
+                        return self.send({'error': str(e)}, code=400)
                 elif u.path == '/api/mcp/opencode':
                     try:
                         mcpserver.connect_opencode(mcpserver.address(port))

@@ -1296,6 +1296,95 @@ def x_ground_at(agent, points, world=None, things=False):
     return {'world': world, 'points': out}
 
 
+DIRS8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
+
+
+def x_where_is(agent, name, world=None):
+    """A named place outside in plain geography (the agent bench, 10 Dec 2026: "across the river east of Riverwood"
+    cost a local model 25 minutes of look_around and ground_at, never building): its map marker, the doors into its
+    buildings by what they lead to, and round its middle, each of eight directions: where water starts and the first
+    dry ground beyond it."""
+    import outside
+    import refinfo
+    srv = agent.srv
+    want = str(name or '').strip().lower()
+    if not want:
+        raise ValueError('Give a place\'s name, e.g. "Riverwood".')
+    with srv._lock:
+        gd = srv.GD
+        worlds = [_world_of(agent, world)] if world else (
+            ['Skyrim.esm:00003C'] + [gd.key(w) for w in gd.worlds() if gd.key(w) != 'Skyrim.esm:00003C']
+            if hasattr(gd, 'worlds') else ['Skyrim.esm:00003C'])
+        hit = None
+        for wk in worlds[:12]:
+            try:
+                ms = outside.markers(gd, gd.from_key(wk))
+            except Exception:
+                continue
+            exact = [m for m in ms if m['name'].lower() == want]
+            part = [m for m in ms if want in m['name'].lower()]
+            if exact or part:
+                hit, world = (exact or part)[0], wk
+                break
+        if not hit:
+            raise ValueError('No map marker is named like %r. find_places finds cells by name.' % name)
+        cs = gd.CELL_SIZE
+        mx, my = float(hit['p'][0]), float(hit['p'][1])
+        cx, cy = int(mx // cs), int(my // cs)
+        cells = srv.world_cells(world, [(cx + i, cy + j) for i in (-1, 0, 1) for j in (-1, 0, 1)], things=True)
+        doors = []
+        for c in cells:
+            for t in c.get('things') or []:
+                if t.get('type') != 'DOOR' or str(t.get('key', '')).startswith('+'):
+                    continue
+                tp = t.get('p') or [0, 0, 0]
+                if math.hypot(tp[0] - mx, tp[1] - my) > 4000:
+                    continue
+                try:
+                    card = refinfo.ref_card(gd, gd.from_key(t['key']))
+                except Exception:
+                    continue
+                tel = card.get('teleport')
+                if tel and tel.get('interior'):
+                    doors.append({'leads_to': tel.get('cell_name'), 'door': t['key'],
+                                  'x': round(tp[0]), 'y': round(tp[1]), 'z': round(tp[2])})
+    mid = (sum(d['x'] for d in doors) / len(doors), sum(d['y'] for d in doors) / len(doors)) if doors else (mx, my)
+    reach = max([math.hypot(d['x'] - mid[0], d['y'] - mid[1]) for d in doors] or [0])
+    steps = [256 * k for k in range(1, 25)]
+    pts = []
+    for k in range(8):
+        a = math.radians(45 * k)
+        pts += [[mid[0] + math.sin(a) * d, mid[1] + math.cos(a) * d] for d in steps]
+    got = x_ground_at(agent, pts, world)['points']
+    sides = {}
+    for k, dname in enumerate(DIRS8):
+        row = got[k * len(steps):(k + 1) * len(steps)]
+        wet = [p for p in row if p['ground'] is not None and p.get('water') is not None and p['water'] > p['ground'] + 8]
+        side = {}
+        if wet:
+            first = row.index(wet[0])
+            side['water_from'] = steps[first]
+            after = next((p for p in row[first:] if p['ground'] is not None and
+                          (p.get('water') is None or p['water'] <= p['ground'])), None)
+            if after:
+                side['across'] = {'x': round(after['x']), 'y': round(after['y']), 'ground': after['ground'],
+                                  'away': steps[row.index(after)]}
+        else:
+            side['water_from'] = None
+        hi = [p['ground'] for p in row if p['ground'] is not None]
+        if hi:
+            side['rises'] = round(hi[-1] - hi[0])
+        sides[dname] = side
+    doors.sort(key=lambda d: d['leads_to'] or '')
+    return {'name': hit['name'], 'world': world, 'map_marker': {'x': hit['p'][0], 'y': hit['p'][1], 'z': hit['p'][2]},
+            'middle': {'x': round(mid[0]), 'y': round(mid[1])}, 'reaches': round(reach),
+            'buildings': doors[:30],
+            'round_it': sides,
+            'how_to_read': ('round_it: from the middle out to 6,000 in each direction: water_from = how far until water, '
+                            'across = the first dry ground beyond it (x, y), rises = how much higher the ground is 6,000 '
+                            'out (a slope up = hills or mountains). For a spot there, find_spot round across\'s x, y.')}
+
+
 def x_find_spot(agent, place=None, x=None, y=None, radius=None, near=None, size=500, world=None):
     """Flat, dry, clear spots for a building outside, ranked: in an outdoor cell (place) or round x, y. near 'water':
     by a river, lake or sea shore (not in it); 'road': by a road. (The agent bench, 9 Dec 2026: "put its door by the
@@ -1504,6 +1593,10 @@ def overlaps(srv, place, keys):
             b = _box(gd, t.get('bkey'), t['p'], t.get('s'))
             if b:
                 boxes.append((t['key'], t.get('base'), b))
+    # (outside, trees and rocks whose foot stands inside what was placed: an agent's watchtower went up with three
+    # pines through it, 10 Dec 2026; a tree's box is its crown, so its trunk (its origin) is what counts)
+    stems = [t for t in things if t['key'] not in mine and t.get('state') != 'removed' and
+             (t.get('type') == 'TREE' or (t.get('type') == 'STAT' and 'rock' in str(t.get('base') or '').lower()))]
     out = []
     for t in things:
         if t['key'] not in mine:
@@ -1516,6 +1609,11 @@ def overlaps(srv, place, keys):
             if min(share) > 10:
                 out.append({'placed': t['key'], 'edid': t.get('base'), 'overlaps': what, 'ref': k,
                             'by': round(min(share))})
+        for o in stems:
+            p = o.get('p') or [0, 0, 0]
+            if a[0] + 20 < p[0] < a[3] - 20 and a[1] + 20 < p[1] < a[4] - 20 and a[2] - 300 < p[2] < a[5]:
+                out.append({'placed': t['key'], 'edid': t.get('base'), 'overlaps': o.get('base'), 'ref': o['key'],
+                            'by': 'stands inside it'})
     return out
 
 
@@ -1920,6 +2018,129 @@ def x_ramp_ground(agent, start, end, world=None, width=None, walls=False, previe
                                            'preview': bool(preview)}, preview)
 
 
+# (size words -> radius and height, the Land card's own scale: a small hill is a knoll a few houses across, a large
+# one a landmark seen from a town; lakes and valleys by their own measures)
+LAND_SIZES = {'hill': {'small': (1200, 300), 'medium': (2000, 600), 'large': (3500, 1200)},
+              'mountain': {'small': (2500, 1500), 'medium': (4000, 3000), 'large': (6000, 5000)},
+              'plateau': {'small': (1200, 300), 'medium': (2000, 500), 'large': (3500, 800)},
+              'lake': {'small': (700, 0), 'medium': (1200, 0), 'large': (2000, 0)},
+              'valley': {'small': (1200, 300), 'medium': (2048, 600), 'large': (3000, 1000)},
+              'river': {'small': (0, 0), 'medium': (0, 0), 'large': (0, 0)}}
+
+
+def x_shape_land(agent, kind, x, y, size='medium', to=None, r=None, height=None, world=None, scatter=False,
+                 preview=False):
+    """One land shape outside in one call (the Land card's Shapes mode, landserve.make): the cells round it worked out
+    here, so a model needn't know cell numbers (local models had read the raw route's x0..y1 as world units)."""
+    import landserve
+    srv = agent.srv
+    kind = str(kind or '').strip().lower()
+    if kind not in LAND_SIZES:
+        raise ValueError('kind is one of: %s. Example: {"kind": "hill", "x": 24000, "y": -46000, "size": "small"}.'
+                         % ', '.join(LAND_SIZES))
+    size = str(size or 'medium').lower()
+    if size not in LAND_SIZES[kind]:
+        raise ValueError('size is small, medium or large.')
+    x, y = float(x), float(y)
+    rr, hh = LAND_SIZES[kind][size]
+    rr = float(r) if r else rr
+    hh = float(height) if height is not None else hh
+    if kind in ('valley', 'river'):
+        if not (isinstance(to, (list, tuple)) and len(to) >= 2):
+            raise ValueError('A %s runs from x, y to `to`: [x, y] (its other end), e.g. "to": [%d, %d].'
+                             % (kind, x + 4000, y))
+        pts = [[x, y], [float(to[0]), float(to[1])]]
+    else:
+        pts = [[x, y]]
+    with srv._lock:
+        world = _world_of(agent, world)
+        cs = srv.GD.CELL_SIZE
+    reach = max(rr, 1024) + 1024 if kind != 'river' else 2048
+
+    def body_at(pts, look):
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        x0, x1 = int(math.floor((min(xs) - reach) / cs)) - 1, int(math.floor((max(xs) + reach) / cs)) + 1
+        y0, y1 = int(math.floor((min(ys) - reach) / cs)) - 1, int(math.floor((max(ys) + reach) / cs)) + 1
+        if (x1 - x0 + 1) > 12 or (y1 - y0 + 1) > 12:
+            raise ValueError('That shape needs more than 12 x 12 cells: make it smaller (size, r) or shorter (to).')
+        shape = {'kind': kind}
+        if kind in ('valley', 'river'):
+            shape['pts'] = pts
+            if kind == 'valley':
+                shape.update(width=rr, depth=hh)
+        else:
+            shape.update(at=pts[0], r=rr)
+            if kind != 'lake':
+                shape['height'] = hh
+        return {'world': world, 'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1, 'mode': 'shapes', 'shapes': [shape],
+                'scatter': bool(scatter), 'preview': look}
+
+    def share(got):                             # (how much of what was asked came out: 1.0 = all)
+        if (got.get('report') or {}).get('floods'):
+            return 0.0                          # (its water would flood other ground in its cell: no good here)
+        sh = (got.get('report') or {}).get('shapes') or [{}]
+        asked, made = sh[0].get('asked'), sh[0].get('made')
+        if not asked or made is None:
+            return 1.0
+        return max(0.0, float(made) / float(asked))
+
+    body = body_at(pts, True)
+    got = landserve.make(body)
+    ok = share(got)
+    out = {'shape': body['shapes'][0], 'cells': [body['x0'], body['y0'], body['x1'], body['y1']],
+           'report': got.get('report')}
+    floods = (got.get('report') or {}).get('floods')
+    if ok < 0.6 and (kind in ('hill', 'mountain', 'plateau', 'valley') or floods):
+        # (the ground under and round roads, bridges and buildings is kept as it is, so a hill beside them hardly
+        # rises: a local model asked for 300 by Riverwood's bridge, got 25, and spent 20 minutes finding out why,
+        # 10 Dec 2026. Nothing is made: spots round it where the whole shape comes out are offered instead)
+        tries = []
+        for d in (rr * 1.2, rr * 2.2) + ((3000.0, 5000.0) if floods else ()):
+            for k in range(8):
+                a = math.radians(45 * k)
+                dx, dy = math.sin(a) * d, math.cos(a) * d
+                q = [[p[0] + dx, p[1] + dy] for p in pts]
+                try:
+                    g = landserve.make(body_at(q, True))
+                except ValueError:
+                    continue
+                tries.append({'x': round(q[0][0]), 'y': round(q[0][1]), 'comes_out': round(share(g), 2),
+                              'away': round(d), 'toward': ['north', 'north-east', 'east', 'south-east', 'south',
+                                                           'south-west', 'west', 'north-west'][k]})
+        tries.sort(key=lambda t: (-min(t['comes_out'], 1.0), t['away']))
+        why = ('Only %d%% of it would come out here: the ground under and round roads, bridges and buildings nearby '
+               'is kept as it is. Nothing was changed.' % round(ok * 100))
+        if floods:
+            why = ('Its water would flood other ground: a cell holds one water height, and lower ground in the same '
+                   'cell (%s) would go under it too. Nothing was changed.'
+                   % '; '.join('cell %s: %d points, %d things' % (c, f['ground_under'], f['things_under'])
+                               for c, f in list(floods.items())[:3]))
+        out.update(made=False, comes_out=round(ok, 2), why=why,
+                   try_instead=[t for t in tries if t['comes_out'] >= 0.8][:4] or tries[:3],
+                   next='Call shape_land again at one of try_instead\'s x, y (or give height bigger).')
+        return out
+    if preview:
+        out['note'] = 'Nothing changed (preview). Call again without preview to make it.'
+        return out
+    body['preview'] = False
+    got = landserve.make(body)
+    out['report'] = got.get('report')
+    out['label'] = got.get('label')
+    out['made'] = True
+    if kind in ('hill', 'mountain', 'plateau'):
+        top = x_ground_at(agent, [[x, y]], world)['points'][0]
+        with srv._lock:
+            here = srv.world_cells(world, [(int(x // cs), int(y // cs))])
+        out['top'] = {'x': round(x), 'y': round(y), 'z': top.get('ground'),
+                      'place': (here[0].get('cell') if here else None)}
+        out['next'] = ('Place things on top with place_objects {place: top.place, items: [{base, x, y, z: top.z}]}. '
+                       'plan_picture to look; undo_last_change takes it back.')
+    else:
+        out['next'] = 'plan_picture {place: a cell there, radius: 6000} to look; undo_last_change takes it back.'
+    return out
+
+
 def x_place_map_marker(agent, name, x, y, z=None, type=None, visible=False, travel=False, world=None):
     """A map marker outside (worldmapserve.map_marker): on the ground at x, y unless z is given."""
     srv = agent.srv
@@ -2237,6 +2458,12 @@ TOOLS = [
      'and houses keep off roads. points: [[x, y], ...] (up to 200); world: a worldspace by editor ID (Tamriel), key or '
      'the key of one of its cells; default the open one.',
      {'points': {'type': 'array', 'items': {'type': 'array', 'items': N}}, 'world': S, 'things': B}, ['points']),
+    ('where_is', 'Where is a place', READ,
+     'A named place outside (a town, village, fort, camp: anything with a map marker) in plain geography: its middle, '
+     'the doors into its buildings and what each leads to (the inn, the shops, houses), and round it in eight directions '
+     'where water starts and the first dry ground beyond it (across), and whether the ground rises there. Use it '
+     'first for "across the river from X", "north of X", "by X\'s inn". Example: {"name": "Riverwood"}.',
+     {'name': S, 'world': S}, ['name']),
     ('find_spot', 'Find a spot to build', READ,
      'Where a house, dungeon entrance or camp can stand outside: flat, dry, clear spots ranked best first, each with '
      'its x, y, ground z and the facing toward what it should face. near: "water" (a river, lake or sea shore, not in '
@@ -2410,6 +2637,14 @@ TOOLS = [
      'walls: true puts the game\'s cliff rocks on faces steeper than ~35 degrees. preview: true changes nothing. One Undo.',
      {'start': {'type': 'array', 'items': N}, 'end': {'type': 'array', 'items': N}, 'world': S, 'width': N,
       'walls': B, 'preview': B}, ['start', 'end']),
+    ('shape_land', 'Shape the land', WRITE,
+     'One land shape outside in one call: kind hill, mountain, plateau, lake, valley or river, its middle at x, y '
+     '(world units), size small / medium / large (or r: radius and height in game units). A valley or river runs '
+     'from x, y to `to` [x, y]. Things on the ground there move with it; roads moved are warned about. scatter: true '
+     'grows trees and rocks on it as the region has them. world: default the open outdoor place\'s. preview: true '
+     'changes nothing. One Undo. Example: {"kind": "hill", "x": 24000, "y": -46000, "size": "small"}.',
+     {'kind': S, 'x': N, 'y': N, 'size': S, 'to': {'type': 'array', 'items': N}, 'r': N, 'height': N, 'world': S,
+      'scatter': B, 'preview': B}, ['kind', 'x', 'y']),
     ('new_character', 'Make a new character', WRITE,
      'A new character (NPC) in one call: name, race (Nord, Imperial, Breton, Redguard, Dark Elf, High Elf, Wood Elf, '
      'Orc, Khajiit, Argonian), sex (female / male) and job (blacksmith, merchant, innkeeper, farmer, guard, hunter, '
@@ -2432,7 +2667,7 @@ NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'vary_model', '
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
           'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_dungeon_style', 'find_holes', 'check_plugin', 'ask_user_to_save',
           'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'list_buildings', 'copy_layout', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',
-          'place_map_marker', 'lay_road', 'dress_world', 'navmesh_world', 'shape_path', 'ramp_ground'}
+          'place_map_marker', 'lay_road', 'dress_world', 'navmesh_world', 'shape_path', 'ramp_ground', 'shape_land', 'where_is'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}
 
 # (new buildings and homesteads: buildtools.py, building builder part 4)

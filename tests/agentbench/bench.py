@@ -93,7 +93,7 @@ def prepare(task, base, out, model=MODEL):
     # (the main model only: with no model the window fell back to OpenCode's own cloud model (big-pickle), and two
     # runs were not the local model at all; pinning the hidden agents' models too had hidden the thinking picker,
     # 9 Dec 2026)
-    cfg = {'$schema': 'https://opencode.ai/config.json', 'model': model,
+    cfg = {'$schema': 'https://opencode.ai/config.json', 'model': model, 'small_model': model,
            'mcp': {'skyforge': {'type': 'remote', 'url': addr, 'enabled': True}},
            'tools': {t: False for t in DENY}, 'instructions': [brief.replace(os.sep, '/')]}
     with open(os.path.join(folder, 'opencode.json'), 'w', encoding='utf-8') as f:

@@ -26,18 +26,24 @@ async function agentsDialog(){
       : ['ok', 'Ready: ' + esc(model || tools[0].name), 'Agent chat (Alt+A) talks to it directly: nothing to set up, no other program. The tick below isn’t needed for it.'];
     return `<div class="ag-state"><span class="ag-dot ${dot}"></span><div><b>${head}</b><div class="ag-sub">${sub}</div></div><button id="ag-chat" class="ag-act ${chat.found && tools.length ? 'primary' : ''}">Open Agent chat</button></div>`;
   };
+  // (one list of the agent programs found on this PC, each one button (the owner, 10 Dec 2026: "maybe there should be
+  // a universal solution to connecting agents with a click?"): agentlinks.py's table says where each keeps its servers)
+  const AG_STATE = {yes: ['ok', 'Connected'], old: ['warn', 'Set up for another Skyforge copy or an older one'],
+                    no: ['off', 'Not connected'], unreadable: ['warn', "Its settings file couldn't be read"]};
+  const agentRow = a => {
+    const [dot, word] = AG_STATE[a.state] || AG_STATE.no;
+    const btn = a.state === 'yes' ? `<button class="ag-act" data-ag="${esc(a.id)}" data-do="disconnect">Disconnect</button>`
+      : a.state === 'unreadable' ? ''
+      : `<button class="ag-act primary" data-ag="${esc(a.id)}" data-do="connect">${a.state === 'old' ? 'Connect again' : 'Connect'}</button>`;
+    return `<div class="ag-state" title="${esc(a.file || '')}"><span class="ag-dot ${dot}"></span><div><b>${esc(a.name)}</b><div class="ag-sub">${word}</div></div>${btn}</div>`;
+  };
+  let snip = 'json';
   const draw = () => {
-    const cc = st.claude || {}, n = st.tools || 0;
-    let claude;
-    if (!cc.here) claude = `<div class="ag-state"><span class="ag-dot off"></span><div><b>Claude Code isn't on this PC</b><div class="ag-sub">Other agents: see Other agents below.</div></div></div>`;
-    else if (cc.connected === 'yes') claude = `<div class="ag-state"><span class="ag-dot ok"></span><div><b>Claude Code is set up</b><div class="ag-sub">Every Claude Code session started from now on has Skyforge's ${n} tools. Sessions that were already open don't: start a new one.</div></div><button id="ag-cc" class="ag-act">Set up again</button></div>`;
-    else if (cc.connected === 'old') claude = `<div class="ag-state"><span class="ag-dot warn"></span><div><b>Claude Code is set up for an older Skyforge</b><div class="ag-sub">Its sessions get old tools or none. Set it up again, then start a new session.</div></div><button id="ag-cc" class="ag-act primary">Set up again</button></div>`;
-    else claude = `<div class="ag-state"><span class="ag-dot off"></span><div><b>Claude Code isn't set up</b><div class="ag-sub">One click gives Claude Code Skyforge's ${n} tools, in every folder. Then start a new Claude Code session.</div></div><button id="ag-cc" class="ag-act primary">Set up Claude Code</button></div>`;
-    const oc = st.opencode || {};
-    let ocode;
-    if (!oc.here) ocode = `<div class="ag-state"><span class="ag-dot off"></span><div><b>OpenCode isn't on this PC</b><div class="ag-sub">For a model on this PC without any other program: Tools › Agent chat.</div></div></div>`;
-    else if (oc.connected === 'yes') ocode = `<div class="ag-state"><span class="ag-dot ok"></span><div><b>OpenCode is set up</b><div class="ag-sub">New OpenCode sessions have Skyforge's ${n} tools and a short brief on using them.</div></div><button id="ag-oc" class="ag-act" title="${esc(oc.file || '')}">Set up again</button></div>`;
-    else ocode = `<div class="ag-state"><span class="ag-dot ${oc.connected === 'old' ? 'warn' : 'off'}"></span><div><b>${oc.connected === 'old' ? 'OpenCode is set up the old way' : "OpenCode isn't set up"}</b><div class="ag-sub">One click gives OpenCode Skyforge's tools and a short brief (its settings kept, the old file backed up). Then start OpenCode again.</div></div><button id="ag-oc" class="ag-act primary" title="${esc(oc.file || '')}">Set up OpenCode</button></div>`;
+    const n = st.tools || 0;
+    const found = st.agents || [];
+    const agents = found.length ? found.map(agentRow).join('')
+      : `<div class="ag-sub">No agent program found on this PC. One not listed: Other agent, below.</div>`;
+    const sn = st.snippets || {};
     const rows = (st.clients || []).map(c => {
       const tools = c.tools == null ? `<span class="ag-warn">its tool list is from before Skyforge started: if a tool is missing, start a new session</span>`
         : c.tools < n ? `<span class="ag-warn">has an older list (${c.tools} of ${n} tools): start a new session</span>`
@@ -49,15 +55,17 @@ async function agentsDialog(){
       `<div class="ag-h">Coding agents (other programs)</div>` +
       `<label class="ag-on"><input type="checkbox" id="ag-on" ${st.on ? 'checked' : ''}> Let coding agents connect</label>` +
       (!st.on ? `<div class="ag-sub">Off: no agent can reach Skyforge.</div>` :
-        `<div class="ag-h">Claude Code</div>${claude}` +
-        `<div class="ag-h">OpenCode</div>${ocode}` +
+        `<div class="ag-h">Agents on this PC</div>${agents}` +
+        `<div class="ag-sub">Connect gives a program Skyforge's ${n} tools (its settings kept, the old file backed up); start a new session in it after.</div>` +
         `<div class="ag-h">Agents talking to Skyforge</div>` +
         (rows || `<div class="ag-sub">None since Skyforge started. An agent shows here the moment it connects.</div>`) +
-        `<details class="ag-more" ${open ? 'open' : ''}><summary>Other agents</summary>` +
-        `<div class="ag-lab">Address (agents that connect by address)</div>` +
-        `<div class="ag-row"><input readonly id="ag-addr" value="${esc(st.address)}"><button id="ag-copy">Copy</button><button id="ag-key" title="A new key: the old address stops working">New key</button></div>` +
+        `<details class="ag-more" ${open ? 'open' : ''}><summary>Other agent</summary>` +
         `<div class="ag-lab">Command (agents that start a program)</div>` +
-        `<div class="ag-row"><input readonly id="ag-cmd" value="${esc(st.stdio)}"><button id="ag-copy2">Copy</button></div></details>`) +
+        `<div class="ag-row"><input readonly id="ag-cmd" value="${esc(st.stdio)}"><button id="ag-copy2">Copy</button></div>` +
+        `<div class="ag-lab">Settings lines <select id="ag-fmt">${[['json', 'JSON (mcpServers)'], ['yaml', 'YAML'], ['toml', 'TOML']].map(([k, l]) => `<option value="${k}" ${k === snip ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` +
+        `<div class="ag-row"><textarea readonly id="ag-snip" rows="5">${esc(sn[snip] || '')}</textarea><button id="ag-copy3">Copy</button></div>` +
+        `<div class="ag-lab">Address (agents that connect by address)</div>` +
+        `<div class="ag-row"><input readonly id="ag-addr" value="${esc(st.address)}"><button id="ag-copy">Copy</button><button id="ag-key" title="A new key: the old address stops working">New key</button></div></details>`) +
       `<p class="note">Agents work in your unsaved edits, one Undo a step, marked 🤖. They never save, start the game or use your screen.</p>`;
     box.querySelector('#ag-chat').onclick = () => { box.closest('.dlg-back')?.querySelector('.dlg-f button')?.click(); agentChat(); };
     box.querySelector('#ag-on').onchange = async e => { st = await post('/api/mcp', {on: e.target.checked}); draw(); };
@@ -70,24 +78,22 @@ async function agentsDialog(){
       if (!(await ask('A new key?', 'Agents using the old address stop working until they get the new one.', 'New key'))) return;
       st = await post('/api/mcp/newkey', {}); draw();
     };
-    const setup = box.querySelector('#ag-cc');
-    if (setup) setup.onclick = async () => {
-      const r = await busy('Setting up Claude Code', () => post('/api/mcp/claude', {}));
+    box.querySelector('#ag-copy3').onclick = () => copyText(sn[snip] || '', 'the lines');
+    box.querySelector('#ag-fmt').onchange = e => { snip = e.target.value; draw(); };
+    box.querySelectorAll('[data-ag]').forEach(b => b.onclick = async () => {
+      const a = found.find(x => x.id === b.dataset.ag), go = b.dataset.do === 'connect';
+      if (!go && !(await ask('Disconnect ' + a.name + '?', 'Skyforge is taken out of its settings (the old file kept in backups). Its sessions lose Skyforge\'s tools.', 'Disconnect'))) return;
+      const r = await busy((go ? 'Connecting ' : 'Disconnecting ') + a.name, () => post('/api/mcp/agent', {id: a.id, do: b.dataset.do}));
       if (r.error) return fail(r.error);
-      st = r; draw(); toast('Claude Code is set up: start a new Claude Code session to use Skyforge', 'ok', 6000);
-    };
-    const ocb = box.querySelector('#ag-oc');
-    if (ocb) ocb.onclick = async () => {
-      const r = await busy('Setting up OpenCode', () => post('/api/mcp/opencode', {}));
-      if (r.error) return fail(r.error);
-      st = r; draw(); toast('OpenCode is set up: start OpenCode again to use Skyforge', 'ok', 6000);
-    };
+      st = r; draw();
+      toast(go ? a.name + ' is connected: ' + (a.note || 'start a new session in it to use Skyforge') : a.name + ' no longer has Skyforge', 'ok', 6000);
+    });
   };
   draw();
   // (who's talking to Skyforge, kept current while the dialog is open)
   const tick = setInterval(async () => {
     if (!box.isConnected) return clearInterval(tick);
-    if (box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox') return;
+    if (box.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox') return;
     try { const r = await get('/api/mcp'); if (JSON.stringify(r) !== JSON.stringify(st)){ st = r; draw(); } } catch (e) {}
   }, 3000);
   try { await dialog({title: 'Coding agents', body: box, width: 600, buttons: [['Done', true, true]]}); }

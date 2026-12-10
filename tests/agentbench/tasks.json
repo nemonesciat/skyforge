@@ -15,5 +15,11 @@
   {"id": "town", "prompt": "Make a small hamlet called Practice Hamlet a little east of Riverwood, laid out like Rorikstead, with a map marker.",
    "checks": [{"kind": "changes", "words": ["Practice Hamlet"], "say": "the hamlet is named on the map"}]},
   {"id": "follower", "prompt": "Make Hilde Stonebrook a follower the player can recruit.",
-   "checks": [{"kind": "changes", "words": ["Hilde"], "say": "Hilde changed"}]}
+   "checks": [{"kind": "changes", "words": ["Hilde"], "say": "Hilde changed"}]},
+  {"id": "terrain", "prompt": "Across the river north of Riverwood, raise a small hill with a stone lookout tower on top, and make a little pond at its foot.",
+   "checks": [{"kind": "tool", "tools": ["shape_land"], "say": "the land was shaped"},
+              {"kind": "tool", "tools": ["place_objects"], "say": "a tower was placed"}]},
+  {"id": "quest2", "prompt": "Make a quest called The Lost Hammer: Alvor, Riverwood's blacksmith, asks the player to find his old hammer, which lies on a table in the Riverwood Trader. When the player gives it back to him, Alvor pays 50 gold.",
+   "checks": [{"kind": "find", "q": "Hammer", "type": "QUST", "say": "a new quest"},
+              {"kind": "tool", "tools": ["set_quest_flow"], "say": "the quest has steps"}]}
 ]

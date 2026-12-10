@@ -39,7 +39,7 @@ GROUPS = {
     'building': (['new_interior', 'build_house', 'build_dungeon', 'furnish_room', 'dress_thing', 'link_doors',
                   'build_outside', 'find_spot', 'door_outside', 'generate_navmesh', 'find_holes', 'plan_picture', 'check_placed'],
                  r'\b(interior|room|house|home|dungeon|cave|tomb|ruin|fort|furnish|dress|door|navmesh|building|inn|shop)\b'),
-    'outside': (['find_spot', 'ground_at', 'flatten_ground', 'ramp_ground', 'shape_path', 'lay_road', 'place_map_marker',
+    'outside': (['where_is', 'find_spot', 'ground_at', 'shape_land', 'flatten_ground', 'ramp_ground', 'shape_path', 'lay_road', 'place_map_marker',
                  'copy_layout', 'plan_picture', 'check_placed', 'generate_navmesh', 'navmesh_world',
                  'world_checklist', 'dress_world', 'new_world_from_heightmap'],
                 r'\b(outside|outdoors?|exterior|ground|land|terrain|hill|road|path|ramp|flatten|map marker|world|town|village|camp)\b'),

@@ -982,6 +982,44 @@ def make(req, area):
         for c, lv in (s.get('_cell_water') or {}).items():
             if c in out_cells and (c not in water_at or lv < water_at[c]):
                 water_at[c] = lv
+    # (never below water the cell has already: a pond in the cell of the river north of Riverwood set its water to
+    # -462 under the river's -250, which drains the river in the whole cell (an agent's run, 10 Dec 2026). The cell's
+    # own water stays; the flood count below then says what the pond's hollow and the ground round it would do)
+    sea = area.get('water')
+    for c in list(water_at):
+        had = (cells.get(c) or {}).get('water')
+        if had is not None and had > water_at[c] and (sea is None or had > sea + 200):
+            water_at[c] = had
+    # (a cell holds ONE water height: a pond above the sea gives its whole cell that height, so any ground in the
+    # cell lower than it outside the pond goes under too. An agent's pond by Riverwood flooded the town's streets,
+    # 10 Dec 2026. Counted here, per cell: ground points (128 apart) under the water that aren't the pond's own, and
+    # the things standing there; landserve refuses such water unless asked)
+    floods = {}
+    for c, lv in water_at.items():
+        had = (cells.get(c) or {}).get('water')
+        if had is not None and sea is not None and had <= sea + 200:
+            had = None                          # (the sea's level: nothing in this cell was under water of its own)
+        pts, under = 0, []
+        for j in range(G.ny):
+            for i in range(G.nx):
+                n = j * G.nx + i
+                px, py = G.xy(n)
+                if int(px // 4096) != c[0] or int(py // 4096) != c[1] or wet_mask[n]:
+                    continue
+                if G.h[n] < lv - 8 and not (had is not None and G.h[n] < had):   # (newly under: not the river's own)
+                    pts += 1
+                    under.append((px, py))
+        if pts >= 6:
+            things = 0
+            for t in (cells.get(c) or {}).get('things') or []:
+                tp = t.get('p') or [0, 0, 0]
+                if tp[2] < lv and any(abs(tp[0] - ux) <= 128 and abs(tp[1] - uy) <= 128 for ux, uy in under):
+                    things += 1
+            floods['%d,%d' % c] = {'level': round(lv, 1), 'ground_under': pts, 'things_under': things}
+    if floods:
+        report['floods'] = floods
+    if water_at:                                # (the water each cell will have: a cell's own water is never lowered)
+        report['cell_water'] = {'%d,%d' % c: round(lv, 1) for c, lv in water_at.items()}
     return {'cells': out_cells, 'moves': moves, 'items': items, 'report': report, 'water': water_at}
 
 

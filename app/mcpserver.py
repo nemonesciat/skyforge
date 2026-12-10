@@ -104,8 +104,9 @@ def status(port):
                     'last_title': _title(c['tool']) if c.get('tool') else None,
                     'tools': c.get('tools'), 'bridge': bool(c.get('bridge'))}
                    for n, c in sorted(STATE['clients'].items(), key=lambda kv: -kv[1]['last'])]
+    import agentlinks
     return {'on': st['on'], 'address': address(port), 'clients': clients[:6], 'claude': claude_code(address(port)),
-            'opencode': opencode(),
+            'opencode': opencode(), 'agents': agentlinks.found(), 'snippets': agentlinks.snippets(address(port)),
             'stdio': stdio_line(), 'tools': len(TOOLS)}
 
 
@@ -460,8 +461,24 @@ class Agent:
         return 'Already named "%s" in the load order: %s. Players may mix them up; a different name is clearer.' % (
             name, ', '.join(same))
 
+    def _base_key(self, base):
+        """A base as given: a record key, or an editor ID (the game's or a new record's), as models name them from
+        the brief ('ImpExtTower01' had failed as 'not enough values to unpack', 10 Dec 2026)."""
+        b = str(base).strip()
+        if ':' in b or b.startswith('+'):
+            return b
+        srv = self.srv
+        for k, e in srv.ED.records.items():
+            if '_from' in e and (e.get('EDID') or '').lower() == b.lower():
+                return k[1:]
+        fids = [f for f in srv._edid_all().get(b.lower(), []) if srv.GD.forms[f][1].tag not in ('REFR', 'ACHR', 'PHZD', 'PGRE')]
+        if not fids:
+            raise ValueError('No record has the editor ID %r: give its key (search_records finds it).' % b)
+        return srv.GD.key(fids[-1])
+
     def x_place_objects(self, items, place=None):
         place = self._place(place)
+        items = [dict(it, base=self._base_key(it['base'])) for it in items]
         got = self.srv.place({'label': 'Place %d' % len(items) if len(items) > 1 else 'Place', 'cell': place, 'items': [
             {'base': it['base'], 'p': [float(it['x']), float(it['y']), float(it['z']), _deg(it.get('rx')), _deg(it.get('ry')),
                                        _deg(it.get('rz'))], 's': float(it.get('scale') or 1)} for it in items]})
@@ -474,9 +491,9 @@ class Agent:
         clash = agenttools.overlaps(self.srv, place, got.get('keys', []))
         if clash:
             out['overlaps'] = clash[:12]
-            out['note'] = ('Some of what you placed stands inside furniture that was already there (overlaps): move it '
-                           'clear with move_objects, or delete it if the room already has one (look_around near the spot '
-                           'shows what is there).')
+            out['note'] = ('Some of what you placed stands inside something already there (overlaps: furniture, or '
+                           'trees and rocks outside): move it clear with move_objects, or delete_objects the trees and '
+                           'rocks in the way (their ref), or delete yours if the room already has one.')
         return out
 
     def x_move_objects(self, moves):
@@ -639,6 +656,16 @@ def script_errors(name, text, errors, log):
 ANSWER_MOST = 24000         # (characters, about 6,000 tokens)
 
 
+def _keys_plain(v):
+    """An answer with dictionaries keyed by tuples (cells as (x, y)) made sayable: JSON takes only plain keys, and the
+    whole call had been answered 'Wrong arguments' (shape_land's lake report, 10 Dec 2026)."""
+    if isinstance(v, dict):
+        return {(','.join(str(x) for x in k) if isinstance(k, tuple) else k): _keys_plain(w) for k, w in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_keys_plain(w) for w in v]
+    return v
+
+
 def bounded(out, tool, most=ANSWER_MOST):
     try:
         text = json.dumps(out, ensure_ascii=False, indent=1, default=str)
@@ -784,13 +811,15 @@ def handle(srv, msg, session):
             ok = True
             agent.__dict__.setdefault('fails', {}).pop(tool + ('|' + str(args.get('route')) if tool == 'skyforge_api' else ''), None)
             img = out.pop('_image', None) if isinstance(out, dict) else None
-            out = bounded(out, tool)
+            out = bounded(_keys_plain(out), tool)
             content = [{'type': 'text', 'text': json.dumps(out, ensure_ascii=False, indent=1, default=str)}]
             if img:                                     # (a picture: plan_picture)
                 content.append({'type': 'image', 'data': img, 'mimeType': 'image/png'})
             return _result(mid, {'content': content, 'isError': False})
         except Exception as e:                          # (a refusal, a wrong argument: said to the agent, not raised)
             if isinstance(e, TypeError):
+                import traceback                        # (a TypeError inside a tool looks like a wrong call: keep where)
+                traceback.print_exc()
                 text = 'Wrong arguments for %s: %s. A correct call: %s' % (tool, e, example_call(tool))
             elif isinstance(e, KeyError):
                 text = 'Not found: %s' % e
@@ -1102,8 +1131,16 @@ Which tool does the job (each is one call; don't build these from searched piece
 - town or hamlet: copy_layout (a game town's layout put down elsewhere), then place_map_marker.
 - character: new_character (name, race, sex, job: one call), then place_objects; their lines: add_dialogue.
 - follower or merchant: skyforge_api_routes with "companion" or "merchant", then skyforge_api.
-- quest: quest_flow (new_title) then set_quest_flow (steps: talk, give, pick up, kill, read, use).
+- quest: quest_flow (new_title) then set_quest_flow (steps: talk, give, pick up, kill, read, use). who = the
+  character's NPC_ record (search_records type NPC_); an item to fetch = its record in a give step (place the item
+  anywhere; things placed since Save can't be named in a flow).
 - script: write_script (compiles), then set_attached_scripts on the record or placed thing.
+- hill, mountain, plateau, lake, valley, river: shape_land (kind, x, y, size small / medium / large). If it says
+  made: false, call it again at one of its try_instead spots; on a hill it returns top {x, y, z, place} for
+  place_objects. A level yard: flatten_ground; a slope or path up: ramp_ground / shape_path; a road: lay_road.
+- a stone tower: STAT ImpExtTower01 (the game's watchtowers; ImpExtTowerShort01 smaller), a ruined Nordic one
+  NorTowerRuins01.
+- a named place's layout ("across the river from X", "north of X", "X's inn"): where_is (name) first, one call.
 - where to build outside: find_spot (one call: flat, dry, clear, by water or a road). A point's height: ground_at. open_place on an outdoor cell gives its world x and y range.
 - enemies NPC_ 'Lvl...' (LvlDraugrMelee1HMale, LvlDwarvenSphere, LvlBanditMelee1H); boss chests CONT
   'Treas...ChestBoss'; levers ACTI (NorLever01, DweLever01).

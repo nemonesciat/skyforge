@@ -83,7 +83,8 @@ class WS:
         return (r.get('result') or {}).get('value')
 
 
-def shoot(out, base, place, select=(), top=None, wait=25, size=(1920, 1080), extra=None, cut=None, zoom=0.4, whole=False, at=None):
+def shoot(out, base, place, select=(), top=None, wait=25, size=(1920, 1080), extra=None, cut=None, zoom=0.4, whole=False, at=None,
+          cam=None):
     edge = next((p for p in EDGE if os.path.isfile(p)), None)
     if not edge:
         raise SystemExit('Edge not found')
@@ -117,6 +118,10 @@ def shoot(out, base, place, select=(), top=None, wait=25, size=(1920, 1080), ext
         else:
             ws.js('openCellView(%s).then(() => 1)' % json.dumps(place))
         time.sleep(4)
+        if cam:                                 # (the same camera as an earlier shot: before and after alike)
+            ws.js('W.cam.position.set(%s, %s, %s); W.yaw = %s; W.pitch = %s; look(); '
+                  'typeof outsideResync === "function" && outsideResync(); 1' % tuple(cam[:5]))
+            time.sleep(4)
         # (loaded, not a fixed wait: outside, cells stream in; an early shot showed only distant ground, 9 Dec 2026.
         # Ready = no cells queued or loading and the count of drawn meshes the same for 4 looks 2 s apart)
         last, same, t0 = None, 0, time.time()
@@ -148,7 +153,16 @@ def shoot(out, base, place, select=(), top=None, wait=25, size=(1920, 1080), ext
                   "if (!W._shotLight){ W._shotLight = new T.AmbientLight(0xffffff, 1.4); W.scene.add(W._shotLight); } 1" % zoom)
         if extra:
             ws.js(extra)
+        if cam:                                 # (again: opening a place moves the camera after a while)
+            ws.js('W.cam.position.set(%s, %s, %s); W.yaw = %s; W.pitch = %s; look(); 1' % tuple(cam[:5]))
+            for _ in range(30):
+                time.sleep(2)
+                if ws.js("typeof OUT === 'undefined' || OUT.queue.length + OUT.busy == 0"):
+                    break
+            ws.js('W.cam.position.set(%s, %s, %s); W.yaw = %s; W.pitch = %s; look(); 1' % tuple(cam[:5]))
         time.sleep(3)
+        # (the camera, to take the same picture again: --cam x,y,z,yaw,pitch)
+        print('cam:', ws.js("[...W.cam.position.toArray(), W.yaw, W.pitch].map(v => +v.toFixed(5)).join(',')"))
         ws.js("document.querySelectorAll('.dlg-back, #welcome, .toast').forEach(d => d.style.display = 'none'); 1")
         # (the Render Window, or with whole the Skyforge window: menus, panels and all)
         if whole:
@@ -183,4 +197,5 @@ if __name__ == '__main__':
                 int(a[a.index('--wait') + 1]) if '--wait' in a else 25, extra=a[a.index('--js') + 1] if '--js' in a else None,
                 cut=int(a[a.index('--cut') + 1]) if '--cut' in a else None,
                 zoom=float(a[a.index('--zoom') + 1]) if '--zoom' in a else 0.4, whole='--whole' in a,
-                at=a[a.index('--at') + 1:a.index('--at') + 4] if '--at' in a else None))
+                at=a[a.index('--at') + 1:a.index('--at') + 4] if '--at' in a else None,
+                cam=a[a.index('--cam') + 1].split(',') if '--cam' in a else None))

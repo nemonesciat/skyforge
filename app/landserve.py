@@ -398,6 +398,15 @@ def make(body):
         stamp = _stamp()
         area = _area(world, rect, body.get('like'))
     got = landgen.make(body, _feet_if(body, area))
+    floods = got['report'].get('floods')
+    if floods:
+        # (said, not refused, on the Land card: its own shapes are the user's call. Agents' shape_land refuses these)
+        worst = max(floods.items(), key=lambda kv: kv[1]['ground_under'])
+        got['report'].setdefault('warnings', []).append(
+            'A cell holds one water height: in cell %s the water would also cover ground outside the %s (%d points, %d '
+            'things standing there). Put it lower down to keep that dry.' % (
+                worst[0], 'lake' if any(sh.get('kind') == 'lake' for sh in body.get('shapes') or []) else 'river',
+                worst[1]['ground_under'], worst[1]['things_under']))
     if body.get('preview'):
         return {'report': got['report'], 'cells': [{'x': x, 'y': y, 'cell': area['cells'][(x, y)]['cell'], 'land': L}
                                                    for (x, y), L in got['cells'].items()],

@@ -1028,9 +1028,12 @@ def revert(body):
 
 # ---------- the recovery copy: unsaved edits kept on disk after every change ----------
 
-RECOVERY = os.path.join(home.HOME, 'recovery.json')
+_rec_auto = {os.path.join(home.HOME, 'recovery.json')}      # (every RECOVERY this module chose itself: those follow
+                                                             # home.HOME; one set from outside stays)
+# SKYFORGE_RECOVERY: the copy kept somewhere else (tests/run.py: in the run's temp folder, so no test's edits ever land
+# at the real home, where they were offered to the owner as unsaved work: 10 Dec 2026, three BorderTest copies)
+RECOVERY = os.environ.get('SKYFORGE_RECOVERY') or os.path.join(home.HOME, 'recovery.json')
 _REC_HEAD = 256 * 1024
-_rec_auto = {RECOVERY}      # (every RECOVERY this module chose itself: those follow home.HOME; one set from outside stays)
 
 
 def _rec_follow():

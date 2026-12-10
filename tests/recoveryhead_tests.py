@@ -2,6 +2,7 @@
 hundreds of MB were read in full at every start, minutes and gigabytes before Skyforge answered)."""
 import json
 import os
+import sys
 import tempfile
 
 
@@ -76,3 +77,59 @@ def test_recovery_copy_follows_swapped_home():
         shutil.rmtree(out, ignore_errors=True)
     assert server.RECOVERY == real
     server.RECOVERY = left
+
+
+def test_tests_and_look_runs_never_use_the_real_home():
+    """Neither a test run nor a look-run started the documented way (.claude/launch.json 'skyforge' = tests/look.py)
+    keeps its edits at the real home (10 Dec 2026: three BorderTest copies from test runs in the main checkout were
+    offered to the owner as unsaved work). Tests: recovery.json and backups/ are in the run's temp folder. Look-run: its
+    home is a throwaway in Temp with the real settings copied in, gone when the run ends; one a killed run left (its
+    process gone) is removed at the next start; the real home is never written."""
+    import shutil
+    import subprocess
+    import home
+    import server
+    import look
+    real = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    tmp = os.path.normcase(tempfile.gettempdir())
+    assert os.path.normcase(os.environ['SKYFORGE_RECOVERY']).startswith(tmp), os.environ['SKYFORGE_RECOVERY']
+    assert os.path.normcase(home.BACKUPS).startswith(tmp), home.BACKUPS
+    server._rec_follow()
+    assert server.RECOVERY == os.environ['SKYFORGE_RECOVERY'] or not server.RECOVERY.startswith(real), server.RECOVERY
+    launch = json.load(open(os.path.join(real, '.claude', 'launch.json'), encoding='utf-8'))
+    sf = next(c for c in launch['configurations'] if c['name'] == 'skyforge')
+    assert 'tests/look.py' in sf['runtimeArgs'] and sf['port'] != 8781, sf     # (8781: the owner's own Skyforge)
+
+    def files(folder):
+        return {n: os.path.getmtime(os.path.join(folder, n)) for n in os.listdir(folder)
+                if n.startswith(('recovery', 'skyforge_running', 'skyforge_settings'))}
+    before = (files(real), os.path.isdir(os.path.join(real, 'backups')) and sorted(os.listdir(os.path.join(real, 'backups'))))
+    dead = subprocess.Popen([sys.executable, '-c', 'pass'])
+    dead.wait()
+    stale = os.path.join(tempfile.gettempdir(), '%s%d-x' % (look.PREFIX, dead.pid))
+    os.makedirs(stale)
+    seen = {}
+
+    def fake_server(path, run_name):        # (stands in for server.py: what a look-run's edits would do)
+        seen['home'] = os.environ['SKYFORGE_HOME']
+        seen['path'] = path
+        with open(os.path.join(seen['home'], 'recovery.json'), 'w') as f:
+            f.write('{"active": "LookTest.esp", "pid": %d}' % os.getpid())
+    keep_env, keep_argv, keep_run = os.environ.get('SKYFORGE_HOME'), sys.argv, look.runpy.run_path
+    try:
+        look.runpy.run_path = fake_server
+        sys.argv = ['look.py', '--no-browser', '--port', '8779']
+        look.main()
+        assert os.path.normcase(seen['home']).startswith(tmp) and seen['path'].endswith('server.py'), seen
+        assert sys.argv[1:] == ['--no-browser', '--port', '8779']
+        assert not os.path.exists(seen['home']), 'the throwaway home is removed at the end'
+        assert not os.path.exists(stale), "a killed run's home is removed at the next start"
+    finally:
+        look.runpy.run_path, sys.argv = keep_run, keep_argv
+        if keep_env is None:
+            os.environ.pop('SKYFORGE_HOME', None)
+        else:
+            os.environ['SKYFORGE_HOME'] = keep_env
+        shutil.rmtree(stale, True)
+    after = (files(real), os.path.isdir(os.path.join(real, 'backups')) and sorted(os.listdir(os.path.join(real, 'backups'))))
+    assert after == before, 'the real home is never written'

@@ -31,6 +31,7 @@ import gltf
 import home
 import meshlook
 import meshtidy
+import modelfit
 import modelserve
 import nif
 import nifmake
@@ -43,7 +44,7 @@ AI_WORDS = ('comfyui', 'hunyuan', 'trellis', 'meshy', 'tripo', 'rodin', 'triposr
 _SRC = {}                  # token -> a model read (the last few)
 _STEP = {}                 # (token, step inputs) -> what the step gave (the last few)
 _JOB = {'state': 'idle', 'seq': 0}
-_JLOCK = threading.Lock()
+_JLOCK = threading.RLock()                 # (re-entered: _start answers with job() while holding it)
 
 
 class ModelImportError(ValueError):
@@ -270,6 +271,10 @@ def run(src, opts, preview=False, names=None, progress=None):
         say('Painting its picture (%d x %d)' % (size, size), 0)
         shapes, look, normal = _baked_shape(src, low_p, high_p, opts, size, names, textures, preview, say)
     times['look'] = round(time.time() - t, 1)
+    fit = modelfit.clean(opts.get('fit'))
+    if fit.get('glows'):
+        say('Painting its glow')
+        textures.update(modelfit.apply_glow(shapes, fit, lambda k: names('g', k)))
     count = int(opts.get('hulls') if opts.get('hulls') is not None else 1)
     solids = meshlook.hulls(low_p['p'], count, opts.get('material') or 'stone') if count > 0 else []
     for s in solids:
@@ -277,7 +282,7 @@ def run(src, opts, preview=False, names=None, progress=None):
     times['all'] = round(time.time() - t0, 1)
     return {'shapes': shapes, 'solids': solids, 'textures': textures, 'before': meshtidy.triangles(
         meshtidy.join(src['shapes'])), 'cleaned': meshtidy.triangles(high), 'after': sum(len(s['i']) // 3 for s in shapes),
-        'look': look, 'normal': normal, 'note': note, 'times': times}
+        'look': look, 'normal': normal, 'note': note, 'times': times, 'fit': fit}
 
 
 def _dds_of(w, h, px, preview):
@@ -424,7 +429,8 @@ def open_model(body):
 
 def _drawn(got):
     """The preview: built and read back as the Render Window reads it, its hulls, counts and the check."""
-    data = nifmake.build('Model', got['shapes'], got['solids'])
+    fit = got.get('fit') or {}
+    data = nifmake.build('Model', got['shapes'], got['solids'], markers=modelfit.markers(fit), nodes=modelfit.nodes(fit))
     wrong = nifmake.check(data, got['shapes'], got['solids'])
     drawn = nif.mesh_from_nif(data)
     box = [min(min(s['p'][a::3]) for s in drawn) for a in range(3)] + [max(max(s['p'][a::3]) for s in drawn) for a in range(3)]
@@ -461,7 +467,7 @@ def preview(body):
 
 def _opts(body):
     out = {k: body.get(k) for k in ('height', 'budget', 'thin', 'turn', 'texture', 'seamless', 'tex_units', 'size',
-                                    'hulls', 'material', 'strength', 'crevices', 'tex_strength')
+                                    'hulls', 'material', 'strength', 'crevices', 'tex_strength', 'fit')
            if body.get(k) is not None}
     if body.get('picture'):
         out['picture'] = base64.b64decode(body['picture']) if isinstance(body['picture'], str) else body['picture']
@@ -482,7 +488,8 @@ def make_now(src, body, progress=None):
         plugin, folder = modelserve._folder()
     opts = _opts(body)
     got = run(src, opts, preview=False, progress=progress,
-              names=lambda slot, k: 'textures\\%s\\%s%s%s.dds' % (folder, name, k + 1 if k else '', '_n' if slot == 'n' else ''))
+              names=lambda slot, k: 'textures\\%s\\%s%s%s.dds' % (folder, name, k + 1 if k else '',
+                                                                       {'n': '_n', 'g': '_g'}.get(slot, '')))
     if progress:
         progress('Checking it')
     data, out = _drawn(got)
@@ -529,14 +536,8 @@ def make_now(src, body, progress=None):
                'textures': sorted(got['textures']), 'look': got['look'], 'normal': got['normal'],
                'bounds': out['bounds'], 'times': got['times'], 'key': None, 'edid': None}
         if body.get('record', True):
-            edid = (body.get('edid') or name).strip()
-            key = modelserve._record_using(model)
-            if key:
-                res['key'], res['edid'], res['again'] = key, S._new_rec(key).get('EDID') if key.startswith('+R') else None, True
-            else:
-                r = S.record_blank({'type': 'STAT', 'edid': modelserve._free_edid(edid)})
-                S.record_edit({'key': r['key'], 'set': {'MODL': model}})
-                res['key'], res['edid'] = r['key'], S._new_rec(r['key']).get('EDID')
+            res.update(modelserve.made_record(model, (body.get('edid') or name).strip(), got.get('fit') or {},
+                                              body.get('record_kind')))
         S.keep_recovery()
         res['edits'] = S.ED.summary()
     return res

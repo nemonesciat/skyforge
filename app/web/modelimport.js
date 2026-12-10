@@ -40,7 +40,7 @@ async function modiImport(){
   modiStart(d);
 }
 function modiStart(d){
-  MODI.info = d; MODI.opts = modiOptsFor(d, d.settings); MODI.made = null;
+  MODI.info = d; MODI.opts = modiOptsFor(d, d.settings); MODI.made = null; MODM.rkind = ''; MODF.tool = '';
   MODI.picName = MODI.opts.picture ? 'its picture' : '';
   MODM.name = d.made || (d.name.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_]/g, '').replace(/^[^A-Za-z]+/, '') || 'Model').slice(0, 40);
   MODM.last = null; MODM.orbit.dist = 0;
@@ -92,9 +92,10 @@ function modiSide(side){
     slider('hulls', 'Solids', 0, 6, 1, O.hulls, 'Convex solids round it, along its longest side (0: walked through)') +
     `<label class="gb-row" title="What it sounds like when hit or walked on"><span>Material</span><select data-mi="material">` +
     S.materials.map(m => `<option${m === O.material ? ' selected' : ''}>${esc(m)}</option>`).join('') + `</select></label>` +
+    `<div class="mf-box">${modfHtml()}</div>` +
     `<div class="mm-h">Keep it</div>` +
     `<label class="gb-row"><span>Name</span><input class="mono" spellcheck="false" data-mm="name" value="${esc(MODM.name)}" placeholder="MarshTotem01"></label>` +
-    `<label class="gb-row mm-chk"><input type="checkbox" data-mm="record"${MODM.record ? ' checked' : ''}><span>Make a Static record for it</span></label>` +
+    `<div class="mf-rec">${modfRecordHtml()}</div>` +
     `<div class="mm-acts"><button class="primary" data-mi="make" title="Keep the mesh and its pictures with your plugin (Save copies them beside it): one Undo">Make it</button>` +
     `<button data-mi="place"${MODI.made && MODI.made.key ? '' : ' disabled'} title="Place the model you made in the open place">Place it</button></div>` +
     `<p class="note mm-made">${MODI.made ? esc(modiMadeNote(MODI.made)) : ''}</p>`;
@@ -120,7 +121,7 @@ function modiSide(side){
   });
   on('[data-mi=back]', 'onclick', modiClose);
   on('[data-mm=name]', 'oninput', e => { MODM.name = e.target.value.trim(); });
-  on('[data-mm=record]', 'onchange', e => { MODM.record = e.target.checked; });
+  modfWire(side);
   on('[data-mi=make]', 'onclick', () => modiMake().catch(fail));
   on('[data-mi=place]', 'onclick', () => { if (MODI.made && MODI.made.key) startPlace(MODI.made.key); });
   for (const i of side.querySelectorAll('input')) i.addEventListener('keydown', e => e.stopPropagation());
@@ -129,7 +130,7 @@ function modiSide(side){
 }
 
 function modiMadeNote(m){
-  return `Kept as meshes\\${m.model}${m.edid ? ', Static ' + m.edid : ''}: ${m.before.toLocaleString()} → ${m.tris.toLocaleString()} triangles` +
+  return `Kept as meshes\\${m.model}${m.edid ? ', ' + (MODF_KIND_NAME[m.kind] || 'Static') + ' ' + m.edid : ''}: ${m.before.toLocaleString()} → ${m.tris.toLocaleString()} triangles` +
     (m.again ? ' (made again: what is placed shows the new one)' : '') + '. Save copies it beside your plugin.';
 }
 
@@ -193,11 +194,11 @@ async function modiMake(){
   const btn = document.querySelector('#mmk [data-mi=make]');
   await pressing(btn, async () => {
     const d = await busy('Making ' + MODM.name, () => modiJob('/api/modelimport/make',
-      Object.assign({token: MODI.info.token, name: MODM.name, record: MODM.record}, MODI.opts), 'Making it'));
+      Object.assign({token: MODI.info.token, name: MODM.name, record: MODM.record, record_kind: MODM.rkind || null}, MODI.opts), 'Making it'));
     const m = d.got;
     if (m.edits) showEdits(m.edits);
     MODI.made = m;
-    toast(`Made ${MODM.name}: ${m.tris.toLocaleString()} triangles${m.key ? ', Static ' + m.edid : ''}. Save copies it beside your plugin.`, 'ok');
+    toast(`Made ${MODM.name}: ${m.tris.toLocaleString()} triangles${m.key ? ', ' + (MODF_KIND_NAME[m.kind] || 'Static') + ' ' + (m.edid || '') : ''}. Save copies it beside your plugin.`, 'ok');
     const k = await get('/api/modelmaker/kinds').catch(() => null);
     if (k) MODM.recipes = k.recipes;
   }).catch(e => fail(e.message));

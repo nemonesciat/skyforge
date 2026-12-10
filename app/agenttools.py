@@ -767,13 +767,15 @@ def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_ma
                    glow_colour=None, glow_strength=None, fx_colour=None, stretch=None, vary=None, glb=None, height=None,
                    triangles=None, stray=None, texture=None, picture=None, seamless=None, repeat=None,
                    picture_size=None, solids=None, material=None, turn=None, record=True, try_only=False,
-                   crevices=None, texture_strength=None):
+                   crevices=None, texture_strength=None, fit=None, record_kind=None):
     """(see TOOLS)"""
     srv = agent.srv
     import assets
     if glb:
         return _import_glb(srv, glb, name, height, triangles, stray, texture, picture, seamless, repeat, picture_size,
-                           solids, material, turn, record, try_only, crevices, texture_strength)
+                           solids, material, turn, record, try_only, crevices, texture_strength, fit, record_kind)
+    if fit or record_kind:
+        raise ValueError('fit and record_kind go with glb (a model made game-ready here) or make_model.')
     if bool(nif) == bool(game_model):
         raise ValueError('Give either nif (a .nif file on this PC) or game_model (a mesh the game has, e.g. '
                          'meshes\\clutter\\goblet01.nif).')
@@ -841,7 +843,7 @@ def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_ma
 
 
 def _import_glb(srv, path, name, height, triangles, stray, texture, picture, seamless, repeat, picture_size, solids,
-                material, turn, record, try_only, crevices=None, texture_strength=None):
+                material, turn, record, try_only, crevices=None, texture_strength=None, fit=None, record_kind=None):
     """import_model glb=...: a .glb / .gltf (an AI tool's picture-to-3D model, Blender's) or a .nif made game-ready
     as Model Maker › Import does (modelimport.py), outside the server's lock but for the change itself."""
     import modelimport
@@ -857,7 +859,8 @@ def _import_glb(srv, path, name, height, triangles, stray, texture, picture, sea
             'size': picture_size or sug['size'], 'hulls': solids if solids is not None else sug['hulls'],
             'material': material or sug['material'], 'record': record, 'name': name,
             'crevices': crevices if crevices is not None else sug['crevices'],
-            'tex_strength': texture_strength if texture_strength is not None else sug['tex_strength']}
+            'tex_strength': texture_strength if texture_strength is not None else sug['tex_strength'],
+            'fit': fit, 'record_kind': record_kind}
     if picture:
         body['picture'] = _read(picture, 'picture')
     src = modelimport._source(got['token'])
@@ -879,7 +882,7 @@ def _import_glb(srv, path, name, height, triangles, stray, texture, picture, sea
 
 
 def x_make_model(agent, kind=None, params=None, textures=None, name=None, record=True, try_only=False, parts=None,
-                 dirt=None, sculpt=None, uv=None):
+                 dirt=None, sculpt=None, uv=None, fit=None, record_kind=None):
     """(see TOOLS)"""
     import modelkinds
     import modelserve
@@ -892,14 +895,14 @@ def x_make_model(agent, kind=None, params=None, textures=None, name=None, record
                 'brushes': list(modelkinds.BRUSHES),
                 'use': 'Call again with kind, params (only the ones to change), name; or parts for several together.'}
     recipe = {'parts': parts or [{'kind': kind, 'params': params, 'textures': textures, 'uv': uv}],
-              'dirt': dirt or {}, 'steps': sculpt or []}
+              'dirt': dirt or {}, 'steps': sculpt or [], 'fit': fit}
     with srv._lock:
         if try_only:
             got = modelserve.preview(recipe)
             return {k: got[k] for k in ('tris', 'parts', 'solids', 'bytes', 'bounds', 'boxes', 'check', 'missing', 'recipe')}
         if not name:
             raise ValueError('Give name (letters and digits, e.g. MarshHut01): the mesh is meshes\\<plugin>\\<name>.nif.')
-        got = modelserve.make(dict(recipe, name=name, record=record))
+        got = modelserve.make(dict(recipe, name=name, record=record, record_kind=record_kind))
         srv.keep_recovery()
     got.pop('edits', None)
     got['use'] = ('Place it with place_objects (base %s); made again under the same name, the mesh is replaced and '
@@ -2383,9 +2386,11 @@ TOOLS = [
      '{height, strength 0-1}: its foot shaded with dirt and damp up to height. sculpt: steps done on the finished shape '
      '([{brush: push|pull|smooth|noise|droop|flatten, points: [[x, y, z]...], radius, strength} or {brush: grab, points: '
      '[[x, y, z]], radius, move: [dx, dy, dz]}]). try_only: the counts, size, each part\'s box and check without keeping '
-     'anything. name: letters and digits (MarshHut01).',
+     'anything. name: letters and digits (MarshHut01).'
+     ' fit: spots, a light point and glow spots in the made model\'s own units (x east, y north, z up; ground 0): {spots: [{p: [x, y, z], kind: sit|sleep|lean, facing: degrees clockwise from +y, sides: [front, behind, left, right]}], lights: [{p, colour: [r, g, b] 0-255, radius}] (one: the mesh\'s AttachLight), glows: [{p, size: units round the point that shine, colour, bright 0.5-10}] (painted into a glow map: eyes, runes, embers)}; with spots the record is Furniture (copied from the game\'s chair, bed or lean marker), with a light point a Light (its light there), unless record_kind STAT|FURN|LIGH says otherwise.',
      {'kind': S, 'params': O, 'textures': O, 'name': S, 'record': {'type': 'boolean'}, 'try_only': {'type': 'boolean'},
-      'parts': {'type': 'array', 'items': O}, 'dirt': O, 'sculpt': {'type': 'array', 'items': O}, 'uv': O}, []),
+      'parts': {'type': 'array', 'items': O}, 'dirt': O, 'sculpt': {'type': 'array', 'items': O}, 'uv': O, 'fit': O,
+      'record_kind': S}, []),
     ('import_model', 'Import a model', WRITE,
      'glb = a .glb or .gltf on this PC (an AI picture-to-3D tool\'s such as Hunyuan3D, Meshy, Tripo; or Blender\'s; a '
      '.nif works too) made game-ready as Model Maker > Import does: stray bits off (stray: % of its size, default 2 for '
@@ -2409,12 +2414,13 @@ TOOLS = [
      'fx_colour {effect texture in the mesh: [r, g, b] 0-1, strength optional} draws it in that colour. stretch (one number, or [x, y, z]: [1, 1, 1.6] = taller, not wider) scales the mesh (no collision). Drawn at once; Save copies it into the plugin\'s folder. Returns the model '
      'path for a record\'s MODL. A weapon has a '
      'second, first-person model: its WNAM static\'s MODL (often a separate _1st mesh): import that too and give the '
-     'weapon a copied static (new_record) with it, or the player sees the old look in first person.',
+     'weapon a copied static (new_record) with it, or the player sees the old look in first person. With glb:'
+     ' fit: spots, a light point and glow spots in the made model\'s own units (x east, y north, z up; ground 0): {spots: [{p: [x, y, z], kind: sit|sleep|lean, facing: degrees clockwise from +y, sides: [front, behind, left, right]}], lights: [{p, colour: [r, g, b] 0-255, radius}] (one: the mesh\'s AttachLight), glows: [{p, size: units round the point that shine, colour, bright 0.5-10}] (painted into a glow map: eyes, runes, embers)}; with spots the record is Furniture (copied from the game\'s chair, bed or lean marker), with a light point a Light (its light there), unless record_kind STAT|FURN|LIGH says otherwise.',
      {'nif': S, 'game_model': S, 'textures': {'type': 'array', 'items': S}, 'retexture_map': O, 'name': S,
       'glow_map': O, 'glow_colour': {'type': 'array', 'items': N}, 'glow_strength': N, 'fx_colour': O, 'stretch': {},
       'vary': O, 'glb': S, 'height': N, 'triangles': I, 'stray': N, 'texture': S, 'picture': S, 'seamless': B,
       'repeat': N, 'picture_size': I, 'solids': I, 'material': S, 'turn': N, 'record': B, 'try_only': B,
-      'crevices': N, 'texture_strength': N}, []),
+      'crevices': N, 'texture_strength': N, 'fit': O, 'record_kind': S}, []),
     ('vary_model', 'Variants of a model', WRITE,
      'Variants of one model, alike and none the same, for natural scenery: each a copy (game_model = a mesh the game '
      'has, or nif = a .nif on this PC) reshaped from its own seed (seed, seed + 1, ...: count of them, 1-16), named '

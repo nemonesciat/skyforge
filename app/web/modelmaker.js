@@ -36,7 +36,7 @@ function modmFill(r){
 function modmStart(id){
   const own = id.startsWith('own:') && MODM.own.find(o => 'own:' + o.label === id);
   MODM.recipe = modmFill(own ? JSON.parse(JSON.stringify(own.recipe)) : {parts: [modmNewPart(id)]});
-  MODM.sel = 0; MODM.made = null; MODM.orbit.dist = 0;
+  MODM.sel = 0; MODM.made = null; MODM.orbit.dist = 0; MODM.rkind = '';
 }
 
 function modmCard(){
@@ -101,9 +101,10 @@ function modmCard(){
     `${modmSlider('brush', 'strength', 'Strength', 0.05, 30, 0.05, MODM.brush.strength, 'Units a dab (Smooth and Flatten: 0-1)')}` +
     `<div class="mm-row"><button data-mm="undostep"${R.steps.length ? '' : ' disabled'} title="Take back the last stroke">Undo stroke</button>` +
     `<button data-mm="clearsteps"${R.steps.length ? '' : ' disabled'}>Clear sculpting (${R.steps.length})</button></div>` +
+    `<div class="mf-box">${modfHtml()}</div>` +
     `<div class="mm-h">Keep it</div>` +
     `<label class="gb-row"><span>Name</span><input class="mono" spellcheck="false" data-mm="name" value="${esc(MODM.name)}" placeholder="MarshHut01"></label>` +
-    `<label class="gb-row mm-chk"><input type="checkbox" data-mm="record"${MODM.record ? ' checked' : ''}><span>Make a Static record for it</span></label>` +
+    `<div class="mf-rec">${modfRecordHtml()}</div>` +
     `<div class="mm-acts"><button class="primary" data-mm="make" title="Keep the mesh with your plugin (Save copies it beside it): one Undo">Make it</button>` +
     `<button data-mm="place"${MODM.made && MODM.made.key ? '' : ' disabled'} title="Place the model you made in the open place">Place it</button></div>` +
     `<button data-mm="savekind" title="Keep these parts (and their sculpting) to start from again, in any plugin">Save as a kind of your own…</button>` +
@@ -154,7 +155,7 @@ function modmCard(){
   on('[data-mm=clearsteps]', 'onclick', () => { R.steps = []; modmCard(); modmAsk(true); });
   for (const i of box.querySelectorAll('input')) i.addEventListener('keydown', e => e.stopPropagation());
   on('[data-mm=name]', 'oninput', e => { MODM.name = e.target.value.trim(); });
-  on('[data-mm=record]', 'onchange', e => { MODM.record = e.target.checked; });
+  modfWire(side);
   on('[data-mm=make]', 'onclick', () => modmMake().catch(fail));
   on('[data-mm=place]', 'onclick', () => { if (MODM.made && MODM.made.key) startPlace(MODM.made.key); });
   on('[data-mm=savekind]', 'onclick', () => modmSaveKind().catch(fail));
@@ -169,13 +170,14 @@ function modmSlider(g, id, label, min, max, step, v, tip){
 function modmNum(v, step){ return step < 1 ? (+v).toFixed(step < 0.1 ? 2 : 1) : String(Math.round(v)); }
 function modmShort(p){ return p === 'painted' ? 'painted by Skyforge' : String(p).replace(/^textures\\/i, '').replace(/\.dds$/i, ''); }
 function modmMadeNote(m){
-  return 'Kept as meshes\\' + m.model + (m.edid ? ', Static ' + m.edid : '') + (m.again ? ' (made again: what is placed shows the new one)' : '') +
+  return 'Kept as meshes\\' + m.model + (m.edid ? ', ' + (MODF_KIND_NAME[m.kind] || 'Static') + ' ' + m.edid : '') + (m.again ? ' (made again: what is placed shows the new one)' : '') +
     '. Save copies it beside your plugin.';
 }
 function modmOpenRecipe(r){
   const src = r.parts ? {parts: r.parts, dirt: r.dirt, steps: r.steps} : {parts: [Object.assign(modmNewPart(r.kind), {params: r.params, textures: r.textures})]};
+  if (r.fit) src.fit = r.fit;
   MODM.recipe = modmFill(JSON.parse(JSON.stringify(src)));
-  MODM.name = r.name; MODM.sel = 0; MODM.orbit.dist = 0;
+  MODM.rkind = ''; MODM.name = r.name; MODM.sel = 0; MODM.orbit.dist = 0;
 }
 
 // a texture's small picture (kept once asked)
@@ -495,11 +497,11 @@ function modmDraw(){
 
 async function modmMake(){
   if (!MODM.name || !/^[A-Za-z][A-Za-z0-9_]{0,59}$/.test(MODM.name)) return toast('Name it first: letters and digits, starting with a letter (MarshHut01)', 'err');
-  const d = await busy('Making ' + MODM.name, () => post('/api/modelmaker/make', Object.assign({}, MODM.recipe, {name: MODM.name, record: MODM.record})));
+  const d = await busy('Making ' + MODM.name, () => post('/api/modelmaker/make', Object.assign({}, MODM.recipe, {name: MODM.name, record: MODM.record, record_kind: MODM.rkind || null})));
   if (!d || d.error) return fail(d && d.error || 'Not made');
   if (d.edits) showEdits(d.edits);
   MODM.made = d;
-  toast('Made ' + MODM.name + ': ' + d.tris.toLocaleString() + ' triangles' + (d.key ? ', Static ' + d.edid : '') + '. Save copies it beside your plugin.', 'ok');
+  toast('Made ' + MODM.name + ': ' + d.tris.toLocaleString() + ' triangles' + (d.key ? ', ' + (MODF_KIND_NAME[d.kind] || 'record') + ' ' + (d.edid || '') : '') + '. Save copies it beside your plugin.', 'ok');
   const k = await get('/api/modelmaker/kinds').catch(() => null);
   if (k) MODM.recipes = k.recipes;
   modmCard();

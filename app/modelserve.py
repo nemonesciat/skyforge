@@ -19,6 +19,7 @@ import assets
 import dds
 import havok
 import home
+import modelfit
 import modelkinds
 import nif
 import nifmake
@@ -64,10 +65,11 @@ def _dds(kind, slot, got):
     return dds.compress(dds.encode(w, h, px, cut=modelkinds.painted_cut(kind, slot)))
 
 
-def build(recipe, painted_at=None):
+def build(recipe, painted_at=None, glow_at=None):
     """(nif bytes, shapes, solids, the recipe in full, each part's box, painted {path: dds bytes}). recipe: {parts,
-    dirt, steps} (modelkinds.recipe_of) or one kind's {kind, params, textures}. painted_at(part, kind, slot, seed) ->
-    the path a painted picture is kept at (the preview's cache folder by default)."""
+    dirt, steps, fit} (modelkinds.recipe_of; fit: modelfit's spots, light point, glow spots) or one kind's {kind,
+    params, textures}. painted_at(part, kind, slot, seed) -> the path a painted picture is kept at (the preview's cache
+    folder by default); glow_at(shape, fit) the same for a shape's glow map."""
     painted = {}
 
     def at(n, kind, slot, seed):
@@ -77,9 +79,14 @@ def build(recipe, painted_at=None):
         return path
     try:
         shapes, solids, r, boxes = modelkinds.compose(recipe, normal_of=normal_of, painted_for=at)
-        data = nifmake.build('Model', shapes, solids)
+        fit = modelfit.clean(recipe.get('fit'))
+        painted.update(modelfit.apply_glow(shapes, fit, lambda k: glow_at(k, fit) if glow_at else
+                                           '%sglow_%s_%d.dds' % (PREVIEW, modelfit.key_of(fit), k)))
+        data = nifmake.build('Model', shapes, solids, markers=modelfit.markers(fit), nodes=modelfit.nodes(fit))
     except nifmake.MakeError as e:
         raise ValueError('The model can\'t be made with these numbers: %s.' % e)
+    if fit:
+        r = dict(r, fit=fit)
     return data, shapes, solids, r, boxes, painted
 
 
@@ -286,7 +293,8 @@ def make(body):
             same = sum(1 for x in names if x[1] == slot)
             names[k] = 'textures\\%s\\%s_%s%s.dds' % (folder, name, slot, same + 1 if same else '')
         return names[k]
-    data, shapes, solids, r, _boxes, painted = build(body, painted_at=painted_at)
+    data, shapes, solids, r, _boxes, painted = build(
+        body, painted_at=painted_at, glow_at=lambda k, fit: 'textures\\%s\\%s%s_g.dds' % (folder, name, k + 1 if k else ''))
     wrong = nifmake.check(data, shapes, solids)
     if wrong:
         raise ValueError('The model didn\'t pass its check, so it isn\'t kept: ' + '; '.join(wrong[:3]))
@@ -313,17 +321,49 @@ def make(body):
     out = {'model': model, 'tris': sum(len(s['i']) // 3 for s in shapes), 'solids': len(solids), 'bytes': len(data),
            'painted': sorted(painted), 'key': None, 'edid': None}
     if body.get('record', True):
-        edid = (body.get('edid') or name).strip()
-        key = _record_using(model)
-        if key:
-            out['key'], out['edid'] = key, S._new_rec(key).get('EDID') if key.startswith('+R') else None
-            out['again'] = True
-        else:
-            got = S.record_blank({'type': 'STAT', 'edid': _free_edid(edid)})
-            S.record_edit({'key': got['key'], 'set': {'MODL': model}})
-            out['key'], out['edid'] = got['key'], S._new_rec(got['key']).get('EDID')
+        out.update(made_record(model, (body.get('edid') or name).strip(), r.get('fit') or {}, body.get('record_kind')))
     out['edits'] = S.ED.summary()
     return out
+
+
+def made_record(model, edid, fit, kind=None):
+    """The record using a made model: a Static, or (with spots) Furniture copied from the game's chair, bed or lean
+    marker with the spots as its markers, or (with a light point) a Light copied from the game's LightSpellLightStatic
+    with the point's colour and radius. Made again, the record that already uses the model is kept, its markers or
+    light brought up to date. {key, edid, kind, again?}."""
+    kind = kind or modelfit.record_kind(fit)
+    if kind not in ('STAT', 'FURN', 'LIGH'):
+        raise ValueError('A made model\'s record is a Static, Furniture or a Light.')
+    if kind == 'FURN' and not fit.get('spots'):
+        raise ValueError('Furniture needs a spot to sit, sleep or lean on: add one first.')
+    if kind == 'LIGH' and not fit.get('lights'):
+        raise ValueError('A Light needs a light point: add one first.')
+    extra = {}
+    if kind == 'FURN':
+        rows, mn = modelfit.furniture(fit)
+        extra = {'FNPR': rows, 'MNAM.markers': mn}
+    elif kind == 'LIGH':
+        extra = modelfit.light_values(fit)
+    key = _record_using(model)
+    if key:
+        have = S._new_rec(key).get('_type')
+        if extra and have == kind:
+            S.record_edit({'key': key, 'set': extra})
+        return {'key': key, 'edid': S._new_rec(key).get('EDID') if key.startswith('+R') else None, 'kind': have, 'again': True}
+    edid = _free_edid(edid)
+    if kind == 'STAT':
+        got = S.record_blank({'type': 'STAT', 'edid': edid})
+        S.record_edit({'key': got['key'], 'set': {'MODL': model}})
+        return {'key': got['key'], 'edid': S._new_rec(got['key']).get('EDID'), 'kind': kind}
+    spots = fit.get('spots') or []
+    tname = modelfit.TEMPLATE['light' if kind == 'LIGH' else
+                              'sleep' if any(s['kind'] == 'sleep' for s in spots) else spots[0]['kind']]
+    import scriptserve
+    fids = [f for f in scriptserve._edid_all().get(tname.lower(), []) if S.GD.forms[f][1].tag == kind]
+    if not fids:
+        raise ValueError('The game\'s %s (to copy a %s from) isn\'t loaded.' % (tname, 'Light' if kind == 'LIGH' else 'Furniture'))
+    got = S.record_new({'from': S._rkey(fids[0]), 'set': dict({'EDID': edid, 'MODL': model}, **extra)})
+    return {'key': got['key'], 'edid': edid, 'kind': kind}
 
 
 def _free_edid(edid):

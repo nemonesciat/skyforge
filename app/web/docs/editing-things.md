@@ -140,9 +140,16 @@
   finished shape: **Push**, **Pull**, **Smooth**, **Noise**, **Droop** (eaves that sag), **Flatten**, **Grab** (a
   corner, or a soft patch with a radius). **Make it** writes a Skyrim SE mesh with its collision, reads it back to
   check it, and makes a Static record for it, ready to place (one Undo); Save copies the mesh beside your plugin.
-  **Keep as a kind of your own** names the parts to start from again in any plugin. (Furniture spots for sitting,
-  sleeping or leaning, and a lamp's light point, can so far be added only by a coding agent.) To make a made model look less alike where it's placed many times,
-  **Vary** it.
+  **Keep as a kind of your own** names the parts to start from again in any plugin. To make a made model look less
+  alike where it's placed many times, **Vary** it.
+- **Spots and lights** (Model Maker and Import a model): choose **Sit**, **Sleep** or **Lean**, then click on the
+  model where a person sits, lies or leans; the gold arrow is the way they face (Facing turns it) and the ticks are the
+  sides they get on from. **Light** puts the point a light shines from (one a model; its colour and radius are the
+  Light record's), and the view lights the model with it. **Glow** marks parts that shine by themselves, such as eyes,
+  runes or embers: the surface within Size of the point is painted into a glow map in that colour, at Bright. Each is a
+  row with its numbers and **×**. **Record** says what Make it makes: Furniture when there are spots (copied from the
+  game's chair, bed or lean marker), a Light when there's a light point (copied from the game's light-spell light), a
+  Static otherwise; you can choose another. Esc stops placing.
 - **Vary…** (Tools menu, or right-click a thing): variants of a plant, tree or other model, so a forest isn't one tree
   copied. Choose the record; its variants show as tiles, each beside a person for size, turning together. The
   sliders (Bend, Twist, Sway, Taper, Lean, Lumps) are the most of each change: each tile's seed picks how much and

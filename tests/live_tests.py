@@ -220,7 +220,95 @@ def test_live_link_follows_placed_things():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_live_link_places_new_things():
+    """Step 2: a thing placed after Play goes as 'place' (base and cell by file + form ID); moved, by its '+' key alone;
+    its placing undone, 'gone'. A thing placed before Play is the play plugin's (playtest.PLAY_MADE): moved or taken
+    away by that file + form ID, and an Undo that brings it back shows it again rather than making another. One whose
+    base is a record made since Save waits for the next Play, said once."""
+    import edits
+    import gamedata
+    import liveserve
+    import playtest
+    import server
+    tmp = tempfile.mkdtemp(prefix='skyforge-live2-')
+    was = liveserve.SHIPPED, liveserve.is_on, server.GD, server.ED, dict(playtest.PLAY_MADE)
+    try:
+        gd = server.GD if server.GD is not None else gamedata.GameData(plugins=['Skyrim.esm', 'Update.esm'])
+        server.GD, server.ED = gd, edits.Edits()
+        cell = 'Skyrim.esm:0165A8'                                # (Breezehome)
+        base = gd.key(gd.refs(gd.from_key(cell))[0]['base'])
+        spot = [100.0, 200.0, 64.0, 0.0, 0.0, 0.5]
+
+        def place(p):
+            r = server.place({'cell': cell, 'items': [{'base': base, 'p': p, 's': 1.0}]})
+            return [k for k in server.ED.new if k not in seen][0]
+        seen = set()
+        ka = place(spot)
+        seen.add(ka)
+        playtest.PLAY_MADE.clear()
+        playtest.PLAY_MADE[ka] = 0x000801                          # (as play_plugin records it)
+        shipped = os.path.join(tmp, 'SkyforgeLink.dll')
+        with open(shipped, 'wb') as f:
+            f.write(b'SkyforgeLink by Skyforge')
+        liveserve.SHIPPED, liveserve.is_on = shipped, (lambda: True)
+        liveserve.lay(os.path.join(tmp, 'Data'))
+        assert ka in liveserve.NEW and liveserve.NEW[ka]['play'] == 0x801
+        key = liveserve.LIVE['key']
+        liveserve.report({'key': key, 'kind': 'hello', 'game': '1.7.104.0'})
+        liveserve.next_commands({'key': key, 'wait': 0})
+
+        def sent():
+            liveserve.changed()
+            got = liveserve.next_commands({'key': key, 'wait': 0})['run']
+            return [r for c in got if c['kind'] == 'refs' for r in c['refs']]
+        assert sent() == []
+        # placed after Play: made in the game
+        kb = place([300.0, 200.0, 64.0, 0.0, 0.0, 1.0])
+        seen.add(kb)
+        r = sent()
+        bp, _, bid = base.rpartition(':')
+        assert len(r) == 1 and r[0]['key'] == kb and r[0]['place'] and r[0]['base'] == {'plugin': bp, 'id': int(bid, 16)}
+        assert r[0]['cell'] == {'plugin': 'Skyrim.esm', 'id': 0x0165A8} and abs(r[0]['p'][5] - 1.0) < 1e-6
+        # moved: by its key alone (the DLL remembers what it made)
+        server.edit({'changes': [{'key': kb, 'p': [350.0, 200.0, 64.0, 0.0, 0.0, 1.0]}]})
+        r = sent()
+        assert len(r) == 1 and r[0]['key'] == kb and 'plugin' not in r[0] and not r[0].get('place') and r[0]['p'][0] == 350.0
+        # its move and its placing undone: back, then gone
+        server.ED.do_undo()
+        assert sent()[0]['p'][0] == 300.0
+        server.ED.do_undo()
+        r = sent()
+        assert r == [{'key': kb, 'gone': True}], r
+        # the play plugin's own: moved and taken away by file + form ID; brought back by Undo = shown, not made again
+        server.edit({'changes': [{'key': ka, 'p': [120.0, 200.0, 64.0, 0.0, 0.0, 0.5]}]})
+        r = sent()
+        assert r[0]['plugin'] == playtest.PLAY_PLUGIN and r[0]['id'] == 0x801 and r[0]['p'][0] == 120.0
+        server.edit({'changes': [{'key': ka, 'removed': True}]})
+        r = sent()
+        assert r == [{'key': ka, 'gone': True, 'plugin': playtest.PLAY_PLUGIN, 'id': 0x801}], r
+        server.ED.do_undo()
+        r = sent()
+        assert len(r) == 1 and r[0]['show'] and r[0]['id'] == 0x801 and not r[0].get('place')
+        # a base made since Save: not sent, said once
+        server.ED.apply('test', {'+000FFF': {'base': '+R000801', 'cell': cell, 'p': spot, 's': 1.0}})
+        assert sent() == []
+        assert sent() == []
+        notes = [e['text'] for e in liveserve.status()['log'] if 'next Play' in e['text']]
+        assert len(notes) == 1, notes
+    finally:
+        liveserve.SHIPPED, liveserve.is_on = was[0], was[1]
+        server.GD, server.ED = was[2], was[3]
+        playtest.PLAY_MADE.clear()
+        playtest.PLAY_MADE.update(was[4])
+        with liveserve._cv:
+            liveserve.LIVE.update(key=None, queue=[], seen=0.0, game=None, done={})
+            liveserve.SENT.clear()
+            liveserve.NEW.clear()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == '__main__':
     test_live_link_round_trip()
     test_live_link_follows_placed_things()
+    test_live_link_places_new_things()
     print('ok')

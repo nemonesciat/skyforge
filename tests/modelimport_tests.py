@@ -274,6 +274,12 @@ def test_meshlook_atlas_packing_edges_and_crevices():
     at_ = lambda x, y: col[4 * (int((min(vs) + (50 - y) / 100 * (max(vs) - min(vs))) * 64) * 64 +
                                  int((min(us) + (x + 50) / 100 * (max(us) - min(us))) * 64))]
     assert at_(0, 10) < at_(-35, 10) - 25, (at_(0, 10), at_(-35, 10))
+    # (a texture's pattern at strength 0: its average colour all over; at 1, its pattern)
+    check = (8, 8, bytes(v for y in range(8) for x in range(8) for v in ((250,) * 3 if (x + y) % 2 else (10,) * 3) + (255,)))
+    even = meshlook.bake(sq, {'p': HP, 'i': HT}, 64, texture=check, tex_units=10, crevices=0.0, strength=0.0)[0]
+    full = meshlook.bake(sq, {'p': HP, 'i': HT}, 64, texture=check, tex_units=10, crevices=0.0, strength=1.0)[0]
+    assert max(even[0::4]) - min(even[0::4]) <= 1 and abs(even[0] - 130) <= 2, (min(even[0::4]), max(even[0::4]))
+    assert max(full[0::4]) - min(full[0::4]) > 200
     flat = meshlook.bake(sq, {'p': HP, 'i': HT}, 64, colour=(0.6, 0.6, 0.6), crevices=0.0)[0]
     assert flat[0::4][:64 * 64].count(153) > 0.9 * sum(1 for v in col[3::4] if v)
 

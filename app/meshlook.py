@@ -419,12 +419,14 @@ def _sample(tex, u, v):
 
 
 def bake(low, high, size, texture=None, tex_units=128.0, colour=(0.55, 0.53, 0.5), shine=40, progress=None,
-         crevices=0.6):
+         crevices=0.6, strength=1.0):
     """(colour RGBA, normal-map RGBA) pictures size x size for the atlased mesh `low` (atlas()'s, its charts' maps
     kept) from the full model `high` ({p, i, c?}). Each of the full model's triangles is drawn into the chart its
     corners lie nearest, through that chart's own map, so every pixel gets the full surface right over it (the
     nearest one to the reduced surface where it folds): its direction into the normal map, in the very frame nifmake
-    gives the corners. The colour: texture (w, h, RGBA bytes) laid on in the world a repeat every tex_units, else the
+    gives the corners. The colour: texture (w, h, RGBA bytes) laid on in the world a repeat every tex_units (its
+    pattern at `strength` 0-1: lower blends it toward its own average colour, so a busy picture doesn't hide the
+    carving), else the
     full model's corner colours, else `colour`; shaded darker in grooves and hollows (crevices 0-1): by how far the
     full surface lies below the reduced one, and by how hollow it is round each corner. shine: the normal map's
     alpha (the game's shine mask)."""
@@ -535,6 +537,11 @@ def bake(low, high, size, texture=None, tex_units=128.0, colour=(0.55, 0.53, 0.5
     filled = bytearray(N)
     base = tuple(int(255 * c) for c in colour)
     ts = 1.0 / tex_units
+    strength = max(0.0, min(1.0, float(strength)))
+    if texture:
+        tw, th, tpx = texture
+        step = max(1, (tw * th) // 65536)
+        avg = [sum(tpx[c::4 * step]) / len(tpx[c::4 * step]) for c in range(3)]
     for k in range(N):
         t = owner[k]
         if t < 0:
@@ -584,6 +591,10 @@ def bake(low, high, size, texture=None, tex_units=128.0, colour=(0.55, 0.53, 0.5
                 cg += q[1] * wz
                 cb += q[2] * wz
             cr, cg, cb = cr / s, cg / s, cb / s
+            if strength < 1.0:
+                cr = avg[0] + (cr - avg[0]) * strength
+                cg = avg[1] + (cg - avg[1]) * strength
+                cb = avg[2] + (cb - avg[2]) * strength
         elif gcol is not None and hit[k]:
             cr, cg, cb = (min(255.0, gcol[3 * k + a] * 255) for a in range(3))
         else:

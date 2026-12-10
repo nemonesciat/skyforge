@@ -154,6 +154,21 @@ Every tool, with what it takes: **Agent tools: everything an agent can do** (in 
 - **Your own assets**: a .nif model, a .png or .dds texture, a game mesh copied with pictures of its own (any of its
   textures, normal maps too; one can glow where a glow map is bright, like the game's glowing mushrooms; one can be made bigger, or taller and no wider, as reeds from the beach grass; and varied: vary_model makes a family of a plant or tree, each bent, twisted, swayed and lumped its own way from a seed, so a forest isn't one tree copied (rocks are varied by their turn and scale where placed: their collision can't be reshaped)), sounds.
   The agent can take any game texture out as a .png (kept in Skyforge's `pictures\textures` folder) to repaint.
+- **Models from an AI tool or Blender** (`import_model` with `glb`): a .glb or .gltf (or a .nif) made game-ready the
+  way **Tools › Import a model…** does it: the thin frame or sheet a picture-to-3D model often has round it taken off,
+  stood on the ground at the height asked (a person is 128 units), reduced to a triangle budget (an AI model's
+  150,000 to 1,500 for a small prop, 4,000 for a prop, 10,000 for a big piece), its own pictures kept, or a game
+  texture or a picture of yours laid on round it with the full model's carving baked into a normal map, convex
+  collision, and a Static record. So one request can go picture → 3D → placed prop:
+
+  ```
+  Make a swamp totem: I made G:\AI\tests\totem_test_00001_.glb with Hunyuan3D. Import it 180 units tall as a
+  4,000-triangle prop textured with G:\AI\tests\texture_swamp_stone.png, named MarshTotem01, and place two by the
+  village gate.
+  ```
+
+  `try_only` gives the counts and timings first. `import_texture` can make a picture seamless and give it a normal
+  map made from it (`seamless`, `normal_map`).
 - **Everything else in the window**: the agent can list every route Skyforge's window uses (ground, land shapes,
   water flow, companions, merchants, scenes, changes over time…) with what each takes, and call it.
 - **Seeing and checking**: a plan of any place from above as a picture (an agent that reads images looks at what it

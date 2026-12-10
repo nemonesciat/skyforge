@@ -91,23 +91,28 @@ def _hulls(data):
     out = []
     for b in havok.collision(data).get('bodies', []):
         for h in b['shapes']:
-            planes, corners = nifmake.convex_planes(h['hull'])
-            P, T = [], []
-            for pl in planes:
-                ring = [c for c, on in corners if pl in on]
-                if len(ring) < 3:
-                    continue
-                c = [sum(q[a] for q in ring) / len(ring) for a in range(3)]
-                u = nifmake._unit(nifmake._sub(ring[0], c))
-                v = nifmake._cross(pl[:3], u)
-                ring.sort(key=lambda q: math.atan2(nifmake._dot(nifmake._sub(q, c), v), nifmake._dot(nifmake._sub(q, c), u)))
-                base = len(P) // 3
-                for q in ring:
-                    P += [round(x, 2) for x in q]
-                for k in range(1, len(ring) - 1):
-                    T += [base, base + k, base + k + 1]
-            out.append({'p': P, 'i': T, 'material': h.get('material_name') or ''})
+            out.append(hull_faces(h['hull'], h.get('material_name') or ''))
     return out
+
+
+def hull_faces(points, material=''):
+    """A convex solid's faces to draw ({p, i, material}): the hull round its corners."""
+    planes, corners = nifmake.convex_planes(points)
+    P, T = [], []
+    for pl in planes:
+        ring = [c for c, on in corners if pl in on]
+        if len(ring) < 3:
+            continue
+        c = [sum(q[a] for q in ring) / len(ring) for a in range(3)]
+        u = nifmake._unit(nifmake._sub(ring[0], c))
+        v = nifmake._cross(pl[:3], u)
+        ring.sort(key=lambda q: math.atan2(nifmake._dot(nifmake._sub(q, c), v), nifmake._dot(nifmake._sub(q, c), u)))
+        base = len(P) // 3
+        for q in ring:
+            P += [round(x, 2) for x in q]
+        for k in range(1, len(ring) - 1):
+            T += [base, base + k, base + k + 1]
+    return {'p': P, 'i': T, 'material': material}
 
 
 def preview(body):

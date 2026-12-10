@@ -90,6 +90,7 @@ from furniturespots_tests import *  # noqa: E402,F401,F403  (the mesh maker writ
 from treelod_tests import *        # noqa: E402,F401,F403  (distant trees)
 from nifmake_tests import *         # noqa: E402,F401,F403  (meshes written from code: SE statics with convex collision)
 from modelmaker_tests import *      # noqa: E402,F401,F403  (Model Maker: huts, lily pads, posts, platforms made in Skyforge)
+from modelimport_tests import *     # noqa: E402,F401,F403  (Import a model: .glb / .gltf cleaned, reduced, baked, made)
 from road_tests import *           # noqa: E402,F401,F403  (roads along a line: the game's road pieces, bedded)
 from slope_tests import *          # noqa: E402,F401,F403  (sloped paths, ramps and switchbacks)
 from objlod_tests import *         # noqa: E402,F401,F403  (far-off objects)

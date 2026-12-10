@@ -8,6 +8,12 @@
 const WT = {on: false, at: null, card: null, pick: 0};
 
 const WT_CARDS = [
+  ['#mmk [data-mm=import]', {t: 'Import a model', c: 'Button', b: 'Brings in a model made elsewhere: a *.glb* or *.gltf* from an AI tool (Hunyuan3D, Meshy, Tripo) or Blender, or a *.nif*.\nIt is cleaned up, stood on the ground at the size you choose, reduced to a triangle budget, given a texture and collision, and checked, like Model Maker\'s own.\nA *.gltf* comes with its *.bin* and pictures: choose them together.'}],
+  ['#mmk [data-mi=budget]', {t: 'Triangles', c: 'Slider', b: 'How many triangles the model keeps. An AI model has about 150,000: far too many for one prop.\nThe least noticed go first; its outline and texture seams are kept.\n• Small prop 1,500 · Prop 4,000 · Big piece 10,000'}],
+  ['#mmk [data-mi=thin]', {t: 'Stray bits', c: 'Slider', b: 'Takes off loose crumbs and parts thinner than this share of the model\'s size, such as the thin frame a picture-to-3D model often has round it.\n0 keeps everything (a model from Blender).'}],
+  ['#mmk [data-mi=choose],#mmk [data-mi=picture]', {t: 'Texture', c: 'Button', b: 'A model with no pictures of its own gets one painted for it: the texture is laid on round it in the world, and the full model\'s carving is baked into a *normal map*, so the reduced model still shows it in light and shade.\n*Choose…* a texture the game or your plugin has, or a *Picture…* of your own (.png or .jpg).'}],
+  ['#mmk [data-mi=hulls]', {t: 'Collision solids', c: 'Slider', b: 'Convex solids round the model, what the player and things bump into. One fits most props; more follow a long or bent shape closer.\n0: walked through.'}],
+  ['.mm-tdlg [data-x=pic]', {t: 'From a picture', c: 'Button', b: 'Keeps a .png or .jpg of yours as a texture of your plugin\'s, with a normal map made from it (its brightness taken as height).\n*Make seamless* blends its edges so it repeats with no visible join.'}],
   ['#t-help', {t: 'What\'s this?', c: 'Switch', k: 'Shift+F1', b: 'While on, pointing at a control shows its entry, and pointing at a thing in the Render Window shows what it is and where it comes from.\nClicks, drags and keys work as usual. *Esc* or the button again ends it.'}],
   ['#t-undo', {t: 'Undo', c: 'Button', k: 'Ctrl+Z', b: 'Takes back the last change. One press is one change: a drag, a stroke of the ground brush, a whole Make.\nThe tooltip names the change it will take back.'}],
   ['#t-redo', {t: 'Redo', c: 'Button', k: 'Ctrl+Y', b: 'Puts back what Undo took back, until something new is changed.'}],

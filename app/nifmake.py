@@ -300,7 +300,45 @@ def hull(points):
     if far > 3 * HULL_RADIUS:
         radius *= 3 * HULL_RADIUS / far
         moved = drawn_in(radius)
+    if not _closes(moved, planes, radius):
+        # (a corner where more than three faces meet (a hull round a scanned or AI model has many) doesn't draw in to
+        # one point: it splits into the points where each three of its faces, drawn in, meet inside all the others.
+        # Done only when the plain way doesn't close, so the solids made before stay byte for byte as they were)
+        for _try in range(6):
+            got = _split_corners(corners, planes, radius)
+            if got and _closes(got, planes, radius):
+                return got, planes, radius
+            radius /= 2
     return moved, planes, radius
+
+
+def _closes(core, planes, r, tol=1e-4):
+    """The test check() makes of a written solid: every core corner inside every face by r, each face touched by three
+    corners, each corner on three faces."""
+    if not all(_dot(pl, q) + pl[3] <= -r + tol for pl in planes for q in core):
+        return False
+    if any(sum(1 for q in core if abs(_dot(pl, q) + pl[3] + r) <= tol) < 3 for pl in planes):
+        return False
+    return all(sum(1 for pl in planes if abs(_dot(pl, q) + pl[3] + r) <= tol) >= 3 for q in core)
+
+
+def _split_corners(corners, planes, r):
+    import itertools
+    out = []
+    for p, on in corners:
+        cand = []
+        if len(on) == 3:
+            q = _solve3([pl[:3] for pl in on], [-pl[3] - r for pl in on])
+            cand = [q] if q else []
+        else:
+            for tri in itertools.combinations(on, 3):
+                q = _solve3([pl[:3] for pl in tri], [-pl[3] - r for pl in tri])
+                if q and all(_dot(pl, q) + pl[3] <= -r + 1e-7 for pl in on):
+                    cand.append(q)
+        for q in cand:
+            if all(_dot(pl, q) + pl[3] <= -r + 1e-6 for pl in planes) and all(math.dist(q, o) > 1e-6 for o in out):
+                out.append(q)
+    return out
 
 
 def _material(m):

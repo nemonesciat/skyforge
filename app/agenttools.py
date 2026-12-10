@@ -693,11 +693,19 @@ def _stage_textures(srv, files):
     return have
 
 
-def x_import_texture(agent, file, name=None):
+def x_import_texture(agent, file, name=None, seamless=False, normal_map=False):
     srv = agent.srv
     import assets
     data = _read(file, 'file')
     stem = assets.safe_stem(name or os.path.basename(file))
+    if seamless or normal_map:
+        import modelimport
+        with srv._lock:
+            folder = _plugin_folder(srv)
+        got = modelimport.keep_texture(data, folder, stem, bool(seamless), bool(normal_map))
+        got.pop('edits', None)
+        got['use'] = 'Give this path to a texture set (TXST), to retexture in import_model, or to import_model\'s texture.'
+        return got
     b = to_dds(data, os.path.basename(file))            # (outside the lock: a big picture takes a while)
     with srv._lock:
         folder = _plugin_folder(srv)
@@ -756,10 +764,15 @@ def x_game_texture(agent, path, size=1024):
 
 
 def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_map=None, name=None, glow_map=None,
-                   glow_colour=None, glow_strength=None, fx_colour=None, stretch=None, vary=None):
+                   glow_colour=None, glow_strength=None, fx_colour=None, stretch=None, vary=None, glb=None, height=None,
+                   triangles=None, stray=None, texture=None, picture=None, seamless=None, repeat=None,
+                   picture_size=None, solids=None, material=None, turn=None, record=True, try_only=False):
     """(see TOOLS)"""
     srv = agent.srv
     import assets
+    if glb:
+        return _import_glb(srv, glb, name, height, triangles, stray, texture, picture, seamless, repeat, picture_size,
+                           solids, material, turn, record, try_only)
     if bool(nif) == bool(game_model):
         raise ValueError('Give either nif (a .nif file on this PC) or game_model (a mesh the game has, e.g. '
                          'meshes\\clutter\\goblet01.nif).')
@@ -824,6 +837,42 @@ def x_import_model(agent, nif=None, game_model=None, textures=None, retexture_ma
     got['use'] = ('Set it as a record\'s model: edit_record {key, set: {"MODL": "%s"}} (get_record shows the model '
                   'field\'s path), or new_record from a similar record with that set.' % got['model'])
     return got
+
+
+def _import_glb(srv, path, name, height, triangles, stray, texture, picture, seamless, repeat, picture_size, solids,
+                material, turn, record, try_only):
+    """import_model glb=...: a .glb / .gltf (an AI tool's picture-to-3D model, Blender's) or a .nif made game-ready
+    as Model Maker › Import does (modelimport.py), outside the server's lock but for the change itself."""
+    import modelimport
+    if not os.path.isfile(path):
+        raise ValueError('glb: no such file (%s).' % path)
+    with srv._lock:
+        got = modelimport.open_model({'path': path})
+    sug = got['suggest']
+    body = {'height': height if height is not None else sug['height'], 'budget': triangles or sug['budget'],
+            'thin': stray if stray is not None else sug['thin'], 'turn': turn or 0,
+            'texture': texture if texture else ('own' if got['own_look'] else ''),
+            'seamless': seamless if seamless is not None else True, 'tex_units': repeat or sug['tex_units'],
+            'size': picture_size or sug['size'], 'hulls': solids if solids is not None else sug['hulls'],
+            'material': material or sug['material'], 'record': record, 'name': name}
+    if picture:
+        body['picture'] = _read(picture, 'picture')
+    src = modelimport._source(got['token'])
+    info = {k: got[k] for k in ('tris', 'points', 'pieces', 'uv', 'own_look', 'pictures', 'size', 'generator')}
+    if try_only:
+        r = modelimport.run(src, modelimport._opts(body), preview=True)
+        return {'source': info, 'triangles': [r['before'], r['cleaned'], r['after']], 'solids': len(r['solids']),
+                'look': r['look'], 'normal_map': r['normal'], 'dropped': r['note'], 'times': r['times'],
+                'use': 'Call again without try_only and with name to keep it.'}
+    if not name:
+        raise ValueError('Give name (letters and digits, e.g. MarshTotem01): the mesh is meshes\\<plugin>\\<name>.nif.')
+    r = modelimport.make_now(src, body)
+    r.pop('edits', None)
+    r['source'] = info
+    r['use'] = ('Place it with place_objects (base %s); imported again under the same name, the mesh is replaced and '
+                'what is placed shows the new one.' % r['key'] if r.get('key') else
+                'Set it as a record\'s model: edit_record {key, set: {"MODL": "%s"}}.' % r['model'])
+    return r
 
 
 def x_make_model(agent, kind=None, params=None, textures=None, name=None, record=True, try_only=False, parts=None,
@@ -2335,7 +2384,16 @@ TOOLS = [
      {'kind': S, 'params': O, 'textures': O, 'name': S, 'record': {'type': 'boolean'}, 'try_only': {'type': 'boolean'},
       'parts': {'type': 'array', 'items': O}, 'dirt': O, 'sculpt': {'type': 'array', 'items': O}, 'uv': O}, []),
     ('import_model', 'Import a model', WRITE,
-     'A model of your own for the plugin: nif = a .nif on this PC (Skyrim SE), textures = the .dds/.png files it uses '
+     'glb = a .glb or .gltf on this PC (an AI picture-to-3D tool\'s such as Hunyuan3D, Meshy, Tripo; or Blender\'s; a '
+     '.nif works too) made game-ready as Model Maker > Import does: stray bits off (stray: % of its size, default 2 for '
+     'AI models, 0 keeps everything), stood on the ground height units tall (a person is 128; default 150 for an AI '
+     'model), reduced to triangles (1500 small prop, 4000 prop, 10000 big piece), turned turn degrees; its own pictures '
+     'kept when it has them, else texture (a game texture path) or picture (a .png/.jpg on this PC, seamless default '
+     'true) laid on round it every repeat units into a picture of its own (picture_size 512/1024/2048) with the full '
+     'model\'s carving baked into a normal map; solids convex collision solids (0 none) of material (stone, wood, ...); '
+     'a Static record unless record is false. name: letters and digits. try_only: counts and timings without keeping '
+     'anything. Returns the model, the Static\'s key, triangles before/after, what the look and normal map are. '
+     'Otherwise: nif = a .nif on this PC (Skyrim SE), textures = the .dds/.png files it uses '
      '(found by file name); or game_model = a mesh the game has (meshes\\...) copied, with retexture_map {texture path in '
      'the mesh: a .png or .dds on this PC} giving it pictures of your own (a .png becomes the game\'s .dds; any of its '
      'textures: the colour picture, its normal map (_n), ...; game_texture gives you the game\'s own to repaint). '
@@ -2348,7 +2406,8 @@ TOOLS = [
      'weapon a copied static (new_record) with it, or the player sees the old look in first person.',
      {'nif': S, 'game_model': S, 'textures': {'type': 'array', 'items': S}, 'retexture_map': O, 'name': S,
       'glow_map': O, 'glow_colour': {'type': 'array', 'items': N}, 'glow_strength': N, 'fx_colour': O, 'stretch': {},
-      'vary': O}, []),
+      'vary': O, 'glb': S, 'height': N, 'triangles': I, 'stray': N, 'texture': S, 'picture': S, 'seamless': B,
+      'repeat': N, 'picture_size': I, 'solids': I, 'material': S, 'turn': N, 'record': B, 'try_only': B}, []),
     ('vary_model', 'Variants of a model', WRITE,
      'Variants of one model, alike and none the same, for natural scenery: each a copy (game_model = a mesh the game '
      'has, or nif = a .nif on this PC) reshaped from its own seed (seed, seed + 1, ...: count of them, 1-16), named '
@@ -2373,7 +2432,9 @@ TOOLS = [
      {'path': S, 'size': I}, ['path']),
     ('import_texture', 'Import a texture', WRITE,
      'A .png (made the game\'s .dds, with mipmaps) or .dds on this PC kept as textures\\<plugin>\\<name>.dds for the '
-     'plugin (texture sets, retextures). Save copies it beside the plugin.', {'file': S, 'name': S}, ['file']),
+     'plugin (texture sets, retextures). Save copies it beside the plugin. seamless: its edges blended so it repeats '
+     'with no visible join (a .png/.jpg); normal_map: also <name>_n.dds made from it (its brightness as height).',
+     {'file': S, 'name': S, 'seamless': B, 'normal_map': B}, ['file']),
     ('import_sound', 'Import a sound', WRITE,
      'A sound (.wav) or music track from this PC as a new sound record (kind sound | music; loop; marker: also a sound '
      'marker to place). Returns its keys.', {'file': S, 'edid': S, 'kind': S, 'loop': B, 'marker': B}, ['file']),

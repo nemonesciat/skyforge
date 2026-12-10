@@ -32,6 +32,7 @@ const TIPS = [
   'Shift+Q, then click a thing: new pieces snap to its grid, turned as it is. Click empty space to stop.',
   'A mod’s scripts packed in its BSA open in the Scripts panel as they are: no unpacking needed.',
   'Tools › Model Maker… makes a new model in Skyforge: a hut, a jetty, a market stall, shaped with sliders and sculpted, with its collision and a record ready to place.',
+  'Tools › Import a model… brings in a .glb or .gltf from an AI tool or Blender (or a .nif): reduced to a triangle budget, textured with its carving kept in a normal map, given collision and a record.',
   'Tools › Vary… turns one tree or plant into a family of variants, so a forest isn’t one tree copied.',
   'Right-click a table or shelf › Dress it: a whole set of things the game itself put on that piece, settled by Havok.',
   'Shift+B is the Decal brush: blood, scorch marks and painted symbols onto walls and floors; Ctrl+drag rubs them out.',

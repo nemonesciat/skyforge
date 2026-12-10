@@ -200,6 +200,8 @@ import shelfserve  # noqa: E402
 shelfserve.bind(sys.modules[__name__])     # (shelfserve.py: the shelf, View › Shelf)
 import modelserve  # noqa: E402
 modelserve.bind(sys.modules[__name__])     # (modelserve.py: Tools › Model Maker)
+import modelimport  # noqa: E402
+modelimport.bind(sys.modules[__name__])    # (modelimport.py: Model Maker › Import…, a .glb / .gltf / .nif)
 import navserve  # noqa: E402
 navserve.bind(sys.modules[__name__])
 from navserve import (  # noqa: E402,F401
@@ -2157,6 +2159,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(shelfserve.GET[u.path](q))
                 if u.path in modelserve.GET:
                     return self.send(modelserve.GET[u.path](q))
+                if u.path in modelimport.GET:
+                    return self.send(modelimport.GET[u.path](q))
                 if u.path in patchserve.GET:
                     return self.send(patchserve.GET[u.path](q))
                 if u.path in checkmod.GET:
@@ -2771,6 +2775,11 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send({'error': str(e)}, code=400)
                     keep_recovery()
                     return self.send(got)
+                if u.path in modelimport.POST:       # (Import a model: jobs in a thread; Make keeps recovery itself)
+                    try:
+                        return self.send(modelimport.POST[u.path](body))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path in modelserve.POST:        # (Model Maker: a preview changes nothing; Make is one Undo)
                     try:
                         got = modelserve.POST[u.path](body)

@@ -70,11 +70,20 @@ function modmCard(){
     box.querySelector('[data-mm=hull]').onchange = e => { MODM.hull = e.target.checked; modmScene(); };
     modmViewInit(box.querySelector('.mm-view canvas'));
   }
+  const side = box.querySelector('.mm-side'), scroll = side.scrollTop;
+  if (MODI.info){
+    // (a model brought in from elsewhere: its own settings in the side, the same view; modelimport.js)
+    box.querySelector('.mm-tip').textContent = 'Drag turns the view · wheel zooms · the figure is 128 · squares 64';
+    modiSide(side);
+    side.scrollTop = scroll;
+    box.classList.add('on');
+    return modmScene();
+  }
   box.querySelector('.mm-tip').textContent = (MODM_TOOLS.find(t => t[0] === MODM.tool) || [0, 0, ''])[2] +
     ' · right-drag turns · wheel zooms · the figure is 128 · squares 64';
-  const side = box.querySelector('.mm-side'), scroll = side.scrollTop;
   side.innerHTML =
-    `<label class="gb-row"><span>Start from</span><select data-mm="start"><option value="">A new model of…</option>${starts}</select></label>${again}` +
+    `<div class="mm-row"><label class="gb-row" style="flex:1;min-width:0"><span>Start from</span><select data-mm="start"><option value="">A new model of…</option>${starts}</select></label>` +
+    `<button data-mm="import" title="A model made elsewhere (.glb or .gltf from an AI tool or Blender, or a .nif): reduced, textured and given collision for the game">Import…</button></div>${again}` +
     `<div class="mm-h">Parts</div><div class="mm-parts">${parts}</div>` +
     `<div class="mm-row"><select data-mm="addkind">${MODM.kinds.map(x => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}</select>` +
     `<button data-mm="add" title="Add a part of this kind beside the others">Add part</button><button data-mm="copy" title="A copy of the chosen part beside it">Copy</button>` +
@@ -102,7 +111,8 @@ function modmCard(){
   side.scrollTop = scroll;
   const on = (sel, ev, fn) => { const el = side.querySelector(sel); if (el) el[ev] = fn; };
   on('[data-mm=start]', 'onchange', e => { if (e.target.value){ modmStart(e.target.value); modmCard(); modmAsk(true); } });
-  on('[data-mm=recipe]', 'onchange', e => { const r = MODM.recipes[+e.target.value]; if (r){ modmOpenRecipe(r); modmCard(); modmAsk(true); } });
+  on('[data-mm=recipe]', 'onchange', e => { const r = MODM.recipes[+e.target.value]; if (!r) return; if (r.kind === 'import') return modiReopen(r).catch(fail); modmOpenRecipe(r); modmCard(); modmAsk(true); });
+  on('[data-mm=import]', 'onclick', () => modiImport().catch(fail));
   for (const el of box.querySelectorAll('[data-part]')) el.onclick = () => { MODM.sel = +el.dataset.part; modmCard(); modmBoxes(); };
   on('[data-mm=add]', 'onclick', () => {
     const p = modmNewPart(box.querySelector('[data-mm=addkind]').value);
@@ -184,7 +194,10 @@ function modmChooseTexture(current, painted){
       `<div class="filter">${icon('search')}<input class="mm-q" placeholder="Words in its path: thatch, planks, rope, bark…" spellcheck="false"></div>` +
       `<div class="mm-grid"><div class="empty-note">Type to search the textures</div></div>` +
       `<p class="note">The game's textures and your plugin's.${painted ? ' Or the picture Skyforge paints for it.' : ''}</p></div>` +
-      `<div class="dlg-f">${painted ? '<button data-x="painted">Painted by Skyforge</button>' : ''}<span class="sp"></span><button data-x="0">Cancel</button></div></div>`;
+      `<div class="dlg-f">${painted ? '<button data-x="painted">Painted by Skyforge</button>' : ''}` +
+      `<button data-x="pic" title="A .png or .jpg of yours kept as a texture of your plugin's, with a normal map made from it">From a picture…</button>` +
+      `<label class="mm-seam" title="Blends the picture's edges so it repeats without a visible join"><input type="checkbox" data-x="seam" checked> Make seamless</label>` +
+      `<span class="sp"></span><button data-x="0">Cancel</button></div></div>`;
     document.body.appendChild(back);
     const q = back.querySelector('.mm-q'), grid = back.querySelector('.mm-grid');
     const done = v => { back.remove(); removeEventListener('keydown', key, true); resolve(v); };
@@ -192,6 +205,7 @@ function modmChooseTexture(current, painted){
     addEventListener('keydown', key, true);
     back.querySelector('[data-x="0"]').onclick = () => done(null);
     const pb = back.querySelector('[data-x="painted"]'); if (pb) pb.onclick = () => done('painted');
+    back.querySelector('[data-x="pic"]').onclick = async () => { const t = await modiPictureTexture(back.querySelector('[data-x="seam"]').checked); if (t) done(t); };
     let timer = null, seq = 0;
     const search = async () => {
       const words = q.value.trim(), my = ++seq;
@@ -224,8 +238,9 @@ async function modmPreview(){
   const seq = ++MODM.seq;
   const info = document.querySelector('#mmk .mm-info');
   if (info) info.classList.add('busy');
+  if (MODI.info) return;                  // (an imported model is open: its own preview, modelimport.js)
   const d = await post('/api/modelmaker/preview', MODM.recipe);
-  if (seq !== MODM.seq) return;
+  if (seq !== MODM.seq || MODI.info) return;
   if (info) info.classList.remove('busy');
   if (d.error){ if (info) info.innerHTML = `<span class="mm-bad">${esc(d.error)}</span>`; return; }
   MODM.last = d;
@@ -394,7 +409,7 @@ function modmBoxes(from){
   if (!MODMV.scene) return;
   if (MODMV.boxes){ MODMV.scene.remove(MODMV.boxes); MODMV.boxes = null; }
   const bx = MODM.last && MODM.last.boxes && MODM.last.boxes[MODM.sel];
-  if (!bx || MODM.recipe.parts.length < 2 && MODM.tool !== 'move'){ modmDraw(); return; }
+  if (!bx || MODI.info || MODM.recipe.parts.length < 2 && MODM.tool !== 'move'){ modmDraw(); return; }
   const part = modmPart(), off = from ? [part.at[0] - from[0], part.at[1] - from[1], part.at[2] - from[2]] : [0, 0, 0];
   const b = new T.Box3(new T.Vector3(bx[0] + off[0], bx[1] + off[1], bx[2] + off[2]), new T.Vector3(bx[3] + off[0], bx[4] + off[1], bx[5] + off[2]));
   MODMV.boxes = new T.Box3Helper(b, 0xffd27a);
@@ -423,7 +438,7 @@ function modmScene(){
   const b = d.bounds, cx = (b[0] + b[3]) / 2, cy = (b[1] + b[4]) / 2, span = Math.max(b[3] - b[0], b[4] - b[1], 128);
   const size = Math.ceil((span * 2.2 + 512) / 128) * 128;
   MODMV.extras = new T.Group();
-  const water = MODM.recipe.parts.some(p => p.kind === 'lily_pads');
+  const water = !MODI.info && MODM.recipe.parts.some(p => p.kind === 'lily_pads');
   const ground = new T.Mesh(new T.PlaneGeometry(size, size), new T.MeshLambertMaterial({color: water ? 0x2c4a44 : 0x4a4134,
     transparent: water, opacity: water ? 0.92 : 1}));
   ground.position.set(cx, cy, water ? -0.4 : -0.6);
@@ -450,10 +465,11 @@ function modmScene(){
   }
   const info = document.querySelector('#mmk .mm-info');
   if (info){
-    const w = Math.round(b[3] - b[0]), dd = Math.round(b[4] - b[1]), h = Math.round(b[5] - b[2]), st = MODM.recipe.steps.length;
-    info.innerHTML = `<b>${d.tris.toLocaleString()}</b> triangles · ${w} × ${dd} × ${h} units · ` +
+    const w = Math.round(b[3] - b[0]), dd = Math.round(b[4] - b[1]), h = Math.round(b[5] - b[2]), st = MODI.info ? 0 : MODM.recipe.steps.length;
+    info.innerHTML = (d.before ? `${d.before.toLocaleString()} → ` : '') + `<b>${d.tris.toLocaleString()}</b> triangles · ${w} × ${dd} × ${h} units · ` +
       (d.solids ? `collision: ${d.solids} solid${d.solids === 1 ? '' : 's'}` : 'no collision (walked through)') +
       (st ? ` · ${st} sculpting stroke${st === 1 ? '' : 's'}` : '') +
+      (d.look ? `<div class="mi-look">Look: ${esc(d.look)} · normal map ${esc(d.normal)}</div>` : '') +
       (d.check && d.check.length ? `<div class="mm-bad">${d.check.map(esc).join('<br>')}</div>` : '') +
       (d.missing && d.missing.length ? `<div class="mm-bad">Not in the game or your plugin: ${d.missing.map(esc).join(', ')}</div>` : '');
   }
@@ -550,6 +566,7 @@ function modmToggle(){ MODM.open ? modmClose() : modmOpen().catch(fail); }
   .mm-tdlg .mm-ti{display:flex;flex-direction:column;gap:3px;cursor:pointer;padding:4px;border-radius:6px;border:1px solid transparent}
   .mm-tdlg .mm-ti:hover{border-color:var(--accent);background:var(--hover)}.mm-tdlg .mm-ti img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:4px;background:#222}
   .mm-tdlg .mm-ti span,.mm-tdlg .mm-ti small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mm-tdlg .mm-ti span{font-size:11.5px}.mm-tdlg .mm-ti small{font-size:10px;color:var(--muted)}
-  .mm-tdlg .dlg-f{display:flex;gap:6px;align-items:center}.mm-tdlg .sp{flex:1}`;
+  .mm-tdlg .dlg-f{display:flex;gap:6px;align-items:center}.mm-tdlg .sp{flex:1}.mm-tdlg .mm-seam{display:flex;gap:4px;align-items:center;color:var(--muted)}
+  #mmk .mi-look{color:#d8d0c0;font-size:11.5px}`;
   document.head.appendChild(css);
 })();

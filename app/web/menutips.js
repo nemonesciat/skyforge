@@ -350,6 +350,7 @@ const MENU_TIPS = {
   'Make a static collection': 'Join the selected statics into one collection.',
   'Merge into one mesh': 'Join the selection into one new mesh.',
   'Model Maker…': 'Make a simple new model with sliders.',
+  'Import a model…': 'Make a .glb, .gltf or .nif from elsewhere ready for the game.',
   'Take apart': 'Split a collection or merged mesh into pieces.',
   'Vary…': 'Make reshaped variants of a model.',
   'Merchant…': 'Make the selected person a merchant.',

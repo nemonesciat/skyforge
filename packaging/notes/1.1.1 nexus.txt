@@ -1,0 +1,26 @@
+[b]Skyforge 1.1.1[/b]
+
+[b]New[/b]
+[list]
+[*]New building (Prefabs > Buildings > New, Tools > New building...): drag a shack's size on a grid, drag up for an L-shaped wing, click wall panels into windows or doorways, see variants; built from the game's own pieces by the rules learnt from its buildings. Homestead: Hearthfire's house by the game's own steps, with its inside (furnished if you like), cellar and yard extras (stables, garden, smelter...).
+[*]The game's buildings as prefabs: 348 of them in Prefabs > Buildings, placed on levelled ground, with their inside if you like.
+[*]Terrain: roads, paths, benches and rivers are kept as lines you can change later; Land > Erode; Ground brushes Cliffs, Noise, Smudge, Copy and Stamp; View > Terrain view (F8), the ground from above with slopes and contours.
+[*]Weather window (World > Weather...): pick or copy a weather, see its sky through the day, Show it in the 3D view at any hour, edit colours, light, fog, wind and rain, clouds, and see where it's used.
+[*]Import a model (Tools > Import a model...): a .glb/.gltf from an AI tool or Blender, or a .nif, cleaned, reduced, textured (its carving kept in a normal map, Crevices and Strength sliders) and given collision.
+[*]Spots and lights on made models (Model Maker and Import a model): click where a person sits, sleeps or leans and Make it makes Furniture; a light point makes a Light; Glow makes eyes, runes or embers shine.
+[*]Alternate textures are drawn in the Render Window.
+[*]Play here (F5) and Play (Shift+F5, the main menu) are two buttons. Play options > Screen opens the game on the monitor you choose.
+[*]Live link (Preferences > Live link, off by default): things you place, move or remove follow into the game Play started.
+[*]Coding agents: Edit > Coding agents finds the agent programs on this PC with one Connect each; Rules (Look only or Build); new tools for characters, spots and buildings.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Big unsaved-work copies were read whole at every start.
+[*]Save stopped on ground painted with a landscape texture made since the last Save.
+[*]Distant land of a world of your own lost its shape from afar.
+[*]Import a model could lock up when a setting changed while a preview was made.
+[*]Card windows kept a size the page had squeezed them to.
+[/list]
+
+Not yet tried in the game: Live link moves, new buildings and Homestead, Erode and Cliffs, imported models, spots and glow.

@@ -78,7 +78,57 @@ def _write_settings(s):
 
 def settings():
     s = _settings()
-    return {'on': bool(s.get('mcp_on')), 'key': s.get('mcp_key') or ''}
+    mode = s.get('mcp_mode') if s.get('mcp_mode') in MODES else 'all'
+    return {'on': bool(s.get('mcp_on')), 'key': s.get('mcp_key') or '', 'mode': mode,
+            'notes': str(s.get('mcp_notes') or '')[:NOTES_MOST]}
+
+
+# (Edit > Coding agents > Rules…, the owner's yes, 10 Dec 2026: notes every agent is given, and what agents may do)
+MODES = {'look': 'Look only: read, search and look; change nothing.',
+         'build': 'Build: add and change; nothing that was there before is deleted, and no raw route that removes.',
+         'all': 'Everything the tools allow.'}
+NOTES_MOST = 2000
+
+
+def set_rules(mode=None, notes=None):
+    s = _settings()
+    if mode is not None:
+        if mode not in MODES:
+            raise ValueError('mode is look, build or all.')
+        s['mcp_mode'] = mode
+    if notes is not None:
+        s['mcp_notes'] = str(notes).strip()[:NOTES_MOST]
+    _write_settings(s)
+
+
+def rules_text():
+    """What the user set, said to the agent with the instructions and in skyforge_status."""
+    st = settings()
+    out = ''
+    if st['mode'] != 'all':
+        out += '\n\nThe user allows: ' + MODES[st['mode']]
+    if st['notes']:
+        out += '\n\nThe user\'s notes for agents (follow them):\n' + st['notes']
+    return out
+
+
+def refused(tool, args):
+    """A sentence when the user's rules don't let this call run, else None."""
+    mode = settings()['mode']
+    if mode == 'all' or tool in READ_TOOLS or tool in ('tell_user', 'ask_user_to_save', 'show_user'):
+        return None
+    why = ' (Edit > Coding agents > Rules…): tell_user what you would have done, or ask the user to change it.'
+    if mode == 'look':
+        return 'The user lets agents only look' + why
+    if tool == 'delete_objects':
+        old = [r for r in (args.get('refs') or []) if not str(r).startswith('+')]
+        if old:
+            return ('The user lets agents build but not delete what was there before (%s)%s'
+                    % (', '.join(map(str, old[:4])), why))
+    if tool == 'skyforge_api' and str(args.get('method') or 'GET').upper() != 'GET' and \
+            re.search(r'delete|drop|remove|clean|obliterate', str(args.get('route') or ''), re.I):
+        return 'The user lets agents build but not remove through a route' + why
+    return None
 
 
 def turn(on):
@@ -107,6 +157,7 @@ def status(port):
     import agentlinks
     return {'on': st['on'], 'address': address(port), 'clients': clients[:6], 'claude': claude_code(address(port)),
             'opencode': opencode(), 'agents': agentlinks.found(), 'snippets': agentlinks.snippets(address(port)),
+            'mode': st['mode'], 'notes': st['notes'],
             'stdio': stdio_line(), 'tools': len(TOOLS)}
 
 
@@ -220,6 +271,7 @@ TOOLS = [
 import agenttools                                       # noqa: E402  (the tools for making a whole mod)
 TOOLS += [_tool(n, t, a, d, p, r) for n, t, a, d, p, r in agenttools.TOOLS]
 TOOL_NAMES = {t['name'] for t in TOOLS}
+READ_TOOLS = {t['name'] for t in TOOLS if (t.get('annotations') or {}).get('readOnlyHint')}
 
 
 def _deg(v):
@@ -246,7 +298,8 @@ class Agent:
         st = s.state()
         return {'plugin': st.get('active') or st.get('new_name') or None, 'new_plugin': bool(st.get('new_name')),
                 'loaded': (st.get('loaded') or [])[:60], 'unsaved': s.ED.summary(),
-                'open_place': self.cell, 'skyforge': st.get('version')}
+                'open_place': self.cell, 'skyforge': st.get('version'),
+                'user_allows': MODES[settings()['mode']], 'user_notes': settings()['notes'] or None}
 
     def x_find_places(self, query, limit=25):
         s, q = self.srv, query.lower()
@@ -740,7 +793,7 @@ def handle(srv, msg, session):
         return _result(mid, {'protocolVersion': want if want in PROTOCOLS else PROTOCOLS[0],
                              'capabilities': {'tools': {'listChanged': False}},
                              'serverInfo': {'name': SERVER_NAME, 'title': 'Skyforge', 'version': srv.VERSION},
-                             'instructions': INSTRUCTIONS}), sid
+                             'instructions': INSTRUCTIONS + rules_text()}), sid
     if method == 'ping':
         return _result(mid, {})
     if method == 'tools/list':
@@ -749,6 +802,9 @@ def handle(srv, msg, session):
         with STATE['lock']:
             c = STATE['clients'].setdefault(sess['name'] if sess else 'agent', {'calls': 0, 'last': 0})
             c.update(last=time.time(), tools=len(TOOLS), bridge=mid == 'bridge-tools')
+        if settings()['mode'] == 'look':                # (look only: the tools that change nothing)
+            return _result(mid, {'tools': [t for t in TOOLS if t['name'] in READ_TOOLS or
+                                           t['name'] in ('tell_user', 'show_user')]})
         return _result(mid, {'tools': TOOLS})
     if method in ('prompts/list',):
         return _result(mid, {'prompts': []})
@@ -762,6 +818,9 @@ def handle(srv, msg, session):
         tool, args = params.get('name'), params.get('arguments') or {}
         if tool not in TOOL_NAMES:
             return _error(mid, -32602, 'There is no tool called %s.' % tool)
+        no = refused(tool, args)
+        if no:
+            return _result(mid, {'content': [{'type': 'text', 'text': no}], 'isError': True})
         want = next((t.get('inputSchema') or {} for t in TOOLS if t['name'] == tool), {})
         missing = [k for k in want.get('required') or [] if k not in args]
         unknown = [k for k in args if want.get('properties') is not None and k not in want['properties']]

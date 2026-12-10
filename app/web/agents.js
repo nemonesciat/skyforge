@@ -48,9 +48,11 @@ async function agentsDialog(){
       (!st.on ? '' : (found.length ? found.map(agentLine).join('') : `<div class="ag-sub">None found on this PC.</div>`) +
         (live.length ? `<div class="ag-h">Talking to Skyforge</div>` + live.map(c => `<div class="ag-line" title="${c.calls} calls${c.last_title ? ', last: ' + esc(c.last_title) : ''}"><span class="ag-dot ${c.tools != null && c.tools < n ? 'warn' : 'ok'}"></span><b>${esc(c.name)}</b><span class="ag-what">${c.last < 15 ? 'working' : 'connected'}${c.tools != null && c.tools < n ? ' · older tool list: start a new session' : ''}</span></div>`).join('') : '')) +
       `<div class="ag-foot"><span title="What an agent does is one Undo a step, marked 🤖. It never saves, starts the game or uses your screen.">Agents work in your unsaved edits.</span>` +
-      (st.on ? `<a href="#" id="ag-other" title="The command, settings lines and address for a program not in the list">Other program…</a>` : '') + `</div>`;
+      `<span class="ag-links"><a href="#" id="ag-rules" title="${esc(AG_MODES[st.mode || 'all'][1])}${st.notes ? ' Notes: ' + esc(st.notes.slice(0, 120)) : ''}">Rules…</a>` +
+      (st.on ? `<a href="#" id="ag-other" title="The command, settings lines and address for a program not in the list">Other program…</a>` : '') + `</span></div>`;
     box.querySelector('#ag-chat').onclick = () => { box.closest('.dlg-back')?.querySelector('.dlg-f button')?.click(); agentChat(); };
     box.querySelector('#ag-on').onchange = async e => { st = await post('/api/mcp', {on: e.target.checked}); draw(); };
+    box.querySelector('#ag-rules').onclick = e => { e.preventDefault(); agentsRules(st, r => { st = r; draw(); }); };
     if (!st.on) return;
     box.querySelector('#ag-other').onclick = e => { e.preventDefault(); agentsOther(st, r => { st = r; draw(); }); };
     box.querySelectorAll('[data-ag]').forEach(b => b.onclick = async () => {
@@ -70,6 +72,26 @@ async function agentsDialog(){
   }, 3000);
   try { await dialog({title: 'Coding agents', body: box, width: 460, buttons: [['Done', true, true]]}); }
   finally { clearInterval(tick); }
+}
+
+// (Rules…: what agents may do and notes every agent is given, Agent chat's model too; the owner's yes, 10 Dec 2026)
+const AG_MODES = {look: ['Look only', 'Agents may read, search and look, and change nothing.'],
+                  build: ['Build', 'Agents may add and change, but not delete what was there before.'],
+                  all: ['Everything', 'Agents may use every tool.']};
+async function agentsRules(st, changed){
+  const box = document.createElement('div');
+  box.className = 'ag';
+  box.innerHTML = `<div class="ag-lab">Agents may</div><div class="ag-modes">` +
+    Object.entries(AG_MODES).map(([k, [l, tip]]) => `<label title="${esc(tip)}"><input type="radio" name="ag-mode" value="${k}" ${(st.mode || 'all') === k ? 'checked' : ''}> ${l}</label>`).join('') +
+    `</div><div class="ag-lab" title="Given to every agent when it connects, Agent chat too">Notes for agents</div>` +
+    `<textarea id="ag-notes" rows="6" maxlength="2000" placeholder="Prefix editor IDs with MyMod_. Keep to the Nordic style. Leave Whiterun alone.">${esc(st.notes || '')}</textarea>`;
+  const ok = await dialog({title: 'Rules for agents', body: box, width: 440, buttons: [['Cancel', false], ['Save', true, true]]});
+  if (!ok) return;
+  const mode = box.querySelector('[name=ag-mode]:checked').value, notes = box.querySelector('#ag-notes').value;
+  const r = await post('/api/mcp/rules', {mode, notes});
+  if (r.error) return fail(r.error);
+  changed(r);
+  toast('Rules saved: what agents may do holds at once; the notes reach each agent as it starts', 'ok', 6000);
 }
 
 // (a program not in the list: what to give it, each with Copy; opened from the Coding agents window's foot)

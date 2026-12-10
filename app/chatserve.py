@@ -336,6 +336,8 @@ def tools_for(groups):
         if g in groups:
             names += [n for n in GROUPS[g][0] if n not in names]
     by = {t['name']: t for t in mcpserver.TOOLS}
+    if mcpserver.settings()['mode'] == 'look':         # (the user lets agents only look: no tool that changes things)
+        names = [n for n in names if n in mcpserver.READ_TOOLS or n in ('tell_user', 'show_user')]
     return [_tool_def(by[n]) for n in names if n in by] + [MORE_TOOL]
 
 
@@ -434,7 +436,7 @@ def send(body):
             agent.cell = place
         ST['groups'] |= set(st['groups']) | pick_groups(text)
         if not ST['msgs']:
-            ST['msgs'].append({'role': 'system', 'content': BRIEF % ', '.join(GROUPS)})
+            ST['msgs'].append({'role': 'system', 'content': BRIEF % ', '.join(GROUPS) + mcpserver.rules_text()})
         ST['msgs'].append({'role': 'user', 'content': text + _where(body)})
         ST['looks'], ST['run'] = 0, {'t': time.time()}
         _event('user', text=text)

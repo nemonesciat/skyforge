@@ -17,6 +17,11 @@ keyboard or screen: Skyforge's window follows what it does, and you decide when 
 4. Any other program: **Other program…** at the foot has the **Command** (for programs that start Skyforge's bridge),
    the settings lines in JSON, YAML or TOML, and the **Address** (for programs that connect by address), each with Copy.
 
+**Rules…** at the foot of the window: what agents may do, **Look only** (read, search and look, change nothing),
+**Build** (add and change, but not delete what was there before) or **Everything**, and **Notes for agents**: a few
+lines every agent is given when it starts, Agent chat too ("Prefix editor IDs with MyMod_.", "Keep to the Nordic
+style."). What agents may do holds at once, for every agent; the notes reach each agent as it starts a session.
+
 Connect adds only Skyforge's own entry ('skyforge') to the program's settings file and keeps everything else; the old
 file goes to Skyforge's backups first. A settings file with comments in it is left alone (rewriting it would lose them):
 add Skyforge by hand from Other program….

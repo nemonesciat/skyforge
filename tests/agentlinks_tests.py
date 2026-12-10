@@ -135,6 +135,50 @@ def test_any_agent_connects_with_one_click():
         shutil.rmtree(root, True)
 
 
+def test_rules_for_agents():
+    """Edit > Coding agents > Rules…: what agents may do (look only / build / everything) is enforced on every tool call
+    and the tool list, and the notes go to every agent with the instructions and skyforge_status (settings in a temp
+    home only)."""
+    import home
+    import mcpserver
+    root = tempfile.mkdtemp(prefix='sf-rules-')
+    was = home.SETTINGS
+    home.SETTINGS = os.path.join(root, 'skyforge_settings.json')
+    try:
+        assert mcpserver.settings()['mode'] == 'all' and mcpserver.rules_text() == ''
+        assert mcpserver.refused('place_objects', {}) is None
+        mcpserver.set_rules('look', 'Prefix editor IDs with BM_.')
+        assert 'only look' in mcpserver.refused('place_objects', {})
+        assert mcpserver.refused('search_records', {}) is None and mcpserver.refused('tell_user', {}) is None
+        t = mcpserver.rules_text()
+        assert 'Look only' in t and 'Prefix editor IDs with BM_.' in t
+        got = mcpserver.handle(None, {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}, None)
+        names = {x['name'] for x in got['result']['tools']}
+        assert 'search_records' in names and 'place_objects' not in names and 'delete_objects' not in names
+        mcpserver.set_rules('build')
+        assert mcpserver.refused('place_objects', {}) is None
+        assert 'not delete' in mcpserver.refused('delete_objects', {'refs': ['Skyrim.esm:01A26F', '+000801']})
+        assert mcpserver.refused('delete_objects', {'refs': ['+000801']}) is None
+        assert mcpserver.refused('skyforge_api', {'method': 'POST', 'route': '/api/changes/drop'})
+        assert mcpserver.refused('skyforge_api', {'method': 'POST', 'route': '/api/companion'}) is None
+        got = mcpserver.handle(None, {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}, None)
+        assert 'place_objects' in {x['name'] for x in got['result']['tools']}
+        try:
+            mcpserver.set_rules('anything')
+            assert False
+        except ValueError:
+            pass
+        mcpserver.set_rules(notes='x' * 5000)
+        assert len(mcpserver.settings()['notes']) == mcpserver.NOTES_MOST
+        mcpserver.set_rules('all', '')
+        assert mcpserver.rules_text() == '' and mcpserver.refused('delete_objects', {'refs': ['Skyrim.esm:01A26F']}) is None
+    finally:
+        home.SETTINGS = was
+        import shutil
+        shutil.rmtree(root, True)
+
+
 if __name__ == '__main__':
     test_any_agent_connects_with_one_click()
+    test_rules_for_agents()
     print('ok')

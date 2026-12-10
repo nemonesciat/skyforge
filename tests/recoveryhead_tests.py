@@ -2,6 +2,7 @@
 hundreds of MB were read in full at every start, minutes and gigabytes before Skyforge answered)."""
 import json
 import os
+import shutil
 import sys
 import tempfile
 
@@ -10,11 +11,13 @@ def test_recovery_copies_listed_by_their_head():
     """A big copy is listed from its first bytes (its edits are never parsed: here they aren't even JSON) with its
     size; a small one is read whole, and counts kept beside a copy (<copy>.info) are used instead; the start-up offer and
     'another Skyforge's copy' read only the head too."""
+    import edits
     import home
     import server
     out = tempfile.mkdtemp(prefix='skyforge-test-')
-    keep = (home.BACKUPS, server.RECOVERY, server._recovery_waiting[0])
+    keep = (home.BACKUPS, server.RECOVERY, server._recovery_waiting[0], server.ED)
     try:
+        server.ED = edits.Edits()          # (nothing in hand: a test before may leave edits, and then nothing is offered)
         home.BACKUPS = os.path.join(out, 'backups')
         os.makedirs(home.BACKUPS)
         server.RECOVERY = os.path.join(out, 'recovery.json')
@@ -41,8 +44,9 @@ def test_recovery_copies_listed_by_their_head():
         assert found and found['plugin'] == 'Big.esp' and found['changed'] == -1, found
         assert server._rec_head(server.RECOVERY)['pid'] == 1
     finally:
-        home.BACKUPS, server.RECOVERY, server._recovery_waiting[0] = keep
+        home.BACKUPS, server.RECOVERY, server._recovery_waiting[0], server.ED = keep
         server._REC_SEEN.clear()
+        shutil.rmtree(out, ignore_errors=True)
 
 
 def test_recovery_copy_follows_swapped_home():

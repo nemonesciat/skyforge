@@ -53,6 +53,7 @@ def bind(server):
         after_save(r.get('things') if isinstance(r, dict) else None)
         return r
     save.kept_line = save_as.kept_line = True
+    save.__wrapped__, save_as.__wrapped__ = _save, _save_as      # (inspect.unwrap finds the Save underneath)
     server.save, server.save_as = save, save_as
 
 

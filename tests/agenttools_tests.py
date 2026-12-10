@@ -856,7 +856,7 @@ def test_a_data_master_is_written_as_one():
     mine = [f for f, (i, r) in g2.forms.items() if i == n]
     assert len(mine) == 1 and (mine[0] & 0xFFFFFF) >= 0x800
     assert tes4.zstr(g2.fields(mine[0])['MODL']) == r'MyMod\Test\Roots.nif'
-    assert "'.esm'" in inspect.getsource(server.save) and "'.esm'" in inspect.getsource(server._check_new_name)
+    assert "'.esm'" in inspect.getsource(inspect.unwrap(server.save)) and "'.esm'" in inspect.getsource(server._check_new_name)
 
 
 def test_light_esp_stays_light():

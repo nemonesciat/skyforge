@@ -1069,7 +1069,7 @@ def connect_claude_code(addr):
     import os
     import subprocess
     if not addr:
-        raise ValueError('Tick "Let coding agents connect" first.')
+        raise ValueError('Tick "Let agents connect" first.')
     entry = stdio_entry()
     cli = claude_cli()
     if cli:
@@ -1219,7 +1219,7 @@ def connect_opencode(addr):
     import os
     import shutil
     if not addr:
-        raise ValueError('Tick "Let coding agents connect" first.')
+        raise ValueError('Tick "Let agents connect" first.')
     p = _opencode_file()
     d = {}
     if os.path.isfile(p):

@@ -870,6 +870,12 @@ table.ver td.win{font-weight:600}
 .ag .ag-good{color:var(--ok)}
 .ag .ag-warn{color:var(--warn)}
 .ag .ag-more{margin-top:12px}
+.ag .ag-line{display:flex;gap:8px;align-items:center;padding:4px 2px;min-height:30px}
+.ag .ag-line+.ag-line{border-top:1px solid var(--line)}
+.ag .ag-line b{color:var(--text);font-weight:500;white-space:nowrap}
+.ag .ag-line .ag-what{flex:1;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag .ag-line .ag-dot{margin-top:0}
+.ag .ag-foot{display:flex;justify-content:space-between;gap:10px;margin-top:12px;font-size:12px;color:var(--muted)}
 .ag .ag-more summary{cursor:pointer;color:var(--muted);font-size:12px}
 /* the Story Manager panel (storymanager.js): one row a node, indented by depth; quests under their quest node */
 .sm{overflow:auto;height:100%;padding:4px 0}

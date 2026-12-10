@@ -66,7 +66,7 @@ def test_any_agent_connects_with_one_click():
             agentlinks.act('hermes', 'connect', '')
             assert False
         except ValueError as e:
-            assert 'Let coding agents connect' in str(e)
+            assert 'Let agents connect' in str(e)
         addr = 'http://127.0.0.1:9/mcp?key=k'
         for a in ('hermes', 'codex', 'claude-desktop', 'vscode', 'cursor'):
             assert agentlinks.act(a, 'connect', addr)['state'] == 'yes', a

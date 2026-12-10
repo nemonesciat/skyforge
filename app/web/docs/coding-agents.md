@@ -8,17 +8,18 @@ keyboard or screen: Skyforge's window follows what it does, and you decide when 
 ## Connecting
 
 1. Start a plugin of your own (**File › New plugin…**), or open one in **File › Data**.
-2. **Edit › Coding agents…**, tick **Let coding agents connect**.
+2. **Edit › Coding agents…**, tick **Let agents connect**.
 3. Under **Agents on this PC**, click **Connect** beside your agent, then start a new session of it. The list shows
    only the programs found on this PC: Claude Code, OpenCode, Hermes Agent, Codex CLI, Claude Desktop, Cursor, Gemini
-   CLI, VS Code (Copilot agent mode), Cline, Windsurf and LM Studio. **Disconnect** takes Skyforge out again.
-   **Connect again** means it's set up for another copy of Skyforge (or an older one).
-4. Any other agent: **Other agent** has the **Command** (for agents that start a program), the settings lines in JSON,
-   YAML or TOML, and the **Address** (for agents that connect by address), each with Copy.
+   CLI, VS Code (Copilot agent mode), Cline, Windsurf and LM Studio. **Disconnect** takes Skyforge out again. A gold
+   dot means it's set up for another copy of Skyforge (or an older one): **Connect** points it at this one. Hover over
+   a row for what its dot means and which file it uses.
+4. Any other program: **Other program…** at the foot has the **Command** (for programs that start Skyforge's bridge),
+   the settings lines in JSON, YAML or TOML, and the **Address** (for programs that connect by address), each with Copy.
 
 Connect adds only Skyforge's own entry ('skyforge') to the program's settings file and keeps everything else; the old
 file goes to Skyforge's backups first. A settings file with comments in it is left alone (rewriting it would lose them):
-add Skyforge by hand from Other agent. Hover over a row to see which file it uses.
+add Skyforge by hand from Other program….
 
 For OpenCode, Connect adds Skyforge to its own settings file (`opencode.jsonc` or `opencode.json` in
 `.config\opencode` in your user folder). The rest of the file is kept, and the old copy goes to Skyforge's backups.
@@ -32,7 +33,7 @@ The quickest way is **Tools › Agent chat** (Alt+A): Skyforge talks to Ollama i
 Agent chat).
 
 A model you run yourself also works through another app that speaks **MCP** (the way agents use tools): LM Studio
-has MCP built in, and several coding assistants can use a local model and MCP tools. Then, in **Edit › Coding agents…**, open **Other agents** and give that app one of these:
+has MCP built in, and several coding assistants can use a local model and MCP tools. Then, in **Edit › Coding agents…**, use **Other program…** at the foot and give that app one of these:
 
 - **Address (agents that connect by address)**: the whole line, key included.
 - **Command (agents that start a program)**: two parts in quotes, the program (Skyforge's own `python.exe`) and its

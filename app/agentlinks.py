@@ -118,7 +118,7 @@ class JsonAgent:
             except ValueError as e:
                 raise ValueError('%s\'s settings file couldn\'t be read (%s): nothing was changed.' % (self.name, e))
             raise ValueError('%s\'s settings file has comments in it, which rewriting would lose: add Skyforge by hand '
-                             '(Other agent below has the lines). Nothing was changed.' % self.name)
+                             '(Other program… has the lines). Nothing was changed.' % self.name)
         if not isinstance(d, dict):
             raise ValueError('%s\'s settings file isn\'t as expected: nothing was changed.' % self.name)
         return d, True
@@ -175,7 +175,7 @@ class HermesAgent:
             if re.match(r'^mcp_servers\s*:', ln):
                 rest = ln.split(':', 1)[1].strip()
                 if rest and not rest.startswith('#') and rest not in ('{}', ''):
-                    raise ValueError('Hermes\'s mcp_servers is written on one line: add Skyforge by hand (Other agent '
+                    raise ValueError('Hermes\'s mcp_servers is written on one line: add Skyforge by hand (Other program… '
                                      'below has the lines). Nothing was changed.')
                 j = i + 1
                 while j < len(lines) and (not lines[j].strip() or lines[j].startswith((' ', '\t'))):
@@ -339,7 +339,7 @@ class CodexAgent:
         c, a = entry()
         if any("'" in x for x in [c] + a):
             raise ValueError('Skyforge\'s folder has a \' in its name, which Codex\'s settings can\'t hold as written '
-                             'here: add it by hand (Other agent below). Nothing was changed.')
+                             'here: add it by hand (Other program…). Nothing was changed.')
         mine = ['[mcp_servers.%s]' % NAME, "command = '%s'" % c, 'args = [%s]' % ', '.join("'%s'" % x for x in a)]
         lines = self._lines()
         span = self._span(lines)
@@ -492,7 +492,7 @@ def act(agent_id, do, addr):
         raise ValueError('No agent called %r.' % agent_id)
     if do == 'connect':
         if not addr:
-            raise ValueError('Tick "Let coding agents connect" first.')
+            raise ValueError('Tick "Let agents connect" first.')
         a.connect(addr) if isinstance(a, (ClaudeCodeAgent, OpenCodeAgent)) else a.connect()
         if a.state() != 'yes':
             raise ValueError('%s\'s settings were written, but don\'t show Skyforge when read back.' % a.name)

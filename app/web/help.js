@@ -20,6 +20,7 @@ const GUIDES = [
   ['agent-tools', 'Agent tools: everything an agent can do', 'list'],
 ];
 const TIPS = [
+  'View › Terrain view (F8) shows the ground from above with slope colours, contour lines and the cell grid. The Ground card works in it; Perspective splits it with an angled view.',
   'Learn from the game (Tools) measures the game’s interiors once per load order and keeps it: furnishing and new dungeons wait for it the first time. The bar at the bottom says how long is left.',
   'Tools › Agent chat (Alt+A) lets a model running on your own PC in Ollama build things in Skyforge while you watch: every step is one Undo.',
   'World › Large references… keeps your big cliffs, rocks and giant trees in full detail far beyond the 5 × 5 cells round you, as Skyrim does with its mountains.',

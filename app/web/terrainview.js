@@ -29,7 +29,7 @@ function tvToggle(){
   if (typeof outsideTick === 'function') outsideTick();
   for (const c of OUT.cells.values()) TERRV.queue.add(c);
   tvBar(); tvSay('');
-  toast('Terrain view: right-drag or WASD pans, wheel zooms (F8 again: back)', 'info', 3000);
+  toast('Terrain view: right-drag pans, wheel zooms, F8 goes back.', 'info', 3000);
 }
 function tvOff(){
   TERRV.on = false;
@@ -37,7 +37,14 @@ function tvOff(){
   if (TERRV.landR !== null){ LAND_R = TERRV.landR; TERRV.landR = null; }
   const p = TERRV.prev;
   if (p){
-    W.cam.position.set(p.p.x + TERRV.cx - p.p.x, p.p.y + TERRV.cy - p.p.y, p.p.z);
+    // (back over the spot the plan was looking at, as high above its ground as the camera was above the old spot's)
+    const gz = (x, y) => {
+      const r = new T.Raycaster(new T.Vector3(x, y, 200000), new T.Vector3(0, 0, -1));
+      const h = r.intersectObjects([...(W.lands || [])], true)[0]; return h ? h.point.z : null;
+    };
+    const was = gz(p.p.x, p.p.y), now = gz(TERRV.cx, TERRV.cy);
+    const z = was !== null && now !== null ? now + Math.max(150, p.p.z - was) : p.p.z;
+    W.cam.position.set(TERRV.cx, TERRV.cy, z);
     W.yaw = p.yaw; W.pitch = p.pitch;
   }
   const el = W.ren.domElement; W.cam.aspect = el.clientWidth / Math.max(1, el.clientHeight); W.cam.updateProjectionMatrix();
@@ -101,7 +108,8 @@ function tvOverlay(c){
     if (TERRV.contours){
       // (a smooth line: how many pixels this point lies from the nearest contour height, by the slope here)
       const st = TERRV.step, near = Math.round(h / st), off = Math.abs(h - near * st);
-      const px1 = off / Math.max(1e-4, Math.hypot(hx, hy) * per);
+      // (dead-flat ground lying at a contour's height has no line through it: it had come out a dark patch)
+      const rise = Math.hypot(hx, hy) * per, px1 = rise < 0.05 ? 99 : off / rise;
       const major = near % 4 === 0, w = major ? 1.4 : 0.9, k = Math.max(0, Math.min(1, w + 0.5 - px1));
       if (k > 0){
         const la = (major ? 0.9 : 0.6) * k;
@@ -178,13 +186,13 @@ function tvBar(){
   let b = $('tvbar');
   if (!b){ b = document.createElement('div'); b.id = 'tvbar'; $('view').appendChild(b); }
   const chip = (k, l, t) => `<button class="${TERRV[k] ? 'on' : ''}" data-tv="${k}" title="${t}">${l}</button>`;
-  b.innerHTML = `<b>Terrain</b>` + chip('shade', 'Shading', 'Hills shaded as lit from the north-west') +
-    chip('contours', 'Contours', 'A line every step of height') +
-    `<select data-tv="step" title="Contour step">${[128, 256, 512, 1024].map(v => `<option value="${v}" ${TERRV.step === v ? 'selected' : ''}>${v}</option>`).join('')}</select>` +
-    chip('slope', 'Slope', 'Green flat, yellow walkable, coral steep, red past 35° (where Cliffs goes)') +
-    chip('height', 'Heights', 'Low to high in colour bands') + chip('cells', 'Cells', 'The cell grid') +
-    chip('things', 'Things', 'Placed things shown') + chip('split', 'Perspective', 'Split: the plan and the same spot at an angle') +
-    `<button class="ib" data-tv="close" title="Back to the usual view (F8)">${icon('x')}</button>`;
+  b.innerHTML = `<b>Terrain</b>` + chip('shade', 'Shading', 'Hills shaded as if lit from the north-west.') +
+    chip('contours', 'Contours', 'A line every step of height, chosen beside it; every fourth darker.') +
+    `<select data-tv="step" title="Height between contour lines">${[128, 256, 512, 1024].map(v => `<option value="${v}" ${TERRV.step === v ? 'selected' : ''}>${v}</option>`).join('')}</select>` +
+    chip('slope', 'Slope', 'Green flat, yellow walkable, red past 35 degrees.') +
+    chip('height', 'Heights', 'Low to high in colour, spread over what is on screen.') + chip('cells', 'Cells', 'The cell grid.') +
+    chip('things', 'Things', 'Show placed things and let them be clicked.') + chip('split', 'Perspective', 'Split the view: the map and the same spot at an angle.') +
+    `<button class="ib" data-tv="close" title="Back to the usual view. F8.">${icon('x')}</button>`;
   b.onclick = e => {
     const k = e.target.closest('[data-tv]'); if (!k || k.tagName === 'SELECT') return;
     if (k.dataset.tv === 'close') return tvOff();
@@ -265,6 +273,9 @@ function tvFrame(w, h){
     _render(scene, W.cam);
     W.ren.setViewport(0, 0, w, h); W.ren.setScissorTest(false);
   };
+  // ("round the camera" in the Terrain view = round the plan's middle: the Land card's area, ground streaming)
+  const _cc = camCell;
+  camCell = function(){ return TERRV.on ? [Math.floor(TERRV.cx / CELL), Math.floor(TERRV.cy / CELL)] : _cc(); };
   // (things hidden: none can be clicked or boxed either)
   const _pk = pickable;
   pickable = function(except){ return TERRV.on && !TERRV.things ? [] : _pk(except); };

@@ -2,6 +2,10 @@
 
 Open an outside cell, then the **Ground** card (**F6**, the toolbar, or **World › Ground brush**).
 
+**Terrain view** (**F8**, View menu) shows the ground as a map from above with slope colours, contour lines, height
+bands and the cell grid, and every tool on this page works in it. **Perspective** splits it: the map and the same
+spot at an angle side by side. See *The view and its panels › Terrain view*.
+
 - **Raise / Lower** (Ctrl: the other way), **Smooth**, **Flatten** (to where the stroke began).
 - **Ramp**: click where it starts, click where it ends: an even slope between, as wide as the brush. (Agents:
   `ramp_ground`, or POST /api/ground/ramp.)

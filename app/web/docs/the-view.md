@@ -18,17 +18,31 @@ The **View** menu. Most of it is also on right-click (View) and on keys; F1 list
 
 ## Terrain view (F8)
 
-**View › Terrain view** (F8, outside only) turns the Render Window into a plan of the ground: straight down, north
-up, no perspective, ground drawn 7 cells round the middle. A bar over the view switches what's drawn over the ground:
-**Shading** (lit from the north-west), **Contours** (a line every 128 to 1,024; every fourth darker), **Slope** (green
-flat, yellow walkable, coral steep, red past 35°, where Cliffs goes) or **Heights** (colour bands), **Cells** (the
-grid), **Things** (placed things shown) and **Perspective**: the view split, the plan left and the same spot at an
-angle on the right.
+**View › Terrain view** (F8, or right-click › View, outside only) turns the Render Window into a map of the ground
+for shaping it: straight down, north up, no perspective, ground drawn 7 cells round the middle. Placed things are
+hidden so the ground is all you see. Water is drawn blue, darker where deeper.
 
-- Plan: right or middle drag pans, the wheel zooms round the mouse, WASD pans, Q / E zoom.
-- Perspective pane: drag turns round the middle, the wheel comes closer.
-- The Ground card, Land card and Road along a line work in both panes, as do clicks and selection.
-- The status bar shows the height, slope and cell under the mouse. F8 or Esc goes back to the usual view.
+The bar over the view switches what's drawn over the ground:
+
+- **Shading**: hills shaded as lit from the north-west.
+- **Contours**: a line every 128, 256, 512 or 1,024 units of height (the box beside it); every fourth line darker.
+- **Slope**: green flat, yellow walkable, coral steep, red past 35° (where the Ground card's Cliffs puts rock).
+- **Heights**: low blue-green to high red-brown, spread over what's on screen, every other step a little lighter.
+  Slope and Heights are one or the other.
+- **Cells**: the cell grid.
+- **Things**: placed things shown, and clickable. Off, nothing can be clicked or boxed by mistake.
+- **Perspective**: the view split in two: the map on the left, the same spot at an angle on the right.
+- **×** (or F8, or Esc with nothing selected): back to the usual view, over the spot the map was looking at.
+
+Moving round:
+
+- Map: right or middle drag pans, the wheel zooms round the mouse, W A S D pan, Q / E zoom out and in.
+- Perspective pane: right drag turns round the spot, the wheel comes closer or goes further.
+
+Working in it: the Ground card's brushes, the Land card, Road along a line (its points can be dragged in the map),
+clicks and box select all work in both panes. **Round the camera** on the Land card means round the map's middle.
+The move handles show in the Perspective pane only. Every brush stroke and Undo redraws the overlays where the ground
+changed. The status bar shows the height, slope and cell under the mouse.
 
 ## View settings
 

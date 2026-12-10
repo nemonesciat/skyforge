@@ -232,6 +232,13 @@ def _restore(line, force):
         elif k.startswith('#') and b is not None and not k[1:].startswith('+C'):
             g = _game_land(k[1:])
             changes[k] = None if g is not None and _same(g, b) else b
+        elif b is not None and ':' in k and k[:1] not in '+#@~%$' and hasattr(S, '_game_state'):
+            # (a game thing back as the game has it: no longer a change, as Undo would leave it)
+            try:
+                g = S._game_state(k)
+            except (KeyError, ValueError, TypeError):
+                g = None
+            changes[k] = None if g is not None and _same(g, b) else b
         else:
             changes[k] = b
     return changes

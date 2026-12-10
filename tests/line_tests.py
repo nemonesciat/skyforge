@@ -90,6 +90,9 @@ def test_river_line_on_tamriel():
         lineserve.take_back({'id': ln['id']})
         assert max(abs(roadserve.Ground(tam).at(x, y) - b) for (x, y), b in zip(along, before)) < 0.5
         assert not server.ED.land and not server.ED.cellinfo, (list(server.ED.land)[:3], list(server.ED.cellinfo)[:3])
+        # (the game's things that rode on the ground are back as the game has them: no longer counted as changed)
+        assert not server.ED.refs, list(server.ED.refs)[:3]
+        assert server.ED.summary()['changed'] == 0, server.ED.summary()
     finally:
         home.HOME = keep_home
         lineserve._LINES.update(name=None, lines={})

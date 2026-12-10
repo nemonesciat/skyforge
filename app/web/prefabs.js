@@ -266,7 +266,7 @@ const PFN_ROWS = 6, PFN_COLS = 10;            // (the grid: the sizes checked to
 const PFN = {styles: null, loading: false, style: localStorage.getItem('skyforge-newbuild-style') || '', r0: 0, c0: 0, r1: 2, c1: 3,
   seed: 0, door: 'front', snow: false, got: null, err: '', seq: 0, pics: {}, drag: false,
   wing: null, wdrag: null, walls: {},
-  hs: {hall: true, west: '', north: '', east: ''}, hsInside: true, hsFurnished: true};   // (a homestead's rooms: Hearthfire's, built by its own rules)
+  hs: {hall: true, west: '', north: '', east: ''}, hsInside: true, hsFurnished: true, hsCellar: true};   // (a homestead's rooms: Hearthfire's, built by its own rules)
 const PFN_HS_SIDES = ['west', 'north', 'east'], PFN_HS_KINDS = ['', 'porch', 'longhouse', 'tower'];
 const PFN_HS_WORD = {'': 'none', porch: 'porch', longhouse: 'longhouse', tower: 'tower'};
 function pfnIsHs(){ const st = pfnStyle(); return !!st && st.kind === 'sections'; }
@@ -350,7 +350,8 @@ function pfnHsHtml(){
     `<button class="pfn-hs-hall${hs.hall ? ' on' : ''}" id="pfn-hs-hall" title="${hs.hall ? 'The main hall: two floors. Click: the small house alone' : 'Click: build the main hall behind the small house'}">Main hall</button>${slot('east')}` +
     `<i></i><div class="pfn-hs-small" title="The small house: always there; with the hall it becomes the entrance">Small house</div><i></i></div>` +
     `<div class="pfb-filt"><label title="Also make its inside, as the game has it with these rooms, the doors leading in (outdoors only)"><input type="checkbox" id="pfn-hs-in"${PFN.hsInside ? ' checked' : ''}> With its inside</label>` +
-    `<label title="Every room's furniture, as if all of it was made at the room's workbench"><input type="checkbox" id="pfn-hs-fur"${PFN.hsFurnished ? ' checked' : ''}${PFN.hsInside ? '' : ' disabled'}> Furnished</label></div>`;
+    `<label title="Every room's furniture, as if all of it was made at the room's workbench"><input type="checkbox" id="pfn-hs-fur"${PFN.hsFurnished ? ' checked' : ''}${PFN.hsInside ? '' : ' disabled'}> Furnished</label>` +
+    `<label title="The cellar under the main hall, its own interior, a trapdoor in the hall leading down"><input type="checkbox" id="pfn-hs-cel"${PFN.hsCellar ? ' checked' : ''}${PFN.hsInside && hs.hall ? '' : ' disabled'}> Cellar</label></div>`;
 }
 function pfnHtml(){
   const st = pfnStyle(), {rows, cols} = pfnSize();
@@ -414,7 +415,8 @@ function pfnWire(){
       pfBldDraw(); pfnBuild();
     };
     $('pfn-hs').oncontextmenu = e => { e.preventDefault(); cmShow(e, pfnEntries()); };
-    $('pfn-hs-in').onchange = e => { PFN.hsInside = e.target.checked; $('pfn-hs-fur').disabled = !PFN.hsInside; };
+    $('pfn-hs-in').onchange = e => { PFN.hsInside = e.target.checked; $('pfn-hs-fur').disabled = !PFN.hsInside; $('pfn-hs-cel').disabled = !PFN.hsInside || !PFN.hs.hall; };
+    $('pfn-hs-cel').onchange = e => { PFN.hsCellar = e.target.checked; };
     $('pfn-hs-fur').onchange = e => { PFN.hsFurnished = e.target.checked; };
     $('pfn-again').disabled = true;
     pfnShow();
@@ -594,7 +596,7 @@ function pfnPlace(){
   if (pfnIsHs() && PFN.hsInside){
     if (!OUT.world){ toast('Open an outdoor place for a homestead with its inside'); return; }
     const doors = PFN.got.items.map((it, n) => it.door && it.ref ? [n, it.ref] : null).filter(Boolean);
-    pfPlace({name: pfnName(), items: PFN.got.items}, {homestead: Object.assign({furnished: PFN.hsFurnished}, PFN.hs), doors});
+    pfPlace({name: pfnName(), items: PFN.got.items}, {homestead: Object.assign({furnished: PFN.hsFurnished, cellar: PFN.hsCellar && PFN.hs.hall}, PFN.hs), doors});
     return;
   }
   pfPlace({name: pfnName(), items: PFN.got.items});
@@ -746,7 +748,7 @@ async function pfPut(item, items){
     const doors = {};
     for (const [n, ref] of item.inside.doors) if (r.keys[n]) doors[ref] = r.keys[n];
     const got = await busy('Making its inside', () => send('/api/building/inside', {homestead: item.inside.homestead, doors, name: item.prefab, merge: true}));
-    if (got && got.key) toast(`Made its inside (${got.pieces} things); ${got.linked} of ${got.doors} door${got.doors === 1 ? '' : 's'} lead in`, 'ok');
+    if (got && got.key) toast(`Made its inside (${got.pieces} things${got.cellar ? `, the cellar ${got.cellar_pieces}` : ''}); ${got.linked} of ${got.doors} door${got.doors === 1 ? '' : 's'} lead in`, 'ok');
   } else if (item.inside && r.keys && r.keys[item.inside.door]){
     // (a building with its inside: the interior its door leads to in the game, made new and linked; one Undo with the placing)
     const got = await send('/api/building/inside', {door: r.keys[item.inside.door], building: item.inside.building, merge: true});

@@ -373,7 +373,8 @@ def _homestead_inside(body):
     h = body['homestead']
     wings = {sd: h[sd] for sd in homestead.SIDES if h.get(sd) in homestead.KINDS}
     o = homestead.build(st, bool(h.get('hall', True)) or bool(wings), wings, inside=True,
-                        furnished=h.get('furnished', True) not in (False, 0, '0'))
+                        furnished=h.get('furnished', True) not in (False, 0, '0'),
+                        cellar=h.get('cellar') not in (None, False, 0, '0'))
     doors = body.get('doors') or {}
     with S._lock:
         for placed in doors.values():
@@ -390,6 +391,17 @@ def _homestead_inside(body):
             k = ED.new_key()
             changes[k] = {'base': it['base'], 'cell': key, 'p': [float(v) for v in it['p']], 's': float(it.get('s', 1.0))}
             made[it['ref']] = k
+        cellar_key = None
+        if o.get('cellar'):
+            # (the cellar: an interior of its own, like the game's, reached by the hall's trapdoor)
+            cellar_key = ED.new_place_key()
+            changes[cellar_key] = {'kind': 'interior', 'edid': S.edid_from((body.get('edid') or name) + ' Cellar'),
+                                   'name': name + ' cellar', 'like': st['cellar'], 'house': {'from': st['cellar']}}
+            for it in o['cellar']:
+                k = ED.new_key()
+                changes[k] = {'base': it['base'], 'cell': cellar_key, 'p': [float(v) for v in it['p']],
+                              's': float(it.get('s', 1.0))}
+                made[it['ref']] = k
         title = 'Place %s with its inside' % name if body.get('merge') else 'Inside of %s' % name
         ED.apply(title, changes)
         tel = {it['ref']: it.get('tel') for it in o['items'] if it.get('door')}
@@ -399,10 +411,16 @@ def _homestead_inside(body):
             if other:
                 S.link_doors({'a': placed, 'b': other})
                 linked += 1
+        # (doors between the pieces made here: the hall's trapdoor and the cellar's, each pair once)
+        inner_tel = {it['ref']: it.get('tel') for it in o['inside'] + (o.get('cellar') or []) if it.get('door') and it.get('tel')}
+        for ref, to in inner_tel.items():
+            if ref < to and ref in made and to in made and inner_tel.get(to) == ref:
+                S.link_doors({'a': made[ref], 'b': made[to]})
         ED.merge_last(len(ED.undo) - n0, title)
         if hasattr(S, 'keep_recovery'):
             S.keep_recovery()
         return {'key': key, 'from': GD.edid(src), 'linked': linked, 'doors': len(doors), 'pieces': len(o['inside']),
+                'cellar': cellar_key, 'cellar_pieces': len(o.get('cellar') or ()),
                 'edits': ED.summary()}
 
 

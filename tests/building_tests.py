@@ -264,6 +264,10 @@ def test_homestead_as_hearthfire_builds_it():
     bare = homestead.build(st, True, None, inside=True, furnished=False)
     full = homestead.build(st, True, {'west': 'porch', 'north': 'longhouse', 'east': 'tower'}, inside=True)
     small = homestead.build(st, False, None, inside=True)
+    down = homestead.build(st, True, None, inside=True, furnished=False, cellar=True)
+    assert 'cellar' not in bare and len(down['cellar']) >= 60, len(down.get('cellar') or ())
+    assert any(i.get('tel') in {c['ref'] for c in down['cellar']} for i in down['inside'])     # (the trapdoor down)
+    assert 'cellar' not in homestead.build(st, False, None, inside=True, cellar=True)       # (no hall, no cellar)
     assert 10 <= len(bare['inside']) < len(small['inside']) + 400 < len(full['inside']) + 400, \
         (len(bare['inside']), len(small['inside']), len(full['inside']))
     for o in (bare, full, small):
@@ -290,14 +294,20 @@ def test_homestead_as_hearthfire_builds_it():
         keys = placed['keys'] if isinstance(placed, dict) else placed
         steps = len(ED.undo)
         doors = {it['ref']: keys[n] for n, it in enumerate(got['items']) if it.get('door')}
-        made = buildingserve.inside({'homestead': {'hall': True, 'west': 'porch', 'north': 'porch', 'east': 'tower'},
+        made = buildingserve.inside({'homestead': {'hall': True, 'west': 'porch', 'north': 'porch', 'east': 'tower',
+                                                   'cellar': True},
                                      'doors': doors, 'name': 'Test homestead', 'merge': True})
         assert made['linked'] == len(doors) >= 3 and len(ED.undo) == steps, (made, len(ED.undo), steps)
+        # (the cellar: its own interior like the game's, the hall's trapdoor and the cellar's leading to each other)
+        assert made['cellar'] and made['cellar_pieces'] >= 60 and ED.places[made['cellar']]['like'] == st['cellar']
+        downs = [k for k, v in ED.new.items() if v.get('cell') == made['key'] and v.get('tel', {}).get('door') and
+                 ED.new.get(v['tel']['door'], {}).get('cell') == made['cellar']]
+        assert len(downs) == 1 and ED.new[ED.new[downs[0]]['tel']['door']]['tel']['door'] == downs[0], downs
         for placed_door in doors.values():
             back = ED.new[placed_door]['tel']['door']
             assert ED.new[back]['tel']['door'] == placed_door and ED.new[back]['cell'] == made['key']
         server.undo_redo('undo')
-        assert made['key'] not in ED.places and not any(k in ED.new for k in doors.values())
+        assert made['key'] not in ED.places and made['cellar'] not in ED.places and not any(k in ED.new for k in doors.values())
     finally:
         server.GD = g
 

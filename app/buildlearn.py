@@ -32,7 +32,7 @@ import re
 import struct
 import time
 
-VERSION = 5
+VERSION = 6
 STEP = 128.0                # (the lattice every piece's origin stands on, in the building's frame)
 TOL = 12.0                  # (off the lattice by more than this: decor)
 NEAR = 330.0                # (pieces whose origins are this near are one building's)

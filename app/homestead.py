@@ -136,6 +136,21 @@ def learn(gd, quest_edid=None):
             _take(gd, gd.key(rf), pieces, finish, names, todo)
         while todo:
             _take(gd, todo.pop(), pieces, finish, names, todo)
+    # (the cellar: its own interior, reached by a trapdoor in the hall that one step switches on; its furniture is
+    # list 12, every entry of it standing in that cell)
+    cellar, cellar_step = None, None
+    for s_i, (en, _dis) in enumerate(steps):
+        for k in en:
+            if 'basement' in names.get(k, '').lower() and pieces.get(k, {}).get('tel'):
+                tgt = pieces[k]['tel']
+                _take(gd, tgt, pieces, finish, names, todo)
+                if tgt in pieces:
+                    cellar, cellar_step = pieces[tgt]['cell'], s_i
+    if cellar:
+        for rf in list((gd.cell_refs.get(gd.from_key(cellar)) or {})):
+            _take(gd, gd.key(rf), pieces, finish, names, todo)
+        while todo:
+            _take(gd, todo.pop(), pieces, finish, names, todo)
     furniture = {}
     for name, v in props.items():
         m = re.match(r'Room(\d\d)(A|B)?EnableList$', name)
@@ -161,6 +176,7 @@ def learn(gd, quest_edid=None):
     rooms = _rooms(steps, names)
     return {'id': 'homestead', 'label': 'Homestead', 'kind': 'sections', 'quest': gd.edid(fid), 'pieces': pieces,
             'steps': steps, 'rooms': rooms, 'finish': finish, 'porch': porch, 'inside': inside, 'furniture': furniture,
+            'cellar': cellar, 'cellar_step': cellar_step,
             'example': {'cell': next(iter(pieces.values()))['cell'], 'at': [ox, oy, oz]}}
 
 
@@ -241,14 +257,18 @@ def rooms_for(hall, wings):
     return rs
 
 
-def build(style, hall=True, wings=None, inside=False, furnished=True):
+def build(style, hall=True, wings=None, inside=False, furnished=True, cellar=False):
     """The homestead's pieces when the rooms asked for are built, as the game would show it: prefab items round its
     point {base, p, s, type, edid, ref, door?, tel?}. inside: also 'inside', the interior's pieces in its own
-    coordinates, with each built room's furniture when furnished (every entry of its list, as if all were crafted)."""
+    coordinates, with each built room's furniture when furnished (every entry of its list, as if all were crafted).
+    cellar (with the hall and inside): the hall's trapdoor and 'cellar', the cellar's pieces (furnished: list 12)."""
     rooms = rooms_for(hall, wings)
+    cellar = bool(cellar and inside and '02' in rooms and style.get('cellar'))
     pieces, steps = style['pieces'], style['steps']
     on = {k: not p['off'] for k, p in pieces.items()}
     order = sorted(s for r in rooms for s in style['rooms'].get(r, ()))
+    if cellar and style.get('cellar_step') is not None:
+        order = sorted(order + [style['cellar_step']])
 
     def enable(k):
         on[k] = True
@@ -280,7 +300,7 @@ def build(style, hall=True, wings=None, inside=False, furnished=True):
             if pr.get(name):
                 on[pr[name]] = False
     if inside and furnished:
-        for r in rooms:
+        for r in rooms + (['12'] if cellar else []):
             lst = style['furniture'].get(r + ('B' if hall else 'A') if r == '01' else r, ())
             for k in lst:
                 enable(k)
@@ -299,16 +319,17 @@ def build(style, hall=True, wings=None, inside=False, furnished=True):
         if p['parent'] and p['parent'] in pieces:
             return shown(p['parent'], depth + 1) != p['opp']
         return bool(on.get(k))
-    items, inner, seen = [], [], set()
+    items, inner, below, seen = [], [], [], set()
     for k, p in pieces.items():
-        if inside and not p.get('outside') and p['cell'] == style.get('inside') and shown(k):
+        where = inner if p['cell'] == style.get('inside') else below if cellar and p['cell'] == style.get('cellar') else None
+        if inside and where is not None and not p.get('outside') and shown(k):
             it = _inner(p)
             if it:
-                at = (it['base'], tuple(round(v) for v in it['p'][:3]))
+                at = (p['cell'], it['base'], tuple(round(v) for v in it['p'][:3]))
                 if at not in seen:                  # (two list entries for one spot: the first)
                     seen.add(at)
                     it['ref'] = k
-                    inner.append(it)
+                    where.append(it)
         if not p.get('outside') or not shown(k) or p['type'] not in ('STAT', 'DOOR', 'MSTT', 'ACTI', 'SCOL', 'FURN'):
             continue
         # (Hearthfire's own building pieces and the doors: the site's logs, rocks and snow drifts follow the same
@@ -325,6 +346,8 @@ def build(style, hall=True, wings=None, inside=False, furnished=True):
     out = {'items': items, 'rooms': rooms}
     if inside:
         out['inside'] = inner
+    if cellar:
+        out['cellar'] = below
     return out
 
 

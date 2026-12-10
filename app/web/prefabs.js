@@ -266,7 +266,7 @@ const PFN_ROWS = 6, PFN_COLS = 10;            // (the grid: the sizes checked to
 const PFN = {styles: null, loading: false, style: localStorage.getItem('skyforge-newbuild-style') || '', r0: 0, c0: 0, r1: 2, c1: 3,
   seed: 0, door: 'front', snow: false, got: null, err: '', seq: 0, pics: {}, drag: false,
   wing: null, wdrag: null, walls: {},
-  hs: {hall: true, west: '', north: '', east: ''}};   // (a homestead's rooms: Hearthfire's, built by its own rules)
+  hs: {hall: true, west: '', north: '', east: ''}, hsInside: true, hsFurnished: true};   // (a homestead's rooms: Hearthfire's, built by its own rules)
 const PFN_HS_SIDES = ['west', 'north', 'east'], PFN_HS_KINDS = ['', 'porch', 'longhouse', 'tower'];
 const PFN_HS_WORD = {'': 'none', porch: 'porch', longhouse: 'longhouse', tower: 'tower'};
 function pfnIsHs(){ const st = pfnStyle(); return !!st && st.kind === 'sections'; }
@@ -348,7 +348,9 @@ function pfnHsHtml(){
   const hs = PFN.hs, slot = sd => `<button class="pfn-hs-slot${hs[sd] ? ' on' : ''}" data-side="${sd}"${hs.hall ? '' : ' disabled'} title="The ${sd} wing: ${PFN_HS_WORD[hs[sd]]}. Click: ${PFN_HS_WORD[PFN_HS_KINDS[(PFN_HS_KINDS.indexOf(hs[sd]) + 1) % 4]]}">${hs[sd] ? hs[sd][0].toUpperCase() + hs[sd].slice(1) : '+ ' + sd}</button>`;
   return `<div class="pfn-hs" id="pfn-hs"><i></i>${slot('north')}<i></i>${slot('west')}` +
     `<button class="pfn-hs-hall${hs.hall ? ' on' : ''}" id="pfn-hs-hall" title="${hs.hall ? 'The main hall: two floors. Click: the small house alone' : 'Click: build the main hall behind the small house'}">Main hall</button>${slot('east')}` +
-    `<i></i><div class="pfn-hs-small" title="The small house: always there; with the hall it becomes the entrance">Small house</div><i></i></div>`;
+    `<i></i><div class="pfn-hs-small" title="The small house: always there; with the hall it becomes the entrance">Small house</div><i></i></div>` +
+    `<div class="pfb-filt"><label title="Also make its inside, as the game has it with these rooms, the doors leading in (outdoors only)"><input type="checkbox" id="pfn-hs-in"${PFN.hsInside ? ' checked' : ''}> With its inside</label>` +
+    `<label title="Every room's furniture, as if all of it was made at the room's workbench"><input type="checkbox" id="pfn-hs-fur"${PFN.hsFurnished ? ' checked' : ''}${PFN.hsInside ? '' : ' disabled'}> Furnished</label></div>`;
 }
 function pfnHtml(){
   const st = pfnStyle(), {rows, cols} = pfnSize();
@@ -412,6 +414,8 @@ function pfnWire(){
       pfBldDraw(); pfnBuild();
     };
     $('pfn-hs').oncontextmenu = e => { e.preventDefault(); cmShow(e, pfnEntries()); };
+    $('pfn-hs-in').onchange = e => { PFN.hsInside = e.target.checked; $('pfn-hs-fur').disabled = !PFN.hsInside; };
+    $('pfn-hs-fur').onchange = e => { PFN.hsFurnished = e.target.checked; };
     $('pfn-again').disabled = true;
     pfnShow();
     return;
@@ -585,7 +589,16 @@ function pfnRandom(){
   pfnBuild();
 }
 function pfnName(){ const g = PFN.got; if (g.kind === 'sections') return `New homestead (${pfnHsWords({hall: g.hall, ...g.wings})})`; return `New ${g.label.toLowerCase()} ${g.rows}×${g.cols}${g.wing ? ' L' + g.wing.rows + '×' + g.wing.cols : ''} #${g.seed + 1}`; }
-function pfnPlace(){ if (PFN.got) pfPlace({name: pfnName(), items: PFN.got.items}); }
+function pfnPlace(){
+  if (!PFN.got) return;
+  if (pfnIsHs() && PFN.hsInside){
+    if (!OUT.world){ toast('Open an outdoor place for a homestead with its inside'); return; }
+    const doors = PFN.got.items.map((it, n) => it.door && it.ref ? [n, it.ref] : null).filter(Boolean);
+    pfPlace({name: pfnName(), items: PFN.got.items}, {homestead: Object.assign({furnished: PFN.hsFurnished}, PFN.hs), doors});
+    return;
+  }
+  pfPlace({name: pfnName(), items: PFN.got.items});
+}
 async function pfnKeep(){
   if (!PFN.got) return;
   const g = PFN.got, name = await askText('Save to my prefabs', 'Name', pfnName());
@@ -728,7 +741,13 @@ function pfWorld(items, p, s){
 }
 async function pfPut(item, items){
   const r = await send('/api/place', {label: 'Place ' + item.prefab, cell: S.openCell, items});
-  if (item.inside && r.keys && r.keys[item.inside.door]){
+  if (item.inside && item.inside.homestead && r.keys){
+    // (a homestead with its inside: the interior as the game has it with the same rooms, every outside door linked)
+    const doors = {};
+    for (const [n, ref] of item.inside.doors) if (r.keys[n]) doors[ref] = r.keys[n];
+    const got = await busy('Making its inside', () => send('/api/building/inside', {homestead: item.inside.homestead, doors, name: item.prefab, merge: true}));
+    if (got && got.key) toast(`Made its inside (${got.pieces} things); ${got.linked} of ${got.doors} door${got.doors === 1 ? '' : 's'} lead in`, 'ok');
+  } else if (item.inside && r.keys && r.keys[item.inside.door]){
     // (a building with its inside: the interior its door leads to in the game, made new and linked; one Undo with the placing)
     const got = await send('/api/building/inside', {door: r.keys[item.inside.door], building: item.inside.building, merge: true});
     if (got && got.key) toast(got.linked ? `Made its inside, ${got.from}: the door leads in` : `Made its inside, ${got.from}; link the doors by hand`, 'ok');

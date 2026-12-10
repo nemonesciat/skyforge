@@ -259,11 +259,45 @@ def test_homestead_as_hearthfire_builds_it():
     assert {'WRporchLbridge01', 'WRporchKDeckRailR01', 'WRhub1stFLWallL02', 'WRhub2ndFLWallL02', 'WRtowerREXT01',
             'WRtowerRoofR01'} <= set(porches), porches
     assert 'WRporchLDeckRail01' not in porches and 'WRporchKDeckRailL01' not in porches, porches
+    # (its inside: the interior's pieces as these rooms leave them; furniture only of rooms built; every outside door
+    # leads to an inside door that's there)
+    bare = homestead.build(st, True, None, inside=True, furnished=False)
+    full = homestead.build(st, True, {'west': 'porch', 'north': 'longhouse', 'east': 'tower'}, inside=True)
+    small = homestead.build(st, False, None, inside=True)
+    assert 10 <= len(bare['inside']) < len(small['inside']) + 400 < len(full['inside']) + 400, \
+        (len(bare['inside']), len(small['inside']), len(full['inside']))
+    for o in (bare, full, small):
+        inner = {it['ref'] for it in o['inside']}
+        tels = [it['tel'] for it in o['items'] if it.get('door')]
+        assert tels and all(t in inner for t in tels), (tels, len(inner))
+    mine = {k for r in ('03', '07', '11') for k in st['furniture'].get(r, ())}
+    others = {k for r in ('04', '05', '06', '08', '09', '10') for k in st['furniture'].get(r, ())} - mine
+    got_refs = {it['ref'] for it in full['inside']}
+    assert got_refs & mine and not got_refs & others
+    assert not any(w in (it['edid'] + it['ref']).lower() for it in full['inside'] for w in ('workbench', 'holdingchest'))
     server.GD = hg
+    ED = server.ED
     try:
         sid = next(s['id'] for s in buildingserve.style_list({'wait': 1})['styles'] if s.get('kind') == 'sections')
         got = buildingserve.new_building({'style': sid, 'hall': '1', 'west': 'porch', 'north': 'porch', 'east': 'tower'})
         assert len(got['items']) == len(porches) and got['size'][0] > 1000, (len(got['items']), got['size'])
+        # (placed as the page does, then With its inside: one Undo for both, every door linked both ways)
+        tam = next(f for f, (_i, rr) in hg.forms.items() if rr.tag == 'WRLD' and hg.edid(f) == 'Tamriel')
+        cell = hg.key(hg.grid(tam)[(2, -12)])
+        placed = server.place({'cell': cell, 'label': 'Place a homestead', 'items': [
+            {'base': i['base'], 'p': [9250 + i['p'][0], -47400 + i['p'][1], i['p'][2]] + i['p'][3:], 's': i['s']}
+            for i in got['items']]})
+        keys = placed['keys'] if isinstance(placed, dict) else placed
+        steps = len(ED.undo)
+        doors = {it['ref']: keys[n] for n, it in enumerate(got['items']) if it.get('door')}
+        made = buildingserve.inside({'homestead': {'hall': True, 'west': 'porch', 'north': 'porch', 'east': 'tower'},
+                                     'doors': doors, 'name': 'Test homestead', 'merge': True})
+        assert made['linked'] == len(doors) >= 3 and len(ED.undo) == steps, (made, len(ED.undo), steps)
+        for placed_door in doors.values():
+            back = ED.new[placed_door]['tel']['door']
+            assert ED.new[back]['tel']['door'] == placed_door and ED.new[back]['cell'] == made['key']
+        server.undo_redo('undo')
+        assert made['key'] not in ED.places and not any(k in ED.new for k in doors.values())
     finally:
         server.GD = g
 

@@ -124,7 +124,8 @@
   plain wall, a window or a doorway (a doorway you place replaces the Door setting's). **Homestead** is Hearthfire's
   house, put together by the game's own building rules: the small house, the two-storey main hall, and on each side a
   porch, a longhouse or a tower (click a side to change it; with porches side by side the game's bridge joins their
-  decks). Its doors are the game's load doors, not linked yet. **Make a static collection** joins the selected statics into one (fewer draw calls in
+  decks). **With its inside** (outdoors) also makes its interior as the game has it with those rooms, every outside
+  door leading in, **Furnished** with each room's furniture; one Undo for all of it. **Make a static collection** joins the selected statics into one (fewer draw calls in
   the game); **Merge into one mesh** makes them a mesh of your own; **Take apart** (Ctrl+Shift+B) splits either back.
 - **Model Maker…** (Tools menu): a new model made in Skyforge. **Start from** a kind (round hut, lily pads, post,
   plank platform, long house, market stall, drying rack, counter, hatchery) or a kind of your own; its sliders shape

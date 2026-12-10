@@ -314,9 +314,13 @@ def outside(key):
 
 
 def inside(body):
-    """POST /api/building/inside: the inside of a placed building (body door: the placed door's key)."""
+    """POST /api/building/inside: the inside of a placed building (body door: the placed door's key), or of a
+    placed homestead (body homestead: {hall, west, north, east, furnished}, doors: {its door's ref in the game: the
+    placed door's key})."""
     import house
     GD, ED = S.GD, S.ED
+    if body.get('homestead'):
+        return _homestead_inside(body)
     with S._lock:
         door = body['door']
         st = ED.get(door) if hasattr(ED, 'get') else None
@@ -354,6 +358,52 @@ def inside(body):
         if hasattr(S, 'keep_recovery'):
             S.keep_recovery()
         return {'key': key, 'door': idoor, 'from': GD.edid(src), 'linked': idoor is not None, 'edits': ED.summary()}
+
+
+def _homestead_inside(body):
+    """A placed homestead's inside, as the game would show it with the same rooms built (homestead.build inside):
+    a new interior like the homestead's own (its light and look), its pieces, and every placed outside door linked to
+    the inside door it leads to in the game. One Undo, with the placing when merge."""
+    import homestead
+    GD, ED = S.GD, S.ED
+    got = styles(wait=True) or {}
+    st = next((v for v in got.values() if v.get('kind') == 'sections'), None)
+    if not st or not st.get('inside'):
+        raise ValueError("This load order has no homestead inside to copy (Hearthfire isn't loaded).")
+    h = body['homestead']
+    wings = {sd: h[sd] for sd in homestead.SIDES if h.get(sd) in homestead.KINDS}
+    o = homestead.build(st, bool(h.get('hall', True)) or bool(wings), wings, inside=True,
+                        furnished=h.get('furnished', True) not in (False, 0, '0'))
+    doors = body.get('doors') or {}
+    with S._lock:
+        for placed in doors.values():
+            if not (ED.new.get(placed) if hasattr(ED, 'new') else None):
+                raise ValueError('%s isn\'t a door placed since Save.' % placed)
+        src = GD.from_key(st['inside'])
+        name = (body.get('name') or '').strip() or 'Homestead'
+        n0 = len(ED.undo) - (1 if body.get('merge') else 0)
+        key = ED.new_place_key()
+        changes = {key: {'kind': 'interior', 'edid': S.edid_from(body.get('edid') or name), 'name': name,
+                         'like': st['inside'], 'house': {'from': st['inside']}}}
+        made = {}
+        for it in o['inside']:
+            k = ED.new_key()
+            changes[k] = {'base': it['base'], 'cell': key, 'p': [float(v) for v in it['p']], 's': float(it.get('s', 1.0))}
+            made[it['ref']] = k
+        title = 'Place %s with its inside' % name if body.get('merge') else 'Inside of %s' % name
+        ED.apply(title, changes)
+        tel = {it['ref']: it.get('tel') for it in o['items'] if it.get('door')}
+        linked = 0
+        for ref, placed in doors.items():
+            other = made.get(tel.get(ref))
+            if other:
+                S.link_doors({'a': placed, 'b': other})
+                linked += 1
+        ED.merge_last(len(ED.undo) - n0, title)
+        if hasattr(S, 'keep_recovery'):
+            S.keep_recovery()
+        return {'key': key, 'from': GD.edid(src), 'linked': linked, 'doors': len(doors), 'pieces': len(o['inside']),
+                'edits': ED.summary()}
 
 
 # ---------- kit styles learnt from the game (buildlearn.py; part 2) ----------
@@ -516,6 +566,7 @@ def _new_homestead(st, q):
                'model': known.get('model', it['model']), 'p': [round(v, 4) for v in it['p']], 's': it.get('s', 1.0)}
         if it.get('door'):
             row['door'] = True
+            row['ref'] = it['ref']          # (which of the game's doors: for linking its inside)
         items.append(row)
         try:
             ob = S.GD.fields(S.GD.from_key(it['base'])).get('OBND')

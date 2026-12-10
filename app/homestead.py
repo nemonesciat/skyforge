@@ -19,13 +19,16 @@ point), off (initially disabled), parent, opp}}, 'steps': [[enables], [disables]
 'finish': {key: [keys]}, 'porch': {...}, 'example': cell}
 build(style, hall, wings={'west'|'north'|'east': 'porch'|'longhouse'|'tower'}) -> items as prefab items."""
 import math
+import re
 import struct
+from collections import Counter
 
 SIDES = {'west': 3, 'north': 6, 'east': 9}          # (each side's first room: porch, then longhouse, then tower)
 KINDS = ('porch', 'longhouse', 'tower')
 QUEST_SCRIPT = 'byohhousescript'
 FINISH_SCRIPT = 'dlchouseexteriorfinishroomscript'
 INITIALLY_DISABLED = 0x800     # (a placed reference's record flag)
+PERSISTENT = 0x400
 LISTS = ('EnableList', 'EnableList2', 'EnableList3', 'EnableList4', 'DisableList', 'DisableList2')
 
 
@@ -123,20 +126,41 @@ def learn(gd, quest_edid=None):
                 added = True
         while todo:
             _take(gd, todo.pop(), pieces, finish, names, todo)
+    # (the inside: every reference of the interior the house's own interior pieces stand in (its walls follow the
+    # outside's steps by enable parent), and each room's furniture lists: a piece crafted at a room's workbench
+    # switches one entry on (BYOHHouseScript.BuildHouseInteriorPart))
+    inner = Counter(p['cell'] for p in pieces.values() if not p['outside'])
+    inside = inner.most_common(1)[0][0] if inner else None
+    if inside:
+        for rf in list((gd.cell_refs.get(gd.from_key(inside)) or {})):
+            _take(gd, gd.key(rf), pieces, finish, names, todo)
+        while todo:
+            _take(gd, todo.pop(), pieces, finish, names, todo)
+    furniture = {}
+    for name, v in props.items():
+        m = re.match(r'Room(\d\d)(A|B)?EnableList$', name)
+        if m and isinstance(v, list):
+            furniture[m.group(1) + (m.group(2) or '')] = [x for x in (_key(e) for e in v) if x]
+            for x in furniture[m.group(1) + (m.group(2) or '')]:
+                _take(gd, x, pieces, finish, names, todo)
+    while todo:
+        _take(gd, todo.pop(), pieces, finish, names, todo)
     # (the homestead's point: where its pieces stand, the commonest place among the modelled-in-place ones)
-    from collections import Counter
     at = Counter(tuple(round(v) for v in p['at'][:3]) + (round(p['at'][5], 3),) for p in pieces.values()
                  if '_byoh\\' in p['model'].lower()).most_common(1)[0][0]
     ox, oy, oz, orz = at
     c, s = _mat(orz)
     for p in pieces.values():
+        if not p['outside']:
+            p['p'] = [round(v, 4) for v in p['at']]        # (inside: the interior's own coordinates)
+            continue
         dx, dy = p['at'][0] - ox, p['at'][1] - oy
         # (into the homestead's own frame: turned back by its turn; the game turns clockwise)
         p['p'] = [round(dx * c - dy * s, 2), round(dx * s + dy * c, 2), round(p['at'][2] - oz, 2),
                   p['at'][3], p['at'][4], round((p['at'][5] - orz) % (2 * math.pi), 4)]
     rooms = _rooms(steps, names)
     return {'id': 'homestead', 'label': 'Homestead', 'kind': 'sections', 'quest': gd.edid(fid), 'pieces': pieces,
-            'steps': steps, 'rooms': rooms, 'finish': finish, 'porch': porch,
+            'steps': steps, 'rooms': rooms, 'finish': finish, 'porch': porch, 'inside': inside, 'furniture': furniture,
             'example': {'cell': next(iter(pieces.values()))['cell'], 'at': [ox, oy, oz]}}
 
 
@@ -166,7 +190,9 @@ def _take(gd, k, pieces, finish, names, todo):
                  'off': bool(ent[1].flags & INITIALLY_DISABLED),
                  'parent': parent, 'opp': bool(es[4] & 1) if parent else False, 'cell': gd.key(cell),
                  'outside': cell in gd.ext_cells or cell in set(gd.world_persistent.values()),
-                 'name': names[k]}
+                 'name': names[k], 'vmad': 'VMAD' in f, 'persistent': bool(ent[1].flags & PERSISTENT)}
+    if 'XTEL' in f and len(f['XTEL']) >= 4:
+        pieces[k]['tel'] = gd.key(gd.to_global(i, struct.unpack_from('<I', f['XTEL'])[0]))
     if parent:
         todo.append(parent)
     if 'VMAD' in f:
@@ -186,7 +212,6 @@ def _rooms(steps, names):
         first = nm(en[0]) if en else ''
         if not first or 'Layout' in first or 'Workbench' in first or 'Basement' in first:
             continue
-        import re
         m = re.search(r'Room(\d\d)([ABC]?)', first)
         if not m:
             continue
@@ -216,9 +241,10 @@ def rooms_for(hall, wings):
     return rs
 
 
-def build(style, hall=True, wings=None):
+def build(style, hall=True, wings=None, inside=False, furnished=True):
     """The homestead's pieces when the rooms asked for are built, as the game would show it: prefab items round its
-    point {base, p, s, type, edid, door?}."""
+    point {base, p, s, type, edid, ref, door?, tel?}. inside: also 'inside', the interior's pieces in its own
+    coordinates, with each built room's furniture when furnished (every entry of its list, as if all were crafted)."""
     rooms = rooms_for(hall, wings)
     pieces, steps = style['pieces'], style['steps']
     on = {k: not p['off'] for k, p in pieces.items()}
@@ -253,6 +279,11 @@ def build(style, hall=True, wings=None):
         for name in ('Room6RailRight', 'Room9Rail'):
             if pr.get(name):
                 on[pr[name]] = False
+    if inside and furnished:
+        for r in rooms:
+            lst = style['furniture'].get(r + ('B' if hall else 'A') if r == '01' else r, ())
+            for k in lst:
+                enable(k)
     # (and once more at the end: a room's floor laid after its shell is still one of the pieces the shell hides)
     for k, lst in style['finish'].items():
         if on.get(k):
@@ -268,16 +299,53 @@ def build(style, hall=True, wings=None):
         if p['parent'] and p['parent'] in pieces:
             return shown(p['parent'], depth + 1) != p['opp']
         return bool(on.get(k))
-    items = []
+    items, inner, seen = [], [], set()
     for k, p in pieces.items():
+        if inside and not p.get('outside') and p['cell'] == style.get('inside') and shown(k):
+            it = _inner(p)
+            if it:
+                at = (it['base'], tuple(round(v) for v in it['p'][:3]))
+                if at not in seen:                  # (two list entries for one spot: the first)
+                    seen.add(at)
+                    it['ref'] = k
+                    inner.append(it)
         if not p.get('outside') or not shown(k) or p['type'] not in ('STAT', 'DOOR', 'MSTT', 'ACTI', 'SCOL', 'FURN'):
             continue
         # (Hearthfire's own building pieces and the doors: the site's logs, rocks and snow drifts follow the same
         # markers but belong to the place, not the house)
         if p['type'] != 'DOOR' and '_byoh\\' not in p['model'].lower():
             continue
-        it = {'base': p['base'], 'p': p['p'], 's': p['s'], 'type': p['type'], 'edid': p['edid'], 'model': p['model']}
+        it = {'base': p['base'], 'p': p['p'], 's': p['s'], 'type': p['type'], 'edid': p['edid'], 'model': p['model'],
+              'ref': k}
         if p['type'] == 'DOOR':
             it['door'] = True
+            if p.get('tel'):
+                it['tel'] = p['tel']
         items.append(it)
-    return {'items': items, 'rooms': rooms}
+    out = {'items': items, 'rooms': rooms}
+    if inside:
+        out['inside'] = inner
+    return out
+
+
+INNER_TYPES = ('STAT', 'MSTT', 'FURN', 'CONT', 'LIGH', 'DOOR', 'MISC', 'BOOK', 'ALCH', 'INGR', 'WEAP', 'ARMO', 'SCRL',
+               'KEYM', 'SLGM', 'APPA', 'FLOR', 'TREE', 'SCOL')
+INNER_SKIP = ('holdingchest', 'stewardchest', 'mannequin', 'workbench', 'trigger', 'navcut', 'collision', 'blocker')
+
+
+def _inner(p):
+    """An interior reference as a prefab item, or None for what only the game's scripts use (workbenches, triggers,
+    holding chests, mannequins, markers, navmesh cuts)."""
+    if p['type'] not in INNER_TYPES:
+        return None
+    words = (p['name'] + ' ' + p['edid']).lower()
+    if any(w in words for w in INNER_SKIP) or 'marker' in p['model'].lower() or (p['type'] == 'CONT' and p['vmad']):
+        return None
+    if not p['model'] and p['type'] != 'LIGH':
+        return None
+    it = {'base': p['base'], 'p': p['p'], 's': p['s'], 'type': p['type'], 'edid': p['edid'], 'model': p['model']}
+    if p['type'] == 'DOOR':
+        it['door'] = True
+        if p.get('tel'):
+            it['tel'] = p['tel']
+    return it

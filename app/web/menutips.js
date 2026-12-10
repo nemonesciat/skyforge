@@ -9,6 +9,9 @@ const MENU_TIPS = {
   'Snow version': 'Place the snow-covered version of this building.',
   'Without snow': 'Place the version of this building without snow.',
   'Save to my prefabs': 'Copy it into Mine to build on.',
+  // Prefabs › Buildings › New (right-click the grid or the picture)
+  'Again': 'Another building of the same size.',
+  'Random building': 'A building of a random size.',
   // File
   'New plugin…': 'Start a new .esp or .esl plugin.',
   'Data…': 'Choose the masters and the active file.',
@@ -317,6 +320,7 @@ const MENU_TIPS = {
   'Arms and armour…': 'Compare and edit weapons and armour.',
   'New quest…': 'Make a quest as a flow of steps.',
   'New dungeon…': 'Build a dungeon from the game’s rooms.',
+  'New building…': 'Draw a size and get a building in a style learnt from the game.',
   'New house…': 'Rebuild one of the game’s houses as your own.',
   'New town…': 'Lay out a new settlement with buildings.',
   'Populate…': 'Add people to a town, house or dungeon.',

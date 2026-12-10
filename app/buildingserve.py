@@ -399,6 +399,15 @@ def styles(wait=False):
     return _STY['got'] if _STY['gd'] is gd else None
 
 
+def _shapes(kid, st):
+    """builder.shapes for a style, worked out once a load."""
+    import builder
+    can = _STY.setdefault('can', {})
+    if can.get(kid, (None,))[0] is not S.GD:
+        can[kid] = (S.GD, builder.shapes(st))
+    return can[kid][1]
+
+
 def style_list(q=None):
     """GET /api/buildstyles: {state, styles: [{id, label, buildings, closed, sizes, most, check}]}."""
     import builder
@@ -411,7 +420,7 @@ def style_list(q=None):
     for kid, st in got.items():
         out.append({'id': kid, 'label': st['label'], 'buildings': st['check']['buildings'],
                     'closed': st['check']['closed'], 'sizes': st['sizes'], 'most': list(builder.limits(st)),
-                    'check': st['check']})
+                    'check': st['check'], 'can': _shapes(kid, st)})
     return {'state': 'ready', 'styles': out}
 
 

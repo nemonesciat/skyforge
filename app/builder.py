@@ -56,6 +56,25 @@ def limits(style):
     return (max(rs) if rs else 1, max(cs) if cs else 1)
 
 
+def shapes(style):
+    """Which sizes the style can build, as [rows, cols] with 3 standing for 3 or more (a frame place's role depends
+    only on whether it's first, middle or last, so one build of each kind says it for every size): ~0.5 s."""
+    ok = []
+    for r in (1, 2, 3):
+        for c in (1, 2, 3):
+            try:
+                build(style, r, c, 0)
+                ok.append([r, c])
+            except ValueError:
+                pass
+    return ok
+
+
+def can(style, rows, cols, ok=None):
+    """Whether rows x cols can be built (shapes() asked once; pass it in when known)."""
+    return [min(rows, 3), min(cols, 3)] in (ok if ok is not None else shapes(style))
+
+
 STARTS = 4          # (fresh starts when repairs get stuck)
 REPAIRS = 200       # (re-choices of the frame places next to a problem before giving up)
 REACH = 300.0       # (a problem point belongs to the frame places this near it)

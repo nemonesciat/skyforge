@@ -124,6 +124,42 @@ def test_shack_style_learnt_and_built():
     assert listed['state'] == 'ready' and listed['styles'][0]['id'] == 'shackkit', listed
 
 
+def test_new_building_sizes_drawn():
+    """Prefabs › Buildings › New (building builder part 3): the sizes a style can build are known before asking
+    (builder.shapes: one build of each kind of size, first/middle/last), so the grid refuses the rest in a sentence;
+    every size the grid can draw that's allowed gives a closed building through the route, centred, with a door piece
+    on the side asked, and the same seed gives the same building."""
+    import builder
+    import buildingserve
+    import buildlearn
+    _server, _g, _out, _call, _sid = _agent_setup_once()
+    listed = buildingserve.style_list({'wait': 1})
+    sty = listed['styles'][0]
+    can = sty['can']
+    assert [3, 3] in can and [1, 1] in can and [2, 2] not in can and [1, 3] not in can, can
+    st = buildingserve.styles(wait=True)[sty['id']]
+    boxes = {k: tuple(v) for k, v in st['boxes'].items()}
+    for rows in range(1, 7):                      # (the page's grid: 6 rows by 10 columns)
+        for cols in range(1, 11, 3):
+            ok = builder.can(st, rows, cols, can)
+            try:
+                got = buildingserve.new_building({'style': sty['id'], 'rows': str(rows), 'cols': str(cols), 'seed': '2',
+                                                  'door': 'right'})
+            except ValueError as e:
+                assert not ok, (rows, cols, e)
+                continue
+            assert ok, (rows, cols, 'built though the grid would refuse it')
+            pieces = [{'base': i['base'], 'p': i['p'], 'cls': buildlearn.class_of(i['edid'], 'frame')} for i in got['items']]
+            assert not builder.check(pieces, boxes), (rows, cols, builder.check(pieces, boxes)[:2])
+            x0, y0, x1, y1 = builder.footprint(pieces, boxes)
+            assert abs((x0 + x1) / 2) < 2 and abs((y0 + y1) / 2) < 2, (rows, cols, x0, y0, x1, y1)
+            door = [i for i in got['items'] if i.get('door')]
+            assert len(door) == 1 and door[0]['p'][0] > x1 - 300, (rows, cols, door)     # (on the right, +x)
+    a = buildingserve.new_building({'style': sty['id'], 'rows': '4', 'cols': '5', 'seed': '7'})['items']
+    b = buildingserve.new_building({'style': sty['id'], 'rows': '4', 'cols': '5', 'seed': '7'})['items']
+    assert a == b
+
+
 def _agent_setup_once():
     from agenttools_tests import _agent_setup
     return _agent_setup()

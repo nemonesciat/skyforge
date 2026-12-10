@@ -114,7 +114,11 @@
   guide.
 - **Prefabs** (B, Tools menu): sets of things to place again in one go, your own (**Save as a prefab…**, Shift+B) and
   ones learnt from the game. **Buildings** lists the game's buildings by style: click one to place it with its
-  door, or right-click › **With its inside** to make its interior too, doors linked. **Make a static collection** joins the selected statics into one (fewer draw calls in
+  door, or right-click › **With its inside** to make its interior too, doors linked. **New** (Tools › **New
+  building…**) makes one of your own in a style learnt from the game's (the shack so far): drag on the grid for its
+  size, pick the door's side and Snow, and it's built and checked closed (walls all round, roof over every part).
+  **Again** and the four small pictures give others of the same size, **Random** any size; **Place** puts it in hand
+  (one Undo). Sizes the game has no closed example of turn red and aren't built. **Make a static collection** joins the selected statics into one (fewer draw calls in
   the game); **Merge into one mesh** makes them a mesh of your own; **Take apart** (Ctrl+Shift+B) splits either back.
 - **Model Maker…** (Tools menu): a new model made in Skyforge. **Start from** a kind (round hut, lily pads, post,
   plank platform, long house, market stall, drying rack, counter, hatchery) or a kind of your own; its sliders shape

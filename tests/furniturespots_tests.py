@@ -31,3 +31,16 @@ def test_mesh_maker_furniture_spots_and_light_point():
         raise AssertionError('took a spot that does not fit')
     except Exception as e:
         assert not isinstance(e, AssertionError), e
+
+
+def test_marker_only_models_still_drawn():
+    """A model made only of shapes with no material (the game's invisible chair marker) is drawn, so it can be seen and
+    picked with View › Markers on; one that has a real shape too leaves its helpers out (Hearthfire's planter). The
+    1.1.1 build's smoke check found Breezehome's and Riverwood's chair markers drawn empty, 10 Dec 2026."""
+    import nif
+    from run import game
+    g = game()
+    marker = nif.mesh_from_nif(g.read_file('meshes\\furniture\\chairinvisiblesingle.nif'))
+    assert len(marker) == 2 and all(len(s['i']) for s in marker), [len(s['i']) for s in marker]
+    chair = nif.mesh_from_nif(g.read_file('meshes\\furniture\\common\\commonchair01.nif'))
+    assert chair and all(s['tex'] for s in chair)

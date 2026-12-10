@@ -564,7 +564,7 @@ def _uv_scroll(nif, sh):
     return [round(out[0], 4), round(out[1], 4)] if any(abs(x) > 1e-4 for x in out) else None
 
 
-def mesh_from_nif(data, max_verts=200000, placed=True, pose=None):
+def mesh_from_nif(data, max_verts=200000, placed=True, pose=None, _helpers=False):
     """Triangles of a model in its own coordinates, with texture names, for the 3D view. The same shape as
     Morrowind Workshop's and FOLab's: [{'p', 'uv', 'i', 'tex', 'alpha', 'double'}] with positions in game units, and
     'c' (red, green, blue a corner, 0-1) where the shape has colours at its corners that aren't all white.
@@ -573,6 +573,7 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None):
     name stay where the mesh's own nodes put them."""
     nif = Nif(data)
     shapes = []
+    skipped = [False]
     total = [0]
     seen = set()
     world = {}
@@ -605,10 +606,13 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None):
             for c in b['children']:
                 visit(c, nR, nt, ns)
             return
-        if b.get('type') in ('BSTriShape', 'BSDynamicTriShape') and b.get('shader', -1) < 0 and not b.get('props'):
+        if b.get('type') in ('BSTriShape', 'BSDynamicTriShape') and b.get('shader', -1) < 0 and not b.get('props') \
+                and not _helpers:
             # (an SE shape with no material isn't drawn by the game: collision helpers (NonCollidable, c_...), editor
             # and furniture markers, bones. Hearthfire's garden planter drew six sand-coloured slabs from them;
-            # measured 10 Dec 2026: 19 of 644 clutter/furniture/house models have such shapes, all helpers by name)
+            # measured 10 Dec 2026: 19 of 644 clutter/furniture/house models have such shapes, all helpers by name.
+            # A model made only of them (InvisibleChairMarker) keeps them: see the end)
+            skipped[0] = True
             return
         sh = nif.block(b.get('shader', -1))
         if sh and sh['type'] == 'BSLightingShaderProperty' and sh['shader_flags'] & SLSF1_REFRACTION:
@@ -744,6 +748,10 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None):
             v = s.get(k)
             if v and not all(math.isfinite(x) for x in v):
                 s[k] = [x if math.isfinite(x) else 0.0 for x in v]
+    if not shapes and skipped[0]:
+        # (nothing but helper shapes: an editor marker such as InvisibleChairMarker, drawn so it can be seen and picked
+        # with View › Markers on, as the Creation Kit shows it)
+        return mesh_from_nif(data, max_verts, placed, pose, _helpers=True)
     return shapes
 
 

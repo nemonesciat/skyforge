@@ -3230,6 +3230,67 @@ def test_navmesh_outside():
         p.close()
 
 
+def test_navmesh_outside_game_density():
+    """Outside navmesh about as light as the game's own (Black Marsh, 11 Dec 2026: 3,300 triangles a jungle cell, the
+    game's Tamriel cells a median 53, 90% under 500): on a Falkreath forest cell (-6,-14) and one by Whiterun (5,-8)
+    the generated navmesh is within 1.5 times the game's own triangles there; it walks the same ground as with every
+    outline point and every point on things kept (area within 2%, no more pieces); no triangle steeper than
+    MAX_SLOPE."""
+    import math
+    import tempfile
+    import edits
+    import home
+    import navgame
+    import navgen
+    import server
+    g = game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    server.RECOVERY = os.path.join(out, 'recovery.json')
+    server.GD, server.ED = g, edits.Edits()
+    grid = g.grid(0x3C)
+    cos = math.cos(math.radians(navgen.MAX_SLOPE))
+
+    def measure(nm):
+        V, T = nm['verts'], [t[:3] for t in nm['tris']]
+        area = sum(abs((V[b][0] - V[a][0]) * (V[c][1] - V[a][1]) - (V[c][0] - V[a][0]) * (V[b][1] - V[a][1])) / 2
+                   for a, b, c in T)
+        par = list(range(len(V)))
+
+        def f(a):
+            while par[a] != a:
+                par[a] = par[par[a]]
+                a = par[a]
+            return a
+        steep = 0
+        for a, b, c in T:
+            par[f(a)] = f(b)
+            par[f(a)] = f(c)
+            u = [V[b][k] - V[a][k] for k in range(3)]
+            v = [V[c][k] - V[a][k] for k in range(3)]
+            n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            if abs(n[2]) < cos * math.sqrt(sum(q * q for q in n)) - 1e-6:
+                steep += 1
+        return len(T), area, len(set(f(t[0]) for t in T)), steep
+    keep = (navgen.OUTLINE_TOL, navgen.OBJECTS_SIMPLIFY)
+    try:
+        for cx, cy in ((-6, -14), (5, -8)):
+            game_tris = sum(len(navgame.decode_global(g, i, r)['tris'])
+                            for _f, i, r in navgame.cell_navmeshes(g, grid[(cx, cy)]))
+            tris, doors, water, area, ground = server._nav_input_out(g.key(0x3C), cx, cy, ground=True)
+            dd = [(x, y, z, 0) for x, y, z, _k in doors]
+            navgen.OUTLINE_TOL, navgen.OBJECTS_SIMPLIFY = keep
+            n, a, pieces, steep = measure(navgen.generate(tris, dd, area=area, water=water, ground=ground)[0])
+            navgen.OUTLINE_TOL, navgen.OBJECTS_SIMPLIFY = 0.0, False
+            n0, a0, pieces0, _s0 = measure(navgen.generate(tris, dd, area=area, water=water, ground=ground)[0])
+            assert n <= 1.5 * game_tris, (cx, cy, n, game_tris)
+            assert n < n0 / 2, (n, n0)
+            assert abs(a - a0) <= 0.02 * a0, (a, a0)
+            assert pieces <= pieces0 and steep == 0, (pieces, pieces0, steep)
+    finally:
+        navgen.OUTLINE_TOL, navgen.OBJECTS_SIMPLIFY = keep
+
+
 def test_navmesh_beside_game():
     """New navmeshes beside the game's own: Tamriel 40,30 and 41,30 have none, every cell round them has the game's.
     Generate navmesh round 40,30 asks about the game's cells (previews) and keeps the two new ones (one Undo), each

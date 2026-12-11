@@ -71,6 +71,41 @@ def lod_models(gd):
     return out
 
 
+def lod_models_now(srv):
+    """lod_models with the unsaved record edits laid over: a static whose far models (MNAM.4/.8/.16) were set since
+    Save, a new one ('+R', its stand-in form ID) that has them. Black Marsh, 11 Dec 2026: 151 road strips' far models
+    set unsaved were left out of a whole Generate LOD run."""
+    gd, ed = srv.GD, srv.ED
+    out = dict(lod_models(gd))
+    for k, e in (ed.records or {}).items():
+        if not k.startswith('%') or not isinstance(e, dict) or not any(p in e for p in ('MNAM.4', 'MNAM.8', 'MNAM.16')):
+            continue
+        key = k[1:]
+        try:
+            if key.startswith('+R'):
+                if e.get('_type', 'STAT') != 'STAT':
+                    continue
+                fid = srv._rfid(key)
+            else:
+                fid = gd.from_key(key)
+                if gd.forms[fid][1].tag != 'STAT':
+                    continue
+        except (KeyError, ValueError, AttributeError):
+            continue
+        was = out.get(fid, ('', '', ''))
+        def path(v, old):
+            v = old if v is None else v
+            if isinstance(v, dict):                  # (a model field may be kept as {'path': …})
+                v = v.get('path') or ''
+            return str(v or '').strip()
+        ms = tuple(path(e.get(p), was[n]) for n, p in enumerate(('MNAM.4', 'MNAM.8', 'MNAM.16')))
+        if any(ms):
+            out[fid] = ms
+        else:
+            out.pop(fid, None)
+    return out
+
+
 def mesh_path(m):
     m = m.replace('/', '\\')
     return m if m.lower().startswith('meshes\\') else 'meshes\\' + m

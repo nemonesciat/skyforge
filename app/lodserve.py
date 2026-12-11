@@ -290,7 +290,7 @@ def own_objects(srv, wkey, world):
     at least objlod.AUTO_MIN across: a plugin's own rocks and cliffs, which the game's (and their copies) never had."""
     import objlod
     gd = srv.GD
-    models = objlod.lod_models(gd)
+    models = objlod.lod_models_now(srv)
     mins = min_sizes(srv, wkey)
     refs = _own_refs(srv, wkey, world)
     # (a kind placed only a few times is a landmark: a building, a tower, a temple, a road run. Its own far versions
@@ -607,7 +607,7 @@ def object_plan(srv, world, sw, levels):
     import struct as _st
     import objlod
     gd, ed = srv.GD, srv.ED
-    models = objlod.lod_models(gd)
+    models = objlod.lod_models_now(srv)
     act, touched, in_world = _touched(srv, world)
 
     def state_of(i, rec, f):

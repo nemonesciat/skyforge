@@ -72,10 +72,12 @@ def kits(learnt, have=lambda k: True):
         by.setdefault(m['kit'], []).append((key, m))
     out = []
     for kit, ms in by.items():
-        if len(ms) < 3:
+        own = any(m.get('own') for _k, m in ms)
+        if len(ms) < (1 if own else 3):
             continue
         towns = sorted({t for _k, m in ms for t in m['towns']})
-        out.append({'id': kit, 'label': kit_label(kit), 'models': len(ms), 'towns': towns[:6],
+        out.append({'id': kit, 'label': ms[0][1].get('kit_label') or kit_label(kit), 'models': len(ms), 'towns': towns[:6],
+                    'own': own,
                     'inn': any(role_of(m) == 'inn' for _k, m in ms),
                     'smith': any(role_of(m) == 'smith' for _k, m in ms),
                     'snow': any('snow' in m['edid'].lower() for _k, m in ms)})
@@ -93,6 +95,8 @@ def usable(m):
     a distant-land piece."""
     if not m.get('door') or not m.get('obnd'):
         return False
+    if m.get('own'):
+        return True             # (a kit of one's own: its file says what its buildings are; townkit.py)
     e = m['edid'].lower()
     if any(w in e for w in ('lod', 'gate', 'bridge', 'wall', 'tower', 'glow', 'terrain', 'orphanage', 'playerhouse')):
         return False
@@ -102,7 +106,10 @@ def usable(m):
 
 
 def role_of(m):
-    """inn | smith | store | house, from the kinds of the game's interiors behind it and its editor ID."""
+    """inn | smith | store | house, from the kinds of the game's interiors behind it and its editor ID (a kit of one's
+    own says it)."""
+    if m.get('role'):
+        return m['role']
     e = m['edid'].lower()
     k = ' '.join(m.get('kinds') or {})
     if 'Inn' in k or 'inn' in e:
@@ -455,6 +462,20 @@ class Town:
         if self.o.get('smith', True) and by.get('smith') and n >= 4:
             want.append(('smith', self.rng.choice(by['smith'])))
         houses = list(by.get('house', [])) + list(by.get('store', []))
+        own = [k for v in by.values() for k in v if self.L['models'][k].get('own')]
+        if own:
+            # (a kit of one's own: every building but the first inn and smithy, by its weight, its own role kept; no
+            # two of one model running)
+            taken = {k for _r, k in want}
+            pool = [k for k in own if role_of(self.L['models'][k]) not in ('inn', 'smith') or k not in taken]
+            last = None
+            while len(want) < n and pool:
+                cand = [h for h in pool if h != last] or pool
+                w = [self.L['models'][h].get('weight', 1.0) for h in cand]
+                pick = self.rng.choices(cand, weights=w)[0]
+                want.append((role_of(self.L['models'][pick]), pick))
+                last = pick
+            return want
         if not houses:
             houses = [k for v in by.values() for k in v]
         last = None
@@ -511,6 +532,16 @@ class Town:
             why['edge'] = why.get('edge', 0) + 1
             return None
         zg = G.at(front[0], front[1])
+        m = self.L['models'][key]
+        stand = m.get('stand', 'land')
+        if stand in ('water', 'either') and self.water is not None:
+            # (stilt houses: in water at least its depth under the whole plan, the origin at water_dz over the water)
+            deep = max(G.at(px, py) for px, py in b.pts[::2]) if b.pts else zg
+            if deep <= self.water - m.get('depth', 40.0):
+                return b, None
+            if stand == 'water':
+                why['dry'] = why.get('dry', 0) + 1
+                return None
         if self.water is not None and zg < self.water + WATER_CLEAR:
             why['water'] = why.get('water', 0) + 1
             return None
@@ -618,16 +649,21 @@ class Town:
                 if bi in drop:
                     break
                 m = self.L['models'][key]
-                z = zg + m['front_dz']
+                wet = zg is None
+                if wet:                         # (standing in water: nothing levelled)
+                    z = self.water + m.get('water_dz', 0.0)
+                    zg = z + m['door'][2]       # (you arrive on its deck, at the door's foot)
+                else:
+                    z = zg + m['front_dz']
+                    self.level(b, zg)
                 self.boxes.append(b)
-                self.level(b, zg)
                 dz, drot = m['door'][2], m['door'][3]
                 self.buildings.append({'base': key, 'role': role, 'p': [round(x, 2), round(y, 2), round(z, 2), 0.0, 0.0, round(rz % (2 * math.pi), 5)],
                                        'zg': round(zg, 1), 'box': [[round(c[0]), round(c[1])] for c in b.corners()],
                                        'door': {'base': max(m['doors'], key=m['doors'].get), 'p': [round(door[0], 2), round(door[1], 2), round(z + dz, 2), 0.0, 0.0, round((rz + drot) % (2 * math.pi), 5)]},
                                        'front': [round(front[0], 1), round(front[1], 1), round(zg, 1)],
                                        'interiors': m['interiors'], 'edid': m['edid'], 'road': ri, 's': s, 'side': side,
-                                       'yards': len(m['yards']), 'n': bi})
+                                       'yards': len(m['yards']), 'n': bi, 'wet': wet})
                 break
         self.rng = random.Random(seed * 7919 + 13)
         self.ease()
@@ -709,6 +745,8 @@ class Town:
                 if on != 'b' and gz > 80:
                     continue            # (on something that isn't here: a table's tankard, ivy on a wall)
                 if on != 'b':
+                    if self.water is not None and self.G.at(x, y) < self.water - 10:
+                        continue        # (a stilt house's yard over the water: nothing sunk under it)
                     if any(road.dist(x, y) < road.hw + r * 0.5 for road in self.roads):
                         continue
                     if not self.free(x, y, r * 0.6, own=k) or not self._in_area(x, y, 0):
@@ -763,11 +801,62 @@ class Town:
                         continue
                     rz = (math.atan2(tx, ty) + self.rng.choice((0, math.pi / 2, math.pi, -math.pi / 2)) +
                           self.rng.uniform(-0.2, 0.2)) % (2 * math.pi)
-                    z = self.seat(base, x, y, 0.0, 0.0, rz, 1.0, T.get('gz') or 0.0)
+                    wet = self.water is not None and self.G.at(x, y) < self.water - 10
+                    how = T.get('water')        # (a kit of one's own: 'float' on the water, 'in' standing in it)
+                    if how and not wet:
+                        continue
+                    if wet and not how:
+                        continue                # (nothing of the land's is sunk under the water)
+                    if how == 'float':
+                        z, on = self.water + (T.get('gz') or 0.0), 'b'
+                    else:
+                        z, on = self.seat(base, x, y, 0.0, 0.0, rz, 1.0, T.get('gz') or 0.0), 'g'
                     self.items.append({'base': base, 'p': [round(x, 2), round(y, 2), round(z, 2), 0.0, 0.0, round(rz, 5)],
-                                       's': 1.0, 'what': 'street'})
+                                       's': 1.0, 'what': 'street', 'on': on})
                     self.spots.append((x, y, r * 0.7))
                     break
+
+    def walkways(self):
+        """A kit of one's own with a walkway (townkit.py 'walkway'): its pieces laid end to end along every stretch of
+        street over water, at its deck height over the water, and from each house standing in the water to its street,
+        so stilt houses are reached dry-shod. Returns how many."""
+        W = (self.L['streets'].get(self.kit) or {}).get('walkway')
+        if not W or self.water is None or not self.have(W['key']):
+            return 0
+        L, z = float(W.get('length') or 256.0), self.water + float(W.get('deck') or 60.0)
+        n = 0
+
+        def lay(x0, y0, x1, y1):
+            nonlocal n
+            dx, dy = x1 - x0, y1 - y0
+            d = math.hypot(dx, dy)
+            if d < 1:
+                return
+            k = max(1, int(math.ceil(d / L)))
+            rz = math.atan2(dx, dy) % (2 * math.pi)          # (a piece runs along +y: turned to the line)
+            for i in range(k):
+                t = (i + 0.5) / k
+                x, y = x0 + dx * t, y0 + dy * t
+                if self.G.at(x, y) >= self.water - 10:
+                    continue                                    # (dry ground: the street itself)
+                self.items.append({'base': W['key'], 'p': [round(x, 2), round(y, 2), round(z, 2), 0.0, 0.0, round(rz, 5)],
+                                   's': 1.0, 'what': 'walkway', 'on': 'b'})
+                n += 1
+        for road in self.roads:
+            s = 0.0
+            while s < road.length:
+                a, b = road.at(s), road.at(min(road.length, s + L))
+                lay(a[0], a[1], b[0], b[1])
+                s += L
+        for B in self.buildings:
+            if not B.get('wet'):
+                continue
+            road = self.roads[B['road']]
+            dx, dy = B['door']['p'][0], B['door']['p'][1]
+            best = min((road.at(k) for k in range(0, int(road.length) + 1, 32)),
+                       key=lambda p: math.hypot(p[0] - dx, p[1] - dy))
+            lay(dx, dy, best[0], best[1])
+        return n
 
     def walls(self):
         """A low wall round the town (its buildings' boxes, 500 out), gaps where the streets leave it."""
@@ -877,6 +966,8 @@ class Town:
         for B in self.buildings:
             m = self.L['models'][B['base']]
             g = self.G.at(B['front'][0], B['front'][1])
+            if self.water is not None and g < self.water:
+                continue                    # (a stilt house's door opens over water: no ground to stand at)
             sills.append(round(B['door']['p'][2] - g - (m['door'][2] + m['front_dz']), 1))
         return {'checked': checked, 'floating': fl, 'buried': bu, 'sill_off': max([abs(s) for s in sills] or [0])}, bad
 
@@ -917,6 +1008,7 @@ def plan(learnt, area, opts, obnd_of, shape_of, have, type_of, edid_of, plan_of=
                          (' (%s)' % ', '.join('%s %d' % kv for kv in sorted(T.why.items())) if T.why else ''))
     fences = opts.get('fences', 'yards')
     T.yards(fences)
+    walkways = T.walkways()
     amount = CLUTTER.get(opts.get('clutter', 'normal'), 1.0)
     if amount > 0:
         T.streets(amount, fences)
@@ -943,7 +1035,7 @@ def plan(learnt, area, opts, obnd_of, shape_of, have, type_of, edid_of, plan_of=
     for B in T.buildings:
         kinds[B['role']] = kinds.get(B['role'], 0) + 1
     rep = dict(T.report, buildings=len(T.buildings), kinds=kinds, yard=sum(1 for i in T.items if i['what'] == 'yard'),
-               street=sum(1 for i in T.items if i['what'] == 'street'), walls=walls, removed=len(remove),
+               street=sum(1 for i in T.items if i['what'] == 'street'), walls=walls, walkways=walkways, removed=len(remove),
                moved=len(moves), dropped=len(bad), floated_first=first['floating'], buried_first=first['buried'], refused=T.why, roads=[round(r.length) for r in T.roads], spacing=round(T.spacing),
                setback=round(T.F['setback']), width=round(T.F['width']), like=T.F['towns'][:6], **chk)
     return {'buildings': T.buildings, 'items': T.items, 'roads': [{'pts': [[round(x), round(y)] for x, y in r.pts], 'hw': r.hw,

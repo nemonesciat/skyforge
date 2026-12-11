@@ -964,7 +964,7 @@ def edit(body):
                 cur = cur or _ref_state(key)
             except KeyError:
                 continue
-            st = dict(cur, p=c.get('p', cur['p']), s=c.get('s', cur['s']))
+            st = dict(cur, p=_pos6(c['p']) if 'p' in c else cur['p'], s=c.get('s', cur['s']))
             if c.get('removed', cur.get('removed')):
                 st['removed'] = True
             else:
@@ -974,14 +974,14 @@ def edit(body):
         if key.startswith('+'):
             if cur is None:
                 continue
-            changes[key] = None if c.get('removed') else dict(cur, p=c.get('p', cur['p']), s=c.get('s', cur['s']))
+            changes[key] = None if c.get('removed') else dict(cur, p=_pos6(c['p']) if 'p' in c else cur['p'], s=c.get('s', cur['s']))
             if c.get('base') and changes[key] is not None:
                 changes[key]['base'] = _edit_base(key, c['base'], cur.get('base'))
         else:
             if GD.from_key(key) not in GD.ref_cell:
                 raise ValueError('%s is not a placed reference' % key)
             cur = cur or _game_state(key)
-            changes[key] = dict(cur, p=c.get('p', cur['p']), s=c.get('s', cur['s']),
+            changes[key] = dict(cur, p=_pos6(c['p']) if 'p' in c else cur['p'], s=c.get('s', cur['s']),
                                 removed=c.get('removed', cur.get('removed', False)))
             if c.get('base'):
                 # (another kind in the same spot, as Search and Replace does it: back to its own base = no override)
@@ -1030,6 +1030,17 @@ def _not_placeable(key, base):
 PLACED_MARKERS = {'SOUN', 'ASPC'}
 
 
+def _pos6(p):
+    """A position as Save writes it: x, y, z and three turns. Three numbers (x, y, z) get no turn (12 Dec 2026: 15
+    waterfall sound markers placed with three made Save refuse the whole plugin, "pack expected 6 items")."""
+    p = [float(v) for v in p]
+    if len(p) == 3:
+        return p + [0.0, 0.0, 0.0]
+    if len(p) != 6:
+        raise ValueError('A position is x, y, z and three turns (6 numbers); %d were given.' % len(p))
+    return p
+
+
 def place(body):
     """New references of a base, in the open cell (outside: the grid cell each lands in)."""
     own = body['cell'].startswith('+C')
@@ -1058,7 +1069,7 @@ def place(body):
             if c is None:
                 raise ValueError('There\'s no cell at %d, %d to put it in.' % (x, y))
         k = ED.new_key()
-        changes[k] = {'base': it['base'], 'cell': c if own else GD.key(c), 'p': [float(v) for v in it['p']],
+        changes[k] = {'base': it['base'], 'cell': c if own else GD.key(c), 'p': _pos6(it['p']),
                       's': float(it.get('s', 1.0))}
         if it.get('props'):                 # (properties as the Reference card sets them: Furnish's owner)
             changes[k]['props'] = {n: _check_prop(n, v, [k]) for n, v in it['props'].items()}

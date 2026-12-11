@@ -18,7 +18,7 @@ const CP_LIGHT = [
   ['Ambient from each side', [['amb_xp', 'X+', 'c'], ['amb_xn', 'X−', 'c'], ['amb_yp', 'Y+', 'c'], ['amb_yn', 'Y−', 'c'], ['amb_zp', 'Z+', 'c'], ['amb_zn', 'Z−', 'c'], ['specular', 'Specular', 'c'], ['fresnel', 'Fresnel power', 'f']]],
 ];
 
-async function cellProps(key){
+async function cellProps(key, quiet){                     // quiet: a refresh nobody asked for: its tab isn't brought forward
   key = key || S.openCell;
   if (!key){ toast('Open a place first: double-click it in the Cell View'); return; }
   const d = await get('/api/cell/props?id=' + encodeURIComponent(key)).catch(e => ({error: e.message}));
@@ -31,7 +31,7 @@ async function cellProps(key){
     else { document.body.appendChild(CP.el); cpPlace(); }
     new ResizeObserver(() => CP.el && CP.el.isConnected && !CP.docked && cpSave()).observe(CP.el);
   }
-  if (CP.docked) cpShowDocked();
+  if (CP.docked && !quiet) cpShowDocked();
   cpDraw();
 }
 function cpPlace(){
@@ -246,9 +246,9 @@ async function cpLook(){
   // (undo, redo, a change anywhere else: the card follows)
   const _edits = showEdits;
   let t = null;
-  showEdits = e => { _edits(e); clearTimeout(t); t = setTimeout(() => { if (CP.el && CP.key && Date.now() - (CP.selfAt || 0) > 1000) cellProps(CP.key).catch(() => {}); cpLook(); }, 200); };
+  showEdits = e => { _edits(e); clearTimeout(t); t = setTimeout(() => { if (CP.el && CP.key && Date.now() - (CP.selfAt || 0) > 1000) cellProps(CP.key, true).catch(() => {}); cpLook(); }, 200); };
   const _open = openCellView;
-  openCellView = async (...a) => { const r = await _open(...a); if (CP.el && S.openCell !== CP.key) cellProps(S.openCell).catch(() => {}); cpLook(); return r; };
+  openCellView = async (...a) => { const r = await _open(...a); if (CP.el && S.openCell !== CP.key) cellProps(S.openCell, true).catch(() => {}); cpLook(); return r; };
   const _light = setGameLight;
   setGameLight = on => { _light(on); cpLook(); };
   addEventListener('keydown', e => { if (e.key === 'Escape' && CP.el && CP.el.contains(document.activeElement) && !typing(e) && !document.querySelector('.dlg-back, .pick-pop')) cpClose(); });

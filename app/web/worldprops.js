@@ -28,7 +28,7 @@ const WP_MAP = [
 
 function wpWorldNow(){ return (typeof OUT !== 'undefined' && OUT.world) || ($('cell-world') && $('cell-world').value) || null; }
 
-async function worldProps(key){
+async function worldProps(key, quiet){                    // quiet: a refresh nobody asked for: its tab isn't brought forward
   key = key || wpWorldNow();
   if (!key){ toast('Pick a worldspace first: the Cell View\'s list, or go outside'); return; }
   const d = await get('/api/world/props?id=' + encodeURIComponent(key)).catch(e => ({error: e.message}));
@@ -41,7 +41,7 @@ async function worldProps(key){
     else { document.body.appendChild(WP.el); wpPlace(); }
     new ResizeObserver(() => WP.el && WP.el.isConnected && !WP.docked && wpSave()).observe(WP.el);
   }
-  if (WP.docked) wpShowDocked();
+  if (WP.docked && !quiet) wpShowDocked();
   wpDraw();
 }
 function wpPlace(){
@@ -221,9 +221,9 @@ function wpWire(b){
   // (undo, redo, a change anywhere else: the card follows; going outside into another world takes the card along)
   const _edits = showEdits;
   let t = null;
-  showEdits = e => { _edits(e); clearTimeout(t); t = setTimeout(() => { if (WP.el && WP.key && Date.now() - (WP.selfAt || 0) > 1000) worldProps(WP.key).catch(() => {}); }, 200); };
+  showEdits = e => { _edits(e); clearTimeout(t); t = setTimeout(() => { if (WP.el && WP.key && Date.now() - (WP.selfAt || 0) > 1000) worldProps(WP.key, true).catch(() => {}); }, 200); };
   const _open = openCellView;
-  openCellView = async (...a) => { const r = await _open(...a); if (WP.el && OUT.world && OUT.world !== WP.key) worldProps(OUT.world).catch(() => {}); return r; };
+  openCellView = async (...a) => { const r = await _open(...a); if (WP.el && OUT.world && OUT.world !== WP.key) worldProps(OUT.world, true).catch(() => {}); return r; };
   addEventListener('keydown', e => { if (e.key === 'Escape' && WP.el && WP.el.contains(document.activeElement) && !typing(e) && !document.querySelector('.dlg-back, .pick-pop')) wpClose(); });
 }
 

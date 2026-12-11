@@ -193,6 +193,9 @@ def test_own_world_map_markers_and_lod():
             other = os.path.join(data, lodgen.mesh_path(edid, 4, -4, -4))
             os.utime(other, (1, 1))
             os.utime(btr, (1, 1))
+            chk = lodserve.run(server, {'world': wk2, 'cells': [[0, 0], [1, 1]], 'check': True})
+            assert chk['cells'] == 2 and chk['tiles'] == 2, chk
+            assert lodserve.run(server, {'world': wk2, 'land': False, 'check': True})['tiles'] == 0
             some = lodserve.run(server, {'world': wk2, 'cells': [[0, 0], [1, 1]]})
             assert some['tiles'] == 2 and some['written'] == 2 * 3 + 1 + 3 + 2, some     # (level 4 0,0 and 8 -4,-4)
             assert os.path.getmtime(other) == 1 and os.path.getmtime(btr) > 1

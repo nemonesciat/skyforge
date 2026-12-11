@@ -1248,6 +1248,15 @@ def x_check_interior(agent, place=None, holes=True):
     return _http('GET', '/api/inside/check', query={'cell': cell, 'holes': '1' if holes else '0'})
 
 
+def x_ease_road(agent, line=None, points=None, world=None, max_deg=None, width=None, preview=False):
+    import roadease
+    srv = agent.srv
+    with srv._lock:
+        w = _world_of(agent, world) if (world or not line) else None
+        return roadease.ease({'line': line, 'points': points, 'world': w, 'max_deg': max_deg, 'width': width,
+                              'preview': bool(preview)})
+
+
 def x_find_holes(agent, place=None):
     cell = place or agent.cell
     if not cell:
@@ -2639,6 +2648,14 @@ TOOLS = [
      '[{kind, level fix | look, text, at, keys}]; navmesh_share: how much of the floor the navmesh reaches. place: an '
      'interior\'s key (default the place open); holes: false skips the slow void look (a minute or two in a big place).',
      {'place': S, 'holes': B}, []),
+    ('ease_road', 'Ease a steep road', WRITE,
+     'Where a road climbs steeper than max_deg (default 28) - typically where it meets ground levelled for a town, a '
+     'temple or a fort - lay an even ramp from the good ground before to the good ground after, the road\'s width '
+     '(default 700), eased into the land either side; things on moved ground move with it. A steep run longer than 1,600 '
+     'along the road is a cliff: listed in cliffs, not forced. line: a kept road\'s id (GET /api/lines), or points '
+     '[[x, y], ...] along the road; world. One Undo for the road; preview: true says what it would do. Then lay the '
+     'road\'s pieces again over it (re-lay the line).',
+     {'line': S, 'points': {'type': 'array'}, 'world': S, 'max_deg': N, 'width': N, 'preview': B}, []),
     ('find_holes', 'Find holes into the void', READ,
      'Where an interior shows the void to someone walking it: its floor walked from its doors; from spots over it, '
      'looks all round and up at eye height; a look that meets nothing, or meets a wall from behind (drawn one-sided, '

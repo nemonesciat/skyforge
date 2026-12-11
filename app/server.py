@@ -223,6 +223,8 @@ import insidecheck  # noqa: E402
 insidecheck.bind(sys.modules[__name__])    # (insidecheck.py: World › Check this interior)
 import spotserve  # noqa: E402
 spotserve.bind(sys.modules[__name__])      # (spotserve.py: Find a spot near here)
+import roadease  # noqa: E402
+roadease.bind(sys.modules[__name__])       # (roadease.py: Ease steep roads)
 import waterflow  # noqa: E402
 waterflow.bind(sys.modules[__name__])      # (waterflow.py: water flow maps, the CK's Water Flow Mode)
 from waterflow import waterflow_get, waterflow_set  # noqa: E402,F401
@@ -2907,6 +2909,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing.update(changeserve.POST)
                 changing.update(largerefserve.POST)
                 changing.update(farserve.POST)
+                changing.update(roadease.POST)
                 changing.update(weatherserve.POST)
                 changing.update(blockserve.POST)
                 changing.update(textimport.POST)

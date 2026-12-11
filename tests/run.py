@@ -59,6 +59,7 @@ from insidecheck_tests import *  # noqa: E402,F401,F403  (World › Check this i
 from stairramp_tests import *    # noqa: E402,F401,F403  (stairs that climb)
 from farmissing_tests import *   # noqa: E402,F401,F403  (World › Far versions for my models)
 from findspot_tests import *     # noqa: E402,F401,F403  (find a spot: cliffs and islets)
+from roadease_tests import *     # noqa: E402,F401,F403  (ease steep roads)
 from doorgone_tests import *  # noqa: E402,F401,F403  (a door taken away unlinks its partner)
 from navwater_tests import *  # noqa: F401,F403
 from cellsregion_tests import *  # noqa: F401,F403

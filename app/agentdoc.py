@@ -21,7 +21,7 @@ GROUPS = [
     ('Places and buildings', ['new_interior', 'link_doors', 'door_outside', 'build_house', 'build_dungeon',
                               'build_outside', 'new_building', 'build_homestead', 'build_temple', 'copy_layout', 'place_map_marker']),
     ('Land, roads and whole worlds', ['where_is', 'ground_at', 'shape_land', 'flatten_ground', 'lay_road', 'shape_path',
-                                      'ramp_ground',
+                                      'ramp_ground', 'ease_road',
                                       'new_world_from_heightmap', 'dress_world', 'world_checklist']),
     ('Navmesh', ['generate_navmesh', 'navmesh_world']),
     ('Quests and dialogue', ['quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line']),

@@ -17,7 +17,8 @@
 - Outside, the ground loads round you as you fly; the cell under the camera is the *open cell*, shown bottom left.
 - **View › Camera › Mouse** switches to Creation Kit or Blender style controls.
 - **Hold the right button and turn the wheel** to set how fast the camera flies (as the free camera's wheel does);
-  the same speed as Preferences › Camera speed, 0.05× to 8×.
+  the same speed as Preferences › Camera speed, 0.05× to 8×. Preferences › Right + wheel › Moves the camera
+  keeps the wheel flying you forward and back instead.
 - **File › Preferences**: camera speed, look speed, **up and down the other way**, and how far round you the ground
   is drawn outside (3 to 6 cells, the Creation Kit's grids to load: more is further but slower).
 - The **Cell View**'s columns sort on a click (again: the other way). It shows the world you're in (Interiors when you

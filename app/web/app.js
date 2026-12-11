@@ -1349,6 +1349,7 @@ async function preferences(){
     `<option value="ck">Creation Kit: drag a thing to slide it, Z+drag raises, right-drag turns</option>` +
     `<option value="blender">Blender: middle-drag circles, G and R grab and turn</option></select>` +
     `<span class="lab">Camera speed</span><div class="pf-r"><input type="range" id="pf-speed" min="0.05" max="8" step="0.05" value="${HP.speed || 1}"><output id="pf-speed-v">${HP.speed || 1}×</output></div>` +
+    `<span class="lab">Right + wheel</span><select id="pf-rwheel" title="What the wheel does while the right button is held"><option value="speed" ${HP.rwheel !== 'move' ? 'selected' : ''}>Sets the camera speed</option><option value="move" ${HP.rwheel === 'move' ? 'selected' : ''}>Moves the camera, as the wheel always does</option></select>` +
     `<span class="lab">Look speed</span><div class="pf-r" title="How fast right-drag turns the view"><input type="range" id="pf-look" min="0.25" max="3" step="0.25" value="${HP.look || 1}"><output id="pf-look-v">${HP.look || 1}×</output></div>` +
     `<span class="lab">Looking</span><label title="Drag up to look down, as some games do"><input type="checkbox" id="pf-invert" ${HP.invertY ? 'checked' : ''}> Up and down the other way</label>` +
     `<span class="lab">Cell View</span><label title="As you fly outside or open a place, the Cell View scrolls to its row (the Creation Kit's option; the list always shows the world you're in)"><input type="checkbox" id="pf-follow" ${HP.cellFollow ? 'checked' : ''}> Follows the Render Window</label>` +
@@ -1377,6 +1378,7 @@ async function preferences(){
   box.querySelector('#pf-reset').onclick = resetAllSettings;
   box.querySelector('#pf-mouse').value = HP.mouse;
   box.querySelector('#pf-mouse').onchange = e => { HP.mouse = e.target.value; hpSave(); };
+  box.querySelector('#pf-rwheel').onchange = e => { HP.rwheel = e.target.value; hpSave(); };
   box.querySelector('#pf-speed').oninput = e => { HP.speed = W.speed = +e.target.value; hpSave(); box.querySelector('#pf-speed-v').textContent = e.target.value + '×'; };
   box.querySelector('#pf-look').oninput = e => { HP.look = W.look = +e.target.value; hpSave(); box.querySelector('#pf-look-v').textContent = e.target.value + '×'; };
   box.querySelector('#pf-invert').onchange = e => { HP.invertY = W.invertY = e.target.checked; hpSave(); };

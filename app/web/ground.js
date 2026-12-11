@@ -8,7 +8,7 @@
 // door: each stroke works out every point first and writes them after, so both copies of an edge always agree.
 ICONS.terrain = 'M2 20l6-9 4 5 3-4 7 8z M15 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z';
 const GB = Object.assign({on: false, tool: 'raise', size: 768, strength: 4, follow: true, tex: null, color: '#8a6b4a', density: 4, step: 256,
-                          scatter: [], q: '', like: '', rdens: 1, rarea: 'brush'}, JSON.parse(localStorage.getItem('skyforge-ground') || '{}'),
+                          scatter: [], q: '', like: '', rdens: 1, rarea: 'brush'}, {fillEdge: true, fillUnder: true}, JSON.parse(localStorage.getItem('skyforge-ground') || '{}'),
                          {on: false, stroke: null, ring: null, texes: null, ramp: null, regions: null, filling: false, trail: null});
 const GB_STAMP = {data: null, n: 0, r: 0, turn: 0, scale: 100};     // (Copy's ground, for Stamp: this session)
 const GB_TOOLS = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], ['flatten', 'Flatten'], ['ramp', 'Ramp'],
@@ -23,7 +23,7 @@ const gbSizeStep = () => GB.tool === 'scatter' ? 8 : 64;              // (the sl
 const gbKeyStep = () => GB.tool === 'scatter' && GB.size < 128 ? 8 : 64;  // ([ and ]: fine only when small)
 function gbSave(){ localStorage.setItem('skyforge-ground', JSON.stringify({tool: GB.back ? GB.back.tool : GB.tool, size: GB.size, strength: GB.strength, follow: GB.follow,
   tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step, like: GB.back ? GB.back.like : GB.like, rdens: GB.rdens, rarea: GB.rarea,
-  meshes: GB.meshes, apart: GB.apart, steep: GB.steep, group: GB.group, level: GB.level, pattern: GB.pattern, erase: GB.erase, sets: gbSets(), set: GB.set || 0})); }
+  meshes: GB.meshes, apart: GB.apart, steep: GB.steep, group: GB.group, level: GB.level, pattern: GB.pattern, erase: GB.erase, fillEdge: GB.fillEdge, fillUnder: GB.fillUnder, sets: gbSets(), set: GB.set || 0})); }
 // Scatter presets (a tester, 3 Dec 2026: "save a group of 3 records as Preset 1 and another of 5 as Preset 2" to switch
 // between while scattering): GB.sets holds each preset's list, GB.scatter is the one in use (kept in its slot)
 function gbSets(){
@@ -131,7 +131,9 @@ function gbDraw(){
       `<div class="gb-btns">${inside ? `<button data-gb="scgrow" title="The rubble, stones, bones, mushrooms and scrap that lie on the floors of the game's interiors built of the same pieces as this one, as often as they lie there">What lies here</button>`
         : `<button data-gb="scgrow" title="The trees, plants and rocks placed in the cells round you, as often as they grow there">What grows here</button>`}` +
       `<button data-gb="scadd" title="The record picked in the Object Window">${icon('plus')} Picked record</button>` +
-      `<button data-gb="scfill" title="Fill the selected thing (a planter, a ledge, a stone ring) with what's in the list: its whole top, by the Pattern and How thick above, as the brush lays it. One Undo">Fill</button></div>` : '') +
+      `<button data-gb="scfill" title="Fill the selected thing (a planter, a ledge, a stone ring) with what's in the list: its whole top, by the Pattern and How thick above, as the brush lays it. One Undo">Fill</button></div>` +
+      `<label class="gb-row" title="On: Fill keeps each thing's whole footprint on the top, so nothing hangs over an edge or floats there"><span>Fill: keep off edges</span><input type="checkbox" data-gb="filledge" ${GB.fillEdge !== false ? 'checked' : ''}></label>` +
+      (inside ? '' : `<label class="gb-row" title="On: Fill leaves out the parts of the thing that are under the ground"><span>Fill: not under the ground</span><input type="checkbox" data-gb="fillunder" ${GB.fillUnder !== false ? 'checked' : ''}></label>`) : '') +
     ([...GB_SHAPING, 'ramp'].includes(GB.tool) ? `<label class="gb-row"><input type="checkbox" data-gb="follow" ${GB.follow ? 'checked' : ''}> Things on the ground move with it</label>` : '') +
     `<div class="gb-row gb-hide" id="gb-hide"></div>` +
     `<div class="note">${inside ? 'Inside: Scatter on the floor pieces · ' : ''}${esc(notes[GB.tool] || '')}${notes[GB.tool] ? ' · ' : ''}[ ] size · each stroke is one Undo</div>`;
@@ -172,6 +174,8 @@ function gbDraw(){
   on('rdens', e => { GB.rdens = +e.target.value; e.target.nextElementSibling.textContent = GB.rdens; gbSave(); });
   on('meshes', e => { GB.meshes = e.target.checked; gbSave(); });
   on('apart', e => { GB.apart = e.target.checked; gbSave(); });
+  on('filledge', e => { GB.fillEdge = e.target.checked; gbSave(); });
+  on('fillunder', e => { GB.fillUnder = e.target.checked; gbSave(); });
   on('steep', e => { GB.steep = e.target.checked; gbSave(); });
   on('group', e => { GB.group = e.target.checked; GB.groupAt = null; gbSave(); });
   on('level', e => { GB.level = e.target.checked; gbSave(); });
@@ -766,9 +770,34 @@ async function gbFill(){
   GB.size = R; GB.level = false;
   try {
     // (gbTopZ looks down from GB_REACH above 'near': from just over the thing's top)
-    gbScatter({x: c.x, y: c.y, z: box.max.z - (gbInside() ? GB_REACH_IN : GB_REACH) + 4});
+    const near = box.max.z - (gbInside() ? GB_REACH_IN : GB_REACH) + 4;
+    gbScatter({x: c.x, y: c.y, z: near});
+    // (a tester, 11 Dec 2026: "not fill the edges … so the scatter objects [are] not floating", and not where the thing
+    // is "below the landscape ground"): each landed thing's base must rest on the top all round (8 points at half its
+    // footprint's radius, each on a face within half that radius, at least 12, of its own height), and outside
+    // its foot must be above the ground there)
+    const under = !gbInside() && GB.fillUnder !== false, edge = GB.fillEdge !== false;
+    let off = 0, low = 0;
+    GB.stroke.items = GB.stroke.items.filter(it => {
+      const [x, y] = it.p, z = it.p[2] + 4;
+      if (under){ const g = gbHeight(x, y); if (g !== null && z < g + 2){ low++; return false; } }
+      if (edge){
+        // (half the footprint: a plant's base, not its leaves, must rest on the top; the full spread of a flower is
+        // ~100 across and threw out most of a flat walkway)
+        const r = 0.5 * gbFoot(it.base) * (it.s || 1), tol = Math.max(12, r * 0.5);
+        for (let k = 0; k < 8; k++){
+          // (looked for from just over the thing's own height, so an arch or a roof above it isn't taken for its floor)
+          const a = k * Math.PI / 4, zz = gbTopZ(x + Math.cos(a) * r, y + Math.sin(a) * r, z + 40 - (gbInside() ? GB_REACH_IN : GB_REACH));
+          if (zz === null || Math.abs(zz - z) > tol){ off++; return false; }
+        }
+      }
+      return true;
+    });
+    GB.fillLeft = {off, low};
   } finally { GB.size = size; GB.level = level; }
-  if (!GB.stroke.items.length){ GB.stroke = null; GB.surfaces = null; toast('Nothing landed: its top may be too steep (Steep faces too) or too small for what\'s in the list'); return; }
+  const why = [GB.fillLeft.off ? GB.fillLeft.off + ' would hang over an edge' : '', GB.fillLeft.low ? GB.fillLeft.low + ' would be under the ground' : ''].filter(Boolean).join(', ');
+  if (!GB.stroke.items.length){ GB.stroke = null; GB.surfaces = null; toast('Nothing landed: ' + (why ? why + ' (the Fill ticks)' : 'its top may be too steep (Steep faces too) or too small for what\'s in the list')); return; }
+  if (why) toast('Left out: ' + why);
   await gbCommit();
 }
 

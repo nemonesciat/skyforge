@@ -20,7 +20,9 @@ spot at an angle side by side. See *The view and its panels › Terrain view*.
   hide or take out together; switching it off and on starts a new group.
 - **Fill** (Scatter, beside + Picked record; or right-click a thing › Fill it with the scatter list): select a planter,
   a ledge, a table or a stone ring and its whole top gets what's in the list, laid as the brush lays it (Pattern, How
-  thick, Not on each other), only on its own faces. One Undo.
+  thick, Not on each other), only on its own faces. One Undo. **Fill: keep off edges** leaves out anything whose base
+  would hang over an edge or a step; **Fill: not under the ground** leaves out the parts of the thing that are buried
+  (both on; the toast says how many were left out).
 - **Grass records** (GRAS, such as FieldGrass02) aren't placed things in Skyrim: the game grows grass from the
   ground's texture. Skyforge scatters them if you ask, but they may not show in the game: **Paint** a grassy texture,
   or scatter plants (trees, flora, statics) instead.

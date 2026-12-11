@@ -1961,6 +1961,11 @@ def x_plan_picture(agent, place=None, x=None, y=None, radius=None, size=480, bel
     return out
 
 
+WATER_OK = ('reed', 'lily', 'lilies', 'kelp', 'seaweed', 'coral', 'pier', 'dock', 'post', 'pile', 'stilt', 'boat', 'raft',
+            'wreck', 'ship', 'rock', 'boulder', 'cliff', 'mountain', 'water', 'fx', 'mud', 'cattail', 'algae', 'driftwood',
+            'log', 'root', 'stump', 'clam', 'fish', 'shell', 'bridge', 'causeway', 'mangrove')
+
+
 def x_check_placed(agent, place=None, x=None, y=None, radius=None):
     """Things the plugin placed or moved outside that float over the ground or are buried in it, by their bounds:
     the same check FOLab ran dozens of times on Waikiki (a tomb door floated in the owner's screenshot, 4 Dec 2026)."""
@@ -1970,7 +1975,7 @@ def x_check_placed(agent, place=None, x=None, y=None, radius=None):
     place = place or agent.cell
     if not place:
         raise ValueError('Give place: an outdoor cell key (find_places).')
-    out = {'floating': [], 'buried': [], 'checked': 0}
+    out = {'floating': [], 'buried': [], 'sunk': [], 'awash': [], 'checked': 0}
     with srv._lock:
         world = _world_of(agent, None) if place == agent.cell else None
         if world is None:
@@ -1992,6 +1997,7 @@ def x_check_placed(agent, place=None, x=None, y=None, radius=None):
         ys = range(int(math.floor((y - radius) / cs)), int(math.floor((y + radius) / cs)) + 1)
         cells = srv.world_cells(world, [(a, b) for b in ys for a in xs], things=True)
         lands = {(c['x'], c['y']): c['land']['h'] for c in cells if c.get('land')}
+        waters = {(c['x'], c['y']): c.get('water') for c in cells}
         for c in cells:
             for t in c.get('things') or []:
                 p = t.get('p')
@@ -2018,6 +2024,30 @@ def x_check_placed(agent, place=None, x=None, y=None, radius=None):
                 foot, top = p[2] + box[2] * sc, p[2] + box[5] * sc
                 low_ground = min(grounds)
                 row = {'ref': t['key'], 'what': t.get('base') or t.get('name'), 'at': [round(p[0]), round(p[1]), round(p[2])]}
+                # (water (Black Marsh, 11 Dec 2026: a yard's things on a sea bed, houses half in a lake): the cell's
+                # water over the ground here. A thing meant for water (reeds, lilies, piers, posts, boats, wrecks,
+                # rocks) isn't said; a door, a chest, a bed or a house under it or standing in it is)
+                water = waters.get((gx_, gy_))
+                wet = water is not None and water > -1e6 and low_ground < water
+                lab = str(row['what'] or '').lower() + ' ' + str(t.get('model') or '').lower()
+                meant = any(w_ in lab for w_ in WATER_OK)
+                if wet and not meant:
+                    if top < water - 8:
+                        row['under_water_by'] = round(water - top)
+                        out['sunk'].append(row)
+                        continue
+                    if foot < water - 16 and t.get('type') in ('DOOR', 'CONT', 'FURN', 'ACTI', 'LIGH', 'MISC', 'BOOK'):
+                        row['in_water'] = round(water - foot)
+                        out['awash'].append(row)
+                        continue
+                if wet and foot > water - 64 and foot - water <= 24:
+                    continue                                # (resting on the water: a boat, a raft)
+                if wet and foot - water > 24 and foot - low_ground > 24 and abs(p[3]) < 0.3 and abs(p[4]) < 0.3:
+                    row['gap'] = round(foot - water)
+                    row['over_water'] = True
+                    row['fix_z'] = round(p[2] - (foot - water), 1)
+                    out['floating'].append(row)
+                    continue
                 if foot - low_ground > 24 and abs(p[3]) < 0.3 and abs(p[4]) < 0.3:
                     row['gap'] = round(foot - low_ground)
                     row['fix_z'] = round(p[2] - (foot - low_ground), 1)
@@ -2025,8 +2055,10 @@ def x_check_placed(agent, place=None, x=None, y=None, radius=None):
                 elif top < max(grounds) - 8:
                     row['under_by'] = round(max(grounds) - top)
                     out['buried'].append(row)
-    out['note'] = ('By bounds, outside only: floating = its foot over the ground at every corner (fix_z sets it down '
-                   'with move_objects); buried = its top under the ground. Things on other things (a cup on a table, '
+    out['note'] = ('By bounds, outside only: floating = its foot over the ground at every corner, or over the water '
+                   '(over_water; fix_z sets it down with move_objects); buried = its top under the ground; sunk = under '
+                   'the cell\'s water whole; awash = a door, chest, bed or light standing in water. Reeds, lilies, piers, '
+                   'posts, boats, wrecks and rocks are meant for water and not said. Things on other things (a cup on a table, '
                    'a house on a platform) count as floating here: look at plan_picture before moving them.')
     return out
 
@@ -2761,8 +2793,10 @@ TOOLS = [
      'picture is also saved for the user (file).',
      {'place': S, 'x': N, 'y': N, 'radius': N, 'size': I, 'below': N}, []),
     ('check_placed', 'Check what was placed', READ,
-     'Outside: things the plugin placed or moved that float over the ground or are buried in it (by their bounds), with '
-     'the z that sets each down. place: an outdoor cell key; x, y, radius (default 1.5 cells round the cell).',
+     'Outside: things the plugin placed or moved that float over the ground or the water, are buried in the ground, '
+     'are sunk under the cell\'s water, or (doors, chests, beds, lights) stand in water (by their bounds), with the z '
+     'that sets a floating one down. Things meant for water (reeds, lilies, piers, posts, boats, wrecks, rocks) aren\'t '
+     'said. place: an outdoor cell key; x, y, radius (default 1.5 cells round the cell).',
      {'place': S, 'x': N, 'y': N, 'radius': N}, []),
     ('new_world_from_heightmap', 'New world from a height map', WRITE,
      'A whole landmass as a worldspace of the plugin\'s own, from a greyscale height picture on this PC (16-bit PNG '

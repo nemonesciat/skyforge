@@ -318,6 +318,96 @@ def test_town_make_and_populate():
     assert not ED.new and not ED.places and not ED.land
 
 
+def test_populate_races_and_outfits():
+    """Populate with a race of one's own (Black Marsh's towns, 10 Dec 2026): all Argonian, one Undo: copies of the
+    game's villagers given the race with an Argonian's head parts, face and voice when the job has no Argonian; no
+    children (Argonians have no child race, as in the game); each grown-up in the outfit given for its job ('*' for the
+    rest). A mix by weight gives both races, spouses one race. Save writes the race and outfit and reads them back."""
+    import espwrite
+    import gamedata
+    import populate
+    import townserve
+    server, out = _server()
+    g = _game()
+    import survey
+    if 'sv' not in _T:
+        _T['sv'] = survey.run(g, limit=30)
+    server.survey_data = lambda: _T['sv']
+    W = _tamriel()
+    made = townserve.make({'world': W, 'at': AT, 'kit': 'farmhouse', 'size': 'village', 'seed': 3, 'name': 'Thornhold',
+                           'inside': 'furnished'})
+    ED = server.ED
+    populate.S = server
+    st = populate.status({'world': W, 'x': AT[0], 'y': AT[1], 'races': '1'})
+    names = {n: k for k, n, _c in st['races']}
+    assert 'Argonian' in names and 'Dark Elf' in names and 'villager' in st['jobs'], st
+    arg = populate.race_key('ArgonianRace')
+    assert names['Argonian'] == arg and populate.race_key('Argonian') == arg
+    outs = [g.key(f) for f, (_i, r) in g.forms.items() if r.tag == 'OTFT'][:2]
+    got = populate.make({'town': made['town'], 'seed': 5, 'races': {'ArgonianRace': 1.0},
+                         'outfits': {'*': outs[0], 'innkeeper': g.edid(g.from_key(outs[1]))}})
+    assert len(ED.undo) == 2 and ED.undo[-1][0].startswith('Populate Thornhold'), ED.undo[-1][0]
+    p = got['report']
+    assert p['races'] == {'Argonian': p['people']}, p
+    assert 'child' not in p['roles'] and p['outfits'] == p['people'], p
+    F = populate._faces()
+    vo = F['voices'][(arg, False)]
+    assert g.edid(g.from_key(vo)) == 'MaleArgonian', g.edid(g.from_key(vo))
+    given = 0
+    for x in got['people']:
+        e = ED.records['%' + x['key']]
+        src = e['_from']
+        src_race = next(q['race'] for ps in townserve.learnt()['pool'].values() for q in ps if q['npc'] == src)
+        if src_race != arg:
+            given += 1
+            assert e['RNAM'] == arg and e['PNAM'] and e['NAM9'] and e['VTCK'] in (vo, F['voices'][(arg, True)]), e
+        assert e['DOFT'] == (outs[1] if x['role'] == 'innkeeper' else outs[0]), (x, e.get('DOFT'))
+    assert given, 'some villagers given the race'
+    espwrite.Writer(g, ED, 'TownRace.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'TownRace.esp')])
+    import struct
+    import tes4
+    npcs = [f for f, (i, r) in g2.forms.items() if r.tag == 'NPC_' and g2.plugins[i].path.endswith('TownRace.esp')]
+    assert len(npcs) == p['people']
+    for f in npcs:
+        i, r = g2.forms[f]
+        sub = dict(tes4.iter_subrecords(g2.plugins[i].data(r)))
+        assert g2.key(g2.to_global(i, struct.unpack('<I', sub['RNAM'])[0])) == arg
+        assert g2.key(g2.to_global(i, struct.unpack('<I', sub['DOFT'])[0])) in outs
+    ED.do_undo()
+    assert not any(k.startswith('%') for k in ED.records)
+    # a mix: Argonian and Imperial; a spouse is the head's race
+    got = populate.make({'town': made['town'], 'seed': 9, 'races': [['Argonian', 0.5], ['ImperialRace', 0.5]], 'how': 'more'})
+    p = got['report']
+    assert set(p['races']) == {'Argonian', 'Imperial'} and sum(p['races'].values()) == p['people'], p
+    imp = populate.race_key('ImperialRace')
+    for x in got['people']:
+        if x['role'] == 'child':
+            e = ED.records['%' + x['key']]
+            src_race = next(q['race'] for ps in townserve.learnt()['pool'].values() for q in ps if q['npc'] == e['_from'])
+            assert (e.get('RNAM') or src_race) == F['races'][imp]['child'], 'an Imperial child'
+    ED.do_undo()
+    # interiors Skyforge can't tell the kind of (Black Marsh's own): as an inn and a house, a town faction of the name,
+    # no hold's crime faction
+    pl = made['interiors'][:2]
+    got = populate.make({'cells': [{'cell': pl[0], 'kind': 'inn'}, {'cell': pl[1], 'kind': 'house'}], 'name': 'Reed Hold',
+                         'crime': '', 'races': 'Argonian', 'seed': 2})
+    p = got['report']
+    assert p['inns'] == 1 and p['houses'] == 1 and p['roles'].get('innkeeper') == 1, p
+    for x in got['people']:
+        facs = [f['faction'] for f in ED.records['%' + x['key']]['SNAM']]
+        assert any(f.startswith('+R') and ED.records['%' + f]['EDID'] == 'TownReedHoldFaction' for f in facs), facs
+        assert not any(g.edid(g.from_key(f)).startswith('CrimeFaction') for f in facs if not f.startswith('+R')), facs
+    ED.do_undo()
+    for bad in ({'races': {'NoSuchRace': 1}}, {'races': {'Argonian': 0}}, {'outfits': {'*': 'NoSuchOutfit'}}):
+        try:
+            populate.make(dict(bad, town=made['town']))
+            raise AssertionError(bad)
+        except ValueError:
+            pass
+    assert len(ED.undo) == 1
+
+
 def test_populate_dungeon():
     """A New dungeon (Nordic tomb) populated: as many of the style's leveled enemies as the game's tombs hold for
     their pieces, only the game's generic leveled actors (Lvl…, Enc…), the boss in the boss chamber, everyone standing

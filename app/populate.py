@@ -17,7 +17,17 @@ not essential), with a name and an editor ID of their own and that villager's vo
 Save). Their day is the game's own shared packages, as the game's town folk run them: sleep at home 0-8
 (DefaultSleepEditorLoc24x8, the commonest), eat 8-9 and 18-19, out in the town 9-18 (the town's work package: a copy of
 DefaultSandboxLinkCustom02512 kept to those hours, near a marker by their door through a linked reference), the rest
-of the time about the house (DefaultSandboxEditorLocation512)."""
+of the time about the house (DefaultSandboxEditorLocation512).
+
+A race of one's own (races: {race: weight}, one race or a mix): each household's head is drawn by weight, the spouse
+and children are the head's race, an inn's people each drawn. A job's villager of that race is copied when the game
+has one; else the job's villager is copied and given the race with the head, face, hair, complexion, skin and voice of
+one of the load order's characters of that race and sex (FaceGen is made at Save from them). A child is a child of the
+race's own child race (NordRaceChild...); races without one (Argonian, Khajiit) have no children, as in the game.
+Interiors of one's own that Skyforge can't tell the kind of (cells, kind: house, inn, store or smith; name: the town's)
+are populated as that kind, a town faction of the name shared.
+Outfits (outfits: {job: outfit, or [[outfit or null, weight]...]}, '*' for every grown-up without one of its own): the
+character's default outfit, so a town's guards, warriors and hunters wear what's given."""
 import math
 import random
 import re
@@ -25,6 +35,7 @@ import re
 S = None
 HOW = {'fewer': 0.6, 'game': 1.0, 'more': 1.5}
 MAX_HOUSE = 4
+KINDS = ('house', 'inn', 'store', 'smith')      # (what an interior of one's own may be populated as)
 SPREAD = 110.0             # (people stand at least this far apart)
 JOB_FACTION = re.compile(r'^Job(?!RentRoom)', re.I)
 GENERIC = re.compile(r'^(Lvl|Enc)', re.I)
@@ -35,6 +46,8 @@ PK = {'sleep': 'DefaultSleepEditorLoc24x8', 'sleep_late': 'DefaultSleepEditorLoc
 
 
 _CACHE = {'gd': None}
+_FACES = {'gd': None}
+FEMALE = 0x1
 
 
 def _forms():
@@ -104,6 +117,139 @@ def _cut(n):
     return k
 
 
+# ---------- races and faces ----------
+
+def _faces():
+    """The load order's characters who could lend a race's face, read once a load: {races: {race key: {edid, name,
+    playable, is_child, child}}, by: {(race key, female): [npc fid]}, voices: {(race key, female): commonest voice
+    key}, names: {(race key, female): [first names]}}. Not templated for their looks, with head parts of their own."""
+    import struct
+    import tes4
+    GD = S.GD
+    if _FACES['gd'] is GD:
+        return _FACES
+    races, by, voices, names = {}, {}, {}, {}
+    for f, (i, r) in GD.forms.items():
+        if r.tag == 'RACE':
+            fl = 0
+            for t, d in tes4.iter_subrecords(GD.plugins[i].data(r)):
+                if t == 'DATA' and len(d) >= 36:
+                    fl = struct.unpack_from('<I', d, 32)[0]
+                    break
+            races[GD.key(f)] = {'edid': GD.edid(f) or '', 'name': GD.name(f) or GD.edid(f) or '', 'playable': bool(fl & 1),
+                                'is_child': bool(fl & 4)}
+    for f, (i, r) in GD.forms.items():
+        if r.tag != 'NPC_':
+            continue
+        race = tpl = flags = uses = voice = None
+        parts = 0
+        try:
+            for t, d in tes4.iter_subrecords(GD.plugins[i].data(r)):
+                if t == 'RNAM' and len(d) >= 4:
+                    race = GD.to_global(i, struct.unpack_from('<I', d)[0])
+                elif t == 'TPLT' and len(d) >= 4:
+                    tpl = struct.unpack_from('<I', d)[0]
+                elif t == 'ACBS' and len(d) >= 20:
+                    flags, uses = struct.unpack_from('<I', d)[0], struct.unpack_from('<H', d, 18)[0]
+                elif t == 'PNAM':
+                    parts += 1
+                elif t == 'VTCK' and len(d) >= 4:
+                    voice = GD.to_global(i, struct.unpack_from('<I', d)[0])
+        except (ValueError, struct.error):
+            continue
+        if race is None or flags is None or race not in GD.forms or (tpl and uses & 1) or not parts:
+            continue
+        rk, fem = GD.key(race), bool(flags & FEMALE)
+        by.setdefault((rk, fem), []).append(f)
+        if voice and voice in GD.forms:
+            v = voices.setdefault((rk, fem), {})
+            v[GD.key(voice)] = v.get(GD.key(voice), 0) + 1
+        n = (GD.name(f) or '').split(' ')[0]
+        if len(n) >= 3 and n.isalpha():
+            names.setdefault((rk, fem), set()).add(n)
+    for rk, e in races.items():
+        e['child'] = next((k for k, x in races.items() if x['edid'].lower() == (e['edid'] + 'Child').lower()), None)
+    _FACES.clear()
+    _FACES.update(gd=GD, races=races, by={k: sorted(v) for k, v in by.items()},
+                  voices={k: max(v, key=v.get) for k, v in voices.items()}, names={k: sorted(v) for k, v in names.items()})
+    return _FACES
+
+
+def race_key(v):
+    """A race named by its key ('Skyrim.esm:013740'), its editor ID (ArgonianRace) or its name (Argonian)."""
+    R = _faces()['races']
+    if v in R:
+        return v
+    low = str(v or '').strip().lower()
+    for k, e in R.items():
+        if e['edid'].lower() == low:
+            return k
+    got = [k for k, e in R.items() if e['name'].lower() == low and not e['is_child']]
+    got.sort(key=lambda k: (not R[k]['playable'], 'vampire' in R[k]['edid'].lower(), k))
+    if got:
+        return got[0]
+    raise ValueError('No race %s in the loaded plugins.' % v)
+
+
+def _mix(races):
+    """[(race key, weight)] from {race: weight} or [[race, weight]] or one race."""
+    if not races:
+        return []
+    if isinstance(races, str):
+        races = {races: 1.0}
+    rows = list(races.items()) if isinstance(races, dict) else \
+        [tuple(x) if isinstance(x, (list, tuple)) else (x, 1.0) for x in races]
+    out = {}
+    for r, w in rows:
+        w = float(w)
+        if w < 0:
+            raise ValueError("A race's share can't be below 0.")
+        if w > 0:
+            k = race_key(r)
+            out[k] = out.get(k, 0.0) + w
+    if not out:
+        raise ValueError('Give at least one race a share above 0.')
+    return list(out.items())
+
+
+def _outfit_key(v):
+    """An outfit (OTFT) by key or editor ID (the plugin's new ones too); None keeps the character's own."""
+    if v in (None, '', 'own'):
+        return None
+    v = str(v)
+    if v.startswith('+R'):
+        e = S.ED.records.get('%' + v)
+        if e and e.get('_type') == 'OTFT':
+            return v
+        raise ValueError("%s isn't an outfit." % v)
+    GD = S.GD
+    if ':' in v:
+        try:
+            f = GD.from_key(v)
+        except (KeyError, ValueError):
+            f = None
+        if f in GD.forms and GD.forms[f][1].tag == 'OTFT':
+            return v
+        raise ValueError("%s isn't an outfit in the loaded plugins." % v)
+    low = v.lower()
+    for k, e in S.ED.records.items():
+        if e.get('_type') == 'OTFT' and (e.get('EDID') or '').lower() == low:
+            return k[1:]
+    for f, (_i, r) in GD.forms.items():
+        if r.tag == 'OTFT' and (GD.edid(f) or '').lower() == low:
+            return GD.key(f)
+    raise ValueError('No outfit %s in the loaded plugins.' % v)
+
+
+def _outfits(m):
+    """{job: [(outfit key or None, weight)]}."""
+    out = {}
+    for role, v in (m or {}).items():
+        rows = v if isinstance(v, list) else [[v, 1.0]]
+        out[role] = [(_outfit_key(o), float(w)) for o, w in rows if float(w) > 0]
+    return out
+
+
 # ---------- what's here ----------
 
 def _place_kind(key):
@@ -132,7 +278,11 @@ def status(q):
     if L is None:
         return {'ready': False, 'learn': townserve.learn_status()}
     cell = q.get('cell') or ''
-    out = {'ready': True}
+    out = {'ready': True, 'jobs': sorted(set(L['pool']) | {'villager'})}
+    if q.get('races'):
+        F = _faces()
+        out['races'] = sorted([[k, e['name'], sum(len(F['by'].get((k, x), [])) for x in (False, True))]
+                               for k, e in F['races'].items() if e['playable'] and not e['is_child']], key=lambda x: x[1])
     if cell and not cell.startswith('+C|') and _is_interior(cell):
         kind, info = _place_kind(cell)
         out.update(kind=kind, cell=cell)
@@ -170,6 +320,42 @@ class Cast:
         self.changes = {}
         self.made = []          # (npc key, role, place)
         self.recs = {}
+        self.races = []         # [(race key, weight)]: a race of one's own (none: the villagers' own)
+        self.outfits = {}
+        self.left = {}          # what couldn't be made as asked: {what: n}
+        self.race_of = {}       # npc key -> its race
+
+    def draw_race(self):
+        return self.rng.choices([r for r, _w in self.races], [w for _r, w in self.races])[0] if self.races else None
+
+    def draw_outfit(self, role):
+        rows = self.outfits.get(role) or (self.outfits.get('*') if role != 'child' else None)
+        if not rows:
+            return None
+        return self.rng.choices([o for o, _w in rows], [w for _o, w in rows])[0]
+
+    def note(self, what):
+        self.left[what] = self.left.get(what, 0) + 1
+
+    def face(self, race, female):
+        """The fields that make a copy of a villager one of the race: the head of one of the load order's characters
+        of that race and sex (faceserve's Copy face, its race too) and the race's commonest voice for the sex."""
+        import faceserve
+        if faceserve.S is None:
+            faceserve.S = S
+        F = _faces()
+        donor = self.rng.choice(F['by'][(race, female)])
+        got = faceserve._face_of(S.GD.key(donor))
+        v = dict(got['value'] or {})
+        if v.get('presets') is None:
+            v['presets'] = {'nose': 0, 'eyes': 0, 'lips': 0}
+        sets = {'RNAM': race, 'PNAM': got['parts'], 'HCLF': got['hair'] or '', 'FTST': got['complexion'] or '', 'NAM9': v}
+        if got.get('weight') is not None:
+            sets['NAM7.weight'] = got['weight']
+        voice = F['voices'].get((race, female))
+        if voice:
+            sets['VTCK'] = voice
+        return sets
 
     def record(self, frm, rtype, edid, sets):
         key = S.ED.new_record_key()
@@ -201,10 +387,37 @@ class Cast:
                 return self.rng.choice(got)
         return None
 
-    def person(self, role, src, factions, packages, prefix):
+    def cast_for(self, role, female, race):
+        """(villager to copy, the race to give it or None): one of the race when the game has one for the job."""
+        src = self.pick(role, female, race)
+        if src is None or not race or src['race'] == race:
+            return src, None
+        by = _faces()['by']
+        if not by.get((race, src['female'])):
+            if female is not None or not by.get((race, not src['female'])):
+                self.note('no face of the race to give')
+                return None, None
+            src = self.pick(role, not src['female'], None) or src
+            if not by.get((race, src['female'])):
+                return None, None
+        return src, race
+
+    def person(self, role, src, factions, packages, prefix, race=None):
         GD = S.GD
         f = GD.from_key(src['npc'])
-        name = _make_name(self.rng, self.names, src['race'], src['female'], self.taken)
+        female = src['female']
+        extra = {}
+        if race and race != src['race']:
+            extra = self.face(race, female)
+        else:
+            race = src['race']
+        names = self.names
+        if len(names.get((race, female)) or []) < 6:
+            more = _faces()['names'].get((race, female)) or []
+            if more:
+                names = dict(names)
+                names[(race, female)] = sorted(set(names.get((race, female)) or []) | set(more))
+        name = _make_name(self.rng, names, race, female, self.taken)
         keep = []
         for fk in _factions_of(f):
             e = GD.edid(GD.from_key(fk))
@@ -212,9 +425,14 @@ class Cast:
                 keep.append({'faction': fk, 'rank': 0})
         fac = keep + [{'faction': k, 'rank': 0} for k in factions if k]
         sets = {'FULL': name, 'SNAM': fac, 'PKID': [p for p in packages if p], 'VMAD': None}
+        sets.update(extra)
+        outfit = self.draw_outfit(role)
+        if outfit:
+            sets['DOFT'] = outfit
         key = self.record(src['npc'], 'NPC_', prefix + name, sets)
         self.made.append((key, role, name))
-        return key, name
+        self.race_of[key] = race
+        return key, name, race, female
 
 
 def _factions_of(f):
@@ -349,20 +567,32 @@ def _household(cast, cell, role, town, F, work_pk, town_fac, crime, prefix):
     if own_src:
         own = cast.record(own_src, 'FACT', prefix + ('InnFaction' if role == 'inn' else 'HouseFaction'), {'FULL': ''})
     people = []
-    head_src = None
+    head = None             # (the head's race and sex, as made)
     for k, r in enumerate(roles):
         female, race = None, None
-        if k == 1 and head_src and r != 'child':
-            female, race = not head_src['female'], head_src['race']     # (the head's spouse: the other sex, one race)
-        elif r == 'child' and head_src:
-            race = head_src['race']
-        src = cast.pick(r, female, race)
+        if k == 1 and head and r != 'child':
+            female, race = not head[1], head[0]     # (the head's spouse: the other sex, one race)
+        elif r == 'child' and head:
+            race = head[0]
+        elif cast.races:
+            race = cast.draw_race() if (role == 'inn' or not head) else head[0]     # (an inn's patrons each their own)
+        give = None
+        if cast.races:
+            if r == 'child':
+                R = _faces()['races']
+                race = race if (R.get(race) or {}).get('is_child') else (R.get(race) or {}).get('child')
+                if not race:
+                    cast.note('children left out (the race has none)')
+                    continue
+            src, give = cast.cast_for(r, female, race)
+        else:
+            src = cast.pick(r, female, race)
         if not src:
             continue
-        if k == 0:
-            head_src = src
         pk = _packages(r, F, work_pk, role)
-        key, name = cast.person(r, src, [own, town_fac, crime], pk, prefix)
+        key, name, made_race, made_female = cast.person(r, src, [own, town_fac, crime], pk, prefix, give)
+        if head is None:
+            head = (made_race, made_female)
         people.append((key, r))
     return people, own
 
@@ -378,7 +608,9 @@ def _packages(r, F, work_pk, place_role):
 
 
 def make(body):
-    """POST /api/populate {cell | town, how: fewer | game | more, seed}: one Undo."""
+    """POST /api/populate {cell | town | cells: [cell or {cell, kind}], kind (house | inn | store | smith, for a place
+    Skyforge can't tell), name (of a town of cells), crime (faction key, '' for none), how: fewer | game | more, seed, races: {race: weight}, outfits: {job: outfit
+    or [[outfit or null, weight]]}}: one Undo."""
     import townserve
     L = townserve.learnt()
     if L is None:
@@ -392,27 +624,49 @@ def make(body):
 def _make(L, body):
     seed = int(body.get('seed', 0))
     cast = Cast(L, seed, body.get('how', 'game'))
+    cast.races = _mix(body.get('races'))
+    cast.outfits = _outfits(body.get('outfits'))
     ED = S.ED
     if True:
         if body.get('cell') and _is_interior(body['cell']) and _place_kind(body['cell'])[0] == 'dungeon':
             return _dungeon(cast, body['cell'], L)
+        kinds = {}
         if body.get('town'):
             places = [k for k, pl in ED.places.items() if (pl.get('town') or {}).get('id') == body['town']]
             if not places:
                 raise ValueError('That town is gone (undone or deleted).')
             info = ED.places[places[0]]['town']
+        elif body.get('cells'):
+            # (interiors of one's own Skyforge can't tell the kind of, as a town: {cell, kind} or a key with body.kind)
+            places, info = [], None
+            for c in body['cells']:
+                c = {'cell': c} if isinstance(c, str) else c
+                if not _is_interior(c.get('cell') or ''):
+                    raise ValueError('%s isn\'t an interior.' % c.get('cell'))
+                places.append(c['cell'])
+                if c.get('kind'):
+                    kinds[c['cell']] = (c['kind'], True)
+                elif body.get('kind'):
+                    kinds[c['cell']] = (body['kind'], False)
         elif body.get('cell') and _is_interior(body['cell']):
             places = [body['cell']]
             info = (ED.places.get(body['cell']) or {}).get('town')
+            if body.get('kind'):
+                kinds[body['cell']] = (body['kind'], False)
         else:
             raise ValueError('Open a town of your own (New town), a house, an inn or a New dungeon to populate.')
         F = cast.F
-        name = (info or {}).get('name') or 'Home'
+        for k, _own in kinds.values():
+            if k not in KINDS:
+                raise ValueError('A place is a %s.' % ', '.join(KINDS))
+        name = (info or {}).get('name') or body.get('name') or 'Home'
         prefix = re.sub(r'[^A-Za-z0-9]', '', name) or 'Home'
         like = _like_town(L, info)
         facs = (L.get('factions') or {}).get(like) or {}
         town_fac = cast.record(facs['town'], 'FACT', 'Town%sFaction' % prefix, {'FULL': name}) if facs.get('town') else None
         crime = facs.get('crime')
+        if 'crime' in body:                     # (a crime faction of one's own, or none: '' (a land with no hold))
+            crime = body['crime'] or None
         work = None
         if info and F['keys'].get('work'):
             work = cast.record(F['keys']['work'], 'PACK', '%sWork9x9' % prefix, {'PSDT.hour': 9, 'PSDT.duration': 540})
@@ -420,6 +674,8 @@ def _make(L, body):
         report = {'people': 0, 'houses': 0, 'inns': 0, 'beds_owned': 0, 'owned': 0, 'roles': {}}
         for pk in places:
             role, tinfo = _place_kind(pk)
+            if pk in kinds and (kinds[pk][1] or role not in ('house', 'inn', 'store', 'smith', 'hall')):
+                role, tinfo = kinds[pk][0], None        # (a cell's own kind wins; the call's only where Skyforge can't tell)
             if role is None:
                 continue
             people, own = _household(cast, pk, role, tinfo or info, F, work, town_fac, crime, prefix)
@@ -457,6 +713,17 @@ def _make(L, body):
                 report['beds_owned'] += len(beds)
             report['inns' if role == 'inn' else 'houses'] += 1
         report['people'] = total
+        if cast.races:
+            R = _faces()['races']
+            made = {}
+            for k, _r, _n in cast.made:
+                nm = (R.get(cast.race_of.get(k)) or {}).get('name') or str(cast.race_of.get(k))
+                made[nm] = made.get(nm, 0) + 1
+            report['races'] = made
+        if cast.outfits:
+            report['outfits'] = sum(1 for k, _r, _n in cast.made if cast.changes['%' + k].get('DOFT'))
+        if cast.left:
+            report['left'] = cast.left
         if not total:
             raise ValueError('No one to place: no house or inn here that Populate knows.')
         label = 'Populate %s (%d people)' % (name, total)

@@ -402,7 +402,7 @@ const POP_HOW = [['fewer', 'Fewer'], ['game', 'As the game'], ['more', 'More']];
 
 async function populateNew(){
   if (!S.state || S.state.loading || !S.state.forms){ toast('Still reading the game'); return; }
-  const q = OUT.world ? townWhere() + '&cell=' : '?cell=' + encodeURIComponent(S.openCell || '');
+  const q = (OUT.world ? townWhere() + '&cell=' : '?cell=' + encodeURIComponent(S.openCell || '')) + '&races=1';
   let st = await get('/api/populate' + q);
   if (st.error){ fail(st.error); return; }
   if (!st.ready){
@@ -420,6 +420,9 @@ async function populateNew(){
   if (!what){ toast('Populate works on a town made with New town (outside, near it), a house, an inn or a New dungeon'); return; }
   const set = JSON.parse(localStorage.getItem('skyforge-populate') || '{}');
   let how = set.how || 'game';
+  const people = st.kind && st.kind !== 'dungeon';
+  const races = st.races || [];
+  const outfits = people ? ((await get('/api/records?type=OTFT&limit=5000').catch(() => null)) || {}).records || [] : [];
   const body = document.createElement('div');
   body.className = 'pop-dlg';
   body.innerHTML =
@@ -428,15 +431,53 @@ async function populateNew(){
       `<div class="dun-row"><span>${what.label}</span><b class="pop-what">${esc(what.text)}</b></div>`) +
     `<div class="dun-row"><span>People</span><div class="furn-seg">${POP_HOW.map(([v, l]) =>
       `<button data-how="${v}" class="${v === how ? 'on' : ''}">${l}</button>`).join('')}</div></div>` +
-    `<div class="furn-note">New people are copies of the game’s villagers with names of their own; their faces are made at Save.</div>`;
+    (people ? `<label class="dun-row"><span>Race</span><select class="dlg-in" data-f="race"><option value="">As the game’s villagers</option>` +
+      races.map(([k, n]) => `<option value="${esc(n)}">${esc(n)}</option>`).join('') + `<option value="mix">A mix…</option></select></label>` +
+      `<label class="dun-row pop-mix" hidden><span>Mix</span><input class="dlg-in" data-f="mix" placeholder="Argonian 85, Dark Elf 10, Imperial 5"></label>` +
+      `<label class="dun-row"><span>Outfits</span><input class="dlg-in" data-f="outfits" list="pop-otft" placeholder="guard: ArmorGuardOutfit, *: FarmClothesOutfit01"></label>` +
+      `<datalist id="pop-otft">${outfits.map(x => `<option value="${esc(x.edid || '')}">`).join('')}</datalist>` : '') +
+    `<div class="furn-note">New people are copies of the game’s villagers with names of their own; their faces are made at Save.` +
+    (people ? ` Jobs: ${esc((st.jobs || []).join(', '))}; * is everyone grown.` : '') + `</div>`;
+  const raceSel = body.querySelector('[data-f="race"]');
+  if (raceSel){
+    raceSel.value = set.race || '';
+    body.querySelector('[data-f="mix"]').value = set.mix || '';
+    body.querySelector('[data-f="outfits"]').value = set.outfits || '';
+    const showMix = () => { body.querySelector('.pop-mix').hidden = raceSel.value !== 'mix'; };
+    raceSel.onchange = showMix;
+    showMix();
+  }
   for (const b of body.querySelectorAll('[data-how]')) b.onclick = () => {
     how = b.dataset.how;
     for (const x of body.querySelectorAll('[data-how]')) x.classList.toggle('on', x === b);
   };
   const ok = await dialog({title: 'Populate', body, width: 460, buttons: [['Cancel', false], ['Populate', true, true]]});
   if (!ok) return;
-  localStorage.setItem('skyforge-populate', JSON.stringify({how}));
   const req = {how, seed: Math.floor(Math.random() * 1e6)};
+  const keep = {how};
+  if (raceSel){
+    keep.race = raceSel.value;
+    keep.mix = body.querySelector('[data-f="mix"]').value.trim();
+    keep.outfits = body.querySelector('[data-f="outfits"]').value.trim();
+    if (keep.race === 'mix'){
+      // ("Argonian 85, Dark Elf 10": a name and its share, by commas)
+      req.races = keep.mix.split(',').map(x => x.trim()).filter(Boolean).map(x => {
+        const m = x.match(/^(.*?)\s+([\d.]+)%?$/);
+        return m ? [m[1], parseFloat(m[2])] : [x, 1];
+      });
+      if (!req.races.length){ fail('Give the mix as races and shares: Argonian 85, Dark Elf 10'); return; }
+    } else if (keep.race) req.races = {[keep.race]: 1};
+    if (keep.outfits){
+      // ("guard: ArmorGuardOutfit, *: FarmClothesOutfit01"; one outfit alone is everyone's)
+      req.outfits = {};
+      for (const part of keep.outfits.split(',').map(x => x.trim()).filter(Boolean)){
+        const at = part.indexOf(':');
+        if (at > 0 && !part.slice(0, at).includes('.')) req.outfits[part.slice(0, at).trim()] = part.slice(at + 1).trim();
+        else req.outfits['*'] = part;
+      }
+    }
+  }
+  localStorage.setItem('skyforge-populate', JSON.stringify(keep));
   if (st.kind === 'town') req.town = body.querySelector('[data-f="town"]').value;
   else req.cell = st.cell;
   let r;
@@ -444,7 +485,8 @@ async function populateNew(){
   if (S.openCell && !OUT.world) await refresh(); else if (OUT.world) await outsideResync();
   const p = r.report;
   toast(st.kind === 'dungeon' ? `${r.label}: ${p.placed} enemies${p.boss ? ', a boss' : ''} (one Undo)` :
-    `${r.label}: ${Object.entries(p.roles).map(([a, n]) => n + ' ' + a).join(', ')}; ` + (p.beds_owned ? `${p.beds_owned} bed${p.beds_owned === 1 ? "" : "s"} owned` : 'no beds there to own yet (Furnish this room)') + ' (one Undo)', 'ok', 8000);
+    `${r.label}: ${Object.entries(p.roles).map(([a, n]) => n + ' ' + a).join(', ')}; ` +
+    (p.races ? Object.entries(p.races).map(([a, n]) => n + ' ' + a).join(', ') + '; ' : '') + (p.beds_owned ? `${p.beds_owned} bed${p.beds_owned === 1 ? "" : "s"} owned` : 'no beds there to own yet (Furnish this room)') + ' (one Undo)', 'ok', 8000);
 }
 
 {

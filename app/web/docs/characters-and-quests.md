@@ -17,7 +17,13 @@ Face, Dialogue, Companion, Merchant).
 - **Update NPC body tint colours**: gives every character in your plugin the body colour its face's skin tone makes, so
   body and face match (one Undo).
 - **Populate…** (Ctrl+Shift+X): people for a town of your own, a house, an inn or a dungeon, as the game has them
-  (households with jobs, homes and beds; a dungeon's enemies and boss).
+  (households with jobs, homes and beds; a dungeon's enemies and boss). **Race**: as the game's villagers, one race,
+  or a mix (`Argonian 85, Dark Elf 10, Imperial 5`): each household is one race; a job with no villager of that race
+  is a copy of its villager given the race, with the head, face and voice of one of the game's characters of that race
+  (FaceGen made at Save). Races without children (Argonian, Khajiit) get no children. **Outfits**: an outfit for a job
+  (`*` for every grown-up), so guards, warriors and hunters wear what you give them. Agents can populate interiors
+  Skyforge can't tell the kind of (your own houses) through `POST /api/populate` with `cells`, each `kind` (house,
+  inn, store, smith) and the town's `name`.
 
 ## Quests and dialogue
 

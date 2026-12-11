@@ -50,6 +50,40 @@ def cell_props_set(body):
     return {'edits': S.ED.summary(), 'cell': S.cell_props(body['id'])}
 
 
+def cells_region(body):
+    """A region listed on many cells at once ({region, cells: [cell keys], remove?}): each cell's XCLR gets it (or
+    loses it), one Undo. Regions reach the game through each cell's XCLR (6,999 of Tamriel's 11,187 cells carry one);
+    the CK writes them from region areas. Cells of a world of one's own aren't listed this way yet. 11 Dec 2026:
+    Black Marsh's swamp sounds needed 9,400 cells, one request each would have taken hours."""
+    rkey = body['region']
+    if rkey.startswith('+R'):
+        if '%' + rkey not in S.ED.records or S.ED.records['%' + rkey].get('_type') != 'REGN':
+            raise ValueError('%s isn\'t a region here.' % rkey)
+    elif S.GD.forms[S.GD.from_key(rkey)][1].tag != 'REGN':
+        raise ValueError('%s isn\'t a region.' % rkey)
+    remove = bool(body.get('remove'))
+    changes, n = {}, 0
+    for ck in body.get('cells') or []:
+        if '|' in ck or ck.startswith('+C'):
+            raise ValueError('%s is a cell of a world of your own: list regions there in World properties.' % ck)
+        now = cellprops.current(S.GD, S.ED, ck)
+        have = list(now['regions'])
+        if remove == (rkey not in have):
+            continue
+        ci = dict(S.ED.cellinfo.get('@' + ck) or {})
+        props = dict(ci.get('props') or {})
+        props['regions'] = [k for k in have if k != rkey] if remove else have + [rkey]
+        ci['props'] = props
+        changes['@' + ck] = ci
+        n += 1
+    if changes:
+        S.ED.apply('%s %s on %d cells' % ('Region off' if remove else 'Region', S.GD.edid(S.GD.from_key(rkey))
+                                          if not rkey.startswith('+R') else S.ED.records['%' + rkey].get('EDID', rkey), n),
+                   changes)
+        S.keep_recovery()
+    return {'changed': n, 'edits': S.ED.summary()}
+
+
 def _edid_ok(edid, key):
     """Whether a cell or world may take this editor ID (raises ValueError)."""
     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', edid):

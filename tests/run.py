@@ -54,6 +54,7 @@ from groundswap_tests import *  # noqa: E402,F401,F403  (World > Swap ground tex
 from leveled_actor_tests import *  # noqa: E402,F401,F403  (a leveled character list placed as a character)
 from doorgone_tests import *  # noqa: E402,F401,F403  (a door taken away unlinks its partner)
 from navwater_tests import *  # noqa: F401,F403
+from cellsregion_tests import *  # noqa: F401,F403
 from weather_tests import *  # noqa: E402,F401,F403  (weathers of one's own)
 from viewbasics_tests import *     # noqa: E402,F401,F403  (grid and view settings where people look)
 from stretch_tests import *        # noqa: E402,F401,F403  (Vary: stretch a piece, its collision made again)

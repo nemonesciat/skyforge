@@ -108,6 +108,10 @@ def import_model(plugin, name, data, textures, exists):
         bounds(data)                        # (it must read, or it can't be drawn or bounded either)
     except (nif.NifError, ValueError, IndexError, KeyError) as e:
         raise ValueError('%s can\'t be read as a Skyrim mesh: %s' % (name, e))
+    import meshrules
+    bad = meshrules.faults(data)
+    if bad:
+        raise ValueError('%s wasn\'t taken: %s.' % (name, bad[0]))
     folder = safe_stem(os.path.splitext(plugin)[0])
     stem = safe_stem(name)
     rel = 'meshes\\%s\\%s.nif' % (folder, stem)
@@ -158,6 +162,25 @@ def write_files(assets, folder, warnings):
         os.makedirs(os.path.dirname(MADE), exist_ok=True)
         home.write_json(MADE, sorted(made))
     return done
+
+
+def faults(assets):
+    """[(path, sentence)] for each imported mesh kept in the edits that the game would choke on (meshrules), so Save
+    refuses before anything is written."""
+    import meshrules
+    out = []
+    for rel in sorted(assets or {}):
+        if not norm(rel).endswith('.nif'):
+            continue
+        src = os.path.join(STAGE, *norm(rel).split('\\'))
+        try:
+            with open(src, 'rb') as f:
+                bad = meshrules.faults(f.read())
+        except OSError:
+            continue
+        if bad:
+            out.append((rel, bad[0]))
+    return out
 
 
 def _made():

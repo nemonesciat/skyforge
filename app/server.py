@@ -1629,6 +1629,9 @@ def save(body):
     if body.get('as'):
         return save_as(body)
     global NEW_NAME
+    bad = assets.faults(ED.meta.get('$assets'))         # (a mesh the game would choke on: nothing is written)
+    if bad:
+        raise espwrite.CantSave('%s: %s. Nothing was saved.' % bad[0])
     try:
         over_list = ground_overridden(unsaved=True)     # (before: the edits are gone after Save)
         over = overridden_said(over_list)

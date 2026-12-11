@@ -23,6 +23,7 @@ import nifmake
 
 BUDGETS = (900, 300, 90)            # triangles at levels 4, 8, 16 for a big model (scaled down for small ones)
 CLUMPS = (10, 4, 1)
+UV_TOL = 0.06                        # (picture units: a hair's difference between two faces' mapping at one corner)
 
 
 def _solid_mesh(np, shapes):
@@ -387,9 +388,36 @@ def make(data, budgets=None, clumps=None, moss=None, name='far'):
                 col[:, 0] *= 1 - up + up * mr
                 col[:, 1] *= 1 - up + up * mg
                 col[:, 2] *= 1 - up + up * mb
-            sh = {'p': p.reshape(-1).tolist(), 'uv': np.asarray(us, float).reshape(-1).tolist(),
+            uv = np.asarray(us, float).reshape(-1, 2)
+            col = np.clip(col, 0, 1)
+            # corners shared where the point, its place on the picture and its colour agree (10 Dec 2026: three corners
+            # a triangle made Black Marsh's distant rock tiles 28 GB, against ~4 GB before)
+            # (each far face maps the picture through its own near face, so where faces meet their corners' places on
+            # it differ by a hair: within UV_TOL they're one place, the mean; a real seam, where it jumps, stays two)
+            pk = np.unique(np.round(p, 1), axis=0, return_inverse=True)[1].reshape(-1)
+            order = np.argsort(pk, kind='stable')
+            start = 0
+            while start < len(order):
+                end = start
+                while end < len(order) and pk[order[end]] == pk[order[start]]:
+                    end += 1
+                idx = order[start:end]
+                left = list(idx)
+                while left:
+                    a0 = left[0]
+                    near = [i for i in left if abs(uv[i, 0] - uv[a0, 0]) < UV_TOL and abs(uv[i, 1] - uv[a0, 1]) < UV_TOL]
+                    uv[near] = uv[near].mean(0)
+                    col[near] = col[near].mean(0)
+                    left = [i for i in left if i not in near]
+                start = end
+            ck = np.c_[np.round(p, 1), np.round(uv, 4), np.round(col[:, :3], 3)]
+            _k, first, inv = np.unique(ck, axis=0, return_index=True, return_inverse=True)
+            inv = inv.reshape(-1)
+            p, uv, nm, col = p[first], uv[first], nm[first], col[first]
+            tri = inv[tri]
+            sh = {'p': p.reshape(-1).tolist(), 'uv': uv.reshape(-1).tolist(),
                   'i': tri.reshape(-1).tolist(), 'n': nm.reshape(-1).tolist(),
-                  'c': np.clip(col, 0, 1).reshape(-1).tolist(), 'tex': s['tex'], 'specular': False}
+                  'c': col.reshape(-1).tolist(), 'tex': s['tex'], 'specular': False}
             if s.get('nm'):
                 sh['normal'] = s['nm']
             far.append(sh)

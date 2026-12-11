@@ -108,6 +108,12 @@ def test_navmesh_import_options():
     box = thing('NorExtRubblePiece03_HeavySN')
     assert server._nav_import(box) == 'box'
     assert len(server._mesh_tris([box])) == 12
+    # (inside, the same thing by its own mesh: a cave rock's box stood far into the tunnel, 12 Dec 2026)
+    inside = server._mesh_tris([box], boxes=False)
+    assert len(inside) > 12
+    lo = [min(p[k] for t in server._mesh_tris([box]) for p in t) for k in range(3)]
+    hi = [max(p[k] for t in server._mesh_tris([box]) for p in t) for k in range(3)]
+    assert all(lo[k] - 1 <= p[k] <= hi[k] + 1 for t in inside for p in t for k in range(3))
     plain = thing('NorRmSmWallSide01')
     assert server._nav_import(plain) is None and len(server._mesh_tris([plain])) > 12
     server.ED.records['%' + plain['bkey']] = {'_rflags': 1 << 26}

@@ -2139,6 +2139,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         q = dict(urllib.parse.parse_qsl(u.query))
+        edits.who_is(urllib.parse.unquote(self.headers.get('X-Skyforge-Agent') or '')[:40] or None)   # (whose steps)
         # (a stand-in key saved since it was handed out is read as its saved key, and the answer says so: savedkeys.py)
         q, self._moved = savedkeys.translate(q, keys_live)
         if u.path == '/mcp':                       # (coding agents: mcpserver.py, off until Edit > Coding agents)
@@ -2637,6 +2638,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, OSError):
             return self.send({'error': "That request couldn't be read."}, code=400)
         body, self._moved = savedkeys.translate(body, keys_live)
+        edits.who_is(urllib.parse.unquote(self.headers.get('X-Skyforge-Agent') or '')[:40] or None)   # (whose steps)
         try:
             if prefabs.WS and u.path in prefabs.BLOCKED:
                 return self.send({'error': 'The prefab "%s" is open: close it first (Close on its bar).' % prefabs.WS['name']}, code=400)

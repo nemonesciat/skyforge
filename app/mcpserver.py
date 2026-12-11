@@ -849,6 +849,8 @@ def handle(srv, msg, session):
                              'what': _what(tool, args)}
         entry = _log_start(agent.name, tool, args)
         ok, said = False, ''
+        import edits
+        edits.who_is(agent.name)                        # (every step this call makes is marked as this agent's)
         try:
             if tool in agenttools.NOLOCK:
                 # (these take the lock themselves, or go through Skyforge's own routes, or wait on a thread: holding it
@@ -862,15 +864,20 @@ def handle(srv, msg, session):
                     before = len(srv.ED.undo)
                     agent.shown = []
                     out = agent.call(tool, args)
-                # (each new Undo step marked as this agent's: "🤖 name: Place 3")
+                # (each new Undo step is marked as this agent's as it is made (edits.who_is: in this thread, and in
+                # Skyforge's own routes through the X-Skyforge-Agent header). Inside the lock nothing else made steps
+                # meanwhile, so any left unmarked (made in a thread of a job) are this call's too; outside it (NOLOCK)
+                # they may be the user's or another agent's: left as they are)
+                own = MARK + agent.name + ':'
                 for n in range(before, len(srv.ED.undo)):
                     label, states = srv.ED.undo[n]
-                    if not label.startswith(MARK):
+                    if not label.startswith(MARK) and tool not in agenttools.NOLOCK:
                         srv.ED.undo[n] = ('%s%s: %s' % (MARK, agent.name, label), states)
-                changed = len(srv.ED.undo) > before
+                mine = [n for n in range(before, len(srv.ED.undo)) if srv.ED.undo[n][0].startswith(own)]
+                changed = bool(mine)
                 if changed:
                     srv.keep_recovery()
-                    label = srv.ED.undo[-1][0][len(MARK) + len(agent.name) + 2:]    # (the window adds the name)
+                    label = srv.ED.undo[mine[-1]][0][len(own) + 1:]                  # (the window adds the name)
                     _note({'agent': agent.name, 'tool': tool, 'title': _title(tool), 'text': label, 'cell': agent.cell,
                            'refs': list(agent.shown)[:60], 'changed': True})
                     said = label
@@ -910,6 +917,7 @@ def handle(srv, msg, session):
             said = text
             return _result(mid, {'content': [{'type': 'text', 'text': text}], 'isError': True})
         finally:
+            edits.who_is(None)
             with STATE['lock']:
                 STATE['busy'] = None
             _log_end(entry, ok, said)

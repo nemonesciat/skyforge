@@ -25,6 +25,7 @@
 A step of undo keeps each key's state before the step (None: it wasn't there). Save writes all of it into the active
 file (espwrite.py), and after the game is loaded again with the new file the edits start empty."""
 import copy
+import threading
 import time
 
 
@@ -32,6 +33,27 @@ import time
 # (where a new run of edits starts numbering its stand-in keys: the server sets it from savedkeys so numbers are never
 # given out twice across Saves; 0x800 where nothing has)
 START = lambda: 0x800
+
+# Who makes a step (11 Dec 2026, Black Marsh: two agents at work in one Skyforge had their steps mixed: every Undo step
+# made while an agent's long call ran was marked as that agent's, the user's and another agent's too, and one agent's
+# "take back my last step" could take another's). The thread doing the change says who it is for (the server's handler
+# from the request's X-Skyforge-Agent header, mcpserver around an agent's call), and the step is marked when made.
+MARK = '\U0001F916 '
+_WHO = threading.local()
+
+
+def who_is(name):
+    """This thread's changes are name's (an agent's) from now on; None: the user's."""
+    _WHO.name = name or None
+
+
+def who():
+    return getattr(_WHO, 'name', None)
+
+
+def _marked(label):
+    w = who()
+    return label if not w or label.startswith(MARK) else '%s%s: %s' % (MARK, w, label)
 
 class Edits:
     def __init__(self):
@@ -100,7 +122,7 @@ class Edits:
         before = {k: copy.deepcopy(self.get(k)) for k in changes}
         for k, v in changes.items():
             self._put(k, copy.deepcopy(v))
-        self.undo.append((label, before))
+        self.undo.append((_marked(label), before))
         self.redo.clear()
         if self.grp:
             self.grp['pre'] = 0             # (steps from before the group that were undone can't come back now)
@@ -115,7 +137,7 @@ class Edits:
         for _label, states in steps:
             for k, v in states.items():
                 before.setdefault(k, v)
-        self.undo.append((label, before))
+        self.undo.append((_marked(label), before))
 
     def _swap(self, src, dst):
         if not src:

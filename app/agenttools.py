@@ -207,7 +207,11 @@ def _http(method, route, query=None, body=None, timeout=900):
     if query:
         url += '?' + urllib.parse.urlencode({k: (json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in query.items()})
     data = json.dumps(body or {}).encode('utf-8') if method == 'POST' else None
-    req = urllib.request.Request(url, data=data, method=method, headers={'Content-Type': 'application/json'})
+    hd = {'Content-Type': 'application/json'}
+    import edits
+    if edits.who():                        # (the steps this call makes are the calling agent's: edits.who_is)
+        hd['X-Skyforge-Agent'] = urllib.parse.quote(edits.who())
+    req = urllib.request.Request(url, data=data, method=method, headers=hd)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             ctype, raw = r.headers.get('Content-Type') or '', r.read()

@@ -2291,6 +2291,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send({'error': str(e)}, code=400)
                 if u.path in checkserve.GET:
                     return self.send(checkserve.GET[u.path](q))
+                if u.path in farserve.GET:
+                    return self.send(farserve.GET[u.path](q))
                 if u.path in insidecheck.GET:
                     try:
                         return self.send(insidecheck.GET[u.path](q))

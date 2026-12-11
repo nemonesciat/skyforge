@@ -49,3 +49,35 @@ async function farMake(keys, detail){
     };
   }
 })();
+
+// World › Far versions for my models… (farserve.far_missing; 11 Dec 2026, Black Marsh: temples had no far versions and
+// vanished at a distance; cliff entrances copied from a Nordic platform showed far off as one): the plugin's own
+// statics big enough to be seen from afar with none of their own, or another model's; tick, Make: one Undo each.
+async function farMissing(){
+  const d = await busy('Finding your statics with no far versions of their own', () => get('/api/model/far/missing')).catch(e => ({error: String(e.message || e)}));
+  if (!d || d.error) return fail((d && d.error) || 'Couldn\'t list them');
+  if (!d.rows.length) return toast('Every static of your plugin big enough to be seen from afar has far versions of its own', 'ok');
+  const box = document.createElement('div');
+  const pick = localStorage.getItem('skyforge-fardetail') || 'normal';
+  box.innerHTML = `<p class="note">${d.rows.length} of your statics: <b>none</b> = no far versions (they vanish at a distance), <b>borrowed</b> = another model's (they show far off as that). Make builds them from each one's own model; World › Generate LOD then draws them.</p>` +
+    `<div class="fmm-top"><label><input type="checkbox" class="fmm-all" checked> All</label><span class="sp"></span><select class="md-sel fmm-d">${FAR_DETAIL.map(([v, l]) => `<option value="${v}"${v === pick ? ' selected' : ''}>${l}</option>`).join('')}</select></div>` +
+    `<div class="fmm">${d.rows.map((r, i) => `<label class="fmm-r" title="${esc(r.model)}${r.far ? ' · far now: ' + esc(r.far) : ''}"><input type="checkbox" data-i="${i}" checked><span>${esc(r.edid)}</span><em>${r.why}</em><small>${r.size ? r.size.toLocaleString() : '?'}</small></label>`).join('')}</div>`;
+  box.querySelector('.fmm-all').onchange = e => { for (const c of box.querySelectorAll('.fmm input')) c.checked = e.target.checked; };
+  const ok = await dialog({title: 'Far versions for my models', body: box, width: 560, buttons: [['Cancel', null], ['Make', true, true]]});
+  if (!ok) return;
+  const keys = [...box.querySelectorAll('.fmm input:checked')].map(c => d.rows[+c.dataset.i].key);
+  const detail = box.querySelector('.fmm-d').value;
+  localStorage.setItem('skyforge-fardetail', detail);
+  if (keys.length) await farMake(keys, detail);
+}
+{
+  const css = document.createElement('style');
+  css.textContent = `.fmm{max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:1px;margin-top:6px}
+  .fmm-r{display:grid;grid-template-columns:18px 1fr 70px 60px;gap:6px;align-items:center;padding:3px 4px;border-radius:4px}
+  .fmm-r:hover{background:var(--hover)}.fmm-r span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fmm-r em{color:var(--muted);font-style:normal}.fmm-r small{text-align:right;color:var(--muted)}
+  .fmm-top{display:flex;align-items:center;gap:8px}.fmm-top .sp{flex:1}`;
+  document.head.appendChild(css);
+  const world = MENUS.find(m => m[0] === 'World')[1];
+  world.push({label: 'Far versions for my models…', run: farMissing});
+}

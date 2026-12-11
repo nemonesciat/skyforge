@@ -315,6 +315,7 @@ const MENU_TIPS = {
   'Play here options…': 'What Play starts with: SKSE, MO2, character.',
   'Generate navmesh': 'Make the navmesh for the open place.',
   'Check navmesh': 'Find navmesh problems.',
+  'Far versions for my models…': 'Your plugin\'s statics seen from afar with no far versions of their own, or another model\'s: make them all from their own models at once.',
   'Check this interior': 'Walk the open interior\'s floor and list what visitors would find wrong: floor the navmesh doesn\'t reach, doors you can\'t get to, floor under water, openings into the void.',
   'Generate navmesh, this cell': 'Make the navmesh of the cell under the camera.',
   'Navmesh the whole world…': 'Make navmesh for every cell of your world.',

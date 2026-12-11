@@ -67,6 +67,58 @@ def make_far(body):
     return dict(got, made=made)
 
 
+FAR_SIZE = 256          # (smaller than this across is never drawn far off: not offered)
+
+
+def far_missing(q=None):
+    """The plugin's own statics with no far versions of their own (World › Far versions for my models…; 11 Dec 2026,
+    Black Marsh: temples had none and vanished at a distance, and cliff entrances copied from a Nordic platform kept
+    ITS far versions, so they showed far off as a Nordic platform). {rows: [{key, edid, model, size, why: 'none' |
+    'borrowed', far}], plugin}: why 'borrowed' = far versions named for another model (a copy's source's)."""
+    import struct
+    plugin = S.ACTIVE or S.NEW_NAME
+    keys = [k[1:] for k, e in S.ED.records.items() if k.startswith('%+R') and e.get('_type') == 'STAT' and not e.get('_deleted')]
+    if S.ACTIVE:
+        low = S.ACTIVE.lower()
+        for fid, (i, rec) in S.GD.forms.items():
+            if rec.tag == 'STAT' and S.fname(i).lower() == low and S.GD.key(fid).lower().startswith(low + ':'):
+                keys.append(S.GD.key(fid))
+    rows = []
+    for key in keys[:4000]:
+        try:
+            pl = S.record_plain(key)
+        except Exception:
+            continue
+        pl = pl.get('plain', []) if isinstance(pl, dict) else pl
+        plain = {r['path']: r.get('value') for r in pl if isinstance(r, dict) and 'path' in r}
+        model = plain.get('MODL') or ''
+        if isinstance(model, dict):
+            model = model.get('path') or ''
+        if not model:
+            continue
+        far = [plain.get('MNAM.%d' % lv) for lv in LEVELS]
+        far = [(f.get('path') if isinstance(f, dict) else f) or '' for f in far]
+        stem = os.path.splitext(os.path.basename(model.replace('/', chr(92)).split(chr(92))[-1]))[0].lower()
+        if not any(far):
+            why = 'none'
+        elif not any(stem and stem in f.lower() for f in far if f):
+            why = 'borrowed'
+        else:
+            continue
+        try:
+            import assets as _a
+            b = _a.bounds(S.model_bytes('meshes' + chr(92) + model))
+            size = max(b[3] - b[0], b[4] - b[1], b[5] - b[2])
+        except Exception:
+            size = None
+        if size is not None and size < FAR_SIZE:
+            continue
+        rows.append({'key': key, 'edid': plain.get('EDID') or key, 'model': model, 'size': size and round(size),
+                     'why': why, 'far': next((f for f in far if f), '')})
+    rows.sort(key=lambda r: -(r['size'] or 0))
+    return {'rows': rows, 'plugin': plugin}
+
+
 def _moss(plain):
     """The record's directional material (snow/dirt/moss coat on its upper faces) as (colour, angle) for far versions,
     or None. Its colour: the material's own texture's average, when it can be read; a soft green-grey otherwise."""
@@ -78,5 +130,5 @@ def _moss(plain):
     return (colour, float(ang))
 
 
-GET = {}
+GET = {'/api/model/far/missing': far_missing}
 POST = {'/api/model/far': make_far}

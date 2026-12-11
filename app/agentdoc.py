@@ -19,7 +19,7 @@ GROUPS = [
     ('Placing things', ['place_objects', 'move_objects', 'delete_objects', 'thing_properties', 'set_thing_properties',
                         'furnish_room', 'dress_thing']),
     ('Places and buildings', ['new_interior', 'link_doors', 'door_outside', 'build_house', 'build_dungeon',
-                              'build_outside', 'new_building', 'build_homestead', 'build_temple', 'copy_layout', 'place_map_marker']),
+                              'build_outside', 'new_building', 'build_homestead', 'build_temple', 'copy_layout', 'remove_building', 'place_map_marker']),
     ('Land, roads and whole worlds', ['where_is', 'ground_at', 'shape_land', 'flatten_ground', 'lay_road', 'shape_path',
                                       'ramp_ground', 'ease_road',
                                       'new_world_from_heightmap', 'dress_world', 'world_checklist']),

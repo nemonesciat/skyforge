@@ -1257,6 +1257,17 @@ def x_ease_road(agent, line=None, points=None, world=None, max_deg=None, width=N
                               'preview': bool(preview)})
 
 
+def x_remove_building(agent, key, world=None, ground=True, preview=False):
+    import buildremove
+    srv = agent.srv
+    with srv._lock:
+        if preview:
+            return buildremove.building_whole({'key': key, 'world': world})
+        got = buildremove.building_remove({'key': key, 'world': world, 'ground': ground})
+        got.pop('edits', None)
+        return got
+
+
 def x_find_holes(agent, place=None):
     cell = place or agent.cell
     if not cell:
@@ -2656,6 +2667,13 @@ TOOLS = [
      '[[x, y], ...] along the road; world. One Undo for the road; preview: true says what it would do. Then lay the '
      'road\'s pieces again over it (re-lay the line).',
      {'line': S, 'points': {'type': 'array'}, 'world': S, 'max_deg': N, 'width': N, 'preview': B}, []),
+    ('remove_building', 'Remove a building whole', WRITE,
+     'A building outside taken away with what belongs to it: pieces standing over and round its outline (porches, '
+     'stairs, chimneys, walkways to the door) and walkways, piers, docks and boats joined on to them; ground the unsaved '
+     'edits changed there put back to the load order\'s (ground: false keeps it). key: the building\'s placed thing. '
+     'preview: true lists what would go and changes nothing. One Undo. (Black Marsh: houses taken out of copied towns '
+     'had left their walkways, stairs, boats and dug ground behind.)',
+     {'key': S, 'world': S, 'ground': B, 'preview': B}, ['key']),
     ('find_holes', 'Find holes into the void', READ,
      'Where an interior shows the void to someone walking it: its floor walked from its doors; from spots over it, '
      'looks all round and up at eye height; a look that meets nothing, or meets a wall from behind (drawn one-sided, '

@@ -318,6 +318,7 @@ const MENU_TIPS = {
   'Far versions for my models…': 'Your plugin\'s statics seen from afar with no far versions of their own, or another model\'s: make them all from their own models at once.',
   'Find a spot near here…': 'Flat, dry, clear ground round you, best first: by water, by a road, at a cliff\'s foot for a cave entrance, or on an islet.',
   'Ease steep roads here…': 'Your roads in this world looked over for stretches too steep to lay a road on, where they meet levelled ground: an even ramp laid there, one Undo a road.',
+  'Remove with what belongs to it…': 'This building with its porches, stairs, walkways, piers and boats, selected for you to look at first, then removed as one Undo; ground your unsaved edits dug there can go back.',
   'Check this interior': 'Walk the open interior\'s floor and list what visitors would find wrong: floor the navmesh doesn\'t reach, doors you can\'t get to, floor under water, openings into the void.',
   'Generate navmesh, this cell': 'Make the navmesh of the cell under the camera.',
   'Navmesh the whole world…': 'Make navmesh for every cell of your world.',

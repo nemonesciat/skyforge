@@ -225,6 +225,8 @@ import spotserve  # noqa: E402
 spotserve.bind(sys.modules[__name__])      # (spotserve.py: Find a spot near here)
 import roadease  # noqa: E402
 roadease.bind(sys.modules[__name__])       # (roadease.py: Ease steep roads)
+import buildremove  # noqa: E402
+buildremove.bind(sys.modules[__name__])    # (buildremove.py: Remove a building with what belongs to it)
 import waterflow  # noqa: E402
 waterflow.bind(sys.modules[__name__])      # (waterflow.py: water flow maps, the CK's Water Flow Mode)
 from waterflow import waterflow_get, waterflow_set  # noqa: E402,F401
@@ -2297,6 +2299,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(checkserve.GET[u.path](q))
                 if u.path in farserve.GET:
                     return self.send(farserve.GET[u.path](q))
+                if u.path in buildremove.GET:
+                    try:
+                        return self.send(buildremove.GET[u.path](q))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path in spotserve.GET:
                     try:
                         return self.send(spotserve.GET[u.path](q))
@@ -2910,6 +2917,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing.update(largerefserve.POST)
                 changing.update(farserve.POST)
                 changing.update(roadease.POST)
+                changing.update(buildremove.POST)
                 changing.update(weatherserve.POST)
                 changing.update(blockserve.POST)
                 changing.update(textimport.POST)

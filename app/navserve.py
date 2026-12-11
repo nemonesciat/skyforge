@@ -69,6 +69,16 @@ def _nav_water_inside(cell_key):
     """An interior's water level (DATA has water and XCLW a height), or None."""
     if cell_key.startswith('+C'):
         return None
+    # (unsaved Cell properties first: water switched off or moved since Save counts, as world_cells draws it; Black
+    # Marsh, 11 Dec 2026: a copied cell's water was switched off and the navmesh still came out all water)
+    props = (S.ED.cellinfo.get('@' + cell_key) or {}).get('props') or {}
+    if 'water' in props or 'has_water' in props:
+        import cellprops
+        now = cellprops.current(S.GD, S.ED, cell_key)
+        if not now.get('has_water'):
+            return None
+        if now.get('water') is not None and abs(now['water']) < 1e6:
+            return now['water']
     f = S.GD.fields(S.GD.from_key(cell_key))
     data, w = f.get('DATA', b'\0'), f.get('XCLW')
     if not (data and data[0] & 0x2) or not w or len(w) < 4:

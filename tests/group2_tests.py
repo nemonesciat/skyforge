@@ -1278,6 +1278,48 @@ def test_water_flow_maps():
     assert open(other, 'rb').read() == b'not ours' and warn
 
 
+def test_sound_markers_and_unsaved_water_type():
+    """A waterfall's sound markers (SOUN, no model) place like anything else, draw with the editor's sound mesh and
+    are saved as references; a cell given a flowing water type in Cell properties reads as flowing in Water flow
+    before Save (it had read the world's still water until saved: Black Marsh, 11 Dec 2026), and back after Undo."""
+    import espwrite
+    import gamedata
+    import markers
+    server, g, out = _server()
+    tam = g.key(next(f for f in g.forms if g.forms[f][1].tag == 'WRLD' and g.edid(f) == 'Tamriel'))
+    wf = g.from_key(tam)
+    cell = g.key(g.grid(wf)[(-3, -14)])
+    souns = [f for f in g.forms if g.forms[f][1].tag == 'SOUN']
+    sound = next((f for f in souns if 'waterfall' in (g.edid(f) or '').lower()), souns[0])
+    x, y = -3 * 4096 + 1000, -14 * 4096 + 1000
+    k = server.place({'cell': cell, 'items': [{'base': g.key(sound), 'p': [x, y, 100, 0, 0, 0]}]})['keys'][0]
+    t = server.new_thing(k, server.ED.get(k), cell)
+    assert t['marker'] and t.get('model') == markers.SOUND_MESH, t
+    try:
+        server.place({'cell': cell, 'items': [{'base': g.key(next(f for f in g.forms if g.forms[f][1].tag == 'GLOB')),
+                                               'p': [x, y, 100, 0, 0, 0]}]})
+        raise AssertionError('placed a global')
+    except ValueError as e:
+        assert 'nothing to draw' in str(e)
+    was = server.waterflow_get(tam, ['-3,-14'])['cells']['-3,-14']['water']
+    flowing = g.key(next(f for f in g.forms if g.forms[f][1].tag == 'WATR' and g.fields(f).get('FNAM')
+                         and g.fields(f)['FNAM'][0] & 8 and g.key(f) != was['key']))
+    server.cell_props_set({'id': cell, 'props': {'water_type': flowing}})
+    now = server.waterflow_get(tam, ['-3,-14'])['cells']['-3,-14']['water']
+    assert now['key'] == flowing and now['flowmap'], now
+    server.undo_redo('undo')
+    assert server.waterflow_get(tam, ['-3,-14'])['cells']['-3,-14']['water'] == was
+    espwrite.Writer(g, server.ED, 'SoundMark.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'SoundMark.esp')])
+    try:
+        me = len(g2.plugins) - 1
+        mine = [r for r in g2.refs(g2.grid(g2.from_key(tam))[(-3, -14)]) if r['ref'] >> 24 == me]
+        assert [r['base'] for r in mine] == [sound], mine
+    finally:
+        for p in g2.plugins:
+            p.close()
+
+
 def test_water_flow_in_the_changes_panel():
     """A painted cell is a row of its own under Water flow in the Changes panel; its × takes it back (one Undo)."""
     import base64

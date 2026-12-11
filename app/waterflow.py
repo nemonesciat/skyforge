@@ -65,12 +65,21 @@ def _game(folder, x, y):
 
 def _water_type(world, x, y):
     """The water type a cell's water is (its XCWT, else its world's NAM2, a parent world's when it has none), and
-    whether that type has Enable flowmap (FNAM 0x08, unsaved edits laid over): (key, name, on) or None."""
+    whether that type has Enable flowmap (FNAM 0x08): (key, name, on) or None. Unsaved edits count: the cell's own
+    water type as Cell properties set it (a new '+R' water type too) and the type's flags."""
     import struct
+    import cellprops
     if str(world).startswith('+C'):
         return None
     gd = S.GD
     wf = gd.from_key(world)
+    cell = gd.grid(wf).get((x, y))
+    if cell is not None:
+        ch = cellprops.stored(S.ED, gd.key(cell))
+        if ch.get('water_type'):                # (set since Save: Black Marsh's flowing rivers, 11 Dec 2026, read as
+            return _type_flags(ch['water_type'])    # the world's still DefaultWater until saved)
+        if 'water_type' in ch:
+            cell = None                         # (taken off since Save: the world's type)
 
     def fid_in(form, tag):
         if form is None or form not in gd.forms:
@@ -80,7 +89,7 @@ def _water_type(world, x, y):
             return None
         g = gd.to_global(gd.forms[form][0], struct.unpack_from('<I', b)[0])
         return g if g in gd.forms else None
-    wt = fid_in(gd.grid(wf).get((x, y)), 'XCWT')
+    wt = fid_in(cell, 'XCWT')
     w, hops = wf, 0
     while wt is None and w is not None and hops < 8:
         wt = fid_in(w, 'NAM2')
@@ -88,12 +97,26 @@ def _water_type(world, x, y):
         w, hops = (nxt if nxt != w else None), hops + 1
     if wt is None:
         return None
-    key = gd.key(wt)
-    flags = (gd.fields(wt).get('FNAM') or bytes(1))[0]
+    return _type_flags(gd.key(wt))
+
+
+def _type_flags(key):
+    """(key, name, Enable flowmap) of a water type by its key, a new record's ('+R…') read from what it copies, its
+    unsaved flags laid over; None when it's gone."""
+    gd = S.GD
     ch = S.ED.records.get('%' + key) or {}
+    src = ch.get('_from') if key.startswith('+R') else key
+    try:
+        wt = gd.from_key(src)
+    except (KeyError, ValueError, TypeError):
+        return None
+    if wt not in gd.forms:
+        return None
+    flags = (gd.fields(wt).get('FNAM') or bytes(1))[0]
     if isinstance(ch.get('FNAM.flags'), int):
         flags = ch['FNAM.flags']
-    return key, gd.edid(wt) or key, bool(flags & 8)
+    name = ch.get('EDID') if key.startswith('+R') else gd.edid(wt)
+    return key, name or key, bool(flags & 8)
 
 
 def waterflow_get(world, cells):

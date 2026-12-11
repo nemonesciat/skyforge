@@ -1017,6 +1017,11 @@ def _not_placeable(key, base):
     return '%s can\'t be placed in the world (a %s record has nothing to draw).' % (key, GD.forms[base][1].tag)
 
 
+# Kinds with no model the game still places (sound markers: 2-3 at every waterfall; acoustic spaces): drawn with
+# their editor mesh or box, as the Creation Kit does (viewserve._meshless_marker).
+PLACED_MARKERS = {'SOUN', 'ASPC'}
+
+
 def place(body):
     """New references of a base, in the open cell (outside: the grid cell each lands in)."""
     own = body['cell'].startswith('+C')
@@ -1028,7 +1033,7 @@ def place(body):
     changes, keys = {}, []
     for it in body['items']:
         base = _base_fid(it['base'])       # (a new record places as the record it copies is drawn)
-        if base not in GD.forms or (GD.forms[base][1].tag not in gamedata.MODEL_TYPES | ACTORS
+        if base not in GD.forms or (GD.forms[base][1].tag not in gamedata.MODEL_TYPES | ACTORS | PLACED_MARKERS
                                     and not (GD.forms[base][1].tag == 'TXST' and decal_of(base))):
             raise ValueError(_not_placeable(it['base'], base))
         c = opened

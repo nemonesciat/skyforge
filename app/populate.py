@@ -87,9 +87,39 @@ def _names(pool):
     return {k: sorted(v) for k, v in out.items()}
 
 
-def _make_name(rng, names, race, female, taken):
+# Argonian names as the lore has them (the game has too few one-word Argonian names to mix: Black Marsh's Helstrom,
+# 11 Dec 2026, got "Keeravaa" three times and "Deejaa" seven): Jel names (Heelar, Teeba-Ei) and translated ones
+# (Walks-In-Shadow).
+JEL = (['Hee', 'Jee', 'Tee', 'Wee', 'Mee', 'Nee', 'Sei', 'Ja', 'Ka', 'Ta', 'Wu', 'Hul', 'Ree', 'Sak', 'Bun', 'Okee',
+        'Ves', 'Dee', 'Ah', 'Raj', 'Nesh', 'Xil', 'Zee', 'Tsle', 'Haj', 'Ulu', 'Ush', 'Gih', 'Pacho', 'Neeti'],
+       ['lar', 'tei', 'wan', 'meeus', 'zish', 'keeus', 'ras', 'dul', 'jat', 'taka', 'nur', 'leel', 'sha', 'ruus', 'ma',
+        'xith', 'kaar', 'teeus', 'deeh', 'pa', 'lus', 'neeus', 'gah', 'eix', 'zeel'],
+       ['Ei', 'Ja', 'Lah', 'Ra', 'Tul', 'Nur', 'Eeto', 'Wan', 'Taj', 'Deeka'])
+TRANSLATED = (['Walks', 'Sees', 'Swims', 'Hides', 'Sleeps', 'Sings', 'Waits', 'Wades', 'Runs', 'Listens', 'Dreams',
+               'Bites', 'Climbs', 'Hums', 'Counts', 'Mends', 'Catches', 'Weaves', 'Carries', 'Follows'],
+              ['In', 'Under', 'Through', 'With', 'Among', 'Beyond', 'By', 'On'],
+              ['Reeds', 'Mud', 'Shadow', 'Rain', 'Roots', 'Lanterns', 'Fog', 'Sap', 'Water', 'Stones', 'Moss', 'Tides',
+               'Embers', 'Feathers', 'Shells', 'Vines', 'Ripples', 'Ferns', 'Smoke', 'Bones'])
+
+
+def _argonian_name(rng):
+    r = rng.random()
+    if r < 0.35:
+        return '-'.join(rng.choice(x) for x in TRANSLATED)
+    a = rng.choice(JEL[0]) + rng.choice(JEL[1])
+    a = a[0].upper() + a[1:]
+    return a if r < 0.7 else '%s-%s' % (a, rng.choice(JEL[2]))
+
+
+def _make_name(rng, names, race, female, taken, argonian=False):
     """A name of their own: the start of one of the game's names of their race and sex and the end of another
-    ('Al' + 'grid'), never one a game character or someone new already has."""
+    ('Al' + 'grid'), never one a game character or someone new already has. Argonians: a Jel or a translated name."""
+    if argonian:
+        for _ in range(400):
+            n = _argonian_name(rng)
+            if n.lower() not in taken:
+                taken.add(n.lower())
+                return n
     lst = names.get((race, female)) or names.get((None, female)) or ['Hrod', 'Gerda']
     for _ in range(60):
         a, b = rng.choice(lst), rng.choice(lst)
@@ -101,7 +131,10 @@ def _make_name(rng, names, race, female, taken):
         if 4 <= len(n) <= 9 and n.lower() not in taken and n not in lst:
             taken.add(n.lower())
             return n
-    n = rng.choice(lst) + 'a'
+    for k in range(2, 10000):               # (never one already taken: "Deejaa" seven times, 11 Dec 2026)
+        n = rng.choice(lst) + ('a' if k == 2 else 'a%s' % 'eiou'[k % 4] * (k // 4 + 1))
+        if n.lower() not in taken:
+            break
     taken.add(n.lower())
     return n
 
@@ -417,7 +450,8 @@ class Cast:
             if more:
                 names = dict(names)
                 names[(race, female)] = sorted(set(names.get((race, female)) or []) | set(more))
-        name = _make_name(self.rng, names, race, female, self.taken)
+        arg = 'argonian' in ((_faces()['races'].get(race) or {}).get('edid') or '').lower()
+        name = _make_name(self.rng, names, race, female, self.taken, argonian=arg)
         keep = []
         for fk in _factions_of(f):
             e = GD.edid(GD.from_key(fk))

@@ -1,6 +1,7 @@
 """New town and Populate (townlearn.py, town.py, townserve.py, populate.py), read from the game's own files; nothing is
 written into the game (Save goes to a temp folder). Imported by tests/run.py."""
 import math
+import re
 import os
 import sys
 import tempfile
@@ -350,6 +351,9 @@ def test_populate_races_and_outfits():
     p = got['report']
     assert p['races'] == {'Argonian': p['people']}, p
     assert 'child' not in p['roles'] and p['outfits'] == p['people'], p
+    nm = [x['name'] for x in got['people']]
+    assert len(set(nm)) == len(nm), 'a name each'
+    assert all(re.fullmatch(r"[A-Z][a-z]+(-[A-Z][a-z]+){0,2}", n) for n in nm), nm   # (Jel or translated names)
     F = populate._faces()
     vo = F['voices'][(arg, False)]
     assert g.edid(g.from_key(vo)) == 'MaleArgonian', g.edid(g.from_key(vo))

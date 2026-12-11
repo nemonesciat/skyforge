@@ -44,7 +44,8 @@ async function swStep(dir){
       if (i >= 0) SW.at = i;
     }
     if (SW.list.length < 2) return toast('Nothing like ' + (t.name || t.base || 'it') + ' to swap it with');
-    SW.at = (SW.at + dir + SW.list.length) % SW.list.length;
+    const n = SW.list.length;
+    SW.at = ((SW.at + dir) % n + n) % n;              // (dir may be several steps: notches turned while the last was drawn)
     const it = SW.list[SW.at];
     await send('/api/edit', {label: SW_LABEL, changes: [{key: t.key, base: it.key}], merge_into: SW.run ? SW_LABEL : undefined});
     SW.run = true;
@@ -55,7 +56,9 @@ async function swStep(dir){
     SW.busy = false;
     clearTimeout(SW.idle);
     SW.idle = setTimeout(() => { SW.run = false; SW.list = null; }, 2500);     // (a pause ends the run: the next is a new Undo)
-    if (SW.pending){ const d = Math.sign(SW.pending); SW.pending = 0; swStep(d); }
+    // (every notch turned while a step was being drawn counts: they're taken as one jump, not dropped (a tester,
+    // 11 Dec 2026: "feels so clunky"; five quick notches had given two steps))
+    if (SW.pending){ const d = SW.pending; SW.pending = 0; swStep(d); }
   }
 }
 async function swBack(){
@@ -84,10 +87,21 @@ async function swBack(){
     }
   }, true);
   // (Alt+wheel over the Render Window: the camera stays where it is)
+  // (a step a notch: a touchpad or a free-spinning wheel sends many small deltas, each of which had been a step;
+  // they're added up and a step taken every SW_NOTCH, a line-mode wheel's every event)
+  const SW_NOTCH = 90;
+  let acc = 0, accAt = 0;
   addEventListener('wheel', e => {
     if (!e.altKey || !W.ren || e.target !== W.ren.domElement || !swSel()) return;
     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-    swStep(e.deltaY > 0 ? 1 : -1);
+    const now = performance.now();
+    if (now - accAt > 400 || Math.sign(acc) !== Math.sign(e.deltaY)) acc = 0;
+    accAt = now;
+    acc += e.deltaMode ? Math.sign(e.deltaY) * SW_NOTCH : e.deltaY;
+    const steps = Math.trunc(acc / SW_NOTCH);
+    if (!steps) return;
+    acc -= steps * SW_NOTCH;
+    swStep(steps);
   }, {passive: false, capture: true});
   const edit = (MENUS.find(m => m[0] === 'Edit') || [])[1];
   if (edit) edit.push({label: 'Swap with the next like it', key: ']', run: () => swStep(1)},

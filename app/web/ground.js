@@ -130,7 +130,8 @@ function gbDraw(){
       `<div class="gb-list">${GB.scatter.map((s, n) => `<div class="wm-row"><span>${esc(s.edid)}</span>${s.w ? `<em class="gb-w">${s.w}</em>` : ''}<button class="ib" data-scdel="${n}">${icon('x')}</button></div>`).join('') || '<div class="empty-note">Nothing to scatter yet</div>'}</div>` +
       `<div class="gb-btns">${inside ? `<button data-gb="scgrow" title="The rubble, stones, bones, mushrooms and scrap that lie on the floors of the game's interiors built of the same pieces as this one, as often as they lie there">What lies here</button>`
         : `<button data-gb="scgrow" title="The trees, plants and rocks placed in the cells round you, as often as they grow there">What grows here</button>`}` +
-      `<button data-gb="scadd" title="The record picked in the Object Window">${icon('plus')} Picked record</button></div>` : '') +
+      `<button data-gb="scadd" title="The record picked in the Object Window">${icon('plus')} Picked record</button>` +
+      `<button data-gb="scfill" title="Fill the selected thing (a planter, a ledge, a stone ring) with what's in the list: its whole top, by the Pattern and How thick above, as the brush lays it. One Undo">Fill</button></div>` : '') +
     ([...GB_SHAPING, 'ramp'].includes(GB.tool) ? `<label class="gb-row"><input type="checkbox" data-gb="follow" ${GB.follow ? 'checked' : ''}> Things on the ground move with it</label>` : '') +
     `<div class="gb-row gb-hide" id="gb-hide"></div>` +
     `<div class="note">${inside ? 'Inside: Scatter on the floor pieces · ' : ''}${esc(notes[GB.tool] || '')}${notes[GB.tool] ? ' · ' : ''}[ ] size · each stroke is one Undo</div>`;
@@ -146,6 +147,8 @@ function gbDraw(){
   if (drop) drop.onclick = () => { GB.picking = GB.picking === GB.tool ? null : GB.tool; gbDraw(); };
   const grow = box.querySelector('[data-gb="scgrow"]');
   if (grow) grow.onclick = () => inside ? gbWhatLies() : gbWhatGrows();
+  const fillb = box.querySelector('[data-gb="scfill"]');
+  if (fillb) fillb.onclick = () => gbFill();
   const add = box.querySelector('[data-gb="scadd"]');
   if (add) add.onclick = () => {
     const tr = $('obj-list').querySelector('tr.on');
@@ -262,7 +265,7 @@ function gbHit(e){
 const GB_STEEP = 0.57;                    // (cos 55°: a face steeper than this isn't stood on)
 const GB_STEEP_TOO = 0.12;               // (Steep faces too: up to about 83°, roofs and cliff sides; not upright walls)
 const gbSteep = () => GB.steep ? GB_STEEP_TOO : GB_STEEP;
-function gbOnMeshes(){ return GB.tool === 'scatter' && (gbInside() || (!GB.like && GB.meshes !== false)); }
+function gbOnMeshes(){ return GB.tool === 'scatter' && (!!(GB.stroke && GB.stroke.fill) || gbInside() || (!GB.like && GB.meshes !== false)); }
 // (inside: the room's own pieces only (architecture, dungeon and landscape meshes), not a static shelf or table)
 const GB_ARCH = /^(meshes[\\/])?(dlc0\d[\\/])?(architecture|dungeons|landscape)[\\/]/i;
 function gbSurfaces(){
@@ -744,6 +747,31 @@ function gbScatter(at){
   gbRing({clientX: W.mouse ? W.mouse.clientX : 0, clientY: W.mouse ? W.mouse.clientY : 0});
 }
 
+// Fill selected (a tester, 11 Dec 2026: "fill the selected mesh with the scatter preset… on the same logic as the scatter
+// brush"): one stroke of the brush laid over the selected things, as wide as they are, landing only on their own faces
+// (steep ones skipped as the brush skips them), with the Pattern, How thick and Not on each other as set. One Undo.
+async function gbFill(){
+  if (!GB.scatter.length){ toast('Add something to scatter first: pick it in the Object Window, then + Picked record'); return; }
+  const sel = (W.sel || []).filter(g => g.userData && g.userData.thing && g.visible);
+  if (!sel.length){ toast('Select the thing to fill first: click it in the Render Window'); return; }
+  const box = new T.Box3();
+  for (const g of sel) box.union(new T.Box3().setFromObject(g));
+  if (box.isEmpty()){ toast('Nothing drawn to fill there yet'); return; }
+  const c = box.getCenter(new T.Vector3()), R = Math.hypot(box.max.x - box.min.x, box.max.y - box.min.y) / 2;
+  if (R < 8){ toast('That is too small to fill'); return; }
+  await gbFeetAsk();                                       // (the plants' own sizes, before spots are spaced by them)
+  const size = GB.size, level = GB.level;
+  GB.stroke = {scatter: true, fill: true, items: [], last: 0, lastAt: null};
+  GB.surfaces = sel;                                       // (only the selected things' own faces)
+  GB.size = R; GB.level = false;
+  try {
+    // (gbTopZ looks down from GB_REACH above 'near': from just over the thing's top)
+    gbScatter({x: c.x, y: c.y, z: box.max.z - (gbInside() ? GB_REACH_IN : GB_REACH) + 4});
+  } finally { GB.size = size; GB.level = level; }
+  if (!GB.stroke.items.length){ GB.stroke = null; GB.surfaces = null; toast('Nothing landed: its top may be too steep (Steep faces too) or too small for what\'s in the list'); return; }
+  await gbCommit();
+}
+
 // Erase (a tester, 2 Dec 2026): the Scatter card's Erase, or Ctrl+drag as every brush's "the other way": what's in
 // the list under the brush goes, one Undo a stroke. A game's own placement is deleted the plugin's way (the CK's).
 function gbErase(at){
@@ -889,6 +917,12 @@ async function gbHideToggle(c, q){
   const _entries = viewEntries;
   viewEntries = function(key, point){
     const E = _entries(key, point);
+    // (a thing right-clicked with Scatter's list ready: fill its top, the card's Fill selected)
+    if (key && GB.on && GB.tool === 'scatter' && !GB.like && GB.scatter.length)
+      E.push({label: 'Fill it with the scatter list', icon: 'plus', group: 'Ground', gicon: 'terrain', run: async () => {
+        if (!(W.sel || []).some(g => g.userData.thing && g.userData.thing.key === key)) select([key]);
+        await gbFill();
+      }});
     if (OUT.world && point && !key){
       const at = gbQuarterAt(point);
       if (at && at.c.data.cell){

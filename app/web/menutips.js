@@ -95,6 +95,8 @@ const MENU_TIPS = {
   'Preferences…': 'How Skyforge looks and behaves.',
   'Skyrim settings…': 'Edit Skyrim.ini and SkyrimPrefs.ini in plain words.',
   'Game settings…': 'Edit the game’s settings records (GMST).',
+  'Bigger preview': 'The Object Window\'s preview in a window of its own, as big as you make it: drag to turn the model, the wheel to come closer.',
+  'Fill it with the scatter list': 'Scatter what is in the Ground card\'s list over this thing\'s top, as the brush lays it. One Undo.',
   'Swap with the next like it': 'Swap the selection for the next similar record. Key ].',
   'Swap through the Object Palette': 'Make swapping step through the Object Palette instead.',
   'Swap with the one before': 'Swap the selection for the previous similar record. Key [.',

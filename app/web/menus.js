@@ -16,7 +16,7 @@ const MENU_PLAN = [
   ['Edit', ['Group changes', null, 'Cut', 'Copy', 'Paste', 'Paste in place', 'Duplicate', 'Delete', null,
     'Search and replace…', 'Find Text…', null, 'New record…', 'Revert to the game', 'Move to another cell…', 'Invert selection', 'Lock', 'Unlock all', 'Undo history…', 'Swap with the next like it', 'Swap with the one before', 'Swap through the Object Palette', 'Make a multibound round these', 'Reset rotation', 'Raise by 3', 'Resnap to grid', 'Light radius…', 'Light intensity…', 'Light FOV…', null,
     'Select all', 'Select none', 'Select enable children', 'Select enable parent', null, 'Keys…', 'Coding agents…', 'Agent activity']],
-  ['View', ['View settings…', 'Grid', 'Axes', 'Measure', 'Terrain view', null, 'Object Window', 'Second Object Window', 'Cell View', 'Changes', 'Panels', 'Shelf', 'Minimap', null,
+  ['View', ['View settings…', 'Grid', 'Axes', 'Measure', 'Terrain view', null, 'Object Window', 'Second Object Window', 'Bigger preview', 'Cell View', 'Changes', 'Panels', 'Shelf', 'Minimap', null,
     {g: 'Show', items: ['Markers', 'Room bounds', 'The game\'s lights', 'Deleted references', 'Effects (smoke, fire, sparks)', 'Navmesh',
       'Draw calls', 'FPS', null, 'Collision geometry', 'Light radius', 'Selection tint', 'Wireframe', 'Shadows', null, 'Placed things', 'Land', 'Water', 'Trees', 'Grass', 'Fog', null,
       'Current cell only', 'Ghost', 'Show hidden things', 'Show only the selection', 'Show by kind…']},

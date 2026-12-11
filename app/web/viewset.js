@@ -145,7 +145,7 @@ function vsCard(){
     ${row('Outside', `<select id="vs-land">${[3, 4, 5, 6].map(n => `<option value="${n}" ${(HP.landR || 4) === n ? 'selected' : ''}>${n} cells</option>`).join('')}</select>`)}
     <h5>Camera</h5>
     ${row('Field of view', range('vs-fov', 30, 120, 1, Math.round(W.fovPref || 70)), Math.round(W.fovPref || 70) + '°')}
-    ${row('Move speed', range('vs-spd', 0.25, 4, 0.25, HP.speed || 1), (HP.speed || 1) + '×')}
+    ${row('Move speed', range('vs-spd', 0.05, 8, 0.05, HP.speed || 1), (HP.speed || 1) + '×')}
     ${row('Look speed', range('vs-look', 0.25, 3, 0.25, HP.look || 1), (HP.look || 1) + '×')}
     ${row('Wheel speed', range('vs-zoom', 0.25, 4, 0.25, HP.zoom || 1), (HP.zoom || 1) + '×')}
     <h5>Show</h5>

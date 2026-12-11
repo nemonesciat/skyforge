@@ -1348,7 +1348,7 @@ async function preferences(){
     `<span class="lab">Mouse</span><select id="pf-mouse"><option value="skyforge">Skyforge: right-drag looks, drag draws a box</option>` +
     `<option value="ck">Creation Kit: drag a thing to slide it, Z+drag raises, right-drag turns</option>` +
     `<option value="blender">Blender: middle-drag circles, G and R grab and turn</option></select>` +
-    `<span class="lab">Camera speed</span><div class="pf-r"><input type="range" id="pf-speed" min="0.25" max="4" step="0.25" value="${HP.speed || 1}"><output id="pf-speed-v">${HP.speed || 1}×</output></div>` +
+    `<span class="lab">Camera speed</span><div class="pf-r"><input type="range" id="pf-speed" min="0.05" max="8" step="0.05" value="${HP.speed || 1}"><output id="pf-speed-v">${HP.speed || 1}×</output></div>` +
     `<span class="lab">Look speed</span><div class="pf-r" title="How fast right-drag turns the view"><input type="range" id="pf-look" min="0.25" max="3" step="0.25" value="${HP.look || 1}"><output id="pf-look-v">${HP.look || 1}×</output></div>` +
     `<span class="lab">Looking</span><label title="Drag up to look down, as some games do"><input type="checkbox" id="pf-invert" ${HP.invertY ? 'checked' : ''}> Up and down the other way</label>` +
     `<span class="lab">Cell View</span><label title="As you fly outside or open a place, the Cell View scrolls to its row (the Creation Kit's option; the list always shows the world you're in)"><input type="checkbox" id="pf-follow" ${HP.cellFollow ? 'checked' : ''}> Follows the Render Window</label>` +
@@ -1423,7 +1423,7 @@ function prefLandApply(){
 addEventListener('load', () => { W.look = HP.look || 1; W.invertY = !!HP.invertY; prefLandApply(); });
 
 const KEY_SHEET = [
-  ['Getting around', [['Right-drag', 'Look round'], ['Alt+drag', 'Circle round the selection (nothing selected: the spot under the mouse)'], ['W A S D, Q E', 'Fly; double-tap and hold to sprint'], ['Wheel', 'Forward and back'],
+  ['Getting around', [['Right-drag', 'Look round'], ['Alt+drag', 'Circle round the selection (nothing selected: the spot under the mouse)'], ['W A S D, Q E', 'Fly; double-tap and hold to sprint'], ['Wheel', 'Forward and back'], ['Right button + wheel', 'Camera speed (also Preferences › Camera speed)'],
     ['F', 'Focus on the selection'], ['Alt+←', 'Back to the last place'], ['Ctrl+K', 'Open a place by name'], ['Ctrl+M', 'World map'], ['Alt+M', 'Minimap (click to go there)'], ['T / Alt+T', 'Top view / isometric view'], ['F8', 'Terrain view: a plan of the ground with overlays'],
     ['F11', 'Full view']]],
   ['Selecting and moving', [['Click / Shift / Ctrl', 'Select, add, take away'], ['Drag', 'Box select'], ['1 2 3', 'Move, rotate, scale handles'], ['L', 'Local axes: the handles follow the thing\'s own turn'],

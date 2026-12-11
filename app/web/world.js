@@ -566,6 +566,17 @@ function controls(el){
   el.addEventListener('wheel', e => {
     e.preventDefault();
     if (W.placing) return placeWheel(e);                                // (placing: the wheel works on what's being placed)
+    // (the right button held, looking round: the wheel sets how fast the camera flies, as the free camera's does (a
+    // tester, 11 Dec 2026: "the ability to tune camera speed on View Camera like Free Camera"); the same speed as
+    // Preferences › Camera speed, kept)
+    if (drag && drag.b === 2 && (e.buttons & 2)){
+      drag.moved += 100;                                                // (letting go is no longer a right-click: no menu)
+      const up = e.deltaY < 0, v = W.speed || 1;
+      W.speed = Math.max(0.05, Math.min(8, Math.round((up ? v * 1.25 : v / 1.25) * 100) / 100));
+      if (typeof HP !== 'undefined'){ HP.speed = W.speed; hpSave(); }
+      if (typeof viewHint === 'function') viewHint('Camera speed ' + W.speed + '× · the wheel while the right button is held', 1500);
+      return;
+    }
     W.cam.position.addScaledVector(dir(), -Math.sign(e.deltaY) * (W.keys.shift ? 800 : 200) * (W.speed || 1) * (W.zoom || 1));
   }, {passive: false});
   addEventListener('keydown', e => {                                    // (heard first: Esc while a handle is dragged puts it back)

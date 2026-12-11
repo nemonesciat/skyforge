@@ -313,7 +313,8 @@ def own_objects(srv, wkey, world):
 
 def min_sizes(srv, wkey):
     """{level: smallest size (units across, as placed) drawn far off} for a world, or {} (everything, as before)."""
-    got = (srv._settings().get('lod_min') or {}).get(wkey) or {}
+    read = getattr(srv, '_settings', None)         # (a stand-in server, as tests and helpers use, has no settings)
+    got = ((read() if read else {}).get('lod_min') or {}).get(wkey) or {}
     return {int(k): float(v) for k, v in got.items() if v}
 
 
@@ -1030,6 +1031,25 @@ def _write_one(made, out_dir, rel, data):
     made[_norm(path)] = hashlib.sha1(data).hexdigest()
 
 
+def _drop_stale_objects(made, p, wrote):
+    """A world of one's own gets every object tile made anew: one Skyforge made before that this run didn't write now
+    holds nothing (what stood in it went, or is now too small to be drawn far off: World › Generate LOD's sizes) and
+    is removed, only files on Skyforge's own list (10 Dec 2026: 75 of Black Marsh's tiles kept 3-4 MB of small rocks
+    each after the sizes were set). Returns how many."""
+    root = _norm(os.path.join(p['folder'], 'meshes', 'terrain', p['edid'].lower(), 'objects')) + os.sep
+    n = 0
+    for path in [k for k in made if k.startswith(root) and k.endswith('.bto') and k not in wrote]:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            continue
+        made.pop(path, None)
+        n += 1
+    return n
+
+
 def check_and_write(files, out_dir):
     """Write the files under out_dir: refused (nothing written) if one already there wasn't made by Skyforge; those it
     made before are backed up first. Returns {'written', 'backup'}."""
@@ -1067,18 +1087,23 @@ def run(srv, body):
         lands = land_paths(p)
         made, backup = _check(lands + list(files), p['folder'])
         count = [0]
+        wrote = set()
 
         def emit(rel, data):
             _write_one(made, p['folder'], rel, data)
+            wrote.add(_norm(os.path.join(p['folder'], rel)))
             count[0] += 1
+        gone = 0
         try:
             if p['cells']:
                 _generate_land(gd, p, p['folder'], progress, emit)
             for rel, data in files.items():
                 emit(rel, data)
+            if p.get('own'):
+                gone = _drop_stale_objects(made, p, wrote)
         finally:
             _save_made(made)
-        got = {'written': count[0], 'backup': backup}
+        got = {'written': count[0], 'backup': backup, 'removed': gone}
         files = dict.fromkeys(lands + list(files))
     finally:
         PROGRESS.update(busy=False)

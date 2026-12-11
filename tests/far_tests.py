@@ -83,3 +83,23 @@ def test_far_versions_from_the_near_model():
     finally:
         assets.STAGE, assets.MADE, home.BACKUPS, server.ACTIVE, server.NEW_NAME = keep
         shutil.rmtree(out, ignore_errors=True)
+
+
+def test_lod_stale_object_tiles_removed():
+    """A world of one's own: an object tile Skyforge made earlier that a run no longer writes (nothing big enough stands
+    in it now) is removed; one it didn't make is never touched; one it wrote stays."""
+    import lodserve
+    out = tempfile.mkdtemp(prefix='skyforge-lodstale-')
+    try:
+        d = os.path.join(out, 'meshes', 'terrain', 'mine', 'objects')
+        os.makedirs(d)
+        paths = {n: os.path.join(d, 'mine.4.%s.bto' % n) for n in ('0.0', '4.0', '8.0')}
+        for p in paths.values():
+            open(p, 'wb').write(b'x')
+        made = {lodserve._norm(paths['0.0']): 'a', lodserve._norm(paths['4.0']): 'b'}
+        n = lodserve._drop_stale_objects(made, {'folder': out, 'edid': 'Mine'}, {lodserve._norm(paths['4.0'])})
+        assert n == 1 and not os.path.exists(paths['0.0']), n
+        assert os.path.exists(paths['4.0']) and os.path.exists(paths['8.0'])     # (written now; not Skyforge's)
+        assert lodserve._norm(paths['0.0']) not in made
+    finally:
+        shutil.rmtree(out, ignore_errors=True)

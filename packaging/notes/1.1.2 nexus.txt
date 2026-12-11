@@ -1,0 +1,26 @@
+[b]Skyforge 1.1.2[/b]
+
+[b]New[/b]
+[list]
+[*]Ground card > Scatter > Fill (or right-click a thing > Fill it with the scatter list): select a planter, a ledge, a table or a stone ring and its whole top gets your scatter list, laid as the brush lays it. One Undo.
+[*]View > Bigger preview (or the full-view button on the Object Window's preview, or double-click it): the picked record in a window of its own, as big as you like; drag turns it, the wheel zooms. Docks like any card.
+[*]Hold the right button and turn the wheel to set the camera's speed (0.05x to 8x, kept with Preferences > Camera speed).
+[*]Alt+wheel swapping through similar records takes every notch, and a touchpad no longer swaps on each tiny move.
+[*]New town builds from town kits of your own: stilt walkways over water, stepped temples. Roads that float over water, roads of short pieces on the ground (log roads, causeways, planks), road verges painted as the game paints them.
+[*]Populate: a race of your own (or a mix), outfits per job, interiors of your own; every person gets a name of their own (Argonian names as the lore has them), and townsfolk go outside by day.
+[*]Make far versions: a model's distant versions made from its own model. Distant land draws only big things far off, as the game does.
+[*]Weathers: Make a variant... on any weather. World > Swap ground texture...: your own ground takes another landscape texture at Save.
+[*]Coding agents: check_plugin also checks the plugin's models and names characters placed on a leveled list; new interiors say the water they copy; the guide has the lessons from a whole province built by agents.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]A docked World or Cell properties tab jumped in front of the Record panel after every change (Add phase on a scene, for one).
+[*]Greetings added to a character were plain topics and never played.
+[*]Removing a door left its partner leading to it, and Save refused.
+[*]A leveled list placed as a person crashed the game; Skyforge refuses it, and Health names any saved before.
+[*]Cave rocks closed interior navmeshes; navmesh now reads unsaved water changes.
+[*]Join the edges on a world of your own after it was saved.
+[/list]
+
+Not yet tried in the game: Fill, town kits, floating and log roads, Populate's outside days, far versions.

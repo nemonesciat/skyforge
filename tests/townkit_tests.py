@@ -111,13 +111,16 @@ def test_town_kit_of_ones_own():
 def test_town_kit_stilt_houses_in_water():
     """Stilt houses (stand: water) stand where the water is at least their depth under the whole plan, their origin
     water_dz over the water's level, with no ground levelled under them; you arrive at the door's foot, on the deck;
-    land houses refuse water as before."""
+    the kit's walkway runs along the flooded street and out to every door; land houses refuse water as before."""
     import landserve
     import town
     import townkit
     import townserve
     server, _out = _server()
     spec = _own_spec('water')
+    g = _game()
+    plank = next(g.key(f) for f, (_i, r) in g.forms.items() if r.tag == 'STAT' and (g.edid(f) or '') == 'Farmhouse01Walkway')
+    spec['walkway'] = {'base': plank, 'length': 256, 'deck': 60}
     K = townkit.learnt_of('town:stilts', spec, lambda n: n, server._obnd)
     world = _tamriel()
     x, y = AT
@@ -137,6 +140,13 @@ def test_town_kit_stilt_houses_in_water():
     assert not got['cells'] or all(
         all(abs(L['h'][i] - area['cells'][xy]['land']['h'][i]) < 0.01 for i in range(33 * 33))
         for xy, L in got['cells'].items()), 'no ground levelled under stilt houses'
+    # (the walkway: along the flooded street at its deck height, and out to each house's door)
+    walks = [it for it in got['items'] if it['what'] == 'walkway']
+    assert got['report']['walkways'] == len(walks) >= 10, got['report']
+    assert all(abs(it['p'][2] - (area['water'] + 60)) < 0.01 for it in walks)
+    for b in B:
+        dx, dy = b['door']['p'][:2]
+        assert min(math.hypot(it['p'][0] - dx, it['p'][1] - dy) for it in walks) < 260, 'a walkway to its door'
     land = townkit.learnt_of('town:dry', _own_spec('land'), lambda n: n, server._obnd)
     try:
         town.plan(land, area, dict(opts, kit='town:dry'), *townserve._helpers())

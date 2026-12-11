@@ -32,8 +32,14 @@ folder town-kits\\:
                                           its own inside (else none): a new interior with "like"'s look (lighting,
                                           sounds), these pieces, the door back out and where you arrive coming in
      }, ...],
-   "street": [{"base": "MyMod_Totem01", "rate": 0.5, "road": 200}, ...]
-                                          things along the streets: rate = how many a building, road = distance
+   "street": [{"base": "MyMod_Totem01", "rate": 0.5, "road": 200}, ...],
+                                          things along the streets: rate = how many a building, road = distance;
+                                          "water": "float" (on the water: boats) or "in" (standing in it: mooring
+                                          posts) puts one only where there's water; the rest only on dry ground
+   "walkway": {"base": "MyMod_Walkway01", "length": 256, "deck": 60}
+                                          a walkway piece (running along +y, its deck at z 0) laid end to end along
+                                          streets over water and from each house standing in water to its street, its
+                                          deck this high over the water
   }
 
 The kit's id is 'town:' + the file's name. A name that can't be found leaves that entry out (listed in 'missing')."""
@@ -136,7 +142,8 @@ def learnt_of(kit_id, spec, key_of, obnd_of):
         sb = k(s.get('base'))
         if sb:
             things[sb] = {'n': float(s.get('rate') or 0.3), 'edid': str(s.get('base')), 'type': s.get('type') or 'STAT',
-                          'gz': float(s.get('gz') or 0.0), 'road': float(s.get('road') or 150.0)}
+                          'gz': float(s.get('gz') or 0.0), 'road': float(s.get('road') or 150.0),
+                          'water': s.get('water') if s.get('water') in ('float', 'in') else None}
     road_tex = []
     for t in spec.get('road_tex') or ():
         tk = k(t)
@@ -146,5 +153,11 @@ def learnt_of(kit_id, spec, key_of, obnd_of):
               'centre_gap': float(spec.get('spacing') or 1400.0), 'box_gap': float(spec.get('gap') or 300.0),
               'setback': float(spec.get('setback') or 120.0), 'road_width': float(spec.get('width') or 320.0),
               'road_tex': {t: 1 for t in road_tex}}]
-    return {'models': models, 'towns': towns, 'streets': {kit_id: {'buildings': 1, 'things': things}},
+    street = {'buildings': 1, 'things': things}
+    W = spec.get('walkway')
+    if isinstance(W, dict) and W.get('base'):
+        wk = k(W['base'])
+        if wk:
+            street['walkway'] = {'key': wk, 'length': float(W.get('length') or 256.0), 'deck': float(W.get('deck') or 60.0)}
+    return {'models': models, 'towns': towns, 'streets': {kit_id: street},
             'label': spec.get('label') or kit_id, 'missing': missing}

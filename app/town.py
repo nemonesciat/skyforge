@@ -649,7 +649,8 @@ class Town:
                 if bi in drop:
                     break
                 m = self.L['models'][key]
-                if zg is None:                  # (standing in water: nothing levelled)
+                wet = zg is None
+                if wet:                         # (standing in water: nothing levelled)
                     z = self.water + m.get('water_dz', 0.0)
                     zg = z + m['door'][2]       # (you arrive on its deck, at the door's foot)
                 else:
@@ -662,7 +663,7 @@ class Town:
                                        'door': {'base': max(m['doors'], key=m['doors'].get), 'p': [round(door[0], 2), round(door[1], 2), round(z + dz, 2), 0.0, 0.0, round((rz + drot) % (2 * math.pi), 5)]},
                                        'front': [round(front[0], 1), round(front[1], 1), round(zg, 1)],
                                        'interiors': m['interiors'], 'edid': m['edid'], 'road': ri, 's': s, 'side': side,
-                                       'yards': len(m['yards']), 'n': bi})
+                                       'yards': len(m['yards']), 'n': bi, 'wet': wet})
                 break
         self.rng = random.Random(seed * 7919 + 13)
         self.ease()
@@ -798,11 +799,62 @@ class Town:
                         continue
                     rz = (math.atan2(tx, ty) + self.rng.choice((0, math.pi / 2, math.pi, -math.pi / 2)) +
                           self.rng.uniform(-0.2, 0.2)) % (2 * math.pi)
-                    z = self.seat(base, x, y, 0.0, 0.0, rz, 1.0, T.get('gz') or 0.0)
+                    wet = self.water is not None and self.G.at(x, y) < self.water - 10
+                    how = T.get('water')        # (a kit of one's own: 'float' on the water, 'in' standing in it)
+                    if how and not wet:
+                        continue
+                    if wet and not how:
+                        continue                # (nothing of the land's is sunk under the water)
+                    if how == 'float':
+                        z, on = self.water + (T.get('gz') or 0.0), 'b'
+                    else:
+                        z, on = self.seat(base, x, y, 0.0, 0.0, rz, 1.0, T.get('gz') or 0.0), 'g'
                     self.items.append({'base': base, 'p': [round(x, 2), round(y, 2), round(z, 2), 0.0, 0.0, round(rz, 5)],
-                                       's': 1.0, 'what': 'street'})
+                                       's': 1.0, 'what': 'street', 'on': on})
                     self.spots.append((x, y, r * 0.7))
                     break
+
+    def walkways(self):
+        """A kit of one's own with a walkway (townkit.py 'walkway'): its pieces laid end to end along every stretch of
+        street over water, at its deck height over the water, and from each house standing in the water to its street,
+        so stilt houses are reached dry-shod. Returns how many."""
+        W = (self.L['streets'].get(self.kit) or {}).get('walkway')
+        if not W or self.water is None or not self.have(W['key']):
+            return 0
+        L, z = float(W.get('length') or 256.0), self.water + float(W.get('deck') or 60.0)
+        n = 0
+
+        def lay(x0, y0, x1, y1):
+            nonlocal n
+            dx, dy = x1 - x0, y1 - y0
+            d = math.hypot(dx, dy)
+            if d < 1:
+                return
+            k = max(1, int(math.ceil(d / L)))
+            rz = math.atan2(dx, dy) % (2 * math.pi)          # (a piece runs along +y: turned to the line)
+            for i in range(k):
+                t = (i + 0.5) / k
+                x, y = x0 + dx * t, y0 + dy * t
+                if self.G.at(x, y) >= self.water - 10:
+                    continue                                    # (dry ground: the street itself)
+                self.items.append({'base': W['key'], 'p': [round(x, 2), round(y, 2), round(z, 2), 0.0, 0.0, round(rz, 5)],
+                                   's': 1.0, 'what': 'walkway', 'on': 'b'})
+                n += 1
+        for road in self.roads:
+            s = 0.0
+            while s < road.length:
+                a, b = road.at(s), road.at(min(road.length, s + L))
+                lay(a[0], a[1], b[0], b[1])
+                s += L
+        for B in self.buildings:
+            if not B.get('wet'):
+                continue
+            road = self.roads[B['road']]
+            dx, dy = B['door']['p'][0], B['door']['p'][1]
+            best = min((road.at(k) for k in range(0, int(road.length) + 1, 32)),
+                       key=lambda p: math.hypot(p[0] - dx, p[1] - dy))
+            lay(dx, dy, best[0], best[1])
+        return n
 
     def walls(self):
         """A low wall round the town (its buildings' boxes, 500 out), gaps where the streets leave it."""
@@ -954,6 +1006,7 @@ def plan(learnt, area, opts, obnd_of, shape_of, have, type_of, edid_of, plan_of=
                          (' (%s)' % ', '.join('%s %d' % kv for kv in sorted(T.why.items())) if T.why else ''))
     fences = opts.get('fences', 'yards')
     T.yards(fences)
+    walkways = T.walkways()
     amount = CLUTTER.get(opts.get('clutter', 'normal'), 1.0)
     if amount > 0:
         T.streets(amount, fences)
@@ -980,7 +1033,7 @@ def plan(learnt, area, opts, obnd_of, shape_of, have, type_of, edid_of, plan_of=
     for B in T.buildings:
         kinds[B['role']] = kinds.get(B['role'], 0) + 1
     rep = dict(T.report, buildings=len(T.buildings), kinds=kinds, yard=sum(1 for i in T.items if i['what'] == 'yard'),
-               street=sum(1 for i in T.items if i['what'] == 'street'), walls=walls, removed=len(remove),
+               street=sum(1 for i in T.items if i['what'] == 'street'), walls=walls, walkways=walkways, removed=len(remove),
                moved=len(moves), dropped=len(bad), floated_first=first['floating'], buried_first=first['buried'], refused=T.why, roads=[round(r.length) for r in T.roads], spacing=round(T.spacing),
                setback=round(T.F['setback']), width=round(T.F['width']), like=T.F['towns'][:6], **chk)
     return {'buildings': T.buildings, 'items': T.items, 'roads': [{'pts': [[round(x), round(y)] for x, y in r.pts], 'hw': r.hw,

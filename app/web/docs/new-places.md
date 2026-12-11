@@ -112,7 +112,8 @@ as the game's kits: doors to the street, pads levelled, nothing floating or buri
    {"base": "MyShrine01", "door": "MyDoor02", "door_at": [0, -192, 0, 0], "role": "shrine",
     "inside": {"like": "WhiterunBreezehome", "pieces": [["MyWall01", 0, 128, 0, 0, 0, 0, 1]],
                "door": ["MyDoor02", 0, -120, 0, 180], "arrive": [0, -40, 0, 0]}}],
- "street": [{"base": "MyTotem01", "rate": 0.5, "road": 200}]}
+ "street": [{"base": "MyTotem01", "rate": 0.5, "road": 200}, {"base": "MyBoat01", "water": "float"}],
+ "walkway": {"base": "MyWalkway01", "length": 256, "deck": 60}}
 ```
 
 - **door_at**: where the door stands in the building's own frame (x, y, z, then its turn in degrees). The building's
@@ -121,6 +122,10 @@ as the game's kits: doors to the street, pads levelled, nothing floating or buri
 - **stand**: "water" puts stilt houses in water at least `depth` deep, their origin `water_dz` over the water, with
   no ground levelled. "either" stands on land or water.
 - **yards**: things round a building, in its frame.
+- **walkway**: a walkway piece laid end to end, at deck height over the water, along every stretch of street that
+  runs over water and from each stilt house's door to its street.
+- **street** things marked **water** go only where there's water: "float" sits on it (boats), "in" stands in it
+  (mooring posts). Everything else stays on dry ground.
 - **inside**: an interior of the building's own, with the look of its `like` cell. Without one, the door leads nowhere.
 
 A name your load order hasn't got is listed under the kit, and the rest of the kit still works.

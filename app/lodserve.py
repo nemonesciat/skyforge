@@ -1123,15 +1123,17 @@ def run(srv, body):
     with srv._lock:
         p = plan(srv, body.get('world') or '')
         gd = srv.GD
+    if not p.get('error'):
+        # (check says what this run would make: the ground's tiles over the cells asked for, or none)
+        if body.get('land') is False:
+            p['cells'] = []
+        elif body.get('cells') is not None:
+            keep = {(int(c[0]), int(c[1])) for c in body['cells']}
+            p['cells'] = [c for c in p['cells'] if tuple(c) in keep]
     if p.get('error') or body.get('check'):
         return summary(p)
     if not p['folder']:
         return {'error': p['why']}
-    if body.get('land') is False:
-        p['cells'] = []
-    elif body.get('cells') is not None:
-        keep = {(int(c[0]), int(c[1])) for c in body['cells']}
-        p['cells'] = [c for c in p['cells'] if tuple(c) in keep]
     if not p['cells'] and not (p.get('trees') or {}).get('changes') and not (p.get('trees') or {}).get('full') and \
             not (p.get('objects') or {}).get('changes'):
         return {'error': 'You haven\'t changed any ground, trees or far-off buildings in %s: its distant land is the '

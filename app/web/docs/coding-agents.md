@@ -216,8 +216,9 @@ What building a whole province (Black Marsh, 10-11 Dec 2026) added:
    character whose Template is the list.
 14. **Greetings are Hello topics.** After the agent adds a greeting, open the person's Dialogue card: it should be
    under Hello, or it never plays.
-15. **Stairs must climb.** Made stairs and ramps with steps taller than a person steps (about 18 units) stop the
-   player; the collision should be a slope under the steps. Walk every stair the agent made.
+15. **Stairs must climb.** A step taller than a person steps (about 18 units) stops the player. Skyforge now gives a
+   stair flight in a model it makes (Model Maker, make_model, nifmake) one smooth slope as its collision in place of
+   its step blocks; stairs drawn some other way (sloped or gappy treads) aren't found, so still walk every stair.
 16. **Made models: closed, and saved before Play.** A rock or wall open at the back shows the void behind it (bury its
    open side or close it); a model imported since the last Save is only in Skyforge's own folder, so the game can't
    see it until you Save. check_plugin says both.

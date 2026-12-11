@@ -405,7 +405,10 @@ def _marker(m):
     return struct.pack('<4fHH', x, y, z, m.get('heading', 0.0), m.get('anim', 1), m.get('entry', 1))
 
 
-def build(name, shapes, solids=(), root='BSFadeNode', markers=(), nodes=()):
+LAST_RAMPS = []        # (the stair flights the last build gave a slope: stairramp.ramps' report)
+
+
+def build(name, shapes, solids=(), root='BSFadeNode', markers=(), nodes=(), stairs=True):
     """The bytes of a static.
 
     shapes: [{'p': flat corners, 'uv': flat texture coordinates, 'i': flat triangles (anticlockwise seen from the front),
@@ -421,11 +424,18 @@ def build(name, shapes, solids=(), root='BSFadeNode', markers=(), nodes=()):
              has; markers_of reads a game mesh's to copy). The record's own FNPR lists the same spots.
     nodes: empty named points, [{'name': 'AttachLight', 'p': (x, y, z)}]: where a light record's light sits (the
            game's lanterns and candles carry an 'AttachLight' node; without one the light is at the model's origin).
+    stairs: a stair flight drawn in the shapes collides as one smooth slope, its own step solids taken out
+    (stairramp.py: a step solid a riser stops the player, as Black Marsh's made stairs did); off: as given.
     Game units; z up; the model's origin is where it is placed."""
     if not shapes:
         raise MakeError('a model needs a shape')
     for k, s in enumerate(shapes):
         _check_shape(k, s)
+    del LAST_RAMPS[:]
+    if solids and stairs:
+        import stairramp
+        solids, said = stairramp.ramps(shapes, list(solids))
+        LAST_RAMPS.extend(said)
     strings, blocks = [], []
 
     def text(s):
@@ -537,7 +547,7 @@ def _hull_block(data, n, i):
     return pts, planes, struct.unpack_from('<f', data, o + 4)[0]
 
 
-def check(data, shapes, solids=()):
+def check(data, shapes, solids=(), stairs=True):
     """What's wrong with a built file, as Skyforge's own readers see it: [] when the mesh and the collision both read
     back as what was asked for. Shapes: count, triangles, corners, facing, textures, cut-out. Solids: one fixed body on
     the static layer, a part each, each a closed convex solid (every core corner inside every face by the radius, each
@@ -545,6 +555,9 @@ def check(data, shapes, solids=()):
     round the asked corners, within half a unit, its core inside them). Blocks: nifwrite reads every one it knows to
     exactly its size."""
     import nifwrite
+    if solids and stairs:                       # (build gave stair flights a slope: checked against what it wrote)
+        import stairramp
+        solids, _said = stairramp.ramps(shapes, list(solids))
     wrong = []
     try:
         nifwrite.read(data)                     # (every block it knows ends exactly at its size)

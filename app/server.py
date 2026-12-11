@@ -232,6 +232,8 @@ import flowserve  # noqa: E402
 flowserve.bind(sys.modules[__name__])      # (flowserve.py: the quest flow; its routes below)
 import changeserve  # noqa: E402
 changeserve.bind(sys.modules[__name__])    # (changeserve.py: Changes over time; its routes below)
+import weatherserve  # noqa: E402
+weatherserve.bind(sys.modules[__name__])  # (weatherserve.py: weathers of one's own, made from another)
 import farserve  # noqa: E402
 farserve.bind(sys.modules[__name__])  # (farserve.py: far versions made from a static's own model)
 import largerefserve  # noqa: E402
@@ -2783,6 +2785,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing.update(changeserve.POST)
                 changing.update(largerefserve.POST)
                 changing.update(farserve.POST)
+                changing.update(weatherserve.POST)
                 changing.update(blockserve.POST)
                 changing.update(textimport.POST)
                 changing.update(worldmapserve.POST)

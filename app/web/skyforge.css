@@ -1425,3 +1425,8 @@ table.ver td.win{font-weight:600}
 .wx-open{margin:6px 0}
 .sky-wx{align-self:flex-start}
 .wx-pane > *{flex:none}
+/* Make a weather variant (weathers.js) */
+.wv .wv-r{display:grid;grid-template-columns:96px 1fr 44px;align-items:center;gap:8px;margin:6px 0}
+.wv .wv-r em{font-style:normal;color:var(--muted);font-size:12px;text-align:right}
+.wv .wv-name{grid-column:2 / span 2}
+.wv .wv-tint{width:56px;height:24px;padding:0;border:1px solid var(--line);background:none}

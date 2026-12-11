@@ -85,6 +85,7 @@ const MENU_TIPS = {
   'Object Palette':"Lists of things to place with random variety.",
   'Add to Object Palette': "Add the record to the Object Palette.",
   'Make far versions': "Make a static's distant models from its own model, so the switch from near to far doesn't show.",
+  'Make a weather variant…': "A new weather of your own: this one with its colours turned toward a tint, darker or lighter, its fog nearer or further.",
   'Picking…': "Choose which kinds of thing clicks can pick.",
   'Keys…': 'Give menu commands your own keys.',
   'Agent activity': 'Watch each step a coding agent takes.',

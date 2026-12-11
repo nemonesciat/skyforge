@@ -8,6 +8,7 @@ const GUIDES = [
   ['shaping-the-land', 'Shaping the land', 'terrain'],
   ['large-references', 'Large references: detail far away', 'eye'],
   ['far-versions', 'Far versions: the switch you don\'t see', 'layers'],
+  ['weathers', 'Weathers of your own', 'sun'],
   ['new-places', 'New places and doors', 'door'],
   ['dungeon-styles', 'Making a dungeon style of your own', 'door'],
   ['characters-and-quests', 'Characters, quests and the game\'s rules', 'person'],

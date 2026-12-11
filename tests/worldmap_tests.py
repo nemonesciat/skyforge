@@ -174,6 +174,13 @@ def test_own_world_map_markers_and_lod():
             assert len(lodserve.made_for(data, edid)) == got['written']
             again = lodserve.run(server, {'world': wk2})
             assert not again['backup'] and again['written'] == got['written']
+            # "Ground too" unticked: the object and tree tiles made again, the ground's tiles and lodsettings untouched
+            btr = os.path.join(data, lodgen.mesh_path(edid, 4, 0, 0))
+            os.utime(btr, (1, 1))
+            only = lodserve.run(server, {'world': wk2, 'land': False})
+            assert only['tiles'] == 0 and only['tree_tiles'] == 1 and only['object_tiles'] == 2, only
+            assert only['written'] == 3 + 2 and only['removed'] == 0 and os.path.getmtime(btr) == 1, only
+            assert len(lodserve.made_for(data, edid)) == got['written']       # (the ground's files still Skyforge's)
         finally:
             for x in g2.plugins:
                 x.close()

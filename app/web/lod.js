@@ -29,15 +29,21 @@ async function lodGenerate(){
     `Far versions only for things at least ` + [4, 8, 16].map(l => `<label>level ${l} <input type="number" min="0" step="500" data-lv="${l}" value="${mins[l] || 0}"></label>`).join(' ') + ` units across.</p>` +
     `<p class="lod-min" title="As placed (its model's height times its scale). Shorter trees and bushes have no far picture; fewer pictures draw faster">` +
     `Distant tree pictures only for trees at least <input type="number" min="0" step="100" data-trees="1" value="${treeMin}"> units tall.</p>`;
+  // (the ground's tiles are the slow part: Black Marsh's 1,055 take two hours on one core, its objects and trees five
+  // minutes. Untick to make only the object and distant-tree tiles again, the ground's left as they are)
+  const groundRow = !s.cells || !(s.trees || s.objects) ? '' :
+    `<p class="lod-ground" title="Untick to make only the object and distant-tree tiles again (the ground takes the longest)">` +
+    `<label><input type="checkbox" data-ground="1" checked> Ground too</label></p>`;
   const ok = await dialog({title: 'Distant land', width: 460, body:
-    `<p>${what}</p>${minRow}<p class="note">Terrain meshes and textures, written as loose files beside the plugin in ${where}. ` +
+    `<p>${what}</p>${groundRow}${minRow}<p class="note">Terrain meshes and textures, written as loose files beside the plugin in ${where}. ` +
     `Files Skyforge didn't make are never written over; its own earlier ones are backed up first.</p>` +
     ((s.notes || []).length ? `<p class="note">${s.notes.map(esc).join(' ')}</p>` : ''),
     buttons: [['Cancel', false], ['Generate', back => {
       const sizes = {};
       back.querySelectorAll('.lod-min input[data-lv]').forEach(i => { sizes[i.dataset.lv] = +i.value || 0; });
       const t = back.querySelector('.lod-min input[data-trees]');
-      return {sizes, trees: t ? +t.value || 0 : undefined};
+      const g = back.querySelector('.lod-ground input[data-ground]');
+      return {sizes, trees: t ? +t.value || 0 : undefined, land: g ? g.checked : true};
     }, true]]});
   if (!ok) return;
   if (s.own && ok.sizes){ const m = await post('/api/lod/minsize', {world, sizes: ok.sizes, trees: ok.trees}); if (m.error) return fail(m.error); }
@@ -50,7 +56,7 @@ async function lodGenerate(){
     } catch (e){ /* (the next tick tries again) */ }
   }, 700);
   let r;
-  try { r = await busy('Making distant land', () => post('/api/lod/generate', {world})); }
+  try { r = await busy('Making distant land', () => post('/api/lod/generate', ok.land === false ? {world, land: false} : {world})); }
   finally { clearInterval(timer); }
   if (r.error) return fail(r.error);
   const parts = [];

@@ -3,6 +3,13 @@
 // tray does (POST /api/quit, X-Skyforge-Quit): unsaved edits saved first, or kept in the recovery copy, or thrown away
 // as chosen. Asked every time, so a stray Ctrl+Q never closes it. Then "Skyforge has closed" (closed.js). ----------
 async function quitSkyforge(){
+  // (a long job running (distant land…) stops when Skyforge quits: said first, with how long it has left)
+  const jb = await get('/api/jobs').catch(() => ({jobs: []}));
+  if ((jb.jobs || []).length){
+    const go = await ask('Quit while a job runs?', jb.jobs.map(j => `${j.title} is still running (${j.total ? j.done + ' of ' + j.total + ', ' : ''}${j.left_said}).`).join(' ') +
+      ' Quitting stops it: what it hasn\'t written yet is lost and has to be made again.', 'Quit anyway', 'Wait');
+    if (!go) return;
+  }
   let discard = false;
   if (S.edits && S.edits.dirty){
     const r = await dialog({title: 'Quit Skyforge', width: 440,

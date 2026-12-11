@@ -52,7 +52,7 @@ async function lodGenerate(){
   const timer = setInterval(async () => {
     try {
       const p = await get('/api/lod/progress');
-      if (p.busy && p.total && label) label.textContent = `Making distant land: tile ${Math.min(p.done + 1, p.total)} of ${p.total}`;
+      if (p.busy && p.total && label) label.textContent = `Making distant land: ${p.what ? p.what.split(' ')[0] + ' ' : ''}${Math.min(p.done + 1, p.total)} of ${p.total} · ${p.left_said || 'working out how long'}`;
     } catch (e){ /* (the next tick tries again) */ }
   }, 700);
   let r;

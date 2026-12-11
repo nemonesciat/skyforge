@@ -223,6 +223,13 @@ What building a whole province (Black Marsh, 10-11 Dec 2026) added:
    open side or close it); a model imported since the last Save is only in Skyforge's own folder, so the game can't
    see it until you Save. check_plugin says both.
 
+## Long jobs
+
+Distant land (Generate LOD) and other long jobs run inside Skyforge; quitting or restarting Skyforge stops them, and
+what they hadn't written yet is lost (Black Marsh: a restart stopped a two-hour run before it wrote the distant
+buildings). skyforge_status lists `jobs_running` with the time left, measured from how fast the job is going: don't
+restart Skyforge while one runs. File › Quit asks first too.
+
 ## Keys after a Save
 
 Things, records and places made since the last Save have stand-in keys (`+R000801`, `+C000802`). Save gives them keys

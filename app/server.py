@@ -2188,6 +2188,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(lodserve.min_sizes_get(q))
             if u.path == '/api/lod/progress':       # (World > Generate LOD: how far it is; lodserve.py)
                 return self.send(lodserve.PROGRESS)
+            if u.path == '/api/jobs':               # (long jobs running and their time left, measured: jobs.py)
+                import jobs
+                return self.send({'jobs': jobs.running()})
             if u.path == '/api/saves':
                 return self.send(playtest.saves())
             if u.path == '/api/playhow':           # (how Play here would start Skyrim: read only, never starts it)

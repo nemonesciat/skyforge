@@ -299,7 +299,10 @@ class Agent:
         return {'plugin': st.get('active') or st.get('new_name') or None, 'new_plugin': bool(st.get('new_name')),
                 'loaded': (st.get('loaded') or [])[:60], 'unsaved': s.ED.summary(),
                 'open_place': self.cell, 'skyforge': st.get('version'),
-                'user_allows': MODES[settings()['mode']], 'user_notes': settings()['notes'] or None}
+                'user_allows': MODES[settings()['mode']], 'user_notes': settings()['notes'] or None,
+                # (long jobs running (distant land…): don't restart or quit Skyforge while one runs, it stops it
+                # (Black Marsh, 11 Dec 2026: a restart stopped Generate LOD before it wrote the far buildings))
+                'jobs_running': __import__('jobs').running()}
 
     def x_find_places(self, query, limit=25):
         s, q = self.srv, query.lower()

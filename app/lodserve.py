@@ -8,6 +8,7 @@ plugin is (Data, or its mod folder through MO2) as loose files, which the game t
 Safety: a file already there that Skyforge didn't make (its list: cache/lod-made.json) is never written over: the whole
 job is refused, naming it. Files Skyforge made before are written over (they're made again from the plugin any time). Runs outside the
 server's lock (a big world takes a while), one job at a time; GET /api/lod/progress says how far it is."""
+import jobs
 import hashlib
 import json
 import os
@@ -1134,10 +1135,13 @@ def run(srv, body):
         return {'error': 'Distant land is already being made.'}
     t = time.time()
     try:
-        PROGRESS.update(busy=True, done=0, total=0, what='starting')
+        PROGRESS.update(busy=True, done=0, total=0, what='starting', left=None, left_said='')
+        jobs.start('lod', 'Distant land for %s' % (p.get('edid') or p['world']))
 
         def progress(done, total, what):
-            PROGRESS.update(done=done, total=total, what=what)
+            jobs.step('lod', done, total, what)
+            j = next((x for x in jobs.running() if x['name'] == 'lod'), None) or {}
+            PROGRESS.update(done=done, total=total, what=what, left=j.get('left'), left_said=j.get('left_said', ''))
         # (the land streams to disk as it's made: a big world's tiles are hundreds of MB. Everything is checked
         # first, so a file Skyforge didn't make still stops the whole job before anything is written)
         files = generate(gd, p, p['folder'], progress, land=False)
@@ -1164,6 +1168,7 @@ def run(srv, body):
         files = dict.fromkeys(lands + list(files))
     finally:
         PROGRESS.update(busy=False)
+        jobs.end('lod')
         _JOB.release()
     tiles = sum(1 for k in files if k.endswith('.btr'))
     return dict(got, world=p['world'], edid=p['edid'], tiles=tiles, tree_tiles=sum(1 for k in files if k.endswith('.btt')),

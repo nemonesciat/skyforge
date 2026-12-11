@@ -52,6 +52,7 @@ from largerefs_tests import *      # noqa: E402,F401,F403  (large references: RN
 from far_tests import *  # noqa: E402,F401,F403  (far versions made from a static's own model)
 from groundswap_tests import *  # noqa: E402,F401,F403  (World > Swap ground texture)
 from leveled_actor_tests import *  # noqa: E402,F401,F403  (a leveled character list placed as a character)
+from doorgone_tests import *  # noqa: E402,F401,F403  (a door taken away unlinks its partner)
 from weather_tests import *  # noqa: E402,F401,F403  (weathers of one's own)
 from viewbasics_tests import *     # noqa: E402,F401,F403  (grid and view settings where people look)
 from stretch_tests import *        # noqa: E402,F401,F403  (Vary: stretch a piece, its collision made again)

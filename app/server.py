@@ -902,6 +902,45 @@ def _edit_base(key, base, was):
     return base
 
 
+def _unlink_gone_doors(changes):
+    """A door taken away takes its link with it: every door leading to one removed in these changes (its partner, and
+    any unsaved door whose teleport names it) is unlinked in the same step (11 Dec 2026, Black Marsh: a cave's wrong
+    outside door was taken out and its inside door still led to it, so Save refused "Not found: +001527")."""
+    gone = {k for k, v in changes.items() if v is None or (isinstance(v, dict) and v.get('removed'))}
+    if not gone:
+        return
+    for k in list(gone):
+        try:
+            st = ED.get(k) or (_ref_state(k) if not k.startswith('+') else None) or {}
+        except (KeyError, ValueError):
+            st = {}
+        tel = st.get('tel')
+        if tel is None and 'tel' not in st and not k.startswith('+'):
+            try:
+                c = refinfo.card(GD, k)
+                tel = c.get('teleport') and {'door': c['teleport']['door']}
+            except (KeyError, ValueError):
+                tel = None
+        other = tel and tel.get('door')
+        if other and other not in changes:
+            try:
+                so = _ref_state(other)
+            except (KeyError, ValueError):
+                continue
+            back = so.get('tel') if 'tel' in so else None
+            if back is None and 'tel' not in so and not other.startswith('+'):
+                try:
+                    back = refinfo.card(GD, other).get('teleport')
+                except (KeyError, ValueError):
+                    back = None
+            if back and back.get('door') == k:
+                changes[other] = dict(so, tel=None)
+    for store in (ED.new, ED.refs):
+        for k2, st in store.items():
+            if k2 not in changes and isinstance(st, dict) and isinstance(st.get('tel'), dict) and st['tel'].get('door') in gone:
+                changes[k2] = dict(st, tel=None)
+
+
 def edit(body):
     """Moves, turns, rescales, removals and swaps from the Render Window and scripts: [{key, p?, s?, removed?, base?}],
     one undo step. base: another record in the same spot (as Search and Replace, a thing at a time)."""
@@ -945,6 +984,7 @@ def edit(body):
     # which would also have cleared Redo (the audit's M3))
     if not changes:
         raise ValueError('That isn\'t there any more (an Undo took it away).')
+    _unlink_gone_doors(changes)
     ED.apply(body.get('label', 'Edit'), changes)
     # (merge_into: the step before this one, by its label, takes this in: Dress it's Havok settling is part of the
     # dressing, one Undo. Only when that step is still the one before, so nothing else is swallowed)

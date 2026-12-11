@@ -1496,8 +1496,9 @@ def x_find_spot(agent, place=None, x=None, y=None, radius=None, near=None, size=
                 x0, y0, x1, y1 = x0 - cs, y0 - cs, x1 + cs, y1 + cs
         else:
             # (never smaller than the building and a step round it: a small radius left no candidate at all and
-            # the tool refused three times running, 9 Dec 2026)
-            r = max(float(radius or 2048), float(size) + 384)
+            # the tool refused three times running, 9 Dec 2026; at most 16 cells round: a whole map is too much
+            # for one call)
+            r = min(max(float(radius or 2048), float(size) + 384), 16 * cs)
             x0, y0, x1, y1 = float(x) - r, float(y) - r, float(x) + r, float(y) + r
         world = _world_of(agent, world)
         agent.last_world = world                # (what ground_at / plan_picture use next when given no world)
@@ -1530,6 +1531,40 @@ def x_find_spot(agent, place=None, x=None, y=None, radius=None, near=None, size=
                     roads.append((tp[0], tp[1]))
                 elif t.get('type') in ('STAT', 'TREE', 'MSTT', 'DOOR', 'FURN', 'CONT', 'ACTI') and 'marker' not in what:
                     solid.append((tp[0], tp[1]))
+        # (other places: map markers, so a new place doesn't crowd an old one (Black Marsh's whole-map search for
+        # cliff entrances picked spots far from other places, 11 Dec 2026))
+        marks = []
+        if near in ('cliff', 'islet'):
+            try:
+                import outside
+                if not str(world).startswith('+C'):
+                    marks = [(m['p'][0], m['p'][1], m['name']) for m in outside.markers(gd, gd.from_key(world))
+                             if x0 - 4096 <= m['p'][0] <= x1 + 4096 and y0 - 4096 <= m['p'][1] <= y1 + 4096]
+            except Exception:
+                marks = []
+        # (the water's points by 1,024 square: the nearest found from the squares round a spot, not all of them (a
+        # 12,000 search had measured every spot against every wet point: 85 s))
+        wet_grid = {}
+        for px, py in wet_pts:
+            wet_grid.setdefault((int(px // 1024), int(py // 1024)), []).append((px, py))
+
+        def _nearest(grid, px, py):
+            if not grid:
+                return None
+            bx, by = int(px // 1024), int(py // 1024)
+            for r in range(0, 12):
+                found = [(math.hypot(qx - px, qy - py), qx, qy) for i in range(bx - r, bx + r + 1)
+                         for j in range(by - r, by + r + 1) if max(abs(i - bx), abs(j - by)) == r
+                         for qx, qy in grid.get((i, j), ())]
+                if found:
+                    # (one ring further can still hold a nearer point: look there too)
+                    more = [(math.hypot(qx - px, qy - py), qx, qy) for i in range(bx - r - 1, bx + r + 2)
+                            for j in range(by - r - 1, by + r + 2) if max(abs(i - bx), abs(j - by)) == r + 1
+                            for qx, qy in grid.get((i, j), ())]
+                    return min(found + more)
+            return None
+        dirs8 = [(math.sin(math.radians(a)), math.cos(math.radians(a))) for a in range(0, 360, 45)]
+        dirs16 = [(math.sin(math.radians(a)), math.cos(math.radians(a))) for a in range(0, 360, 22)]
         out = []
         half = float(size)
         # (at least a typical house's reach: Qwen4 asked with a smaller size, and build_outside, which measures the
@@ -1548,7 +1583,7 @@ def x_find_spot(agent, place=None, x=None, y=None, radius=None, near=None, size=
                     wet = water is not None and water > -1e6 and min(hs) < water + 24
                     rise = max(hs) - min(hs)
                     busy = sum(1 for px, py in solid if (px - sx) ** 2 + (py - sy) ** 2 < half * half)
-                    dw = min((math.hypot(px - sx, py - sy), px, py) for px, py in wet_pts) if wet_pts else None
+                    dw = _nearest(wet_grid, sx, sy)
                     dr = min((math.hypot(px - sx, py - sy), px, py) for px, py in roads) if roads else None
                     # (build_outside levels the ground, so near the water closeness counts more than flatness;
                     # a road inside the levelled area is moved with it: kept well off roads, 9 Dec 2026)
@@ -1559,6 +1594,46 @@ def x_find_spot(agent, place=None, x=None, y=None, radius=None, near=None, size=
                     goal = dw if near == 'water' else dr if near == 'road' else None
                     if near in ('water', 'road'):
                         score += 5000 if goal is None else max(0, goal[0] - half - 150)
+                    extra = {}
+                    if near == 'cliff':
+                        # (a cliff rising behind level ground: the way the ground climbs most within 1,024, at least 300
+                        # high; the entrance at its foot, facing away from it (Black Marsh's cliff entrances))
+                        z0 = sorted(hs)[len(hs) // 2]
+                        best_c = None
+                        for dx, dy in dirs8:
+                            gs = [ground(sx + dx * d, sy + dy * d)[0] for d in (half + 256, half + 512, half + 768)]
+                            if any(g is None for g in gs):
+                                continue
+                            hgt = min(gs[1], gs[2]) - z0
+                            if best_c is None or hgt > best_c[0]:
+                                best_c = (hgt, dx, dy)
+                        if not best_c or best_c[0] < 300:
+                            score += 5000
+                        else:
+                            score -= min(best_c[0], 1500) * 1.5
+                            foot = half
+                            while foot < half + 1024:
+                                g = ground(sx + best_c[1] * foot, sy + best_c[2] * foot)[0]
+                                if g is not None and g - z0 > 96:
+                                    break
+                                foot += 64
+                            extra = {'cliff_height': round(best_c[0]),
+                                     'entrance_at': {'x': round(sx + best_c[1] * (foot - 32)), 'y': round(sy + best_c[2] * (foot - 32))},
+                                     'facing': int(round(math.degrees(math.atan2(-best_c[1], -best_c[2])))) % 360}
+                    elif near == 'islet':
+                        # (dry ground with water all round: the share of a ring beyond the spot that's under water)
+                        ring_w = [ground(sx + dx * (half + 800), sy + dy * (half + 800)) for dx, dy in dirs16]
+                        wetn = sum(1 for g, w in ring_w if g is not None and w is not None and w > -1e6 and g < w)
+                        share = wetn / len(dirs16)
+                        score += (5000 if share < 0.75 else 0) - 2000 * share
+                        extra = {'water_round': round(share, 2)}
+                        if dw:
+                            extra['facing'] = round(math.degrees(math.atan2(dw[1] - sx, dw[2] - sy)) % 360)
+                    if marks:
+                        mk = min((math.hypot(mx - sx, my - sy), nm) for mx, my, nm in marks)
+                        if mk[0] < 2500:
+                            score += 800
+                            extra['near_place'] = mk[1]
                     row = {'x': round(sx), 'y': round(sy), 'z': round(sorted(hs)[len(hs) // 2], 1),
                            'level_difference': round(rise), 'things_in_the_way': busy}
                     if wet:
@@ -1572,6 +1647,7 @@ def x_find_spot(agent, place=None, x=None, y=None, radius=None, near=None, size=
                     if goal:
                         # (the side facing the water or road, as build_outside's facing: 0 north, 90 east)
                         row['facing'] = round(math.degrees(math.atan2(goal[1] - sx, goal[2] - sy)) % 360)
+                    row.update(extra)
                     out.append((score, row))
                 sy += 256
             sx += 256
@@ -1580,6 +1656,9 @@ def x_find_spot(agent, place=None, x=None, y=None, radius=None, near=None, size=
         for _s, row in out:
             if row.get('road_too_close') and near != 'road':
                 continue                        # (left out: build_outside refuses to level a road)
+            if near in ('cliff', 'islet') and (row.get('wet') or (near == 'islet' and row.get('water_round', 0) < 0.75)
+                                               or (near == 'cliff' and not row.get('entrance_at'))):
+                continue                        # (in the water, not water all round, no cliff: not what was asked)
             if all(math.hypot(row['x'] - b['x'], row['y'] - b['y']) > size for b in best):
                 best.append(row)
             if len(best) >= 5:
@@ -2590,9 +2669,11 @@ TOOLS = [
     ('find_spot', 'Find a spot to build', READ,
      'Where a house, dungeon entrance or camp can stand outside: flat, dry, clear spots ranked best first, each with '
      'its x, y, ground z and the facing toward what it should face. near: "water" (a river, lake or sea shore, not in '
-     'it) or "road". In an outdoor cell (place, a key from find_places; default the open one) or round x, y within '
+     'it), "road", "cliff" (level ground with a cliff at least 300 high rising behind: entrance_at is where a cave or '
+     'tomb door goes at its foot, facing away from it) or "islet" (dry ground with water all round). cliff and islet '
+     'keep away from map markers (near_place names one that is close). radius up to 16 cells (65,536). In an outdoor cell (place, a key from find_places; default the open one) or round x, y within '
      'radius. size: half the building\'s width (default 500). Use its x, y and facing for build_outside.',
-     {'place': S, 'x': N, 'y': N, 'radius': N, 'near': {'type': 'string', 'enum': ['water', 'road']}, 'size': N,
+     {'place': S, 'x': N, 'y': N, 'radius': N, 'near': {'type': 'string', 'enum': ['water', 'road', 'cliff', 'islet']}, 'size': N,
       'world': S}, []),
     ('door_outside', 'Door to outside', WRITE,
      'Give an interior\'s door its other side outside: a door (the same kind, or base) placed on the ground at x, y in an '

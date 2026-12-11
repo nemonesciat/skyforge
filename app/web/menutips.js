@@ -316,6 +316,7 @@ const MENU_TIPS = {
   'Generate navmesh': 'Make the navmesh for the open place.',
   'Check navmesh': 'Find navmesh problems.',
   'Far versions for my models…': 'Your plugin\'s statics seen from afar with no far versions of their own, or another model\'s: make them all from their own models at once.',
+  'Find a spot near here…': 'Flat, dry, clear ground round you, best first: by water, by a road, at a cliff\'s foot for a cave entrance, or on an islet.',
   'Check this interior': 'Walk the open interior\'s floor and list what visitors would find wrong: floor the navmesh doesn\'t reach, doors you can\'t get to, floor under water, openings into the void.',
   'Generate navmesh, this cell': 'Make the navmesh of the cell under the camera.',
   'Navmesh the whole world…': 'Make navmesh for every cell of your world.',

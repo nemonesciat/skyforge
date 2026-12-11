@@ -441,6 +441,9 @@ SIMPLIFY_TOL = 32.0     # how far the simplified navmesh may stand off the land 
 SIMPLIFY_ON = 8.0       # a point this near the land stands on it; only those are taken out (rocks, things kept)
 MAX_EDGE_OUT = 1280.0   # the longest edge a simplified triangle may have
 SIMPLIFY_WATER = True   # the bed under water simplified too (among water triangles only; the water's edge kept)
+OBJECTS_SIMPLIFY = True  # outside: navmesh on things (rocks, roots, logs) simplified against its own points too
+OUTLINE_TOL = 32      # outside: how far a straightened outline may stand off the outline points it stands for
+                        # (under CS_OUT, the margin kept from walls and drops; 0 keeps every outline point)
 _COS_SLOPE = math.cos(math.radians(MAX_SLOPE))
 
 
@@ -484,10 +487,17 @@ def _simplify(verts, tris, area, ground, water, seamed=None):
     for (a, b), c in count.items():
         if c != 2:
             fixed[a] = fixed[b] = True
+    # (a point on a thing, off the land: kept only when OBJECTS_SIMPLIFY is off; else it simplifies against the
+    # navmesh's own points it stands for, as the land's points stand for the open ground)
+    offl = [False] * len(V)
     for n, (x, y, z) in enumerate(V):
-        if (abs(x - x0) < 0.5 or abs(x - x0 - size) < 0.5 or abs(y - y0) < 0.5 or abs(y - y0 - size) < 0.5 or
-                abs(z - gz(x, y)) > SIMPLIFY_ON):
+        if abs(x - x0) < 0.5 or abs(x - x0 - size) < 0.5 or abs(y - y0) < 0.5 or abs(y - y0 - size) < 0.5:
             fixed[n] = True
+        elif abs(z - gz(x, y)) > SIMPLIFY_ON:
+            offl[n] = True
+            if not OBJECTS_SIMPLIFY:
+                fixed[n] = True
+    absorbed = [[] for _ in V]                      # (the navmesh points a point stands for, taken out into it)
 
     def wet(t):
         return wet_z is not None and max(V[a][2] for a in t) < wet_z
@@ -559,6 +569,21 @@ def _simplify(verts, tris, area, ground, water, seamed=None):
                     worst = d
         return worst
 
+    def obj_error(a, b, c, pts, tol):
+        """On things: the most the plane of a, b, c stands off the navmesh points it now covers (None: over tol)."""
+        n = tri_ok(a, b, c)
+        if n is None:
+            return None
+        nx, ny, nz = n
+        worst = 0.0
+        for x, y, z in pts:
+            if area2(a, b, (x, y)) >= -0.5 and area2(b, c, (x, y)) >= -0.5 and area2(c, a, (x, y)) >= -0.5:
+                d = abs(a[2] - (nx * (x - a[0]) + ny * (y - a[1])) / nz - z)
+                if d > tol:
+                    return None
+                worst = max(worst, d)
+        return worst
+
     def collapse_cost(u, v, tol):
         tu, tv = vt[u], vt[v]
         shared = tu & tv
@@ -581,6 +606,14 @@ def _simplify(verts, tris, area, ground, water, seamed=None):
         if (nu & nv) != opp:                        # (the link condition: the mesh stays one sheet)
             return None
         worst = 0.0
+        if offl[u] or offl[v] or any(offl[a] for t in new for a in t):
+            pts = absorbed[u] + [V[u]]
+            for t in new:
+                e = obj_error(V[t[0]], V[t[1]], V[t[2]], pts, tol)
+                if e is None:
+                    return None
+                worst = max(worst, e)
+            return worst
         for t in new:
             key = (t[0], t[1], t[2], u)
             e = memo.get(key, -1)
@@ -654,6 +687,8 @@ def _simplify(verts, tris, area, ground, water, seamed=None):
         return True
 
     def apply(u, v):
+        absorbed[v] += absorbed[u] + [tuple(V[u])]
+        absorbed[u] = []
         tu = vt[u]
         for n in list(tu):
             t = T[n]
@@ -737,7 +772,7 @@ def _simplify(verts, tris, area, ground, water, seamed=None):
             for u in pts[k + 1:best]:
                 border_remove(u, axis, line)        # (kept only on stacked floors: the other side may join it in part)
 
-    for tol in (SIMPLIFY_TOL, SIMPLIFY_TOL):
+    def inner_pass(tol):
         changed = 0
         for u in range(len(V)):
             if fixed[u] or not vt[u]:
@@ -750,7 +785,89 @@ def _simplify(verts, tris, area, ground, water, seamed=None):
             if best:
                 apply(u, best[1])
                 changed += 1
-        if not changed and tol == SIMPLIFY_TOL:
+        return changed
+
+    # the outline straightened (Black Marsh, 11 Dec 2026: every tree, rock and plant cut a hole stepped on the 32-unit
+    # grid, every step a kept point, and the cells came out 5 times the game's own triangles): a point of the walkable
+    # area's outline, on the land and off the cell's edge, goes into a neighbour along the outline when the straight
+    # outline left stays within OUTLINE_TOL of every outline point it now stands for (the ones taken out before
+    # included), so the area walked moves by less than the margin kept from walls (CS_OUT); its ring of triangles
+    # passes the same checks as inside (not turned over, not too steep or long, water stays water, on the land)
+    stands_for = {}                                 # (outline edge a, b) -> outline points taken out between them
+
+    def outline_pass():
+        bnext, bprev, bcount = {}, {}, {}
+        for n, t in enumerate(T):
+            if not alive[n]:
+                continue
+            for k in range(3):
+                a, b = t[k], t[(k + 1) % 3]
+                e = (a, b) if a < b else (b, a)
+                bcount[e] = bcount.get(e, 0) + 1
+        for n, t in enumerate(T):
+            if not alive[n]:
+                continue
+            for k in range(3):
+                a, b = t[k], t[(k + 1) % 3]
+                if bcount[(a, b) if a < b else (b, a)] == 1:
+                    if a in bnext or b in bprev:        # (a point on two outlines: left as it is)
+                        bnext[a] = bprev[b] = None
+                    else:
+                        bnext[a], bprev[b] = b, a
+        changed = 0
+        for u in list(bnext):
+            w, v = bprev.get(u), bnext.get(u)
+            if w is None or v is None or not vt[u] or u in (w, v) or w == v:
+                continue
+            x, y, z = V[u]
+            if (abs(x - x0) < 0.5 or abs(x - x0 - size) < 0.5 or abs(y - y0) < 0.5 or abs(y - y0 - size) < 0.5 or
+                    (not OBJECTS_SIMPLIFY and abs(z - gz(x, y)) > SIMPLIFY_ON) or (wetv & {u} and dryv & {u})):
+                continue
+            pts = stands_for.get((w, u), []) + [V[u]] + stands_for.get((u, v), [])
+            a, b = V[w], V[v]
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            ln = math.hypot(dx, dy)
+            if ln < 1.0 or ln > MAX_EDGE_OUT:
+                continue
+            if any(abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / ln > OUTLINE_TOL for p in pts):
+                continue
+            if any(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (ln * ln) < -0.05 or
+                   ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (ln * ln) > 1.05 for p in pts):
+                continue
+            shared = vt[u] & vt[v]
+            if len(shared) != 1:
+                continue
+            new, bad = [], False
+            for n in vt[u] - shared:
+                t = [v if q == u else q for q in T[n]]
+                if tri_ok(V[t[0]], V[t[1]], V[t[2]]) is None or wet(t) != wet(T[n]):
+                    bad = True
+                    break
+                new.append(t)
+            if bad:
+                continue
+            opp = set(T[next(iter(shared))]) - {u, v}
+            nu = set(q for n in vt[u] for q in T[n]) - {u}
+            nv = set(q for n in vt[v] for q in T[n]) - {v}
+            if (nu & nv) != opp:
+                continue
+            if offl[u] or any(offl[q] for t in new for q in t):
+                if any(obj_error(V[t[0]], V[t[1]], V[t[2]], absorbed[u] + [V[u]], SIMPLIFY_TOL) is None for t in new):
+                    continue
+            elif any(tri_error(V[t[0]], V[t[1]], V[t[2]], (V[u],), SIMPLIFY_TOL) is None for t in new):
+                continue
+            apply(u, v)
+            stands_for[(w, v)] = pts
+            bnext[w], bprev[v] = v, w
+            bnext[u] = bprev[u] = None
+            changed += 1
+        return changed
+
+    for rnd in range(10):
+        changed = inner_pass(SIMPLIFY_TOL)
+        if OUTLINE_TOL > 0:
+            changed += outline_pass()
+        if not changed:
             break
     used = sorted(set(a for n, t in enumerate(T) if alive[n] for a in t))
     at = {a: k for k, a in enumerate(used)}

@@ -92,7 +92,8 @@ _meshes = {}
 _collisions = {}          # (Havok collision by mesh path, for Run Havok Sim: viewserve.collision)
 _actors = {}
 
-ACTORS = {'NPC_', 'LVLN'}         # (a placed leveled character list is an actor too: the game picks who by level, as the CK places them)
+ACTORS = {'NPC_'}                 # (never LVLN: the game's 10,504 placed characters all stand on an NPC_; a leveled list placed
+                                  # itself crashed the game loading the cell, 11 Dec 2026: a character whose Template is the list is placed)
 
 # The server in parts (bound modules: each reads the server's own names through `S`, as a bare name here did); their
 # names are the server's too, for the page's routes below, the other modules and the tests.
@@ -1006,6 +1007,9 @@ def _not_placeable(key, base):
                 key, GD.key(name), GD.edid(name) or GD.name(name) or '?')
         except (KeyError, ValueError, struct.error):
             return '%s is a placed thing, not a record to place: place its base record.' % key
+    if base in GD.forms and GD.forms[base][1].tag == 'LVLN':
+        return ('%s is a leveled list: the game can\'t place one itself (it crashes loading the cell). Make a character '
+                'whose Template is the list (a copy of LvlBanditMelee1H with Template set) and place that.' % key)
     if base not in GD.forms:
         return '%s isn\'t a record of the load order.' % key
     return '%s can\'t be placed in the world (a %s record has nothing to draw).' % (key, GD.forms[base][1].tag)

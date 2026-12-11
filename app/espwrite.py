@@ -1270,7 +1270,7 @@ class Writer:
             else:
                 base = gd.from_key(e['base'])
                 btype, name = gd.forms[base][1].tag, self.local(base)
-            tag = 'ACHR' if btype in ('NPC_', 'LVLN') else 'REFR'     # (a leveled character list is placed as a character)
+            tag = 'ACHR' if btype == 'NPC_' else 'REFR'
             data = fidmap.encode(self._set_place(self._set_props(self._set_scripts([('NAME', struct.pack('<I', name))], e), e), e))
             persistent = self._persistent(0, e)
             rflags = refprops.record_flags(0, e.get('props'))

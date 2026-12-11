@@ -1,7 +1,7 @@
-"""A leveled character list placed as a character (11 Dec 2026, Black Marsh's camps and road threats: the game places
-LVLN as ACHR, the level picking who appears; Skyforge had refused them). Placed through server.place, saved, read back
-as an ACHR whose base is the list; the view draws it as the list's first character. Temp folders only. Imported by
-tests/run.py."""
+"""A leveled character list is never placed itself (11 Dec 2026, Black Marsh: 248 road threats placed as ACHR on their
+LVLN crashed the game while it loaded their cell; all 10,504 of Skyrim.esm's placed characters stand on an NPC_). Placing
+a LVLN is refused with a sentence that says what to do: a character whose Template is the list, placed as an ACHR.
+Temp folders only. Imported by tests/run.py."""
 import os
 import shutil
 import sys
@@ -11,10 +11,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 
 def test_leveled_list_placed_as_a_character():
-    import actors
     import edits
     import espwrite
-    import gamedata
     import home
     import server
     import tes4
@@ -26,22 +24,20 @@ def test_leveled_list_placed_as_a_character():
     try:
         mare = next(c for c in g.interiors if g.edid(c) == 'WhiterunBanneredMare')
         lvl = next(f for f, (_i, r) in g.forms.items() if r.tag == 'LVLN' and g.edid(f) == 'LCharBanditMelee1H')
+        npc = next(f for f, (_i, r) in g.forms.items() if r.tag == 'NPC_' and g.edid(f) == 'LvlBanditMelee1H')
         server.GD, server.ED = g, edits.Edits()
-        got = server.place({'cell': g.key(mare), 'items': [{'base': g.key(lvl), 'p': [0, 0, 0, 0, 0, 0], 's': 1.0}]})
-        (key,) = got['keys']
-        t = server.new_thing(key, server.ED.get(key), g.key(mare))
-        assert t and t.get('actor'), t
-        assert actors.parts(g, lvl)['parts'], 'drawn as the list\'s first character'
+        try:
+            server.place({'cell': g.key(mare), 'items': [{'base': g.key(lvl), 'p': [0, 0, 0, 0, 0, 0], 's': 1.0}]})
+            raise AssertionError('a leveled list was placed')
+        except ValueError as e:
+            assert 'leveled list' in str(e) and 'Template' in str(e), e
+        got = server.place({'cell': g.key(mare), 'items': [{'base': g.key(npc), 'p': [0, 0, 0, 0, 0, 0], 's': 1.0}]})
+        assert len(got['keys']) == 1
         espwrite.Writer(g, server.ED, 'Lvln.esp', out).write()
         p = tes4.PluginFile(os.path.join(out, 'Lvln.esp'))
-        recs = [(rec.tag, p.fields(rec)) for rec, _path in p.walk() if rec.tag in ('ACHR', 'REFR')]
+        recs = [rec.tag for rec, _path in p.walk() if rec.tag in ('ACHR', 'REFR')]
         p.close()
-        assert len(recs) == 1 and recs[0][0] == 'ACHR', [r[0] for r in recs]
-        g2 = gamedata.GameData(g.data_dir, [pl.path for pl in g.plugins] + [os.path.join(out, 'Lvln.esp')])
-        placed = [r for r in g2.refs(mare) if r['base'] == lvl]
-        assert len(placed) == 1, 'the list is the character\'s base'
-        for pl in g2.plugins:
-            pl.close()
+        assert recs == ['ACHR'], recs
     finally:
         home.BACKUPS, server.GD, server.ED = keep
         shutil.rmtree(out, ignore_errors=True)

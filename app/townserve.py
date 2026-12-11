@@ -371,6 +371,89 @@ def _rooms_of(key, spots, arrive, kind, sv):
 
 
 NAMES = {'inn': 'Inn', 'smith': 'Smithy', 'store': 'Store', 'hall': 'Hall', 'house': 'House'}
+# A house's trade (12 Dec 2026, the owner in Lilmoth: every house was "Lilmoth House 2" and the same inside "down to
+# the same sitting Argonian clipped into the wall"): each house of a town gets its own, which names it and, when the
+# kit furnishes by trade, furnishes it.
+TRADES = [('fisher', "Fisher's House"), ('netmender', "Net-Mender's House"), ('hunter', "Hunter's Lodge"),
+          ('herbalist', "Herbalist's House"), ('elder', "Elder's House"), ('family', 'Family House'),
+          ('weaver', "Weaver's House"), ('boatwright', "Boatwright's House"), ('carver', "Carver's House"),
+          ('trapper', "Trapper's House"), ('farmer', "Farmer's House"), ('potter', "Potter's House"),
+          ('smith', "Smith's House"), ('brewer', "Brewer's House"), ('guard', "Guard's House"),
+          ('miner', "Miner's House")]
+MORE = {'inn': ['Inn', 'Tavern', 'Rest', 'Alehouse'], 'store': ['Store', 'Trading Post', 'Goods', 'Market Hall'],
+        'smith': ['Smithy', 'Forge', 'Anvil'], 'hall': ['Hall', 'Longhouse', 'Meeting Hall']}
+
+
+def _taken_names():
+    """Every interior's name in the load order and the edits (lowercase): a new one never repeats one."""
+    GD, ED = S.GD, S.ED
+    out = set()
+    for c in GD.interiors:
+        try:
+            n = GD.name(c)
+        except Exception:
+            n = ''
+        if n:
+            out.add(n.lower())
+    out |= {(pl.get('name') or '').lower() for pl in ED.places.values() if isinstance(pl, dict)}
+    out |= {(ci.get('name') or '').lower() for ci in ED.cellinfo.values() if isinstance(ci, dict)}
+    return out
+
+
+def house_name(town_name, role, trade, taken, names=None):
+    """A house's name of its own: a trade's ("The Fisher's House") for a house, the town's inn/store/smithy/hall
+    ("Lilmoth Inn", then "Lilmoth Tavern"…) for the rest; never one in taken (lowercase names), which it joins."""
+    if role in ('house', 'shrine', None) or role not in MORE:
+        label = (names or {}).get(trade) or dict(TRADES).get(trade) or 'House'
+        tries = ['The %s' % label, '%s %s' % (town_name, label)] + ['The %s %s' % (w, label) for w in
+                                                                    ('Old', 'Low', 'High', 'Far', 'Little', 'East', 'West', 'North', 'South')]
+    else:
+        tries = ['%s %s' % (town_name, w) for w in MORE[role]] + ['The %s %s' % (w, MORE[role][0]) for w in
+                                                                 ('Old', 'Low', 'High', 'Far', 'Little')]
+    for n in tries:
+        if n.lower() not in taken:
+            taken.add(n.lower())
+            return n
+    n, i = tries[0], 2
+    while ('%s %d' % (n, i)).lower() in taken:
+        i += 1
+    taken.add(('%s %d' % (n, i)).lower())
+    return '%s %d' % (n, i)
+
+
+def _turned_furnishing(pieces, shell, door_xy, arrive_xy, rng, box=None):
+    """A kit inside's furnishing turned round the room's middle (0, 0) a different way for each house (seeded), each
+    piece kept clear of the door and the way in (CLEAR); pieces the turn would put there are left out (one in five at
+    most, else the next turn drawn). A room that
+    isn't round (its box more than 15% longer one way) turns only by a half turn."""
+    CLEAR = 170.0
+    room, furn = list(pieces[:shell]), list(pieces[shell:])
+    if not furn:
+        return room
+    round_ = True
+    if box:
+        w, h = box[1][0] - box[0][0], box[1][1] - box[0][1]
+        round_ = abs(w - h) <= 0.15 * max(w, h, 1.0)
+    angles = [0, 60, 120, 180, 240, 300] if round_ else [0, 180]
+    rng.shuffle(angles)
+    best = None
+    for a in angles:
+        c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+        out, lost = [], 0
+        for p in furn:
+            base, x, y, z, rx, ry, rz, sc = p
+            nx, ny = x * c + y * s, -x * s + y * c       # (turned clockwise seen from above, as the game turns)
+            if min(math.hypot(nx - door_xy[0], ny - door_xy[1]), math.hypot(nx - arrive_xy[0], ny - arrive_xy[1])) < CLEAR \
+                    and math.hypot(x, y) > 60:
+                lost += 1
+                continue
+            out.append((base, nx, ny, z, rx, ry, rz + math.radians(a), sc))
+        if best is None or lost < best[0]:
+            best = (lost, out)
+        if lost <= max(1, len(furn) // 5):     # (the first turn drawn that keeps most of it: houses differ)
+            best = (lost, out)
+            break
+    return room + best[1]
 
 
 def make(body):
@@ -405,6 +488,8 @@ def make(body):
         tid = None
         counts = {}
         interiors = []
+        taken = _taken_names()
+        trades_used = set()
         for B in got['buildings']:
             bk = put(B['base'], B['p'])
             dk = put(B['door']['base'], B['door']['p'])
@@ -416,10 +501,31 @@ def make(body):
             rng = __import__('random').Random(opts['seed'] * 31 + len(interiors))
             game_cell = rng.choice(B['interiors'])
             own_in = (learnt_['models'].get(B['base']) or {}).get('inside') if game_cell == 'own' else None
+            # (this house's trade: its own among the town's, which names it and may furnish it)
+            kit_trades = (own_in or {}).get('trades') or {}
+            pool = sorted(kit_trades) if kit_trades else [t for t, _n in TRADES]
+            left = [t for t in pool if t not in trades_used] or pool
+            trade = rng.choice(left)
+            trades_used.add(trade)
             if own_in:
-                # (a kit of one's own: its own inside, the look of its "like" cell)
-                keep = [(p[0], list(p[1:7]), p[7] if len(p) > 7 else 1.0) for p in own_in['pieces']]
+                # (a kit of one's own: its own inside, the look of its "like" cell; never a copy of the house before:
+                # the trade's furnishing, else the kit's turned a different way; one of its looks)
+                shell = int(own_in.get('shell') or 1)
                 d = own_in['door']
+                if trade in kit_trades:
+                    pieces = list(own_in['pieces'][:shell]) + list(kit_trades[trade])
+                else:
+                    box = None
+                    try:
+                        ob = S._obnd(own_in['pieces'][0][0]) if own_in['pieces'] else None
+                        box = ((ob[0], ob[1]), (ob[3], ob[4])) if ob else None
+                    except Exception:
+                        box = None
+                    pieces = _turned_furnishing(own_in['pieces'], shell, (d[1], d[2]),
+                                                (own_in['arrive'][0], own_in['arrive'][1]), rng, box)
+                keep = [(p[0], list(p[1:7]), p[7] if len(p) > 7 else 1.0) for p in pieces]
+                looks = own_in.get('likes') or [own_in['like']]
+                own_in = dict(own_in, like=looks[len(interiors) % len(looks)])
                 out_door = (d[0], [d[1], d[2], d[3], 0.0, 0.0, math.radians(d[4])],
                             [own_in['arrive'][0], own_in['arrive'][1], own_in['arrive'][2], 0.0, 0.0,
                              math.radians(own_in['arrive'][3] if len(own_in['arrive']) > 3 else 0.0)])
@@ -431,12 +537,12 @@ def make(body):
                 continue
             pk = ED.new_place_key()
             tid = tid or 'T' + pk[2:]
-            label = NAMES.get(B['role'], 'House')
-            nth = counts[B['role']]
-            pname = '%s %s' % (name, label) if B['role'] in ('inn', 'smith') and nth == 1 else '%s %s %d' % (name, label, nth)
+            # (a name of its own: never one another interior has, in this town or the load order)
+            pname = house_name(name, B['role'], trade, taken, (own_in or {}).get('names') if own_in else None)
             kind = ((sv or {}).get('places', {}).get(game_cell) or {}).get('kind') or (S._cell_kind(game_cell, sv) if sv else None)
             changes[pk] = {'kind': 'interior', 'edid': S.edid_from(pname), 'name': pname, 'like': game_cell,
-                           'town': {'id': tid, 'name': name, 'role': B['role'], 'kind': kind, 'door': dk,
+                           'town': {'id': tid, 'name': name, 'role': B['role'], 'kind': kind, 'door': dk, 'trade': trade,
+                                    'auto_name': True,
                                     'world': world, 'at': opts['at'], 'from': game_cell, 'building': B['base']}}
             # (edid_from looks at places already made: this one must count for the next)
             ED.places[pk] = changes[pk]

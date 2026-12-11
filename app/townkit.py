@@ -30,7 +30,13 @@ folder town-kits\\:
       "inside": {"like": "Skyrim.esm:0165AB", "pieces": [["MyMod_Wall01", x, y, z, rx, ry, rz, s], ...],
                  "door": ["MyMod_HutDoorIn01", x, y, z, rz], "arrive": [x, y, z, rz]}
                                           its own inside (else none): a new interior with "like"'s look (lighting,
-                                          sounds), these pieces, the door back out and where you arrive coming in
+                                          sounds), these pieces, the door back out and where you arrive coming in.
+                                          Houses are never copies of each other: "shell": n (default 1) = the first
+                                          n pieces are the room, the rest its furnishing; "trades": {"fisher":
+                                          [pieces], ...} = furnishing by trade, one trade a house (it names the house:
+                                          "trade_names": {"fisher": "Fisher's House"}); without trades the furnishing
+                                          is turned round the room's middle, a different way in each house, clear of
+                                          the door; "likes": [cells] = more looks, one picked a house
      }, ...],
    "street": [{"base": "MyMod_Totem01", "rate": 0.5, "road": 200}, ...],
                                           things along the streets: rate = how many a building, road = distance;
@@ -128,7 +134,25 @@ def learnt_of(kit_id, spec, key_of, obnd_of):
                 missing.append('%s inside: no "like" cell for its look' % b.get('base'))
             if ik and like:
                 inside = {'like': like, 'pieces': [p for p in pieces if p[0]],
-                          'door': [ik] + [float(v) for v in I['door'][1:]], 'arrive': [float(v) for v in I.get('arrive') or I['door'][1:]]}
+                          'door': [ik] + [float(v) for v in I['door'][1:]], 'arrive': [float(v) for v in I.get('arrive') or I['door'][1:]],
+                          # (how many of the pieces are the room itself: the rest is furnishing, varied house by house)
+                          'shell': int(I.get('shell') or 1)}
+                # (furnishing by trade: {trade: pieces} laid instead of the default furnishing; a house's trade names it)
+                trades = {}
+                for t, rows in (I.get('trades') or {}).items():
+                    got = []
+                    for p in rows:
+                        v = [float(x) for x in p[1:]] + [0.0] * 6
+                        kk = k(p[0])
+                        if kk:
+                            got.append((kk, v[0], v[1], v[2], math.radians(v[3]), math.radians(v[4]),
+                                        math.radians(v[5]), float(p[7]) if len(p) > 7 else 1.0))
+                    if got:
+                        trades[str(t)] = got
+                inside['trades'] = trades
+                inside['names'] = {str(t): str(n) for t, n in (I.get('trade_names') or {}).items()}
+                # (looks to choose among, house by house: lighting, sounds; the first is "like")
+                inside['likes'] = [like] + [x for x in (k(c) for c in I.get('likes') or ()) if x and x != like]
         models[base] = {
             'kit': kit_id, 'own': True, 'edid': str(b.get('base')), 'role': b.get('role') or 'house',
             'obnd': [float(v) for v in ob], 'door': [float(dx), float(dy), float(dz), math.radians(float(drz))],

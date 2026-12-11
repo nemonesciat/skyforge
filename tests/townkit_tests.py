@@ -214,3 +214,81 @@ def test_stepped_temple():
     assert abs(foot - (got['ground'] - 16)) < 0.01, (foot, got['ground'])
     ED.do_undo()
     assert not ED.new
+
+
+def test_town_houses_never_copies():
+    """New town's houses are never copies of each other (12 Dec 2026, the owner in Lilmoth: every house "Lilmoth House
+    2", the same inside "down to the same sitting Argonian clipped into the wall"): each has a name no other interior
+    has and a trade of its own; a kit inside without trades has its furnishing turned round the room a different way
+    from house to house, nothing put in the door's way; with trades, each house is furnished by its trade and named by
+    it ("trade_names"); a second town keeps clear of the first's names."""
+    import home
+    import townserve
+    server, out = _server()
+    home.HOME = out
+    g = _game()
+    bz = next(f for f, (_i, r) in g.forms.items() if r.tag == 'CELL' and (g.edid(f) or '') == 'WhiterunBreezehome')
+    like = g.key(bz)
+    stat = {}
+    for f, (_i, r) in g.forms.items():
+        if r.tag == 'STAT' and (g.edid(f) or '') in ('Barrel02Static', 'CrateSmall01', 'CrateSmallLong01', 'MeadBarrel01'):
+            stat[g.edid(f)] = g.key(f)
+    assert len(stat) == 4, stat
+    spec = _own_spec()
+    keys = [b['base'] for b in spec['buildings']]
+    furn = [[stat['Barrel02Static'], 0, 200, 0, 0, 0, 0], [stat['CrateSmall01'], 200, 0, 0, 0, 0, 90],
+            [stat['CrateSmallLong01'], -200, 0, 0, 0, 0, 270], [stat['MeadBarrel01'], 0, 0, 0, 0, 0, 0]]
+    inside = {'like': like, 'pieces': [[keys[0], 0, 0, 0, 0, 0, 0, 0.5]] + furn,
+              'door': [spec['buildings'][1]['door'], 0, -300, 0, 180], 'arrive': [0, -180, 0, 0]}
+    for b in spec['buildings']:
+        b['role'] = 'house'
+        b['inside'] = dict(inside)
+    _kit_file(out, 'testvaried', spec)
+    townserve._OWN.update(gd=None)
+    x, y = AT
+    line = [[x - 4000, y - 1500], [x + 2500, y - 1500], [x + 2500, y + 3000]]
+    made = townserve.make({'world': _tamriel(), 'kit': 'town:testvaried', 'seed': 3, 'streets': [line],
+                           'name': 'Reedhollow', 'inside': 'shells'})
+    ED = server.ED
+    pks = made['interiors']
+    assert len(pks) >= 4, made['report']
+    names = [ED.places[pk]['name'] for pk in pks]
+    assert len(set(n.lower() for n in names)) == len(names), names
+    assert not any(n.startswith('Reedhollow House') for n in names), names
+    trades = [ED.places[pk]['town']['trade'] for pk in pks]
+    assert len(set(trades)) == len(trades), trades
+
+    def furnishing(pk):
+        return sorted((e['base'], round(e['p'][0]), round(e['p'][1])) for e in ED.new.values()
+                      if e['cell'] == pk and e['base'] in stat.values())
+    sets = [furnishing(pk) for pk in pks]
+    assert all(sets), sets
+    assert len({tuple(s) for s in sets}) >= 2, 'not every house the same inside'
+    for s in sets:
+        for b, fx, fy in s:
+            assert math.hypot(fx, fy) < 61 or min(math.hypot(fx, fy + 300), math.hypot(fx, fy + 180)) >= 170, \
+                ('in the door\'s way', b, fx, fy)
+    ED.do_undo()
+    # (with trades: each house furnished and named by its own)
+    for b in spec['buildings']:
+        b['inside'] = dict(inside, trades={'fisher': [furn[0]], 'elder': [furn[1]], 'family': [furn[2]],
+                                           'weaver': [furn[3]], 'hunter': [furn[0], furn[1]]},
+                           trade_names={'fisher': "Net-Mender's House", 'elder': "Elder's Nest"})
+    _kit_file(out, 'testvaried', spec)
+    townserve._OWN.update(gd=None)
+    made = townserve.make({'world': _tamriel(), 'kit': 'town:testvaried', 'seed': 3, 'streets': [line],
+                           'name': 'Reedhollow', 'inside': 'shells'})
+    by_trade = {'fisher': [furn[0]], 'elder': [furn[1]], 'family': [furn[2]], 'weaver': [furn[3]], 'hunter': [furn[0], furn[1]]}
+    for pk in made['interiors']:
+        t = ED.places[pk]['town']['trade']
+        want = sorted((p[0], round(p[1]), round(p[2])) for p in by_trade[t])
+        assert furnishing(pk) == want, (t, furnishing(pk), want)
+        if t == 'fisher':
+            assert ED.places[pk]['name'] == "The Net-Mender's House", ED.places[pk]['name']
+    first = {ED.places[pk]['name'].lower() for pk in made['interiors']}
+    # (a second town beside it: none of the first's names again)
+    line2 = [[px, py + 7000] for px, py in line]
+    made2 = townserve.make({'world': _tamriel(), 'kit': 'town:testvaried', 'seed': 4, 'streets': [line2],
+                            'name': 'Reedhollow', 'inside': 'shells'})
+    second = {ED.places[pk]['name'].lower() for pk in made2['interiors']}
+    assert not first & second, first & second

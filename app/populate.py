@@ -482,7 +482,10 @@ def _factions_of(f):
     return out
 
 
-def _floor_spots(cell, start, n, rng, near=None):
+WALL_STEPS = 2
+
+
+def _floor_spots(cell, start, n, rng, near=None, margin=None):
     """Up to n spots on the floor round start (the room's flood fill, as Furnish finds it), clear of furniture and
     each other; near [x, y]: the spots nearest it first."""
     import furnish
@@ -504,6 +507,11 @@ def _floor_spots(cell, start, n, rng, near=None):
     out = []
     for (i, j), h in sq:
         x, y = ox + i * furnish.STEP, oy + j * furnish.STEP
+        # (a step clear of the walls: every square WALL_STEPS round is floor too; a person on the floor's edge stood,
+        # or sat, half in the wall: the owner in Lilmoth, 12 Dec 2026)
+        m = WALL_STEPS if margin is None else margin
+        if m and any((i + a, j + b) not in fl for a in range(-m, m + 1) for b in range(-m, m + 1)):
+            continue
         me = [(x - 24, y - 24), (x + 24, y - 24), (x + 24, y + 24), (x - 24, y + 24)]
         if any(b and furnish._overlap(me, b) for b in P.taken):
             continue
@@ -673,6 +681,7 @@ def _household(cast, cell, role, town, F, work_pk, town_fac, crime, prefix):
         key, name, made_race, made_female = cast.person(r, src, [own, town_fac, crime], pk, prefix, give)
         if head is None:
             head = (made_race, made_female)
+            cast.head_name = name
         people.append((key, r))
     return people, own
 
@@ -774,14 +783,28 @@ def _make(L, body):
                 cast.changes[marker] = {'base': F['keys']['marker'], 'cell': spot[0],
                                         'p': [round(spot[1], 2), round(spot[2], 2), round(spot[3], 2), 0.0, 0.0, 0.0],
                                         's': 1.0, 'props': {'persistent': True}}
+            cast.head_name = None
             people, own = _household(cast, pk, role, tinfo or info, F, work if marker else None, town_fac, crime, prefix)
             if not people:
                 if marker:
                     del cast.changes[marker]
                 continue
+            # (a town house New town named by its trade is named by its head now: "Heem-Teeus's House"; the owner,
+            # 12 Dec 2026: every house had been "Lilmoth House 2")
+            pl = ED.places.get(pk) if pk.startswith('+C') else None
+            if (pl and role == 'house' and (pl.get('town') or {}).get('auto_name') and cast.head_name
+                    and pk not in cast.changes):
+                first = cast.head_name.split(' ')[0] if ' ' in cast.head_name and '-' not in cast.head_name else cast.head_name
+                new_name = "%s's House" % first if not first.endswith('s') else "%s' House" % first
+                if new_name.lower() not in {(q.get('name') or '').lower() for q in ED.places.values() if isinstance(q, dict)}:
+                    cast.changes[pk] = dict(pl, name=new_name, edid=S.edid_from(new_name),
+                                            town=dict(pl['town'], auto_name=False))
             arrive = _arrive(pk)
             beds = _beds(pk)
-            spots = _floor_spots(pk, arrive, len(people), cast.rng, near=beds[0][1] if beds else None) if arrive else []
+            spots = []
+            for m in (WALL_STEPS, 1, 0):         # (clear of the walls when the room has room for it)
+                if arrive and len(spots) < len(people):
+                    spots = _floor_spots(pk, arrive, len(people), cast.rng, near=beds[0][1] if beds else None, margin=m)
             if len(spots) < len(people):
                 spots += [(arrive[0], arrive[1], arrive[2])] * (len(people) - len(spots))
             for (key, r), sp in zip(people, spots):

@@ -452,3 +452,26 @@ def test_tree_slots_from_mo2_profiles():
         assert 'mine.esp' not in lodserve._slots(Srv)
     finally:
         kept.back()
+
+
+def test_lod_helpers_limited():
+    """Generate LOD's object helpers: 6 at most unless Skyforge's settings say 'lod_workers' (1-16)."""
+    import lodserve
+    was = lodserve.S_SRV[0]
+    try:
+        class Srv:
+            st = {}
+
+            @classmethod
+            def _settings(cls):
+                return cls.st
+        lodserve.S_SRV[0] = None
+        assert lodserve._workers() == 6
+        lodserve.S_SRV[0] = Srv
+        assert lodserve._workers() == 6
+        Srv.st = {'lod_workers': 3}
+        assert lodserve._workers() == 3
+        Srv.st = {'lod_workers': 99}
+        assert lodserve._workers() == 16
+    finally:
+        lodserve.S_SRV[0] = was

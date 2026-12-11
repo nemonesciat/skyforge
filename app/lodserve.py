@@ -887,11 +887,23 @@ def _generate_objects(gd, p, progress=None):
 
 
 PARALLEL_MIN = 40          # (tiles: fewer are made here, in the server's own thread)
+WORKERS = 6                # (helpers at most, unless Skyforge's settings say 'lod_workers': a 24-core PC that had
+                           # frozen under heavy jobs got 16 before, 11 Dec 2026)
+
+
+def _workers():
+    srv = S_SRV[0]
+    read = getattr(srv, '_settings', None)
+    try:
+        v = int((read() if read else {}).get('lod_workers') or 0)
+    except (TypeError, ValueError):
+        v = 0
+    return max(1, min(16, v)) if v else WORKERS
 
 
 def _objects_parallel(gd, p, tiles, read_model, progress=None):
     """The object tiles made by helper processes side by side (lodworker.py), at below-normal priority, at most
-    cores - 4 of them (16 at most): each model read once here and handed to the batches that use it. Returns (files,
+    cores - 4 of them (_workers(): 6 unless the settings say otherwise): each model read once here and handed to the batches that use it. Returns (files,
     info), or None when the helpers couldn't run (then the tiles are made here as before)."""
     import pickle
     import shutil
@@ -900,7 +912,7 @@ def _objects_parallel(gd, p, tiles, read_model, progress=None):
     import tempfile
     import objlod
     order = sorted(tiles.items())
-    n = max(1, min(16, (os.cpu_count() or 4) - 4, len(order) // 8))
+    n = max(1, min(_workers(), (os.cpu_count() or 4) - 4, len(order) // 8))
     batches = [order[k::n] for k in range(n)]
     tmp = tempfile.mkdtemp(prefix='skyforge-lod-')
     procs = []

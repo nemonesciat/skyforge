@@ -43,7 +43,7 @@
   **Sides** puts buildings on both sides or one. A street drawn along the game's own road (brown on the map; a click
   near it goes onto it) builds beside that road and leaves it as it is. After **Preview**, click a building on the map
   to take it out, move it to the other side of the street, or swap it for another. **Make another town** tries
-  again; **Populate…** (Ctrl+Shift+X) gives it people.
+  again; **Populate…** (Ctrl+Shift+X) gives it people. Your own buildings make a kit too: **Town kits of your own**.
 - **New house…** (Tools menu, right-click › Tools, or search): one of the game's own houses rebuilt as a new interior
   of your own, with its stairs and floors. Pick the **Style** (the town's kit: Whiterun, Riften, Windhelm, Solitude,
   Markarth…), the **Size** and the **Kind** (home, a noble's house…), then **Choose a house**: the preview shows it
@@ -95,6 +95,40 @@ shows the place as it will be at a stage; the bin button **removes** a change. S
 marker for each span of stages, each thing switched by its marker, and small Skyforge scripts that move the stages on
 (no Creation Kit needed). Things the game already switches on and off can't join a change; add their own marker
 instead.
+
+## Town kits of your own
+
+New town builds from the game's town kits, and from a kit file of your own: put
+`Data\Skyforge\TownKits\<name>.json` beside your meshes (or in Skyforge's home folder, `town-kits`). It lists your
+buildings with the door each one has. New town lists it at once, with no learning, and lays it out by the same rules
+as the game's kits: doors to the street, pads levelled, nothing floating or buried.
+
+```json
+{"label": "Swamp village", "spacing": 1400, "gap": 300, "setback": 120, "width": 320,
+ "buildings": [
+   {"base": "MyHut01", "door": "MyHutDoor01", "door_at": [0, -220, 0, 0], "role": "house", "weight": 2},
+   {"base": "MyStiltHut01", "door": "MyHutDoor01", "door_at": [0, -260, 110, 0], "stand": "water",
+    "depth": 60, "water_dz": 0},
+   {"base": "MyShrine01", "door": "MyDoor02", "door_at": [0, -192, 0, 0], "role": "shrine",
+    "inside": {"like": "WhiterunBreezehome", "pieces": [["MyWall01", 0, 128, 0, 0, 0, 0, 1]],
+               "door": ["MyDoor02", 0, -120, 0, 180], "arrive": [0, -40, 0, 0]}}],
+ "street": [{"base": "MyTotem01", "rate": 0.5, "road": 200}]}
+```
+
+- **door_at**: where the door stands in the building's own frame (x, y, z, then its turn in degrees). The building's
+  front faces -y.
+- **role**: house, hall, inn, store, smith or shrine. The first inn and smithy stand nearest the middle.
+- **stand**: "water" puts stilt houses in water at least `depth` deep, their origin `water_dz` over the water, with
+  no ground levelled. "either" stands on land or water.
+- **yards**: things round a building, in its frame.
+- **inside**: an interior of the building's own, with the look of its `like` cell. Without one, the door leads nowhere.
+
+A name your load order hasn't got is listed under the kit, and the rest of the kit still works.
+
+**Stepped temple** (for agents: the `build_temple` tool; the route is `POST /api/temple`) builds a pyramid of
+terraces from four of your pieces, each one tile square and one tier tall: an edge block, an outer corner, a stair
+block and a top. Every tier is a ring one tile in, so there's a walk round each one. One flight of stairs climbs the
+front to the top.
 
 ## Copying a place
 

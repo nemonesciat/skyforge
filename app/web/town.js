@@ -28,6 +28,7 @@ const TOWN_COLOURS = {inn: '#e0c060', smith: '#d9813a', store: '#9bc25a', hall: 
 async function townReady(title){
   let st = await get('/api/town' + townWhere());
   if (st.state === 'ready') return st;
+  if (st.own_ready) return st;        // (kits of one's own need no learning: townkit.py)
   if (st.state !== 'running'){
     const ok = await ask(title || 'New town', 'Skyforge needs to learn the game’s towns first: their buildings, yards, streets and people. ' +
       'It takes a little while, once for this load order, and runs in the background while you work.', 'Learn them', 'Not now');
@@ -67,7 +68,10 @@ async function townDialog(point){
   let st;
   try { st = await townReady(); } catch (e) { fail(e.message); return; }
   if (!st) return;
-  if (!st.kits || !st.kits.length){ fail('No kit of buildings in this load order that a town can be built from'); return; }
+  const broken = (st.kits || []).filter(k => k.own && !k.models);
+  if (broken.length) toast(broken.map(k => `${k.label}: ${k.error || 'can’t be used'}`).join(' · '));
+  st.kits = (st.kits || []).filter(k => k.models);
+  if (!st.kits.length){ fail('No kit of buildings in this load order that a town can be built from'); return; }
   const at = point && point.length >= 2 ? [point[0], point[1]] : [W.cam.position.x, W.cam.position.y];
   const V = Object.assign({kit: st.kits[0].id, size: 'village', density: 'normal', clutter: 'normal', fences: 'yards',
     look: 'auto', inside: 'furnished', inn: true, smith: true, roads: true, navmesh: false, street: 'middle', sides: 'both'}, TOWN.set);
@@ -76,7 +80,8 @@ async function townDialog(point){
     `<button data-${f}="${v}" class="${v === V[f] ? 'on' : ''}" title="${esc(tip || '')}">${l}</button>`).join('')}</div>`;
   const sel = (f, opts) => `<select class="dlg-in" data-f="${f}">${opts.map(([v, l, tip]) =>
     `<option value="${v}" ${v === V[f] ? 'selected' : ''} title="${esc(tip || '')}">${esc(l)}</option>`).join('')}</select>`;
-  const kitOpts = st.kits.map(k => [k.id, k.label, 'Like ' + k.towns.join(', ') + ` (${k.models} buildings)`]);
+  const kitOpts = st.kits.map(k => [k.id, k.label, (k.own ? 'A kit of your own (Skyforge\\TownKits)' : 'Like ' + k.towns.join(', ')) +
+    ` (${k.models} buildings)` + (k.missing && k.missing.length ? '. Not found: ' + k.missing.slice(0, 4).join(', ') : '')]);
   const snowTip = st.snowy ? 'This place is snow country: the snowy buildings' : 'The plain buildings (no snow here)';
   const body = document.createElement('div');
   body.className = 'dun-dlg';

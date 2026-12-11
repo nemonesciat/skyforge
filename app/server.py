@@ -185,6 +185,8 @@ import buildingserve  # noqa: E402
 buildingserve.bind(sys.modules[__name__])  # (the game's buildings as prefabs: the Prefabs window's Buildings tab)
 import layoutserve  # noqa: E402
 layoutserve.bind(sys.modules[__name__])  # (a game place's layout copied, pieces swapped for twins)
+import templeserve  # noqa: E402
+templeserve.bind(sys.modules[__name__])  # (a stepped temple built from a kit's terrace blocks: temple.py)
 import packages  # noqa: E402,F401   (numpy fetched on first use goes on sys.path here)
 import reliefserve  # noqa: E402
 reliefserve.bind(sys.modules[__name__])    # (a worldspace from a height map; a new world's checklist)
@@ -2432,6 +2434,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(buildingserve.GET[u.path](q))
                 if u.path in layoutserve.GET:
                     return self.send(layoutserve.GET[u.path](q))
+                if u.path in templeserve.GET:
+                    return self.send(templeserve.GET[u.path](q))
                 if u.path in reliefserve.GET:
                     return self.send(reliefserve.GET[u.path](q))
                 if u.path in crashserve.GET:
@@ -2918,6 +2922,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(buildingserve.POST[u.path](body))
                 if u.path in layoutserve.POST:
                     return self.send(layoutserve.POST[u.path](body))
+                if u.path in templeserve.POST:
+                    return self.send(templeserve.POST[u.path](body))
                 if u.path in reliefserve.POST:
                     return self.send(reliefserve.POST[u.path](body))
                 if u.path in findcrashserve.POST:

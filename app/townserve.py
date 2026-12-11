@@ -16,6 +16,7 @@ import hostos
 import landlearn
 import landserve
 import town
+import townkit
 import townlearn
 
 S = None
@@ -88,6 +89,39 @@ def learnt():
     return _LEARN['data']
 
 
+# ---------- town kits of one's own (townkit.py) ----------
+_OWN = {'gd': None, 'files': None, 'kits': {}}
+
+
+def own_kits():
+    """{kit id: learnt-shaped kit} of every kit file found (read again when a file changes)."""
+    gd = S.GD
+    files = townkit.find(gd.data_dir, getattr(gd, 'view', None), home.HOME)
+    stamp = {k: (p, os.path.getmtime(p)) for k, p in files.items() if os.path.isfile(p)}
+    if _OWN['gd'] is not gd or _OWN['files'] != stamp:
+        kits = {}
+        for kid, (path, _t) in stamp.items():
+            try:
+                kits[kid] = dict(townkit.learnt_of(kid, townkit.load(path), S.layoutserve._record, S._obnd), path=path)
+            except (ValueError, OSError) as e:
+                kits[kid] = {'models': {}, 'towns': [], 'streets': {}, 'label': kid, 'missing': [], 'error': str(e),
+                             'path': path}
+        _OWN.update(gd=gd, files=stamp, kits=kits)
+    return _OWN['kits']
+
+
+def _own_kit_list():
+    out = []
+    for kid, K in own_kits().items():
+        got = town.kits(K, _have)
+        if got:
+            out += [dict(k, missing=K['missing'][:20]) for k in got]
+        else:
+            out.append({'id': kid, 'label': K['label'], 'models': 0, 'own': True, 'missing': K['missing'][:20],
+                        'error': K.get('error') or 'none of its buildings is loaded'})
+    return out
+
+
 def _have(k):
     try:
         return S.GD.from_key(k) in S.GD.forms
@@ -98,9 +132,13 @@ def _have(k):
 def status(q=None):
     """GET /api/town: {state, kits, sizes, looks, snowy (the place looks like snow country)}."""
     st = learn_status()
+    own = _own_kit_list()
     if st['state'] != 'ready' or learnt() is None:
+        if own:             # (kits of one's own need no learning: offered while the game's are being learnt)
+            return dict(st, kits=own, own_ready=True, sizes=list(town.SIZES), densities=list(town.DENSITY),
+                        clutters=list(town.CLUTTER))
         return st
-    out = {'state': 'ready', 'kits': town.kits(learnt(), _have), 'sizes': list(town.SIZES),
+    out = {'state': 'ready', 'kits': own + town.kits(learnt(), _have), 'sizes': list(town.SIZES),
            'densities': list(town.DENSITY), 'clutters': list(town.CLUTTER)}
     if q and q.get('world') and q.get('x') is not None:
         out['snowy'] = _snowy(q['world'], float(q['x']), float(q['y']))
@@ -190,15 +228,24 @@ def _obstacles(area):
 
 
 def _opts(body):
-    learnt_ = learnt()
-    if learnt_ is None:
-        raise ValueError("Skyforge hasn't learnt the game's towns yet.")
     world = body.get('world')
     if not world:
         raise ValueError('New town works outside: open an exterior.')
     kit = body.get('kit') or 'farmhouse'
-    if not any(k['id'] == kit for k in town.kits(learnt_, _have)):
-        raise ValueError('Skyforge has not learnt that kit of buildings.')
+    if kit.startswith(townkit.PREFIX):
+        learnt_ = own_kits().get(kit)
+        if learnt_ is None:
+            raise ValueError('There is no town kit %s (kit files: Data\\Skyforge\\TownKits\\*.json, or town-kits in '
+                             "Skyforge's home folder)." % kit)
+        if not town.kits(learnt_, _have):
+            raise ValueError('None of the buildings of %s is in the files loaded%s.' % (
+                learnt_['label'], (': ' + ', '.join(learnt_['missing'][:6])) if learnt_['missing'] else ''))
+    else:
+        learnt_ = learnt()
+        if learnt_ is None:
+            raise ValueError("Skyforge hasn't learnt the game's towns yet.")
+        if not any(k['id'] == kit for k in town.kits(learnt_, _have)):
+            raise ValueError('Skyforge has not learnt that kit of buildings.')
     opts = {k: body[k] for k in ('kit', 'size', 'density', 'clutter', 'fences', 'look', 'inn', 'smith', 'roads', 'seed')
             if k in body}
     opts['kit'] = kit
@@ -368,7 +415,18 @@ def make(body):
                 continue
             rng = __import__('random').Random(opts['seed'] * 31 + len(interiors))
             game_cell = rng.choice(B['interiors'])
-            keep, out_door, spots = _shell(game_cell)
+            own_in = (learnt_['models'].get(B['base']) or {}).get('inside') if game_cell == 'own' else None
+            if own_in:
+                # (a kit of one's own: its own inside, the look of its "like" cell)
+                keep = [(p[0], list(p[1:7]), p[7] if len(p) > 7 else 1.0) for p in own_in['pieces']]
+                d = own_in['door']
+                out_door = (d[0], [d[1], d[2], d[3], 0.0, 0.0, math.radians(d[4])],
+                            [own_in['arrive'][0], own_in['arrive'][1], own_in['arrive'][2], 0.0, 0.0,
+                             math.radians(own_in['arrive'][3] if len(own_in['arrive']) > 3 else 0.0)])
+                spots = []
+                game_cell = own_in['like'] or game_cell
+            else:
+                keep, out_door, spots = _shell(game_cell)
             if not out_door:
                 continue
             pk = ED.new_place_key()

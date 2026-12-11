@@ -333,7 +333,30 @@ def put(body):
     return out
 
 
+def x_build_temple(agent, place, x, y, pieces, facing=180, base=7, tiers=None, tile=256, tier=128, sink=16,
+                   level=True, clear=True, world=None, preview=False):
+    import templeserve
+    body = {'place': place, 'world': world, 'x': x, 'y': y, 'facing': facing, 'base': base, 'tiers': tiers,
+            'pieces': pieces, 'tile': tile, 'tier': tier, 'sink': sink, 'flatten': level, 'clear': clear,
+            'preview': preview}
+    return templeserve.build({k: v for k, v in body.items() if v is not None})
+
+
 TOOLS = [
+    ('build_temple', 'Build a stepped temple', {'readOnlyHint': False, 'openWorldHint': False},
+     'A stepped temple (a pyramid of terraces: xanmeer, Maya, Aztec) from a kit\'s terrace blocks, each one tile '
+     'square (tile, default 256) and one tier tall (tier, default 128), front toward -y: pieces {mid: an edge block, '
+     'corner: an outer corner carved on its front and left, stair: a stair up its middle, top: what stands on the top '
+     '(a shrine), fill: the top tier\'s middle (default mid)} by editor ID. base: tiles across the bottom tier (odd; '
+     '7 a temple, 11-15 a great one); tiers: how many (default as many as fit). Each tier is a ring one tile in, so '
+     'there is a walk round every tier; one flight of stairs up the front faces `facing` (0 north, 90 east, 180 '
+     'south). Stands at x, y in an outdoor place, the ground levelled first (level), trees and rocks inside taken away '
+     '(clear); sink: how far the bottom tier stands in the ground (16). preview: what it would be, nothing changed. '
+     'One Undo.',
+     {'place': S_, 'x': N_, 'y': N_, 'facing': N_, 'base': N_, 'tiers': N_, 'tile': N_, 'tier': N_, 'sink': N_,
+      'pieces': {'type': 'object', 'description': '{mid, corner, stair, top?, fill?}: editor IDs'},
+      'world': S_, 'level': B_, 'clear': B_, 'preview': B_},
+     ['place', 'x', 'y', 'pieces']),
     ('new_building', 'Build a new shack', {'readOnlyHint': False, 'openWorldHint': False},
      'A new shack in the style learnt from the game\'s shacks (Skyforge\'s Prefabs › Buildings › New), checked closed '
      '(walls all round, roof over every frame) before it\'s placed, standing on the ground at x, y in an outdoor place '
@@ -365,5 +388,5 @@ TOOLS = [
       'clear': dict(B_, description='Take away trees, bushes and rocks inside its footprint (default yes).')},
      ['place', 'x', 'y']),
 ]
-NOLOCK = {'new_building', 'build_homestead'}      # (they wait on the styles being learnt, and take the lock themselves)
+NOLOCK = {'new_building', 'build_homestead', 'build_temple'}      # (they wait on the styles being learnt, and take the lock themselves)
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

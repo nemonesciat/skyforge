@@ -28,6 +28,11 @@ import copy
 import time
 
 
+
+# (where a new run of edits starts numbering its stand-in keys: the server sets it from savedkeys so numbers are never
+# given out twice across Saves; 0x800 where nothing has)
+START = lambda: 0x800
+
 class Edits:
     def __init__(self):
         self.refs = {}
@@ -40,7 +45,7 @@ class Edits:
         self.dress = {}             # {'+D…' key: state}: a dressed world's thing changed by hand (worlddress.py)
         self.nav = {}               # {'~' + cell key: {'nvnm': navmesh.decode's shape, 'doors': [door keys]}}: a
                                     # generated navmesh for a cell that has none, written as a new NAVM at Save
-        self.next = 0x800
+        self.next = max(0x800, START())  # (never a stand-in an earlier Save gave out: savedkeys.py)
         self.undo = []          # (label, {key: state before})
         self.redo = []          # (label, {key: state after undo, i.e. before redo})
         self.grp = None         # an open group (the toolbar's Group): {start, pre, since, name}
@@ -209,7 +214,7 @@ class Edits:
     @classmethod
     def from_json(cls, d):
         e = cls()
-        e.refs, e.new, e.next = d.get('refs', {}), d.get('new', {}), d.get('next', 0x800)
+        e.refs, e.new, e.next = d.get('refs', {}), d.get('new', {}), max(d.get('next', 0x800), START())
         e.places, e.cellinfo, e.land = d.get('places', {}), d.get('cellinfo', {}), d.get('land', {})
         e.records = d.get('records', {})
         e.meta = d.get('meta', {})

@@ -85,6 +85,8 @@ PORT = 8781
 
 GD = None                   # gamedata.GameData of what's loaded
 ACTIVE = None               # the active file's name (the plugin edits go into), or None
+import savedkeys
+edits.START = savedkeys.start   # (stand-in keys never given out twice across Saves: savedkeys.py)
 ED = edits.Edits()          # what's changed since the last Save
 STATE = {'loading': False, 'error': '', 'progress': '', 'done': 0, 'total': 0, 'after': ''}
 _lock = threading.RLock()
@@ -1694,6 +1696,7 @@ def save(body):
     loaded = patchserve.after_save([fname(i) for i in range(len(GD.plugins))], ED)   # (less any plugin merged in)
     if name not in loaded:
         loaded.append(name)
+    _remember_keys(w, name, ED.next)
     ED = edits.Edits()
     keep_recovery()
     STATE['loading'] = True
@@ -1706,6 +1709,32 @@ def save(body):
     got['things'] = {k: '%s:%06X' % (name, f & 0xFFFFFF) for k, f in (getattr(w, 'made', None) or {}).items()
                      if k.startswith('+') and not k.startswith(('+C', '+R'))}
     return dict(got, active=name)
+
+
+def _remember_keys(w, name, next_used):
+    """Every stand-in this Save gave a form ID (things placed, records, places), kept with its saved key, so a
+    stand-in still held by an agent or the page is translated later instead of naming nothing, or something else
+    (savedkeys.py)."""
+    key = lambda f: '%s:%06X' % (name, f & 0xFFFFFF)
+    m = {}
+    for k, f in (getattr(w, 'made', None) or {}).items():
+        if k.startswith('+') and f:
+            m[k] = key(f)
+    for k, f in (getattr(w, 'new_records', None) or {}).items():
+        if f:
+            m[k] = key(f)
+    for k, f in (getattr(w, 'place_fid', None) or {}).items():
+        if f:
+            m[k] = key(f)
+    try:
+        savedkeys.remember(m, next_used)
+    except Exception as e:                       # (never a reason for a Save to fail)
+        print('saved keys not kept: %s' % e, file=sys.stderr)
+
+
+def keys_live(k):
+    """Whether a stand-in is among the unsaved edits (then it is never translated)."""
+    return ED.get(k) is not None or ('%' + k) in ED.records
 
 
 def strings_info():
@@ -1865,6 +1894,7 @@ def save_as(body):
     if new_mod:
         got['mo2'] = {'mod': os.path.basename(new_mod), 'profile': LOADOUT.title, 'lists_backup': mo2.list_mod(LOADOUT, new_mod, new)}
     loaded = patchserve.after_save([new if fname(i).lower() == low else fname(i) for i in range(len(GD.plugins))], ED)
+    _remember_keys(w, new, ED.next)
     ED = edits.Edits()
     keep_recovery()
     STATE['loading'] = True
@@ -2076,6 +2106,10 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def send(self, body, ctype='application/json', code=200, cache=False, headers=None):
+        moved, self._moved = getattr(self, '_moved', None), None
+        if moved and isinstance(body, dict):
+            body = dict(body, keys_moved=dict(moved, note='These keys were saved since they were handed out: use the '
+                                                         'saved keys from now on.'))
         if not isinstance(body, (bytes, bytearray)):
             try:
                 body = json.dumps(body, allow_nan=False).encode()
@@ -2105,6 +2139,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         q = dict(urllib.parse.parse_qsl(u.query))
+        # (a stand-in key saved since it was handed out is read as its saved key, and the answer says so: savedkeys.py)
+        q, self._moved = savedkeys.translate(q, keys_live)
         if u.path == '/mcp':                       # (coding agents: mcpserver.py, off until Edit > Coding agents)
             return mcpserver.http(self, sys.modules[__name__], 'GET')
         try:
@@ -2600,6 +2636,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(n) or b'{}')
         except (ValueError, OSError):
             return self.send({'error': "That request couldn't be read."}, code=400)
+        body, self._moved = savedkeys.translate(body, keys_live)
         try:
             if prefabs.WS and u.path in prefabs.BLOCKED:
                 return self.send({'error': 'The prefab "%s" is open: close it first (Close on its bar).' % prefabs.WS['name']}, code=400)

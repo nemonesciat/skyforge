@@ -26,6 +26,7 @@ atexit.register(shutil.rmtree, _RUN_TMP, True)
 # (no test's edits are ever kept at the real home: its recovery.json was offered to the owner as unsaved work, 10 Dec
 # 2026, three BorderTest copies from runs in the main checkout; copies set aside go in this run's backups/ too)
 os.environ['SKYFORGE_RECOVERY'] = os.path.join(_RUN_TMP, 'recovery.json')
+os.environ['SKYFORGE_SAVED_KEYS'] = os.path.join(_RUN_TMP, 'saved-keys.json')      # (and no Save's stand-ins either)
 
 APP =os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app')
 sys.path.insert(0, APP)
@@ -52,6 +53,7 @@ from largerefs_tests import *      # noqa: E402,F401,F403  (large references: RN
 from far_tests import *  # noqa: E402,F401,F403  (far versions made from a static's own model)
 from groundswap_tests import *  # noqa: E402,F401,F403  (World > Swap ground texture)
 from leveled_actor_tests import *  # noqa: E402,F401,F403  (a leveled character list placed as a character)
+from savedkeys_tests import *    # noqa: E402,F401,F403  (stand-in keys outlive a Save)
 from doorgone_tests import *  # noqa: E402,F401,F403  (a door taken away unlinks its partner)
 from navwater_tests import *  # noqa: F401,F403
 from cellsregion_tests import *  # noqa: F401,F403

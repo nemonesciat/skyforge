@@ -222,6 +222,13 @@ What building a whole province (Black Marsh, 10-11 Dec 2026) added:
    open side or close it); a model imported since the last Save is only in Skyforge's own folder, so the game can't
    see it until you Save. check_plugin says both.
 
+## Keys after a Save
+
+Things, records and places made since the last Save have stand-in keys (`+R000801`, `+C000802`). Save gives them keys
+of the plugin's own; Skyforge remembers which became which, and any later call that still uses an old stand-in reaches
+the saved one, with `keys_moved` (or a line in the refusal) saying the new key. Stand-in numbers are never given out
+twice, so an old one can't name something new. Agents should still switch to the saved keys once told.
+
 ## More than one agent
 
 Run one agent at a time in a Skyforge. Two at once each find the other's steps among theirs: one Undo can hold both

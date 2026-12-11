@@ -819,6 +819,10 @@ def handle(srv, msg, session):
                 sess = STATE['sessions'].setdefault(session or 'default', {'agent': Agent(srv, 'agent'), 'name': 'agent'})
         agent = sess['agent']
         tool, args = params.get('name'), params.get('arguments') or {}
+        # (a stand-in key saved since the agent was given it: read as its saved key, and the answer says so
+        # (savedkeys.py; Black Marsh, 11 Dec 2026: cells pointed at regions by their old stand-ins stopped a Save))
+        import savedkeys
+        args, moved = savedkeys.translate(args, getattr(srv, 'keys_live', lambda k: False))
         if tool not in TOOL_NAMES:
             return _error(mid, -32602, 'There is no tool called %s.' % tool)
         no = refused(tool, args)
@@ -874,6 +878,9 @@ def handle(srv, msg, session):
             agent.__dict__.setdefault('fails', {}).pop(tool + ('|' + str(args.get('route')) if tool == 'skyforge_api' else ''), None)
             img = out.pop('_image', None) if isinstance(out, dict) else None
             out = bounded(_keys_plain(out), tool)
+            if moved and isinstance(out, dict):
+                out = dict(out, keys_moved=dict(moved, note='These keys were saved since you were given them: use '
+                                                           'the saved keys from now on.'))
             content = [{'type': 'text', 'text': json.dumps(out, ensure_ascii=False, indent=1, default=str)}]
             if img:                                     # (a picture: plan_picture)
                 content.append({'type': 'image', 'data': img, 'mimeType': 'image/png'})
@@ -887,6 +894,9 @@ def handle(srv, msg, session):
                 text = 'Not found: %s' % e
             else:
                 text = str(e) or e.__class__.__name__
+            if moved:
+                text += ' (Keys saved since you were given them, read as their saved keys: %s. Use the saved keys from ' \
+                        'now on.)' % ', '.join('%s is now %s' % kv for kv in moved.items())
             # (the same tool failing again and again: run 5 called two routes 20 times, 5 Dec 2026, and used up its
             # working memory; from the third failure in a row of one tool (one route), a stop sign)
             what = tool + ('|' + str(args.get('route')) if tool == 'skyforge_api' else '')

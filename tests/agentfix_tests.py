@@ -153,3 +153,25 @@ def test_agent_flatten_ground():
     server.ED.do_undo()
     back = agent.call('ground_at', {'points': [[9250, -48700]], 'world': w})['points']
     assert abs(back[0]['ground'] - before[0]['ground']) < 0.5
+
+
+def test_agent_new_interior_says_its_water():
+    """A new interior copies its look from a game cell, its water too (Black Marsh's Xi-Tsei Shrine, 11 Dec 2026, came
+    out under water): new_interior says the height when the copy has water, and nothing when it hasn't."""
+    import cellprops
+    import mcpserver
+    server, g, out = _server()
+    agent = mcpserver.Agent(server, 'tester')
+    wet = dry = None
+    for c in g.interiors:
+        p = cellprops.current(g, server.ED, g.key(c))
+        if p.get('has_water') and p.get('water') is not None and -5000 < p['water'] < 5000:
+            wet = wet or g.key(c)
+        elif not p.get('has_water'):
+            dry = dry or g.key(c)
+        if wet and dry:
+            break
+    got = agent.call('new_interior', {'name': 'Wet Test', 'style': wet})
+    assert isinstance(got.get('water'), float) and 'has_water' in got['water_note'], got
+    got = agent.call('new_interior', {'name': 'Dry Test', 'style': dry})
+    assert 'water' not in got, got

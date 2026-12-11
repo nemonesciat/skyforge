@@ -22,6 +22,9 @@ const GUIDES = [
   ['agent-tools', 'Agent tools: everything an agent can do', 'list'],
 ];
 const TIPS = [
+  'Ground card › Scatter › Fill covers a selected planter, ledge or table with what\'s in the scatter list, laid as the brush lays it.',
+  'Hold the right button and turn the wheel to set how fast the camera flies.',
+  'The Object Window\'s preview opens bigger in a window of its own: its full-view button, or double-click it. Drag turns the model.',
   'Model Maker and Import a model have Spots and lights: click where a person sits or sleeps to make Furniture, add a light point for a Light, or Glow to make eyes and runes shine.',
   'World › Weather… edits a weather with its sky shown: change a colour or the fog and the Render Window follows at once. Copy makes a weather of your own.',
   'View › Terrain view (F8) shows the ground from above with slope colours, contour lines and the cell grid. The Ground card works in it; Perspective splits it with an angled view.',

@@ -18,6 +18,9 @@ spot at an angle side by side. See *The view and its panels › Terrain view*.
   below), **Not on each other**, **Steep faces too** (roofs' slopes and cliff sides, up to near upright; off, nothing
   steeper than 55°), and **Group what's scattered**: every stroke's things join one group in the Groups tab, to select,
   hide or take out together; switching it off and on starts a new group.
+- **Fill** (Scatter, beside + Picked record; or right-click a thing › Fill it with the scatter list): select a planter,
+  a ledge, a table or a stone ring and its whole top gets what's in the list, laid as the brush lays it (Pattern, How
+  thick, Not on each other), only on its own faces. One Undo.
 - **Grass records** (GRAS, such as FieldGrass02) aren't placed things in Skyrim: the game grows grass from the
   ground's texture. Skyforge scatters them if you ask, but they may not show in the game: **Paint** a grassy texture,
   or scatter plants (trees, flora, statics) instead.
@@ -293,6 +296,13 @@ Outside, **World › Generate LOD** makes what the game shows far off, for the w
 
 The files go beside your plugin as loose files. Files Skyforge didn't make are never written over. Distant trees and
 buildings for a world of your own aren't made yet.
+
+## Another texture for your own ground (World › Swap ground texture…)
+
+Ground of your own painted with one of Skyrim's landscape textures can take another at Save, without repainting:
+a copy of a texture with its own grass, footsteps or look (a swamp's dirt that grows swamp grass, where Skyrim's own
+dirt would grow none). Pick the texture your ground has and the one it should be; it applies to the open world's
+ground of your plugin only, and Skyrim's own ground keeps its textures. One Undo; Changes lists each swap under Ground.
 
 ## Cracks at cell edges
 

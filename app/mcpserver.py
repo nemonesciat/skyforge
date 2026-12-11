@@ -583,9 +583,12 @@ class Agent:
         r = s.new_place(body)
         self.cell = r['key']
         _show(self, r['key'], [])
-        return {'key': r['key'], 'unsaved': r['edits'],
-                'note': 'This interior is empty: no walls or floor yet. Build its shell from architecture pieces, or use '
-                        'build_house instead for a whole house; furnish_room fills a room once it has walls.'}
+        got = {'key': r['key'], 'unsaved': r['edits'],
+               'note': 'This interior is empty: no walls or floor yet. Build its shell from architecture pieces, or use '
+                       'build_house instead for a whole house; furnish_room fills a room once it has walls.'}
+        import agenttools
+        agenttools._water_note(self, got)
+        return got
 
     def x_link_doors(self, a, b):
         s = self.srv

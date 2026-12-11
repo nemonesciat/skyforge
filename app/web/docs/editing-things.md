@@ -219,6 +219,9 @@
 - The **Object Window**'s list sorts by any column (click its header): **Count** is how many are placed, **Users**
   how many records use it. The filter takes * for anything (NorRmSm*Ex). Over the list: Insert = New, Delete =
   delete (your own records), F1 = Use info.
+- The **Preview** under the Object Window shows the picked record turning. Its full-view button (or a double-click on
+  it, or View › Bigger preview) opens it in a window of its own, as big as you make it: drag to turn the model, the
+  wheel to come closer, double-click to start again. It follows what you pick, and docks like any card.
 - The **Cell View** lists the open cell's objects under its cells (outside: the cell under the camera): filter,
   sort, click to select (Ctrl / Shift for more), double-click to go to one, right-click for its menu.
 - **Run Havok Sim** (Alt+H, the toolbar, World menu or right-click › Transform), as the Creation Kit's: loose things

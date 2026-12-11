@@ -113,6 +113,13 @@ def models_check(q=None):
         except (FileNotFoundError, OSError, KeyError):
             rows.append({'key': key, 'edid': edid, 'type': rtype, 'model': model, 'problems': ['the mesh isn\'t there: ' + path]})
             continue
+        # (a model imported since Save lives only in Skyforge's own folder: the game can't see it yet (a Play here
+        # before Save once had the game load a mesh that wasn't there, 7 Dec 2026); Save copies it beside the plugin)
+        try:
+            if assets.staged(path) is not None and not S.GD.find_file(path):
+                problems.append('only in Skyforge\'s import folder: Save copies it beside the plugin; the game doesn\'t see it before then')
+        except Exception:
+            pass
         try:
             shapes = nif.mesh_from_nif(data)
         except Exception as ex:                      # (a mesh Skyforge can't read is said, not fatal)

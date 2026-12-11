@@ -2,7 +2,7 @@
 
 A coding agent (Claude Code, Codex, Cursor, or any other that speaks MCP) can work inside Skyforge for you. You
 describe the mod, and it builds it while you watch: places, characters, quests, dialogue, voices, models. Each step
-it takes is one Undo, marked 🤖 with its name. It never saves, never starts the game, and never touches your mouse,
+it takes is one Undo, marked 🤖 with its name (one agent at a time per Skyforge: see **More than one agent** below). It never saves, never starts the game, and never touches your mouse,
 keyboard or screen: Skyforge's window follows what it does, and you decide when to save.
 
 ## Connecting
@@ -91,9 +91,9 @@ chairs, a chest and light, a door outside near Riverwood, its navmesh, then chec
 - **Runs differ.** The same request can go well once and wander the next time. One run went round a pair of routes
   for 20 steps until its context was full.
 - **It uses the big tools well when it finds them**: build_house made a whole furnished house in one call.
-- **Where it still struggles**: doors to the outside (a new interior's door belongs on a new building or prefab you
-  place outside, which agents don't do on their own yet: ask for it in your request), knowing where a town is in the
-  world, and noticing what a room already has before adding more. Check its work in the window, and Undo what's wrong.
+- **Where it still struggles**: doors to the outside (a new interior's door belongs on a building of its own
+  outside: say "build_outside" or "a new building" in your request, or it may put the door on a house already there),
+  knowing where a town is in the world, and noticing what a room already has before adding more. Check its work in the window, and Undo what's wrong.
 
 A model that fits entirely on your graphics card runs many times faster per step, but small models make more mistakes
 with tools. Models of the same ability are getting smaller every year.
@@ -202,6 +202,32 @@ What a whole world built by an agent in Skyforge added:
    the agent to check each building came in whole, and look for lone doors when you walk through.
 10. **The game is the last check.** Skyforge's checks and pictures catch a lot, but the agent can't see the game:
    walk it yourself, and put what you saw in your reports file.
+
+What building a whole province (Black Marsh, 10-11 Dec 2026) added:
+
+11. **Checks for the inside too.** "Nothing floats" is only outside. After an interior, ask for find_holes (openings
+   into the void), whether the navmesh reaches the far rooms and not only the first, and whether the doors sit in
+   their walls and face where you arrive.
+12. **A copied place brings its water.** A new interior, house or dungeon takes its look from a game cell, its water
+   level too: one came out with its lower room under water. The agent is told the height (new_interior, build_house
+   and build_dungeon say "water"); have it switch water off where the floors are lower.
+13. **Leveled enemies stand on a character, never on the list.** A leveled list placed as a person crashed the game as
+   its cell loaded. Skyforge refuses it now, and check_plugin names any left from before: the game's way is a
+   character whose Template is the list.
+14. **Greetings are Hello topics.** After the agent adds a greeting, open the person's Dialogue card: it should be
+   under Hello, or it never plays.
+15. **Stairs must climb.** Made stairs and ramps with steps taller than a person steps (about 18 units) stop the
+   player; the collision should be a slope under the steps. Walk every stair the agent made.
+16. **Made models: closed, and saved before Play.** A rock or wall open at the back shows the void behind it (bury its
+   open side or close it); a model imported since the last Save is only in Skyforge's own folder, so the game can't
+   see it until you Save. check_plugin says both.
+
+## More than one agent
+
+Run one agent at a time in a Skyforge. Two at once each find the other's steps among theirs: one Undo can hold both
+agents' work, and an agent's "take back my last step" can take the other's. For work in parallel, give each its own
+copy of Skyforge with a home of its own (the SKYFORGE_HOME setting), each on its own plugin, and bring the plugins
+together afterwards.
 
 ## What it can't do
 

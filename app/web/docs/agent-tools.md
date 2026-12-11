@@ -156,7 +156,7 @@ more: [open an issue on GitHub](https://github.com/nemonesciat/skyforge/issues) 
   Takes: `place` (text); `x` (a number); `y` (a number); `radius` (a number); `size` (a whole number); `below` (a number).
 - **Check what was placed** (`check_placed`, reads): Outside: things the plugin placed or moved that float over the ground or are buried in it (by their bounds), with the z that sets each down. place: an outdoor cell key; x, y, radius (default 1.5 cells round the cell).
   Takes: `place` (text); `x` (a number); `y` (a number); `radius` (a number).
-- **Check the plugin** (`check_plugin`, reads): Skyforge's checks over the plugin and the load order (missing masters, ITMs, deleted references, light plugin limits, Check my mod's warnings). Run it before asking the user to save.
+- **Check the plugin** (`check_plugin`, reads): Skyforge's checks over the plugin and the load order (missing masters, ITMs, deleted references, light plugin limits, characters placed on a leveled list, Check my mod's warnings) and over the plugin's own models (missing meshes or textures, collision not as the game builds it, models the game can't see before Save). Run it before asking the user to save, and fix every "fix" finding.
 
 ## Taking back and saving
 

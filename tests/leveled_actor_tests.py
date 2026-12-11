@@ -38,6 +38,38 @@ def test_leveled_list_placed_as_a_character():
         recs = [rec.tag for rec, _path in p.walk() if rec.tag in ('ACHR', 'REFR')]
         p.close()
         assert recs == ['ACHR'], recs
+        # (Health names a plugin saved before this rule: its character turned to stand on the list itself)
+        import struct
+        import gamedata
+        import health
+        import plugintree
+        path = os.path.join(out, 'Lvln.esp')
+        title = 'Characters placed on a leveled list'
+        mine = lambda gg: [f for f in health.check(gg) if (f.get('plugin') or '').lower() == 'lvln.esp']
+        g1 = gamedata.GameData(g.data_dir, [pl.path for pl in g.plugins] + [path])
+        assert not [f for f in mine(g1) if f['title'] == title]
+        for pl in g1.plugins:
+            pl.close()
+        tree = plugintree.Plugin.read(path)
+        achr = next(r for r, _h, _p in tree.records() if r.tag == 'ACHR')
+        data = bytearray(achr.data())
+        pos = 0
+        while pos + 6 <= len(data):
+            t, size = bytes(data[pos:pos + 4]), struct.unpack_from('<H', data, pos + 4)[0]
+            if t == b'NAME':
+                struct.pack_into('<I', data, pos + 6, lvl & 0xFFFFFF)       # (master 0, Skyrim.esm)
+                break
+            pos += 6 + size
+        achr.set_data(bytes(data), achr.flags)
+        with open(path + '.tmp', 'wb') as f:
+            for ch in tree.chunks():
+                f.write(ch)
+        os.replace(path + '.tmp', path)
+        g2 = gamedata.GameData(g.data_dir, [pl.path for pl in g.plugins] + [path])
+        found = [f for f in mine(g2) if f['title'] == title]
+        for pl in g2.plugins:
+            pl.close()
+        assert found and found[0]['level'] == 'fix' and found[0]['count'] == 1, mine(g2)
     finally:
         home.BACKUPS, server.GD, server.ED = keep
         shutil.rmtree(out, ignore_errors=True)

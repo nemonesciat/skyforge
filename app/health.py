@@ -21,7 +21,9 @@ BASES = {
     'REFR': {'ACTI', 'STAT', 'DOOR', 'MSTT', 'SOUN', 'ASPC', 'ALCH', 'CONT', 'LIGH', 'TREE', 'MISC', 'FURN', 'WEAP',
              'ARMO', 'BOOK', 'INGR', 'SLGM', 'FLOR', 'IDLM', 'TXST', 'KEYM', 'AMMO', 'SCRL', 'APPA', 'TACT', 'SPEL',
              'SCOL', 'GRAS', 'MOVS', 'ADDN', 'ARTO', 'LVLI', 'HAZD', 'BPTD'},
-    'ACHR': {'NPC_', 'LVLN'},
+    # (not LVLN: a character placed on a leveled list itself crashed the game as its cell loaded (Black Marsh's 248 road
+    # threats, 11 Dec 2026); the game's way is a character whose Template is the list)
+    'ACHR': {'NPC_'},
     'PGRE': {'PROJ'}, 'PMIS': {'PROJ'}, 'PARW': {'PROJ'}, 'PBAR': {'PROJ'}, 'PBEA': {'PROJ'}, 'PCON': {'PROJ'},
     'PFLA': {'PROJ'}, 'PHZD': {'HAZD'},
 }
@@ -118,6 +120,13 @@ def check(gd, progress=None):
                                 'rebuilt and numbers its records differently now.' % (n, len(gone_base)), n,
                                 [key(r) for r in gone_base], len(gone_base)))
         for (kind, tag), recs in sorted(odd_base.items(), key=lambda kv: -len(kv[1])):
+            if (kind, tag) == ('ACHR', 'LVLN'):
+                out.append(_finding('fix', 'Characters placed on a leveled list', '%s has %d placed characters whose base '
+                                    'is a leveled list (LVLN) itself: the game crashes loading their cell. Place a '
+                                    'character whose Template is the list instead (Duplicate a character, set its Template '
+                                    'to the list), or Replace them with one.' % (n, len(recs)), n,
+                                    [key(r) for r in recs], len(recs)))
+                continue
             out.append(_finding('fix', 'Placed things pointing at the wrong kind', '%s has %d placed %s whose base is a %s, '
                                 'which can\'t be placed so: a master rebuilt under the plugin numbers its records '
                                 'differently now (put the old master back, or the base records back at their numbers).'

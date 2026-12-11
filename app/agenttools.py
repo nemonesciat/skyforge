@@ -1193,6 +1193,24 @@ def x_check_dungeon_style(agent, style, piece=None):
     return got
 
 
+def _water_note(agent, got):
+    """A new interior copies its look from a game cell, its water level too (Black Marsh's Xi-Tsei Shrine, 11 Dec
+    2026: copied from a flooded cave, its lower room would have been under water). Says so when the copy has water."""
+    key = got.get('key')
+    if not key:
+        return
+    try:
+        import cellprops
+        p = cellprops.current(agent.srv.GD, agent.srv.ED, key)
+    except Exception:
+        return
+    if p.get('has_water') and p.get('water') is not None:
+        got['water'] = round(p['water'], 1)
+        got['water_note'] = ('This interior has water at height %.0f, copied with its look. If its floors are below that '
+                             'they are under water: before generate_navmesh, switch it off with skyforge_api POST /api/cell/props '
+                             '{"id": "<key>", "props": {"has_water": false}} (or set "water" to a height under the floors).' % p['water'])
+
+
 def x_build_house(agent, name, kit=None, size='medium', kind='home', seed=0, furnish=True, home=False, navmesh=True,
                   edid=None):
     st = _http('GET', '/api/house')
@@ -1213,6 +1231,7 @@ def x_build_house(agent, name, kit=None, size='medium', kind='home', seed=0, fur
     got['from'] = (plan.get('preview') or {}).get('name')
     got['styles'] = kits
     got['door'] = _door_near(agent, got.get('key'), got.get('entrance'))
+    _water_note(agent, got)
     if got.get('navmesh'):
         got['navmesh_note'] = 'After link_doors, generate_navmesh again (or NavMesh › Finalize) so the door is on it.'
     return got
@@ -1253,6 +1272,7 @@ def x_build_dungeon(agent, name, style=None, size='medium', seed=0, contents='fu
     got.pop('edits', None)
     got['styles'] = kits
     got['door'] = _door_near(agent, got.get('key'), got.get('entrance'))
+    _water_note(agent, got)
     return got
 
 
@@ -2332,6 +2352,14 @@ def x_check_plugin(agent):
         out['check_my_mod'] = _http('GET', '/api/checkmod')
     except ValueError as e:
         out['check_my_mod'] = str(e)
+    # (the plugin's own models too: a missing mesh or texture, collision not as the game builds it (the 6 Dec crash),
+    # a model the game can't see yet. World › Check models in the window)
+    try:
+        m = _http('GET', '/api/check/models')
+        rows = [r for r in (m.get('rows') or []) if r.get('problems')]
+        out['models'] = {'checked': m.get('checked'), 'with_problems': len(rows), 'rows': rows[:30]}
+    except ValueError as e:
+        out['models'] = str(e)
     return out
 
 
@@ -2741,7 +2769,9 @@ TOOLS = [
      {'name': S, 'race': S, 'sex': S, 'job': S, 'edid': S}, ['name']),
     ('check_plugin', 'Check the plugin', READ,
      'Skyforge\'s checks over the plugin and the load order (missing masters, ITMs, deleted references, light plugin '
-     'limits, Check my mod\'s warnings). Run it before asking the user to save.', {}, []),
+     'limits, characters placed on a leveled list, Check my mod\'s warnings) and over the plugin\'s own models (missing '
+     'meshes or textures, collision not as the game builds it, models the game can\'t see before Save). Run it before '
+     'asking the user to save, and fix every "fix" finding.', {}, []),
     ('tell_user', 'Tell the user', READ,
      'One or two plain sentences for the user, shown in Skyforge\'s Agent activity panel beside every call you make: '
      'say what you\'re about to build before each part, and what you found when something didn\'t work.',

@@ -156,6 +156,14 @@ the ground, so nothing floats or is buried; bigger areas take longer (the card s
   the way it found to lay them by.
 - **Water**: water no deeper than **Boardwalk depth** is crossed on level boardwalks on posts, as Morthal's are;
   deeper water is gone round. Things in the way that aren't plants (rocks, walls, houses) are named, not moved.
+- **Floating kit**: a causeway that floats instead of boardwalks (lashed log bundles, rafts, pontoons). Give the
+  start of your pieces' editor IDs (MyMod_Float for MyMod_FloatStraight01, MyMod_FloatBendR10, MyMod_FloatBendL05,
+  MyMod_FloatRamp01). Water of any depth is crossed: the pieces go end to end along the line, a bend chosen where it
+  bends, each riding the water's own level with a little roll and pitch of its own, so the line looks afloat, and
+  the ramp where it meets land. Make your pieces with their middle at the origin, running along +Y, entered at -Y and
+  turning the number of degrees in their name to the right (BendR) or left (BendL) over their length; the length is
+  read from the piece's bounds. A ...Landing, ...Post or ...Stake piece is left for you to place. Agents give
+  `kit.float` as that name or as a list `[{key, length, turn}]`, with `float_roll` and `float_bob`.
 - Roads work in Skyrim's own worlds and in worldspaces of your own. People walk them once the cells have a navmesh
   (NavMesh › Generate navmesh).
 - **Switchbacks**: a way steeper than **Steepest %** even when gone round zigzags up the hill as it is: each leg

@@ -69,6 +69,11 @@ LOOKS = {'stone': '', 'snow': 'Snow', 'reach': 'ReachDirt01', 'rift': 'FallFores
 PATH_TEX = {'': ('ldirtpath01', 'ldirt02', 'ldirt01'), 'Snow': ('ldirtsnowpath01', 'ldirtpath01', 'ldirt02'),
             'ReachDirt01': ('ldirtpath01', 'ldirt02'), 'FallForestDirt01': ('ldirtpath01', 'ldirt02')}   # (the game's)
 BUILDING_SIZE = 600.0       # (what isn't a plant and is this wide or more is gone round when routing)
+FLOAT_ROLL = 1.5            # (degrees a floating piece rolls and pitches at most, at random: a line that floats)
+FLOAT_BOB = 1.5             # (and how far it rides over or under the water's level)
+FLOAT_TOP = 14.0            # (a floating piece's walking top over its origin, the water line, when the kit doesn't say)
+FLOAT_HALF_W = 100.0        # (and its half width)
+FLOAT_WADE = 1.0e6          # (with a floating kit any depth is crossed: nothing to stand on the bottom)
 
 
 class RoadError(ValueError):
@@ -696,6 +701,181 @@ def lay_wet(g, line, prof, i0, i1, K):
     return out
 
 
+def float_kit(spec):
+    """kit.float as given -> [{'key', 'length', 'turn' (radians, + to the right)}], or a RoadError in words."""
+    out = []
+    for it in spec or []:
+        if isinstance(it, str):
+            it = {'key': it}
+        if not isinstance(it, dict) or not it.get('key'):
+            raise RoadError('kit.float is a list of floating pieces: [{key, length, turn}, ...] (length along the '
+                            'piece\'s +Y, 256 if left out; turn in degrees to the right over it, 0 if left out).')
+        L = float(it.get('length') or 256.0)
+        t = float(it.get('turn') or 0.0)
+        if not 16 <= L <= 4096 or abs(t) > 90:
+            raise RoadError('A floating piece is 16 to 4,096 long and turns at most 90 degrees (%s: %g, %g).'
+                            % (it['key'], L, t))
+        out.append({'key': it['key'], 'length': L, 'turn': math.radians(t), 'top': float(it.get('top') or FLOAT_TOP),
+                    'half_width': float(it.get('half_width') or FLOAT_HALF_W)})
+    return out
+
+
+def float_set(prefix):
+    """A floating kit named by its editor IDs' start (MyMod_Float): every static so named, ...BendR10 / ...BendL05
+    turning right / left that many degrees, ...Ramp (or ...End) its ramp onto land, ...Landing, ...Post and ...Stake
+    left out (placed by hand), the rest straight; each one's length its bounds along +Y (OBND) to the nearest 32.
+    -> (pieces as float_kit gives them, the ramp or None)."""
+    import re
+    import struct
+    p = prefix.lower()
+    found = {}
+    for f, (_i, r) in S.GD.forms.items():
+        if r.tag == 'STAT':
+            e = S.GD.edid(f) or ''
+            if e.lower().startswith(p):
+                found[e] = (S.GD.key(f), S.GD.fields(f).get('OBND', b''))
+    for k, rec in (getattr(S.ED, 'records', None) or {}).items():
+        e = str((rec or {}).get('EDID') or '')
+        if k.startswith('%+R') and e.lower().startswith(p):
+            ob = (rec or {}).get('OBND')
+            if ob is None and (rec or {}).get('_from'):        # (a copy not yet saved: the bounds it was copied with)
+                try:
+                    ob = S.GD.fields(S.GD.from_key(rec['_from'])).get('OBND', b'')
+                except (KeyError, ValueError):
+                    ob = None
+            found[e] = (k[1:], ob)
+    pieces, end = [], None
+    for e, (key, ob) in sorted(found.items()):
+        low = e.lower()[len(p):]
+        if any(w in low for w in ('landing', 'post', 'stake')):
+            continue
+        if isinstance(ob, (bytes, bytearray)) and len(ob) >= 12:
+            ob = struct.unpack_from('<6h', ob)
+        L = 256.0
+        if isinstance(ob, (list, tuple)) and len(ob) >= 6:
+            L = max(32.0, round((float(ob[4]) - float(ob[1])) / 32.0) * 32.0)
+        m = re.search(r'bend([lr])(\d+)', low)
+        turn = (int(m.group(2)) * (1 if m.group(1) == 'r' else -1)) if m else 0
+        it = {'key': key, 'length': L, 'turn': turn}
+        if 'ramp' in low or low.endswith('end') or re.search(r'end\d*$', low):
+            end = end or float_kit([it])[0]
+        else:
+            pieces.append(it)
+    if not pieces:
+        raise RoadError('No floating pieces start %s (statics named %sStraight01, %sBendR10, %sRamp01...).'
+                        % (prefix, prefix, prefix, prefix))
+    return float_kit(pieces), end
+
+
+def arc_step(x, y, h, L, t):
+    """From (x, y) heading h (radians clockwise from +Y), along an arc L long turning t to the right: the end
+    (x, y, heading)."""
+    f, r = (math.sin(h), math.cos(h)), (math.cos(h), -math.sin(h))
+    if abs(t) < 1e-9:
+        a, b = 0.0, L
+    else:
+        R = L / t
+        a, b = R * (1 - math.cos(t)), R * math.sin(t)
+    return x + a * r[0] + b * f[0], y + a * r[1] + b * f[1], h + t
+
+
+def float_chain(line, pieces, a, b, start=None):
+    """Floating pieces joined end to end along line[a..b] (points SAMPLE apart): [(piece, (x, y, h) entry, (x, y, h)
+    middle, (x, y, h) exit)]. Each is chosen so its exit lands nearest the line one piece's length on and heads the
+    way the line does there (a straight preferred when it does as well)."""
+    cum = [0.0]
+    for (x0, y0), (x1, y1) in zip(line, line[1:]):
+        cum.append(cum[-1] + math.hypot(x1 - x0, y1 - y0))
+
+    def at(s):
+        s = max(0.0, min(cum[-1], s))
+        k = max(0, min(len(line) - 2, next((i for i in range(len(cum) - 1) if cum[i + 1] >= s), len(line) - 2)))
+        f = (s - cum[k]) / max(1e-9, cum[k + 1] - cum[k])
+        (x0, y0), (x1, y1) = line[k], line[k + 1]
+        return x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, math.atan2(x1 - x0, y1 - y0)
+    if start is None:
+        j = min(b, a + 3)
+        x, y = line[a]
+        h = math.atan2(line[j][0] - x, line[j][1] - y)
+    else:
+        x, y, h = start
+    s, end = cum[a], cum[b]
+    shortest = min(p['length'] for p in pieces)
+    out = []
+    for _ in range(4000):
+        if end - s < shortest * 0.5:
+            break
+        def cost(px, py, ph, s0, p):
+            ex, ey, eh = arc_step(px, py, ph, p['length'], p['turn'])
+            tx, ty, th = at(min(end, s0 + p['length']))
+            over = max(0.0, s0 + p['length'] - end - shortest * 0.5)
+            dh = abs((eh - th + math.pi) % (2 * math.pi) - math.pi)
+            return math.hypot(ex - tx, ey - ty) + 160.0 * dh + 2.0 * over + (0.5 if p['turn'] else 0.0), (ex, ey, eh)
+        best = None
+        for p in pieces:                    # (two pieces looked ahead: a bend chosen for where it leads)
+            c1, e1 = cost(x, y, h, s, p)
+            c2 = min(cost(e1[0], e1[1], e1[2], s + p['length'], q)[0] for q in pieces) if s + p['length'] < end else 0.0
+            c = c1 + 0.7 * c2
+            if best is None or c < best[0]:
+                best = (c, p, e1)
+        _c, p, (ex, ey, eh) = best
+        mx, my, mh = arc_step(x, y, h, p['length'] / 2, p['turn'] / 2)
+        # (the middle: half the arc; the piece's own +Y along the chord heading there)
+        out.append((p, (x, y, h), (mx, my, h + p['turn'] / 2), (ex, ey, eh)))
+        # (how far along the line it got: the nearest point of the line a little before to well past one length on)
+        lo, hi = s, min(end + p['length'], s + 2.5 * p['length'])
+        k0 = next((i for i in range(len(cum)) if cum[i] >= lo), len(cum) - 1)
+        best_s, best_d = s + p['length'], None
+        for i in range(k0, len(cum)):
+            if cum[i] > hi:
+                break
+            d = math.hypot(line[i][0] - ex, line[i][1] - ey)
+            if best_d is None or d < best_d:
+                best_s, best_d = cum[i], d
+        s = max(s + p['length'] * 0.5, best_s)
+        x, y, h = ex, ey, eh
+    return out
+
+
+def lay_float(g, line, prof, i0, i1, K, rng, roll=FLOAT_ROLL, bob=FLOAT_BOB):
+    """Floating pieces over line[i0..i1], joined end to end, each on the water's level where its middle is (the land's
+    where there's none), rolled and pitched a little at random; a float_end ramp where the stretch meets land."""
+    pieces = K['float']
+    a = max(0, i0 - 2)
+    b = min(len(line) - 1, i1 + 2)
+    chain = float_chain(line, pieces, a, b)
+    out = []
+
+    def level(x, y):
+        w = g.water(x, y)
+        z = g.at(x, y)
+        return w if w is not None and (z is None or w > z) else (z if z is not None else 0.0)
+
+    def put(base, mid, length, top, half_w, kind):
+        mx, my, mh = mid
+        hx, hy = math.sin(mh), math.cos(mh)
+        tilt = lambda: math.tan(math.radians(rng.uniform(-roll, roll))) if roll else 0.0
+        z = level(mx, my) + (rng.uniform(-bob, bob) if bob else 0.0)
+        out.append({'base': base, 'p': [mx, my, z] + list(road_turn(hx, hy, tilt(), tilt())), 'len': length,
+                    'kind': kind, 'h': (hx, hy), 'pitch': 0.0, 'top': top, 'half_w': half_w})
+    for p, _entry, mid, _exit in chain:
+        put(p['key'], mid, p['length'], p['top'], p['half_width'], 'float')
+    end = K.get('float_end')
+    if end and chain:
+        L = end['length']
+        if i0 > 0:                                      # (land before it: the ramp turned to run out from the first)
+            x, y, h = chain[0][1]
+            mx, my, _ = arc_step(x, y, h + math.pi, L / 2, 0.0)
+            put(end['key'], (mx, my, h + math.pi), L, end['top'], end['half_width'], 'float_end')
+            out[-1]['p'][2] = level(x, y)
+        if i1 < len(line) - 1:                          # (and after it)
+            x, y, h = chain[-1][3]
+            mx, my, _ = arc_step(x, y, h, L / 2, 0.0)
+            put(end['key'], (mx, my, h), L, end['top'], end['half_width'], 'float_end')
+            out[-1]['p'][2] = level(x, y)
+    return out
+
+
 def lay_chunks(g, line, i0, i1, K, rng, width):
     out = []
     if not K['chunks']:
@@ -955,7 +1135,8 @@ def plan(body):
     grade = float(body.get('max_grade') or GRADE)
     if not 0.03 <= grade <= 0.6:
         raise RoadError('max_grade is rise over run: 0.03 to 0.6 (0.2 is about 11 degrees).')
-    wade = float(body['wade']) if body.get('wade') is not None else WADE
+    floating = bool((body.get('kit') or {}).get('float'))
+    wade = float(body['wade']) if body.get('wade') is not None else (FLOAT_WADE if floating else WADE)
     width = float(body.get('width') or PATH_W)
     follow = body.get('follow', True) is not False
     clear = body.get('clear', True) is not False
@@ -1038,7 +1219,8 @@ def plan(body):
     if deepest > wade:
         k = max(range(len(prof)), key=lambda k: prof[k][2])
         raise RoadError('The line crosses water %.0f deep at %.0f, %.0f (boardwalks go over %d at most): go round '
-                        '(follow: true finds a way), or raise wade.' % (deepest, line[k][0], line[k][1], wade))
+                        '(follow: true finds a way), raise wade, or give a kit that floats (kit.float).'
+                        % (deepest, line[k][0], line[k][1], wade))
     # 2. the look
     look = body.get('look') or 'auto'
     if look == 'auto':
@@ -1053,16 +1235,36 @@ def plan(body):
     suf = LOOKS.get(look, '')
     K = kit(suf) if look in LOOKS else custom_kit(look)
     for part, key in (body.get('kit') or {}).items():          # (pieces named one by one: record keys)
-        if part not in ('straight', 'long', 'end', 'walk', 'chunks'):
-            raise RoadError('kit parts are straight, long, end, walk and chunks (record keys).')
-        K[part] = list(key) if part in ('long', 'chunks') else key
+        if part not in ('straight', 'long', 'end', 'walk', 'chunks', 'float', 'float_end'):
+            raise RoadError('kit parts are straight, long, end, walk and chunks (record keys), and float / float_end '
+                            '(a causeway that floats: [{key, length, turn}], and the ramp onto land).')
+        if part == 'float':
+            if not key:
+                continue
+            if isinstance(key, str):                # (a set by its editor IDs' start: lengths and turns from the names)
+                K['float'], ramp = float_set(key)
+                if ramp and not (body.get('kit') or {}).get('float_end'):
+                    K['float_end'] = ramp
+            else:
+                K['float'] = float_kit(key)
+        elif part == 'float_end':
+            K['float_end'] = float_kit([key])[0] if key else None
+        else:
+            K[part] = list(key) if part in ('long', 'chunks') else key
+    roll = float(body['float_roll']) if body.get('float_roll') is not None else FLOAT_ROLL
+    bob = float(body['float_bob']) if body.get('float_bob') is not None else FLOAT_BOB
+    if not (0 <= roll <= 15 and 0 <= bob <= 32):
+        raise RoadError('float_roll is 0 to 15 degrees, float_bob 0 to 32.')
     if kind == 'road' and not K['straight']:
         raise RoadError('The game\'s road pieces (RoadStraight01) aren\'t in the load order.')
     # 3. the pieces
     pieces, chunks, path_runs = [], [], []
     for n, (wet, i0, i1) in enumerate(runs):
         if wet:
-            pieces += lay_wet(g, line, prof, i0, i1, K)
+            if K.get('float'):
+                pieces += lay_float(g, line, prof, i0, i1, K, rng, roll, bob)
+            else:
+                pieces += lay_wet(g, line, prof, i0, i1, K)
             continue
         ends = (True, True)
         if kind == 'road':
@@ -1124,6 +1326,8 @@ def plan(body):
     road_area = [(p['p'][0], p['p'][1], p['h'][0], p['h'][1], p['len'] / 2 - 40, STONE_W) for p in pieces if p['kind'] in ('road', 'end')]
     road_area += [(b[0], b[1], b[2], b[3], b[4], b[5]) for b in beds if b[5] < HALF_W]       # (a path's width)
     walk_area = [(p['p'][0], p['p'][1], p['h'][0], p['h'][1], 405.0, 120.0) for p in pieces if p['kind'] == 'walk']
+    walk_area += [(p['p'][0], p['p'][1], p['h'][0], p['h'][1], p['len'] / 2, p['half_w']) for p in pieces
+                  if p['kind'] in ('float', 'float_end')]
 
     def inside(x, y, areas, more=0.0):
         for (ax, ay, hx, hy, hl, hw) in areas:
@@ -1134,13 +1338,14 @@ def plan(body):
     moves, cleared, in_way, crossed = [], [], [], 0
     surface = {}                # (the road's top: points every 128 along it, by the 512 square they lie in)
     for p in pieces:
-        if p['kind'] not in ('road', 'end', 'walk'):
+        if p['kind'] not in ('road', 'end', 'walk', 'float'):
             continue
         hx, hy = p['h']
         x0, y0, z0 = p['p'][:3]
-        half = p['len'] / 2 - (40 if p['kind'] != 'walk' else 0)
-        across = (-STONE_W * 0.8, 0.0, STONE_W * 0.8) if p['kind'] != 'walk' else (-100.0, 0.0, 100.0)
-        top = TOP if p['kind'] != 'walk' else 6.0
+        half = p['len'] / 2 - (40 if p['kind'] not in ('walk', 'float') else 0)
+        across = ((-STONE_W * 0.8, 0.0, STONE_W * 0.8) if p['kind'] not in ('walk', 'float') else
+                  (-p['half_w'], 0.0, p['half_w']) if p['kind'] == 'float' else (-100.0, 0.0, 100.0))
+        top = TOP if p['kind'] not in ('walk', 'float') else (p['top'] if p['kind'] == 'float' else 6.0)
         for k in range(int(-half // 128), int(half // 128) + 1):
             ly = k * 128.0
             for lx in across:
@@ -1213,6 +1418,7 @@ def plan(body):
         return {'ref': t['key'], 'what': t.get('base') or t.get('name') or t.get('bkey'), 'at': [round(v) for v in t['p'][:3]]}
     report = {'world': world, 'kind': kind, 'look': look, 'length': round(length),
               'pieces': counts.get('road', 0) + counts.get('end', 0), 'boardwalks': counts.get('walk', 0),
+              'floating': counts.get('float', 0) + counts.get('float_end', 0),
               'chunks': counts.get('chunk', 0), 'walls': counts.get('wall', 0), 'switchback_turns': len(turns),
               'steepest': round(steep, 3),
               'sharpest_turn': round(math.degrees(sharpest), 1), 'most_cut': round(cut), 'most_fill': round(fill),
@@ -1255,7 +1461,11 @@ def plan(body):
 
 def lay(body):
     """POST /api/road {world, points: [[x, y] | place key, ...], kind: road | path, look: auto | stone | snow | reach |
-    rift | a road set's editor-ID start (MyMod_RoadMud), kit {straight, long, end, walk, chunks: record keys}, follow (find a way over the ground between the points: true), max_grade (0.2), wade (160: water this deep is
+    rift | a road set's editor-ID start (MyMod_RoadMud), kit {straight, long, end, walk, chunks: record keys; float: a
+    causeway that floats, [{key, length (256), turn (degrees right, 0), top (14), half_width (100)}] or a set's editor-ID
+    start (MyMod_Float: ...Straight01, ...BendR10, ...BendL05, ...Ramp01), float_end: its ramp onto land (key or
+    {key, length})}, float_roll (1.5 degrees), float_bob (1.5), follow (find a way over the ground
+    between the points: true), max_grade (0.2), wade (160, or any depth with a kit that floats: water this deep is
     crossed on boardwalks), width (a path's, 320), clear (plants and trees under the road taken up: true), chunks (a
     path's stones: true), seed, preview}: the game's road pieces laid along the line and the ground bedded under them,
     one Undo. preview: true changes nothing and returns the plan."""

@@ -2219,7 +2219,7 @@ def x_place_map_marker(agent, name, x, y, z=None, type=None, visible=False, trav
 
 def x_lay_road(agent, points, world=None, kind='road', look='auto', follow=True, max_grade=None, wade=None, width=None,
                clear=True, preview=False, switchbacks=True, turn_radius=None, walls=None, wall=None, kit=None,
-               float_roll=None, float_bob=None):
+               float_roll=None, float_bob=None, verge=None, seed=None):
     """The game's road pieces along a line, bedded in the ground (roadserve.lay): one Undo."""
     import roadserve
     srv = agent.srv
@@ -2228,7 +2228,7 @@ def x_lay_road(agent, points, world=None, kind='road', look='auto', follow=True,
         body = {'world': world, 'points': points, 'kind': kind, 'look': look, 'follow': follow, 'clear': clear,
                 'preview': bool(preview), 'max_grade': max_grade, 'wade': wade, 'width': width,
                 'switchbacks': switchbacks, 'turn_radius': turn_radius, 'walls': walls, 'wall': wall, 'kit': kit,
-                'float_roll': float_roll, 'float_bob': float_bob}
+                'float_roll': float_roll, 'float_bob': float_bob, 'verge': verge, 'seed': seed}
         got = roadserve.lay({k: v for k, v in body.items() if v is not None})
         if not preview:
             srv.keep_recovery()
@@ -2695,7 +2695,10 @@ TOOLS = [
      'end on the ground instead of the game\'s road shape (a log or stone causeway): [{key, length (256), half_width '
      '(128), sink (0)}] or their editor IDs\' start (MyMod_Logs: lengths and widths from the bounds, ...End01 the end '
      'piece), each along the line over its own length, pitched with the ground and bedded; kit.chain_end: the piece at '
-     'each end, its +Y out of the road ({key, flip: true} for one facing in, such as steps up). max_grade: rise '
+     'each end, its +Y out of the road ({key, flip: true} for one facing in, such as steps up). verge (true): the ground '
+     'beside a road painted as the game\'s are (measured over Tamriel): its dirt full under it, fading out unevenly '
+     'past its sides, gravel in patches; false for none, or {texture, patch: landscape texture keys, width: a ground '
+     'kit\'s dirt width}. seed: another pattern. max_grade: rise '
      'over run (0.2). A way steeper than max_grade even when gone round zigzags up in switchbacks (switchbacks: true): '
      'legs at the grade joined by level landings turn_radius round (640), cut into the slope, the game\'s cliff rocks '
      'on faces steeper than ~35 degrees (walls: true for them along the whole road, false for none; wall: a rock '
@@ -2703,7 +2706,8 @@ TOOLS = [
      'own. One Undo. Then plan_picture to look, and generate_navmesh for the cells so people walk it.',
      {'points': {'type': 'array', 'items': {'anyOf': [{'type': 'array', 'items': N}, S]}}, 'world': S, 'kind': S,
       'look': S, 'follow': B, 'max_grade': N, 'wade': N, 'width': N, 'clear': B, 'preview': B, 'switchbacks': B,
-      'turn_radius': N, 'walls': B, 'wall': S, 'kit': {'type': 'object'}, 'float_roll': N, 'float_bob': N}, ['points']),
+      'turn_radius': N, 'walls': B, 'wall': S, 'kit': {'type': 'object'}, 'float_roll': N, 'float_bob': N,
+      'verge': {'anyOf': [B, {'type': 'object'}]}, 'seed': N}, ['points']),
     ('shape_path', 'Shape a sloped path', WRITE,
      'Cut and bank the ground outside into a bench along a line of points: level across, at an even grade from the '
      'first point\'s height to the last\'s (or at grade, rise over run from the first point: + up, - down; or from_z / '

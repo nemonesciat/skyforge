@@ -110,7 +110,7 @@ def test_road_in_an_own_world_with_water():
     import roadserve
     server, g = _server()
     w = server.new_world({'name': 'Road Land', 'size': 4, 'height': 0, 'water': -200})['key']
-    flat = roadserve.lay({'world': w, 'points': [[-6000, -6000], [6000, -6000]], 'follow': False})
+    flat = roadserve.lay({'world': w, 'points': [[-6000, -6000], [6000, -6000]], 'follow': False, 'verge': False})
     assert flat['cells'] == 0 and flat['pieces'] >= 6 and flat['sides_showing'] == 0, flat
     for k in flat['keys']:
         st = server.ED.get(k)
@@ -438,3 +438,39 @@ def test_road_of_chained_pieces_in_a_world():
         raise AssertionError('a look with no pieces was laid')
     except roadserve.RoadError as e:
         assert 'TST_Nothing' in str(e), e
+
+
+def test_road_verges_painted_unevenly():
+    """A road paints the ground beside it as the game's are (measured over Tamriel): its dirt full under the road,
+    fading out unevenly past its sides (the edge in and out along the road, not a ruled line), gravel in patches, the
+    ground further out its own; verge: false paints nothing."""
+    import landgen
+    import roadserve
+    server, g = _server()
+    w = server.new_world({'name': 'Verge Land', 'size': 4, 'height': 200, 'water': -2000})['key']
+    lt = {(g.edid(f) or '').lower(): g.key(f) for f, (_i, r) in g.forms.items() if r.tag == 'LTEX'}
+    dirt, gravel = lt['ldirt02'], lt['lrocks01norocks']
+    pts = [[-5000, 256], [5000, 256]]          # (on a row of land points)
+    pre = roadserve.lay({'world': w, 'points': pts, 'follow': False, 'verge': False, 'preview': True})
+    r = roadserve.lay({'world': w, 'points': pts, 'follow': False})
+    assert r['pieces'] >= 8 and r['cells'] > pre['cells'] - 1, (r['cells'], pre['cells'])
+
+    def shown(key, x, y):
+        cs = 4096
+        gx, gy = int(round(x / 128)), int(round(y / 128))
+        cx, cy = gx // 32, gy // 32
+        c = server.world_cells(w, [(cx, cy)], things=False)[0]
+        k, rr = gx - cx * 32, gy - cy * 32
+        q = (1 if k >= 16 else 0) + (2 if rr >= 16 else 0)
+        fr = landgen.quarter_fractions(c['land']['q'][q])
+        return (fr.get(key) or [0.0] * 289)[(rr - (q >> 1) * 16) * 17 + (k - (q & 1) * 16)]
+    xs = [x for x in range(-3840, 3841, 128)]
+    under = [shown(dirt, x, 256) for x in xs]
+    assert min(under) > 0.95, [round(v, 2) for v in under]
+    for off in (128, 256):                                     # (inside the core, ~300, on both sides)
+        assert min(shown(dirt, x, 256 + off * s) for x in xs[::3] for s in (-1, 1)) > 0.95
+    edge = [shown(dirt, x, 256 + 512) for x in xs]             # (the verge: uneven along the road)
+    assert max(edge) - min(edge) > 0.4 and 0.05 < sum(edge) / len(edge) < 0.9, (min(edge), max(edge))
+    assert max(shown(dirt, x, 256 + 1024) for x in xs) < 0.05
+    assert max(shown(gravel, x, 256 + s * 512) for x in xs for s in (-1, 1)) > 0.2         # (gravel patches)
+    assert sum(shown(gravel, x, 256 + 512) > 0.1 for x in xs) < len(xs) * 0.8              # (not a band)

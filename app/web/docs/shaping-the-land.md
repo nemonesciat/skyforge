@@ -164,6 +164,11 @@ the ground, so nothing floats or is buried; bigger areas take longer (the card s
   turning the number of degrees in their name to the right (BendR) or left (BendL) over their length; the length is
   read from the piece's bounds. A ...Landing, ...Post or ...Stake piece is left for you to place. Agents give
   `kit.float` as that name or as a list `[{key, length, turn}]`, with `float_roll` and `float_bob`.
+- **Paint the verges** (on): the ground beside the road is painted as the game's roads are (measured over 1,008 of
+  them): the road's dirt full under it, fading out past its sides unevenly, in tongues and bays that come and go
+  along it, thin in places, with gravel in patches where the dirt gives out; further out the ground stays its own.
+  The dirt is the ground of the road's look (Reach, Rift or snow dirt where the road is); agents may give
+  `verge: {texture, patch}` (landscape texture keys) for a world's own ground, and `seed` for another pattern.
 - **Ground kit**: short pieces laid end to end on the ground instead of the game's road pieces: a log (corduroy)
   road, a stone causeway, planks. Give the start of your pieces' editor IDs (MyMod_Logs for MyMod_Logs256,
   MyMod_Logs256b, MyMod_LogsLong, MyMod_LogsEnd01). Each piece runs along the line over its own length, pitched with

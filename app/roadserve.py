@@ -75,6 +75,17 @@ FLOAT_ROLL = 1.5            # (degrees a floating piece rolls and pitches at mos
 FLOAT_BOB = 1.5             # (and how far it rides over or under the water's level)
 FLOAT_TOP = 14.0            # (a floating piece's walking top over its origin, the water line, when the kit doesn't say)
 FLOAT_HALF_W = 100.0        # (and its half width)
+# (the ground painted beside roads, measured over Tamriel, 10 Dec 2026: 1,008 road straights, the land's own texture
+# mix across them: the road's dirt (LDirt02; Reach, Rift or snow ground where the road is) shows fully to ~300 from
+# the middle, under the piece; from 300 to ~600 it fades out, and there it is patchy, changing 4-7 times as much along
+# the road as under it (0.06-0.14 a 128 step under the road, 0.29-0.53 beside it); gravelly rock (LRocks01) rises at
+# 400-600; past ~700 the ground is the land's own)
+VERGE_CORE = 300.0 / HALF_W     # (the dirt full under the road: this much of a piece's half width)
+VERGE_OUT = 620.0 / HALF_W      # (and fading out by here, give or take the noise)
+VERGE_WAVE = 640.0              # (the size of the verge's tongues and bays along the road)
+VERGE_TEX = {'': ('ldirt02',), 'Snow': ('lsnow01', 'ldirt02'), 'ReachDirt01': ('lreachdirt01', 'ldirt02'),
+             'FallForestDirt01': ('lfallforestdirt01', 'ldirt02')}
+VERGE_PATCH = ('lrocks01norocks', 'lrocks01')
 CHAIN_FIT = 24.0            # (a chained piece's line may stray this far from its straight: else a shorter one)
 CHAIN_YAW = 1.0             # (each chained piece turned up to this many degrees at random: logs, not rails)
 FLOAT_WADE = 1.0e6          # (with a floating kit any depth is crossed: nothing to stand on the bottom)
@@ -1147,47 +1158,112 @@ def bed_ground(g, beds, even=False, shoulder=None):
     return new, cut, fill
 
 
-def paint(g, cells_q, line, runs, width, tex_key, tex_of):
-    """A road texture painted along the path runs: {(cx, cy): quarters}."""
-    import landgen
+def _noise(seed):
+    """Smooth value noise in 0..1 over the ground (two octaves), the same for a seed: f(x, y, wave)."""
+    def h(i, j):
+        n = (i * 374761393 + j * 668265263 + seed * 2147483647) & 0xFFFFFFFF
+        n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
+        return ((n ^ (n >> 16)) & 0xFFFF) / 65535.0
+
+    def one(x, y):
+        i, j = math.floor(x), math.floor(y)
+        fx, fy = x - i, y - j
+        fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+        a, b, c, d = h(i, j), h(i + 1, j), h(i, j + 1), h(i + 1, j + 1)
+        return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy
+
+    def f(x, y, wave):
+        return (one(x / wave, y / wave) * 0.67 + one(x / wave * 2.7 + 17.3, y / wave * 2.7 - 5.1) * 0.33)
+    return f
+
+
+def verges(areas, seed=1):
+    """How strongly the road's dirt and its gravel patches show at each land point beside the road: areas
+    [(x, y, hx, hy, half length, core, out)] (a strip along a piece: the dirt full to `core` from its middle line,
+    fading to nothing by about `out`, its edge pushed in and out along the road by noise, VERGE_WAVE across). ->
+    ({(gx, gy): dirt}, {(gx, gy): patch})."""
     pt = 128.0
-    mask = {}
-    fade = width * 0.4
-    for i0, i1 in runs:
-        for k in range(i0, i1 + 1):
-            x, y = line[k]
-            rad = width / 2 + fade
-            for gy in range(int(math.ceil((y - rad) / pt)), int(math.floor((y + rad) / pt)) + 1):
-                for gx in range(int(math.ceil((x - rad) / pt)), int(math.floor((x + rad) / pt)) + 1):
-                    d = math.hypot(gx * pt - x, gy * pt - y)
-                    m = 1.0 if d <= width / 2 else max(0.0, 1 - (d - width / 2) / fade)
-                    if m > mask.get((gx, gy), 0.0):
-                        mask[(gx, gy)] = m
+    nz = _noise(seed)
+    dirt, patch = {}, {}
+    for (ax, ay, hx, hy, hl, core, out) in areas:
+        reach = out * 1.35 + pt
+        r = math.hypot(hl, reach)
+        for gy in range(int(math.ceil((ay - r) / pt)), int(math.floor((ay + r) / pt)) + 1):
+            for gx in range(int(math.ceil((ax - r) / pt)), int(math.floor((ax + r) / pt)) + 1):
+                x, y = gx * pt, gy * pt
+                dx, dy = x - ax, y - ay
+                along = dx * hx + dy * hy
+                if abs(along) > hl + 64:
+                    continue
+                d = abs(dx * hy - dy * hx)
+                if d > reach:
+                    continue
+                if d <= core:
+                    m = 1.0
+                else:
+                    edge = core + (out - core) * (0.35 + 1.0 * nz(x, y, VERGE_WAVE))
+                    t = (edge - d) / max(64.0, (out - core) * 0.45)
+                    m = max(0.0, min(1.0, 0.5 + t))
+                    m = m * m * (3 - 2 * m)
+                    m *= 0.55 + 0.45 * nz(x + 911.0, y - 377.0, VERGE_WAVE * 0.4)    # (worn thin in places)
+                if m > dirt.get((gx, gy), 0.0):
+                    dirt[(gx, gy)] = m
+                # (gravel where the dirt gives out: patches, not a band)
+                band = max(0.0, 1 - abs(d - (core + out) / 2) / max(64.0, (out - core) * 0.6))
+                pm = band * max(0.0, min(1.0, (nz(x - 4001.0, y + 2003.0, VERGE_WAVE * 0.6) - 0.52) * 3.0)) * 0.8
+                if pm > patch.get((gx, gy), 0.0):
+                    patch[(gx, gy)] = pm
+    return dirt, patch
+
+
+def paint_masks(g, cells_q, masks, tex_of):
+    """Textures painted over the ground by masks [(key, {(gx, gy): strength 0..1})], in order (each over the ones
+    before): {(cx, cy): quarters}, starting from cells_q's quarters where it has them."""
+    import landgen
     touched = {}
-    for (gx, gy), m in mask.items():
-        for (cx, cy), _i in g.homes(gx, gy):
-            touched.setdefault((cx, cy), set()).add((gx, gy))
-    out = {}
+    for key, mask in masks:
+        for (gx, gy), m in mask.items():
+            if m <= 0.01:
+                continue
+            for (cx, cy), _i in g.homes(gx, gy):
+                touched.setdefault((cx, cy), set()).add((gx, gy))
+    out = dict(cells_q)
     for (cx, cy), pts in touched.items():
         c = g.cell(cx, cy)
-        qs = list(cells_q.get((cx, cy)) or c['land']['q'])
+        qs = list(out.get((cx, cy)) or c['land']['q'])
         for q in range(4):
             qi, qj = cx * 32 + (q & 1) * 16, cy * 32 + (q >> 1) * 16
-            hit = [(r, k) for r in range(17) for k in range(17) if mask.get((qi + k, qj + r), 0) > 0]
-            if not hit:
+            hits = [(r, k) for r in range(17) for k in range(17) if (qi + k, qj + r) in pts]
+            if not hits:
                 continue
             fr = landgen.quarter_fractions(qs[q])
             if not fr:
                 continue
-            for r, k in hit:
-                i = r * 17 + k
-                m = mask[(qi + k, qj + r)]
-                for key in fr:
-                    fr[key][i] *= (1 - m)
-                fr.setdefault(tex_key, [0.0] * 289)[i] += m
+            for key, mask in masks:
+                for r, k in hits:
+                    m = mask.get((qi + k, qj + r), 0.0)
+                    if m <= 0.01:
+                        continue
+                    i = r * 17 + k
+                    for kk in fr:
+                        fr[kk][i] *= (1 - m)
+                    fr.setdefault(key, [0.0] * 289)[i] += m
             qs[q] = landgen.compose(fr, tex_of)
         out[(cx, cy)] = qs
     return out
+
+
+def paint(g, cells_q, line, runs, width, tex_key, tex_of, seed=1):
+    """A road texture painted along the path runs: {(cx, cy): quarters}. Its edges broken as the game's verges are
+    (verges): full over most of the path's width, fading out unevenly past it."""
+    areas = []
+    for i0, i1 in runs:
+        for k in range(i0, i1):
+            hx, hy, L = _chord(line, k, k + 1)
+            mx, my = (line[k][0] + line[k + 1][0]) / 2, (line[k][1] + line[k + 1][1]) / 2
+            areas.append((mx, my, hx, hy, L / 2 + 8, width * 0.4, width * 0.7))
+    dirt, _patch = verges(areas, seed)
+    return paint_masks(g, cells_q, [(tex_key, dirt)], tex_of)
 
 
 def pokes(t, surface):
@@ -1278,7 +1354,8 @@ def plan(body):
     width = float(body.get('width') or PATH_W)
     follow = body.get('follow', True) is not False
     clear = body.get('clear', True) is not False
-    rng = random.Random(int(body.get('seed') or 1))
+    seed = int(body.get('seed') or 1)
+    rng = random.Random(seed)
     g = Ground(world)
     # 1. the line (a way too steep for the grade zigzags up in switchbacks: legs at the grade, level landings)
     import slopeserve
@@ -1471,7 +1548,38 @@ def plan(body):
                     return land.texture_of_fid(GD, GD.from_key(key), cache) or land.DEFAULT_TEXTURE
                 except (KeyError, ValueError):
                     return land.DEFAULT_TEXTURE
-            quarters = paint(g, {}, line, path_runs, width, tex_key, tex_of)
+            quarters = paint(g, {}, line, path_runs, width, tex_key, tex_of, seed)
+    verge = body.get('verge', True)
+    if kind == 'road' and verge is not False:
+        vk = verge if isinstance(verge, dict) else {}
+        lt = {}
+        for f, (_i, r) in GD.forms.items():
+            if r.tag == 'LTEX':
+                lt[(GD.edid(f) or '').lower()] = GD.key(f)
+        dirt_key = vk.get('texture') or next((lt[e] for e in VERGE_TEX.get(suf, VERGE_TEX['']) if e in lt), None)
+        patch_key = vk.get('patch', None)
+        if patch_key is None:
+            patch_key = next((lt[e] for e in VERGE_PATCH if e in lt), None)
+        areas = []
+        for p in pieces:
+            if p['kind'] in ('road', 'end'):
+                hl = p['len'] / 2 if p['kind'] == 'road' else 380.0
+                areas.append((p['p'][0], p['p'][1], p['h'][0], p['h'][1], hl, HALF_W * VERGE_CORE, HALF_W * VERGE_OUT))
+            elif p['kind'] in ('chain', 'chain_end'):
+                w = float(vk.get('width') or 0) / 2 or p['half_w']
+                areas.append((p['p'][0], p['p'][1], p['h'][0], p['h'][1], p['len'] / 2 + 16, w, w + 260.0))
+        if dirt_key and areas:
+            import land
+            cache = {}
+
+            def tex_of(key):
+                try:
+                    return land.texture_of_fid(GD, GD.from_key(key), cache) or land.DEFAULT_TEXTURE
+                except (KeyError, ValueError):
+                    return land.DEFAULT_TEXTURE
+            dirt, patch = verges(areas, seed)
+            masks = [(dirt_key, dirt)] + ([(patch_key, patch)] if patch_key else [])
+            quarters = paint_masks(g, quarters, masks, tex_of)
     # (chunks lie on the ground as it now is, leaning with it)
     for c in chunks:
         z = g.at(c['x'], c['y'])
@@ -1640,7 +1748,7 @@ def lay(body):
     {key, length})}, float_roll (1.5 degrees), float_bob (1.5), follow (find a way over the ground
     between the points: true), max_grade (0.2), wade (160, or any depth with a kit that floats: water this deep is
     crossed on boardwalks), width (a path's, 320), clear (plants and trees under the road taken up: true), chunks (a
-    path's stones: true), seed, preview}: the game's road pieces laid along the line and the ground bedded under them,
+    path's stones: true), verge (the ground beside a road painted as the game's are: its dirt under it fading out unevenly, gravel patches; false for none, or {texture, patch, width}: landscape texture keys and a ground kit's dirt width), seed, preview}: the game's road pieces laid along the line and the ground bedded under them,
     one Undo. preview: true changes nothing and returns the plan."""
     report, changes, placed = plan(body)
     if body.get('preview'):

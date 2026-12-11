@@ -177,9 +177,18 @@ def test_own_world_map_markers_and_lod():
             # "Ground too" unticked: the object and tree tiles made again, the ground's tiles and lodsettings untouched
             btr = os.path.join(data, lodgen.mesh_path(edid, 4, 0, 0))
             os.utime(btr, (1, 1))
+            # (a tree tile an earlier run made where no tree is drawn now: it names the old list's kinds, so it goes
+            # with the tree list made anew; an object tile likewise)
+            olds = [os.path.join(data, treelod.btt_path(edid, -4, -4)), os.path.join(data, objlod.bto_path(edid, 4, -4, -4))]
+            made = lodserve._made()
+            for old in olds:
+                open(old, 'wb').write(b'old')
+                made[lodserve._norm(old)] = 'x'
+            lodserve._save_made(made)
             only = lodserve.run(server, {'world': wk2, 'land': False})
             assert only['tiles'] == 0 and only['tree_tiles'] == 1 and only['object_tiles'] == 2, only
-            assert only['written'] == 3 + 2 and only['removed'] == 0 and os.path.getmtime(btr) == 1, only
+            assert only['written'] == 3 + 2 and only['removed'] == 2 and os.path.getmtime(btr) == 1, only
+            assert not any(os.path.exists(old) for old in olds)
             assert len(lodserve.made_for(data, edid)) == got['written']       # (the ground's files still Skyforge's)
         finally:
             for x in g2.plugins:

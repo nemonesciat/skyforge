@@ -1079,10 +1079,18 @@ def _drop_stale_objects(made, p, wrote):
     """A world of one's own gets every object tile made anew: one Skyforge made before that this run didn't write now
     holds nothing (what stood in it went, or is now too small to be drawn far off: World › Generate LOD's sizes) and
     is removed, only files on Skyforge's own list (10 Dec 2026: 75 of Black Marsh's tiles kept 3-4 MB of small rocks
-    each after the sizes were set). Returns how many."""
-    root = _norm(os.path.join(p['folder'], 'meshes', 'terrain', p['edid'].lower(), 'objects')) + os.sep
+    each after the sizes were set). Returns how many.
+    The distant-tree tiles likewise when this run made the world's tree list (.lst) anew: an old .btt names the old
+    list's kinds, so the game drew the wrong picture where it stood (Black Marsh, 11 Dec 2026: 43 tiles of trees now
+    under the least height kept their 10 Dec files, a blurry far tree up close)."""
+    import treelod
+    e = p['edid'].lower()
+    base = os.path.join(p['folder'], 'meshes', 'terrain', e)
+    stale = [(_norm(os.path.join(base, 'objects')) + os.sep, '.bto')]
+    if _norm(os.path.join(p['folder'], treelod.lst_path(p['edid']))) in wrote:
+        stale.append((_norm(os.path.join(base, 'trees')) + os.sep, '.btt'))
     n = 0
-    for path in [k for k in made if k.startswith(root) and k.endswith('.bto') and k not in wrote]:
+    for path in [k for k in made if k not in wrote and any(k.startswith(r) and k.endswith(x) for r, x in stale)]:
         try:
             os.remove(path)
         except FileNotFoundError:

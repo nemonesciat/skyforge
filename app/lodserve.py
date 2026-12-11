@@ -281,6 +281,9 @@ def _static_look(gd, base, seen):
     return got
 
 
+RARE = 1000                # (a kind placed fewer times keeps its own far versions at every level: min_sizes)
+
+
 def own_objects(srv, wkey, world):
     """Every far-off object of a world of the plugin's own, as object_plan's changes (nothing taken out: no game tiles).
     A static with no far-off model (MNAM) of its own gets one made from its model (objlod.auto_parts) where it's placed
@@ -289,8 +292,17 @@ def own_objects(srv, wkey, world):
     gd = srv.GD
     models = objlod.lod_models(gd)
     mins = min_sizes(srv, wkey)
+    refs = _own_refs(srv, wkey, world)
+    # (a kind placed only a few times is a landmark: a building, a tower, a temple, a road run. Its own far versions
+    # (MNAM) are kept at every level whatever its size; the size rule is for dressing placed by the thousand. Black
+    # Marsh, 11 Dec 2026: every fort, hut and nest piece (700-1,000 across) and every far road strip fell under the
+    # 2,500 / 4,000 / 8,000 rule though their far meshes were made for them)
+    count = {}
+    if mins:
+        for _fid, base, _p, _sc in refs:
+            count[base] = count.get(base, 0) + 1
     ch, seen, made, left = [], {}, 0, 0
-    for _fid, base, p_, sc in _own_refs(srv, wkey, world):
+    for _fid, base, p_, sc in refs:
         ms = models.get(base)
         if not ms:
             look = _static_look(gd, base, seen)
@@ -298,6 +310,9 @@ def own_objects(srv, wkey, world):
                 continue
             ms = tuple(objlod.auto_path(lv, look[0]) for lv in objlod.LEVELS)
             made += 1
+        elif count.get(base, 0) < RARE:
+            ch.append((None, (ms, tuple(p_[:3]), tuple(p_[3:6]), sc)))
+            continue
         if mins:
             # (the game's way: only big things are drawn far off. A level's far version left out where the thing, as
             # placed, is smaller than that level's size: 9.2 GB of Black Marsh's tiles were small rocks, 10 Dec 2026)
@@ -320,21 +335,29 @@ def min_sizes(srv, wkey):
 
 def min_sizes_get(q):
     """GET /api/lod/minsize?world=: the world's smallest sizes drawn far off, by level."""
-    return {'world': q.get('world'), 'sizes': {str(k): v for k, v in min_sizes(S_SRV[0], q.get('world') or '').items()}}
+    w = q.get('world') or ''
+    return {'world': w, 'sizes': {str(k): v for k, v in min_sizes(S_SRV[0], w).items()}, 'trees': _tree_min(S_SRV[0], w)}
 
 
 def min_sizes_set(body):
-    """POST /api/lod/minsize {world, sizes: {4: units, 8: units, 16: units}} (0 or none = everything at that level):
-    kept in Skyforge's settings (not the plugin: it only shapes World › Generate LOD)."""
+    """POST /api/lod/minsize {world, sizes: {4: units, 8: units, 16: units}} (0 or none = everything at that level),
+    trees?: the least height for a distant tree billboard (0 = the default): kept in Skyforge's settings (not the
+    plugin: it only shapes World › Generate LOD)."""
     import home
     srv = S_SRV[0]
     world = body.get('world') or ''
     srv.GD.from_key(world)
-    sizes = {str(int(k)): max(0.0, float(v or 0)) for k, v in (body.get('sizes') or {}).items() if int(k) in (4, 8, 16, 32)}
     st = srv._settings()
-    allw = dict(st.get('lod_min') or {})
-    allw[world] = {k: v for k, v in sizes.items() if v}
-    st['lod_min'] = allw
+    if 'sizes' in body or 'trees' not in body:
+        sizes = {str(int(k)): max(0.0, float(v or 0)) for k, v in (body.get('sizes') or {}).items()
+                 if int(k) in (4, 8, 16, 32)}
+        allw = dict(st.get('lod_min') or {})
+        allw[world] = {k: v for k, v in sizes.items() if v}
+        st['lod_min'] = allw
+    if 'trees' in body:
+        tw = dict(st.get('lod_tree_min') or {})
+        tw[world] = max(0.0, float(body.get('trees') or 0))
+        st['lod_tree_min'] = {k: v for k, v in tw.items() if v}
     home.write_json(home.SETTINGS, st)
     return min_sizes_get({'world': world})
 
@@ -349,9 +372,17 @@ def tree_atlas_path(world):
     return 'textures\\terrain\\%s\\trees\\%streelod.dds' % (world.lower(), world.lower())
 
 
-def _tree_min():
+def _tree_min(srv=None, wkey=''):
+    """The least height (units, as placed) a tree of a world of one's own needs for a distant billboard: Skyforge's
+    settings 'lod_tree_min' by world, else treebill.MIN_TOP (Black Marsh, 11 Dec 2026: 435,808 billboards at 300, ten
+    times Tamriel's; only the big canopy kinds kept)."""
     import treebill
-    return int(treebill.MIN_TOP)
+    read = getattr(srv, '_settings', None)
+    try:
+        v = float(((read() if read else {}).get('lod_tree_min') or {}).get(wkey) or 0)
+    except (TypeError, ValueError):
+        v = 0.0
+    return int(v) if v > 0 else int(treebill.MIN_TOP)
 
 
 def _tree_look(gd, base, seen):
@@ -373,7 +404,7 @@ def _tree_look(gd, base, seen):
     return got
 
 
-def _tree_kind(gd, types, base, sc, seen):
+def _tree_kind(gd, types, base, sc, seen, least=None):
     """('t', Tamriel's billboard), ('m', base: one to be drawn from its model), 'small' (a bush, a fern: none, as the
     game's) or None (not a tree)."""
     import treebill
@@ -383,7 +414,7 @@ def _tree_kind(gd, types, base, sc, seen):
     look = _tree_look(gd, base, seen)
     if look is None:
         return None
-    if look[1] * (sc or 1.0) < treebill.MIN_TOP:
+    if look[1] * (sc or 1.0) < (treebill.MIN_TOP if least is None else least):
         return 'small'
     return ('m', base)
 
@@ -392,8 +423,9 @@ def own_trees_unsaved(srv, wkey, world=None):
     import treelod
     types = treelod.game_index(srv.GD, TREE_ATLAS_FROM)[0]
     seen = {}
+    least = _tree_min(srv, wkey)
     return sum(1 for fid, base, _p, sc in _own_refs(srv, wkey, world)
-               if fid is None and isinstance(_tree_kind(srv.GD, types, base, sc, seen), tuple))
+               if fid is None and isinstance(_tree_kind(srv.GD, types, base, sc, seen, least), tuple))
 
 
 def own_tree_plan(srv, world, sw):
@@ -408,8 +440,9 @@ def own_tree_plan(srv, world, sw):
     via = slots.pop('', None)
     full, unsaved, small, off = {}, 0, 0, False
     seen = {}
+    least = _tree_min(srv, gd.key(world))
     for fid, base, p_, sc in _own_refs(srv, gd.key(world), world):
-        kind = _tree_kind(gd, types, base, sc, seen)
+        kind = _tree_kind(gd, types, base, sc, seen, least)
         if kind is None:
             continue
         if kind == 'small':
@@ -433,7 +466,7 @@ def own_tree_plan(srv, world, sw):
     index.update({('m', b): n_tam + j for j, b in enumerate(made)})
     full = {t: sorted(((index[k], v) for k, v in g.items()), key=lambda kv: kv[0]) for t, g in full.items()}
     return {'changes': {}, 'full': full, 'unsaved': unsaved, 'nobillboard': 0, 'small': small, 'off': off,
-            'made': [gd.key(b) for b in made], 'tamriel': bool(tam), 'via': via}
+            'made': [gd.key(b) for b in made], 'tamriel': bool(tam), 'via': via, 'least': least}
 
 
 def own_tree_files(gd, p):
@@ -732,9 +765,8 @@ def summary(p):
         notes.append('%d kind%s of tree with no far-off picture in the game get one drawn from their own model.' % (
             len(tr['made']), '' if len(tr['made']) == 1 else 's'))
     if tr.get('small'):
-        notes.append('%d bush%s and small plant%s (under %d units tall) stay out of the distant trees, as the game\'s '
-                     'do.' % (tr['small'], '' if tr['small'] == 1 else 'es', '' if tr['small'] == 1 else 's',
-                              _tree_min()))
+        notes.append('%d tree%s, bush%s and plant%s under %d units tall stay out of the distant trees.' % (
+            tr['small'], *(('', '', '') if tr['small'] == 1 else ('s', 'es', 's')), tr.get('least') or _tree_min()))
     made_obj = (p.get('objects') or {}).get('made')
     if made_obj:
         notes.append('%d placed rock%s, cliff%s or other static%s with no far-off model of %s own get%s one made from '

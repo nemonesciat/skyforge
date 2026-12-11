@@ -475,3 +475,48 @@ def test_lod_helpers_limited():
         assert lodserve._workers() == 16
     finally:
         lodserve.S_SRV[0] = was
+
+
+def test_far_rules_rare_kinds_and_tall_trees():
+    """A world's size rule leaves out small things placed by the many, but a kind placed only a few times (a building,
+    a road run) keeps its own far versions at every level; distant tree pictures only for trees at least the world's
+    least height ('lod_tree_min')."""
+    import edits
+    import home
+    import lodserve
+    import objlod
+    import server
+    import treelod
+    g = _game()
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    kept = _Kept((server, 'GD'), (server, 'ED'), (server, 'ACTIVE'), (server, 'NEW_NAME'), (server, 'LOADOUT'),
+                 (server, 'plugin_path'), (server, 'RECOVERY'), (server, '_settings'), (home, 'HOME'), (home, 'BACKUPS'),
+                 (lodserve, 'RARE'))
+    try:
+        home.HOME, home.BACKUPS = out, os.path.join(out, 'backups')
+        server.RECOVERY = os.path.join(out, 'recovery.json')
+        server.GD, server.ED, server.ACTIVE, server.NEW_NAME, server.LOADOUT = g, edits.Edits(), None, 'Rules.esp', None
+        server.plugin_path = lambda name, lo='current': None
+        wk = server.new_world({'name': 'Rules Land', 'size': 4, 'height': 0, 'water': -500})['key']
+        models = objlod.lod_models(g)
+        a, b = sorted(models)[:2]
+        server.place({'cell': wk + '|0,0', 'items': [{'base': g.key(a), 'p': [500, 500, 0, 0, 0, 0]}] +
+                      [{'base': g.key(b), 'p': [600 + 100 * k, 500, 0, 0, 0, 0]} for k in range(3)]})
+        st = {'lod_min': {wk: {'4': 1e6, '8': 1e6, '16': 1e6}}}
+        server._settings = lambda: st
+        lodserve.RARE = 2                    # (a placed once: rare; b placed three times: the size rule)
+        got = lodserve.own_objects(server, wk, None)
+        kept_bases = [ch[1][0] for ch in got['changes']]
+        assert kept_bases == [models[a]] and got['left_out'] == 3, got
+        lodserve.RARE = 1000
+        assert len(lodserve.own_objects(server, wk, None)['changes']) == 4
+        # trees: under the world's least height, no picture
+        reach = next(f for f in g.forms if g.edid(f) == 'TreeReachTree01')
+        types = treelod.game_index(g, 'Tamriel')[0]
+        seen = {}
+        assert lodserve._tree_min(server, wk) == 300
+        assert lodserve._tree_kind(g, types, reach, 1.0, seen, lodserve._tree_min(server, wk)) == ('m', reach)
+        st['lod_tree_min'] = {wk: 5000}
+        assert lodserve._tree_kind(g, types, reach, 1.0, seen, lodserve._tree_min(server, wk)) == 'small'
+    finally:
+        kept.back()

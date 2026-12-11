@@ -189,6 +189,13 @@ def test_own_world_map_markers_and_lod():
             assert only['tiles'] == 0 and only['tree_tiles'] == 1 and only['object_tiles'] == 2, only
             assert only['written'] == 3 + 2 and only['removed'] == 2 and os.path.getmtime(btr) == 1, only
             assert not any(os.path.exists(old) for old in olds)
+            # the ground over some cells only (where it changed): their tiles at each level, the others untouched
+            other = os.path.join(data, lodgen.mesh_path(edid, 4, -4, -4))
+            os.utime(other, (1, 1))
+            os.utime(btr, (1, 1))
+            some = lodserve.run(server, {'world': wk2, 'cells': [[0, 0], [1, 1]]})
+            assert some['tiles'] == 2 and some['written'] == 2 * 3 + 1 + 3 + 2, some     # (level 4 0,0 and 8 -4,-4)
+            assert os.path.getmtime(other) == 1 and os.path.getmtime(btr) > 1
             assert len(lodserve.made_for(data, edid)) == got['written']       # (the ground's files still Skyforge's)
         finally:
             for x in g2.plugins:

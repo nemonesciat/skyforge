@@ -402,6 +402,24 @@ def test_populate_races_and_outfits():
         facs = [f['faction'] for f in ED.records['%' + x['key']]['SNAM']]
         assert any(f.startswith('+R') and ED.records['%' + f]['EDID'] == 'TownReedHoldFaction' for f in facs), facs
         assert not any(g.edid(g.from_key(f)).startswith('CrimeFaction') for f in facs if not f.startswith('+R')), facs
+    # (rooms populated one by one get the day out too: the house's people a marker out in front of its outside door,
+    # the inn's people none; 11 Dec 2026, Black Marsh's townsfolk had stayed indoors all day)
+    out_door = ED.places[pl[1]]['town']['door']
+    op = ED.new[out_door]['p']
+    links = {}
+    for k, e in ED.new.items():
+        if e.get('cell') in pl and (e.get('props') or {}).get('linked'):
+            links[e['cell']] = e['props']['linked'][0]['ref']
+    assert pl[0] not in links and pl[1] in links, links
+    mk = ED.new[links[pl[1]]]
+    assert not populate._is_interior(mk['cell']) and mk['props'].get('persistent'), mk
+    assert math.hypot(mk['p'][0] - op[0], mk['p'][1] - op[1]) < 500, ('by the house door', mk['p'], op)
+    work = [k for k, e in ED.records.items() if e.get('_type') == 'PACK' and e.get('EDID', '').endswith('Work9x9')]
+    assert len(work) == 1, work
+    where = {e['base']: e['cell'] for e in ED.new.values() if e.get('cell') in pl}
+    for x in got['people']:
+        pk = [q if isinstance(q, str) else q[0] for q in ED.records['%' + x['key']].get('PKID') or []]
+        assert (work[0][1:] in pk) == (where[x['key']] == pl[1]), (x, where[x['key']], pk)
     ED.do_undo()
     for bad in ({'races': {'NoSuchRace': 1}}, {'races': {'Argonian': 0}}, {'outfits': {'*': 'NoSuchOutfit'}}):
         try:

@@ -92,7 +92,7 @@ _meshes = {}
 _collisions = {}          # (Havok collision by mesh path, for Run Havok Sim: viewserve.collision)
 _actors = {}
 
-ACTORS = {'NPC_'}
+ACTORS = {'NPC_', 'LVLN'}         # (a placed leveled character list is an actor too: the game picks who by level, as the CK places them)
 
 # The server in parts (bound modules: each reads the server's own names through `S`, as a bare name here did); their
 # names are the server's too, for the page's routes below, the other modules and the tests.
@@ -2516,7 +2516,7 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == '/api/actor':
                     if q['key'] not in _actors:
                         try:
-                            _actors[q['key']] = actors.parts(GD, GD.from_key(q['key']))
+                            _actors[q['key']] = actors.parts(GD, _base_fid(q['key']))     # (a new record: drawn as the one it copies)
                         except Exception as e:
                             _actors[q['key']] = {'parts': [], 'scale': 1.0, 'error': str(e)}
                     return self.send(actor_now(_actors[q['key']]))

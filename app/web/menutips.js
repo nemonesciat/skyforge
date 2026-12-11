@@ -84,6 +84,7 @@ const MENU_TIPS = {
   "Back to the base's radius": "Reset the light's radius to its base.",
   'Object Palette':"Lists of things to place with random variety.",
   'Add to Object Palette': "Add the record to the Object Palette.",
+  'Make far versions': "Make a static's distant models from its own model, so the switch from near to far doesn't show.",
   'Picking…': "Choose which kinds of thing clicks can pick.",
   'Keys…': 'Give menu commands your own keys.',
   'Agent activity': 'Watch each step a coding agent takes.',

@@ -85,6 +85,8 @@ def write_text(path, text, encoding='utf-8', newline=None):
     # found it already swapped in: FileNotFoundError, seen in the smoke check of test42, 5 Dec 2026)
     import threading
     tmp = '%s.%d.%d.%d.tmp' % (path, os.getpid(), threading.get_ident(), next(_TMP_N))
+    # (its folder made first: a Skyforge home that didn't exist yet failed every settings write at start, 10 Dec 2026)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(tmp, 'w', encoding=encoding, newline=newline) as f:
         f.write(text)
         f.flush()

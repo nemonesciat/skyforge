@@ -1477,6 +1477,9 @@ def record_edit(body):
     if rec.tag == 'SCEN':
         S._scene_follow(key, body['set'])             # (phase fragments follow the phases)
     extra = {}
+    if isinstance(body.get('extra'), dict) and isinstance(body['extra'].get('$assets'), dict):
+        # (files staged with the change, as one Undo: farserve's far versions)
+        extra['$assets'] = {k: True for k in body['extra']['$assets'] if assets.staged(k) is not None}
     for path, v in list(body['set'].items()):   # (a new model: the record's bounds from the mesh, as the CK does)
         spec = next((sp for sp in schema.SHOW.get(rec.tag, []) if sp[0] == path), None)
         if spec and spec[2] == 'model' and isinstance(v, str) and body.get('typed'):

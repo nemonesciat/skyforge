@@ -32,6 +32,11 @@ Each change is one Undo. **Save** writes the list into the world record (its `RN
   together. Skyrim's and the DLC's stay as they are.
 - Marking a master's thing (with the right-click) makes your plugin carry it unchanged, as Dawnguard does with the
   Skyrim things it marks. World › Large references… only marks your own things.
+- **Only a master's are used.** The game reads large references only from plugins flagged as masters (ESM). A plain
+  .esp's list is ignored, so its big things switch to their far versions as close as any others. Save the plugin as a
+  master to use them.
+- How far they reach is the player's setting, **File › Skyrim settings › Large things drawn in full**
+  (`uLargeRefLODGridSize`): 11 cells across by default, up to 15.
 - Interiors have no large references: they're a world's.
 - The cells each one is listed under come from its bounds, a little generously (checked against Skyrim's own list: the
   same or a cell more for 97 in 100).

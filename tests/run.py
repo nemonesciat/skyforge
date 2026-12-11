@@ -49,6 +49,7 @@ from face_tests import *           # noqa: E402,F401,F403  (the Face window: pre
 from oldmod_tests import *         # noqa: E402,F401,F403  (Update an old mod: old plugins, archives, meshes)
 from folders_tests import *        # noqa: E402,F401,F403  (extra data folders, as OpenMW's data= lines)
 from largerefs_tests import *      # noqa: E402,F401,F403  (large references: RNAM in the world record)
+from far_tests import *  # noqa: E402,F401,F403  (far versions made from a static's own model)
 from viewbasics_tests import *     # noqa: E402,F401,F403  (grid and view settings where people look)
 from stretch_tests import *        # noqa: E402,F401,F403  (Vary: stretch a piece, its collision made again)
 from recoveryhead_tests import *   # noqa: E402,F401,F403  (unsaved-work copies listed without reading them whole)

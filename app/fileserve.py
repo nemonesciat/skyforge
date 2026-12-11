@@ -245,6 +245,10 @@ def changes_list():
         add('Water flow', {'key': '$flow|' + k, 'label': 'Cell %s' % xy.replace(',', ', '),
                            'sub': 'flow map painted (%s)' % ('your own world' if world_file == '+' else world_file),
                            'go': {'kind': 'flow', 'cell': xy}})
+    for w, pairs in sorted((S.ED.meta.get('$ltexswap') or {}).items()):     # (World > Swap ground texture)
+        for a, b in sorted(pairs.items()):
+            add('Ground', {'key': '$ltexswap|%s|%s' % (w, a), 'label': '%s -> %s' % (S._edid_of(a), S._edid_of(b)),
+                           'sub': 'ground texture swapped at Save', 'go': {'kind': 'place', 'key': w}})
     # (the plugin's own details and imported files: kept beside the edits (ED.meta), so they were missing here and
     # couldn't be taken back from the panel; found by the 1.0 walk, 5 Dec 2026)
     h = S.ED.meta.get('$header')
@@ -272,6 +276,14 @@ def changes_drop(body):
         if k.startswith('$flow|'):              # (a cell's painted water flow: back to the game's)
             flow.pop(k[len('$flow|'):], None)
             simple['$flow'] = flow or None
+            continue
+        if k.startswith('$ltexswap|'):          # (a ground texture swap: not done at Save)
+            _x, w, a = k.split('|', 2)
+            sw = simple.get('$ltexswap', {ww: dict(v) for ww, v in (S.ED.meta.get('$ltexswap') or {}).items()}) or {}
+            sw.get(w, {}).pop(a, None)
+            if w in sw and not sw[w]:
+                sw.pop(w)
+            simple['$ltexswap'] = sw or None
             continue
         if k == '$header':                      # (the plugin's author and description: as before)
             simple['$header'] = None

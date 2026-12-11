@@ -1433,3 +1433,10 @@ table.ver td.win{font-weight:600}
 /* World › Generate LOD: smallest sizes drawn far off (lod.js) */
 .lod-min label{white-space:nowrap}
 .lod-min input{width:72px;margin-left:4px}
+
+/* World › Swap ground texture (groundswap.js) */
+.gsw-r{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:8px;margin:0 0 8px}
+.gsw-r select{min-width:0}
+.gsw-list{margin-top:8px;max-height:180px;overflow:auto}
+.gsw-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 0}
+.gsw-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

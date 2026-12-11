@@ -1279,6 +1279,7 @@ class Writer:
             cell = self._cell_of(e['cell'])
             self._ref_group(cell if isinstance(cell, str) else self._home_cell(cell, e, 0), persistent).kids.append(r)
         self._write_navmeshes()
+        self._swap_ground_textures()
         if self.light and next_id - 1 > LIGHT_LAST:
             raise CantSave('A light plugin (ESL) holds at most %d new records; this one would have %d.'
                            % (LIGHT_LAST - LIGHT_FIRST + 1, next_id - LIGHT_FIRST))
@@ -1290,6 +1291,44 @@ class Writer:
         self.tree.header.flags = flags if self.exists else self._new_flags()
         self.tree.header.raw = self._header_data(self.tree.count(), next_id, old_head)
         return made
+
+    def _swap_ground_textures(self):
+        """World > Swap ground texture (ED.meta['$ltexswap'] {world key: {from LTEX key: to LTEX key}}): every LAND of
+        the plugin's own in that world that names 'from' in a BTXT / ATXT names 'to' instead (10 Dec 2026, Black Marsh:
+        70% of its ground was painted with Skyrim's own dirt and rock textures, which grow no swamp grass; overriding
+        those would have put swamp grass in Skyrim too). Only the records that change are rewritten."""
+        sw = self.edits.meta.get('$ltexswap') or {}
+        if not sw:
+            return
+        for wkey, pairs in sorted(sw.items()):
+            if wkey.startswith('+C'):
+                wfid = self.place_fid.get(wkey)
+            else:
+                wfid = self.local(self.gd.from_key(wkey))
+            if wfid is None or not pairs:
+                continue
+            m = {struct.pack('<I', self._rec_fid(a)): struct.pack('<I', self._rec_fid(b)) for a, b in pairs.items()}
+            top = self.tree.top('WRLD', ORDER)
+            todo = [g for g in top.kids if g.__class__ is plugintree.Group and g.gtype == tes4.G_WORLD_CHILDREN
+                    and g.label == wfid]
+            while todo:
+                g = todo.pop()
+                for k in g.kids:
+                    if k.__class__ is plugintree.Group:
+                        todo.append(k)
+                    elif k.tag == 'LAND':
+                        data = k.data()
+                        out, at, hit = bytearray(data), 0, False
+                        while at + 6 <= len(data):
+                            tag, size = data[at:at + 4], struct.unpack_from('<H', data, at + 4)[0]
+                            if tag in (b'BTXT', b'ATXT') and size >= 4:
+                                to = m.get(bytes(data[at + 6:at + 10]))
+                                if to is not None:
+                                    out[at + 6:at + 10] = to
+                                    hit = True
+                            at += 6 + size
+                        if hit:
+                            k.set_packed(bytes(out))
 
     def _write_navmeshes(self):
         """Each generated navmesh as a new NAVM (stored compressed, as the game keeps them) in its cell's temporary

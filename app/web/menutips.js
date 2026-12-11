@@ -348,6 +348,7 @@ const MENU_TIPS = {
   'Map marker here…': "Place a map marker where you clicked.",
   'Fit to the land': "Fit the world map to your world's land.",
   'Generate LOD': 'Make distant land for changed or new ground.',
+  'Swap ground texture…': 'Repaint this world\'s own ground from one landscape texture to another at Save.',
   'Save as a prefab…': 'Keep the selection as a prefab.',
   'Make a static collection': 'Join the selected statics into one collection.',
   'Merge into one mesh': 'Join the selection into one new mesh.',

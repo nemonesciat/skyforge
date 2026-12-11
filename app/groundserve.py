@@ -636,3 +636,45 @@ def ground_join(body=None):
     changes = {'#' + GD.key(c): v for c, v in work.items()}
     S.ED.apply('Join the edges (%d)' % len(gaps), changes)
     return {'joined': len(gaps), 'cells': len(work), 'edits': S.ED.summary()}
+
+
+def ground_swaps(world):
+    """World > Swap ground texture: the swaps waiting for Save in a world ({from key: to key}), with editor IDs."""
+    got = (S.ED.meta.get('$ltexswap') or {}).get(world) or {}
+    return {'world': world, 'swaps': [{'from': a, 'from_edid': S._edid_of(a), 'to': b, 'to_edid': S._edid_of(b)}
+                                      for a, b in sorted(got.items())]}
+
+
+def ground_swap(body):
+    """{world, from, to}: every ground of the plugin's own in that world painted with landscape texture 'from' is
+    painted with 'to' at Save (to None: that swap taken back). One Undo. For ground painted with a master's texture
+    that should behave otherwise (grass, footsteps) without changing the master's record."""
+    world, a, b = body['world'], body['from'], body.get('to')
+    for k in (a, b):
+        if k and _ltex_of(k) is None:
+            raise ValueError('%s is not a landscape texture.' % k)
+    if a == b:
+        raise ValueError('Pick two different textures.')
+    cur = {w: dict(v) for w, v in (S.ED.meta.get('$ltexswap') or {}).items()}
+    mine = cur.setdefault(world, {})
+    if b:
+        mine[a] = b
+    else:
+        mine.pop(a, None)
+    if not mine:
+        cur.pop(world, None)
+    label = 'Swap ground texture %s -> %s' % (S._edid_of(a), S._edid_of(b)) if b else 'Take back swap of %s' % S._edid_of(a)
+    S.ED.apply(label, {'$ltexswap': cur or None})
+    return dict(ground_swaps(world), edits=S.ED.summary())
+
+
+def _ltex_of(key):
+    """The LTEX's form ID (or a new one's stand-in), None when key isn't a landscape texture."""
+    if key.startswith('+R'):
+        e = S.ED.records.get('%' + key)
+        return key if e and e.get('_type') == 'LTEX' else None
+    try:
+        fid = S.GD.from_key(key)
+    except Exception:
+        return None
+    return fid if fid in S.GD.forms and S.GD.forms[fid][1].tag == 'LTEX' else None

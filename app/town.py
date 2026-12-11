@@ -745,6 +745,8 @@ class Town:
                 if on != 'b' and gz > 80:
                     continue            # (on something that isn't here: a table's tankard, ivy on a wall)
                 if on != 'b':
+                    if self.water is not None and self.G.at(x, y) < self.water - 10:
+                        continue        # (a stilt house's yard over the water: nothing sunk under it)
                     if any(road.dist(x, y) < road.hw + r * 0.5 for road in self.roads):
                         continue
                     if not self.free(x, y, r * 0.6, own=k) or not self._in_area(x, y, 0):

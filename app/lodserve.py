@@ -1105,7 +1105,10 @@ def check_and_write(files, out_dir):
 
 
 def run(srv, body):
-    """POST /api/lod/generate {world, check?}: check only says what it would do."""
+    """POST /api/lod/generate {world, check?, land?}: check only says what it would do; land false makes the object and
+    distant-tree tiles only, the ground's tiles left as they are (World > Generate LOD's "Ground too"). Black Marsh,
+    11 Dec 2026: its 1,055 ground tiles take over two hours on one core, its objects and trees five minutes, and a
+    far model set on 151 road strips needed only the objects made again."""
     with srv._lock:
         p = plan(srv, body.get('world') or '')
         gd = srv.GD
@@ -1113,6 +1116,8 @@ def run(srv, body):
         return summary(p)
     if not p['folder']:
         return {'error': p['why']}
+    if body.get('land') is False:
+        p['cells'] = []
     if not p['cells'] and not (p.get('trees') or {}).get('changes') and not (p.get('trees') or {}).get('full') and \
             not (p.get('objects') or {}).get('changes'):
         return {'error': 'You haven\'t changed any ground, trees or far-off buildings in %s: its distant land is the '

@@ -188,6 +188,86 @@ def test_road_with_a_plugins_own_road_set():
     assert {p['base'] for p in k['plan'] if p['kind'] == 'road'} == {made['RoadStraight01']}, k['plan']
 
 
+def test_float_chain_follows_a_bending_line():
+    """A floating kit's pieces chained along a line that bends both ways: each one's entry is the last one's exit,
+    their middles stay near the line, and the bends are used where it bends."""
+    import roadserve
+    line = []
+    for k in range(200):                            # (an S, right then left: ~9 degrees a piece at its sharpest)
+        t = k / 199.0
+        line.append((math.sin(t * 2 * math.pi) * 1200.0, t * 9000.0))
+    line, _L = roadserve.resample(line)
+    kit = roadserve.float_kit([{'key': 'S', 'length': 256}, {'key': 'S2', 'length': 128},
+                               {'key': 'R10', 'length': 256, 'turn': 10}, {'key': 'L10', 'length': 256, 'turn': -10},
+                               {'key': 'R5', 'length': 256, 'turn': 5}, {'key': 'L5', 'length': 256, 'turn': -5}])
+    chain = roadserve.float_chain(line, kit, 0, len(line) - 1)
+    assert len(chain) >= 40, len(chain)
+    for (_p, _e, _m, ex), (_q, en, _n, _x) in zip(chain, chain[1:]):
+        assert math.hypot(ex[0] - en[0], ex[1] - en[1]) < 1e-6 and abs(ex[2] - en[2]) < 1e-9
+    far = max(min(math.hypot(m[0] - x, m[1] - y) for x, y in line) for _p, _e, m, _x in chain)
+    assert far < 60, far
+    used = {p['key'] for p, *_ in chain}
+    assert {'R10', 'L10'} & used and ('R5' in used or 'L5' in used), used
+    last = chain[-1][3]
+    assert math.hypot(last[0] - line[-1][0], last[1] - line[-1][1]) < 200, (last, line[-1])
+
+
+def test_road_floats_across_deep_water():
+    """A road with a kit that floats crosses water too deep for boardwalks: the floating pieces ride on the water's level
+    (within float_bob), rolled and pitched no more than float_roll, a ramp where each end meets the land, no boardwalks;
+    the same line without it is refused as too deep."""
+    import roadserve
+    server, g = _server()
+    w = server.new_world({'name': 'Float Land', 'size': 4, 'height': 0, 'water': -200})['key']
+    cells = []
+    for c in server.world_cells(w, [(x, y) for x in range(-2, 2) for y in range(-2, 2)], things=False):
+        h = list(c['land']['h'])
+        for r in range(33):
+            for k in range(33):
+                x = c['x'] * 4096 + k * 128
+                if abs(x) <= 2400:
+                    h[r * 33 + k] = -600.0                 # (a channel 400 deep, north to south)
+        cells.append({'cell': c['cell'], 'land': dict(c['land'], h=h)})
+    server.land_edit({'cells': cells, 'label': 'Dig'})
+    made = {}
+    for name in ('Straight', 'BendR10', 'BendL10', 'Ramp'):
+        got = server.record_new({'from': roadserve.piece('RoadStraight01'), 'set': {'EDID': 'TST_Float' + name}})
+        made[name] = got.get('key') or got.get('id')
+    kit = {'float': [{'key': made['Straight'], 'length': 256}, {'key': made['BendR10'], 'length': 256, 'turn': 10},
+                     {'key': made['BendL10'], 'length': 256, 'turn': -10}],
+           'float_end': {'key': made['Ramp'], 'length': 256}}
+    pts = [[-6000, 1000], [0, 1700], [6000, 1000]]
+    try:
+        roadserve.lay({'world': w, 'points': pts, 'follow': False, 'preview': True})
+        raise AssertionError('a road through water 400 deep was laid without a floating kit')
+    except roadserve.RoadError as e:
+        assert 'kit.float' in str(e), e
+    r = roadserve.lay({'world': w, 'points': pts, 'follow': False, 'kit': kit, 'float_roll': 2.0, 'float_bob': 1.0})
+    assert r['floating'] >= 15 and r['boardwalks'] == 0 and r['wet'], r
+    states = [server.ED.get(k) for k in r['keys']]
+    floats = [st for st in states if st['base'] in (made['Straight'], made['BendR10'], made['BendL10'])]
+    ramps = [st for st in states if st['base'] == made['Ramp']]
+    assert len(floats) + len(ramps) == r['floating'] and len(ramps) == 2, (len(floats), len(ramps))
+    assert {made['BendR10'], made['BendL10']} & {st['base'] for st in floats}
+    for st in floats:
+        if abs(st['p'][0]) < 2200:                             # (over the channel: on the water; on its banks, the land)
+            assert abs(st['p'][2] - (-200.0)) <= 1.0 + 1e-6, st['p']
+        assert abs(st['p'][3]) <= math.radians(2.0) + 0.01 and abs(st['p'][4]) <= math.radians(2.0) + 0.01, st['p']
+        assert abs(st['p'][0]) < 2600, st['p']                 # (only over the channel)
+    tilts = {round(st['p'][3], 4) for st in floats}
+    assert len(tilts) > 3, tilts                               # (each its own roll: a line that floats)
+    assert all(st['p'][0] < -2200 or st['p'][0] > 2200 for st in ramps), [st['p'] for st in ramps]
+    # (a set named by its editor IDs' start: turns from the names, lengths from the bounds, the ramp found)
+    import roadserve as rs
+    got, ramp = rs.float_set('TST_Float')
+    turns = sorted(round(math.degrees(p['turn'])) for p in got)
+    assert turns == [-10, 0, 10] and ramp and ramp['key'] == made['Ramp'], (turns, ramp)
+    assert all(p['length'] % 32 == 0 and p['length'] >= 512 for p in got), got     # (RoadStraight01's bounds)
+    pre = roadserve.lay({'world': w, 'points': pts, 'follow': False, 'kit': {'float': 'TST_Float'}, 'preview': True})
+    kinds = {p['kind'] for p in pre['plan']}
+    assert {'float', 'float_end'} <= kinds and pre['floating'] >= 5, (kinds, pre['floating'])
+
+
 def test_road_ends_stand_on_their_own_straights():
     """Each end piece lies on the straight it ends, turned out of the road and at that straight's height: the far one
     too (it stood on the near end's piece, turned back, its height carried the road's whole length: ~2,900 off on a

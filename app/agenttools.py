@@ -2717,7 +2717,11 @@ TOOLS = [
      'or outdoor cells (two places: a road between them). follow (true): find a way over the ground between the points, '
      'round steep slopes, deep water and buildings, a province apart if need be (a road over ~30 cells is refused with the '
      'way found, in stretches to lay one by one); false: exactly along them. kind path: a painted dirt path with '
-     'stones along it instead. look: auto (as the game\'s roads near it), stone, snow, reach, rift, or the start of a '
+     'stones along it instead. kind stones: an old paved road of single worn stones made for this road (no pieces, no '
+     'kerbs, no repeating pattern: uneven flagstones packed close with mud joints, sunk, cracked and missing more '
+     'towards the edges), one Static a cell made with it (mesh, far versions, Has distant LOD), dirt painted under it; '
+     'stones: {keep (0.85: 1 as near a town, lower for a road gone to ruin), texture, normal (another stone), name (the '
+     'records\' editor-ID start)}; up a cliff it zigzags on a narrow shelf, its faces steep with rock on them. look: auto (as the game\'s roads near it), stone, snow, reach, rift, or the start of a '
      'road set of a plugin\'s own (MyMod_Road: its MyMod_RoadStraight01, StraightLong01/02, Straight01End, the Chunk pieces, '
      'and MyMod_WalkwayFull03). kit: pieces named one by one by record key {straight, long: [..], end, walk, chunks: '
      '[..]}; kit.float: a causeway that floats, [{key, length (its +Y run, 256), turn (degrees to the right over it, 0)}] '
@@ -2739,7 +2743,7 @@ TOOLS = [
      {'points': {'type': 'array', 'items': {'anyOf': [{'type': 'array', 'items': N}, S]}}, 'world': S, 'kind': S,
       'look': S, 'follow': B, 'max_grade': N, 'wade': N, 'width': N, 'clear': B, 'preview': B, 'switchbacks': B,
       'turn_radius': N, 'walls': B, 'wall': S, 'kit': {'type': 'object'}, 'float_roll': N, 'float_bob': N,
-      'verge': {'anyOf': [B, {'type': 'object'}]}, 'seed': N}, ['points']),
+      'verge': {'anyOf': [B, {'type': 'object'}]}, 'seed': N, 'stones': {'type': 'object'}}, ['points']),
     ('shape_path', 'Shape a sloped path', WRITE,
      'Cut and bank the ground outside into a bench along a line of points: level across, at an even grade from the '
      'first point\'s height to the last\'s (or at grade, rise over run from the first point: + up, - down; or from_z / '

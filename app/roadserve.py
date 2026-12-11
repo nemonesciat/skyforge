@@ -23,7 +23,9 @@ cut or fill eased back over its shoulders (as wide as it is high, at least FADE)
 with it; plants and trees under the stone are taken up (clear), anything else in the way is reported. kind 'path' paints
 the ground instead (graded, flat across its width) with a road texture and lays chunks along it."""
 import heapq
+import bisect
 import math
+import re
 import random
 
 S = None
@@ -73,6 +75,8 @@ FLOAT_ROLL = 1.5            # (degrees a floating piece rolls and pitches at mos
 FLOAT_BOB = 1.5             # (and how far it rides over or under the water's level)
 FLOAT_TOP = 14.0            # (a floating piece's walking top over its origin, the water line, when the kit doesn't say)
 FLOAT_HALF_W = 100.0        # (and its half width)
+CHAIN_FIT = 24.0            # (a chained piece's line may stray this far from its straight: else a shorter one)
+CHAIN_YAW = 1.0             # (each chained piece turned up to this many degrees at random: logs, not rails)
 FLOAT_WADE = 1.0e6          # (with a floating kit any depth is crossed: nothing to stand on the bottom)
 
 
@@ -876,6 +880,138 @@ def lay_float(g, line, prof, i0, i1, K, rng, roll=FLOAT_ROLL, bob=FLOAT_BOB):
     return out
 
 
+def chain_kit(spec, what='chain'):
+    """kit.chain as given -> [{'key', 'length', 'half_width', 'sink'}], or a RoadError in words."""
+    out = []
+    for it in spec or []:
+        if isinstance(it, str):
+            it = {'key': it}
+        if not isinstance(it, dict) or not it.get('key'):
+            raise RoadError('kit.%s is a list of pieces laid end to end on the ground: [{key, length, half_width, '
+                            'sink, flip}, ...] (length along the piece\'s +Y, 256 if left out; its origin on the ground, '
+                            'sink under it; an end piece faces out of the road along +Y, or -Y with flip).' % what)
+        L = float(it.get('length') or 256.0)
+        hw = float(it.get('half_width') or 128.0)
+        if not 16 <= L <= 4096 or not 16 <= hw <= 2048:
+            raise RoadError('A chained piece is 16 to 4,096 long and 32 to 4,096 wide (%s: %g, %g).' % (it['key'], L, hw * 2))
+        out.append({'key': it['key'], 'length': L, 'half_width': hw, 'sink': float(it.get('sink') or 0.0),
+                    'flip': bool(it.get('flip'))})
+    return out
+
+
+def chain_set(prefix):
+    """A chained set named by its editor IDs' start (MyMod_Corduroy): every static so named, ...End its end piece, the
+    rest laid; each one's length and width its bounds (OBND), the length to the nearest 32. -> (pieces, end or None)."""
+    import struct
+    p = prefix.lower()
+    found = {}
+    for f, (_i, r) in S.GD.forms.items():
+        if r.tag == 'STAT':
+            e = S.GD.edid(f) or ''
+            if e.lower().startswith(p):
+                found[e] = (S.GD.key(f), S.GD.fields(f).get('OBND', b''))
+    for k, rec in (getattr(S.ED, 'records', None) or {}).items():
+        e = str((rec or {}).get('EDID') or '')
+        if k.startswith('%+R') and e.lower().startswith(p):
+            ob = (rec or {}).get('OBND')
+            if ob is None and (rec or {}).get('_from'):
+                try:
+                    ob = S.GD.fields(S.GD.from_key(rec['_from'])).get('OBND', b'')
+                except (KeyError, ValueError):
+                    ob = None
+            found[e] = (k[1:], ob)
+    pieces, end = [], None
+    for e, (key, ob) in sorted(found.items()):
+        if isinstance(ob, (bytes, bytearray)) and len(ob) >= 12:
+            ob = struct.unpack_from('<6h', ob)
+        it = {'key': key}
+        if isinstance(ob, (list, tuple)) and len(ob) >= 6:
+            it['length'] = max(32.0, round((float(ob[4]) - float(ob[1])) / 32.0) * 32.0)
+            it['half_width'] = max(16.0, (float(ob[3]) - float(ob[0])) / 2)
+        if re.search(r'end\d*$', e.lower()):
+            end = end or chain_kit([it])[0]
+        else:
+            pieces.append(it)
+    if not pieces:
+        raise RoadError('No pieces start %s (statics named %s256, %sLong, %sEnd01...).' % (prefix, prefix, prefix, prefix))
+    return chain_kit(pieces), end
+
+
+def lay_chain(g, line, prof, i0, i1, K, rng, ends):
+    """Short pieces end to end over line[i0..i1] (K['chain']), each along the line's chord over its own length,
+    pitched with the ground (the profile) and turned a degree or so at random; the longest one that fits where the
+    line runs straight (within CHAIN_FIT of its chord), a random one of that length; the last one ends at the
+    stretch's end, over the one before. K['chain_end'] at each end of the road (ends), turned out of it."""
+    pieces = K['chain']
+    cum = [0.0]
+    for (x0, y0), (x1, y1) in zip(line, line[1:]):
+        cum.append(cum[-1] + math.hypot(x1 - x0, y1 - y0))
+
+    def at(s):
+        s = max(0.0, min(cum[-1], s))
+        k = bisect.bisect_right(cum, s) - 1
+        k = max(0, min(len(line) - 2, k))
+        f = (s - cum[k]) / max(1e-9, cum[k + 1] - cum[k])
+        (x0, y0), (x1, y1) = line[k], line[k + 1]
+        return x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, prof[k][0] + (prof[k + 1][0] - prof[k][0]) * f
+
+    def stray(s0, s1):
+        (xa, ya, _), (xb, yb, _) = at(s0), at(s1)
+        dx, dy = xb - xa, yb - ya
+        L = math.hypot(dx, dy) or 1.0
+        worst = 0.0
+        for k in range(bisect.bisect_left(cum, s0), bisect.bisect_right(cum, s1)):
+            x, y = line[k]
+            worst = max(worst, abs((x - xa) * dy - (y - ya) * dx) / L)
+        return worst
+    out = []
+
+    def put(p, s0, s1, kind):
+        xa, ya, za = at(s0)
+        xb, yb, zb = at(s1)
+        hx, hy = xb - xa, yb - ya
+        L = math.hypot(hx, hy) or 1.0
+        hx, hy = hx / L, hy / L
+        span = max(1.0, s1 - s0)
+        pitch = (zb - za) / span
+        zm = max(at((s0 + s1) / 2)[2], (za + zb) / 2)
+        yaw = math.radians(rng.uniform(-CHAIN_YAW, CHAIN_YAW)) if CHAIN_YAW else 0.0
+        c, sn = math.cos(yaw), math.sin(yaw)
+        hx, hy = hx * c + hy * sn, -hx * sn + hy * c
+        out.append({'base': p['key'], 'p': [(xa + xb) / 2, (ya + yb) / 2, zm - p['sink']] + list(road_turn(hx, hy, pitch)),
+                    'len': p['length'], 'kind': kind, 'h': (hx, hy), 'pitch': pitch, 'half_w': p['half_width'],
+                    'bed': zm})
+    s, end = cum[i0], cum[i1]
+    shortest = min(p['length'] for p in pieces)
+    lengths = sorted({p['length'] for p in pieces}, reverse=True)
+    for _ in range(20000):
+        if end - s < shortest * 0.25:
+            break
+        L = next((L for L in lengths if L <= max(shortest, end - s) and stray(s, min(end, s + L)) <= CHAIN_FIT), shortest)
+        p = rng.choice([q for q in pieces if q['length'] == L])
+        s0 = s if s + L <= end else max(cum[i0], end - L)
+        put(p, s0, s0 + L, 'chain')
+        s = s0 + L
+    E = K.get('chain_end')
+    if E and out:
+        # (past each end of the road: the way the first / last piece runs, on its plane, turned out of the road)
+        for at_start, q in ((True, out[0]), (False, out[-1])):
+            if not ends[0 if at_start else 1]:
+                continue
+            hx, hy = q['h']
+            sign = -1.0 if at_start else 1.0
+            reach = q['len'] / 2 + E['length'] / 2
+            x, y = q['p'][0] + sign * hx * reach, q['p'][1] + sign * hy * reach
+            bed = q['bed'] + sign * q['pitch'] * reach
+            ex, ey, pitch = (-hx, -hy, -q['pitch']) if at_start else (hx, hy, q['pitch'])
+            if E['flip']:                                   # (its +Y into the road: steps up onto it)
+                ex, ey, pitch = -ex, -ey, -pitch
+            out.append({'base': E['key'], 'p': [x, y, bed - E['sink']] + list(road_turn(ex, ey, pitch)),
+                        'len': E['length'], 'kind': 'chain_end', 'h': (ex, ey), 'pitch': pitch,
+                        'half_w': E['half_width'], 'bed': bed})
+    return out
+
+
 def lay_chunks(g, line, i0, i1, K, rng, width):
     out = []
     if not K['chunks']:
@@ -903,6 +1039,8 @@ def _beds(pieces, line, prof, path_runs, width):
         if p['kind'] in ('road', 'end'):
             hl = p['len'] / 2 if p['kind'] == 'road' else 380.0
             out.append((p['p'][0], p['p'][1], p['h'][0], p['h'][1], hl, HALF_W, p['p'][2] - SUNK, p['pitch']))
+        elif p['kind'] in ('chain', 'chain_end'):
+            out.append((p['p'][0], p['p'][1], p['h'][0], p['h'][1], p['len'] / 2, p['half_w'], p['bed'], p['pitch']))
     for i0, i1 in path_runs:
         for k in range(i0, i1, 2):
             j = min(i1, k + 2)
@@ -1233,11 +1371,34 @@ def plan(body):
         suf = max(votes, key=votes.get) if votes else ''
         look = next((k for k, v in LOOKS.items() if v == suf), 'stone')
     suf = LOOKS.get(look, '')
-    K = kit(suf) if look in LOOKS else custom_kit(look)
+    if look in LOOKS:
+        K = kit(suf)
+    else:
+        try:
+            K = custom_kit(look)
+        except RoadError:
+            if not (body.get('kit') or {}).get('chain'):
+                raise
+            K = {'straight': None, 'long': [], 'end': None, 'walk': None, 'chunks': []}   # (a chained set alone)
     for part, key in (body.get('kit') or {}).items():          # (pieces named one by one: record keys)
-        if part not in ('straight', 'long', 'end', 'walk', 'chunks', 'float', 'float_end'):
-            raise RoadError('kit parts are straight, long, end, walk and chunks (record keys), and float / float_end '
-                            '(a causeway that floats: [{key, length, turn}], and the ramp onto land).')
+        if part not in ('straight', 'long', 'end', 'walk', 'chunks', 'float', 'float_end', 'chain', 'chain_end'):
+            raise RoadError('kit parts are straight, long, end, walk and chunks (record keys), float / float_end '
+                            '(a causeway that floats: [{key, length, turn}], and the ramp onto land), and chain / '
+                            'chain_end (short pieces end to end on the ground: [{key, length, half_width}] or a set\'s '
+                            'editor-ID start, and the piece at each end).')
+        if part == 'chain':
+            if not key:
+                continue
+            if isinstance(key, str):                # (a set by its editor IDs' start: sizes from the bounds)
+                K['chain'], end_ = chain_set(key)
+                if end_ and not (body.get('kit') or {}).get('chain_end'):
+                    K['chain_end'] = end_
+            else:
+                K['chain'] = chain_kit(key)
+            continue
+        if part == 'chain_end':
+            K['chain_end'] = chain_kit([key], 'chain_end')[0] if key else None
+            continue
         if part == 'float':
             if not key:
                 continue
@@ -1255,7 +1416,7 @@ def plan(body):
     bob = float(body['float_bob']) if body.get('float_bob') is not None else FLOAT_BOB
     if not (0 <= roll <= 15 and 0 <= bob <= 32):
         raise RoadError('float_roll is 0 to 15 degrees, float_bob 0 to 32.')
-    if kind == 'road' and not K['straight']:
+    if kind == 'road' and not K['straight'] and not K.get('chain'):
         raise RoadError('The game\'s road pieces (RoadStraight01) aren\'t in the load order.')
     # 3. the pieces
     pieces, chunks, path_runs = [], [], []
@@ -1267,7 +1428,9 @@ def plan(body):
                 pieces += lay_wet(g, line, prof, i0, i1, K)
             continue
         ends = (True, True)
-        if kind == 'road':
+        if kind == 'road' and K.get('chain'):
+            pieces += lay_chain(g, line, prof, i0, i1, K, rng, (i0 == 0, i1 == len(line) - 1))
+        elif kind == 'road':
             for what, a, b, c in slopeserve.split_run(i0, i1, turns):
                 if what == 'turn':
                     pieces += slopeserve.lay_turn(line, prof, a, b, K)
@@ -1324,7 +1487,7 @@ def plan(body):
                        'len': 200.0, 'kind': 'chunk', 'h': (hx, hy), 'pitch': along})
     # 5. what stands there
     road_area = [(p['p'][0], p['p'][1], p['h'][0], p['h'][1], p['len'] / 2 - 40, STONE_W) for p in pieces if p['kind'] in ('road', 'end')]
-    road_area += [(b[0], b[1], b[2], b[3], b[4], b[5]) for b in beds if b[5] < HALF_W]       # (a path's width)
+    road_area += [(b[0], b[1], b[2], b[3], b[4], b[5]) for b in beds if b[5] < HALF_W]       # (a path's width, chains)
     walk_area = [(p['p'][0], p['p'][1], p['h'][0], p['h'][1], 405.0, 120.0) for p in pieces if p['kind'] == 'walk']
     walk_area += [(p['p'][0], p['p'][1], p['h'][0], p['h'][1], p['len'] / 2, p['half_w']) for p in pieces
                   if p['kind'] in ('float', 'float_end')]
@@ -1338,7 +1501,16 @@ def plan(body):
     moves, cleared, in_way, crossed = [], [], [], 0
     surface = {}                # (the road's top: points every 128 along it, by the 512 square they lie in)
     for p in pieces:
-        if p['kind'] not in ('road', 'end', 'walk', 'float'):
+        if p['kind'] not in ('road', 'end', 'walk', 'float', 'chain'):
+            continue
+        if p['kind'] == 'chain':
+            hx, hy = p['h']
+            x0, y0, z0 = p['p'][:3]
+            for k in range(int(-(p['len'] / 2) // 128), int((p['len'] / 2) // 128) + 1):
+                ly = k * 128.0
+                for lx in (-p['half_w'] * 0.8, 0.0, p['half_w'] * 0.8):
+                    x, y = x0 + hy * lx + hx * ly, y0 - hx * lx + hy * ly
+                    surface.setdefault((int(x // 512), int(y // 512)), []).append((x, y, p['bed'] + p['pitch'] * ly))
             continue
         hx, hy = p['h']
         x0, y0, z0 = p['p'][:3]
@@ -1402,7 +1574,7 @@ def plan(body):
         if p['kind'] == 'road':
             p['over'] = top_over(g, p)
             showing += p['over'] > SHOWING
-    steep = max((abs(p['pitch']) for p in pieces if p['kind'] == 'road'), default=0.0)
+    steep = max((abs(p['pitch']) for p in pieces if p['kind'] in ('road', 'chain')), default=0.0)
     rd = [p for p in pieces if p['kind'] == 'road']
     sharpest = max((abs((b['p'][5] - a['p'][5] + math.pi) % (2 * math.pi) - math.pi) for a, b in zip(rd, rd[1:])
                     if not a.get('turn') and not b.get('turn')
@@ -1419,6 +1591,7 @@ def plan(body):
     report = {'world': world, 'kind': kind, 'look': look, 'length': round(length),
               'pieces': counts.get('road', 0) + counts.get('end', 0), 'boardwalks': counts.get('walk', 0),
               'floating': counts.get('float', 0) + counts.get('float_end', 0),
+              'chained': counts.get('chain', 0) + counts.get('chain_end', 0),
               'chunks': counts.get('chunk', 0), 'walls': counts.get('wall', 0), 'switchback_turns': len(turns),
               'steepest': round(steep, 3),
               'sharpest_turn': round(math.degrees(sharpest), 1), 'most_cut': round(cut), 'most_fill': round(fill),

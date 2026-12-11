@@ -360,3 +360,81 @@ def test_road_goes_round_a_ridge():
     way = R.find_way(g, (0.0, 60000.0), (0.0, -60000.0), R.WADE, R.GRADE)
     line, _length = R.resample(way)
     assert max(g.at(x, y) for x, y in line) < 1000, max(g.at(x, y) for x, y in line)
+
+
+def test_chain_lays_short_pieces_along_the_ground():
+    """A chained kit (short pieces end to end, as a log or stone causeway: 256 and 512 long) along a bending line up a
+    slope: pieces touch end to end, stay on the line, climb with the ground, the long one where the line runs
+    straight, an end piece at each end turned out of the road (or into it with flip)."""
+    import random
+    import roadserve as R
+    line = []
+    for k in range(240):                            # (straight for a third, then a gentle S)
+        t = k / 239.0
+        line.append((0.0 if t < 0.33 else math.sin((t - 0.33) / 0.67 * 2 * math.pi) * 900.0, t * 12000.0))
+    line, _L = R.resample(line)
+    prof = [(0.05 * y, 0.05 * y, 0.0, None) for _x, y in line]         # (a steady climb north)
+    K = {'chain': R.chain_kit([{'key': 'A', 'length': 256, 'half_width': 128}, {'key': 'B', 'length': 256},
+                               {'key': 'LONG', 'length': 512}]),
+         'chain_end': R.chain_kit([{'key': 'E', 'length': 256}])[0]}
+    out = R.lay_chain(None, line, prof, 0, len(line) - 1, K, random.Random(3), (True, True))
+    body = [p for p in out if p['kind'] == 'chain']
+    ends = [p for p in out if p['kind'] == 'chain_end']
+    assert len(body) >= 25 and len(ends) == 2, (len(body), len(ends))
+    assert {'A', 'B', 'LONG'} <= {p['base'] for p in body}, {p['base'] for p in body}
+    assert any(p['base'] == 'LONG' for p in body if p['p'][1] < 3500)          # (the straight third)
+    for a, b in zip(body, body[1:]):
+        ea = (a['p'][0] + a['h'][0] * a['len'] / 2, a['p'][1] + a['h'][1] * a['len'] / 2)
+        sb = (b['p'][0] - b['h'][0] * b['len'] / 2, b['p'][1] - b['h'][1] * b['len'] / 2)
+        assert math.hypot(ea[0] - sb[0], ea[1] - sb[1]) < 24 or b is body[-1], (a['p'], b['p'])
+    far = max(min(math.hypot(p['p'][0] - x, p['p'][1] - y) for x, y in line) for p in body)
+    assert far < 40, far
+    for p in body:
+        assert abs(p['bed'] - 0.05 * p['p'][1]) < 6 and abs(p['pitch'] - 0.05) < 0.01, (p['p'], p['pitch'])
+    south, north = min(ends, key=lambda p: p['p'][1]), max(ends, key=lambda p: p['p'][1])
+    assert south['h'][1] < -0.9 and south['p'][1] < 0 and north['p'][1] > line[-1][1], (south['h'], north['p'])
+    K['chain_end'] = R.chain_kit([{'key': 'STEPS', 'length': 256, 'flip': True}])[0]
+    out = R.lay_chain(None, line, prof, 0, len(line) - 1, K, random.Random(3), (True, False))
+    steps = [p for p in out if p['kind'] == 'chain_end']
+    assert len(steps) == 1 and steps[0]['h'][1] > 0.9, steps                  # (facing in: steps up onto it)
+
+
+def test_road_of_chained_pieces_in_a_world():
+    """lay_road with kit.chain alone (no road set of the game's shape): pieces end to end over dry ground, the ground
+    bedded under each, a set named by its editor IDs' start (sizes from the bounds, ...End its end), and a floating
+    stretch over a channel between two chained ones."""
+    import roadserve
+    server, g = _server()
+    w = server.new_world({'name': 'Chain Land', 'size': 4, 'height': 0, 'water': -200})['key']
+    cells = []
+    for c in server.world_cells(w, [(x, y) for x in range(-2, 2) for y in range(-2, 2)], things=False):
+        h = list(c['land']['h'])
+        for r in range(33):
+            for k in range(33):
+                x = c['x'] * 4096 + k * 128
+                y = c['y'] * 4096 + r * 128
+                h[r * 33 + k] = -600.0 if abs(x) <= 1200 else 40.0 + 30.0 * math.sin(y / 700.0) + 0.02 * abs(x)
+        cells.append({'cell': c['cell'], 'land': dict(c['land'], h=h)})
+    server.land_edit({'cells': cells, 'label': 'Shape'})
+    made = {}
+    for name in ('256', '256b', 'Long', 'End01', 'Float'):
+        got = server.record_new({'from': roadserve.piece('RoadChunkS01'), 'set': {'EDID': 'TST_Logs' + name if name != 'Float' else 'TST_RaftStraight01'}})
+        made[name] = got.get('key') or got.get('id')
+    pts = [[-6500, 600], [0, 900], [6500, 600]]
+    r = roadserve.lay({'world': w, 'points': pts, 'follow': False, 'look': 'TST_Logs',
+                       'kit': {'chain': 'TST_Logs', 'float': [{'key': made['Float'], 'length': 256}]}})
+    assert r['chained'] >= 20 and r['floating'] >= 5 and r['pieces'] == 0 and r['boardwalks'] == 0, r
+    states = [server.ED.get(k) for k in r['keys']]
+    logs = [st for st in states if st['base'] in (made['256'], made['256b'], made['Long'])]
+    ends = [st for st in states if st['base'] == made['End01']]
+    assert len(ends) == 2 and logs, (len(ends), len(logs))
+    assert all(abs(st['p'][0]) > 1000 for st in logs), [st['p'] for st in logs if abs(st['p'][0]) <= 1000]
+    for st in logs:                                             # (each on the ground as bedded under it)
+        slope = math.hypot(math.sin(st['p'][3]), math.sin(st['p'][4]))       # (a land point's step on a ramp)
+        assert abs(st['p'][2] - _ground(server, w, st['p'][0], st['p'][1])) < 12 + 128 * slope, st['p']
+    try:
+        roadserve.lay({'world': w, 'points': pts, 'follow': False, 'look': 'TST_Nothing', 'preview': True,
+                       'kit': {'float': [{'key': made['Float'], 'length': 256}]}})
+        raise AssertionError('a look with no pieces was laid')
+    except roadserve.RoadError as e:
+        assert 'TST_Nothing' in str(e), e

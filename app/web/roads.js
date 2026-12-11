@@ -5,7 +5,7 @@
 // boardwalks over shallow water, one Undo. Path paints the ground with a dirt path and stones along it instead.
 // Bench (slopeserve.py, POST /api/ground/path) only shapes the ground: a level-across bench along the line at an even
 // grade, cut and banked, the game's cliff rocks on faces past ~35 degrees. Switchbacks: a way too steep zigzags up.
-const RD = {lines: [], editing: null, drag: -1, last: -1, depth: 180, rwidth: 1024, pts: [], on: false, kind: 'road', look: 'auto', fkit: '', follow: true, grade: 20, wade: 160, width: 320, bench: 972, zig: true, plan: null,
+const RD = {lines: [], editing: null, drag: -1, last: -1, depth: 180, rwidth: 1024, pts: [], on: false, kind: 'road', look: 'auto', fkit: '', ckit: '', follow: true, grade: 20, wade: 160, width: 320, bench: 972, zig: true, plan: null,
             line: null, marks: null, outline: null, busy: false};
 const rdBox = document.createElement('div');
 rdBox.className = 'rd';
@@ -36,7 +36,8 @@ function rdDraw(){
     `<label title="Find a way over the ground between the points: round steep slopes, deep water and buildings. Off: along the points as clicked">Follow the ground</label><input type="checkbox" class="rd-follow"${RD.follow ? ' checked' : ''}>` +
     `<label title="The steepest the road climbs, rise over run in percent (20 is about 11 degrees; the game's roads seldom pass 20)">Steepest %</label><input type="number" class="rd-grade" min="3" max="60" step="1" value="${RD.grade}">` +
     `<label title="Water this deep or less is crossed on boardwalks, as Morthal's; deeper is gone round">Boardwalk depth</label><input type="number" class="rd-wade" min="0" max="2000" step="10" value="${RD.wade}">` +
-    (RD.kind === 'road' ? `<label title="A causeway that floats, instead of boardwalks: the editor IDs' start of your floating pieces (MyMod_Float for MyMod_FloatStraight01, MyMod_FloatBendR10, MyMod_FloatBendL05, MyMod_FloatRamp01). They go end to end over water of any depth, each riding the water with a little roll">Floating kit</label><input type="text" class="rd-fkit" placeholder="none" value="${esc(RD.fkit)}">` : '') +
+    (RD.kind === 'road' ? `<label title="A causeway that floats, instead of boardwalks: the editor IDs' start of your floating pieces (MyMod_Float for MyMod_FloatStraight01, MyMod_FloatBendR10, MyMod_FloatBendL05, MyMod_FloatRamp01). They go end to end over water of any depth, each riding the water with a little roll">Floating kit</label><input type="text" class="rd-fkit" placeholder="none" value="${esc(RD.fkit)}">` +
+      `<label title="Short pieces end to end on the ground instead of the game's road pieces (a log or stone causeway): the editor IDs' start of your pieces (MyMod_Logs for MyMod_Logs256, MyMod_LogsLong, MyMod_LogsEnd01). Each is pitched with the ground and bedded; the End piece at each end">Ground kit</label><input type="text" class="rd-ckit" placeholder="none" value="${esc(RD.ckit)}">` : '') +
     (RD.kind === 'river' ? `<label title="How deep the bed is carved under its banks">River depth</label><input type="number" class="rd-depth" min="40" max="2000" step="10" value="${RD.depth}">` +
       `<label title="How wide the river is">River width</label><input type="number" class="rd-rwidth" min="256" max="4096" step="64" value="${RD.rwidth}">` : '') +
     (RD.kind === 'river' ? '' : RD.kind === 'bench' ? `<label title="The bench's width (a road piece is 972)">Bench width</label><input type="number" class="rd-bench" min="64" max="4096" step="16" value="${RD.bench}">`
@@ -56,6 +57,7 @@ function rdDraw(){
   on('.rd-grade', 'onchange', e => { RD.grade = Math.max(3, Math.min(60, +e.target.value || 20)); rdForget(); });
   on('.rd-wade', 'onchange', e => { RD.wade = Math.max(0, Math.min(2000, +e.target.value || 0)); rdForget(); });
   on('.rd-fkit', 'onchange', e => { RD.fkit = e.target.value.trim(); rdForget(); });
+  on('.rd-ckit', 'onchange', e => { RD.ckit = e.target.value.trim(); rdForget(); });
   on('.rd-width', 'onchange', e => { RD.width = Math.max(128, Math.min(1500, +e.target.value || 320)); rdForget(); });
   on('.rd-bench', 'onchange', e => { RD.bench = Math.max(64, Math.min(4096, +e.target.value || 972)); rdForget(); });
   on('.rd-zig', 'onchange', e => { RD.zig = e.target.checked; rdForget(); });
@@ -144,7 +146,7 @@ async function rdGo(preview){
     : bench ? {world: OUT.world, points: RD.pts.map(p => [Math.round(p[0]), Math.round(p[1])]), width: RD.bench, preview}
     : {world: OUT.world, points: RD.pts.map(p => [Math.round(p[0]), Math.round(p[1])]), kind: RD.kind, look: RD.look,
        follow: RD.follow, max_grade: RD.grade / 100, wade: RD.wade, width: RD.width, switchbacks: RD.zig, preview,
-       ...(RD.kind === 'road' && RD.fkit ? {kit: {float: RD.fkit}} : {})};
+       ...(RD.kind === 'road' && (RD.fkit || RD.ckit) ? {kit: {...(RD.fkit ? {float: RD.fkit} : {}), ...(RD.ckit ? {chain: RD.ckit} : {})}} : {})};
   busyStart(bench ? (preview ? 'Working out the bench' : 'Shaping the ground') : preview ? 'Working out the road' : 'Laying the road');
   try {
     const r = await send(river ? '/api/line/river' : bench ? '/api/ground/path' : '/api/road', body);
@@ -185,6 +187,7 @@ async function rdLineAct(act, id){
     if (l.kind === 'river'){ RD.depth = st.depth || RD.depth; RD.rwidth = st.width || RD.rwidth; }
     if (l.kind === 'bench') RD.bench = st.width || RD.bench;
     if (l.kind === 'road') RD.fkit = typeof (st.kit || {}).float === 'string' ? st.kit.float : '';
+    if (l.kind === 'road') RD.ckit = typeof (st.kit || {}).chain === 'string' ? st.kit.chain : '';
     RD.pts = l.points.filter(p => Array.isArray(p)).map(p => [p[0], p[1], rdGroundZ(p[0], p[1])]);
     rdPointing(true); rdForget(); rdLine(); return;
   }
@@ -203,7 +206,7 @@ async function rdLineAct(act, id){
 async function rdRelay(){
   const id = RD.editing, settings = RD.kind === 'river' ? {depth: RD.depth, width: RD.rwidth} : RD.kind === 'bench' ? {width: RD.bench}
     : {look: RD.look, follow: RD.follow, max_grade: RD.grade / 100, wade: RD.wade, width: RD.width, switchbacks: RD.zig,
-       ...(RD.kind === 'road' && RD.fkit ? {kit: {float: RD.fkit}} : {})};
+       ...(RD.kind === 'road' && (RD.fkit || RD.ckit) ? {kit: {...(RD.fkit ? {float: RD.fkit} : {}), ...(RD.ckit ? {chain: RD.ckit} : {})}} : {})};
   const body = {id, points: RD.pts.map(p => [Math.round(p[0]), Math.round(p[1])]), settings};
   RD.busy = true; rdDraw(); busyStart('Laying the line again');
   try {

@@ -477,6 +477,17 @@ def _vhgt_heights(c, first=False):
     return None
 
 
+def _made_here(c):
+    """The active plugin made this cell's ground itself (a world of its own): its saved ground is no 'game's own' to
+    leave a crack alone for (11 Dec 2026: a levelled pad's saved edge in Black Marsh could never be joined)."""
+    GD = S.GD
+    i, rec = GD.land[c]
+    vs = GD.versions.get(GD.to_global(i, rec.formid))
+    if vs:
+        i = vs[0][0]
+    return bool(S.ACTIVE) and os.path.basename(GD.plugins[i].path).lower() == S.ACTIVE.lower()
+
+
 def _cell_lab(c):
     GD = S.GD
     key = GD.key(c)
@@ -571,7 +582,7 @@ def ground_gaps(unsaved=True, limit=6):
                 # (open in the game's own ground too: 1.5% of the game's cell edges are, mostly at world edges;
                 # not this plugin's doing, and joining there isn't asked for)
                 h0, n0 = _vhgt_heights(c, True), _vhgt_heights(n, True)
-                if h0 and n0 and max(abs(a - b) for a, b in list(zip(_edge(h0, side), _edge(n0, back)))[1:-1]) > GAP:
+                if not (_made_here(c) and _made_here(n)) and h0 and n0 and max(abs(a - b) for a, b in list(zip(_edge(h0, side), _edge(n0, back)))[1:-1]) > GAP:
                     continue
                 seen.add((c, n))
                 by = ('your unsaved ground' if n in _e else

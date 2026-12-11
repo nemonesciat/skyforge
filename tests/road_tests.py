@@ -474,3 +474,104 @@ def test_road_verges_painted_unevenly():
     assert max(shown(dirt, x, 256 + 1024) for x in xs) < 0.05
     assert max(shown(gravel, x, 256 + s * 512) for x in xs for s in (-1, 1)) > 0.2         # (gravel patches)
     assert sum(shown(gravel, x, 256 + 512) > 0.1 for x in xs) < len(xs) * 0.8              # (not a band)
+
+
+def _stage_to(out):
+    """Imported files staged in out (and put back by the caller): (assets.STAGE, assets.MADE) as they were."""
+    import assets
+    keep = (assets.STAGE, assets.MADE)
+    assets.STAGE, assets.MADE = os.path.join(out, 'stage'), os.path.join(out, 'imported.json')
+    return keep
+
+
+def test_road_of_stones_in_a_world():
+    """kind stones: Preview counts the stones and makes nothing; Lay is one Undo of a Static a cell (its mesh and far
+    versions staged with the plugin, Has distant LOD set) placed at the cell's middle, its stones on the ground (the
+    tops within a few units of it), their texture places small (the game keeps them as half floats), the ground under
+    them painted with dirt. Undo takes the records, the placements and the paint back."""
+    import shutil
+    import assets
+    import landgen
+    import nif
+    import roadserve
+    server, g = _server()
+    out = tempfile.mkdtemp(prefix='skyforge-stones-')
+    keep = _stage_to(out)
+    try:
+        w = server.new_world({'name': 'Stone Land', 'size': 4, 'height': 200, 'water': -2000})['key']
+        body = {'world': w, 'points': [[-5000, 256], [5000, 256]], 'follow': False, 'kind': 'stones'}
+        n0 = len(server.ED.undo)
+        pre = roadserve.lay(dict(body, preview=True))
+        assert pre['preview'] and len(server.ED.undo) == n0 and pre['stones'] > 1500 and pre['stone_meshes'] >= 3, pre
+        assert pre['pieces'] == 0 and not pre['plan'], pre
+        got = roadserve.lay(body)
+        assert len(server.ED.undo) == n0 + 1, len(server.ED.undo)
+        recs = got['stone_records']
+        assert len(recs) == pre['stone_meshes'] and len(got['keys']) == len(recs), got
+        for rk in recs:
+            e = server.ED.records['%' + rk]
+            assert e['_type'] == 'STAT' and e['MNAM.4'] and e['MNAM.16'] and int(e['_rflags']) & 0x8000, e
+            model = e['MODL']['path'] if isinstance(e['MODL'], dict) else e['MODL']
+            data = assets.staged('meshes\\' + model)
+            assert data, model
+            assert all(assets.staged('meshes\\' + e['MNAM.%d' % lv]) for lv in (4, 8, 16))
+            ref = next(server.ED.get(k) for k in got['keys'] if server.ED.get(k)['base'] == rk)
+            o = ref['p']
+            tops, uv = [], 0.0
+            for sh in nif.mesh_from_nif(data):
+                P = sh['p']
+                for i in range(0, len(P), 3):
+                    tops.append(P[i + 2] + o[2])
+                uv = max([uv] + [abs(v) for v in sh['uv']])
+            hi = sorted(tops)[-len(tops) // 10]
+            assert 195 <= hi <= 206, hi                  # (the stone tops a few units over the ground at 200)
+            assert uv < 2.0, uv
+            assert abs(o[0] % 4096 - 2048) < 1 and abs(o[1] % 4096 - 2048) < 1, o
+        # (dirt painted under the middle of the road)
+        lt = {(g.edid(f) or '').lower(): g.key(f) for f, (_i, r) in g.forms.items() if r.tag == 'LTEX'}
+        c = server.world_cells(w, [(0, 0)], things=False)[0]
+        fr = landgen.quarter_fractions(c['land']['q'][0])
+        assert max((fr.get(lt['ldirt02']) or [0.0])[34:51]) > 0.9, 'no dirt under the stones'
+        server.ED.do_undo()
+        assert not any(('%' + rk) in server.ED.records for rk in recs)
+    finally:
+        assets.STAGE, assets.MADE = keep
+        shutil.rmtree(out, ignore_errors=True)
+
+
+def test_road_of_stones_up_a_cliff():
+    """A road of stones straight up a cliff too steep to find a way over at the grade is no longer refused: it
+    switchbacks (Black Marsh, 11 Dec 2026: refused before switchbacks were tried), its ground a narrow shelf (faces
+    steep, rock on them) rather than the face laid back to 32 degrees."""
+    import shutil
+    import roadserve
+    import slopeserve
+    server, g = _server()
+    slopeserve.bind(server)
+    out = tempfile.mkdtemp(prefix='skyforge-stones-')
+    keep = _stage_to(out)
+    try:
+        w = server.new_world({'name': 'Cliff Land', 'size': 6, 'height': 0, 'water': -30000})['key']
+        cells = []
+        for c in server.world_cells(w, [(x, y) for x in range(-3, 3) for y in range(-3, 3)], things=False):
+            # (flat to y = -1,024, a 63-degree face 1,800 high, flat again over it)
+            h = [round(min(1800.0, max(0.0, (c['y'] * 4096 + r * 128 + 1024) * 2.0)), 2) for r in range(33) for _k in range(33)]
+            cells.append({'cell': c['cell'], 'land': dict(c['land'], h=h)})
+        server.land_edit({'cells': cells, 'label': 'Cliff'})
+        server.ED.undo.clear()
+        body = {'world': w, 'points': [[0, -2200], [0, 1400]], 'kind': 'stones', 'max_grade': 0.4}
+        pre = roadserve.lay(dict(body, preview=True))
+        assert pre['switchback_turns'] >= 1 and pre['stones'] > 500, pre
+        assert pre['steepest'] <= 0.4 * 1.05, pre['steepest']
+        assert pre['walls'] >= 1, pre                        # (rock on the shelf's faces)
+        # (its bed is wider than a path's, yet less ground moves: the faces stay steep instead of laid back)
+        was = {c['cell']: c['land']['h'] for c in cells}
+
+        def moved(kind):
+            _r, changes, _p = roadserve.plan(dict(body, kind=kind, preview=True))
+            return sum(abs(a - b) > 1 for k, v in changes.items() if k.startswith('#') for a, b in zip(v['h'], was[k[1:]]))
+        assert moved('stones') < moved('path'), (moved('stones'), moved('path'))
+    finally:
+        import assets
+        assets.STAGE, assets.MADE = keep
+        shutil.rmtree(out, ignore_errors=True)

@@ -28,6 +28,8 @@ import math
 import re
 import random
 
+import stoneroad
+
 S = None
 
 
@@ -63,6 +65,8 @@ DECK_WATER = 64.0           # (a boardwalk's deck over the water: Morthal's ~60-
 DECK_GROUND = 40.0          # (and at least this over the ground under it)
 WALK_STRIDE = 800.0         # (WalkwayFull03's deck runs -405..405)
 PATH_W = 320.0              # (a painted path's width by default)
+STONES_W = 480.0            # (a road of stones: the ground bedded level across this wide under it)
+STONES_SHOULDER = 1.9       # (and up a face, the shelf's faces this steep (~62 degrees): rock covers them)
 CHUNK_EVERY = 520.0         # (a path's stone chunks about this far apart)
 LEEWAY = 6.0                # (the land stays at least this far under the lowest top of the pieces over it)
 MAX_TURN = 20.0             # (degrees between one straight and the next: the game's seldom pass 20)
@@ -1042,6 +1046,77 @@ def lay_chunks(g, line, i0, i1, K, rng, width):
 
 # ---------- the beds: where the ground is brought to ----------
 
+def _lay_stones(g, body, line, runs, seed, report, changes, placed):
+    """A road of stones (stoneroad.py): the stones on the bedded ground along each dry stretch, one mesh a stretch a
+    cell with its far versions, a Static each (made with the road, the same Undo) placed at the cell's middle. Preview
+    counts them and makes nothing."""
+    opts = body.get('stones') if isinstance(body.get('stones'), dict) else {}
+    keep = float(opts.get('keep') if opts.get('keep') is not None else 0.85)
+    if not 0.2 <= keep <= 1.0:
+        raise RoadError('stones.keep is the share of stones still there: 0.2 (all but gone) to 1 (as near a town).')
+    tex = opts.get('texture') or stoneroad.TEX
+    nrm = opts.get('normal') or (stoneroad.NRM if tex == stoneroad.TEX else '')
+    size = g.size
+    made, count = [], 0
+    for n, (i0, i1) in enumerate(runs):
+        part = line[i0:i1 + 1]
+        if len(part) < 2:
+            continue
+        sts = stoneroad.stones(part, lambda x, y: g.at(x, y), keep=keep, seed=seed * 7919 + n)
+        count += len(sts)
+        for (cx, cy), grp in sorted(stoneroad.by_cell(sts, size).items()):
+            made.append((n, part, cx, cy, grp))
+    report['stones'] = count
+    report['stone_meshes'] = len(made)
+    if body.get('preview') or not made:
+        return
+    import assets
+    import recordserve
+    plugin = S.ACTIVE or S.NEW_NAME
+    if not plugin:
+        raise RoadError('Start a plugin first (File › New plugin…): a road of stones makes its own models.')
+    folder = assets.safe_stem(plugin.rsplit('.', 1)[0])
+    fid = recordserve.blank_template('STAT')
+    if fid is None:
+        raise RoadError('The game has no Static record to start the stones\' records from.')
+    have = dict(S.ED.meta.get('$assets') or {})
+    stem = re.sub(r'[^A-Za-z0-9_]', '', str(opts.get('name') or folder + 'RoadStones'))[:60] or 'RoadStones'
+    k = 1
+    keys = []
+    for n, part, cx, cy, grp in made:
+        while True:
+            edid = '%s%03d' % (stem, k)
+            k += 1
+            if not S._edid_taken(edid) and not any(e.get('EDID') == edid for e in changes.values() if isinstance(e, dict)):
+                break
+        oz = round(sum(st['c'][2] for st in grp) / len(grp))
+        origin = (cx * size + size / 2, cy * size + size / 2, oz)
+        data, _shapes = stoneroad.mesh(edid, grp, origin, tex, nrm)
+        rel = 'meshes\\%s\\roads\\%s.nif' % (folder, edid)
+        assets._stage(rel, data)
+        have[assets.norm(rel)] = True
+        e = {'_from': S.GD.key(fid), '_type': 'STAT', 'EDID': edid,
+             'MODL': {'path': rel[len('meshes\\'):], 'obnd': assets.bounds(data)}}
+        fars = stoneroad.far(edid, part, grp, origin, tex)
+        if fars:
+            for lv, b in zip((4, 8, 16), fars):
+                fr = 'meshes\\%s\\roads\\far\\%s_%d.nif' % (folder, edid, lv)
+                assets._stage(fr, b)
+                have[assets.norm(fr)] = True
+                e['MNAM.%d' % lv] = fr[len('meshes\\'):]
+            e['_rflags'] = 0x8000                          # (has distant LOD)
+        rkey = S.ED.new_record_key()
+        changes['%' + rkey] = recordserve._laid('STAT', fid, e, e)
+        keys.append(rkey)
+        c = g.cells.get((cx, cy)) or g.cell(cx, cy)
+        if c and c.get('cell'):
+            placed.append((c['cell'], {'base': rkey, 'p': [origin[0], origin[1], origin[2], 0.0, 0.0, 0.0],
+                                       'kind': 'stones'}))
+    changes['$assets'] = have
+    assets._MESHES.clear()
+    report['stone_records'] = keys
+
+
 def _beds(pieces, line, prof, path_runs, width):
     """[(x, y, hx, hy, half length, half width, z at the middle, rise a unit along)]: each road piece's land plane
     (SUNK under its origin), and a painted path's short pieces of flat ground."""
@@ -1344,14 +1419,15 @@ def plan(body):
     if len(pts) < 2:
         raise RoadError('Give at least two points: [[x, y], [x, y], ...] (or place keys).')
     kind = body.get('kind') or 'road'
-    if kind not in ('road', 'path'):
-        raise RoadError('kind is road (the game\'s road pieces) or path (painted dirt with stones along it).')
+    if kind not in ('road', 'path', 'stones'):
+        raise RoadError('kind is road (the game\'s road pieces), path (painted dirt with stones along it) or stones (an '
+                        'old paved road of single worn stones, made for this road).')
     grade = float(body.get('max_grade') or GRADE)
     if not 0.03 <= grade <= 0.6:
         raise RoadError('max_grade is rise over run: 0.03 to 0.6 (0.2 is about 11 degrees).')
     floating = bool((body.get('kit') or {}).get('float'))
     wade = float(body['wade']) if body.get('wade') is not None else (FLOAT_WADE if floating else WADE)
-    width = float(body.get('width') or PATH_W)
+    width = float(body.get('width') or (STONES_W if kind == 'stones' else PATH_W))
     follow = body.get('follow', True) is not False
     clear = body.get('clear', True) is not False
     seed = int(body.get('seed') or 1)
@@ -1364,7 +1440,14 @@ def plan(body):
         radius = float(body.get('turn_radius') or slopeserve.HAIRPIN_R)
         parts = []
         for a, b in zip(pts, pts[1:]):
-            way = find_way(g, a, b, wade, grade)
+            try:
+                way = find_way(g, a, b, wade, grade)
+            except NoWay:
+                # (a cliff: no way at the grade over the ground, but switchbacks may climb it. Black Marsh, 11 Dec 2026:
+                # Stormhold's road up a 63-degree face was refused here before a switchback was tried)
+                if body.get('switchbacks', True) is False:
+                    raise
+                way = [a, b]
             d = None
             if body.get('switchbacks', True) is not False:
                 za, zb = g.at(*a), g.at(*b)
@@ -1513,6 +1596,8 @@ def plan(body):
                     pieces += slopeserve.lay_turn(line, prof, a, b, K)
                 elif b > a:
                     pieces += lay_dry(line, prof, a, b, K, rng, (a == i0, b == i1))
+        elif kind == 'stones':
+            path_runs.append((i0, i1))
         else:
             path_runs.append((i0, i1))
             if body.get('chunks', True) is not False:
@@ -1521,13 +1606,17 @@ def plan(body):
         raise RoadError('The line crosses water and the game\'s boardwalk pieces aren\'t in the load order.')
     # 4. the ground brought to them
     beds = _beds(pieces, line, prof, path_runs, width)
-    new, cut, fill = bed_ground(g, beds, shoulder=slopeserve.SHOULDER if fixed else None)
+    # (stones up a face: a narrow shelf with steep faces the rock covers, not the face laid back to 32 degrees over
+    # whole cells; Black Marsh, 11 Dec 2026)
+    new, cut, fill = bed_ground(g, beds, shoulder=(STONES_SHOULDER if kind == 'stones' else slopeserve.SHOULDER)
+                                if fixed else None)
     g.new = new
     # (rock on faces steeper than the game leaves bare: along switchbacks, or the whole road with walls: true)
     walls_on = body.get('walls')
     if walls_on is not False and (fixed or walls_on):
         kit_ = slopeserve.rock_kit(g, near_cells, body.get('wall'))
-        pieces += slopeserve.wall_pieces(g, line, [p[0] for p in prof], HALF_W + FLAT, kit_, rng,
+        pieces += slopeserve.wall_pieces(g, line, [p[0] for p in prof], (width / 2 if kind == 'stones' else HALF_W) + FLAT,
+                                         kit_, rng,
                                          None if walls_on else set(fixed))
     quarters = {}
     tex_key = None
@@ -1550,7 +1639,7 @@ def plan(body):
                     return land.DEFAULT_TEXTURE
             quarters = paint(g, {}, line, path_runs, width, tex_key, tex_of, seed)
     verge = body.get('verge', True)
-    if kind == 'road' and verge is not False:
+    if kind in ('road', 'stones') and verge is not False:
         vk = verge if isinstance(verge, dict) else {}
         lt = {}
         for f, (_i, r) in GD.forms.items():
@@ -1568,6 +1657,10 @@ def plan(body):
             elif p['kind'] in ('chain', 'chain_end'):
                 w = float(vk.get('width') or 0) / 2 or p['half_w']
                 areas.append((p['p'][0], p['p'][1], p['h'][0], p['h'][1], p['len'] / 2 + 16, w, w + 260.0))
+        if kind == 'stones':
+            for b in beds:              # (the stones' dirt: full to their edge and a little past, fading out unevenly)
+                w = float(vk.get('width') or 0) / 2 or stoneroad.HW + 40.0
+                areas.append((b[0], b[1], b[2], b[3], b[4] + 16, w, w + 300.0))
         if dirt_key and areas:
             import land
             cache = {}
@@ -1687,7 +1780,7 @@ def plan(body):
     sharpest = max((abs((b['p'][5] - a['p'][5] + math.pi) % (2 * math.pi) - math.pi) for a, b in zip(rd, rd[1:])
                     if not a.get('turn') and not b.get('turn')
                     if math.hypot(b['p'][0] - a['p'][0], b['p'][1] - a['p'][1]) < 2000), default=0.0)
-    if kind == 'path':
+    if kind in ('path', 'stones'):
         steep = max((abs(prof[k + 1][0] - prof[k][0]) / SAMPLE for k in range(len(prof) - 1)), default=0.0)
     wet = [[round(line[i0][0]), round(line[i0][1]), round(line[i1][0]), round(line[i1][1]),
             round(max(p[2] for p in prof[i0:i1 + 1]))] for w, i0, i1 in runs if w]
@@ -1737,6 +1830,8 @@ def plan(body):
             continue
         cx, cy = int(math.floor(p['p'][0] / size)), int(math.floor(p['p'][1] / size))
         placed.append((g.cells[(cx, cy)]['cell'], p))
+    if kind == 'stones':
+        _lay_stones(g, body, line, path_runs, seed, report, changes, placed)
     return report, changes, placed
 
 

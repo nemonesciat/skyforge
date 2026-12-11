@@ -151,6 +151,15 @@ the ground, so nothing floats or is buried; bigger areas take longer (the card s
   brought up or down to just under them, with the cut or fill eased back on each side, so no piece shows its side
   or floats; plants and trees on the stone are taken up, and things standing on ground that moved go with it.
 - **Path**: the ground graded and painted as a dirt path (as most of Skyrim's paths are), with stones along it.
+- **Stones (old paved road)**: an old Imperial road worn into the ground, made for this road out of single stones:
+  uneven flagstones packed close with narrow mud joints, darker and mossy at the joints, a few sunk, cracked or
+  chipped, more of them missing towards the edges where the mud and grass take over. There are no pieces, no kerbs
+  and no repeating pattern. **Stones kept %** sets how worn it is: 100 as near a town, lower for a road gone to ruin
+  (fewer stones, more sunk and mossy). The stones go into one model a cell, made with the road and saved with your
+  plugin, each with far versions (a strip of the road's own colour) so the road still shows from a distance. The
+  ground is bedded level across under them and painted with dirt that fades out past their edge. Up a slope too steep
+  for **Steepest %** the road zigzags on a narrow shelf cut into the face, its faces left steep with rock on them, not
+  the whole hillside laid back. Agents give `kind: 'stones'` and `stones: {keep, texture, normal, name}`.
 - **Look**: Auto takes what the game's roads near the line are made of: stone, snow, the Reach's dirt or the Rift's.
 - **Follow the ground** finds a way between your points round steep slopes, deep water and buildings; off, the road
   goes along the points as you clicked them. **Steepest %** keeps it walkable (20 is about the game's steepest).
@@ -187,8 +196,9 @@ the ground, so nothing floats or is buried; bigger areas take longer (the card s
   runs across the hillside where it rises at about that slope (as a road is set out on a real hill), turning back at
   level turns ~640 round (the game turns its roads on level stone pads, RoadCurve90R01, and lays them nearly flat)
   when it strays too far to one side; on gentle ground it heads straight on. Each leg is cut into the hill and banked
-  below. A hill too steep for that (the road would fall far under it) is refused in words. Off: the road goes
-  straight up, cut and filled to the slope.
+  below. A cliff with no way over it at the slope is climbed in switchbacks too, not refused. A hill too steep for
+  that (the road would fall far under it) is refused in words. Off: the road goes straight up, cut and filled to the
+  slope.
 - **Rock on steep faces**: where a cut or bank comes out steeper than ~35 degrees and 160 or more high, the game's
   cliff rocks go on it as on its own road banks: the RockCliff pieces placed near (in their look: snow, pine forest,
   the Reach), else RockCliff03 and 06, upright, their face down the slope, sunk well into it, one row for each

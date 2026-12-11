@@ -55,6 +55,7 @@ from groundswap_tests import *  # noqa: E402,F401,F403  (World > Swap ground tex
 from leveled_actor_tests import *  # noqa: E402,F401,F403  (a leveled character list placed as a character)
 from savedkeys_tests import *    # noqa: E402,F401,F403  (stand-in keys outlive a Save)
 from undoowner_tests import *    # noqa: E402,F401,F403  (Undo steps belong to whoever made them)
+from insidecheck_tests import *  # noqa: E402,F401,F403  (World › Check this interior)
 from doorgone_tests import *  # noqa: E402,F401,F403  (a door taken away unlinks its partner)
 from navwater_tests import *  # noqa: F401,F403
 from cellsregion_tests import *  # noqa: F401,F403

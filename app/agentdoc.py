@@ -27,7 +27,7 @@ GROUPS = [
     ('Quests and dialogue', ['quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line']),
     ('Scripts', ['list_scripts', 'read_script', 'write_script', 'get_attached_scripts', 'set_attached_scripts']),
     ('Your own assets and voices', ['import_model', 'game_texture', 'import_texture', 'import_sound', 'voice_line']),
-    ('Checking the work', ['plan_picture', 'check_placed', 'check_plugin']),
+    ('Checking the work', ['plan_picture', 'check_placed', 'check_interior', 'check_plugin']),
     ('Taking back and saving', ['undo_last_change', 'ask_user_to_save']),
     ('Everything else in the window', ['skyforge_api_routes', 'skyforge_api']),
 ]

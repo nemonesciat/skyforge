@@ -219,6 +219,8 @@ landserve.bind(sys.modules[__name__])      # (landserve.py: land generation and 
 import checkserve  # noqa: E402
 checkserve.bind(sys.modules[__name__])     # (checkserve.py: World › Check models, Update bounds)
 from checkserve import BOUND_SLACK, _model_records, _model_obnd, models_check, models_bounds  # noqa: E402,F401
+import insidecheck  # noqa: E402
+insidecheck.bind(sys.modules[__name__])    # (insidecheck.py: World › Check this interior)
 import waterflow  # noqa: E402
 waterflow.bind(sys.modules[__name__])      # (waterflow.py: water flow maps, the CK's Water Flow Mode)
 from waterflow import waterflow_get, waterflow_set  # noqa: E402,F401
@@ -2289,6 +2291,11 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send({'error': str(e)}, code=400)
                 if u.path in checkserve.GET:
                     return self.send(checkserve.GET[u.path](q))
+                if u.path in insidecheck.GET:
+                    try:
+                        return self.send(insidecheck.GET[u.path](q))
+                    except ValueError as e:
+                        return self.send({'error': str(e)}, code=400)
                 if u.path in landserve.GET:
                     try:
                         return self.send(landserve.GET[u.path](q))

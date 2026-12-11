@@ -1241,6 +1241,13 @@ def x_build_house(agent, name, kit=None, size='medium', kind='home', seed=0, fur
     return got
 
 
+def x_check_interior(agent, place=None, holes=True):
+    cell = place or agent.cell
+    if not cell:
+        raise ValueError("Name the place (an interior's key): open_place or find_places gives it.")
+    return _http('GET', '/api/inside/check', query={'cell': cell, 'holes': '1' if holes else '0'})
+
+
 def x_find_holes(agent, place=None):
     cell = place or agent.cell
     if not cell:
@@ -2545,6 +2552,14 @@ TOOLS = [
      'puts back the game pieces it left out wherever leaving them out showed the void (put_back; holes: still found) '
      'and scatters its "dress" decor (dressed). Returns the place, its rooms, entrance point and door ({key, base}).',
      {'name': S, 'style': S, 'size': S, 'seed': I, 'contents': S, 'options': O, 'edid': S, 'into': S}, ['name']),
+    ('check_interior', 'Check an interior', READ,
+     'Everything a visitor would find wrong in an interior, in one call (run it after building or changing one): floor '
+     'the navmesh doesn\'t reach from the doors (people stand still there; generate_navmesh again), doors that can\'t be '
+     'walked to from the way in or put you where there is no floor, floor under the cell\'s water (a copied look brings '
+     'its water: switch it off with POST /api/cell/props), and openings into the void (as find_holes). findings: '
+     '[{kind, level fix | look, text, at, keys}]; navmesh_share: how much of the floor the navmesh reaches. place: an '
+     'interior\'s key (default the place open); holes: false skips the slow void look (a minute or two in a big place).',
+     {'place': S, 'holes': B}, []),
     ('find_holes', 'Find holes into the void', READ,
      'Where an interior shows the void to someone walking it: its floor walked from its doors; from spots over it, '
      'looks all round and up at eye height; a look that meets nothing, or meets a wall from behind (drawn one-sided, '
@@ -2787,7 +2802,7 @@ TOOLS = [
 
 NOLOCK = {'skyforge_api', 'skyforge_api_routes', 'import_model', 'vary_model', 'make_model', 'import_texture', 'game_texture', 'import_sound', 'voice_line',
           'quest_flow', 'set_quest_flow', 'person_dialogue', 'add_dialogue', 'edit_dialogue_line', 'thing_properties',
-          'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_dungeon_style', 'find_holes', 'check_plugin', 'ask_user_to_save',
+          'set_thing_properties', 'furnish_room', 'dress_thing', 'build_house', 'build_dungeon', 'check_dungeon_style', 'find_holes', 'check_interior', 'check_plugin', 'ask_user_to_save',
           'tell_user', 'ground_at', 'flatten_ground', 'build_outside', 'list_buildings', 'copy_layout', 'plan_picture', 'check_placed', 'new_world_from_heightmap', 'world_checklist',
           'place_map_marker', 'lay_road', 'dress_world', 'navmesh_world', 'shape_path', 'ramp_ground', 'shape_land', 'where_is'}
 FUNCS = {t[0]: globals()['x_' + t[0]] for t in TOOLS}

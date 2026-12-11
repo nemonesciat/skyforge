@@ -25,7 +25,8 @@ has one; else the job's villager is copied and given the race with the head, fac
 one of the load order's characters of that race and sex (FaceGen is made at Save from them). A child is a child of the
 race's own child race (NordRaceChild...); races without one (Argonian, Khajiit) have no children, as in the game.
 Interiors of one's own that Skyforge can't tell the kind of (cells, kind: house, inn, store or smith; name: the town's)
-are populated as that kind, a town faction of the name shared.
+are populated as that kind, a town faction of the name shared; a room with a door to outside gets the day out too, its
+marker a few steps out in front of that door (a room with none, and an inn's people, stay in).
 Outfits (outfits: {job: outfit, or [[outfit or null, weight]...]}, '*' for every grown-up without one of its own): the
 character's default outfit, so a town's guards, warriors and hunters wear what's given."""
 import math
@@ -544,6 +545,51 @@ def _beds(cell):
     return [(k, p) for k, e, ty, p in _furniture_of(cell) if ty == 'FURN' and 'bed' in e.lower() and 'roll' not in e.lower()]
 
 
+def _way_out(cell):
+    """(outside cell, x, y, z) a few steps out in front of the door that leads from an interior to the outside, or
+    None: its doors' links as the edits have them, else as the load order has them."""
+    import refinfo
+    things = S.cell(cell)['things'] if cell.startswith('+C') else S.cell_things(S.GD.from_key(cell))
+    for t in things or []:
+        if not t.get('door') or t.get('state') == 'removed':
+            continue
+        k = t['key']
+        cur = S.ED.get(k)
+        if cur is not None and 'tel' in cur:
+            tel = cur['tel']
+        else:
+            tel = (refinfo.card(S.GD, k) or {}).get('teleport') if not k.startswith('+') else None
+        if not tel or not tel.get('door') or not tel.get('p'):
+            continue
+        other = tel['door']
+        dest = tel.get('cell') or (S.ED.new.get(other) or {}).get('cell')
+        if not dest:
+            try:
+                dest = S.GD.key(S.GD.ref_cell[S.GD.from_key(other)])
+            except (KeyError, ValueError):
+                continue
+        if _is_interior(dest):
+            continue
+        try:
+            op = S._ref_state(other)['p']
+        except (KeyError, ValueError):
+            op = tel['p']
+        a = tel['p']                        # (where one arrives outside: in front of the outside door)
+        dx, dy = a[0] - op[0], a[1] - op[1]
+        ln = math.hypot(dx, dy) or 1.0
+        x, y = a[0] + dx / ln * 200, a[1] + dy / ln * 200
+        try:                                # (the grid cell it stands in, when that's another of the game's)
+            fid = S.GD.from_key(dest)
+            world = S.GD.ext_cells.get(fid)
+            g = S.GD.grid(world).get((int(x // S.GD.CELL_SIZE), int(y // S.GD.CELL_SIZE))) if world is not None else None
+            if g is not None:
+                dest = S.GD.key(g)
+        except (KeyError, ValueError, AttributeError):
+            pass
+        return (dest, x, y, a[2])
+    return None
+
+
 def _arrive(cell):
     """Where you arrive in a place (from its door in, else its middle)."""
     for k, e in S.ED.new.items():
@@ -702,7 +748,8 @@ def _make(L, body):
         if 'crime' in body:                     # (a crime faction of one's own, or none: '' (a land with no hold))
             crime = body['crime'] or None
         work = None
-        if info and F['keys'].get('work'):
+        if F['keys'].get('work'):
+            # (rooms of their own (cells) as well as New town's: a day out wherever a room has a door to outside)
             work = cast.record(F['keys']['work'], 'PACK', '%sWork9x9' % prefix, {'PSDT.hour': 9, 'PSDT.duration': 540})
         total = 0
         report = {'people': 0, 'houses': 0, 'inns': 0, 'beds_owned': 0, 'owned': 0, 'roles': {}}
@@ -712,26 +759,31 @@ def _make(L, body):
                 role, tinfo = kinds[pk][0], None        # (a cell's own kind wins; the call's only where Skyforge can't tell)
             if role is None:
                 continue
-            people, own = _household(cast, pk, role, tinfo or info, F, work, town_fac, crime, prefix)
+            door = (tinfo or {}).get('door')
+            spot = None                             # (where the day's work is: (cell, x, y, z) out in front of the door)
+            if work and door and door in ED.new:
+                dp = ED.new[door]['p']
+                h = dp[5]
+                spot = (ED.new[door]['cell'], dp[0] + 300 * math.sin(h + math.pi), dp[1] + 300 * math.cos(h + math.pi), dp[2])
+            elif work and role != 'inn':
+                spot = _way_out(pk)
+            marker = None
+            if spot and F['keys'].get('marker'):
+                marker = ED.new_key()
+                # (sandboxed round within 512 of it, 9 to 18, through a linked reference)
+                cast.changes[marker] = {'base': F['keys']['marker'], 'cell': spot[0],
+                                        'p': [round(spot[1], 2), round(spot[2], 2), round(spot[3], 2), 0.0, 0.0, 0.0],
+                                        's': 1.0, 'props': {'persistent': True}}
+            people, own = _household(cast, pk, role, tinfo or info, F, work if marker else None, town_fac, crime, prefix)
             if not people:
+                if marker:
+                    del cast.changes[marker]
                 continue
             arrive = _arrive(pk)
             beds = _beds(pk)
             spots = _floor_spots(pk, arrive, len(people), cast.rng, near=beds[0][1] if beds else None) if arrive else []
             if len(spots) < len(people):
                 spots += [(arrive[0], arrive[1], arrive[2])] * (len(people) - len(spots))
-            door = (tinfo or {}).get('door')
-            marker = None
-            if work and door and door in ED.new:
-                dp = ED.new[door]['p']
-                mk = F['keys'].get('marker')
-                if mk:
-                    marker = ED.new_key()
-                    # (out in front of the door: where the day's work is, sandboxed round within 512)
-                    h = dp[5]
-                    x, y = dp[0] + 300 * math.sin(h + math.pi), dp[1] + 300 * math.cos(h + math.pi)
-                    cast.changes[marker] = {'base': mk, 'cell': ED.new[door]['cell'], 'p': [x, y, dp[2], 0.0, 0.0, 0.0],
-                                            's': 1.0, 'props': {'persistent': True}}
             for (key, r), sp in zip(people, spots):
                 ak = ED.new_key()
                 props = {'persistent': True}

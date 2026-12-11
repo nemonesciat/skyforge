@@ -156,6 +156,28 @@ the ground, so nothing floats or is buried; bigger areas take longer (the card s
   the way it found to lay them by.
 - **Water**: water no deeper than **Boardwalk depth** is crossed on level boardwalks on posts, as Morthal's are;
   deeper water is gone round. Things in the way that aren't plants (rocks, walls, houses) are named, not moved.
+- **Floating kit**: a causeway that floats instead of boardwalks (lashed log bundles, rafts, pontoons). Give the
+  start of your pieces' editor IDs (MyMod_Float for MyMod_FloatStraight01, MyMod_FloatBendR10, MyMod_FloatBendL05,
+  MyMod_FloatRamp01). Water of any depth is crossed: the pieces go end to end along the line, a bend chosen where it
+  bends, each riding the water's own level with a little roll and pitch of its own, so the line looks afloat, and
+  the ramp where it meets land. Make your pieces with their middle at the origin, running along +Y, entered at -Y and
+  turning the number of degrees in their name to the right (BendR) or left (BendL) over their length; the length is
+  read from the piece's bounds. A ...Landing, ...Post or ...Stake piece is left for you to place. Agents give
+  `kit.float` as that name or as a list `[{key, length, turn}]`, with `float_roll` and `float_bob`.
+- **Paint the verges** (on): the ground beside the road is painted as the game's roads are (measured over 1,008 of
+  them): the road's dirt full under it, fading out past its sides unevenly, in tongues and bays that come and go
+  along it, thin in places, with gravel in patches where the dirt gives out; further out the ground stays its own.
+  The dirt is the ground of the road's look (Reach, Rift or snow dirt where the road is); agents may give
+  `verge: {texture, patch}` (landscape texture keys) for a world's own ground, and `seed` for another pattern.
+- **Ground kit**: short pieces laid end to end on the ground instead of the game's road pieces: a log (corduroy)
+  road, a stone causeway, planks. Give the start of your pieces' editor IDs (MyMod_Logs for MyMod_Logs256,
+  MyMod_Logs256b, MyMod_LogsLong, MyMod_LogsEnd01). Each piece runs along the line over its own length, pitched with
+  the ground, turned a degree or so at random, and the ground is bedded under it. The longest piece goes where the
+  line runs straight; pieces of the same length take turns. The ...End piece goes at each end of the road, facing out.
+  Make your pieces with their middle at the origin, running along +Y, their underside on the ground at z 0; length
+  and width are read from the bounds. Over water the boardwalks or the floating kit take over. Agents give
+  `kit.chain` as that name or as a list `[{key, length, half_width, sink}]`, and `kit.chain_end` (`flip: true` for an
+  end that faces in, such as steps up onto a causeway).
 - Roads work in Skyrim's own worlds and in worldspaces of your own. People walk them once the cells have a navmesh
   (NavMesh › Generate navmesh).
 - **Switchbacks**: a way steeper than **Steepest %** even when gone round zigzags up the hill as it is: each leg

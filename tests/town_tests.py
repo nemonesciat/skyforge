@@ -307,7 +307,33 @@ def test_town_make_and_populate():
         here = [e['p'] for _k, e in actors if e['cell'] == pk]
         for i in range(len(here)):
             for j in range(i + 1, len(here)):
-                assert math.hypot(here[i][0] - here[j][0], here[i][1] - here[j][1]) >= populate.SPREAD - 1, 'apart'
+                assert math.hypot(here[i][0] - here[j][0], here[i][1] - here[j][1]) >= populate.MIN_GAP - 1, 'apart'
+    # (Populate again: the newcomers keep clear of those already there and of every furniture and clutter box, and
+    # no one is put on another's spot; the owner in Black Marsh, 11 Dec 2026: a man standing on a seated woman)
+    import furnish
+    populate.make({'town': made['town'], 'seed': 6})
+    every = [e for e in ED.new.values() if e['base'].startswith('+R') and ED.records['%' + e['base']]['_type'] == 'NPC_']
+    assert len(every) > len(actors), 'the second Populate placed people'
+    for pk in places:
+        here = [e['p'] for e in every if e['cell'] == pk]
+        for i in range(len(here)):
+            for j in range(i + 1, len(here)):
+                assert math.hypot(here[i][0] - here[j][0], here[i][1] - here[j][1]) >= populate.MIN_GAP - 1, \
+                    ('two people on one spot', pk, here[i], here[j])
+        boxes = []
+        for t in server.cell(pk)['things']:
+            if t.get('actor') or t.get('marker') or t.get('door') or t.get('state') == 'removed':
+                continue
+            ob = server._obnd(t.get('bkey'))
+            if ob and ob[5] - ob[2] > 6 and max(ob[3] - ob[0], ob[4] - ob[1]) < 420:
+                b = furnish._box(ob, t['p'], t.get('s') or 1.0, 0)
+                if b:
+                    boxes.append((t.get('base'), b))
+        for p0 in here:
+            me = [(p0[0] - 10, p0[1] - 10), (p0[0] + 10, p0[1] - 10), (p0[0] + 10, p0[1] + 10), (p0[0] - 10, p0[1] + 10)]
+            assert not any(furnish._overlap(me, b) for _n, b in boxes), ('inside furniture', pk, p0,
+                                                                         [n for n, b in boxes if furnish._overlap(me, b)])
+    ED.do_undo()
     espwrite.Writer(g, ED, 'TownTest.esp', out).write()
     g2 = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'TownTest.esp')])
     new_npcs = [f for f, (i, r) in g2.forms.items() if r.tag == 'NPC_' and g2.plugins[i].path.endswith('TownTest.esp')]

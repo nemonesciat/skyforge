@@ -38,6 +38,7 @@ HOW = {'fewer': 0.6, 'game': 1.0, 'more': 1.5}
 MAX_HOUSE = 4
 KINDS = ('house', 'inn', 'store', 'smith')      # (what an interior of one's own may be populated as)
 SPREAD = 110.0             # (people stand at least this far apart)
+MIN_GAP = 64.0             # (and never nearer than this, when a small room has no room for SPREAD)
 JOB_FACTION = re.compile(r'^Job(?!RentRoom)', re.I)
 GENERIC = re.compile(r'^(Lvl|Enc)', re.I)
 
@@ -485,9 +486,10 @@ def _factions_of(f):
 WALL_STEPS = 2
 
 
-def _floor_spots(cell, start, n, rng, near=None, margin=None):
+def _floor_spots(cell, start, n, rng, near=None, margin=None, spread=SPREAD):
     """Up to n spots on the floor round start (the room's flood fill, as Furnish finds it), clear of furniture and
-    each other; near [x, y]: the spots nearest it first."""
+    clutter, of each other and of the people already in the room (spread apart); near [x, y]: the spots nearest it
+    first."""
     import furnish
     import survey
     if S._FURN['geo'] is None or S._FURN['geo'].gd is not S.GD:
@@ -500,6 +502,9 @@ def _floor_spots(cell, start, n, rng, near=None, margin=None):
     except (ValueError, KeyError):
         return []
     ox, oy = P.origin
+    # (the people already standing in the room count: a second Populate, or a house copied with its people, put a man
+    # on top of a seated woman, the owner in Black Marsh, 11 Dec 2026)
+    there = [(t['p'][0], t['p'][1]) for t in things if t.get('actor') and t.get('state') != 'removed']
     sq = list(fl.items())
     rng.shuffle(sq)
     if near:
@@ -515,7 +520,8 @@ def _floor_spots(cell, start, n, rng, near=None, margin=None):
         me = [(x - 24, y - 24), (x + 24, y - 24), (x + 24, y + 24), (x - 24, y + 24)]
         if any(b and furnish._overlap(me, b) for b in P.taken):
             continue
-        if any(math.hypot(x - a, y - b) < SPREAD for a, b, _c in out):
+        if any(math.hypot(x - a, y - b) < spread for a, b, _c in out) or \
+                any(math.hypot(x - a, y - b) < spread for a, b in there):
             continue
         out.append((x, y, h))
         if len(out) >= n:
@@ -802,11 +808,20 @@ def _make(L, body):
             arrive = _arrive(pk)
             beds = _beds(pk)
             spots = []
-            for m in (WALL_STEPS, 1, 0):         # (clear of the walls when the room has room for it)
-                if arrive and len(spots) < len(people):
-                    spots = _floor_spots(pk, arrive, len(people), cast.rng, near=beds[0][1] if beds else None, margin=m)
+            for gap in (SPREAD, MIN_GAP):        # (clear of the walls, then nearer them, then closer together)
+                for m in (WALL_STEPS, 1, 0):
+                    if arrive and len(spots) < len(people):
+                        spots = _floor_spots(pk, arrive, len(people), cast.rng, near=beds[0][1] if beds else None,
+                                             margin=m, spread=gap)
             if len(spots) < len(people):
-                spots += [(arrive[0], arrive[1], arrive[2])] * (len(people) - len(spots))
+                # (never two on one spot: those the floor has no room for aren't made; until 11 Dec 2026 they all
+                # stood on the way in, on top of each other, and the game pushed them onto the tables and beds)
+                for key, _r in people[len(spots):]:
+                    cast.changes.pop('%' + key, None)
+                    cast.recs.pop(key, None)
+                    cast.made = [m for m in cast.made if m[0] != key]
+                    cast.note('people the room had no floor for')
+                people = people[:len(spots)]
             for (key, r), sp in zip(people, spots):
                 ak = ED.new_key()
                 props = {'persistent': True}

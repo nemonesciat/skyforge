@@ -82,7 +82,7 @@ def _nav_input(cell_key):
     things = S.cell(cell_key)['things'] if cell_key.startswith('+C') else S.cell_things(S.GD.from_key(cell_key))
     things = [t for t in things if t.get('state') != 'removed']
     doors = [(t['p'][0], t['p'][1], t['p'][2], t['key']) for t in things if t['type'] == 'DOOR' and t.get('door')]
-    return S._mesh_tris([t for t in things if t['type'] != 'DOOR']), doors
+    return S._mesh_tris([t for t in things if t['type'] != 'DOOR'], boxes=False), doors
 
 
 def _nav_where(cell_key):
@@ -230,9 +230,12 @@ def _bounds_tris(t):
     return [(c[a], c[b], c[d]) for a, b, d in faces]
 
 
-def _mesh_tris(things):
+def _mesh_tris(things, boxes=True):
     """World triangles of solid things (what people walk on or round), as each one's navmesh import option says
-    (_nav_import: filter, bounding box, ground)."""
+    (_nav_import: filter, bounding box, ground). boxes False (inside): a thing that asks for its bounding box is taken
+    by its own mesh, its box only when it has none. A cave's rocks ask for the box and are set turned into the walls,
+    their boxes standing far out of the rock into the way: in a green cave (Black Marsh, 12 Dec 2026) they closed the
+    tunnel past the entrance hall, the navmesh kept 1,483 points of 54,508 reachable."""
     tris = []
     for t in things:
         if t.get('marker') or t.get('fx') or t.get('actor') or not t['model']:
@@ -240,10 +243,11 @@ def _mesh_tris(things):
         how = S._nav_import(t)
         if how == 'filter' or (t['type'] not in S.NAV_SOLID and how != 'ground'):
             continue
-        if how == 'box':
+        shapes = None if how != 'box' or boxes else S.mesh(t['model']).get('shapes', [])
+        if how == 'box' and not shapes:
             tris += S._bounds_tris(t)
             continue
-        shapes = S.mesh(t['model']).get('shapes', [])
+        shapes = shapes if shapes is not None else S.mesh(t['model']).get('shapes', [])
         R, s = S._rot(*t['p'][3:6]), t.get('s') or 1.0
         px, py, pz = t['p'][:3]
         for sh in shapes:

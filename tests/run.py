@@ -1510,6 +1510,11 @@ def test_npc_dialogue_round_trip():
     me = len(g2.plugins) - 1
     tags = sorted(g2.forms[f][1].tag for f in g2.forms if f >> 24 == me)
     assert tags == ['DIAL', 'DIAL', 'DLBR', 'INFO', 'INFO', 'INFO', 'QUST'], tags
+    # (the greeting's topic is a Hello, not the plain topic made just before it: 11 Dec 2026 a template cache keyed by
+    # type alone made greetings plain topics that never played)
+    snams = sorted(g2.plugins[me].fields(g2.forms[f][1]).get('SNAM') for f in g2.forms
+                   if f >> 24 == me and g2.forms[f][1].tag == 'DIAL')
+    assert snams == [b'CUST', b'HELO'], snams
     d = {t['player']: t for t in server.npc_dialogue(lydia)['topics']}
     mine = d['Do you like Skyforge?']
     assert [l['text'][0] for l in mine['lines']] == ['I am sworn to carry your mods.', 'And a second answer.']

@@ -732,7 +732,9 @@ _templates = {}
 
 def _template(rtype, ok):
     """A record of the game's to make a new one from (its fields then mostly replaced: '_only')."""
-    k = (id(S.GD), rtype)
+    # (keyed by what's asked as well as the type: one key a type had given "Add a greeting" the plain topic (SNAM CUST)
+    # cached by an earlier line, so greetings never played; Black Marsh's quests, 11 Dec 2026)
+    k = (id(S.GD), rtype, getattr(ok, '__code__', ok))
     if k not in S._templates:
         S._templates[k] = next((S.GD.key(f) for f, (i, rec) in S.GD.forms.items() if rec.tag == rtype and i == 0 and ok(f, i, rec)), None)
         if S._templates[k] is None:

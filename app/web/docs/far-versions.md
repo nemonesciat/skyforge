@@ -24,6 +24,14 @@ what you notice from afar:
 It's one Undo. The record gets its three distant models and **Has distant LOD**, and **Save** writes the files beside your
 plugin (`meshes\<plugin>\far\`). Then **World › Generate LOD** puts them in the distant view.
 
+## Only the big things far off
+
+The game gives far versions only to what shapes the skyline: mountains, big cliffs, buildings. Its ordinary rocks and
+boulders fade out near you and are never drawn far off; the crags you see on distant mountains are the ground and a
+few big pieces. Do the same: **World › Generate LOD** asks, for a world of your own, how big a thing must be (as placed:
+its bounds times its scale) to be drawn at each far level, for example 2,500 at level 4, 4,000 at 8 and 8,000 at 16.
+Drawing every small rock far off makes the distant view gigabytes big and slow, for specks in the haze.
+
 ## Seeing near versions further out
 
 - Mark your big things as **large references** (World › Large references…): they stay in full detail far beyond the

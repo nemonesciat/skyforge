@@ -21,12 +21,23 @@ async function lodGenerate(){
   const objects = !s.objects ? '' : s.own ? `${n(s.object_tiles, 'object tile')} for its ${n(s.objects, 'building or rock')} with a far-off model.` :
     `${n(s.object_tiles, 'object tile')} for the ${n(s.objects, 'building or rock')} with a far-off model you added, moved or removed.`;
   const what = [land, trees, objects].filter(Boolean).join(' ');
+  // (a world of your own: far versions only for things at least so big at each level, as the game does: its own
+  // rocks and boulders have none. Black Marsh, 10 Dec 2026: every small rock's far version made 9.2 GB of tiles)
+  let mins = {};
+  if (s.own){ const m = await get('/api/lod/minsize?world=' + encodeURIComponent(world)); mins = (m && m.sizes) || {}; }
+  const minRow = !s.own ? '' : `<p class="lod-min" title="As placed (its bounds times its scale). Smaller things fade near you as the game's own rocks do; 0 = everything">` +
+    `Far versions only for things at least ` + [4, 8, 16].map(l => `<label>level ${l} <input type="number" min="0" step="500" data-lv="${l}" value="${mins[l] || 0}"></label>`).join(' ') + ` units across.</p>`;
   const ok = await dialog({title: 'Distant land', width: 460, body:
-    `<p>${what}</p><p class="note">Terrain meshes and textures, written as loose files beside the plugin in ${where}. ` +
+    `<p>${what}</p>${minRow}<p class="note">Terrain meshes and textures, written as loose files beside the plugin in ${where}. ` +
     `Files Skyforge didn't make are never written over; its own earlier ones are backed up first.</p>` +
     ((s.notes || []).length ? `<p class="note">${s.notes.map(esc).join(' ')}</p>` : ''),
-    buttons: [['Cancel', false], ['Generate', true, true]]});
+    buttons: [['Cancel', false], ['Generate', back => {
+      const sizes = {};
+      back.querySelectorAll('.lod-min input').forEach(i => { sizes[i.dataset.lv] = +i.value || 0; });
+      return {sizes};
+    }, true]]});
   if (!ok) return;
+  if (s.own && ok.sizes){ const m = await post('/api/lod/minsize', {world, sizes: ok.sizes}); if (m.error) return fail(m.error); }
   if (!s.folder) return fail(s.why);
   const label = document.querySelector('#busy > span');
   const timer = setInterval(async () => {

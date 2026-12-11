@@ -2084,6 +2084,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(page_state())
             if u.path == '/api/state':
                 return self.send(state())
+            if u.path == '/api/lod/minsize':        # (World › Generate LOD's smallest sizes drawn far off)
+                lodserve.S_SRV[0] = sys.modules[__name__]
+                return self.send(lodserve.min_sizes_get(q))
             if u.path == '/api/lod/progress':       # (World > Generate LOD: how far it is; lodserve.py)
                 return self.send(lodserve.PROGRESS)
             if u.path == '/api/saves':
@@ -2760,6 +2763,12 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     return self.send(landserve.FREE[u.path](body))
                 except ValueError as e:
+                    return self.send({'error': str(e)}, code=400)
+            if u.path == '/api/lod/minsize':        # (World › Generate LOD's smallest sizes drawn far off)
+                lodserve.S_SRV[0] = sys.modules[__name__]
+                try:
+                    return self.send(lodserve.min_sizes_set(body))
+                except (ValueError, KeyError) as e:
                     return self.send({'error': str(e)}, code=400)
             if u.path == '/api/lod/generate':       # (World > Generate LOD: outside the lock, it takes a while)
                 try:

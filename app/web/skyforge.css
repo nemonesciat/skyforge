@@ -1430,3 +1430,6 @@ table.ver td.win{font-weight:600}
 .wv .wv-r em{font-style:normal;color:var(--muted);font-size:12px;text-align:right}
 .wv .wv-name{grid-column:2 / span 2}
 .wv .wv-tint{width:56px;height:24px;padding:0;border:1px solid var(--line);background:none}
+/* World › Generate LOD: smallest sizes drawn far off (lod.js) */
+.lod-min label{white-space:nowrap}
+.lod-min input{width:72px;margin-left:4px}

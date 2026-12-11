@@ -288,7 +288,8 @@ def own_objects(srv, wkey, world):
     import objlod
     gd = srv.GD
     models = objlod.lod_models(gd)
-    ch, seen, made = [], {}, 0
+    mins = min_sizes(srv, wkey)
+    ch, seen, made, left = [], {}, 0, 0
     for _fid, base, p_, sc in _own_refs(srv, wkey, world):
         ms = models.get(base)
         if not ms:
@@ -297,8 +298,47 @@ def own_objects(srv, wkey, world):
                 continue
             ms = tuple(objlod.auto_path(lv, look[0]) for lv in objlod.LEVELS)
             made += 1
+        if mins:
+            # (the game's way: only big things are drawn far off. A level's far version left out where the thing, as
+            # placed, is smaller than that level's size: 9.2 GB of Black Marsh's tiles were small rocks, 10 Dec 2026)
+            look = _static_look(gd, base, seen)
+            size = look[1] * (sc or 1.0) if look else 0.0
+            ms = tuple(m if size >= mins.get(lv, 0) else '' for lv, m in zip(objlod.LEVELS, ms))
+            if not any(ms):
+                left += 1
+                continue
         ch.append((None, (ms, tuple(p_[:3]), tuple(p_[3:6]), sc)))
-    return {'changes': ch, 'made': made}
+    return {'changes': ch, 'made': made, 'left_out': left}
+
+
+def min_sizes(srv, wkey):
+    """{level: smallest size (units across, as placed) drawn far off} for a world, or {} (everything, as before)."""
+    got = (srv._settings().get('lod_min') or {}).get(wkey) or {}
+    return {int(k): float(v) for k, v in got.items() if v}
+
+
+def min_sizes_get(q):
+    """GET /api/lod/minsize?world=: the world's smallest sizes drawn far off, by level."""
+    return {'world': q.get('world'), 'sizes': {str(k): v for k, v in min_sizes(S_SRV[0], q.get('world') or '').items()}}
+
+
+def min_sizes_set(body):
+    """POST /api/lod/minsize {world, sizes: {4: units, 8: units, 16: units}} (0 or none = everything at that level):
+    kept in Skyforge's settings (not the plugin: it only shapes World › Generate LOD)."""
+    import home
+    srv = S_SRV[0]
+    world = body.get('world') or ''
+    srv.GD.from_key(world)
+    sizes = {str(int(k)): max(0.0, float(v or 0)) for k, v in (body.get('sizes') or {}).items() if int(k) in (4, 8, 16, 32)}
+    st = srv._settings()
+    allw = dict(st.get('lod_min') or {})
+    allw[world] = {k: v for k, v in sizes.items() if v}
+    st['lod_min'] = allw
+    home.write_json(home.SETTINGS, st)
+    return min_sizes_get({'world': world})
+
+
+S_SRV = [None]
 
 
 TREE_ATLAS_FROM = 'Tamriel'        # (whose tree billboards an own world's distant trees use: the .lst and its atlas)

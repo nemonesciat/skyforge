@@ -67,6 +67,9 @@
   **World › Generate LOD** makes its distant land, trees (with Skyrim's own tree pictures) and far-off buildings,
   beside the plugin (trees need the world saved first). Right-click the ground › **Map marker here…** places a map
   marker: its name, its kind (city, cave, fort…), and whether it's on the map from the start or found by coming near.
+- **Dragons in a world of your own**: World properties › Map and LOD › **Make max height data** works out how high the
+  ground and everything solid on it reach. Dragons fly by it; without it they fly through your mountains. Make it once
+  the land and buildings are in, and again after big changes (agents: POST /api/world/flyheight {id: world}).
 
 - **Regions** (Ctrl+Shift+Y): the world's regions (areas with their own weather, sounds and scattered things), their
   outlines on the map and the ground, and Generate objects inside one.

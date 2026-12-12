@@ -20,6 +20,7 @@ EDGE = 110.0                  # (how far stones straggle past it)
 TEX = 'textures\\landscape\\mountains\\mountainslab01.dds'
 NRM = 'textures\\landscape\\mountains\\mountainslab01_n.dds'
 PER_SHAPE = 1500              # (stones a shape: 30 triangles each, under the 65,535 a shape holds)
+TALL = 28.0                   # (a stone's corners at most this far apart in height: a taller one is split, or left out)
 FAR_LEVELS = ((4, 96.0, 5, 3.0), (8, 192.0, 3, 6.0), (16, 384.0, 2, 10.0))   # (level, step along, columns, lift)
 
 
@@ -189,9 +190,33 @@ def stones(line, ground, keep=0.85, seed=1):
                             new.append(q)
                 pieces = new
         for pc in pieces:
-            st = _one(np, pc, s, d, e, rng, fr, ground, keep, fine, 1.0 * rut + 1.2 * sunk, len(pieces) > 1)
-            if st:
-                out.append(st)
+            out += _flat(np, pc, s, d, e, rng, fr, ground, keep, fine, 1.0 * rut + 1.2 * sunk, len(pieces) > 1, 2)
+    return out
+
+
+def _flat(np, poly, s, d, e, rng, fr, ground, keep, fine, down, cracked, depth):
+    """A stone that lies flat enough: on a slope, one whose corners differ by more than TALL in height is split into
+    quarters, smaller stones that follow the slope (twice at most); what still stands tall (over a step or a face) is
+    left out. Black Marsh, 11 Dec 2026: stones taking the ground's height at every corner stood up as slabs 470-2,100
+    tall where they straddled a step."""
+    st = _one(np, poly, s, d, e, rng, fr, ground, keep, fine, down, cracked)
+    if st is None:
+        return []
+    if float(st['top'].max() - st['top'].min()) <= TALL:
+        return [st]
+    if depth <= 0:
+        return []
+    cx = sum(v[0] for v in poly) / len(poly)
+    cy = sum(v[1] for v in poly) / len(poly)
+    out = []
+    for sx in (1, -1):
+        for q in (_clip(poly, sx, 0.0, cx + sx * 0.4, cy),):
+            if len(q) < 3:
+                continue
+            for sy in (1, -1):
+                r = _clip(q, 0.0, sy, cx, cy + sy * 0.4)
+                if len(r) >= 3:
+                    out += _flat(np, r, s, d, e, rng, fr, ground, keep, fine, down, True, depth - 1)
     return out
 
 

@@ -575,3 +575,31 @@ def test_road_of_stones_up_a_cliff():
         import assets
         assets.STAGE, assets.MADE = keep
         shutil.rmtree(out, ignore_errors=True)
+
+
+def test_stones_lie_flat_over_a_step_and_a_slope():
+    # Black Marsh, 11 Dec 2026: stones took the ground's height at every corner and stood up as slabs 470-2,100 tall
+    # where they straddled a step. Over a step none stands taller than 45; up a 30 degree slope the road keeps its stones,
+    # smaller ones that follow it, not a bare patch.
+    import stoneroad
+    np = stoneroad._np()
+    slope = math.tan(math.radians(30))
+
+    def ground(x, y):
+        if x < 1000:
+            return 0.0
+        if x < 2000:
+            return (x - 1000) * slope
+        return 1000 * slope + 200.0                    # (a step 200 high at 2,000)
+    line = [(float(x), 0.0) for x in range(0, 3001, 64)]
+    st = stoneroad.stones(line, ground, keep=1.0, seed=3)
+    assert all(float(s['top'].max() - s['top'].min()) <= stoneroad.TALL for s in st)
+    across = [s for s in st if s['ring'][:, 0].min() < 1999 and s['ring'][:, 0].max() > 2001]
+    assert not across, len(across)                       # (nothing straddles the step)
+    flat = sum(1 for s in st if 100 < s['c'][0] < 900)
+    up = sum(1 for s in st if 1100 < s['c'][0] < 1900)
+    assert up >= 0.6 * flat, (flat, up)                  # (the slope keeps its stones)
+    # the mesh: every stone, top to skirt, at most 45 tall
+    for one in st:
+        z = np.asarray(stoneroad.shape([one], (1500.0, 0.0, 0.0))['p'], float).reshape(-1, 3)[:, 2]
+        assert z.max() - z.min() <= 45.0, z.max() - z.min()

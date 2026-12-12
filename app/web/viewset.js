@@ -38,7 +38,7 @@ gridDraw = function(){
     const n = Math.min(2048, Math.max(2, Math.round(size / spacing)));
     const h = new T.GridHelper(n * spacing, n, VS.color, VS.color);
     for (const m of [].concat(h.material)){ m.transparent = true; m.opacity = op; m.depthTest = !VS.through; m.depthWrite = false; }
-    h.renderOrder = VS.through ? 5 : 1;
+    h.renderOrder = VS.through ? 9 : 1;
     return h;
   };
   const inner = new T.Group();

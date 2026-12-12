@@ -536,7 +536,8 @@ def mesh(path, gd=None, pose=None):
     if got is None:
         try:
             bones = pose_of(pose.split('@')[0]) if pose else None
-            got = {'shapes': nif.mesh_from_nif(S.model_bytes(path, gd), pose=bones)}
+            got = {'shapes': nif.mesh_from_nif(S.model_bytes(path, gd), pose=bones,
+                                               markers=is_marker('', '', path))}
         except FileNotFoundError:
             got = {'shapes': [], 'error': 'not found'}
         except Exception as e:

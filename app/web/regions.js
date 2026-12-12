@@ -108,7 +108,7 @@ function regionLine(){
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   REG.line = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({color: new THREE.Color(r.colour).lerp(new THREE.Color(0xffe2a0), 0.5), depthTest: false, transparent: true, opacity: 0.9}));
-  REG.line.renderOrder = 5;
+  REG.line.renderOrder = 9;               // (over mist and cloud: FX_ORDER, world.js)
   W.scene.add(REG.line);
   REG.lineCells = OUT.cells.size;
 }

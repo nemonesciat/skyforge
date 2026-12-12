@@ -42,7 +42,7 @@ function navBuild(list){
       depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2}));
     const lg = new T.BufferGeometry(); lg.setAttribute('position', new T.Float32BufferAttribute(edges, 3));
     const lines = new T.LineSegments(lg, new T.LineBasicMaterial({color: 0x9fe8b0, transparent: true, opacity: 0.55, depthWrite: false}));
-    mesh.renderOrder = lines.renderOrder = 5;
+    mesh.renderOrder = lines.renderOrder = 9;      // (over mist and cloud: FX_ORDER, world.js)
     mesh.userData.navmesh = nm.key; mesh.userData.navCell = nm.cell; mesh.userData.faceTri = faceTri;
     g.add(mesh, lines);
   }

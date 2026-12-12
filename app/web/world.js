@@ -136,9 +136,10 @@ function material(tex, alpha, double, shaded, glow, tint, urgent, decal, at, nrm
 function askMesh(path, tries, urgent, pose){
   // (&f: the mesh reply's form; raised when what the server sends changes, so the browser's 10-minute copies of the
   // old one aren't used: 2 = no NaN / Infinity, 1 Dec 2026, when a NaN in a mesh hid Whiterun's guard house;
-  // 4 = overlays' corner alphas, decals and alpha thresholds, 6 Dec 2026; 5 = normal maps (nm), 7 Dec 2026)
+  // 4 = overlays' corner alphas, decals and alpha thresholds, 6 Dec 2026; 5 = normal maps (nm), 7 Dec 2026;
+  // 9 = the editor's marker boxes left out of models with shapes of their own, 12 Dec 2026)
   // (pose: a placed character's key @ its saved ragdoll pose's version: its skinned shapes bent to that pose)
-  return asset('m:' + path + (pose ? '@' + pose : ''), priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&f=8' + (W.fresh ? '&r=' + W.fresh : '') + '&path=' + encodeURIComponent(path) + (pose ? '&pose=' + encodeURIComponent(pose) : ''), priority), urgent).catch(e => {
+  return asset('m:' + path + (pose ? '@' + pose : ''), priority => api('/api/mesh?v=' + encodeURIComponent(W.ver || '') + '&f=9' + (W.fresh ? '&r=' + W.fresh : '') + '&path=' + encodeURIComponent(path) + (pose ? '&pose=' + encodeURIComponent(pose) : ''), priority), urgent).catch(e => {
     if (tries <= 1) throw e;
     return new Promise(r => setTimeout(r, 400)).then(() => askMesh(path, tries - 1, urgent, pose));
   });
@@ -776,6 +777,18 @@ function thingVisible(t){
     && (t.state !== 'removed' || W.show.removed) && !W.hidden.has(t.key);
 }
 
+// one part of a thing as the scene draws it. See-through parts come after the solid ones (order 1). Outside, effects
+// (mist, cloud, smoke) come after the ground too: its painted layers take 1 up to 8 and the water 2 (outside.js), and
+// drawn later they covered the mist lying over them, so only rocks showed it (Black Marsh, 12 Dec 2026). Still under
+// what's laid over the view: the navmesh, region and cell borders (9 and up), handles (999)
+const FX_ORDER = 8.5;
+function partMesh([geo, mat, blend]){
+  const m = new T.Mesh(geo, mat);
+  if (W.outdoors && mat.userData && mat.userData.fx) m.renderOrder = FX_ORDER;
+  else if (blend) m.renderOrder = 1;
+  return m;
+}
+
 // (W.drawing: how many things were asked to be drawn and how many are in, for the page's "Drawing n of m"; a fresh
 // count starts once everything asked for is in)
 W.drawing = {n: 0, of: 0};
@@ -799,7 +812,7 @@ async function addThing(t, token, urgent){
   if (scale !== 1){ g.userData.bodyScale = scale; setTransform(g, t); }
   // (made only of effects, smoke, fire, sparks: an Effects thing, shown only when Effects is on)
   if (parts.length && parts.every(p => p[1].userData && p[1].userData.fx)){ t.fx = true; g.visible = thingVisible(t); }
-  for (const [geo, mat, blend] of parts){ const m = new T.Mesh(geo, mat); if (blend) m.renderOrder = 1; g.add(m); }
+  for (const p of parts) g.add(partMesh(p));
   ready();
   if (t.state === 'removed') ghostly(g, true);
   if (W.sel.includes(g)) refreshSel();
@@ -1205,7 +1218,7 @@ async function startPlacing(item){
     for (const it of item.items){
       const {parts, scale} = await thingParts({...it, bkey: it.base, key: it.base}, true);
       const sub = new T.Group();
-      for (const [geo, mat] of parts) sub.add(new T.Mesh(geo, mat));
+      for (const p of parts) sub.add(partMesh(p));
       sub.position.set(it.p[0], it.p[1], it.p[2]); sub.rotation.set(-it.p[3], -it.p[4], -it.p[5], 'XYZ'); sub.scale.setScalar((it.s || 1) * scale);
       g.add(sub);
     }
@@ -1213,7 +1226,7 @@ async function startPlacing(item){
     W.ghostScale = 1;
   } else {
     const {parts, scale} = await thingParts(item, true);
-    for (const [geo, mat] of parts) g.add(new T.Mesh(geo, mat));
+    for (const p of parts) g.add(partMesh(p));
     W.ghostScale = scale;
     W.ghostLift = await modelLift(item.model, item);
   }

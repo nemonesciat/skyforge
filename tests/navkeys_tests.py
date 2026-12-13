@@ -121,6 +121,37 @@ def test_navmesh_import_options():
     server.ED.records.pop('%' + plain['bkey'])
 
 
+def test_navmesh_plants_by_collision():
+    """Plants block the navmesh only by their Havok collision, as in the game: a moss/bush TREE with no collision
+    (TreeReachMntMossCover05) gives nothing, a real tree (TreeReachTree01Winterhold) its trunk, which stays well below
+    its drawn crown (Black Marsh, 12 Dec 2026: thick bushes closed a house's yard in Hissmir)."""
+    import edits
+    import server
+    main = sys.modules.get('__main__')
+    if not hasattr(main, 'game'):
+        import run as main
+    g = main.game()
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+
+    def thing(edid):
+        f = next(f for f in g.forms if g.forms[f][1].tag == 'TREE' and g.edid(f) == edid)
+        modl = g.fields(f).get('MODL')
+        return {'key': '+000801', 'bkey': g.key(f), 'type': 'TREE', 'model': g.model_path('TREE', modl[:-1].decode('cp1252')),
+                'p': [0, 0, 0, 0, 0, 0], 's': 1.0}
+    moss = thing('TreeReachMntMossCover05')
+    assert server.mesh(moss['model']).get('shapes')            # (it is drawn...)
+    assert server._mesh_tris([moss]) == []                    # (...but walked through)
+    tree = thing('TreeReachTree01Winterhold')
+    trunk = server._mesh_tris([tree])
+    assert trunk
+    drawn_top = max(sh['p'][k] for sh in server.mesh(tree['model'])['shapes'] for k in range(2, len(sh['p']), 3))
+    assert max(p[2] for t in trunk for p in t) < drawn_top
+    # (moved and scaled with the thing)
+    moved = dict(tree, p=[1000, 2000, 50, 0, 0, 0], s=2.0)
+    lo = min(p[2] for t in server._mesh_tris([moved]) for p in t)
+    assert abs(lo - (50 + 2 * min(p[2] for t in trunk for p in t))) < 0.5
+
+
 def test_navmesh_finalize():
     """NavMesh › Finalize in Breezehome: a second Finalize changes nothing; when the door's teleport marker (the point
     its partner outside brings people to) is moved across the floor, the door gets the triangle under it now; moved

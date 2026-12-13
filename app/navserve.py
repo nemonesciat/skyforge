@@ -240,6 +240,60 @@ def _bounds_tris(t):
     return [(c[a], c[b], c[d]) for a, b, d in faces]
 
 
+_BOX_FACES = [(0, 2, 1), (1, 2, 3), (4, 5, 6), (5, 7, 6), (0, 1, 4), (1, 5, 4), (2, 6, 3), (3, 6, 7), (0, 4, 2), (2, 4, 6),
+              (1, 3, 5), (3, 7, 5)]
+
+
+def _is_plant(t):
+    """A tree, bush, fern or moss: TREE and FLOR, or a model under plants\\ or trees\\. Their drawn leaves aren't
+    solid in the game; only their Havok collision is (12 Dec 2026, Black Marsh: thick bushes in Hissmir closed a
+    house's yard)."""
+    low = (t.get('model') or '').lower()
+    return t['type'] in ('TREE', 'FLOR') or 'plants\\' in low or 'trees\\' in low
+
+
+def _collision_tris(col):
+    """World-free triangles (model space, game units) of a mesh's solid Havok shapes: a compressed or packed mesh as
+    its own triangles, a box, sphere, capsule or convex hull as the box round it in its own frame (with Havok's skin);
+    None when the collision couldn't be read."""
+    if col.get('error'):
+        return None
+    out = []
+    for b in col.get('bodies', ()):
+        if not b.get('solid', True):
+            continue
+        for sh in b['shapes']:
+            R, tt = sh['R'], sh['t']
+
+            def m(x, y, z):
+                return (R[0][0] * x + R[0][1] * y + R[0][2] * z + tt[0], R[1][0] * x + R[1][1] * y + R[1][2] * z + tt[1],
+                        R[2][0] * x + R[2][1] * y + R[2][2] * z + tt[2])
+            if 'mesh' in sh:
+                v, idx = sh['mesh']['v'], sh['mesh']['t']
+                w = [m(v[k], v[k + 1], v[k + 2]) for k in range(0, len(v) - 2, 3)]
+                out += [(w[idx[k]], w[idx[k + 1]], w[idx[k + 2]]) for k in range(0, len(idx) - 2, 3)]
+                continue
+            r = sh.get('radius') or 0.0
+            if 'box' in sh:
+                hx, hy, hz = sh['box'][:3]
+                lo, hi = (-hx, -hy, -hz), (hx, hy, hz)
+            elif 'sphere' in sh:
+                lo, hi = (-sh['sphere'],) * 3, (sh['sphere'],) * 3
+            elif 'capsule' in sh:
+                a, c, cr = sh['capsule']
+                lo = tuple(min(a[k], c[k]) - cr for k in range(3))
+                hi = tuple(max(a[k], c[k]) + cr for k in range(3))
+            elif 'hull' in sh and sh['hull']:
+                pts = sh['hull']
+                lo = tuple(min(p[k] for p in pts) for k in range(3))
+                hi = tuple(max(p[k] for p in pts) for k in range(3))
+            else:
+                continue
+            c = [m(x, y, z) for z in (lo[2] - r, hi[2] + r) for y in (lo[1] - r, hi[1] + r) for x in (lo[0] - r, hi[0] + r)]
+            out += [(c[a], c[b2], c[d]) for a, b2, d in _BOX_FACES]
+    return out
+
+
 def _mesh_tris(things, boxes=True):
     """World triangles of solid things (what people walk on or round), as each one's navmesh import option says
     (_nav_import: filter, bounding box, ground). boxes False (inside): a thing that asks for its bounding box is taken
@@ -253,13 +307,23 @@ def _mesh_tris(things, boxes=True):
         how = S._nav_import(t)
         if how == 'filter' or (t['type'] not in S.NAV_SOLID and how != 'ground'):
             continue
+        R, s = S._rot(*t['p'][3:6]), t.get('s') or 1.0
+        px, py, pz = t['p'][:3]
+        if how is None and _is_plant(t):
+            # (a plant by its Havok collision only: 97 of the game's 154 TREE records, its bushes, ferns and moss,
+            # have none and are walked through; a tree's crown isn't solid, its trunk collision is)
+            ct = _collision_tris(S.collision(t['model']))
+            if ct is not None:
+                for tri in ct:
+                    tris.append(tuple((R[0][0] * x * s + R[0][1] * y * s + R[0][2] * z * s + px,
+                                       R[1][0] * x * s + R[1][1] * y * s + R[1][2] * z * s + py,
+                                       R[2][0] * x * s + R[2][1] * y * s + R[2][2] * z * s + pz) for x, y, z in tri))
+                continue
         shapes = None if how != 'box' or boxes else S.mesh(t['model']).get('shapes', [])
         if how == 'box' and not shapes:
             tris += S._bounds_tris(t)
             continue
         shapes = shapes if shapes is not None else S.mesh(t['model']).get('shapes', [])
-        R, s = S._rot(*t['p'][3:6]), t.get('s') or 1.0
-        px, py, pz = t['p'][:3]
         for sh in shapes:
             if sh.get('alpha') in ('fx', 'blend'):
                 continue

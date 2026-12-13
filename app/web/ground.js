@@ -23,7 +23,7 @@ const gbSizeStep = () => GB.tool === 'scatter' ? 8 : 64;              // (the sl
 const gbKeyStep = () => GB.tool === 'scatter' && GB.size < 128 ? 8 : 64;  // ([ and ]: fine only when small)
 function gbSave(){ localStorage.setItem('skyforge-ground', JSON.stringify({tool: GB.back ? GB.back.tool : GB.tool, size: GB.size, strength: GB.strength, follow: GB.follow,
   tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step, like: GB.back ? GB.back.like : GB.like, rdens: GB.rdens, rarea: GB.rarea,
-  meshes: GB.meshes, apart: GB.apart, steep: GB.steep, group: GB.group, level: GB.level, pattern: GB.pattern, erase: GB.erase, fillEdge: GB.fillEdge, fillUnder: GB.fillUnder, sets: gbSets(), set: GB.set || 0})); }
+  meshes: GB.meshes, apart: GB.apart, steep: GB.steep, group: GB.group, level: GB.level, pattern: GB.pattern, erase: GB.erase, fillEdge: GB.fillEdge, fillUnder: GB.fillUnder, smin: GB.smin, smax: GB.smax, sets: gbSets(), set: GB.set || 0})); }
 // Scatter presets (a tester, 3 Dec 2026: "save a group of 3 records as Preset 1 and another of 5 as Preset 2" to switch
 // between while scattering): GB.sets holds each preset's list, GB.scatter is the one in use (kept in its slot)
 function gbSets(){
@@ -118,6 +118,7 @@ function gbDraw(){
       `<div class="gb-row gb-said" id="gb-said">${GB.said ? esc(GB.said) : ''}</div>` : '') +
     (GB.tool === 'scatter' && !GB.like ? `<div class="gb-row"><span>Brush</span><div class="gb-areas"><button class="${GB.erase ? '' : 'on'}" data-se="0" title="Scatter what's in the list">Scatter</button><button class="${GB.erase ? 'on' : ''}" data-se="1" title="Take away what's in the list under the brush (Ctrl+drag does it too)">Erase</button></div></div>` +
       `<label class="gb-row"><span>Pattern</span><select data-gb="pattern">${GB_PATTERNS.map(([k, l, t]) => `<option value="${k}" title="${esc(t)}"${(GB.pattern || 'default') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` +
+      `<label class="gb-row" title="Each thing gets a size picked at random between these (1 = as made; 0.5 = half as big). Both empty: the pattern's own sizes"><span>Size</span><input type="number" min="0.1" max="10" step="0.05" placeholder="auto" value="${GB.smin ?? ''}" data-gb="smin"><b class="gb-to">to</b><input type="number" min="0.1" max="10" step="0.05" placeholder="auto" value="${GB.smax ?? ''}" data-gb="smax"></label>` +
       `<label class="gb-row"><span>How thick</span><input type="range" min="1" max="10" value="${GB.density}" data-gb="density"><b class="gb-v">${GB.density}</b></label>` +
       (inside ? '' : `<label class="gb-row" title="On: what you scatter stands on whatever is highest there: the ground, or rocks, cliffs, ground and cave meshes (steep faces skipped). Off: the landscape only"><span>On meshes</span><input type="checkbox" data-gb="meshes" ${GB.meshes !== false ? 'checked' : ''}></label>`) +
       `<label class="gb-row" title="On: only at the height where you click: click the ground and a balcony or roof above stays empty; click the balcony and only the balcony fills. Steps up to ${GB_LEVEL_UP} and down to ${GB_LEVEL_DOWN} count as the same level"><span>Same level</span><input type="checkbox" data-gb="level" ${GB.level ? 'checked' : ''}></label>` +
@@ -174,6 +175,8 @@ function gbDraw(){
   on('rdens', e => { GB.rdens = +e.target.value; e.target.nextElementSibling.textContent = GB.rdens; gbSave(); });
   on('meshes', e => { GB.meshes = e.target.checked; gbSave(); });
   on('apart', e => { GB.apart = e.target.checked; gbSave(); });
+  const sizeIn = k => e => { const v = parseFloat(e.target.value); GB[k] = v > 0 ? Math.min(10, v) : null; gbSave(); };
+  on('smin', sizeIn('smin')); on('smax', sizeIn('smax'));
   on('filledge', e => { GB.fillEdge = e.target.checked; gbSave(); });
   on('fillunder', e => { GB.fillUnder = e.target.checked; gbSave(); });
   on('steep', e => { GB.steep = e.target.checked; gbSave(); });
@@ -726,6 +729,14 @@ function gbSpots(at, n0, taken){
   }
   return out;
 }
+// Size from-to (a tester, 12 Dec 2026: "put the slide 0.5-1.0 it will scatter the objects with scale 0.5-1.0 randomly"):
+// one box filled = that size for all; both = random between; none = the pattern's own spread.
+function gbSize(own){
+  const a = GB.smin, b = GB.smax;
+  if (a == null && b == null) return own;
+  const lo = Math.min(a ?? b, b ?? a), hi = Math.max(a ?? b, b ?? a);
+  return lo + Math.random() * (hi - lo);
+}
 function gbScatter(at){
   const s = GB.stroke;
   if (s.lastAt && Math.hypot(at.x - s.lastAt.x, at.y - s.lastAt.y) < GB.size / 3) return;
@@ -738,7 +749,7 @@ function gbScatter(at){
     for (let tries = apart && spot.again ? 8 : 1; tries > 0; tries--){
       let x = spot.x, y = spot.y;
       if (tries < 8 && spot.again){ const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * GB.size; x = at.x + Math.cos(a) * d; y = at.y + Math.sin(a) * d; }
-      const pick = gbScatterPick(), sc = Math.round(spot.sc * 100) / 100;
+      const pick = gbScatterPick(), sc = Math.round(gbSize(spot.sc) * 100) / 100;
       const r = apart ? gbFoot(pick.key) * sc : 0;
       if (apart && !spot.grid && near.concat(s.items).some(o => Math.hypot(o.p[0] - x, o.p[1] - y) < r + (o.r || 0))) continue;
       const z = gbOnMeshes() ? (GB.level ? gbLevelZ(x, y, at) : gbTopZ(x, y, at.z)) : gbHeight(x, y);

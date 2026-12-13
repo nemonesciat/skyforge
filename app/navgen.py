@@ -187,9 +187,52 @@ def _regions(walk):
     return out
 
 
+def _tri_off(x, y, a, b, c):
+    """(how far a point is from a triangle seen from above, the triangle's height nearest it): 0 off when over it."""
+    d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+    if abs(d) > 1e-9:
+        u = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / d
+        v = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / d
+        if u >= 0 and v >= 0 and u + v <= 1:
+            return 0.0, u * a[2] + v * b[2] + (1 - u - v) * c[2]
+    best = None
+    for p, q in ((a, b), (b, c), (c, a)):
+        dx, dy = q[0] - p[0], q[1] - p[1]
+        n = dx * dx + dy * dy
+        t = max(0.0, min(1.0, ((x - p[0]) * dx + (y - p[1]) * dy) / n)) if n else 0.0
+        off = math.hypot(p[0] + t * dx - x, p[1] + t * dy - y)
+        if best is None or off < best[0]:
+            best = off, p[2] + t * (q[2] - p[2])
+    return best
+
+
+def door_triangle(verts, tris, at, taken=(), reach=DOOR_REACH):
+    """The triangle a door is tied to: the one under the point `at` (where the door lets people out), else the nearest
+    to it within reach and 150 up or down; None when there's none. Measured to the triangle itself, not its centre:
+    open ground is big triangles whose centres are far off, and a tiny walled-in patch (the bare ground inside a hollow
+    house) had won the door, so nobody could walk in or out (12 Dec 2026: 30 of a world's 171 houses, and 30 more had
+    no door triangle at all)."""
+    x, y, z = at
+    best, bs = None, None
+    for i, t in enumerate(tris):
+        if i in taken or t[6] & navmesh.TRI_DELETED:
+            continue
+        a, b, c = (verts[v] for v in t[:3])
+        if (min(a[0], b[0], c[0]) - x > reach or x - max(a[0], b[0], c[0]) > reach
+                or min(a[1], b[1], c[1]) - y > reach or y - max(a[1], b[1], c[1]) > reach):
+            continue
+        off, h = _tri_off(x, y, a, b, c)
+        if off >= reach or abs(h - z) >= 150:
+            continue
+        score = off + abs(h - z) * 0.5
+        if best is None or score < bs:
+            best, bs = i, score
+    return best
+
+
 def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=True, ground=None, simplify=True):
     """tris: [(a, b, c)] world triangles of the cell's solid things; doors: [(x, y, z, door ref form ID as the plugin
-    writes it)]. Outside, area = (x0, y0, size) the cell's square: a coarser grid (CS_OUT) laid exactly on it, so the
+    writes it[, (x, y, z) where it lets people out])]. Outside, area = (x0, y0, size) the cell's square: a coarser grid (CS_OUT) laid exactly on it, so the
     next cell's navmesh has the same points along the shared edge; every walkable patch of MIN_REGION_OUT points or
     more kept. seams {side (0 west, 1 east, 2 south, 3 north): [(lo, zlo, hi, zhi)]}: a neighbour's border edges
     along that side (a navmesh not made now): this cell's border there takes the neighbour's points, so the two join
@@ -222,7 +265,7 @@ def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=Tr
         kept = [r for r in regs if len(r) >= MIN_REGION_OUT or (len(r) >= MIN_REGION_SEAM and onward(r))] or regs[:1]
     elif doors:
         def reached(r):
-            for dx, dy, dz, _ref in doors:
+            for dx, dy, dz in (d[:3] for d in doors):
                 for i, j, z in r:
                     if abs(x0 + i * CS - dx) < DOOR_REACH and abs(y0 + j * CS - dy) < DOOR_REACH and abs(z - dz) < 150:
                         return True
@@ -408,19 +451,16 @@ def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=Tr
     if cover:
         _cover(verts, out_tris, grid, area)
 
-    # doors: the triangle nearest each, flagged and listed
-    door_list = []
-    for dx, dy, dz, ref in doors:
-        best, bd = None, DOOR_REACH
-        for t, tri in enumerate(out_tris):
-            cx = sum(verts[v][0] for v in tri[:3]) / 3; cy = sum(verts[v][1] for v in tri[:3]) / 3
-            cz = sum(verts[v][2] for v in tri[:3]) / 3
-            d = math.hypot(cx - dx, cy - dy)
-            if d < bd and abs(cz - dz) < 150:
-                best, bd = t, d
-        if best is not None and all(x[0] != best for x in door_list):
+    # doors: each tied to the triangle where it lets people out, flagged and listed (door_triangle)
+    door_list, door_of, taken = [], [], set()
+    for n, d in enumerate(doors):
+        at = (d[4] if len(d) > 4 else None) or d[:3]
+        best = door_triangle(verts, out_tris, at, taken)
+        if best is not None:
             out_tris[best][6] |= FLAG_DOOR
-            door_list.append([best, DOOR_CRC, ref])
+            taken.add(best)
+            door_list.append([best, DOOR_CRC, d[3]])
+            door_of.append(n)
 
     nm = {'version': navmesh.VERSION, 'magic': navmesh.MAGIC, 'world': 0, 'cell': cell, 'grid': None,
           'verts': [tuple(round(c, 4) for c in v) for v in verts], 'tris': out_tris, 'links': [], 'doors': door_list,
@@ -428,6 +468,7 @@ def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=Tr
     lay_grid(nm)
     nm['cover'] = [n for n, t in enumerate(out_tris) if t[7] & 0x0FFF]
     stats.update(triangles=len(out_tris), vertices=len(verts), doors=len(door_list), doors_wanted=len(doors),
+                 door_of=door_of,
                  water=sum(1 for t in out_tris if t[6] & FLAG_WATER), cover=len(nm['cover']))
     return nm, stats
 

@@ -390,25 +390,26 @@ def _nav_seams(key, batch):
     return seams
 
 
+def _nav_doors_out(doors):
+    """Doors [(x, y, z, key)] as navgen takes them: with the point each lets people out at, when it has one."""
+    return [(x, y, z, 0, S._door_arrival(k)) for x, y, z, k in doors]
+
+
 def _nav_one(key, batch=()):
     """One cell's generated navmesh: (nm, stats, door keys in its door order, the game's navmeshes it replaces)."""
     t0 = time.time()
     where = S._nav_where(key)
     if where:
         tris, doors, water, area, ground = S._nav_input_out(*where, ground=True)
-        nm, stats = navgen.generate(tris, [(x, y, z, 0) for x, y, z, _k in doors], area=area, water=water, ground=ground,
+        nm, stats = navgen.generate(tris, S._nav_doors_out(doors), area=area, water=water, ground=ground,
                                     seams=S._nav_seams(key, set(batch)))
     else:
         tris, doors = S._nav_input(key)
-        nm, stats = navgen.generate(tris, [(x, y, z, 0) for x, y, z, _k in doors], water=S._nav_water_inside(key))
+        nm, stats = navgen.generate(tris, S._nav_doors_out(doors), water=S._nav_water_inside(key))
     stats['seconds'] = round(time.time() - t0, 1)
     if nm is None:
         return None, stats, [], []
-    # (which door each door triangle is: matched back by position, the order navgen kept)
-    order = []
-    for tri, _crc, _ref in nm['doors']:
-        c = [sum(nm['verts'][v][k] for v in nm['tris'][tri][:3]) / 3 for k in range(2)]
-        order.append(min(doors, key=lambda d: math.hypot(d[0] - c[0], d[1] - c[1]))[3])
+    order = [doors[n][3] for n in stats.pop('door_of')]        # (which door each door triangle is)
     return nm, stats, order, [S.GD.key(f) for f, _i, _r in S._nav_game(key)]
 
 
@@ -748,9 +749,7 @@ def navmesh_finalize(body):
     where = S._nav_where(key)
     doors = S._nav_input_out(*where)[1] if where else S._nav_input(key)[1]
     before = sorted((pi, d[0], k or '') for pi, x in enumerate(pieces) for d, k in zip(x['nvnm']['doors'], x['doors']))
-    live = [(pi, i) for pi, x in enumerate(pieces) for i, t in enumerate(x['nvnm']['tris']) if not t[6] & navmesh.TRI_DELETED]
     have = {k: (pi, d[0]) for pi, x in enumerate(pieces) for d, k in zip(x['nvnm']['doors'], x['doors']) if k}
-    centre = lambda pt: navgame.tri_centre(pieces[pt[0]]['nvnm'], pt[1])
     want, missing = {}, []
     for x, y, z, dk in doors:
         # (the triangle under the door's teleport marker, where people come out here, as the CK picks it; a door with
@@ -763,16 +762,21 @@ def navmesh_finalize(body):
         t0 = have.get(dk)
         if t0 is not None and 0 <= t0[1] < len(pieces[t0[0]]['nvnm']['tris']) and t0 not in want \
                 and not pieces[t0[0]]['nvnm']['tris'][t0[1]][6] & navmesh.TRI_DELETED:
-            c = centre(t0)
-            if math.hypot(c[0] - x, c[1] - y) < navgen.DOOR_REACH and abs(c[2] - z) < 150:
+            nm0 = pieces[t0[0]]['nvnm']
+            c = navgame.tri_centre(nm0, t0[1])
+            off, h = navgen._tri_off(x, y, *(nm0['verts'][v] for v in nm0['tris'][t0[1]][:3]))
+            # (or the marker stands on it: open ground's big triangles have their centres far off)
+            if (math.hypot(c[0] - x, c[1] - y) < navgen.DOOR_REACH and abs(c[2] - z) < 150) or (off == 0 and abs(h - z) < 150):
                 want[t0] = dk
                 continue
-        best, bd = None, navgen.DOOR_REACH
-        for pt in live:
-            c = centre(pt)
-            d = math.hypot(c[0] - x, c[1] - y)
-            if d < bd and abs(c[2] - z) < 150 and pt not in want:
-                best, bd = pt, d
+        best, bd = None, None
+        for pi, e_ in enumerate(pieces):
+            nm = e_['nvnm']
+            i = navgen.door_triangle(nm['verts'], nm['tris'], (x, y, z), {t for q, t in want if q == pi})
+            if i is not None:
+                off, h = navgen._tri_off(x, y, *(nm['verts'][v] for v in nm['tris'][i][:3]))
+                if best is None or off + abs(h - z) * 0.5 < bd:
+                    best, bd = (pi, i), off + abs(h - z) * 0.5
         if best is None:
             missing.append({'key': dk, 'name': S._rec_name(S._base_fid(S._ref_state(dk).get('base'))) if str(dk).startswith('+') else
                             (S.GD.edid(S.GD.from_key(dk)) or dk), 'at': [round(x, 1), round(y, 1), round(z, 1)]})

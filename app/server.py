@@ -259,6 +259,8 @@ basicserve.bind(sys.modules[__name__])     # (basicserve.py: editor basics: the 
 textimport.bind(sys.modules[__name__])     # (textimport.py: Export / Import of text as tables, the CK's round trip)
 import worldmapserve  # noqa: E402
 worldmapserve.bind(sys.modules[__name__])  # (worldmapserve.py: own worlds' world map data and map markers)
+import flyheight  # noqa: E402
+flyheight.bind(sys.modules[__name__])      # (flyheight.py: own worlds' max height data, which dragons fly by)
 import farland  # noqa: E402
 farland.bind(sys.modules[__name__])        # (farland.py: the Render Window's far land beyond the cells drawn round you)
 import textserve  # noqa: E402
@@ -2906,6 +2908,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(lodserve.min_sizes_set(body))
                 except (ValueError, KeyError) as e:
                     return self.send({'error': str(e)}, code=400)
+            if u.path in flyheight.POST:            # (max height data: worked out outside the lock, set inside it)
+                try:
+                    got = flyheight.POST[u.path](body)
+                except ValueError as e:
+                    return self.send({'error': str(e)}, code=400)
+                if not body.get('check'):
+                    with _lock:
+                        keep_recovery()
+                return self.send(got)
             if u.path == '/api/lod/generate':       # (World > Generate LOD: outside the lock, it takes a while)
                 try:
                     got = lodserve.run(sys.modules[__name__], body)

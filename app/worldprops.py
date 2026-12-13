@@ -19,6 +19,7 @@ NAMA DATA NAM0 NAM9 ZNAM TNAM UNAM XWEM OFST (xEdit's order; NNAM and XNAM are i
   TNAM/UNAM HD LOD diffuse / normal texture (87), XWEM water environment map (4): text
 Changing a value rewrites only its own bytes; a field the world hasn't got goes in after the last field that comes
 before it in ORDER, and laying a world's own values back gives the same bytes (tests: every WRLD above)."""
+import base64
 import struct
 
 ORDER = ('EDID RNAM MHDT FULL WCTR LTMP XEZN XLCN WNAM PNAM CNAM NAM2 NAM3 NAM4 DNAM MODL MODT MNAM ONAM NAMA DATA '
@@ -47,6 +48,7 @@ PARTS = {
     'NAM9': [('max_x', 'f', 0), ('max_y', 'f', 4)],
 }
 SIZE = {'WCTR': 4, 'NAM4': 4, 'DNAM': 8, 'MNAM': 28, 'ONAM': 16, 'NAMA': 4, 'NAM0': 8, 'NAM9': 8}
+HEIGHTS = 'max_heights'            # (MHDT whole, base64: flyheight.py makes it; decode leaves it out, view says its size)
 PART_TAG = {name: tag for tag, parts in PARTS.items() for name, _c, _o in parts}
 TEXTS = {'TNAM': 'lod_diffuse', 'UNAM': 'lod_normal', 'XWEM': 'env_map'}
 
@@ -182,6 +184,8 @@ def apply(fields, props, to_fid):
             out = _place(out, tag, None)
         elif old is None or _text(old) != v:
             out = _place(out, tag, v.encode('cp1252', 'replace') + b'\0')
+    if HEIGHTS in props:
+        out = _place(out, 'MHDT', base64.b64decode(props[HEIGHTS]) if props[HEIGHTS] else None)
     return out
 
 
@@ -276,6 +280,8 @@ def view(gd, ed, key, name_of):
     _is_world(gd, ed, key)
     p = current(gd, ed, key)
     edid, name = _texts(gd, ed, key)
+    had = dict(base_fields(gd, ed, key)).get('MHDT')
+    now = stored(ed, key).get(HEIGHTS)
     ks = [p[n] for n in FORMS.values() if p.get(n)]
     kids = []
     if not key.startswith('+C'):
@@ -290,11 +296,11 @@ def view(gd, ed, key, name_of):
         ks.append(k)
     return {'id': key, 'edid': edid, 'name': name, 'own': key.startswith('+C'), 'props': p,
             'names': {k: name_of(k) for k in ks}, 'types': FORM_TYPES, 'children': kids,
-            'changed': sorted(stored(ed, key))}
+            'changed': sorted(stored(ed, key)), 'max_heights': bool(now or had)}
 
 
 NAMES = set(n for _b, n in FLAGS) | set(n for _b, n in USE) | set(FORMS.values()) | set(PART_TAG) | \
-    set(TEXTS.values()) | {'flags', 'use'}
+    set(TEXTS.values()) | {'flags', 'use', HEIGHTS}
 
 
 def set_props(gd, ed, body, edid_ok):

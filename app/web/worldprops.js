@@ -132,7 +132,8 @@ function wpDraw(){
       `<div class="cs-sub">Defaults</div><div class="kv cp-kv">` + wpNum('land_height', 'Land height', 'Where a cell without ground of its own stands') +
       wpNum('water_height', 'Water height', 'The water height of cells that don\'t set their own') + '</div>';
   } else {
-    b.innerHTML = `<div class="cp-flags"><button data-a="mapfit" title="The world map's area and camera worked out from this world's own land (Tamriel's proportions), Small world off: a world of your own only">${icon('map')} Fit to the land</button></div>` +
+    b.innerHTML = `<div class="cp-flags"><button data-a="mapfit" title="The world map's area and camera worked out from this world's own land (Tamriel's proportions), Small world off: a world of your own only">${icon('map')} Fit to the land</button>` +
+      `<button data-a="fly" title="How high the ground and everything solid on it reach: dragons fly by it, and through the mountains of a world without it. Make it again after big changes; a world of your own only">${icon('layers')} ${d.max_heights ? 'Make max height data again' : 'Make max height data'}</button></div>` +
       WP_MAP.map(([title, rows]) => `<div class="cs-sub">${esc(title)}</div><div class="kv cp-kv">` +
       rows.map(([k, label, tip]) => wpNum(k, label, tip)).join('') + '</div>').join('') +
       `<div class="cs-sub">HD LOD textures</div><div class="kv cp-kv">` +
@@ -199,6 +200,17 @@ function wpWire(b){
   for (const a of b.querySelectorAll('a.fl[data-world]')) a.onclick = () => worldProps(a.dataset.world);
   const fit = b.querySelector('[data-a="mapfit"]');
   if (fit) fit.onclick = () => mapFit(WP.key).catch(() => {});
+  const fly = b.querySelector('[data-a="fly"]');
+  if (fly) fly.onclick = async () => {
+    fly.disabled = true;
+    toast('Working out how high everything reaches: up to a few minutes in a big world');
+    try {
+      const r = await send('/api/world/flyheight', {id: WP.key});
+      if (WP.el && r.world){ WP.d = r.world; wpDraw(); }
+      toast(`Max height data made from ${r.things.toLocaleString()} solid things: dragons now fly over them`, 'ok', 8000);
+    } catch (e){ /* (said already) */ }
+    fly.disabled = false;
+  };
 }
 
 {

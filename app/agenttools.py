@@ -2872,7 +2872,8 @@ TOOLS = [
      'map from the start; travel: fast travel from the start; neither = found by the player coming near, as most of '
      "the game's. world: the worldspace (default the open outdoor place's). One Undo. A world of your own also wants "
      'its world map fitted (skyforge_api POST /api/world/mapfit {id: world}) and its distant land (POST '
-     "/api/lod/generate {world}), or the game's map shows it black.",
+     "/api/lod/generate {world}), or the game's map shows it black; and where dragons fly, its max height data (POST "
+     '/api/world/flyheight {id: world}), or they fly through its mountains.',
      {'name': S, 'x': N, 'y': N, 'z': N, 'type': S, 'visible': B, 'travel': B, 'world': S}, ['name', 'x', 'y']),
     ('lay_road', 'Lay a road', WRITE,
      'A road outside along a line of points: the game\'s own road pieces (RoadStraight01, long ones where it runs '

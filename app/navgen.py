@@ -35,6 +35,7 @@ COVER_LOW = 40.0     # one from this high up to COVER_MIN low cover, height 2 (t
 CS_OUT = 32.0        # outside: 4096 / 32 = 128 steps a cell, its border on grid points
 MIN_REGION_OUT = 150 # outside: smaller walkable patches (a roof, a rock top, a tree) are left out
 MIN_REGION_SEAM = 12 # outside: a patch at least this big is kept when it runs on into a neighbour's navmesh
+DOOR_STEPS = 64      # outside: how far from a door its own deck is followed (grid steps) when trimming cut it off
 TOL_OUT = 8.0        # outside: how far a point may stand off the plane of the face it is merged into
 
 
@@ -187,6 +188,73 @@ def _regions(walk):
     return out
 
 
+def _door_decks(raw, kept, doors, grid):
+    """Outside: the floor a door opens on that isn't in any kept patch, as patches to keep however small. A house on
+    stilts has a deck of about 140 grid points, under MIN_REGION_OUT, and trimming 32 units off it at walls, rails and
+    posts left 6 to 41, so its door never got any navmesh (Black Marsh, 12 Dec 2026: 22 homes). From the door the
+    untrimmed floor (raw) is followed to the kept ground, DOOR_STEPS steps at most, so a narrow deck or gangway
+    reaches the shore where one leads there."""
+    x0, y0, cs = grid.x0, grid.y0, grid.cs
+    cols = {}
+    for r in kept:
+        for i, j, z in r:
+            cols.setdefault((i, j), []).append(z)
+    # (ground: kept points joined by whole quads into patches of MIN_REGION_OUT or more. A row of single points, all
+    # trimming leaves of a narrow gangway, makes no navmesh, so it joins nothing)
+    links = {}
+    for (i, j), zs in cols.items():
+        for z in zs:
+            q = [(i, j, z)] + [(i + a, j + b, _near(cols, (i + a, j + b), z)) for a, b in ((1, 0), (0, 1), (1, 1))]
+            if all(c[2] is not None for c in q):
+                for c in q[1:]:
+                    links.setdefault(q[0], []).append(c)
+                    links.setdefault(c, []).append(q[0])
+    have, seen = set(), set()
+    for p in links:
+        if p in seen:
+            continue
+        patch, stack = [], [p]
+        seen.add(p)
+        while stack:
+            c = stack.pop()
+            patch.append(c)
+            for n in links[c]:
+                if n not in seen:
+                    seen.add(n)
+                    stack.append(n)
+        if len(patch) >= MIN_REGION_OUT:
+            have.update(patch)
+    out = []
+    for d in doors:
+        x, y, z = d[4] if len(d) > 4 and d[4] else d[:3]
+        ci, cj = grid.col(x, y)
+        near = [(math.hypot(x0 + i * cs - x, y0 + j * cs - y) + abs(zz - z) * 0.5, i, j, zz)
+                for i in range(ci - 3, ci + 4) for j in range(cj - 3, cj + 4) for zz in raw.get((i, j), ())
+                if abs(zz - z) <= CLIMB * 2]
+        if not near or any((i, j, zz) in have and abs(zz - z) <= CLIMB for _o, i, j, zz in near):
+            continue                            # (no floor there at all, or it's in a kept patch already)
+        _o, i, j, zz = min(near)
+        new, seen, edge = [], {(i, j, zz)}, [(i, j, zz)]
+        for _step in range(DOOR_STEPS):
+            nxt = []
+            for i, j, zz in edge:
+                new.append((i, j, zz))
+                for di, dj in N4:
+                    z2 = _near(raw, (i + di, j + dj), zz)
+                    q = (i + di, j + dj, z2)
+                    if z2 is not None and q not in seen:
+                        seen.add(q)
+                        if q not in have:       # (the kept ground is reached: no further that way)
+                            nxt.append(q)
+            edge = nxt
+            if not edge:
+                break
+        if len(new) >= 4:
+            out.append(new)
+            have.update(new)
+    return out
+
+
 def _tri_off(x, y, a, b, c):
     """(how far a point is from a triangle seen from above, the triangle's height nearest it): 0 off when over it."""
     d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
@@ -234,7 +302,7 @@ def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=Tr
     """tris: [(a, b, c)] world triangles of the cell's solid things; doors: [(x, y, z, door ref form ID as the plugin
     writes it[, (x, y, z) where it lets people out])]. Outside, area = (x0, y0, size) the cell's square: a coarser grid (CS_OUT) laid exactly on it, so the
     next cell's navmesh has the same points along the shared edge; every walkable patch of MIN_REGION_OUT points or
-    more kept. seams {side (0 west, 1 east, 2 south, 3 north): [(lo, zlo, hi, zhi)]}: a neighbour's border edges
+    more kept, and the floor a door opens on however small (_door_decks). seams {side (0 west, 1 east, 2 south, 3 north): [(lo, zlo, hi, zhi)]}: a neighbour's border edges
     along that side (a navmesh not made now): this cell's border there takes the neighbour's points, so the two join
     one to one (_seam). Ground under water is kept, its triangles flagged as water (the game's lie on the river bed).
     ground: outside, the cell's 33 x 33 land heights: open ground is then simplified toward the game's density
@@ -257,12 +325,15 @@ def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=Tr
     _raster(grid, tris)
     walk = _walkable(grid)
     stats['walkable_points'] = sum(len(v) for v in walk.values())
+    raw = {k: list(v) for k, v in walk.items()} if area and doors else None
     walk = _erode(walk, ERODE, grid.solid)
     regs = [r for r in _regions(walk) if len(r) >= MIN_REGION]
     if area:
         # (a smaller patch is kept too where it runs on into a neighbour's navmesh across a seamed side)
         onward = _onward(seams, grid) if seams else (lambda r: False)
         kept = [r for r in regs if len(r) >= MIN_REGION_OUT or (len(r) >= MIN_REGION_SEAM and onward(r))] or regs[:1]
+        if doors:
+            kept = kept + _door_decks(raw, kept, doors, grid)
     elif doors:
         def reached(r):
             for dx, dy, dz in (d[:3] for d in doors):

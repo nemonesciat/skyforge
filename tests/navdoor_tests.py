@@ -54,3 +54,53 @@ def test_navmesh_door_of_a_hollow_house():
                              area=(0.0, 0.0, 4096.0), ground=ground)
     assert [d[2] for d in nm['doors']] == [7, 9] and st['door_of'] == [0, 1] and nm['doors'][0][0] != nm['doors'][1][0]
     assert not inside(nm, nm['doors'][0][0]) and not inside(nm, nm['doors'][1][0])
+
+
+def _board(x0, y0, x1, y1, z):
+    """A deck: its top and underside."""
+    a, b, c, d = (x0, y0), (x1, y0), (x1, y1), (x0, y1)
+    return [tuple(q + (h,) for q in t) for h in (z, z - 12.0) for t in ((a, b, c), (a, c, d))]
+
+
+def test_navmesh_door_on_a_small_deck():
+    """A house on stilts over water: the small deck its door opens on gets navmesh however small, and the door is tied
+    to it (12 Dec 2026: such decks, 140 grid points of the 150 a patch needed, were left out, so 22 homes had no way
+    in); a deck with no door on it is still left out; a narrow gangway with rails joins the deck to the shore."""
+    import navgen
+    n, size = 33, 4096.0
+    # (the lake bed 300 down, the shore at 0 from y = 3072 on)
+    ground = [-300.0 if j < 24 else 0.0 for j in range(n) for i in range(n)]
+    bed = []
+    for i in range(32):
+        for j in range(32):
+            p = [(a * 128.0, b * 128.0, ground[b * n + a]) for a, b in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))]
+            bed += [(p[0], p[1], p[2]), (p[0], p[2], p[3])]
+    deck = _board(1856.0, 1856.0, 2240.0, 2176.0, 0.0)
+    rail = [[(p[0], p[1], p[2] + 0.0) for p in t] for a, b in (((1856.0, 1856.0), (1856.0, 2176.0)), ((2240.0, 1856.0), (2240.0, 2176.0)))
+            for t in _wall(a, b, 70.0)]
+    door = (2048.0, 1872.0, 0.0, 7, (2048.0, 1980.0, 0.0))
+    kw = dict(area=(0.0, 0.0, size), water=-20.0, ground=ground)
+    up = lambda nm: [i for i, t in enumerate(nm['tris']) if all(abs(nm['verts'][v][2]) < 8 for v in t[:3])
+                     and max(nm['verts'][v][1] for v in t[:3]) < 2300]
+    nm, st = navgen.generate(bed + deck + rail, [], **kw)
+    assert not up(nm), 'a small deck with no door stays out'
+    nm, st = navgen.generate(bed + deck + rail, [door], **kw)
+    assert up(nm) and len(nm['doors']) == 1 and nm['doors'][0][0] in up(nm), ('the deck under the door has no navmesh', nm['doors'], len(up(nm)))
+    # (a gangway 112 wide from the deck to the shore, railed both sides)
+    way = _board(1992.0, 2176.0, 2104.0, 3120.0, 0.0)
+    for x in (1984.0, 2112.0):
+        way += _wall((x, 2176.0), (x, 3072.0), 70.0)
+    nm, st = navgen.generate(bed + deck + rail + way, [door], **kw)
+    side, seen = {}, {nm['doors'][0][0]}
+    for i, t in enumerate(nm['tris']):
+        for k in range(3):
+            side.setdefault(frozenset((t[k], t[(k + 1) % 3])), []).append(i)
+    edge = list(seen)
+    while edge:
+        t = nm['tris'][edge.pop()]
+        for k in range(3):
+            for j in side[frozenset((t[k], t[(k + 1) % 3]))]:
+                if j not in seen:
+                    seen.add(j)
+                    edge.append(j)
+    assert any(max(nm['verts'][v][1] for v in nm['tris'][i][:3]) > 3600 for i in seen), 'the deck isn\'t joined to the shore'

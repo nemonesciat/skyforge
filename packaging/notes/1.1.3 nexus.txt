@@ -1,0 +1,29 @@
+[b]Skyforge 1.1.3[/b]
+
+[b]New[/b]
+[list]
+[*]Stone roads: World > Road along a line... (Shift+U), Kind: Stones. Click points along the route, Preview, then Lay. Every flagstone is made to fit the ground, with mud joints and sunk edges, and far versions. "Stones kept %" makes an old road gone to ruin. One Undo.
+[*]Remove a building whole: the building with its porches, stairs, walkways, piers, boats and the ground dug for it.
+[*]Ease steep roads: where a road meets levelled ground too steeply, an even ramp between them.
+[*]Find a spot: level ground at a cliff's foot, or an islet, for entrances and hideouts.
+[*]World > Check this interior: doors you can't reach, people in walls or furniture, floating and sunk things, checked together.
+[*]World > Far versions for my models...: your plugin's own models with no far versions get them all at once. Generate LOD can make some cells only, or skip the ground.
+[*]Stairs in made models collide as one smooth slope, so you walk up them.
+[*]One set of mesh rules, checked at Import and before Save: a model the game would choke on is refused before anything is written.
+[*]Mist and cloud are drawn over the ground in the Render Window.
+[*]Worlds of your own get flight height data, so dragons fly over their mountains instead of through them.
+[*]Sound markers can be placed; long jobs say how long they have left, and Quit asks before stopping one.
+[/list]
+
+[b]Fixed[/b]
+[list]
+[*]Populate put people on the same spot, on top of each other.
+[*]A new town's houses were copies of each other, inside and out.
+[*]Save refused a thing placed with a position but no turns.
+[*]With several coding agents working, Undo steps were marked as the wrong one's.
+[*]Old stand-in keys after a Save pointed at nothing.
+[*]Outside navmesh came out far heavier than the game's own.
+[*]Scatter's Fill could place on edges or into the ground; the right button + wheel stopped moving the camera.
+[/list]
+
+Not yet tried in the game: mist over the ground, flight height, Remove a building, Ease steep roads.

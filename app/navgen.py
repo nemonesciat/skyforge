@@ -35,6 +35,7 @@ COVER_LOW = 40.0     # one from this high up to COVER_MIN low cover, height 2 (t
 CS_OUT = 32.0        # outside: 4096 / 32 = 128 steps a cell, its border on grid points
 MIN_REGION_OUT = 150 # outside: smaller walkable patches (a roof, a rock top, a tree) are left out
 MIN_REGION_SEAM = 12 # outside: a patch at least this big is kept when it runs on into a neighbour's navmesh
+PLANK_GAP = 10.0     # outside: a grid point this near a floor's edge, floor either side of it, stands over a gap between planks
 DOOR_STEPS = 64      # outside: how far from a door its own deck is followed (grid steps) when trimming cut it off
 TOL_OUT = 8.0        # outside: how far a point may stand off the plane of the face it is merged into
 
@@ -45,6 +46,7 @@ class Grid:
         self.clip = False
         self.floor = {}     # (i, j) -> [z]
         self.solid = {}     # (i, j) -> [z]
+        self.beside = {}    # (i, j) -> [(z, direction x, y)] floor edges within PLANK_GAP of a point (outside)
 
     def col(self, x, y):
         return int(math.floor((x - self.x0) / self.cs + 0.5)), int(math.floor((y - self.y0) / self.cs + 0.5))
@@ -69,8 +71,9 @@ def _raster(grid, tris):
             continue
         if abs(nz) / ln >= cos_max:
             # flat enough: every grid point inside its outline, at the plane's height there
-            i0 = int(math.ceil((min(a[0], b[0], c[0]) - x0) / CS)); i1 = int(math.floor((max(a[0], b[0], c[0]) - x0) / CS))
-            j0 = int(math.ceil((min(a[1], b[1], c[1]) - y0) / CS)); j1 = int(math.floor((max(a[1], b[1], c[1]) - y0) / CS))
+            gap = PLANK_GAP if grid.clip else 0.0
+            i0 = int(math.ceil((min(a[0], b[0], c[0]) - gap - x0) / CS)); i1 = int(math.floor((max(a[0], b[0], c[0]) + gap - x0) / CS))
+            j0 = int(math.ceil((min(a[1], b[1], c[1]) - gap - y0) / CS)); j1 = int(math.floor((max(a[1], b[1], c[1]) + gap - y0) / CS))
             if grid.clip:
                 i0, j0, i1, j1 = max(i0, 0), max(j0, 0), min(i1, lim[0]), min(j1, lim[1])
             den = uy * vx - ux * vy
@@ -83,6 +86,10 @@ def _raster(grid, tris):
                     s = (py * vx - px * vy) / den
                     t = (px * uy - py * ux) / den
                     if s < -1e-6 or t < -1e-6 or s + t > 1 + 1e-6:
+                        if gap:
+                            e = _edge(x0 + i * CS, y0 + j * CS, a, b, c, gap)
+                            if e:
+                                grid.beside.setdefault((i, j), []).append(e)
                         continue
                     z = a[2] + s * uz + t * vz
                     floor.setdefault((i, j), []).append(z)
@@ -102,6 +109,38 @@ def _raster(grid, tris):
                     if grid.clip and not (0 <= k[0] <= lim[0] and 0 <= k[1] <= lim[1]):
                         continue
                     solid.setdefault(k, []).append(z)
+
+
+def _edge(x, y, a, b, c, reach):
+    """Where a triangle's outline comes nearest a point beside it: (height, direction x, y), or None past reach."""
+    best, bd = None, reach * reach
+    for p, q in ((a, b), (b, c), (c, a)):
+        dx, dy = q[0] - p[0], q[1] - p[1]
+        n = dx * dx + dy * dy
+        t = max(0.0, min(1.0, ((x - p[0]) * dx + (y - p[1]) * dy) / n)) if n else 0.0
+        ex, ey = p[0] + t * dx - x, p[1] + t * dy - y
+        d = ex * ex + ey * ey
+        if d <= bd:
+            best, bd = (p[2] + t * (q[2] - p[2]), ex, ey), d
+    if best is None:
+        return None
+    n = math.sqrt(bd) or 1.0
+    return best[0], best[1] / n, best[2] / n
+
+
+def _planks(grid):
+    """Outside: floor added at the points that fell between two planks. The grid is 32 units wide and a deck's planks lie
+    some 5 to 15 apart, so a point over a gap read as a hole and cut a gangway in two (Black Marsh's stilt walkways, 12
+    Dec 2026). Only a point with floor within PLANK_GAP of it on two opposite sides, at about one height."""
+    for k, es in grid.beside.items():
+        have = grid.floor.get(k, ())
+        best = None
+        for n, (z, x, y) in enumerate(es):
+            for zz, xx, yy in es[n + 1:]:
+                if abs(z - zz) <= 12 and x * xx + y * yy < -0.5 and (best is None or max(z, zz) > best):
+                    best = max(z, zz)
+        if best is not None and not any(abs(z - best) <= 24 for z in have):
+            grid.floor.setdefault(k, []).append(best)
 
 
 def _walkable(grid):
@@ -323,6 +362,8 @@ def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=Tr
         grid = Grid(x0, y0, int((max(xs) - x0) / CS) + 2, int((max(ys) - y0) / CS) + 2)
         grid.clip = False
     _raster(grid, tris)
+    if area:
+        _planks(grid)
     walk = _walkable(grid)
     stats['walkable_points'] = sum(len(v) for v in walk.values())
     raw = {k: list(v) for k, v in walk.items()} if area and doors else None

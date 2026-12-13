@@ -319,6 +319,12 @@ def _mesh_tris(things, boxes=True):
                                        R[1][0] * x * s + R[1][1] * y * s + R[1][2] * z * s + py,
                                        R[2][0] * x * s + R[2][1] * y * s + R[2][2] * z * s + pz) for x, y, z in tri))
                 continue
+        elif how is None:
+            # (anything else with no solid Havok body at all is walked through in the game too: Black Marsh's
+            # BMD_ScrubRock01/02 cut Stormhold's hunter's house off, 12 Dec 2026)
+            col = S.collision(t['model'])
+            if not col.get('error') and not any(b.get('solid', True) for b in col.get('bodies', ())):
+                continue
         shapes = None if how != 'box' or boxes else S.mesh(t['model']).get('shapes', [])
         if how == 'box' and not shapes:
             tris += S._bounds_tris(t)

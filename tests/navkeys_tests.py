@@ -146,6 +146,11 @@ def test_navmesh_plants_by_collision():
     assert trunk
     drawn_top = max(sh['p'][k] for sh in server.mesh(tree['model'])['shapes'] for k in range(2, len(sh['p']), 3))
     assert max(p[2] for t in trunk for p in t) < drawn_top
+    # (not only plants: a static with no collision at all, the game's MarkarthBanner01, is walked through too)
+    fs = next(f for f in g.forms if g.forms[f][1].tag == 'STAT' and g.edid(f) == 'MarkarthBanner01')
+    banner = {'key': '+000802', 'bkey': g.key(fs), 'type': 'STAT', 'p': [0, 0, 0, 0, 0, 0], 's': 1.0,
+              'model': g.model_path('STAT', g.fields(fs)['MODL'][:-1].decode('cp1252'))}
+    assert server.mesh(banner['model']).get('shapes') and server._mesh_tris([banner]) == []
     # (moved and scaled with the thing)
     moved = dict(tree, p=[1000, 2000, 50, 0, 0, 0], s=2.0)
     lo = min(p[2] for t in server._mesh_tris([moved]) for p in t)

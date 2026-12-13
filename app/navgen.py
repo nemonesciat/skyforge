@@ -337,7 +337,8 @@ def door_triangle(verts, tris, at, taken=(), reach=DOOR_REACH):
     return best
 
 
-def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=True, ground=None, simplify=True):
+def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=True, ground=None, simplify=True,
+             stands=()):
     """tris: [(a, b, c)] world triangles of the cell's solid things; doors: [(x, y, z, door ref form ID as the plugin
     writes it[, (x, y, z) where it lets people out])]. Outside, area = (x0, y0, size) the cell's square: a coarser grid (CS_OUT) laid exactly on it, so the
     next cell's navmesh has the same points along the shared edge; every walkable patch of MIN_REGION_OUT points or
@@ -366,15 +367,18 @@ def generate(tris, doors=(), cell=0, area=None, water=None, seams=None, cover=Tr
         _planks(grid)
     walk = _walkable(grid)
     stats['walkable_points'] = sum(len(v) for v in walk.values())
-    raw = {k: list(v) for k, v in walk.items()} if area and doors else None
+    raw = {k: list(v) for k, v in walk.items()} if area and (doors or stands) else None
     walk = _erode(walk, ERODE, grid.solid)
     regs = [r for r in _regions(walk) if len(r) >= MIN_REGION]
     if area:
         # (a smaller patch is kept too where it runs on into a neighbour's navmesh across a seamed side)
         onward = _onward(seams, grid) if seams else (lambda r: False)
         kept = [r for r in regs if len(r) >= MIN_REGION_OUT or (len(r) >= MIN_REGION_SEAM and onward(r))] or regs[:1]
-        if doors:
-            kept = kept + _door_decks(raw, kept, doors, grid)
+        if doors or stands:
+            # (stands: where people and furniture stand, (x, y, z). A walk-in hut's room is a patch of 80 to 190 points
+            # behind a doorway that trimming closes, so the people living in it had no navmesh under them and couldn't
+            # leave: Black Marsh's reed huts, 13 Dec 2026. Their floor is kept and followed out like a door's deck)
+            kept = kept + _door_decks(raw, kept, list(doors) + [tuple(p[:3]) for p in stands], grid)
     elif doors:
         def reached(r):
             for dx, dy, dz in (d[:3] for d in doors):

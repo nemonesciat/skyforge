@@ -396,6 +396,17 @@ def _nav_seams(key, batch):
     return seams
 
 
+def _nav_stands(world, cx, cy):
+    """Outside: where the cell's people and furniture stand [(x, y, z)]: floor navgen keeps however small (a hut's
+    room behind a narrow doorway)."""
+    out = []
+    for c in S.world_cells(world, [(cx, cy)]):
+        for t in c.get('things', []):
+            if t.get('actor') or t.get('type') in ('ACHR', 'NPC_', 'FURN'):
+                out.append(tuple(t['p'][:3]))
+    return out
+
+
 def _nav_doors_out(doors):
     """Doors [(x, y, z, key)] as navgen takes them: with the point each lets people out at, when it has one."""
     return [(x, y, z, 0, S._door_arrival(k)) for x, y, z, k in doors]
@@ -408,7 +419,7 @@ def _nav_one(key, batch=()):
     if where:
         tris, doors, water, area, ground = S._nav_input_out(*where, ground=True)
         nm, stats = navgen.generate(tris, S._nav_doors_out(doors), area=area, water=water, ground=ground,
-                                    seams=S._nav_seams(key, set(batch)))
+                                    seams=S._nav_seams(key, set(batch)), stands=_nav_stands(*where))
     else:
         tris, doors = S._nav_input(key)
         nm, stats = navgen.generate(tris, S._nav_doors_out(doors), water=S._nav_water_inside(key))

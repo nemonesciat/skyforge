@@ -309,6 +309,8 @@ def _unit(b):
 
 
 def _byte(x):
+    if x != x or x in (float('inf'), float('-inf')):     # (a far model with a NaN normal: Black Marsh, 13 Dec 2026)
+        x = 0.0
     return max(0, min(255, int(round((x + 1.0) * 127.5))))
 
 

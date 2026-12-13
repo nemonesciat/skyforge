@@ -14,7 +14,8 @@ spot at an angle side by side. See *The view and its panels › Terrain view*.
 - **Scatter** places records along the stroke. **What grows here** fills the list with the trees, plants and rocks
   round you, as often as they grow there. Or set **Like** to a region (see below; **This region** is the one the
   ground is in) to scatter as the game does there: see **Scatter like a region**. Its options: **Pattern** (how the
-  darts fall), **How thick**, **On meshes** (stand on rocks and cliffs, not only the landscape), **Same level** (see
+  darts fall), **Size** (from-to: each thing a size at random between the two, 1 = as made; empty = the
+  pattern's own), **How thick**, **On meshes** (stand on rocks and cliffs, not only the landscape), **Same level** (see
   below), **Not on each other**, **Steep faces too** (roofs' slopes and cliff sides, up to near upright; off, nothing
   steeper than 55°), and **Group what's scattered**: every stroke's things join one group in the Groups tab, to select,
   hide or take out together; switching it off and on starts a new group.

@@ -88,11 +88,19 @@ def test_navmesh_door_on_a_small_deck():
     assert up(nm) and len(nm['doors']) == 1 and nm['doors'][0][0] in up(nm), ('the deck under the door has no navmesh', nm['doors'], len(up(nm)))
     # (a gangway 112 wide from the deck to the shore, railed both sides)
     way = _board(1992.0, 2176.0, 2104.0, 3120.0, 0.0)
-    # (the gangway of planks 24 wide, 8 apart, so whole rows of the 32-unit grid fall between two)
-    way = [t for k in range(30) for t in _board(1992.0, 2180.0 + k * 32.0, 2104.0, 2204.0 + k * 32.0, 0.0)]
+    # (the gangway of planks 24 wide, 8 apart, so whole rows of the 32-unit grid fall between two; one gap of 28 where
+    # two sections meet, and none of 100: that's a hole)
+    way = [t for k in range(30) for t in _board(1992.0, 2180.0 + k * 32.0 + (20.0 if k == 12 else 0.0), 2104.0,
+                                                2204.0 + k * 32.0, 0.0)]
     for x in (1984.0, 2112.0):
         way += _wall((x, 2176.0), (x, 3072.0), 70.0)
-    nm, st = navgen.generate(bed + deck + rail + way, [door], **kw)
+    joined = lambda way: _reaches(navgen.generate(bed + deck + rail + way, [door], **kw)[0], 3600)
+    assert joined(way), 'the deck isn\'t joined to the shore'
+    assert not joined([t for t in way if not 2500 < t[0][1] < 2600]), 'a hole of 100 was bridged'
+
+
+def _reaches(nm, y):
+    """Whether the first door's triangle is joined to one past y."""
     side, seen = {}, {nm['doors'][0][0]}
     for i, t in enumerate(nm['tris']):
         for k in range(3):
@@ -105,4 +113,4 @@ def test_navmesh_door_on_a_small_deck():
                 if j not in seen:
                     seen.add(j)
                     edge.append(j)
-    assert any(max(nm['verts'][v][1] for v in nm['tris'][i][:3]) > 3600 for i in seen), 'the deck isn\'t joined to the shore'
+    return any(max(nm['verts'][v][1] for v in nm['tris'][i][:3]) > y for i in seen)

@@ -110,6 +110,7 @@ from group2_tests import *         # noqa: E402,F401,F403  (CK parity: record wi
 from view_tests import *           # noqa: E402,F401,F403  (CK parity: the View menu)
 from navkeys_tests import *        # noqa: E402,F401,F403  (CK parity: the NavMesh menu and keys)
 from navdoor_tests import *        # noqa: E402,F401,F403  (which triangle a door is tied to)
+from arrival_tests import *        # noqa: E402,F401,F403  (door arrivals where a person fits)
 from ckreports_tests import *      # noqa: E402,F401,F403  (CK parity: Character and Gameplay reports)
 from editbase_tests import *       # noqa: E402,F401,F403  (an edit swapping placed things' bases, many as one Undo)
 from treeroot_tests import *       # noqa: E402,F401,F403  (the mesh maker writes a tree root)

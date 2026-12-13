@@ -275,7 +275,15 @@ def delete_place(body):
 
 
 def door_arrival(key):
-    """Where one arrives through a door: a step (100) in front of it, facing away from it."""
+    """Where one arrives through a door: the first spot in front of it (else beside, else behind) with floor under it
+    and room for a person (arrivalserve.arrival_spot); when none fits, a step (100) in front of it, facing away."""
+    import arrivalserve
+    try:
+        got = arrivalserve.arrival_spot(key)
+    except (ValueError, KeyError):
+        got = None
+    if got:
+        return got
     st = S._ref_state(key)
     base = st.get('base') or S.GD.key(S._base_of(key))
     p = st['p']

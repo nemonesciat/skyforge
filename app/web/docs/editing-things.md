@@ -68,7 +68,8 @@
   run of swaps is one Undo and **Esc** puts the first one back. **Edit › Swap through the Object Palette** makes them
   step through the current palette's ticked entries instead, as Starfield's Creation Kit can. **Land each piece on its own** and
   **Lean with the ground** are switches for landing after a move: each piece onto what's under it, and tilted to the
-  slope.
+  slope. A thing lands by its own foot (a table's feet, a log's underside, a leaned thing's downhill edge; a plant by
+  the foot of its stem), however wide it is.
 - **Dress it** (right-click a table, shelf, counter or dresser, **Alt+D**, or Tools › Dress it): lays a whole set of
   things the game itself put on the same model in one of its own places (food and tankards, books, wares), then lets
   Havok settle them so nothing floats or springs when the cell loads. One Undo. **Dress again** takes that set off and
@@ -221,7 +222,8 @@
   delete (your own records), F1 = Use info.
 - The **Preview** under the Object Window shows the picked record turning. Its full-view button (or a double-click on
   it, or View › Bigger preview) opens it in a window of its own, as big as you make it: drag to turn the model, the
-  wheel to come closer, double-click to start again. It follows what you pick, and docks like any card.
+  wheel to come closer, double-click to start again. It follows what you pick, and docks like any card; the button
+  beside Dock puts it in a window of its own, for another screen.
 - The **Cell View** lists the open cell's objects under its cells (outside: the cell under the camera): filter,
   sort, click to select (Ctrl / Shift for more), double-click to go to one, right-click for its menu.
 - **Run Havok Sim** (Alt+H, the toolbar, World menu or right-click › Transform), as the Creation Kit's: loose things

@@ -79,7 +79,7 @@ function rdSummary(){
   const p = RD.plan;
   if (!p) return RD.pts.length < 2 ? (RD.pts.length ? '1 point: click the next one.' : 'Click Points, then points on the ground.')
     : RD.pts.length + ' points. Preview shows where the pieces go.';
-  if (p.river) return 'Worked out: Lay carves the bed and sets the water of the cells it crosses.';
+  if (p.river) return esc((p.river.warnings || [])[0] || 'Worked out: Lay carves the bed and fills it with water.');
   const bits = [`<b>${(p.length / 4096).toFixed(1)} cells</b> long`];
   if (p.grade !== undefined && p.pieces === undefined){
     bits.push(`grade <b>${Math.round(p.grade * 100)}%</b>`, `cut <b>${p.most_cut}</b>`, `fill <b>${p.most_fill}</b>`);
@@ -145,6 +145,7 @@ function rdOutline(){
 async function rdGo(preview){
   if (RD.pts.length < 2 || RD.busy) return;
   if (!OUT.world){ toast('Open a place outside first'); return; }
+  if (RD.kind === 'stones' && !(await numpyAsk('A road of stones is cut and fitted with numpy, a free maths library'))) return;
   RD.busy = true; rdDraw();
   const bench = RD.kind === 'bench', river = RD.kind === 'river';
   if (RD.editing && !preview) return rdRelay();
@@ -162,7 +163,12 @@ async function rdGo(preview){
     RD.busy = false;
     if (preview){ RD.plan = river ? {length: 0, river: r.report} : r; rdOutline(); rdDraw(); return; }
     RD.plan = null; RD.pts = []; rdOutline(); rdLine(); rdPointing(false);
-    if (river){ toast('River carved'); await refresh(); rdLinesLoad(); return; }
+    if (river){
+      const w = ((r.report || {}).warnings || [])[0];
+      toast(w ? 'River carved. ' + w : 'River carved', w ? 'warn' : undefined, w ? 12000 : undefined);
+      for (const c of OUT.cells.values()) c.groundTouched = true;   // (its bed drawn at once)
+      await refresh(); rdLinesLoad(); return;
+    }
     rdLinesLoad();
     toast(bench ? `Shaped: ${(r.length / 4096).toFixed(1)} cells long, grade ${Math.round(r.grade * 100)}%` + (r.walls ? `, ${r.walls} rocks` : '') + (r.warning ? '. ' + r.warning : '')
       : r.kind === 'stones' ? `Laid: ${r.stones} stones in ${r.stone_meshes} meshes, ${(r.length / 4096).toFixed(1)} cells long` + (r.in_the_way_count ? `; ${r.in_the_way_count} things in the way` : '')

@@ -464,9 +464,9 @@ function landEach(nodes, lean, except){
     if (on){ raiseWorld(x.n, on.dz); x.dz = on.dz; x.done = true; continue; }
     const s0 = surfaceBelow(x.b, except);
     if (lean && s0) leanTo(x.n, slopeUnder(x.b, except, s0));
-    const b = box(x.n), s = b && surfaceBelow(b, except);
-    x.dz = s ? s.z - b.min.z : 0;
-    if (s) raiseWorld(x.n, x.dz);
+    const b = box(x.n), rise = b ? restRise(x.n, visibleGroups(except).concat(W.lands ? [...W.lands] : []), b, true) : null;
+    x.dz = rise === null ? 0 : rise;                 // (by its own foot: world.js footPoints)
+    if (rise !== null) raiseWorld(x.n, x.dz);
     x.done = true;
   }
 }
@@ -504,7 +504,10 @@ function landEach(nodes, lean, except){
       g.rotation.set(0, 0, -W.place.yaw);
       g.updateMatrixWorld(true);
       const b = new T.Box3().setFromObject(g); if (b.isEmpty()) return;
-      const s = surfaceBelow(b, []); if (s) leanTo(g, slopeUnder(b, [], s));
+      const s = surfaceBelow(b, []); if (!s) return;
+      leanTo(g, slopeUnder(b, [], s));
+      const rise = restRise(g, visibleGroups([]).concat(W.lands ? [...W.lands] : []), null, true);   // (leaned: its foot back on the slope)
+      if (rise !== null){ g.position.z += rise + W.place.raise; g.updateMatrixWorld(true); }
     }
   };
   const _at = placeAt;

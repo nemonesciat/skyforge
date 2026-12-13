@@ -28,7 +28,7 @@ def _np():
     try:
         import numpy as np
     except ImportError:
-        raise ValueError('A road of stones needs numpy: Skyforge fetches it once (Tools › Packages).')
+        raise ValueError('A road of stones needs numpy: Skyforge asks to fetch it when you press Preview or Lay.')
     return np
 
 

@@ -241,14 +241,20 @@ async function wpOpen(){
 
 // numpy isn't in the download (it doubled it): asked for and fetched the first time a world is made (packages.py).
 // false = the user cancelled; true = go on, with numpy or without.
-async function wpNumpy(){
+function wpNumpy(){
+  return numpyAsk('Skyforge makes and paints a big world in seconds with numpy, a free maths library',
+    'Without it a big world can take many minutes, and its ground gets one texture.', 'numpy is ready: worlds from pictures are fast now');
+}
+// Any tool that needs numpy asks here first (roads of stones, far versions). why: one sentence; without: what happens
+// without it (given = the tool can go on without, and 'Without it' is offered); a tool that can't gets false back.
+async function numpyAsk(why, without, ready){
   let st;
   try { st = await get('/api/packages'); } catch (e){ return true; }
-  if (st.numpy || !st.can_fetch) return true;
+  if (st.numpy) return true;
+  if (!st.can_fetch){ if (!without) toast('This needs numpy, and Skyforge fetches it only on 64-bit Windows: pip install numpy', 'err', 9000); return !!without; }
   const go = await dialog({title: 'Fetch numpy?', width: 440,
-    body: `<p>Skyforge makes and paints a big world in seconds with numpy, a free maths library: about ${st.size} MB from pypi.org, fetched once.</p>` +
-      `<p class="note">Without it a big world can take many minutes, and its ground gets one texture.</p>`,
-    buttons: [['Cancel', null], ['Without it', 'without'], ['Fetch it', 'fetch', true]]});
+    body: `<p>${esc(why)}: about ${st.size} MB from pypi.org, fetched once.</p>` + (without ? `<p class="note">${esc(without)}</p>` : ''),
+    buttons: [['Cancel', null], ...(without ? [['Without it', 'without']] : []), ['Fetch it', 'fetch', true]]});
   if (!go) return false;
   if (go === 'without') return true;
   const s = await post('/api/packages/fetch', {name: 'numpy'});
@@ -266,8 +272,9 @@ async function wpNumpy(){
     };
     tick();
   }));
-  if (r.numpy){ toast('numpy is ready: worlds from pictures are fast now', 'ok'); return true; }
-  return await ask('numpy wasn\'t fetched', ((r.job || {}).error || 'Something stopped it.') + ' Make the world without it?', 'Make it without', 'Cancel');
+  if (r.numpy){ toast(ready || 'numpy is ready', 'ok'); return true; }
+  if (!without){ toast('numpy wasn\'t fetched: ' + ((r.job || {}).error || 'something stopped it.'), 'err', 9000); return false; }
+  return await ask('numpy wasn\'t fetched', ((r.job || {}).error || 'Something stopped it.') + ' Go on without it?', 'Go on without', 'Cancel');
 }
 
 {

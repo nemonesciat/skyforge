@@ -23,7 +23,7 @@ const gbSizeStep = () => GB.tool === 'scatter' ? 8 : 64;              // (the sl
 const gbKeyStep = () => GB.tool === 'scatter' && GB.size < 128 ? 8 : 64;  // ([ and ]: fine only when small)
 function gbSave(){ localStorage.setItem('skyforge-ground', JSON.stringify({tool: GB.back ? GB.back.tool : GB.tool, size: GB.size, strength: GB.strength, follow: GB.follow,
   tex: GB.tex, color: GB.color, density: GB.density, scatter: GB.scatter, step: GB.step, like: GB.back ? GB.back.like : GB.like, rdens: GB.rdens, rarea: GB.rarea,
-  meshes: GB.meshes, apart: GB.apart, steep: GB.steep, group: GB.group, level: GB.level, pattern: GB.pattern, erase: GB.erase, fillEdge: GB.fillEdge, fillUnder: GB.fillUnder, smin: GB.smin, smax: GB.smax, sets: gbSets(), set: GB.set || 0})); }
+  meshes: GB.meshes, apart: GB.apart, steep: GB.steep, group: GB.group, level: GB.level, pattern: GB.pattern, erase: GB.erase, fillNot: GB.fillNot || '', fillEdge: GB.fillEdge, fillUnder: GB.fillUnder, smin: GB.smin, smax: GB.smax, sets: gbSets(), set: GB.set || 0})); }
 // Scatter presets (a tester, 3 Dec 2026: "save a group of 3 records as Preset 1 and another of 5 as Preset 2" to switch
 // between while scattering): GB.sets holds each preset's list, GB.scatter is the one in use (kept in its slot)
 function gbSets(){
@@ -134,7 +134,8 @@ function gbDraw(){
       `<button data-gb="scadd" title="The record picked in the Object Window">${icon('plus')} Picked record</button>` +
       `<button data-gb="scfill" title="Fill the selected thing (a planter, a ledge, a stone ring) with what's in the list: its whole top, by the Pattern and How thick above, as the brush lays it. One Undo">Fill</button></div>` +
       `<label class="gb-row" title="On: Fill keeps each thing's whole footprint on the top, so nothing hangs over an edge or floats there"><span>Fill: keep off edges</span><input type="checkbox" data-gb="filledge" ${GB.fillEdge !== false ? 'checked' : ''}></label>` +
-      (inside ? '' : `<label class="gb-row" title="On: Fill leaves out the parts of the thing that are under the ground"><span>Fill: not under the ground</span><input type="checkbox" data-gb="fillunder" ${GB.fillUnder !== false ? 'checked' : ''}></label>`) : '') +
+      (inside ? '' : `<label class="gb-row" title="On: Fill leaves out the parts of the thing that are under the ground"><span>Fill: not under the ground</span><input type="checkbox" data-gb="fillunder" ${GB.fillUnder !== false ? 'checked' : ''}></label>`) +
+      `<label class="gb-row" title="Fill leaves out the parts of the thing drawn with a texture whose name has one of these words: slab keeps a road's paving clear and fills the dirt beside it. Several words with spaces between"><span>Fill: not on</span><input type="text" data-gb="fillnot" value="${esc(GB.fillNot || '')}" placeholder="texture words" spellcheck="false"></label>` : '') +
     ([...GB_SHAPING, 'ramp'].includes(GB.tool) ? `<label class="gb-row"><input type="checkbox" data-gb="follow" ${GB.follow ? 'checked' : ''}> Things on the ground move with it</label>` : '') +
     `<div class="gb-row gb-hide" id="gb-hide"></div>` +
     `<div class="note">${inside ? 'Inside: Scatter on the floor pieces · ' : ''}${esc(notes[GB.tool] || '')}${notes[GB.tool] ? ' · ' : ''}[ ] size · each stroke is one Undo</div>`;
@@ -178,6 +179,7 @@ function gbDraw(){
   const sizeIn = k => e => { const v = parseFloat(e.target.value); GB[k] = v > 0 ? Math.min(10, v) : null; gbSave(); };
   on('smin', sizeIn('smin')); on('smax', sizeIn('smax'));
   on('filledge', e => { GB.fillEdge = e.target.checked; gbSave(); });
+  on('fillnot', e => { GB.fillNot = e.target.value; gbSave(); });
   on('fillunder', e => { GB.fillUnder = e.target.checked; gbSave(); });
   on('steep', e => { GB.steep = e.target.checked; gbSave(); });
   on('group', e => { GB.group = e.target.checked; GB.groupAt = null; gbSave(); });
@@ -305,6 +307,19 @@ function gbTopZ(x, y, near){
     return h.point.z;
   }
   return null;
+}
+// (the texture of the face gbTopZ would land on there, lower case; '' when it has none)
+function gbTopTex(x, y, near){
+  const from = new T.Vector3(x, y, near === undefined ? 100000 : near + (gbInside() ? GB_REACH_IN : GB_REACH));
+  const hits = new T.Raycaster(from, new T.Vector3(0, 0, -1), 0, 8000).intersectObjects(GB.surfaces || gbSurfaces(), true);
+  for (const h of hits){
+    if (!h.face || !gbSolid(h.object)) continue;
+    const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+    if (Math.abs(n.z) < gbSteep()) continue;
+    const m = Array.isArray(h.object.material) ? h.object.material[h.face.materialIndex || 0] : h.object.material;
+    return String((m && m.userData && m.userData.tex) || '').toLowerCase();
+  }
+  return '';
 }
 // Same level (a tester, 7 Dec 2026: "so if there is a building with a higher balcony, the scatter won't fill the
 // balcony"): the surface clicked is a height over the ground under it; each spot takes the first surface found within
@@ -788,9 +803,16 @@ async function gbFill(){
     // footprint's radius, each on a face within half that radius, at least 12, of its own height), and outside
     // its foot must be above the ground there)
     const under = !gbInside() && GB.fillUnder !== false, edge = GB.fillEdge !== false;
-    let off = 0, low = 0;
+    // (a tester, 13 Dec 2026: a road piece is one model with a dirt texture and a slab texture; "if we type slab the
+    // fill tool will not scatter on to that said texture": the face each thing landed on, by its texture's name)
+    const notOn = (GB.fillNot || '').toLowerCase().split(/[\s,;]+/).filter(Boolean);
+    let off = 0, low = 0, tex = 0;
     GB.stroke.items = GB.stroke.items.filter(it => {
       const [x, y] = it.p, z = it.p[2] + 4;
+      if (notOn.length){
+        const name = gbTopTex(x, y, z + 40 - (gbInside() ? GB_REACH_IN : GB_REACH));
+        if (name && notOn.some(w => name.includes(w))){ tex++; return false; }
+      }
       if (under){ const g = gbHeight(x, y); if (g !== null && z < g + 2){ low++; return false; } }
       if (edge){
         // (half the footprint: a plant's base, not its leaves, must rest on the top; the full spread of a flower is
@@ -804,9 +826,9 @@ async function gbFill(){
       }
       return true;
     });
-    GB.fillLeft = {off, low};
+    GB.fillLeft = {off, low, tex};
   } finally { GB.size = size; GB.level = level; }
-  const why = [GB.fillLeft.off ? GB.fillLeft.off + ' would hang over an edge' : '', GB.fillLeft.low ? GB.fillLeft.low + ' would be under the ground' : ''].filter(Boolean).join(', ');
+  const why = [GB.fillLeft.off ? GB.fillLeft.off + ' would hang over an edge' : '', GB.fillLeft.low ? GB.fillLeft.low + ' would be under the ground' : '', GB.fillLeft.tex ? GB.fillLeft.tex + ' on a texture you left out' : ''].filter(Boolean).join(', ');
   if (!GB.stroke.items.length){ GB.stroke = null; GB.surfaces = null; toast('Nothing landed: ' + (why ? why + ' (the Fill ticks)' : 'its top may be too steep (Steep faces too) or too small for what\'s in the list')); return; }
   if (why) toast('Left out: ' + why);
   await gbCommit();

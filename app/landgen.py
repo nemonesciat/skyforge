@@ -166,6 +166,9 @@ def _lens(pts):
     return out
 
 
+RIVER_WATER = 'Skyrim.esm:1063A9'       # (Water1024River: the game's placeable river water, 1,024 square)
+
+
 def _point_on(pts, lens, s):
     k = max(0, min(len(pts) - 2, bisect.bisect_right(lens, s) - 1))
     seg = (lens[k + 1] - lens[k]) or 1.0
@@ -462,6 +465,12 @@ def apply_shape(G, s, keep, water, rng, road_mask, wet_mask, region, cell_water=
                 samples += [(ax + (bx - ax) * t / m, ay + (by - ay) * t / m) for t in range(m)]
         ground = [G.at(x, y) for x, y in samples]
         highland = cell_water is not None and (water is None or min(ground) > water + 200)
+        # (a river above the sea carries water of its own, as the game's highland rivers do: the game's placeable
+        # river water in squares along its course, level in each reach and stepping down from one to the next. A cell
+        # holds ONE water height, and giving the cells the river's put every lower piece of ground in them under
+        # water too: a tester's river by Whiterun, 13 Dec 2026, "the water spills all over the place")
+        own = highland and kind == 'river'
+        tiles, reach_lv, hop, side = [], [], 0.0, 0.0
         if not highland and water is None:
             raise ValueError('This world has no water: a %s needs a water level (the worldspace\'s Water).' % kind)
         levels = {}                                 # (cell -> its water height)
@@ -470,33 +479,32 @@ def apply_shape(G, s, keep, water, rng, road_mask, wet_mask, region, cell_water=
             levels = {'lake': lv}
         elif highland:
             if ground[0] < ground[-1]:              # (it runs downhill: from its higher end)
+                pts = pts[::-1]
+                lens = _lens(pts)
                 samples, ground = samples[::-1], ground[::-1]
-            run, low = [], float('inf')
-            for g in ground:
-                low = min(low, g - 24.0)
-                run.append(low)
-            for (x, y), lv in zip(samples, run):
-                c = (int(x // CELL), int(y // CELL))
-                levels[c] = min(levels.get(c, lv), lv)
-            order = []
-            for x, y in samples:
-                c = (int(x // CELL), int(y // CELL))
-                if c not in order:
-                    order.append(c)
-            for a, b in zip(order, order[1:]):     # (never uphill from one cell to the next)
-                levels[b] = min(levels[b], levels[a])
+            side = W + 128.0                        # (a square of water a little wider than the bed, every quarter
+            hop = side / 4                          # square: on a slope it comes down in steps a quarter the height)
+            at = [min(lens[-1], k * 256.0) for k in range(len(ground))]
+            low, k = float('inf'), 0
+            while True:
+                a = min(lens[-1], k * hop)
+                low = min([low] + [g - 24.0 for g, s_at in zip(ground, at) if abs(s_at - a) <= side / 2])   # (under the ground all along its square; never uphill)
+                reach_lv.append(low)
+                x, y, tx, ty = _point_on(pts, lens, a)
+                tiles.append({'base': RIVER_WATER, 'p': [round(x, 1), round(y, 1), round(low, 1), 0.0, 0.0, round(math.atan2(tx, ty), 4)],
+                              's': round(side / 1024.0, 3), 'x': int(x // CELL), 'y': int(y // CELL)})
+                if a >= lens[-1]:
+                    break
+                k += 1
 
         def level_at(px, py):
             if not highland:
                 return water
             if kind == 'lake':
                 return levels['lake']
-            c = (int(px // CELL), int(py // CELL))
-            if c in levels:
-                return levels[c]
+            # (the highest reach whose square lies over this point: its water is the one seen here)
             _d, along = _line_dist(px, py, pts, lens)
-            x, y = _point_on(pts, lens, along)[:2]
-            return levels.get((int(x // CELL), int(y // CELL)), min(levels.values()))
+            return reach_lv[max(0, min(len(reach_lv) - 1, int(math.floor((along - side / 2) / hop)) + 1))]
         reach = 3000.0 if not highland else min(3000.0, max(512.0, depth * 3))
         beds, wet_cells = [], set()
         for n in _near(G, min(xs) - reach - half, min(ys) - reach - half, max(xs) + reach + half, max(ys) + reach + half):
@@ -520,13 +528,16 @@ def apply_shape(G, s, keep, water, rng, road_mask, wet_mask, region, cell_water=
                 want = lv + 30 + d * bank
                 if G.h[n] > want:
                     G.h[n] -= (G.h[n] - want) * keep[n] * (1 - smooth((d - reach * 0.4) / (reach * 0.6)))
+                elif own and d < 220 and G.h[n] < lv + 24:
+                    G.h[n] += (lv + 24 - G.h[n]) * keep[n]      # (a low bank raised to hold the river's own water)
         made = max(beds) if beds else 0.0
-        if highland:
-            s['_cell_water'] = {c: round(level_at((c[0] + 0.5) * CELL, (c[1] + 0.5) * CELL) if kind == 'river' and c not in levels
-                                         else (levels['lake'] if kind == 'lake' else levels[c]), 1) for c in wet_cells}
-        shown = (levels['lake'] if kind == 'lake' else min(levels.values())) if highland else water
+        if own:
+            s['_water_tiles'] = tiles
+        elif highland:
+            s['_cell_water'] = {c: round(levels['lake'], 1) for c in wet_cells}
+        shown = (levels['lake'] if kind == 'lake' else min(reach_lv)) if highland else water
         return {'kind': kind, 'asked': depth, 'made': round(made, 1), 'water': round(shown, 1), 'carved': len(beds),
-                'own_water': highland}
+                'own_water': highland, 'water_squares': len(tiles)}
     if kind == 'road':
         lens = _lens(pts)
         W = max(128.0, float(s.get('width') or 320))
@@ -1020,7 +1031,23 @@ def make(req, area):
         report['floods'] = floods
     if water_at:                                # (the water each cell will have: a cell's own water is never lowered)
         report['cell_water'] = {'%d,%d' % c: round(lv, 1) for c, lv in water_at.items()}
-    return {'cells': out_cells, 'moves': moves, 'items': items, 'report': report, 'water': water_at}
+    # (a river's own water, only where its bed was dug: ground kept for what's built on it (a road, a ruin, a town) is
+    # put back after the shapes, and the squares there would lie under it; said, so the line can be moved)
+    tiles, dry = [], 0
+    for s in req.get('shapes') or []:
+        for t in s.get('_water_tiles') or []:
+            x, y, z = t['p'][:3]
+            ux, uy = math.sin(t['p'][5]), math.cos(t['p'][5])
+            q = t['s'] * 256.0
+            if not any(G.at(x + ux * k, y + uy * k) < z - 4 for k in (-q, 0.0, q)):
+                dry += 1
+            elif (t['x'], t['y']) in out_cells:
+                tiles.append(dict(t))
+    if dry:
+        report.setdefault('warnings', []).append(
+            'The river is dry for %d of its %d squares: the ground there is kept as it is for what is built on it (a road, '
+            'a ruin, a town). Draw the line round those.' % (dry, dry + len(tiles)))
+    return {'cells': out_cells, 'moves': moves, 'items': items, 'report': report, 'water': water_at, 'water_tiles': tiles}
 
 
 FOOT_NEAR = 300.0            # (a mesh covers the ground where it rises out of it and comes this near it)

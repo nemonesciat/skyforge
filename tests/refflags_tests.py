@@ -155,3 +155,48 @@ def test_move_to_another_cell():
     f = g2.from_key(game_ref)
     assert g2.forms[f][0] == g2.names.index('moved.esp')
     assert g2.key(g2.ref_cell[f]) == house, g2.key(g2.ref_cell[f])
+
+
+def test_moved_across_an_outdoor_border_is_filed_where_it_stands():
+    """A game placement outside moved 3,000 units east, over its grid cell's border, and one placed since Save, are
+    saved into the grid cell they now stand in, not the one they came from (Black Marsh, 12 Dec 2026: 417 things stood
+    more than 64 units outside their filed cell, so the game drew them with the old cell)."""
+    import edits
+    import espwrite
+    import gamedata
+    import home
+    import server
+    g = _game()
+    server.GD, server.ED, server.ACTIVE = g, edits.Edits(), None
+    out = tempfile.mkdtemp(prefix='skyforge-test-')
+    home.BACKUPS = os.path.join(out, 'backups')
+    tam = g.from_key('Skyrim.esm:00003C')
+    grid = g.grid(tam)
+    size = g.CELL_SIZE
+    ref = cell = None
+    for (x, y), c in sorted(grid.items()):
+        if (x + 1, y) not in grid:
+            continue
+        for t in g.refs(c):
+            if t['type'] == 'REFR' and not t['persistent'] and t['pos'] and int(t['pos'][0] // size) == x \
+                    and g.forms[t['base']][1].tag == 'STAT':
+                ref, cell = t, c
+                break
+        if ref:
+            break
+    assert ref
+    key = g.key(ref['ref'])
+    st = server._ref_state(key)
+    x, y = int(ref['pos'][0] // size), int(ref['pos'][1] // size)
+    to = [(x + 1) * size + 100.0, st['p'][1]] + list(st['p'][2:])
+    server.ED.apply('move', {key: dict(st, p=to)})
+    new = server.place({'cell': g.key(cell), 'items': [{'base': g.key(ref['base']), 'p': to}]})['keys'][0]
+    made = espwrite.Writer(g, server.ED, 'Border.esp', out).write()
+    g2 = gamedata.GameData(g.data_dir, [p.path for p in g.plugins] + [os.path.join(out, 'Border.esp')])
+    east = g.key(grid[(x + 1, y)])
+    assert g2.key(g2.ref_cell[g2.from_key(key)]) == east
+    del made, new
+    bi = g2.names.index('border.esp')
+    mine = [t for t in g2.refs(grid[(x + 1, y)]) if t['plugin'] == bi and t['pos']
+            and abs(t['pos'][0] - to[0]) < 0.5 and abs(t['pos'][1] - to[1]) < 0.5]
+    assert len(mine) == 2, mine         # (the moved one and the one placed since Save, both in the east cell)

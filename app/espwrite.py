@@ -592,6 +592,13 @@ class Writer:
             if world is not None:
                 p = entry.get('p') or [0, 0]
                 return gd.grid(world).get((int(p[0] // gd.CELL_SIZE), int(p[1] // gd.CELL_SIZE)), cell)
+            # (moved outside across a cell's border: filed in the grid cell it now stands in, or the game draws and
+            # loads it with its old cell; Black Marsh, 12 Dec 2026: 417 things stood more than 64 outside their cell)
+            if cell in gd.ext_cells and entry.get('p'):
+                p = entry['p']
+                at = gd.grid(gd.ext_cells[cell]).get((int(p[0] // gd.CELL_SIZE), int(p[1] // gd.CELL_SIZE)))
+                if at is not None:
+                    return at
         return cell
 
     def _persistent(self, flags, entry):
@@ -1235,6 +1242,9 @@ class Writer:
                 home = mc if isinstance(mc, str) else self._home_cell(mc, entry, rec.flags)
             else:
                 home = self._home_cell(gd.ref_cell[g], entry, rec.flags)
+                # (filed elsewhere than its record's cell: carried over a grid cell's border, or out of the world's
+                # always-loaded cell: its own record moves with it)
+                moved = home != gd.ref_cell[g]
             if self._ours(g):
                 r, holder = self.byform[self.local(g)]
                 own_new = (g >> 24) == self.ai

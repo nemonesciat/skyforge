@@ -225,6 +225,8 @@ import spotserve  # noqa: E402
 spotserve.bind(sys.modules[__name__])      # (spotserve.py: Find a spot near here)
 import roadease  # noqa: E402
 roadease.bind(sys.modules[__name__])       # (roadease.py: Ease steep roads)
+import arrivalserve  # noqa: E402
+arrivalserve.bind(sys.modules[__name__])   # (arrivalserve.py: door arrivals where a person fits)
 import buildremove  # noqa: E402
 buildremove.bind(sys.modules[__name__])    # (buildremove.py: Remove a building with what belongs to it)
 import waterflow  # noqa: E402
@@ -2942,6 +2944,7 @@ class Handler(BaseHTTPRequestHandler):
                 changing.update(largerefserve.POST)
                 changing.update(farserve.POST)
                 changing.update(roadease.POST)
+                changing.update(arrivalserve.POST)
                 changing.update(buildremove.POST)
                 changing.update(weatherserve.POST)
                 changing.update(blockserve.POST)

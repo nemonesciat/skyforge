@@ -633,7 +633,7 @@ def _prepare(w, jid, st, x, y, busy):
         tris, doors, water, area, ground = S._nav_input_out(w, x, y, ground=True)
         seams = S._nav_seams(key, set(busy))
     return {'x': x, 'y': y, 'sig': sig, 'doors': doors,
-            'req': {'tris': tris, 'doors': [(a, b, z, 0) for a, b, z, _k in doors], 'area': area, 'water': water,
+            'req': {'tris': tris, 'doors': S._nav_doors_out(doors), 'area': area, 'water': water,
                     'seams': seams, 'ground': ground}}
 
 
@@ -663,10 +663,7 @@ def _keep(st, x, y, nm, stats, item):
         st.index['cells'][name] = {'s': 'big', 'sig': item['sig'], 'tris': len(nm['tris'])}
         return
     doors = item['doors']
-    order = []
-    for tri, _crc, _ref in nm['doors']:
-        c = [sum(nm['verts'][v][k] for v in nm['tris'][tri][:3]) / 3 for k in range(2)]
-        order.append(min(doors, key=lambda d: math.hypot(d[0] - c[0], d[1] - c[1]))[3])
+    order = [doors[n][3] for n in stats.get('door_of', ())]        # (which door each door triangle is)
     nm['links'] = [[t, '' if o in ('', 0) else o, tri] for t, o, tri in nm.get('links', [])]
     navs = [(name, nm, (0, x, y), False)]
     near = {}

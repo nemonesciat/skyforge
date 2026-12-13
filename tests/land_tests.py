@@ -601,6 +601,55 @@ def test_highland_water_sits_where_drawn():
               % (lo, min(after.h), len(water)))
 
 
+def test_highland_river_carries_its_own_water():
+    """A tester, 13 Dec 2026: a river along a line by Whiterun, "the water spill over all of the place". A cell holds
+    one water height, and the river had given every cell it crossed its own: all lower ground in them went under. A
+    river above the sea now lays the game's placeable river water in squares along its course (never uphill, each
+    over the bed carved under it) and gives no cell a water height; one Undo takes ground and water back."""
+    import landgen
+    import landserve
+    with _Home() as H:
+        server = H.server
+        g = server.GD
+        tam = g.key(next(w for w in g.worlds() if g.edid(w) == 'Tamriel'))
+        rect = {'x0': 2, 'y0': -6, 'x1': 6, 'y1': -2}
+        river = {'kind': 'river', 'pts': [[2.6 * 4096, -2.6 * 4096], [4 * 4096, -4 * 4096], [5.5 * 4096, -5.5 * 4096]],
+                 'width': 512, 'depth': 100}
+        had = len(server.ED.undo)
+        before, _c = _grid_of(server, tam, 1, -7, 7, -1, saved=False)
+        got = landserve.make(dict(rect, world=tam, mode='shapes', shapes=[river]))
+        sh = got['report']['shapes'][0]
+        assert sh.get('own_water') and sh.get('water_squares', 0) >= 8, sh
+        assert not got['report'].get('water_cells') and not got['report'].get('floods'), got['report']
+        assert not any((v.get('props') or {}).get('water') is not None for v in server.ED.cellinfo.values()), 'no cell given a water height'
+        assert len(server.ED.undo) == had + 1, 'one Undo'
+        new = [k for k in server.ED.undo[-1][1] if k.startswith('+') and not k.startswith('+C')]
+        st = [server._ref_state(k) for k in new]
+        st = [t for t in st if t and str(t.get('base')) == landgen.RIVER_WATER]
+        # (ground with buildings and walls on it is kept as it is, by Whiterun's farms here: no squares laid under it,
+        # and the report says how many)
+        warn = ' '.join(got['report'].get('warnings') or [])
+        assert 8 <= len(st) < sh['water_squares'] and 'dry for %d of its %d' % (sh['water_squares'] - len(st), sh['water_squares']) in warn, (len(st), sh, warn)
+        zs = [t['p'][2] for t in st]
+        assert all(b <= a + 0.01 for a, b in zip(zs, zs[1:])), ('never uphill', zs)
+        after, _c = _grid_of(server, tam, 1, -7, 7, -1, saved=False)
+        # (at each square's middle the water seen is the higher of its own and the square before's, which reaches to
+        # there: on a steep stretch a square may lie under the bed the one before it fills)
+        # (each square shows over the bed: at its middle or a quarter of its side up or down the course)
+        import math
+        def shows(t):
+            x, y, z = t['p'][:3]
+            q = t['s'] * 256
+            return any(after.at(x + math.sin(t['p'][5]) * k, y + math.cos(t['p'][5]) * k) < z - 4 for k in (-q, 0, q))
+        assert all(shows(t) for t in st), 'every square laid is over the bed somewhere'
+        dug = [t for t in st if after.at(t['p'][0], t['p'][1]) < before.at(t['p'][0], t['p'][1]) - 30]
+        assert len(dug) > len(st) * 0.8, (len(dug), len(st))
+        assert all(abs(t['s'] - (512 + 128) / 1024) < 0.01 for t in st), st[0]
+        server.undo_redo('undo')
+        assert not any(server._ref_state(k) for k in new if k in getattr(server.ED, 'refs', {})), 'water taken back'
+        print('    river by Whiterun: %d squares of its own water, %.0f down to %.0f, no cell flooded' % (len(st), zs[0], zs[-1]))
+
+
 def test_city_world_water_goes_to_its_parent_too():
     """A tester shaped a lake and river from Whiterun's own worldspace (outside its walls it borrows Tamriel's ground)
     and saw nothing in the game. Save already copies such ground to Tamriel's cell; the water now goes to Tamriel's

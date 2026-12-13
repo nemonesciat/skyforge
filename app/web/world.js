@@ -1102,15 +1102,52 @@ function meshBox(g){
   });
   return box.isEmpty() ? new T.Box3().setFromObject(g) : box;
 }
+// Where a thing meets what it stands on: its lowest points, one for each part of its footprint (a table's four feet,
+// a log's whole underside, a leaned thing's downhill edge). A plant stands on its own origin, the foot of its stem,
+// whatever its leaves and roots reach. (A tester, 13 Dec 2026: "the more bound box is bigger the more not accurate
+// the snap to the ground is": the box's lowest corner had been set on the ground under the box's MIDDLE, so a wide
+// thing on a slope, leaned or not, hung in the air by the slope times half its width.)
+function footPoints(g, box){
+  const b = box || meshBox(g), t = g.userData.thing;
+  if (t && (t.type === 'TREE' || t.type === 'FLOR' || /[\\/](plants|trees)[\\/]/i.test(t.model || ''))){
+    const o = g.getWorldPosition(new T.Vector3());
+    if (o.z >= b.min.z - 1 && o.z <= b.max.z) return [o];
+  }
+  const lim = b.min.z + Math.max(2, (b.max.z - b.min.z) * 0.03), v = new T.Vector3(), low = new Map();
+  const sx = Math.max(1, (b.max.x - b.min.x) / 4), sy = Math.max(1, (b.max.y - b.min.y) / 4);
+  g.traverse(o => {
+    if (!o.isMesh || !o.visible || !o.geometry) return;
+    const p = o.geometry.getAttribute('position'); if (!p) return;
+    const step = p.count > 60000 ? Math.ceil(p.count / 60000) : 1;
+    for (let i = 0; i < p.count; i += step){
+      v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+      if (v.z > lim) continue;
+      const k = Math.min(3, Math.floor((v.x - b.min.x) / sx)) + ',' + Math.min(3, Math.floor((v.y - b.min.y) / sy));
+      const had = low.get(k);
+      if (!had || v.z < had.z) low.set(k, v.clone());
+    }
+  });
+  return low.size ? [...low.values()] : [new T.Vector3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, b.min.z)];
+}
+// How far up (or down) g has to go to rest on targets: each foot point onto the surface under it, and of those the
+// low quarter taken, so most of its foot is on or a little in the ground and none of it hangs well clear (level
+// ground: all the same). null: nothing below.
+function restRise(g, targets, box, fromTop){
+  const b = box || meshBox(g), ds = [];
+  for (const p of footPoints(g, b)){
+    const hit = new T.Raycaster(new T.Vector3(p.x, p.y, (fromTop ? b.max.z : p.z) + 2), new T.Vector3(0, 0, -1), 0, 20000).intersectObjects(targets, true)[0];
+    if (hit) ds.push(hit.point.z - p.z);
+  }
+  if (!ds.length) return null;
+  ds.sort((x, y) => x - y);
+  return ds[Math.floor((ds.length - 1) * 0.25)];
+}
 function dropDown(g, fromTop){
   g.updateMatrixWorld(true);
   const b = meshBox(g);
   if (b.isEmpty()) return null;
-  const c = b.getCenter(new T.Vector3());
-  const r = new T.Raycaster(new T.Vector3(c.x, c.y, (fromTop ? b.max.z : b.min.z) + 2), new T.Vector3(0, 0, -1), 0, 20000);
-  const hit = r.intersectObjects(visibleGroups(W.sel).concat(W.lands ? [...W.lands] : []), true)[0];
-  if (!hit) return null;
-  return g.position.z - (b.min.z - hit.point.z);
+  const rise = restRise(g, visibleGroups(W.sel).concat(W.lands ? [...W.lands] : []), b, fromTop);
+  return rise === null ? null : g.position.z + rise;
 }
 
 // "Land on what's below": after a move, what was moved comes to rest. Several keep their places to each other: they

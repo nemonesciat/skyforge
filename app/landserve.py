@@ -443,7 +443,7 @@ def make(body):
                 changes['@' + k] = ci
         if got.get('water'):
             got['report']['water_cells'] = len(got['water'])
-        made = _new_things(world, got['items'])
+        made = _new_things(world, got['items'] + (got.get('water_tiles') or []))
         changes.update(made)
         added = len(made)
         mode = body.get('mode', 'new')

@@ -64,7 +64,8 @@ def test_lines_relay_and_take_back():
 
 def test_river_line_on_tamriel():
     """A river drawn as a line on Tamriel (the Land card's river shape): its bed is carved below where the ground was,
-    the cells it crosses get water, it's kept as a river line, and Take back puts the ground and water back."""
+    it carries its own water in squares along its course (13 Dec 2026: no cell given a water height, which flooded
+    all its lower ground), it's kept as a river line, and Take back puts the ground back and takes the water away."""
     import home
     import lineserve
     server, g = _server()
@@ -84,7 +85,11 @@ def test_river_line_on_tamriel():
         assert got.get('line') and len(server.ED.undo) == 1, got.keys()
         after = [roadserve.Ground(tam).at(x, y) for x, y in along]
         assert max(b - a for b, a in zip(before, after)) > 150, 'its bed carved along the line'
-        assert any(k.startswith('@') for k in server.ED.undo[-1][1]), 'the cells it crosses get water'
+        import landgen
+        step = server.ED.undo[-1][1]
+        assert not any(k.startswith('@') for k in step), 'no cell given a water height'
+        wet = [k for k in step if k.startswith('+') and str((server._ref_state(k) or {}).get('base')) == landgen.RIVER_WATER]
+        assert len(wet) >= 8, ('its own water along it', len(wet))
         ln = lineserve.lines_list({'world': tam})['lines'][0]
         assert ln['kind'] == 'river' and ln['state'] == 'kept', ln
         lineserve.take_back({'id': ln['id']})

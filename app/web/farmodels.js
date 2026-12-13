@@ -7,6 +7,7 @@ const FAR_DETAIL = [['light', 'Light'], ['normal', 'Normal'], ['high', 'High']];
 
 async function farMake(keys, detail){
   keys = [].concat(keys);
+  if (!(await numpyAsk('Far versions are worked out with numpy, a free maths library'))) return;
   let done = 0, last = null;
   for (const k of keys){
     const d = await busy('Making far versions (' + (done + 1) + ' of ' + keys.length + ')', () => post('/api/model/far', {key: k, detail}));

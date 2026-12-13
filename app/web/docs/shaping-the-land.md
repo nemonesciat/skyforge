@@ -23,7 +23,8 @@ spot at an angle side by side. See *The view and its panels › Terrain view*.
   a ledge, a table or a stone ring and its whole top gets what's in the list, laid as the brush lays it (Pattern, How
   thick, Not on each other), only on its own faces. One Undo. **Fill: keep off edges** leaves out anything whose base
   would hang over an edge or a step; **Fill: not under the ground** leaves out the parts of the thing that are buried
-  (both on; the toast says how many were left out).
+  (both on; the toast says how many were left out). **Fill: not on** takes words from texture names: type `slab` and
+  a road piece's paving stays clear while the dirt beside it is filled (several words with spaces between).
 - **Grass records** (GRAS, such as FieldGrass02) aren't placed things in Skyrim: the game grows grass from the
   ground's texture. Skyforge scatters them if you ask, but they may not show in the game: **Paint** a grassy texture,
   or scatter plants (trees, flora, statics) instead.
@@ -120,8 +121,10 @@ the ground, so nothing floats or is buried; bigger areas take longer (the card s
 - Draw on the card's map: **Hill**, **Mountain**, **Plateau**, **Lake** (click, or drag out the size), **Valley**,
   **River**, **Road** (click along it, double-click to end). Heights come out as you ask: a 1,000 hill stands
   1,000 over the ground round its foot. Low down, rivers and lakes lie under the world's water; up in the hills (well
-  above the sea) a lake sits at its shore's lowest point and a river steps down cell by cell, each cell given its own
-  water, which shows as soon as you press **Make**.
+  above the sea) a lake sits at its shore's lowest point and gives its cell that water, and a river carries water of
+  its own: the game's river water laid in squares along its course, stepping down with the ground, so nothing beside
+  it floods. Where the ground is kept for what's built on it (a road, a ruin) the river stays dry, and the card says
+  for how much of it. Both show as soon as you press **Make**.
 - **Erode** (click, or drag out the size): rain over a circle. Drops run downhill, wear gullies where they speed up
   and lay sediment where they slow; ground steeper than scree lies (35°) slumps. **Strength** 1 is a heavy storm
   (the worst gully about 800 deep on a mountainside, most ground well under 150); 0.3 a light one. The gullies are

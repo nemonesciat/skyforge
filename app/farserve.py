@@ -47,7 +47,7 @@ def make_far(body):
     try:
         fars = farmodel.make(data, budgets=budgets, moss=_moss(plain), name=stem)
     except ImportError:
-        raise ValueError('Far versions need numpy: Skyforge fetches it once (Tools › Packages).')
+        raise ValueError('Far versions need numpy: Skyforge asks to fetch it when you make them.')
     folder = assets.safe_stem(os.path.splitext(plugin)[0])
     have = dict(S.ED.meta.get('$assets') or {})
     sets, made = {}, []

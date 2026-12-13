@@ -371,6 +371,7 @@ html.light .dlg-back,html.light .modal{background:#3a302044}
 #gb .gb-row>span{width:64px;flex:none}
 #gb .gb-row input[type=range]{flex:1;min-width:0}
 #gb .gb-row input[type=number]{width:58px;flex:none}
+#gb .gb-row input[type=text]{flex:1;min-width:0}
 #gb .gb-row b.gb-v{width:58px;flex:none;padding-left:9px;font-weight:500;font-variant-numeric:tabular-nums}
 #gb .gb-row b{color:var(--text);min-width:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #gb .gb-row b.gb-to{color:var(--muted);font-weight:400;flex:none}

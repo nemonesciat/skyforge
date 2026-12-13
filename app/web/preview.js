@@ -165,13 +165,22 @@ function pvBigOpen(){
   let box = $('pvbig');
   if (!box){
     box = document.createElement('div'); box.id = 'pvbig';
-    box.innerHTML = `<div class="gb-h">${icon('cube')}<b>Preview</b><span class="pvb-n"></span><span class="sp"></span>${cardDockBtn('pvbig')}` +
+    box.innerHTML = `<div class="gb-h">${icon('cube')}<b>Preview</b><span class="pvb-n"></span><span class="sp"></span>` +
+      `<button class="ib" data-v="pop" title="Into a window of its own: for another screen">${icon('full')}</button>${cardDockBtn('pvbig')}` +
       `<button class="ib" data-v="close" title="Close">${icon('x')}</button></div>` +
       `<div class="pvb-view"><span class="pv-note"></span></div><div class="note">Drag to turn it · wheel to come closer · double-click: back to the start</div>`;
     $('gb').parentNode.appendChild(box);                    // (beside the Ground card: over the Render Window)
     box.querySelector('[data-v=close]').onclick = pvBigClose;
+    // (a tester, 13 Dec 2026: "Preview window can be pop out into a window of its own": docked, then popped out as
+    // any panel is. Its picture is drawn by a renderer kept off the page and copied into the view each frame, because
+    // a 3D drawing can't move between windows and a plain canvas can be made anew in whichever window the view is in)
+    box.querySelector('[data-v=pop]').onclick = () => {
+      if (!CARDWIN.pvbig.docked) cardDock('pvbig', true);
+      if (!popOut('pvbig')) toast('The window didn\'t open: the browser stopped it. Allow pop-ups for Skyforge', 'warn', 8000);
+      pvBigRun();
+    };
     const view = box.querySelector('.pvb-view');
-    if (pvBigInit()) view.insertBefore(PVB.ren.domElement, view.firstChild);
+    pvBigInit();
     let d = null;
     view.addEventListener('pointerdown', e => { d = {x: e.clientX, y: e.clientY}; PVB.auto = false; view.setPointerCapture(e.pointerId); });
     view.addEventListener('pointermove', e => {
@@ -182,7 +191,6 @@ function pvBigOpen(){
     view.addEventListener('pointerup', () => { d = null; });
     view.addEventListener('wheel', e => { e.preventDefault(); PVB.dist = Math.max(PVB.base * 0.08, Math.min(PVB.base * 4, PVB.dist * (e.deltaY > 0 ? 1.15 : 1 / 1.15))); pvBigCam(); }, {passive: false});
     view.addEventListener('dblclick', () => { PVB.yaw = -0.6; PVB.pitch = 0.38; PVB.dist = PVB.base; PVB.auto = true; pvBigCam(); });
-    new ResizeObserver(() => pvBigSize()).observe(view);
   }
   box.classList.add('on'); box.style.display = '';
   if (!CARDWIN.pvbig) cardWindow(box, 'pvbig', 'Preview', 'cube', pvBigClose);
@@ -192,11 +200,23 @@ function pvBigOpen(){
 }
 function pvBigClose(){ PVB.open = false; const b = $('pvbig'); if (b){ b.classList.remove('on'); b.style.display = 'none'; } }
 function pvBigNote(t){ const n = $('pvbig') && $('pvbig').querySelector('.pv-note'); if (n) n.textContent = t; }
+// (the view's own canvas, in the window the view is in now, the size of the view; null while it has no size)
 function pvBigSize(){
   const v = $('pvbig') && $('pvbig').querySelector('.pvb-view');
-  if (!v || !PVB.ren || !v.clientWidth || !v.clientHeight) return;
-  PVB.ren.setSize(v.clientWidth, v.clientHeight);
-  PVB.cam.aspect = v.clientWidth / v.clientHeight; PVB.cam.updateProjectionMatrix();
+  if (!v || !PVB.ren || !v.clientWidth || !v.clientHeight) return null;
+  let cv = v.querySelector('canvas');
+  if (!cv || cv.ownerDocument !== v.ownerDocument || cv.madeIn !== v.ownerDocument){
+    if (cv) cv.remove();
+    cv = v.ownerDocument.createElement('canvas'); cv.madeIn = v.ownerDocument;
+    v.insertBefore(cv, v.firstChild); PVB.w = 0;
+  }
+  if (PVB.w !== v.clientWidth || PVB.h !== v.clientHeight){
+    PVB.w = v.clientWidth; PVB.h = v.clientHeight;
+    PVB.ren.setSize(PVB.w, PVB.h, false);
+    cv.width = PVB.ren.domElement.width; cv.height = PVB.ren.domElement.height;
+    PVB.cam.aspect = PVB.w / PVB.h; PVB.cam.updateProjectionMatrix();
+  }
+  return cv;
 }
 function pvBigCam(){
   if (!PVB.cam) return;
@@ -233,10 +253,16 @@ function pvBigRun(){
   let last = performance.now();
   const frame = now => {
     const b = $('pvbig');
-    if (!PVB.open || !b || !b.offsetParent){ PVB.raf = null; return; }
+    if (!PVB.open || !b){ PVB.raf = null; return; }
+    if (!b.offsetParent){ last = now; PVB.raf = requestAnimationFrame(frame); return; }     // (hidden, or on its way to a window: wait)
     if (PVB.auto && PVB.pivot){ PVB.yaw += (now - last) / 1000 * 0.45; pvBigCam(); }
     last = now;
-    if (PVB.ren) PVB.ren.render(PVB.scene, PVB.cam);
+    const cv = pvBigSize();
+    if (cv){
+      PVB.ren.render(PVB.scene, PVB.cam);
+      const g = cv.getContext('2d');
+      g.clearRect(0, 0, cv.width, cv.height); g.drawImage(PVB.ren.domElement, 0, 0);
+    }
     PVB.raf = requestAnimationFrame(frame);
   };
   PVB.raf = requestAnimationFrame(frame);

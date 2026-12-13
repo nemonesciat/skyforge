@@ -564,16 +564,18 @@ def _uv_scroll(nif, sh):
     return [round(out[0], 4), round(out[1], 4)] if any(abs(x) > 1e-4 for x in out) else None
 
 
-def mesh_from_nif(data, max_verts=200000, placed=True, pose=None, _helpers=False):
+def mesh_from_nif(data, max_verts=200000, placed=True, pose=None, _helpers=False, markers=False):
     """Triangles of a model in its own coordinates, with texture names, for the 3D view. The same shape as
     Morrowind Workshop's and FOLab's: [{'p', 'uv', 'i', 'tex', 'alpha', 'double'}] with positions in game units, and
     'c' (red, green, blue a corner, 0-1) where the shape has colours at its corners that aren't all white.
     pose: {bone name: (R, t, s)} where each of a skeleton's bones stands (actor space, its root at the origin): skinned
     shapes are then bent to it, each vertex by its bone weights (a saved ragdoll pose: ragdoll.py); bones it doesn't
-    name stay where the mesh's own nodes put them."""
+    name stay where the mesh's own nodes put them.
+    markers: True keeps the editor's marker box (EditorMarker) beside the model's own shapes, for a marker's mesh."""
     nif = Nif(data)
     shapes = []
     skipped = [False]
+    boxes = []                                  # (the shapes that are the editor's marker: see the end)
     total = [0]
     seen = set()
     world = {}
@@ -581,7 +583,7 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None, _helpers=False
     # (each shape's place among the model's shapes in block order: an alternate texture names a shape so)
     order = {k: n for n, k in enumerate(k for k, ty in enumerate(nif.types) if ty in SHAPE_TYPES)}
 
-    def visit(i, R, t, s):
+    def visit(i, R, t, s, box=False):
         if i in seen or total[0] > max_verts:
             return
         seen.add(i)
@@ -594,6 +596,7 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None, _helpers=False
         first_stage = nif.types[i] == 'BSDamageStage' and b.get('name', '').endswith('0')
         if b['flags'] & APP_CULLED and not first_stage:
             return
+        box = box or (i != 0 and b.get('name', '').startswith('EditorMarker'))
         lR, lt, ls = b['R'], b['t'], b['s']
         if i == 0 and placed:
             # (a placed thing's own position takes the root's place: the game draws a model without its root's
@@ -604,7 +607,7 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None, _helpers=False
         ns = s * ls
         if 'children' in b:
             for c in b['children']:
-                visit(c, nR, nt, ns)
+                visit(c, nR, nt, ns, box)
             return
         if b.get('type') in ('BSTriShape', 'BSDynamicTriShape') and b.get('shader', -1) < 0 and not b.get('props') \
                 and not _helpers:
@@ -723,7 +726,7 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None, _helpers=False
             al = nif.block(b.get('alpha_prop', -1))
             if test and al and al.get('threshold'):
                 got['at'] = round(al['threshold'] / 255.0, 3)
-        shapes.append(got)
+        (boxes if box else shapes).append(got)
         total[0] += len(v) // 3
 
     if nif.blocks:
@@ -740,6 +743,12 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None, _helpers=False
         place(0, I3, [0.0, 0.0, 0.0], 1.0)
         _facegen_bones(nif, world)
         visit(0, I3, [0.0, 0.0, 0.0], 1.0)
+    # (the editor's marker: a box named EditorMarker in 650 of the game's models with shapes of their own: mist, clouds,
+    # waterfalls, doors. The game hides it; drawn, it stood round each cloud bank as thick white lines (Black Marsh,
+    # 12 Dec 2026). Measured over the game's 22,205 models: 330 more are nothing but that box (markers, emitters of
+    # smoke): those keep it, or there'd be nothing to see and pick)
+    if boxes and (markers or not shapes):
+        shapes = sorted(shapes + boxes, key=lambda s: s['k'])
     # (numbers that aren't numbers: some of the game's meshes hold half-float texture coordinates that read as NaN or
     # -Infinity (Whiterun's guard house WRGuardHouse01, WRScafGuardTowerLarge01). The game shrugs them off; JSON can't
     # carry them, the page refused the whole mesh and the building was left out of the view (a tester, 1 Dec 2026))
@@ -751,7 +760,7 @@ def mesh_from_nif(data, max_verts=200000, placed=True, pose=None, _helpers=False
     if not shapes and skipped[0]:
         # (nothing but helper shapes: an editor marker such as InvisibleChairMarker, drawn so it can be seen and picked
         # with View › Markers on, as the Creation Kit shows it)
-        return mesh_from_nif(data, max_verts, placed, pose, _helpers=True)
+        return mesh_from_nif(data, max_verts, placed, pose, _helpers=True, markers=markers)
     return shapes
 
 

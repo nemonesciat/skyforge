@@ -1,0 +1,8 @@
+[b]Skyforge 1.1.4[/b]
+[list]
+[*]Choose conditional quest variables by name and gate dialogue choices on carried items and Boolean flags.
+[*]Detach the large preview, vary sizes in Scatter and exclude selected textures from Fill.
+[*]Fixes for ground contact, river water, outdoor cell moves, door arrivals, walkable decks and large navmeshes.
+[*]Generated mesh transparency and improved prompts for installing NumPy.
+[/list]
+Back up your active projects before updating. In-game validation of the new workflows is pending.

@@ -61,6 +61,7 @@ SLSF1, SLSF1_CUT = 0x82400301, 0x82400300
 SLSF2 = 0x8001
 SLSF2_DOUBLE, SLSF2_COLOURS, SLSF2_GLOW = 0x10, 0x20, 0x40
 ALPHA_TEST, ALPHA_CUT = 0x12EC, 128
+ALPHA_BLEND = 0x12ED                            # (the same with blending on: glass, crystal)
 DEFAULT_NORMAL = 'textures\\default_n.dds'      # (the game's flat normal map)
 _PROPERTY = struct.pack('<3I', 0, 0, 0x80000000)    # an empty Havok property, as the game's are
 _HEADER = b'Gamebryo File Format, Version 20.2.0.7\n'
@@ -220,7 +221,7 @@ def _shader(name_ix, s, texset):
     return (struct.pack('<I', 2 if glow else 0) + struct.pack('<iIi', name_ix, 0, -1) + struct.pack('<II', f1, f2)
             + struct.pack('<4f', 0.0, 0.0, 1.0, 1.0) + struct.pack('<i', texset)
             + struct.pack('<3ff', e, e, e, float(s.get('glow_mult', 1.0)) if glow else 1.0) + struct.pack('<I', 3)
-            + struct.pack('<9f', 1.0, 0.0, float(s.get('gloss', 80.0)), 1.0, 1.0, 1.0, float(s.get('spec', 1.0)), 0.3, 2.0))
+            + struct.pack('<9f', float(s.get('see', 1.0)), 0.0, float(s.get('gloss', 80.0)), 1.0, 1.0, 1.0, float(s.get('spec', 1.0)), 0.3, 2.0))
 
 
 # ---------- collision ----------
@@ -416,6 +417,7 @@ def build(name, shapes, solids=(), root='BSFadeNode', markers=(), nodes=(), stai
               'tex': colour texture ('textures\\...dds'), 'normal': normal map (default the game's flat one),
               'alpha': True (cut out where the picture's alpha is under 128: leaves; or a threshold 0-255),
               'double': True (drawn from both sides), 'gloss': 80, 'spec': 1.0, 'specular': False (no shine),
+              'see': 0-1 under 1 (seen through: glass, crystal; blended by the picture's alpha times this),
               'glow': glow map path (it glows), 'glow_mult': how bright}]
     solids: [{'box': (x0, y0, z0, x1, y1, z1)} or {'points': [(x, y, z)...]} (the convex hull round them),
              'material': one of MATERIALS (default 'wood')]; box_solid, prism_solid, ring_solids, cone_solid make them.
@@ -479,6 +481,8 @@ def build(name, shapes, solids=(), root='BSFadeNode', markers=(), nodes=(), stai
         if cut:
             thr = ALPHA_CUT if cut is True else max(0, min(255, int(cut)))
             alpha = add('NiAlphaProperty', struct.pack('<iIi', -1, 0, -1) + struct.pack('<HB', ALPHA_TEST, thr))
+        elif float(s.get('see', 1.0)) < 1.0:                  # seen through: blended by the picture's alpha times 'see'
+            alpha = add('NiAlphaProperty', struct.pack('<iIi', -1, 0, -1) + struct.pack('<HB', ALPHA_BLEND, 4))
         blocks[me][1] = _tri_shape(text(s.get('name') or '%s:%d' % (name, k)), s, shader, alpha)
     for nd in nodes:
         x, y, z = nd.get('p', (0.0, 0.0, 0.0))
@@ -571,7 +575,7 @@ def check(data, shapes, solids=(), stairs=True):
             wrong.append('shape %d: %d triangles read back of %d' % (k, len(b['i']) // 3, len(s['i']) // 3))
         if b['tex'].lower() != nif.tex_path(tex_path(s['tex'])).lower():
             wrong.append('shape %d: texture %s read back as %s' % (k, s['tex'], b['tex']))
-        if b['alpha'] != ('test' if s.get('alpha') else ''):
+        if b['alpha'] != ('test' if s.get('alpha') else 'blend' if float(s.get('see', 1.0)) < 1.0 else ''):
             wrong.append('shape %d: cut-out read back as %r' % (k, b['alpha']))
         if bool(b['double']) != bool(s.get('double')):
             wrong.append('shape %d: both sides read back as %r' % (k, b['double']))

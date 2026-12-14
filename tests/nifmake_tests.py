@@ -175,3 +175,9 @@ def test_nifmake_like_the_games():
     # specular colour is its own))
     assert len(gs) == len(os_) == 100 and gs[:8] == os_[:8] and gs[44:76] == os_[44:76] and gs[88:] == os_[88:]
     assert gs[16:20] == os_[16:20]                                 # (shader flags 1: specular, shadows)
+
+
+def test_nifmake_translucent():
+    import nifmake
+    shape = dict(nifmake.box(0, 0, 0, 10, 10, 10, 'glass.dds'), see=0.4)
+    assert not nifmake.check(nifmake.build('Glass', [shape]), [shape])

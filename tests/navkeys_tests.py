@@ -322,3 +322,17 @@ def test_navmesh_too_big_is_cut():
     assert len(mine) == 3, sorted(navs)
     for f in mine:
         assert any(l[1] in mine and l[1] != f for l in navs[f]['links']), 'piece %08X not joined to the others' % f
+
+
+def test_save_vertex_limit():
+    """A collection of disconnected triangles may exceed the vertex limit first."""
+    import espwrite
+    count = 11000
+    nm = dict(verts=[[i+j%2, j//2, 0] for i in range(count) for j in range(3)],
+              tris=[[i*3, i*3+1, i*3+2, -1, -1, -1, 0, 0] for i in range(count)], links=[], doors=[], cover=[])
+    original = json.dumps(nm)
+    fixed = espwrite._fit_navmesh(dict(nvnm=nm, doors=[]))
+    assert original == json.dumps(nm)
+    parts = [fixed['nvnm']] + [p['nvnm'] for p in fixed['extra']]
+    assert sum(len(p['tris']) for p in parts) == count
+    assert all(len(p['verts']) <= 32767 for p in parts)

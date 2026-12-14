@@ -85,6 +85,32 @@ NAVI_FORM = 0x00012FB4          # (Skyrim.esm's navmesh info map: every plugin w
 DOOR_CRC = 0xE48B73F3           # (the same in every door entry of the game's navmeshes and NAVI)
 
 
+
+def _fit_navmesh(v):
+    """A cell's navmesh entry with any navmesh past the game's 16-bit counts (navgame.PIECE_MOST triangles) cut into
+    separate ones (navgame.cut; Save joins them along the cuts). The edits keep theirs as they were. Black Marsh, 12 Dec
+    2026: a rebuilt xanmeer's navmesh had 108,936 triangles and Save failed packing them."""
+    if not isinstance(v, dict) or not v.get('nvnm'):
+        return v
+    pieces = [(v['nvnm'], v.get('doors') or [])] + [(x['nvnm'], x.get('doors') or []) for x in (v.get('extra') or [])]
+    if all(len(nm['tris']) <= navgame.PIECE_MOST and len(nm['verts']) <= 32767 for nm, _d in pieces):
+        return v
+    out = []
+    for nm, doors in pieces:
+        # Disconnected surfaces can exceed the vertex limit even below the triangle cap.
+        most = navgame.PIECE_MOST
+        if len(nm['verts']) > 32767:
+            most = min(most, 32767 // 3)
+        if len(nm['verts']) > 32767 and len(nm['tris']) <= most:
+            nm = json.loads(json.dumps(nm))
+            doors = navgame.delete(nm, list(doors), [])
+        first, fd, rest = navgame.cut(nm, doors, most)
+        out.append((first, fd))
+        out += rest
+    w = dict(v, nvnm=out[0][0], doors=out[0][1])
+    w['extra'] = [{'nvnm': nm, 'doors': d} for nm, d in out[1:]]
+    return w
+
 class CantSave(ValueError):
     pass
 
@@ -217,7 +243,7 @@ class Writer:
             edited.add(c)
         cells = set(c for c, _v in grounds)
         # generated navmeshes ('~' + cell key): a new NAVM in the cell, listed in an override of the game's NAVI
-        navs = sorted((k[1:], v) for k, v in getattr(ed, 'nav', {}).items())
+        navs = sorted((k[1:], _fit_navmesh(v)) for k, v in getattr(ed, 'nav', {}).items())
         for ck, _v in navs:
             if not ck.startswith('+C'):
                 cells.add(gd.from_key(ck))

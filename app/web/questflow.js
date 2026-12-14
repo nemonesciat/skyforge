@@ -124,13 +124,20 @@ function flowRender(){
   // (the conversation as a tree, drawn in place (a tester, 2 Dec 2026; the owner's yes, 3 Dec): under an answer, the
   // player's choices, each with its answer, which leads to choices of its own or ends one of three ways)
   const FL_END = {next: 'Moves the quest on', back: 'Back to the choices', stop: 'Ends the talk'};
+  const gates = (c, q) => {
+    const item = c.requiresItem, flag = c.requiresFlag;
+    const button = (a, text) => `<button class="sm" data-gate="${a}" data-path="${q}">${esc(text)}</button>`;
+    return `<details class="fl-gates" ${item || flag ? 'open' : ''}><summary>Show only if…</summary>
+      <div class="fl-line">${item ? 'Player has ' + pick(q + '.requiresItem', item, 'item') + button('clearItem','Remove') : button('item','+ Player has item')}</div>
+      <div class="fl-line">${flag ? esc(flowName(flag.quest) + ' · ' + flag.name) + button('toggle',flag.value ? 'True' : 'False') + button('clearFlag','Remove') : button('flag','+ Quest flag')}</div></details>`;
+  };
   const tree = (list, p) => `<div class="fl-tree">${(list || []).map((c, j) => {
       const q = `${p}.choices.${j}`, kids = (c.choices || []).length;
       const folded = kids && FL.folded && FL.folded.has(c.id);
       return `<div class="fl-ch"><div class="fl-line"><span class="fl-k">${kids ? `<button class="ib fl-fold" tabindex="-1" data-c="fold" data-id="${c.id}" title="${folded ? 'Show' : 'Fold away'} what follows">${folded ? '▸' : '▾'}</button>` : ''}Choice</span><input class="fl-t fl-pl" data-f="${q}.player" value="${esc(c.player || '')}" placeholder="The player says…" title="One of the player's choices">` +
         `<button class="ib fl-x" tabindex="-1" data-c="del" data-p="${q}" title="Take this choice away (and what follows it)">${icon('x')}</button></div>` +
         `<div class="fl-line"><span class="fl-k">Answer</span><input class="fl-t" data-f="${q}.says" value="${esc(c.says || '')}" placeholder="They answer…"></div>` +
-        (folded ? `<div class="fl-line"><span class="fl-k"></span><button class="sm" data-c="fold" data-id="${c.id}" title="Show what follows">▸ ${kids} choice${kids > 1 ? 's' : ''}, folded</button></div>`
+        gates(c, q) + (folded ? `<div class="fl-line"><span class="fl-k"></span><button class="sm" data-c="fold" data-id="${c.id}" title="Show what follows">▸ ${kids} choice${kids > 1 ? 's' : ''}, folded</button></div>`
           : kids ? tree(c.choices, q) : `<div class="fl-line"><span class="fl-k"></span><select data-f="${q}.end" title="What happens after this answer">${opt(FL_END, c.end || 'next')}</select>` +
           `<button class="sm" data-c="add" data-p="${q}" title="Choices for the player after this answer">+ Choice</button></div>`) + '</div>';
     }).join('')}${(list || []).length ? `<button class="sm" data-c="add" data-p="${p}" title="Another choice here">+ Choice</button>` : ''}</div>`;
@@ -241,6 +248,48 @@ function flowWire(box){
     }
     if (a === 'then'){ (steps[i].then = steps[i].then || []).push({kind: 'journal', text: ''}); return flowSend('Quest: something happens', true); }
     if (a === 'unthen'){ steps[i].then.splice(+el.dataset.j, 1); return flowSend('Quest: taken away', true); }
+  };
+  for (const el of box.querySelectorAll('[data-gate]')) el.onclick = async () => {
+    const action = el.dataset.gate;
+    // A text edit can finish saving while the picker is open. Resolve the current branch again.
+    const questKey = FL.key;
+    const current = () => {
+      if (!el.isConnected || FL.key !== questKey) return null;
+      const [parent, index] = flowAt(el.dataset.path);
+      return parent[index];
+    };
+    let choice = current();
+    if (!choice) return;
+    if (action === 'toggle') choice.requiresFlag.value = !choice.requiresFlag.value;
+    else if (action === 'clearFlag') delete choice.requiresFlag;
+    else if (action === 'clearItem') delete choice.requiresItem;
+    else {
+      const isFlag = action === 'flag';
+      const key = await pickRecord(el, isFlag ? ['QUST'] : FL_ITEMS, isFlag ? 'Which quest?' : 'Which item?');
+      if (!key || !current()) return;
+      const record = await get('/api/record?key=' + encodeURIComponent(key)).catch(() => null);
+      const target = [key, record?.edid || record?.name || key];
+      if (!(choice = current())) return;
+      if (isFlag) {
+        const result = await get('/api/quest/variables?key=' + encodeURIComponent(key)).catch(() => null);
+        if (!(choice = current())) return;
+        const vars = (result?.variables || []).filter(v => v.type === 'bool');
+        if (!vars.length) return toast(result?.error || 'No Boolean flags found. Check the attached script source and Conditional declarations.');
+        const list = document.createElement('select');
+        list.add(new Option('Choose a Boolean flag…',''));
+        vars.forEach((v,i) => list.add(new Option(v.name + ' · ' + v.script, String(i))));
+        list.onchange = () => {
+          if (!list.value || !(choice = current())) return;
+          const v = vars[Number(list.value)];
+          choice.requiresFlag = {quest:target, name:v.name, vm:v.vm, value:true};
+          flowSend('Quest: show choice by flag',true);
+        };
+        el.parentElement.querySelector('select')?.remove();
+        el.after(list);list.focus();return;
+      }
+      choice.requiresItem = target;
+    }
+    flowSend('Quest: change choice requirements',true);
   };
   for (const el of box.querySelectorAll('[data-c]')) el.onclick = () => {
     if (el.dataset.c === 'fold'){

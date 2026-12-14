@@ -1442,3 +1442,12 @@ table.ver td.win{font-weight:600}
 .gsw-list{margin-top:8px;max-height:180px;overflow:auto}
 .gsw-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 0}
 .gsw-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.rp-cl label:has(.rp-vm){flex-wrap:wrap;max-width:100%}
+.rp-vm{display:flex;flex-direction:column;gap:3px;max-width:100%}
+.rp-cond .rp-vm select,.rp-cond .rp-vm input{width:240px;max-width:100%}
+.rp-vm small{max-width:240px;color:var(--muted);overflow-wrap:anywhere}
+.fl-gates{margin:4px 0 6px 46px}
+.fl-gates summary{cursor:pointer;color:var(--muted);font-size:12px}
+.fl-gates .fl-line{flex-wrap:wrap;overflow-wrap:anywhere}
+.fl-gates select{max-width:100%}

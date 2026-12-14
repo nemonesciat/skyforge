@@ -256,3 +256,63 @@ def test_flow_dialogue_tree():
     assert len(bye) == 1
     scripted = [f for f in own if 'VMAD' in g2.fields(f)]
     assert len(scripted) == 2, len(scripted)
+
+
+def test_conditional_choices():
+    """Conditional variable names survive a dialogue export alongside an item condition."""
+    import scripts
+    import flowserve
+    import scriptserve
+    import espwrite
+    import gamedata
+    import struct
+    import tes4
+    from unittest.mock import patch
+    server, g, out = _server()
+    source = """Scriptname Sample extends Quest Conditional
+        Bool Property HasLetter = False Auto Conditional
+        Bool Property HiddenFlag Auto Hidden Conditional
+        Int Attempts Conditional
+        Float Fraction = 1.0 Conditional
+        Bool Property IgnoreMe Auto
+        ; Bool Comment Conditional
+        ;/ Bool Blocked Conditional /;
+    """
+    assert not scripts.condition_variables('Scriptname Other extends Quest\nBool HiddenFlag Conditional')
+    quest = g.key(_by_edid(g, 'TG01', 'QUST'))
+    with patch.object(scriptserve, 'vmad_get', return_value={'vmad': {'scripts': [{'name': 'Sample'}]}}), \
+            patch.object(scripts, 'read', return_value={'text': source}):
+        choices = scriptserve.quest_variables(quest)['variables']
+    assert [v['vm'] for v in choices] == ['::HasLetter_var', '::HiddenFlag_var', 'Attempts', 'Fraction'], choices
+    made = flowserve.flow_new({'title': 'Conditional dialogue test'})
+    made['flow']['steps'][0]['ends'] = 'done'
+    choice = dict(player='Done.', says='Thanks.', end='next', requiresItem=[flowserve.GOLD, 'Gold'],
+                  requiresFlag=dict(quest=[quest, 'TG01'], name='pTG01BersiPaid', vm='::pTG01BersiPaid_var', value=False))
+    who = g.key(_by_edid(g, 'Ysolda', 'NPC_'))
+    made['flow']['steps'][0]['when'] = dict(kind='talk', who=who, player='News?', says='Well?', choices=[
+        choice, dict(player='Later.', says='Goodbye.', end='stop')])
+    got = flowserve.flow_set({'key': made['key'], 'flow': made['flow']})
+    assert not got['problems'], got['problems']
+    writer = espwrite.Writer(g, server.ED, 'ConditionalTest.esp', out)
+    writer.build()
+    writer.finish()
+    loaded = gamedata.GameData(g.data_dir, [x.path for x in g.plugins] + [os.path.join(out, 'ConditionalTest.esp')])
+    try:
+        found = 0
+        for fid, (i, rec) in loaded.forms.items():
+            if i != len(loaded.plugins)-1 or rec.tag != 'INFO':
+                continue
+            fields = list(tes4.iter_subrecords(loaded.plugins[i].data(rec)))
+            conditions = [b for t,b in fields if t == 'CTDA']
+            if not any(t == 'CIS2' for t,b in fields):
+                continue
+            found += 1
+            assert [struct.unpack_from('<H', b, 8)[0] for b in conditions] == [72, 47, 629]
+            assert struct.unpack_from('<I', conditions[1], 20)[0] == 1
+            assert struct.unpack_from('<f', conditions[2], 4)[0] == 0
+            assert loaded.key(loaded.to_global(i, struct.unpack_from('<I', conditions[2], 12)[0])) == quest
+            assert dict(fields)['CIS2'] == b'::pTG01BersiPaid_var\0'
+        assert found == 1
+    finally:
+        for plugin in loaded.plugins:
+            plugin.close()

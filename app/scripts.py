@@ -319,6 +319,25 @@ EXTENDS = re.compile(r'^\s*scriptname\s+\w+\s+extends\s+(\w+)', re.I | re.M)
 SCALAR = {'int': 3, 'float': 4, 'bool': 5, 'string': 2}
 
 
+def condition_variables(text):
+    """Scalar conditional declarations in a Papyrus source, including hidden properties."""
+    text = re.sub(r';/.*?/;|\{.*?\}', '', text, flags=re.S)
+    text = re.sub(r';[^\n]*', '', text).replace('\\\n', ' ')
+    if not re.search(r'^\s*scriptname\b[^\n]*\bconditional\b', text, re.I | re.M):
+        return []
+    rows = []
+    for line in text.splitlines():
+        match = re.fullmatch(r'\s*(bool|int|float)\s+(?:(property)\s+)?([a-z_]\w*)'
+                             r'(?:\s*=\s*[^\s]+)?\s+((?:(?:auto|hidden|conditional)\s*)+)', line, re.I)
+        if not match:
+            continue
+        kind, prop, name, flags = match.groups()
+        flags = flags.lower().split()
+        if 'conditional' in flags and (not prop or 'auto' in flags):
+            rows.append(dict(name=name, type=kind.lower(), vm='::%s_var' % name if prop else name))
+    return rows
+
+
 def properties(name, data_dir=None, depth=6, place=None):
     """The properties a script declares that can be filled in (Auto, not Hidden), its own and those of the scripts it
     extends as far as their sources go: [{name, type (VMAD's: 1 object … 15 bool[]), of (the declared type),

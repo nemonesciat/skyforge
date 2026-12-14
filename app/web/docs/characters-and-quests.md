@@ -52,3 +52,9 @@ Face, Dialogue, Companion, Merchant).
 - **Magic…** (spells, effects and enchantments side by side) and **Arms and armour…** (weapons and armour as tables, to
   compare and change many at once).
 - **Validate forms**: the Health check over everything loaded.
+
+### Showing a dialogue choice only when a condition is met
+
+In a Talk or Give step, add a choice and expand **Show only if…** under the answer. Use **Player has item** to check possession without removing anything. Use **Quest flag** to choose an attached script's conditional Boolean, then click True or False to switch the required state. When both are present, both tests must pass. Keep an unconditional fallback answer so the player can leave the conversation.
+
+For example, show “Here is the letter” when the player has the letter and the existing Delivered flag is false. Checking a flag does not set it. Use a Give step for handing over an item and advancing the quest. The flag picker needs readable Papyrus source. The regular condition editor also allows an exact VM name for GetVMQuestVariable when the source is missing.

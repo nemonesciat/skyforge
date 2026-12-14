@@ -101,6 +101,27 @@ def vmad_get(key):
     return out
 
 
+def quest_variables(key):
+    """Source-backed suggestions only. Missing sources must not erase existing CIS2 names."""
+    tag = S._new_rec(key)['_type'] if key.startswith('+R') else S.GD.forms[S.GD.from_key(key)][1].tag
+    if tag != 'QUST':
+        return {'error': 'Choose a quest record first.'}
+    rows, missing, seen = [], [], set()
+    for attached in vmad_get(key)['vmad']['scripts']:
+        name = attached['name']
+        while name and name.lower() not in seen and name.lower() != 'quest':
+            seen.add(name.lower())
+            try:
+                text = scripts.read(name)['text']
+            except (scripts.ScriptError, OSError):
+                missing.append(name)
+                break
+            rows.extend(dict(row, script=name) for row in scripts.condition_variables(text))
+            parent = scripts.EXTENDS.search(text)
+            name = parent.group(1) if parent else None
+    return dict(variables=rows, missing=missing)
+
+
 def vmad_set(body):
     """The scripts on a record or a reference ({key, vmad: vmad.py's shape}): one Undo."""
     key, v = body['key'], body['vmad']

@@ -283,6 +283,19 @@ def _cond(fn, op, value, p1=None, p2=0, run=0):
             'p3': -1, 'or': False, 'flags': 0}
 
 
+def choice_conditions(choice):
+    """Optional dialogue gates. Existing quests without a gate generate the same records."""
+    result = []
+    if choice.get('requiresItem'):
+        result.append(_cond(GET_ITEM_COUNT, 3, 1, _key(choice['requiresItem']), run=1))
+    flag = choice.get('requiresFlag')
+    if flag:
+        if not _key(flag.get('quest')) or not re.fullmatch(r'(?:::)?[A-Za-z_]\w*', flag.get('vm') or ''):
+            raise ValueError('Choose a quest and a conditional Boolean variable.')
+        result.append(dict(_cond(629, 0, int(bool(flag['value'])), _key(flag['quest'])), cis2=flag['vm']))
+    return result
+
+
 def build(qkey, flow):
     """{record key: entry or None}: everything the flow is, laid over what the edits hold now (one ED.apply)."""
     steps = _steps(flow)
@@ -442,7 +455,7 @@ def build(qkey, flow):
                                               'QNAM': qkey, 'BNAM': branch, 'PNAM.priority': 50.0})
                 kids = [x for x in c.get('choices') or [] if (x.get('player') or '').strip()]
                 end = c.get('end') or 'next'
-                cnds = [_cond(GET_IS_ID, 0, 1, who)]
+                cnds = [_cond(GET_IS_ID, 0, 1, who)] + choice_conditions(c)
                 if kids:
                     response(ikey, tkey, c.get('says') or '', cnds, None, [topic_of(x) for x in kids], 0)
                     grow(kids, [topic_of(x) for x in kids])

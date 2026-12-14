@@ -2424,6 +2424,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(cell(q['id']))
                 if u.path == '/api/objects':
                     return self.send(object_tree())
+                if u.path == '/api/quest/variables':
+                    return self.send(scriptserve.quest_variables(q['key']))
                 if u.path == '/api/vmad':
                     return self.send(vmad_get(q['key']))
                 if u.path == '/api/refprops':

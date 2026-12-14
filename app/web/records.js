@@ -478,6 +478,7 @@ async function condEditor(el, conds, save){
     if (kind === 0x05) return `<select data-f="${at}">${opt(AV_NAMES.map((n, i) => [i, n]), v)}${v >= AV_NAMES.length ? `<option selected value="${v}">#${v}</option>` : ''}</select>`;
     if (kind === 0x12) return `<select data-f="${at}">${opt([[0, 'Male'], [1, 'Female']], v)}</select>`;
     if (kind === 0x08) return `<select data-f="${at}">${opt([[88, 'X'], [89, 'Y'], [90, 'Z']], v)}</select>`;
+    if (kind === 76) return `<span class="rp-vm"><input data-s="cis${k + 1}" value="${esc(d['cis' + (k + 1)] || '')}" placeholder="VM variable name" title="Exact script variable name, or ::PropertyName_var for an Auto property"></span>`;
     if (kind === 0x00) return `<input data-s="cis${k + 1}" value="${esc(d['cis' + (k + 1)] || '')}" placeholder="text">`;
     return `<input type="number" data-f="${at}" value="${Array.isArray(v) ? 0 : v}">`;
   };
@@ -496,8 +497,45 @@ async function condEditor(el, conds, save){
   const copy = () => JSON.parse(JSON.stringify(conds));
   const change = (j, fn) => { const c = copy(); fn(c[j]); save(c); };
   for (const a of el.querySelectorAll('[data-go]')) a.onclick = () => showRecord(a.dataset.go);
+  const byQuest = new Map();
   for (const tr of el.querySelectorAll('.rp-cond')){
     const j = +tr.dataset.j;
+    const row = conds[j], vm = tr.querySelector('.rp-vm');
+    if (row.fn === 629 && vm) {
+      const quest = Array.isArray(row.p1) && row.p1[0];
+      const tip = document.createElement('small');
+      vm.append(tip);
+      tip.textContent = quest ? 'Reading quest scripts…' : 'Pick a quest first.';
+      if (quest) {
+        if (!byQuest.has(quest)) byQuest.set(quest, get('/api/quest/variables?key=' + encodeURIComponent(quest)));
+        byQuest.get(quest).then(result => {
+          if (!el.contains(tr)) return;
+          const options = result.variables || [], input = vm.querySelector('input');
+          tip.textContent = result.error || (result.missing?.length ? 'Source unavailable for ' + result.missing.join(', ') :
+            options.length ? '' : 'No conditional variables found. Check the attached script and declaration.');
+          if (!options.length) return;
+          const select = document.createElement('select');
+          select.add(new Option('Enter VM name manually…', ''));
+          for (const v of options) select.add(new Option(v.name + ' · ' + v.type + ' · ' + v.script, v.vm));
+          const current = options.find(v => v.vm.toLowerCase() === input.value.toLowerCase());
+          select.value = current?.vm || '';
+          vm.prepend(select);
+          input.hidden = !!current;
+          select.onchange = () => {
+            if (!select.value) { input.hidden = false; input.focus(); return; }
+            change(j, d => { d.cis2 = select.value; });
+          };
+          const value = tr.querySelector('input[data-f="value"]');
+          if (current?.type === 'bool' && value && [0, 1].includes(row.value)) {
+            const bool = document.createElement('select');
+            bool.add(new Option('False', '0')); bool.add(new Option('True', '1'));
+            bool.value = String(row.value);
+            bool.onchange = () => change(j, d => { d.value = Number(bool.value); });
+            value.replaceWith(bool);
+          }
+        }).catch(() => { tip.textContent = 'Could not read the quest scripts. Enter the VM name manually.'; });
+      }
+    }
     for (const x of tr.querySelectorAll('[data-f]')) x.onchange = () => change(j, d => {
       const f = x.dataset.f, v = x.value;
       if (f === 'fn'){
@@ -511,7 +549,11 @@ async function condEditor(el, conds, save){
     for (const x of tr.querySelectorAll('[data-s]')) x.onchange = () => change(j, d => { d[x.dataset.s] = x.value; });
     for (const b of tr.querySelectorAll('[data-pick]')) b.onclick = () => {
       const p = pickForm(!!b.dataset.ref); if (!p) return;
-      change(j, d => { const at = b.dataset.pick; d[at] = [p.key, p.name]; if (at === 'glob') delete d.value; });
+      change(j, d => {
+        const at = b.dataset.pick;
+        if (d.fn === 629 && at === 'p1' && d.p1?.[0] !== p.key) { delete d.cis2; d.p2 = 0; }
+        d[at] = [p.key, p.name]; if (at === 'glob') delete d.value;
+      });
     };
     for (const b of tr.querySelectorAll('[data-act]')) b.onclick = () => {
       if (b.dataset.act === 'rm') return save(copy().filter((_x, i) => i !== j));

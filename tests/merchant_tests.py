@@ -106,6 +106,11 @@ def test_merchant_make_save_and_read_back():
     got = merchants.apply(body)
     assert len(server.ED.undo) == n + 1 and server.ED.undo[-1][0] == 'Make Ysolda a merchant'
     assert len(got['made']) == 3 and got['chest'].startswith('+')           # (FLST, CONT, FACT; the chest placed)
+    # (indoors the chest goes under the room's lowest floor, not under her: a trader upstairs had one hanging in the
+    # room below, Black Marsh, 19 Dec 2026)
+    house_things = server.cell_things(_by(g, 'WhiterunYsoldasHouse'))
+    lowest = min(t['p'][2] for t in house_things if t.get('p') and t.get('key') != got['chest'])
+    assert server.ED.new[got['chest']]['p'][2] <= lowest - 299, (server.ED.new[got['chest']]['p'][2], lowest)
     s = got['setup']
     assert (s['open'], s['close'], s['where'], s['target']) == (7, 21, 'cell', g.key(_by(g, 'WhiterunYsoldasHouse')))
     plain = {p['path']: p for p in server.record_plain(got['fact'])}

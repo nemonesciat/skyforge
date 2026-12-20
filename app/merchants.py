@@ -690,6 +690,13 @@ def apply(body):
             g = S.GD.grid(world).get((int(x // S.GD.CELL_SIZE), int(y // S.GD.CELL_SIZE)))   # chest, persistent, in
             if g is not None:                                                                   # the world's own)
                 cell = S.GD.key(g)
+        else:
+            # (indoors: under the room's lowest floor, not under the person. A trader upstairs had their chest 300
+            # under their feet, so it hung in the room below; Black Marsh, 19 Dec 2026)
+            there = S.cell(cell)['things'] if cell.startswith('+C') else (S.cell_things(cf) if cf is not None else [])
+            zs = [float(t['p'][2]) for t in there if t.get('p') and t.get('state') != 'removed']
+            if zs:
+                z = min([z] + zs)
         chest = ED.new_key()
         changes[chest] = {'base': base, 'cell': cell, 'p': [float(x), float(y), round(float(z) - 300.0, 2), 0.0, 0.0, 0.0],
                           's': 1.0, 'props': {'persistent': True}}

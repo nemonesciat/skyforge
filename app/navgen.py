@@ -1051,7 +1051,8 @@ def _onward(seams, grid):
     return onward
 
 
-MOST_TRIS = 400000   # (more than this: refused; up to it a navmesh is cut into separate ones, navgame.cut)
+MOST_TRIS = 850000   # (more than this: refused; up to it a navmesh is cut into separate ones, navgame.cut. Was 400,000; at 800,000 a
+                     # ten-chamber cave took the server past 20 GB, 19 Dec 2026)
 SEAM_Z = 48.0       # outside: a neighbour's border edge this near in height is the same ground
 
 

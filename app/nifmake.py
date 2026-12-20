@@ -212,13 +212,13 @@ def _tri_shape(name_ix, s, shader, alpha):
             + struct.pack('<%dH' % len(tris), *tris) + struct.pack('<I', 0))
 
 
-def _shader(name_ix, s, texset):
+def _shader(name_ix, s, texset, controller=-1):
     cut = bool(s.get('alpha'))
     glow = bool(s.get('glow'))
     f1 = SLSF1_CUT if cut or s.get('specular') is False else SLSF1
     f2 = SLSF2 | (SLSF2_COLOURS if s.get('c') else 0) | (SLSF2_DOUBLE if s.get('double') else 0) | (SLSF2_GLOW if glow else 0)
     e = 1.0 if glow else 0.0
-    return (struct.pack('<I', 2 if glow else 0) + struct.pack('<iIi', name_ix, 0, -1) + struct.pack('<II', f1, f2)
+    return (struct.pack('<I', 2 if glow else 0) + struct.pack('<iIi', name_ix, 0, controller) + struct.pack('<II', f1, f2)
             + struct.pack('<4f', 0.0, 0.0, 1.0, 1.0) + struct.pack('<i', texset)
             + struct.pack('<3ff', e, e, e, float(s.get('glow_mult', 1.0)) if glow else 1.0) + struct.pack('<I', 3)
             + struct.pack('<9f', float(s.get('see', 1.0)), 0.0, float(s.get('gloss', 80.0)), 1.0, 1.0, 1.0, float(s.get('spec', 1.0)), 0.3, 2.0))
@@ -418,7 +418,8 @@ def build(name, shapes, solids=(), root='BSFadeNode', markers=(), nodes=(), stai
               'alpha': True (cut out where the picture's alpha is under 128: leaves; or a threshold 0-255),
               'double': True (drawn from both sides), 'gloss': 80, 'spec': 1.0, 'specular': False (no shine),
               'see': 0-1 under 1 (seen through: glass, crystal; blended by the picture's alpha times this),
-              'glow': glow map path (it glows), 'glow_mult': how bright}]
+              'glow': glow map path (it glows), 'glow_mult': how bright,
+              'scroll': (u, v) how far the picture slides a second, in its own size (falling water: (0, -0.5))}]
     solids: [{'box': (x0, y0, z0, x1, y1, z1)} or {'points': [(x, y, z)...]} (the convex hull round them),
              'material': one of MATERIALS (default 'wood')]; box_solid, prism_solid, ring_solids, cone_solid make them.
     markers: furniture spots, for a FURN record's mesh: [{'p': (x, y, z), 'heading': radians, 'anim': 1 sit / 2 sleep
@@ -454,8 +455,9 @@ def build(name, shapes, solids=(), root='BSFadeNode', markers=(), nodes=(), stai
         raise MakeError("a model's root is BSFadeNode (a static) or BSLeafAnimNode (a tree record's mesh)")
     add(root)                       # (a TREE record's mesh needs BSLeafAnimNode: the game's tree code crashes on a static's)
     extras, collision = [], -1
-    if solids:
-        extras.append(add('BSXFlags', struct.pack('<iI', text('BSX'), BSX_COLLISION)))
+    moving = any(s.get('scroll') for s in shapes)
+    if solids or moving:                # (bit 0: it has controllers to run, as the game's waterfalls say)
+        extras.append(add('BSXFlags', struct.pack('<iI', text('BSX'), (BSX_COLLISION if solids else 0) | (1 if moving else 0))))
     if markers:
         extras.append(add('BSFurnitureMarkerNode', struct.pack('<iI', text('FRN'), len(markers))
                           + b''.join(_marker(m) for m in markers)))
@@ -474,7 +476,7 @@ def build(name, shapes, solids=(), root='BSFadeNode', markers=(), nodes=(), stai
         cut = s.get('alpha')
         children.append(me)
         add('BSTriShape')
-        shader = add('BSLightingShaderProperty', _shader(-1, s, me + 2))
+        shader = add('BSLightingShaderProperty')
         add('BSShaderTextureSet', struct.pack('<i', 9) + _sized(tex_path(s['tex']))
             + _sized(tex_path(s.get('normal') or DEFAULT_NORMAL)) + _sized(tex_path(s.get('glow', ''))) + _sized('') * 6)
         alpha = -1
@@ -483,6 +485,17 @@ def build(name, shapes, solids=(), root='BSFadeNode', markers=(), nodes=(), stai
             alpha = add('NiAlphaProperty', struct.pack('<iIi', -1, 0, -1) + struct.pack('<HB', ALPHA_TEST, thr))
         elif float(s.get('see', 1.0)) < 1.0:                  # seen through: blended by the picture's alpha times 'see'
             alpha = add('NiAlphaProperty', struct.pack('<iIi', -1, 0, -1) + struct.pack('<HB', ALPHA_BLEND, 4))
+        first = -1
+        for var, speed in zip((22, 20), reversed(tuple(s.get('scroll') or (0.0, 0.0)))):      # V offset, then U offset
+            if speed:                           # the picture slides by `speed` of its size a second, for ever
+                period = 1.0 / abs(float(speed))
+                ctrl = len(blocks)
+                add('BSLightingShaderPropertyFloatController', struct.pack('<iH4f', first, 0x48, 1.0, 0.0, 0.0, period)
+                    + struct.pack('<iiI', shader, ctrl + 1, var))
+                add('NiFloatInterpolator', struct.pack('<fi', -3.4028234663852886e38, ctrl + 2))
+                add('NiFloatData', struct.pack('<II4f', 2, 1, 0.0, 0.0, period, 1.0 if speed > 0 else -1.0))
+                first = ctrl
+        blocks[shader][1] = _shader(-1, s, me + 2, first)
         blocks[me][1] = _tri_shape(text(s.get('name') or '%s:%d' % (name, k)), s, shader, alpha)
     for nd in nodes:
         x, y, z = nd.get('p', (0.0, 0.0, 0.0))

@@ -451,12 +451,22 @@ def read(data):
             raise NifError('%s block %d read %d bytes of %d' % (t, k, r.p - start, sizes[k]))
         blocks.append(Block(t, f))
     roots = r.ref_list()
-    return Nif(blocks, roots, user, bsver, author, process, export)
+    out = Nif(blocks, roots, user, bsver, author, process, export)
+    # (the file's own string table, in its order: a block kept as bytes names its strings by their place in it. A
+    # weapon's BSXFlags 'BSX', BSInvMarker 'INV' and NiStringExtraData 'Prn' are such blocks: written back with the
+    # table rebuilt from the known blocks alone, they pointed at other strings and the game took the weapon for
+    # scenery, 19 Dec 2026)
+    out.strings = list(r.strings)
+    return out
 
 
 def write(nif):
-    """The file's bytes: types and strings in the order blocks first use them."""
+    """The file's bytes: types in the order blocks first use them; strings as the file had them (read), any new
+    ones after, or in the order blocks first use them for a Nif put together here."""
     strings, at = [], {}
+    for s0 in getattr(nif, 'strings', None) or ():
+        at.setdefault(s0, len(strings))
+        strings.append(s0)
 
     def sid(s):
         if s not in at:
